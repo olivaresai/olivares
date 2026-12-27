@@ -172,7 +172,7 @@ func (s *Source) List(ctx context.Context, cursor string) ([]contentsource.DocRe
 			DocID:       e.rel,
 			Title:       e.title,
 			ContentType: e.contentType,
-			ModifiedAt:  e.modTime,
+			ModifiedAt:  e.changed,
 		})
 	}
 	next := ""

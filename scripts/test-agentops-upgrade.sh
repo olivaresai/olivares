@@ -171,3 +171,30 @@ fi
 grep -q 'refusing to replace existing service file' "$scratch/edited10.out"
 cmp -s "$scratch/edited10-before" "$image10edit/etc/systemd/system/olivares.service"
 printf 'ok - edited 1.0 base unit refused and untouched\n'
+
+# The units of 1.0.1 (pre-1.0.2 TUN route) and 1.0.2-1.0.5 (NotifyAccess + pre-start
+# license owner repair) predate SystemCallFilter=seccomp; unedited, each upgrades cleanly
+# while any local edit is refused and preserved byte for byte.
+for rel in 1.0.1 1.0.5; do
+  img="$scratch/native-$rel"
+  render_unit "$img" "$rel"
+  if grep -qx 'SystemCallFilter=seccomp' "$img/etc/systemd/system/olivares.service"; then
+    printf 'not ok - the frozen %s unit already admits seccomp\n' "$rel" >&2; exit 1
+  fi
+  out="$(/bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$img" --binary /usr/local/bin/olivares)"
+  grep -Fq "upgrading the unedited $rel service unit:" <<<"$out"
+  grep -qx 'SystemCallFilter=seccomp' "$img/etc/systemd/system/olivares.service"
+  printf 'ok - native %s base unit upgraded\n' "$rel"
+
+  imgedit="$scratch/native-$rel-edited"
+  render_unit "$imgedit" "$rel"
+  printf '# local edit\n' >> "$imgedit/etc/systemd/system/olivares.service"
+  cp -p "$imgedit/etc/systemd/system/olivares.service" "$scratch/edited-$rel-before"
+  if /bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$imgedit" \
+      --binary /usr/local/bin/olivares >"$scratch/edited-$rel.out" 2>&1; then
+    printf 'not ok - an edited %s unit was replaced\n' "$rel" >&2; exit 1
+  fi
+  grep -q 'refusing to replace existing service file' "$scratch/edited-$rel.out"
+  cmp -s "$scratch/edited-$rel-before" "$imgedit/etc/systemd/system/olivares.service"
+  printf 'ok - edited %s base unit refused and untouched\n' "$rel"
+done

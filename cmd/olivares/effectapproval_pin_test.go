@@ -33,7 +33,8 @@ type pinBridge struct {
 	granted, replay    bool
 
 	opened, sessions, scoped, spent []string
-	unspent                         int // lookups that asked for an unspent grant
+	requesters                      []string // who each opened approval names as its requester
+	unspent                         int      // lookups that asked for an unspent grant
 }
 
 // GateUnspentForSession answers as GateOnceForSession does and counts the ask.
@@ -42,7 +43,8 @@ func (b *pinBridge) GateUnspentForSession(ctx context.Context, tenant model.Tena
 	return b.GateOnceForSession(ctx, tenant, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef)
 }
 
-func (b *pinBridge) GateOnceForSession(_ context.Context, _ model.TenantID, action, subjectKind, subjectRef, planHash, _, _, sessionRef string) (string, string, string, error) {
+func (b *pinBridge) GateOnceForSession(_ context.Context, _ model.TenantID, action, subjectKind, subjectRef, planHash, _, requestedBy, sessionRef string) (string, string, string, error) {
+	b.requesters = append(b.requesters, requestedBy)
 	b.opened = append(b.opened, action+"|"+subjectKind+"|"+subjectRef+"|"+planHash)
 	b.sessions = append(b.sessions, sessionRef)
 	if b.openErr != nil {

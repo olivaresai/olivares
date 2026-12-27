@@ -153,6 +153,7 @@ it('also registers this browser for push when it can, and says so', async () => 
   expect(webPush.enablePush).toHaveBeenCalledWith({
     app: 'Olivares AI',
     approval: 'This session needs you.',
+    asked: 'A request needs this group’s approval.',
     finished: 'The session ended.',
     failed: 'The session stopped with an error.',
   })

@@ -70,6 +70,20 @@ func (m *Module) SetSessionAccessCheck(check func(context.Context, model.TenantI
 	m.mu.Unlock()
 }
 
+// SetLaunchCredentialRelease binds the withdrawal of a run's own launch credential, under
+// the module lock a run's end reads it with.
+func (m *Module) SetLaunchCredentialRelease(release func(context.Context, model.TenantID, string) error) {
+	m.mu.Lock()
+	m.LaunchCredentialRelease = release
+	m.mu.Unlock()
+}
+
+func (m *Module) launchCredentialRelease() func(context.Context, model.TenantID, string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.LaunchCredentialRelease
+}
+
 func (m *Module) sessionAccessCheck() func(context.Context, model.TenantID, string) (auth.SessionScope, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -237,8 +251,11 @@ func (m *Module) sweepSessionAccess(ctx context.Context) {
 			lr.mu.Unlock()
 			// The owner still stands; what a grant gave the session is asked too: a person
 			// who left the group the grant was made to, or a grant past its end date, stops
-			// the session that holds it (session_secret_leave.go).
-			m.stopForLostSecret(ctx, lr)
+			// the session that holds it (session_secret_leave.go). So is the folder the
+			// session works in (session_folder_hold.go).
+			if !m.stopForLostSecret(ctx, lr) {
+				m.sweepLostFolder(ctx, lr)
+			}
 			continue
 		}
 		now := m.now()
@@ -323,6 +340,7 @@ func (m *Module) terminateForKillSwitch(ctx context.Context, lr *liveRun, stopRe
 		return
 	}
 	lr.stopRequested = true // finalize will record 'stopped' (intentional), not 'failed'
+	lr.revoked = RevokedEmergencyStop
 	lr.mu.Unlock()
 	if _, err := m.transition(ctx, lr.tenant, lr.runRef, transitionInput{
 		event: "stopping", actor: model.ActorSystem, actorKind: model.ActorSystem,

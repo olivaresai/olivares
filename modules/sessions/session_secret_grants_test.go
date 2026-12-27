@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -101,6 +102,35 @@ type fakeSecretGrants struct {
 	mu  sync.Mutex
 	by  map[model.ID][]GrantedSecret
 	err error
+	// below is what each person was granted and the running edition does not give.
+	below map[model.ID][]SecretBelowEdition
+}
+
+func (g *fakeSecretGrants) GrantedBelowEdition(_ context.Context, _ model.TenantID, user model.ID) ([]SecretBelowEdition, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]SecretBelowEdition(nil), g.below[user]...), nil
+}
+
+// licenseEnds leaves p's grants stored and gives p nothing through them, as a server whose
+// license ended does; licenseReturns undoes it.
+func (g *fakeSecretGrants) licenseEnds(p auth.Principal) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.below = map[model.ID][]SecretBelowEdition{}
+	for _, s := range g.by[p.UserID] {
+		g.below[p.UserID] = append(g.below[p.UserID], SecretBelowEdition{GrantedSecret: s, Edition: license.EditionEngineer})
+	}
+	g.by[p.UserID] = nil
+}
+
+func (g *fakeSecretGrants) licenseReturns(p auth.Principal) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, s := range g.below[p.UserID] {
+		g.by[p.UserID] = append(g.by[p.UserID], s.GrantedSecret)
+	}
+	g.below = nil
 }
 
 func (g *fakeSecretGrants) GrantedTo(_ context.Context, _ model.TenantID, p auth.Principal) ([]GrantedSecret, error) {
@@ -190,6 +220,7 @@ func (h grantHarness) asksOf(p auth.Principal, administrator bool) callerAsks {
 	return callerAsks{
 		secretEnv: func() bool { return administrator }, attachesSecrets: func() bool { return administrator },
 		grantedSecrets: h.m.askGrantedSecrets(h.tenant, p), person: auth.PersonRefOf(p),
+		belowEdition: h.m.askSecretsBelowEdition(h.tenant, p),
 	}
 }
 
@@ -578,6 +609,102 @@ func TestRemovedGrantStopsTheSessionThatHoldsIt(t *testing.T) {
 	}
 	if opens != 1 {
 		t.Fatalf("the store was asked for env/facturas %d times, want once, for the administrator's attach", opens)
+	}
+}
+
+// A license that ends gives nobody a granted secret, and a session said nothing of it: the
+// start answered as if all were well and the work failed later on a variable that was not
+// there. The run now names the secret, says which edition gives it and what to do, for a
+// new session and for a resume of one that had it. Nothing is opened, no other session
+// hears of it, removing the grant stops nothing that never held it, and with the license
+// back the next resume keeps the binding as before.
+func TestAGrantedSecretTheEditionNoLongerGivesIsSaid(t *testing.T) {
+	ctx := context.Background()
+	h := newGrantHarness(t, ":memory:")
+	had, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.launchUnproxied(h.ivan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.m.stopRun(ctx, h.tenant, had.RunRef, h.ivan.Actor(), h.ivan.ActorKind()); err != nil {
+		t.Fatal(err)
+	}
+
+	h.grants.licenseEnds(h.ivan)
+	want := facturasBinding("FACTURAS_TOKEN")
+	want[0].Withheld = secretWithheldEngineer
+	says := func(what string, dto runDTO) {
+		t.Helper()
+		if !reflect.DeepEqual(dto.SecretGrants, want) {
+			t.Fatalf("%s names secret_grants %+v, want %+v", what, dto.SecretGrants, want)
+		}
+		for _, part := range []string{"env/facturas", "Olivares AI Engineer", "no active license", "ask an administrator"} {
+			if !strings.Contains(dto.SecretGrantNotice, part) {
+				t.Fatalf("%s says %q, want it to name %q", what, dto.SecretGrantNotice, part)
+			}
+		}
+		if _, has := specEnvValue(h.fr.lastSpec(), "FACTURAS_TOKEN"); has {
+			t.Fatalf("%s: the child holds the secret's variable", what)
+		}
+	}
+	fresh, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.launchAs(h.ivan))
+	if err != nil {
+		t.Fatalf("a launch after the license ended: %v", err)
+	}
+	says("the new session", fresh)
+	resumed, err := h.m.resumeRunAsCaller(ctx, h.tenant, had.RunRef, h.ivan.Actor(), h.ivan.ActorKind(), "", h.asksOf(h.ivan, false))
+	if err != nil {
+		t.Fatalf("a resume after the license ended: %v", err)
+	}
+	says("the resumed session", resumed)
+	other, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.launchAs(h.luis))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other.SecretGrants) != 0 || other.SecretGrantNotice != "" {
+		t.Fatalf("a person with no grant hears %+v, %q", other.SecretGrants, other.SecretGrantNotice)
+	}
+	if opened := h.watched.openedNames(); slices.Contains(opened, "env/facturas") {
+		t.Fatalf("a secret nobody is given was opened: %v", opened)
+	}
+	if n := h.m.StopForRevokedSecret(ctx, h.tenant, "env/facturas"); n != 0 {
+		t.Fatalf("removing the grant stopped %d sessions that never held the secret, want none", n)
+	}
+
+	h.grants.licenseReturns(h.ivan)
+	if _, err := h.m.stopRun(ctx, h.tenant, had.RunRef, h.ivan.Actor(), h.ivan.ActorKind()); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err = h.m.resumeRunAsCaller(ctx, h.tenant, had.RunRef, h.ivan.Actor(), h.ivan.ActorKind(), "", h.asksOf(h.ivan, false))
+	if err != nil {
+		t.Fatalf("a resume with the license back: %v", err)
+	}
+	if !reflect.DeepEqual(resumed.SecretGrants, facturasBinding("FACTURAS_TOKEN")) {
+		t.Fatalf("with the license back the run names secret_grants %+v, want the grant's binding", resumed.SecretGrants)
+	}
+}
+
+// A resumed session keeps the binding of a secret the edition no longer gives, to say that it is
+// missing. It does not hold the variable: a secret the person is given now, under the same one,
+// is bound beside it.
+func TestAGrantTheEditionNoLongerGivesLeavesItsVariableFree(t *testing.T) {
+	given := GrantedSecret{ID: "0190aaaa-0000-7000-8000-00000000f002", Secret: "env/facturas-new", Env: facturas.Env, Host: facturas.Host}
+	launch := CreateRunParams{resuming: true, grantedSecretEnv: facturasBinding(facturas.Env), asks: callerAsks{
+		grantedSecrets: func(context.Context) ([]GrantedSecret, error) { return []GrantedSecret{given}, nil },
+		belowEdition: func(context.Context) []SecretBelowEdition {
+			return []SecretBelowEdition{{GrantedSecret: facturas, Edition: license.EditionBusiness}}
+		},
+	}}
+	if err := launch.bindGrantedSecrets(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := facturasBinding(facturas.Env)
+	want[0].Withheld = secretWithheldBusiness
+	want = append(want, SecretEnvRef{Env: given.Env, Secret: given.Secret, Grant: given.ID, Host: given.Host})
+	if !reflect.DeepEqual(launch.grantedSecretEnv, want) {
+		t.Fatalf("the resumed session keeps %+v, want %+v", launch.grantedSecretEnv, want)
+	}
+	if len(launch.endedSecretGrants) != 0 {
+		t.Fatalf("the resume says that grants ended: %+v", launch.endedSecretGrants)
 	}
 }
 

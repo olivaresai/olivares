@@ -1049,17 +1049,39 @@ describe('Pushing and opening a pull request from the Changes panel', () => {
 
   it('says a detected credential in its own words, with no toast that the role may not push', async () => {
     const warned = vi.spyOn(toast, 'warning').mockReturnValue('test-toast')
+    const earlier = '9f2c1d7e'.repeat(5)
     vi.spyOn(gitpublishApi, 'push').mockRejectedValue(
-      new ApiError(403, 'secret_detected', 'secret_detected'),
+      new ApiError(
+        403,
+        'secret_detected',
+        'secret_detected',
+        undefined,
+        {},
+        {
+          error: 'secret_detected',
+          path: 'config/app.env',
+          commit: earlier,
+        },
+      ),
     )
     const user = userEvent.setup()
     show(bound)
     await user.click(await screen.findByRole('button', { name: 'Push' }))
     const alert = await screen.findByRole('alert')
-    // What was found is not shown; what to do is: remove it, or ship it for review.
+    // What was found is not shown; what to do is: rewrite the commit that gives it, which is
+    // not the last one here, or ship it for review.
     expect(alert).toHaveTextContent(
-      'The commit contains what looks like a credential, so Push sent nothing.',
+      'What would be sent contains what looks like a credential, so Push sent nothing.',
     )
+    expect(alert).toHaveTextContent(
+      'Commit 9f2c1d7e9f2c adds it in config/app.env. Rewrite that commit without it',
+    )
+    // The server cannot always tell that the remote has a commit already.
+    expect(alert).toHaveTextContent(
+      'If the remote has that commit already, leave it as it is',
+    )
+    expect(alert).toHaveTextContent('git rebase -i 9f2c1d7e9f2c~1')
+    expect(alert).not.toHaveTextContent('--amend')
     expect(alert).toHaveTextContent('use Ship')
     expect(warned).not.toHaveBeenCalled()
   })
@@ -1076,7 +1098,7 @@ describe('Pushing and opening a pull request from the Changes panel', () => {
     )
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(
-      'The commit contains what looks like a credential, so Open pull request sent nothing.',
+      'What would be sent contains what looks like a credential, so Open pull request sent nothing.',
     )
     expect(alert).not.toHaveTextContent('pushed')
   })

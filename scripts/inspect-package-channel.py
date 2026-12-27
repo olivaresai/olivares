@@ -20,6 +20,16 @@ Supports idempotent multi-run publication of a single release version:
     OpenPGP header signatures, root keys/user files, .inventory.sha256, and
     folder pages) -> returns action=noop so nothing is rewritten on R2 and
     signing keys do not need to be decrypted.
+  - Every run: the release before this one stays in the indexes, so a host can go
+    back to it by version. Its olivares and olivares-documents packages are read
+    from the live channel at the paths and digests the signed manifest records and
+    exported to --previous-out. A repeat run keeps the same previous release.
+    With --keep-previous false it leaves the indexes, for a release that must not
+    be offered any more, and a repeat run does not bring it back.
+  - Every run: an SELinux policy package that did not change keeps the file the
+    channel serves. Each release builds it again under the same version and
+    release; the served file is exported to --existing-rpm-out under this
+    release's file name. A policy that changed and kept its number is refused.
   - Refuses (exit 1) on downgrade from full release to community-release,
     tampered immutable packages or keys, corrupted/foreign/missing RPM OpenPGP
     header signatures, invalid metadata signatures, or internally contradictory
@@ -59,16 +69,26 @@ if _SCRIPT_DIR not in sys.path:
 from package_repository_lib import (
     APPLIANCE_BASE_PACKAGE,
     APPLIANCE_POLICY_PACKAGE,
+    POLICY_PACKAGE,
+    PREVIOUS_RELEASE_FILE,
     PUBLISHED_CHANNEL_INVENTORIES,
     ContractError,
     Package,
     UnmeasurableError,
     _parse_rpm_header,
+    apt_by_hash_path,
+    check_previous_release,
     digest_file,
     gzip_members,
+    is_policy_built_again,
+    load_previous_release,
     load_release_packages,
     manifest_record_tree_arch,
+    package_record_version,
+    parse_rpm,
+    previous_record_specs,
     published_record_specs,
+    release_key,
     rpm_tree_arches,
     rpm_tree_packages,
 )
@@ -176,6 +196,15 @@ class LiveSource:
             self.live_dir = live_dir
         self._cache: dict[str, tuple[int, bytes]] = {}
         self._opener = urllib.request.build_opener(_NoRedirectHandler())
+
+    def read_once(self, relative: str) -> tuple[int, bytes]:
+        """get, without keeping the bytes in memory afterwards."""
+        clean = relative.lstrip("/")
+        kept = clean in self._cache
+        result = self.get(clean)
+        if not kept:
+            del self._cache[clean]
+        return result
 
     def get(self, relative: str) -> tuple[int, bytes]:
         clean = relative.lstrip("/")
@@ -517,6 +546,160 @@ def canonical_rpm_paths(package: Package, arches: list[str]) -> list[str]:
     return paths
 
 
+def canonical_path(channel: str, package: Package, tree_arch: str) -> str:
+    """Where CHANNEL serves PACKAGE; an rpm is in the tree of TREE_ARCH."""
+    if package.format == "deb":
+        return f"{channel}/apt/pool/main/o/olivares/{package.source_name}"
+    if package.format == "apk":
+        return f"{channel}/apk/{package.arch}/{package.name}-{package.version}.apk"
+    return f"{channel}/rpm/{tree_arch}/{package.source_name}"
+
+
+def in_channel(row: dict[str, object], channel: str) -> dict[str, object]:
+    """ROW of a stable or security manifest as the manifest of CHANNEL has it."""
+    return {**row, "repo_path": f"{channel}/{str(row['repo_path']).split('/', 1)[1]}"}
+
+
+def _previous_in_manifest(
+    channel: str, manifest: dict[str, object], version: str
+) -> tuple[str, list[dict[str, object]]] | None:
+    """The release before VERSION that CHANNEL's live, signed MANIFEST names: its own release, or the one it keeps."""
+    live = str(manifest.get("version"))
+    if release_key(live) > release_key(version):
+        fail(f"live {channel} channel already publishes {live}; a channel never moves back to {version}")
+    if live == version:
+        kept = manifest.get("previous")
+        return None if kept is None else check_previous_release(version, channel, kept)
+    wanted = {(spec.format, spec.asset) for spec in previous_record_specs(live)}
+    rows = manifest.get("packages")
+    return check_previous_release(
+        version,
+        channel,
+        {
+            "version": live,
+            "packages": [
+                row
+                for row in (rows if isinstance(rows, list) else [])
+                if isinstance(row, dict) and (row.get("format"), row.get("asset")) in wanted
+            ],
+        },
+    )
+
+
+def take_previous_release(
+    source: LiveSource,
+    verifier: PinnedKeyVerifier,
+    manifests: dict[str, dict[str, object] | None],
+    version: str,
+    out: Path,
+    keep: bool,
+) -> tuple[str, list[dict[str, object]], list[Package]] | None:
+    """Write to OUT the release the channels published before VERSION, as they serve it, or None if there is none.
+
+    The two channels name the same one, except after a promotion that did not finish: the newest is taken then. A file
+    that neither channel serves any more leaves nothing to go back to, and must not hold VERSION; one that is not the
+    file its signed manifest records is refused.
+
+    Without KEEP there is none either, and a channel that already publishes VERSION alone stays so: a repeated run does
+    not offer again a release that was left out.
+    """
+    alone = not keep
+    named: dict[str, list[dict[str, object]]] = {}
+    for channel in CHANNELS:
+        manifest = manifests[channel]
+        found = _previous_in_manifest(channel, manifest, version) if manifest is not None else None
+        if found is None:
+            alone = alone or manifest is not None
+            continue
+        rows = sorted((in_channel(row, "stable") for row in found[1]), key=lambda row: str(row["repo_path"]))
+        if named.setdefault(found[0], rows) != rows:
+            fail(f"the live stable and security manifests record different packages of {found[0]}")
+    if alone or not named:
+        return None
+    previous_version = max(named, key=release_key)
+    rows = named[previous_version]
+    if out.exists() or out.is_symlink():
+        blind(f"the previous release needs a new directory: {out}")
+    out.mkdir(parents=True, mode=0o700)
+    for row in rows:
+        asset = str(row["asset"])
+        for channel in CHANNELS:
+            path = str(in_channel(row, channel)["repo_path"])
+            status, data = source.read_once(path)
+            if status == 200:
+                break
+        else:
+            print(f"inspect-package-channel: the live channel no longer serves {asset} of {previous_version}", file=sys.stderr)
+            shutil.rmtree(out)
+            return None
+        if (sha256_bytes(data), len(data)) != (row["sha256"], row["size"]):
+            fail(f"live {path} is not the file its signed manifest records")
+        if row["format"] == "rpm":
+            verifier.verify_rpm_header_signature(data, f"live {path}")
+        (out / asset).write_bytes(data)
+        (out / asset).chmod(0o644)
+    (out / PREVIOUS_RELEASE_FILE).write_text(
+        json.dumps({"version": previous_version, "packages": rows}, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    _, packages = load_previous_release(out, version)
+    tree_arch = {str(row["asset"]): manifest_record_tree_arch("stable", row) for row in rows}
+    for row, package in zip(rows, packages):
+        if row["repo_path"] != canonical_path("stable", package, tree_arch[package.source_name]):
+            fail(f"the live channel serves {package.source_name} at an unexpected path: {row['repo_path']}")
+    return previous_version, rows, packages
+
+
+def take_served_policy(
+    source: LiveSource,
+    verifier: PinnedKeyVerifier,
+    manifests: dict[str, dict[str, object] | None],
+    package: Package,
+) -> bytes | None:
+    """The file a channel serves as this version and release of the policy PACKAGE, or None if it serves another one.
+
+    Its file name is of the release that built it, so the signed manifests are read by package and not by path.
+    """
+    evr = (package.epoch, package.version, package.release)
+    missing: list[str] = []
+    for channel in CHANNELS:
+        manifest = manifests[channel]
+        rows = manifest.get("packages") if manifest is not None else None
+        for row in rows if isinstance(rows, list) else []:
+            if not (isinstance(row, dict) and row.get("format") == "rpm" and str(row.get("asset")).startswith(f"{package.name}_")):
+                continue
+            path = str(row.get("repo_path"))
+            status, data = source.read_once(path)
+            if status == 404:
+                if row.get("version") == f"{package.version}-{package.release}":
+                    missing.append(path)
+                continue
+            if (sha256_bytes(data), len(data)) != (row.get("sha256"), row.get("size")):
+                fail(f"live {path} is not the file its signed manifest records")
+            verifier.verify_rpm_header_signature(data, f"live {path}")
+            held = verifier.scratch / "served-policy.rpm"
+            held.write_bytes(data)
+            served = parse_rpm(
+                held,
+                dict(source_name=str(row["asset"]), source_path=held, format="rpm", asset_arch="noarch",
+                     sha256=str(row["sha256"]), size=len(data)),
+            )
+            if served.name != package.name or (served.epoch, served.version, served.release) != evr:
+                continue
+            if not is_policy_built_again(data, package.source_path.read_bytes()):
+                fail(
+                    f"{package.name} {package.version}-{package.release} changed and kept its number: the live channel serves "
+                    f"another package as {path}; a changed policy needs a new release number"
+                )
+            return data
+    for path in missing:
+        print(
+            f"inspect-package-channel: the live {path} answers 404, so nothing shows whether {package.name} "
+            f"{package.version}-{package.release} changed; this release's own build is published",
+            file=sys.stderr,
+        )
+    return None
+
+
 def expected_user_files(key_asc: str, origin: str = CANONICAL_ORIGIN) -> dict[str, bytes]:
     block = "".join(f" {line}\n" if line else " .\n" for line in key_asc.strip().splitlines())
     sources = f"Types: deb\nURIs: {origin}/stable/apt\nSuites: stable\nComponents: main\nSigned-By:\n{block}"
@@ -674,8 +857,13 @@ def _check_channel_roots_for_noop(
     if apt_fields.get("Version") != version:
         # Validly signed by our pinned key for another version (stale root) -> repair by publishing.
         return False
-    deb_pkgs = {pkg.arch: pkg for pkg in packages if pkg.format == "deb"}
-    deb_arches = sorted(deb_pkgs)
+    deb_pkgs_by_arch: dict[str, list[Package]] = {}
+    for pkg in sorted(
+        (p for p in packages if p.format == "deb"),
+        key=lambda p: (p.arch, p.name, p.source_name),
+    ):
+        deb_pkgs_by_arch.setdefault(pkg.arch, []).append(pkg)
+    deb_arches = sorted(deb_pkgs_by_arch)
     if apt_fields.get("Architectures") != " ".join(deb_arches) or apt_fields.get("Components") != "main":
         fail(f"live {apt_rel_path} for {version} has unexpected Architectures/Components")
     expected_apt_paths = {
@@ -691,7 +879,7 @@ def _check_channel_roots_for_noop(
     expected_inventory[apt_in_path] = sha256_bytes(in_bytes)
 
     for arch in deb_arches:
-        pkg = deb_pkgs[arch]
+        arch_pkgs = {pkg.source_name: pkg for pkg in deb_pkgs_by_arch[arch]}
         plain_key = f"main/binary-{arch}/Packages"
         gz_key = f"main/binary-{arch}/Packages.gz"
         plain_rel = f"{channel}/apt/dists/{channel}/{plain_key}"
@@ -706,61 +894,84 @@ def _check_channel_roots_for_noop(
             fail(f"live {plain_rel} disagrees with signed {apt_rel_path} for {version}")
         if len(g_bytes) != want_g_size or sha256_bytes(g_bytes) != want_g_sha:
             fail(f"live {gz_rel} disagrees with signed {apt_rel_path} for {version}")
+        # A Release that sends apt to the by-hash names serves them. One published before they existed does not, and is
+        # whole without them.
+        if apt_fields.get("Acquire-By-Hash") == "yes":
+            for index_rel, want_sha, index_bytes in ((plain_rel, want_p_sha, p_bytes), (gz_rel, want_g_sha, g_bytes)):
+                by_hash_rel = apt_by_hash_path(index_rel, want_sha)
+                st_h, h_bytes = source.get(by_hash_rel)
+                if st_h == 404:
+                    return False
+                if h_bytes != index_bytes:
+                    fail(f"live {by_hash_rel} disagrees with signed {apt_rel_path} for {version}")
+                expected_inventory[by_hash_rel] = want_sha
         try:
             if gzip.decompress(g_bytes) != p_bytes:
                 fail(f"live {gz_rel} decompressed bytes differ from {plain_rel}")
             stanzas = _parse_deb822_stanzas(p_bytes.decode("utf-8", "strict"))
         except (OSError, EOFError, UnicodeError) as exc:
             fail(f"live APT index {plain_rel}/{gz_rel} is unreadable: {exc}")
-        if len(stanzas) != 1:
-            fail(f"live {plain_rel} for {version} must contain 1 stanza, found {len(stanzas)}")
-        stanza = stanzas[0]
-        expected_filename = f"pool/main/o/olivares/{pkg.source_name}"
-        if (
-            stanza.get("Package") != pkg.name
-            or stanza.get("Architecture") != pkg.arch
-            or stanza.get("Version") != pkg.version
-            or stanza.get("Filename") != expected_filename
-            or stanza.get("SHA256") != pkg.sha256
-            or stanza.get("Size") != str(pkg.size)
-        ):
-            fail(f"live {plain_rel} stanza does not bind {pkg.source_name} at {version}")
+        if len(stanzas) != len(arch_pkgs):
+            fail(f"live {plain_rel} for {version} must contain {len(arch_pkgs)} stanza(s), found {len(stanzas)}")
+        seen_names: set[str] = set()
+        for stanza in stanzas:
+            asset_name = Path(stanza.get("Filename", "")).name
+            if asset_name in seen_names or asset_name not in arch_pkgs:
+                fail(f"live {plain_rel} stanza references unexpected or duplicate asset {asset_name!r} at {version}")
+            seen_names.add(asset_name)
+            pkg = arch_pkgs[asset_name]
+            expected_filename = f"pool/main/o/olivares/{pkg.source_name}"
+            if (
+                stanza.get("Package") != pkg.name
+                or stanza.get("Architecture") != pkg.arch
+                or stanza.get("Version") != pkg.version
+                or stanza.get("Filename") != expected_filename
+                or stanza.get("SHA256") != pkg.sha256
+                or stanza.get("Size") != str(pkg.size)
+            ):
+                fail(f"live {plain_rel} stanza does not bind {pkg.source_name} at {version}")
+            expected_inventory[f"{channel}/apt/{expected_filename}"] = pkg.sha256
         expected_inventory[plain_rel] = want_p_sha
         expected_inventory[gz_rel] = want_g_sha
-        expected_inventory[f"{channel}/apt/{expected_filename}"] = pkg.sha256
 
-    # --- (ii) APK: APKINDEX.tar.gz signature + parsed APKINDEX entry per arch ---
-    for pkg in sorted((p for p in packages if p.format == "apk"), key=lambda p: p.arch):
-        idx_rel = f"{channel}/apk/{pkg.arch}/APKINDEX.tar.gz"
+    # --- (ii) APK: APKINDEX.tar.gz signature + parsed APKINDEX entries per arch ---
+    apks_by_arch: dict[str, dict[str, Package]] = {}
+    for pkg in packages:
+        if pkg.format == "apk":
+            apks_by_arch.setdefault(pkg.arch, {})[pkg.version] = pkg
+    for arch, apks in sorted(apks_by_arch.items()):
+        idx_rel = f"{channel}/apk/{arch}/APKINDEX.tar.gz"
         st_idx, idx_bytes = source.get(idx_rel)
         if st_idx == 404:
             return False
         index_text = verifier.verify_apkindex(idx_bytes, apk_key_name)
         if index_text is None:
             fail(f"live {idx_rel} signature or archive framing failed verification against pinned APK key")
-        blocks = [b for b in re.split(r"\n\s*\n", index_text.strip()) if b.strip()]
-        if len(blocks) != 1:
-            fail(f"live {idx_rel} must contain 1 APKINDEX entry, found {len(blocks)}")
-        entry: dict[str, str] = {}
-        for line in blocks[0].splitlines():
-            if ":" not in line:
-                fail(f"live {idx_rel} contains a malformed APKINDEX line")
-            k, v = line.split(":", 1)
-            entry[k] = v
-        observed_base = re.sub(r"-r[0-9]+$", "", entry.get("V", ""))
-        if observed_base != version:
-            # Validly signed by our pinned APK key for another version (stale index) -> repair by publishing.
+        entries_by_version: dict[str, dict[str, str]] = {}
+        for block in re.split(r"\n\s*\n", index_text.strip()):
+            entry: dict[str, str] = {}
+            for line in block.splitlines():
+                if ":" not in line:
+                    fail(f"live {idx_rel} contains a malformed APKINDEX line")
+                k, v = line.split(":", 1)
+                entry[k] = v
+            if entry.get("V", "") in entries_by_version:
+                fail(f"live {idx_rel} repeats an APKINDEX entry: {entry.get('V')}")
+            entries_by_version[entry.get("V", "")] = entry
+        if set(entries_by_version) != set(apks):
+            # Validly signed by our pinned APK key for other versions (stale index) -> repair by publishing.
             return False
-        if (
-            entry.get("P") != pkg.name
-            or entry.get("V") != pkg.version
-            or entry.get("A") != pkg.arch
-            or entry.get("C") != pkg.apk_control_hash
-            or entry.get("S") != str(pkg.size)
-        ):
-            fail(f"live {idx_rel} entry does not bind {pkg.source_name} (C:/S:/A:/P:)")
+        for apk_version, pkg in sorted(apks.items()):
+            entry = entries_by_version[apk_version]
+            if (
+                entry.get("P") != pkg.name
+                or entry.get("A") != pkg.arch
+                or entry.get("C") != pkg.apk_control_hash
+                or entry.get("S") != str(pkg.size)
+            ):
+                fail(f"live {idx_rel} entry does not bind {pkg.source_name} (C:/S:/A:/P:)")
+            expected_inventory[canonical_path(channel, pkg, arch)] = pkg.sha256
         expected_inventory[idx_rel] = sha256_bytes(idx_bytes)
-        expected_inventory[f"{channel}/apk/{pkg.arch}/{pkg.name}-{pkg.version}.apk"] = pkg.sha256
 
     # --- (iii) RPM: repomd.xml, repomd.xml.asc, primary/filelists/other, delivery.json, checksums.txt ---
     for arch in rpm_tree_arches(packages):
@@ -853,27 +1064,20 @@ def _check_channel_roots_for_noop(
         for pkg_el in list(primary_root):
             if _local_name(pkg_el.tag) != "package":
                 continue
-            p_name = _child_text(pkg_el, "name") or ""
-            if not p_name or p_name in primary_pkgs:
-                fail(f"live {arch_prefix} primary metadata has missing or duplicate package {p_name!r}")
-            primary_pkgs[p_name] = pkg_el
+            p_file = _child_attr(pkg_el, "location", "href") or ""
+            if not p_file or p_file in primary_pkgs:
+                fail(f"live {arch_prefix} primary metadata has a missing or duplicate package location {p_file!r}")
+            primary_pkgs[p_file] = pkg_el
 
-        expected_names = {pkg.name for pkg in served}
-        if set(primary_pkgs) != expected_names:
-            # Validly signed repodata for another shape/version -> repair by publishing.
-            return False
-        oli_el = primary_pkgs.get("olivares")
-        oli_ver_el = next((c for c in list(oli_el) if _local_name(c.tag) == "version"), None) if oli_el is not None else None
-        if oli_ver_el is None or oli_ver_el.attrib.get("ver") != version:
-            # Validly signed repodata for an older version -> repair by publishing.
+        if set(primary_pkgs) != {pkg.source_name for pkg in served}:
+            # Validly signed repodata for another shape or other versions -> repair by publishing.
             return False
 
         for pkg in served:
-            pkg_el = primary_pkgs[pkg.name]
+            pkg_el = primary_pkgs[pkg.source_name]
             ver_el = next((c for c in list(pkg_el) if _local_name(c.tag) == "version"), None)
             chk_el = next((c for c in list(pkg_el) if _local_name(c.tag) == "checksum"), None)
             size_el = next((c for c in list(pkg_el) if _local_name(c.tag) == "size"), None)
-            loc_href = _child_attr(pkg_el, "location", "href") or ""
             arch_val = _child_text(pkg_el, "arch") or ""
             rel_rpm = f"{arch_prefix}/{pkg.source_name}"
             if (
@@ -883,7 +1087,7 @@ def _check_channel_roots_for_noop(
                 or int(ver_el.attrib.get("epoch", "0") or "0") != pkg.epoch
                 or ver_el.attrib.get("ver") != pkg.version
                 or ver_el.attrib.get("rel") != pkg.release
-                or loc_href != pkg.source_name
+                or (_child_text(pkg_el, "name") or "") != pkg.name
                 or chk_el.attrib.get("type") != "sha256"
                 or (chk_el.text or "").strip().lower() != live_rpm_digests.get(rel_rpm)
                 or (size_el is not None and size_el.attrib.get("package") != str(live_rpm_sizes.get(rel_rpm)))
@@ -912,19 +1116,19 @@ def _check_channel_roots_for_noop(
         del_pkgs = delivery["packages"]
         if not isinstance(del_pkgs, list) or len(del_pkgs) != len(served):
             return False
-        by_name: dict[str, dict[str, object]] = {}
+        by_file: dict[str, dict[str, object]] = {}
         for item in del_pkgs:
             if not isinstance(item, dict) or set(item) != DELIVERY_PACKAGE_FIELDS:
                 return False
-            by_name[str(item["name"])] = item
+            by_file[str(item["file"])] = item
         for pkg in served:
-            entry = by_name.get(pkg.name)
+            entry = by_file.get(pkg.source_name)
             rel_rpm = f"{arch_prefix}/{pkg.source_name}"
             if (
                 entry is None
+                or entry["name"] != pkg.name
                 or entry["nevra"] != rpm_nevra(pkg)
                 or entry["arch"] != pkg.arch
-                or entry["file"] != pkg.source_name
                 or entry["sha256"] != live_rpm_digests.get(rel_rpm)
             ):
                 return False
@@ -1033,6 +1237,8 @@ def inspect_channel(
     key_descriptor: Path | None,
     key_dir: Path | None,
     existing_rpm_out: Path | None,
+    previous_out: Path | None = None,
+    keep_previous: bool = True,
     readme: Path | None = None,
     user_file_origin: str = CANONICAL_ORIGIN,
 ) -> dict[str, object]:
@@ -1186,6 +1392,12 @@ def inspect_channel(
                         f"refusing to downgrade to {inventory}, which does not carry it"
                     )
 
+        # What the release before this one leaves in the indexes.
+        previous = take_previous_release(
+            source, verifier, manifests, version, previous_out or verifier.scratch / "previous-release", keep_previous
+        )
+        previous_version, previous_rows, previous_packages = previous or ("", [], [])
+
         # Inspect canonical RPM paths for this version: verify payload, cross-channel identity,
         # AND OpenPGP header signature under the pinned key before any reuse or noop claim.
         reused_rpms: dict[str, bytes] = {}
@@ -1204,7 +1416,7 @@ def inspect_channel(
                     all_packages_already_live = False
                     continue
                 live_body = rpm_body_bytes(r_bytes, f"live {rel_path}")
-                if live_body != release_body:
+                if live_body != release_body and not is_policy_built_again(r_bytes, release_raw):
                     fail(
                         f"live immutable RPM {rel_path} payload differs from authenticated release asset "
                         f"{pkg.source_name}; refusing overwrite"
@@ -1225,6 +1437,8 @@ def inspect_channel(
                     )
                 live_rpm_digests[rel_path] = sha256_bytes(r_bytes)
                 live_rpm_sizes[rel_path] = len(r_bytes)
+            if first_bytes is None and pkg.name in (POLICY_PACKAGE, APPLIANCE_POLICY_PACKAGE):
+                first_bytes = take_served_policy(source, verifier, manifests, pkg)
             if first_bytes is not None:
                 reused_rpms[pkg.source_name] = first_bytes
             else:
@@ -1242,11 +1456,7 @@ def inspect_channel(
             if pkg.format == "rpm":
                 continue
             for channel in CHANNELS:
-                rel_path = (
-                    f"{channel}/apt/pool/main/o/olivares/{pkg.source_name}"
-                    if pkg.format == "deb"
-                    else f"{channel}/apk/{pkg.arch}/{pkg.name}-{pkg.version}.apk"
-                )
+                rel_path = canonical_path(channel, pkg, pkg.arch)
                 st_p, p_bytes = source.get(rel_path)
                 if st_p == 404:
                     all_packages_already_live = False
@@ -1285,9 +1495,31 @@ def inspect_channel(
         ):
             is_exact_noop = True
             expected_inventory: dict[str, str] = {}
+            served_rpm_digests, served_rpm_sizes = dict(live_rpm_digests), dict(live_rpm_sizes)
             for channel in CHANNELS:
+                for row in previous_rows:
+                    path = str(in_channel(row, channel)["repo_path"])
+                    st_p, p_bytes = source.read_once(path)
+                    if st_p == 404:
+                        is_exact_noop = False
+                    elif (sha256_bytes(p_bytes), len(p_bytes)) != (row["sha256"], row["size"]):
+                        fail(f"live {path} is not the file the signed manifests record for {previous_version}")
+                    elif row["format"] == "rpm":
+                        served_rpm_digests[path], served_rpm_sizes[path] = str(row["sha256"]), len(p_bytes)
+            for channel in CHANNELS if is_exact_noop else ():
                 manifest = manifests[channel]
                 assert manifest is not None
+                kept = manifest.get("previous")
+                if (kept is None) != (previous is None) or (
+                    kept is not None
+                    and (
+                        kept["version"] != previous_version
+                        or sorted(kept["packages"], key=lambda row: row["repo_path"])
+                        != [in_channel(row, channel) for row in previous_rows]
+                    )
+                ):
+                    is_exact_noop = False
+                    break
                 if manifest.get("generated_from") != {
                     "checksums": "checksums.txt",
                     "checksums_sha256": checksums_sha,
@@ -1309,15 +1541,8 @@ def inspect_channel(
                 expected_by_path: dict[str, tuple[str, str, str, str, str]] = {}
                 for spec in expected_specs:
                     pkg = pkg_by_asset[spec.asset]
-                    if spec.format == "apt":
-                        rp = f"{channel}/apt/pool/main/o/olivares/{pkg.source_name}"
-                        want_ver = pkg.version
-                    elif spec.format == "apk":
-                        rp = f"{channel}/apk/{spec.tree_arch}/{pkg.name}-{pkg.version}.apk"
-                        want_ver = pkg.version
-                    else:
-                        rp = f"{channel}/rpm/{spec.tree_arch}/{pkg.source_name}"
-                        want_ver = f"{pkg.version}-{pkg.release}"
+                    rp = canonical_path(channel, pkg, spec.tree_arch)
+                    want_ver = package_record_version(pkg)
                     expected_by_path[rp] = (spec.format, spec.asset, spec.asset_arch, spec.internal_arch, want_ver)
 
                 live_pkgs = manifest.get("packages")
@@ -1369,9 +1594,9 @@ def inspect_channel(
                     verifier,
                     channel,
                     version,
-                    packages,
-                    live_rpm_digests,
-                    live_rpm_sizes,
+                    [*packages, *previous_packages],
+                    served_rpm_digests,
+                    served_rpm_sizes,
                     expected_apk_name,
                     expected_inventory,
                 ):
@@ -1408,6 +1633,7 @@ def inspect_channel(
             return {
                 "action": "noop",
                 "version": version,
+                "previous_version": previous_version,
                 "inventory": inventory,
                 "existing_rpm_count": len(reused_rpms),
                 "reused_rpms": sorted(reused_rpms),
@@ -1421,6 +1647,7 @@ def inspect_channel(
             return {
                 "action": "publish",
                 "version": version,
+                "previous_version": previous_version,
                 "inventory": inventory,
                 "existing_rpm_count": len(reused_rpms),
                 "reused_rpms": sorted(reused_rpms),
@@ -1435,6 +1662,7 @@ def inspect_channel(
         return {
             "action": "publish",
             "version": version,
+            "previous_version": previous_version,
             "inventory": inventory,
             "existing_rpm_count": 0,
             "reused_rpms": [],
@@ -1469,6 +1697,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--key-dir", type=Path, default=None)
     parser.add_argument("--readme", type=Path, default=None, help="README.md whose install blocks must appear on index.html.")
     parser.add_argument("--existing-rpm-out", type=Path, default=None)
+    parser.add_argument(
+        "--previous-out",
+        type=Path,
+        default=None,
+        help="New directory for the release published before this one, for render-package-repositories.py --previous-dir.",
+    )
+    parser.add_argument(
+        "--keep-previous",
+        choices=("true", "false"),
+        default="true",
+        help="false leaves the release before this one out of the indexes, for one that must not be offered any more.",
+    )
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--json-out", type=Path, default=None)
     parser.add_argument("--step-summary", type=Path, default=None)
@@ -1492,6 +1732,8 @@ def main(argv: list[str] | None = None) -> int:
             key_descriptor=args.key_descriptor,
             key_dir=args.key_dir,
             existing_rpm_out=args.existing_rpm_out,
+            previous_out=args.previous_out,
+            keep_previous=args.keep_previous == "true",
             readme=args.readme,
             user_file_origin=args.user_file_origin,
         )
@@ -1508,18 +1750,23 @@ def main(argv: list[str] | None = None) -> int:
     existing_dir = ""
     if int(result["existing_rpm_count"]) > 0 and args.existing_rpm_out is not None:
         existing_dir = str(args.existing_rpm_out)
+    previous_version = str(result["previous_version"])
+    previous_dir = str(args.previous_out) if previous_version and args.previous_out is not None else ""
     if args.github_output is not None:
         with args.github_output.open("a", encoding="utf-8") as handle:
             handle.write(f"action={result['action']}\n")
             handle.write(f"existing_rpm_count={result['existing_rpm_count']}\n")
             handle.write(f"existing_rpm_dir={existing_dir}\n")
+            handle.write(f"previous_version={previous_version}\n")
+            handle.write(f"previous_dir={previous_dir}\n")
             handle.write(f"reason={result['reason']}\n")
+    keeps = f"; the indexes keep {previous_version or 'no earlier release'} beside it"
     if args.json_out is not None:
         args.json_out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if args.step_summary is not None:
         with args.step_summary.open("a", encoding="utf-8") as handle:
-            handle.write(f"- Live channel inspection (`{args.version}`, `{args.inventory}`): **{result['action']}** — {result['reason']}\n")
-    print(f"inspect-package-channel: {str(result['action']).upper()} — {result['reason']}")
+            handle.write(f"- Live channel inspection (`{args.version}`, `{args.inventory}`): **{result['action']}** — {result['reason']}{keeps}\n")
+    print(f"inspect-package-channel: {str(result['action']).upper()} — {result['reason']}{keeps}")
     return 0
 
 

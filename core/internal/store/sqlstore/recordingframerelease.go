@@ -761,7 +761,7 @@ func verifyReservedRecordingPurge(ctx context.Context, tx *sql.Tx, dia dialect.D
 		dialect.RecordingPurgeRole, dialect.RecordingFrameReleaseFn, dialect.RecordingFrameReleaseBody,
 		dialect.RecordingFrameReleaseConfig).Scan(&exact)
 	if err != nil {
-		return fmt.Errorf("%w: the reserved %s family is present and could not be read: %v. Nothing has been created or altered",
+		return fmt.Errorf("%w: the reserved %s family is present and could not be read: %w. Nothing has been created or altered",
 			ErrGuardManifestNoEdge, recordingPurgeFamily, err)
 	}
 	if !exact {

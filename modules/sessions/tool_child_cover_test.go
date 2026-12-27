@@ -62,9 +62,23 @@ func withHostWithoutMountNamespaces(t *testing.T) {
 		if len(m.Isolate) == 0 {
 			return nil
 		}
-		return fmt.Errorf("%w: user namespaces refused on this host", confine.ErrMountsUnavailable)
+		return fmt.Errorf("%w: fork/exec /proc/self/exe: operation not permitted", confine.ErrMountsUnavailable)
 	}
 	t.Cleanup(func() { toolChildCommand, wrapMounts = savedCommand, savedWrap })
+}
+
+// serverOfPeople makes the server one of n active people for the rest of the test, as the
+// composition root names it (UseServerPeople) and, when m is given, as that module asks it.
+// The count is the process's: a test that sets it does not run in parallel.
+func serverOfPeople(t *testing.T, m *Module, n int) {
+	t.Helper()
+	count := func(context.Context, int) (int, bool, error) { return n, n > 1, nil }
+	if m != nil {
+		m.ActiveUserCount = count
+	}
+	saved := serverPeople.Load()
+	UseServerPeople(count)
+	t.Cleanup(func() { serverPeople.Store(saved) })
 }
 
 // On a server of two or more people, a tool's login, sign-in check, probe or version check that
@@ -72,12 +86,15 @@ func withHostWithoutMountNamespaces(t *testing.T) {
 // refusal names the cause and the remedy. A server of one person runs it as before and says
 // what is missing; so does a command an administrator runs on the host itself.
 func TestAToolChildIsRefusedBesideOtherPeoplesHomesWhenTheHostCannotWallIt(t *testing.T) {
+	savedDeployment := deploymentOfEngine
+	t.Cleanup(func() { deploymentOfEngine = savedDeployment })
+	deploymentOfEngine = func() string { return DeploymentContainer }
 	for name, host := range map[string]struct {
 		setup  func(*testing.T)
 		remedy string
 	}{
-		"no Landlock":                  {withHostThatCannotConfine, "enable Landlock"},
-		"no user and mount namespaces": {withHostWithoutMountNamespaces, "allow unprivileged user and mount namespaces"},
+		"no Landlock":                  {withHostThatCannotConfine, "enable Landlock on the engine host and run olivares doctor"},
+		"no user and mount namespaces": {withHostWithoutMountNamespaces, "--security-opt seccomp=olivares-sessions.json"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host.setup(t)
@@ -86,8 +103,8 @@ func TestAToolChildIsRefusedBesideOtherPeoplesHomesWhenTheHostCannotWallIt(t *te
 
 			serverOfPeople(t, nil, 2)
 			_, _, _, err := ConfinedToolCommand(context.Background(), ServerToolChild, toolChildWhat, data, policy, "true")
-			if !errors.Is(err, ErrToolChildNotWalled) || !strings.Contains(err.Error(), host.remedy) || !strings.Contains(err.Error(), "olivares doctor") {
-				t.Fatalf("two people: err = %v, want the refusal with %q and olivares doctor", err, host.remedy)
+			if !errors.Is(err, ErrToolChildNotWalled) || !strings.Contains(err.Error(), host.remedy) {
+				t.Fatalf("two people: err = %v, want the refusal with %q", err, host.remedy)
 			}
 			cmd, _, releaseAdmin, err := ConfinedToolCommand(context.Background(), HostAdministratorToolChild, toolChildWhat, data, policy, "true")
 			if err != nil || cmd == nil {
@@ -159,6 +176,7 @@ func TestEveryConfinedChildGoesThroughTheCover(t *testing.T) {
 		"modules/sessions/tool_child_cover.go:var toolChildCommand": "ConfinedToolCommand's constructor: it applies coverPeoplesHomes",
 		"modules/sessions/run_folder_git.go:folderGit.start":        "the server's git in a held folder: it applies coverPeoplesHomes",
 		"core/runtime/documents/convert.go:MarkdownWithOCR":         "the packaged document converter (MarkItDown), fixed code run offline on the bytes of one upload with nothing granted but system directories; no person's program, and core cannot name the folders of people's homes (it never imports modules): Landlock denies it listing and reading the data directory, and the converter's only output is the text of that one document",
+		"core/runtime/sandboxrt/confined.go:guestCommand":           "the red team's probe, this same binary and no person's program, run offline with nothing writable; Landlock lets it read its own program and the certificate authorities, not the data directory with the people's homes; core cannot name those folders",
 		"core/runtime/plugjail/plugjail_linux.go:applyOS":           "a server plugin an administrator installed, no person's program: run under another user than the engine's when the engine is root (the people's homes are 0700 to the engine's user), confined by Landlock to its own roots; core cannot name the folders of people's homes",
 	}
 	root := filepath.Join("..", "..")

@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // Where the system says what is mounted and what it mounts. Variables so a test can stand for a
@@ -167,7 +169,7 @@ func declaredMounts() map[string]declared {
 				continue
 			}
 			p = filepath.Clean(p)
-			d := declared{DeclaredBy: fstabPath, Mount: "sudo mount " + p,
+			d := declared{DeclaredBy: fstabPath, Mount: "sudo mount " + hostcmd.Word(p),
 				Undeclare: "remove its line from " + fstabPath + ", then sudo systemctl daemon-reload"}
 			if d.Absent = absentDisk(unescapeMountPath(f[0])); d.Absent != "" {
 				d.Mount = ""
@@ -194,8 +196,8 @@ func declaredMounts() map[string]declared {
 				if _, seen := out[p]; seen {
 					continue
 				}
-				d := declared{DeclaredBy: "the systemd unit " + name, Mount: "sudo systemctl start " + name,
-					Undeclare: disable + name}
+				d := declared{DeclaredBy: "the systemd unit " + name, Mount: "sudo systemctl start " + hostcmd.Word(name),
+					Undeclare: disable + hostcmd.Word(name)}
 				if d.Absent = absentDisk(what); d.Absent != "" {
 					d.Mount = ""
 				}

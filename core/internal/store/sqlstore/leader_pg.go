@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -82,6 +83,11 @@ type lockBackend interface {
 	// is this backend. It returns the persisted epoch, which is the truth a
 	// polling-lag local cache cannot provide.
 	verifyHeldEpoch(ctx context.Context) (uint64, error)
+	// ledElsewhere reports whether the last acquisition the cluster recorded is another node's. Only
+	// a node that has led asks, so its own was the last one once. The epoch says nothing here: after a
+	// failover of the database to a copy without this node's acquisition, the next one gets the same
+	// number, or a lower one. It reads on the held lock session when there is one.
+	ledElsewhere(ctx context.Context) (bool, error)
 	// unlock releases the lock and closes the held session. Idempotent: a no-op
 	// when no session is held.
 	unlock(ctx context.Context) error
@@ -110,9 +116,19 @@ type pgElector struct {
 
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	// watchers are told of each change of leadership (WatchLeadership), by registration order.
+	watchMu  sync.Mutex
+	watchers []*func(store.Leadership)
+	// lost is set from the moment this node loses leadership until it leads again or sees another
+	// node lead. Only the goroutine that runs the election touches it (Run, then tick).
+	lost bool
 }
 
-var _ elector = (*pgElector)(nil)
+var (
+	_ elector                 = (*pgElector)(nil)
+	_ store.LeadershipWatcher = (*pgElector)(nil)
+)
 
 // newPGElector builds the Postgres elector with the real backend: a dedicated,
 // single-connection pool opened from the direct control DSN (OLIVARES_PG_DIRECT_DSN
@@ -254,6 +270,13 @@ func (e *pgElector) tryBecomeLeader(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("leader-election: acquire: %w", err)
 	}
+	// Before this node's own acquisition is recorded, which would hide the other node's.
+	if err := e.lookElsewhere(ctx); err != nil {
+		if held {
+			_ = e.backend.unlock(ctx)
+		}
+		return false, err
+	}
 	if !held {
 		return false, nil
 	}
@@ -323,7 +346,52 @@ func (e *pgElector) tryBecomeLeader(ctx context.Context) (bool, error) {
 	e.epoch.Store(ep)
 	e.leader.Store(true)
 	e.promoting.Store(false)
+	e.lost = false
+	e.tellLeadership(store.LeadershipHere)
 	return true, nil
+}
+
+// WatchLeadership implements store.LeadershipWatcher.
+func (e *pgElector) WatchLeadership(fn func(store.Leadership)) (stop func()) {
+	mine := &fn
+	e.watchMu.Lock()
+	defer e.watchMu.Unlock()
+	e.watchers = append(slices.Clone(e.watchers), mine)
+	return func() {
+		e.watchMu.Lock()
+		defer e.watchMu.Unlock()
+		e.watchers = slices.DeleteFunc(slices.Clone(e.watchers), func(w *func(store.Leadership)) bool { return w == mine })
+	}
+}
+
+// tellLeadership calls every watcher, outside watchMu so that one may stop watching from its call.
+func (e *pgElector) tellLeadership(now store.Leadership) {
+	e.watchMu.Lock()
+	watchers := e.watchers
+	e.watchMu.Unlock()
+	for _, fn := range watchers {
+		(*fn)(now)
+	}
+}
+
+// lookElsewhere tells the watchers, once, that another node has led since this one lost leadership.
+// A lock this node cannot take does not say so by itself: the server may still hold it for this
+// node's own dead session, for as long as it takes to notice.
+func (e *pgElector) lookElsewhere(ctx context.Context) error {
+	if !e.lost {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, e.poll)
+	defer cancel()
+	elsewhere, err := e.backend.ledElsewhere(ctx)
+	if err != nil {
+		return err
+	}
+	if elsewhere {
+		e.lost = false
+		e.tellLeadership(store.LeadershipElsewhere)
+	}
+	return nil
 }
 
 // loopBody maintains leadership: a leader re-checks its lock session is alive
@@ -365,6 +433,9 @@ func (e *pgElector) tick(ctx context.Context) {
 			// (or will be when Postgres reaps the dead session), so a standby can take
 			// over; we just stop pretending to be leader.
 			e.leader.Store(false)
+			e.lost = true
+			// Before the unlock, which may wait on a server that does not answer.
+			e.tellLeadership(store.LeadershipLost)
 			_ = e.backend.unlock(ctx)
 			e.log.Warn("leader-election: lost the lock session; stepped down to standby (a healthy node will take over)", "err", err)
 		}
@@ -744,7 +815,9 @@ func newPGLockBackend(dsn, ownerDSN string) (*pgLockBackend, error) {
 		db:     db,
 		dsn:    dsn,
 		ddlDSN: ddlDSN,
-		holder: fmt.Sprintf("%s/%d", host, os.Getpid()),
+		// Servers in containers can share a host name and a process number, and what another node
+		// did is told by this name (ledElsewhere, verifyHeldEpoch).
+		holder: fmt.Sprintf("%s/%d/%s", host, os.Getpid(), model.NewID()),
 		sess:   make(chan struct{}, 1),
 		killer: killer,
 	}
@@ -946,6 +1019,30 @@ func (b *pgLockBackend) verifyHeldEpoch(ctx context.Context) (uint64, error) {
 		return 0, fmt.Errorf("leader-election: persisted holder is %q, not this node (%q): leadership moved", holder, b.holder)
 	}
 	return uint64(epoch), nil
+}
+
+// ledElsewhere reads the epoch row. The held lock session is the pool's only connection, so a node
+// that holds it must ask there: the pool would wait for a second one forever.
+func (b *pgLockBackend) ledElsewhere(ctx context.Context) (bool, error) {
+	if err := b.acquireSession(ctx); err != nil {
+		return false, err
+	}
+	defer b.releaseSession()
+	b.mu.Lock()
+	conn := b.conn
+	b.mu.Unlock()
+	query := b.db.QueryRowContext
+	if conn != nil {
+		query = conn.QueryRowContext
+	}
+	var elsewhere bool
+	if err := query(ctx,
+		fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE id = 1 AND holder <> $1)", leaderEpochTable),
+		b.holder,
+	).Scan(&elsewhere); err != nil {
+		return false, fmt.Errorf("leader-election: read the last acquisition: %w", err)
+	}
+	return elsewhere, nil
 }
 
 func (b *pgLockBackend) unlock(ctx context.Context) error {

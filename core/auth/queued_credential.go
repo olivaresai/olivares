@@ -84,6 +84,9 @@ func (a *Authenticator) RevalidateQueuedCredential(ctx context.Context, q Queued
 	if err != nil {
 		return p, err
 	}
+	if err := a.agentsMayAct(ctx, p.agents); err != nil {
+		return Principal{}, err
+	}
 	return a.withFreshness(ctx, p), nil
 }
 

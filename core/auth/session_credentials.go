@@ -27,11 +27,13 @@ type SessionScope struct {
 	WorkspaceID model.ID
 	FolderRef   string
 	FolderPath  string
-	SessionRef  string
-	RunRef      string
-	AgentRef    string
-	Holder      string
-	Fence       int64
+	// HostFolderPath is FolderPath as this engine's host names it; empty for a run elsewhere.
+	HostFolderPath string
+	SessionRef     string
+	RunRef         string
+	AgentRef       string
+	Holder         string
+	Fence          int64
 	// StopEpoch is resolved by the issuer from persisted kill-switch history.
 	// It prevents a stopped generation from recovering when the stop is cleared.
 	StopEpoch string
@@ -133,11 +135,11 @@ func NewSessionCredentials(a *Authenticator, validate SessionValidator, changed 
 func (c *SessionCredentials) Mint(ctx context.Context, launcher Principal, scope SessionScope) (string, error) {
 	scope.AllowedTools = slices.Clone(scope.AllowedTools)
 	ref, ok := launcher.Ref()
-	if !ok || launcher.IsPurposeRestricted() || scope.TenantID.IsZero() || scope.TenantID.IsSystem() || scope.WorkspaceID.IsZero() || scope.SessionRef == "" || scope.RunRef == "" || scope.FolderRef == "" || c.authr == nil || c.validate == nil {
+	if !ok || launcher.IsPurposeRestricted() || (launcher.scheduleLaunchRun != "" && launcher.scheduleLaunchRun != scope.RunRef) || scope.TenantID.IsZero() || scope.TenantID.IsSystem() || scope.WorkspaceID.IsZero() || scope.SessionRef == "" || scope.RunRef == "" || scope.FolderRef == "" || c.authr == nil || c.validate == nil {
 		return "", ErrUnauthenticated
 	}
 	c.authr.ownerRenewal.RLock()
-	p, _, err := c.refresh(ctx, ref)
+	p, _, err := c.refresh(ctx, ref, scope)
 	c.authr.ownerRenewal.RUnlock()
 	if err != nil {
 		if errors.Is(err, errSessionOwnerRevisionChanged) {
@@ -163,7 +165,7 @@ func (c *SessionCredentials) Mint(ctx context.Context, launcher Principal, scope
 	// before publishing; a concurrent renewal cannot admit a stale new launch.
 	c.authr.ownerRenewal.RLock()
 	defer c.authr.ownerRenewal.RUnlock()
-	p, seal, err := c.refresh(ctx, ref)
+	p, seal, err := c.refresh(ctx, ref, scope)
 	if err != nil {
 		if errors.Is(err, errSessionOwnerRevisionChanged) {
 			err = ErrUnauthenticated
@@ -245,7 +247,7 @@ func (c *SessionCredentials) LauncherForRun(ctx context.Context, session Princip
 		return Principal{}, err
 	}
 	c.authr.ownerRenewal.RLock()
-	p, seal, err := c.refresh(ctx, item.launcher)
+	p, seal, err := c.refresh(ctx, item.launcher, item.scope)
 	c.authr.ownerRenewal.RUnlock()
 	if err == nil && seal != item.seal {
 		err = ErrUnauthenticated
@@ -283,6 +285,21 @@ func (c *SessionCredentials) ResolveRun(ctx context.Context, tenant model.Tenant
 	return c.resolve(ctx, hash, true)
 }
 
+// PersonOfRun names who launched or last resumed the run: the credential its spend is
+// recorded for (ResolveRun). It reads what the last Mint kept, asks no store and ends
+// nothing, so it is safe on a path that holds the run; it says who, never that they still
+// may. ok is false when this issuer holds no owner for the run.
+func (c *SessionCredentials) PersonOfRun(tenant model.TenantID, runRef string) (PersonRef, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	hash, ok := c.runs[sessionRunKey{tenant, runRef}]
+	item, exists := c.entries[hash]
+	if !ok || !exists {
+		return PersonRef{}, false
+	}
+	return PersonRefOf(item.ceiling), true
+}
+
 // CheckOwnerAccess is the runtime's active lifecycle check, independent of tool
 // activity. It refreshes the original launch credential through its existing
 // native reconstruction and returns only the captured scope
@@ -317,10 +334,11 @@ func (c *SessionCredentials) CheckOwnerAccess(ctx context.Context, tenant model.
 	// A refused native credential can already have revoked this generation; that
 	// must not hide an idle owned process. The same reconstruction supports user
 	// logins and standalone tokens, and preserves standing retirement floors.
-	p, seal, err := c.refresh(ctx, item.launcher)
+	p, seal, err := c.refresh(ctx, item.launcher, item.scope)
 	if err == nil && seal != item.seal {
 		err = ErrUnauthenticated
 	}
+	user = accessLostBy(err, user)
 	ended := errors.Is(err, ErrUnauthenticated) || errors.Is(err, store.ErrNotFound)
 	expired := !c.authr.clock.Now().Time().Before(item.expires)
 	if expired && errors.Is(err, errSessionOwnerRevisionChanged) {
@@ -396,7 +414,7 @@ func (c *SessionCredentials) resolve(ctx context.Context, hash [32]byte, confine
 	if !c.authr.clock.Now().Time().Before(item.expires) {
 		err = ErrSessionCredentialExpired
 	} else {
-		p, seal, err = c.refresh(ctx, item.launcher)
+		p, seal, err = c.refresh(ctx, item.launcher, item.scope)
 	}
 	c.authr.ownerRenewal.RUnlock()
 	if err == nil && seal != item.seal {
@@ -409,6 +427,7 @@ func (c *SessionCredentials) resolve(ctx context.Context, hash [32]byte, confine
 	if user == "" {
 		user = item.ceiling.UserID.String()
 	}
+	user = accessLostBy(err, user)
 	if !errors.Is(err, ErrSessionCredentialExpired) && (errors.Is(err, ErrUnauthenticated) || errors.Is(err, store.ErrNotFound)) {
 		err = ErrSessionAccessEnded
 	}
@@ -617,7 +636,10 @@ func narrowSessionLauncherPrincipal(live, ceiling Principal, scope SessionScope,
 	return p, err
 }
 
-func (c *SessionCredentials) refresh(ctx context.Context, ref PrincipalRef) (Principal, string, error) {
+// refresh rebuilds the launcher's current authority from its stored credential. A session
+// runs as an agent: once that agent is stopped, or the one whose token launched it may no
+// longer act, the launch credential is refused with it.
+func (c *SessionCredentials) refresh(ctx context.Context, ref PrincipalRef, scope SessionScope) (Principal, string, error) {
 	var p Principal
 	var seal string
 	err := c.authr.st.AuthView(ctx, func(as store.AuthScope) error {
@@ -654,12 +676,16 @@ func (c *SessionCredentials) refresh(ctx context.Context, ref PrincipalRef) (Pri
 		}
 		return err
 	})
+	if err == nil {
+		err = c.authr.agentsMayAct(ctx, append(slices.Clip(p.agents), credentialAgent{tenant: scope.TenantID, ref: scope.AgentRef}))
+	}
 	return p, seal, err
 }
 
 func narrowSessionPrincipal(p, ceiling Principal, scope SessionScope) (Principal, error) {
 	tenant := scope.TenantID
-	if p.IsPurposeRestricted() || ceiling.ExcludedFrom(tenant) || (!p.SessionScope().IsZero() && p.SessionScope() != tenant) {
+	if p.IsPurposeRestricted() || ceiling.ExcludedFrom(tenant) || (!p.SessionScope().IsZero() && p.SessionScope() != tenant) ||
+		(p.scheduleLaunchRun != "" && p.scheduleLaunchRun != scope.RunRef) {
 		return Principal{}, ErrUnauthenticated
 	}
 	role, ok := p.RoleIn(tenant)
@@ -699,12 +725,15 @@ func narrowSessionPrincipal(p, ceiling Principal, scope SessionScope) (Principal
 	// The subject closure must stay identical to launch. Intersecting subjects
 	// can hide a newly joined group's live forbid; carrying additions can widen
 	// grants. Refuse the generation so resume can mint the current closure.
+	// The groups that only bind a token (RestrictingGroupsIn) stay beside them as they
+	// are now: they grant nothing, so a change in them ends no session.
 	p.groups = map[model.TenantID][]string{tenant: p.GroupsIn(tenant)}
 	p.confined = map[model.TenantID]model.ID{tenant: scope.WorkspaceID}
 	if p.AAL > ceiling.AAL {
 		p.AAL = ceiling.AAL
 	}
 	p.credentialRef = PrincipalRef{}
+	p.scheduleLaunchRun = ""
 	p.AgentIdentity = scope.AgentRef
 	p.SessionIdentity = scope.SessionRef
 	p.SessionWorkspaceID = scope.WorkspaceID

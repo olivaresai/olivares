@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tarfile
@@ -47,7 +48,7 @@ PACKED = ('rodataA', 'rodataB')
 CARRIED = ('*tls.newSession2TicketStateFromBytes', 'h1:hSWxLTAI56Qd9xYz7Kp2Lm4Nb8Vc3Rf1Tg=',
            'AAAAEAAAAGxvY2FsaG9zdDo4MDgwL2FwaS92MQ')
 GO_TARGETS = (('linux', 'amd64'), ('linux', 'arm64'), ('darwin', 'arm64'), ('windows', 'amd64'))
-CHECKER_FILES = ('check-artifact-secrets.py', 'package_repository_lib.py', 'artifact-secrets.toml',
+CHECKER_FILES = ('check-artifact-secrets.py', 'scan-secrets.py', 'package_repository_lib.py', 'artifact-secrets.toml',
                  'artifact-secrets-exemptions.json')
 
 
@@ -297,7 +298,7 @@ class ArtifactSecrets(unittest.TestCase):
         checkout = self.scratch / 'checkout'
         scripts = checkout / 'scripts'
         scripts.mkdir(parents=True)
-        for name in ('check-artifact-secrets.py', 'artifact-secrets.toml',
+        for name in ('check-artifact-secrets.py', 'scan-secrets.py', 'artifact-secrets.toml',
                      'artifact-secrets-binary.toml', 'package_repository_lib.py'):
             shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
         row = {'rule': 'github-pat', 'member_role': 'engine binary olivares',
@@ -331,6 +332,72 @@ class ArtifactSecrets(unittest.TestCase):
         encoded = base64.b64encode(('token=' + CANARY).encode()).decode('ascii')
         self.assertEqual(attempt([encoded]), 1, 'a decoded finding must not use a raw secret pin')
 
+    def documents_fixture(self):
+        """A checkout with its own list, which names one upstream file that holds a finding, and a package builder."""
+        checkout = self.scratch / 'checkout'
+        (checkout / 'scripts').mkdir(parents=True)
+        (checkout / 'packaging/documents').mkdir(parents=True)
+        for name in (*CHECKER_FILES, 'artifact-secrets-binary.toml'):
+            shutil.copyfile(ROOT / 'scripts' / name, checkout / 'scripts' / name)
+        upstream = ('key = "' + CANARY + '"\n').encode()
+        self.rows = [{'package': 'olivares-documents', 'arch': arch, 'origin': 'PyPI x.whl, sha256 ' + 'a' * 64,
+                      'files': {'lib/x.py': hashlib.sha256(upstream).hexdigest()}} for arch in ('amd64', 'arm64')]
+
+        def judge(files, asset='olivares-documents_1.0.6_linux_amd64.deb', rows=None):
+            (checkout / 'packaging/documents/public-files.json').write_text(json.dumps(self.rows if rows is None else rows))
+            path = self.scratch / asset
+            data = b'!<arch>\n'
+            for name, body in (('debian-binary', b'2.0\n'), ('data.tar.gz', gzip.compress(tar_bytes(files)))):
+                data += f'{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n'.encode() + body + b'\n' * (len(body) % 2)
+            path.write_bytes(data)
+            result = subprocess.run([sys.executable, str(checkout / 'scripts' / CHECK.name), str(path)],
+                                    capture_output=True, text=True)
+            self.assertNotIn(CANARY, result.stdout + result.stderr)
+            self.assertNotIn(AWS_CANARY, result.stdout + result.stderr)
+            return result
+
+        return upstream, judge
+
+    def test_a_listed_upstream_file_passes_only_as_the_same_whole_file(self):
+        upstream, judge = self.documents_fixture()
+        path = 'usr/lib/olivares/markitdown/lib/x.py'
+        self.assertEqual(judge({path: upstream}).returncode, 0)
+        self.assertEqual(judge({'usr/share/doc/copy.txt': upstream}).returncode, 0, 'the bytes admit it, not the path')
+        # The changed byte is outside the finding: the finding itself is the listed file's.
+        changed = judge({path: upstream + b'#', 'listed': upstream})
+        self.assertEqual(changed.returncode, 1, changed.stderr)
+        self.assertNotIn('unused-public-file', changed.stderr)
+        self.assertEqual(judge({path: upstream, 'usr/lib/olivares/markitdown/lib/y.py': b'key = "' + CANARY.encode() + b'"'}).returncode, 1,
+                         'a key beside the listed file')
+        self.assertEqual(judge({path: upstream, 'key.pem': synthetic_rsa_pem()}).returncode, 1, 'a private key beside it')
+        self.assertEqual(judge({path: upstream + synthetic_rsa_pem().encode()}).returncode, 1, 'a private key in it')
+
+    def test_a_listed_upstream_file_is_refused_in_every_other_asset(self):
+        upstream, judge = self.documents_fixture()
+        for asset in ('olivares_1.0.6_linux_amd64.deb', 'olivares-documents_1.0.6_linux_amd64.deb.zip',
+                      'x-olivares-documents_1.0.6_linux_amd64.deb', 'olivares-documents_1.0.6_linux_riscv64.deb'):
+            with self.subTest(asset=asset):
+                self.assertNotEqual(judge({'lib/x.py': upstream}, asset).returncode, 0)
+        # One architecture's row says nothing about the other's package.
+        only_arm = [dict(self.rows[0], files={'lib/clean.py': hashlib.sha256(b'clean').hexdigest()}), self.rows[1]]
+        self.assertEqual(judge({'lib/x.py': upstream, 'lib/clean.py': b'clean'}, rows=only_arm).returncode, 1)
+
+    def test_a_list_row_nothing_uses_is_refused(self):
+        upstream, judge = self.documents_fixture()
+        absent = dict(self.rows[0], files={**self.rows[0]['files'], 'lib/gone.py': 'b' * 64})
+        result = judge({'lib/x.py': upstream}, rows=[absent, self.rows[1]])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('unused-public-file', result.stderr)
+
+    def test_a_malformed_list_blocks(self):
+        upstream, judge = self.documents_fixture()
+        good = self.rows[0]
+        for rows in ([], {}, [self.rows[1]], [dict(good, arch='all')], [dict(good, package='olivares')],
+                     [dict(good, files={})], [dict(good, files={'lib/x.py': '*'})], [dict(good, origin='somewhere')],
+                     [{key: value for key, value in good.items() if key != 'origin'}], [dict(good, path='lib/')]):
+            with self.subTest(rows=str(rows)[:120]):
+                self.assertEqual(judge({'lib/x.py': upstream}, rows=rows).returncode, 2)
+
     def test_renamed_release_archive_keeps_pinned_member(self):
         attempt, _ = self.pinned_fixture()
         self.assertEqual(attempt([CANARY], archive_name='olivares_1.0.0_linux_amd64.tar.gz'), 0)
@@ -338,7 +405,7 @@ class ArtifactSecrets(unittest.TestCase):
 
     def test_source_and_inline_exemptions_do_not_apply(self):
         path = self.scratch / 'fixture.txt'
-        path.write_text('token=' + CANARY + ' # gitleaks:allow\n')
+        path.write_text('token=' + CANARY + ' # gitleaks' ':allow\n')
         (self.scratch / '.gitleaksignore').write_text('*\n')
         env = dict(os.environ, GITLEAKS_CONFIG_TOML='[allowlist]\npaths=[".*"]')
         self.assertEqual(self.check(path, env=env).returncode, 1)
@@ -349,6 +416,171 @@ class ArtifactSecrets(unittest.TestCase):
                 path = self.scratch / name
                 path.write_text('token=' + CANARY)
                 self.assertEqual(self.check(path).returncode, 1)
+
+    def test_a_secret_that_gitleaks_alone_passes_over_blocks(self):
+        # Across the end of the piece it reads (125,000 bytes without a blank line), and with "false" or "null" in it.
+        for name, text in (('cut', ('a line of text\n' * 9000)[:124_979] + '\n' + CANARY),
+                           ('false', 'token=' + CANARY[:20] + 'false' + CANARY[25:]), ('null', 'token=' + CANARY[:-4] + 'null')):
+            for prefix in (b'', b'\x7fELF\0\xff\0'):
+                with self.subTest(name, program=bool(prefix)):
+                    path = self.scratch / f'{name}{len(prefix)}'
+                    path.write_bytes(prefix + text.encode() + b'\n')
+                    self.assertEqual(self.check(path).returncode, 1)
+
+    def test_a_program_that_only_names_key_headers_passes_and_a_key_between_them_blocks(self):
+        # Two messages of the console name a header, with translated text between them: the scanner's private-key rule
+        # reads from one to the next. A key, or a base64 block without its header, anywhere there still blocks.
+        header, footer = (b'-' * 5 + word + b' PRIVATE KEY' + b'-' * 5 for word in (b'BEGIN', b'END'))
+        words = 'The key cannot be read. Paste the whole file — also the line that begins with '.encode()
+        text = b'"fix": "' + words * 40 + b'",\n'
+        named = b'"keyUnreadableFix": "' + words + header + b'.",\n'
+        key = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519'], capture_output=True, check=True).stdout
+        rsa = subprocess.run(['openssl', 'genrsa', '2048'], capture_output=True, check=True).stdout
+        body = b''.join(rsa.split(b'\n')[1:-2])
+        noise = base64.b64encode(hashlib.sha512(b'Olivares synthetic key block').digest())
+        head = b'\x7fELF\0\xff\0'
+
+        def blocks(name, content):
+            path = self.scratch / name
+            path.write_bytes(head + content + b'\0\xff')
+            result = self.check(path)
+            self.assertNotIn(key.split(b'\n')[1].decode(), result.stdout + result.stderr)
+            return result.returncode
+
+        for name, content in (('two', named + text + named), ('three', named + text + named + text * 3 + named),
+                              ('closed', named + text + b'"end": "' + footer + b'"\n'),
+                              ('far', named + text + named + text * 40 + noise + b'\n')):
+            with self.subTest('headers only', case=name):
+                self.assertEqual(blocks('pass-' + name, content), 0)
+        planted = {
+            'ED25519 key': key, 'RSA key': rsa, 'RSA key with escaped line ends': rsa.replace(b'\n', b'\\n'),
+            'RSA key with CRLF': rsa.replace(b'\n', b'\r\n'), 'RSA body on one line': body + b'\n',
+            'RSA body in lines': b'\n'.join(rsa.split(b'\n')[1:-2]) + b'\n', 'base64 block': noise + b'\n',
+            'base64 block in a line': b'"note": "' + noise + b'",\n',
+            'base64 block in short lines': b'\n'.join(noise[i:i + 16] for i in range(0, 88, 16)) + b'\n',
+        }
+        for name, secret in planted.items():
+            for place, content in (('first', named + secret + text + named), ('middle', named + text + secret + text + named),
+                                   ('last', named + text + secret + named),
+                                   ('after the second', named + text + named + secret + text + named)):
+                with self.subTest(name, place=place):
+                    self.assertEqual(blocks(f'{name} {place}'.replace(' ', '-'), content), 1)
+        for name in ('ED25519 key', 'RSA key'):
+            # The match ends in the key's own BEGIN line, and no other header follows.
+            with self.subTest(name, place='after the last header'):
+                self.assertEqual(blocks(f'{name} end'.replace(' ', '-'), named + text + planted[name] + text), 1)
+
+    def test_an_escape_between_two_key_headers_does_not_block_and_a_key_behind_escapes_does(self):
+        # The scanner undoes %XX, \\uXXXX and U+XXXX and looks again: the same two messages are then a second finding, whose
+        # hash is not of bytes of the program. That refused the arm64 programs of Community 1.0.5 and no other of them.
+        header, footer = (b'-' * 5 + word + b' PRIVATE KEY' + b'-' * 5 for word in (b'BEGIN', b'END'))
+        words = b'"fix": "The key cannot be read. Paste the whole file, also the line that begins it.",\n' * 9
+        named = b'"unreadable": "The file begins with ' + header + b'.",\n'
+        key = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519'], capture_output=True, check=True).stdout
+        rsa = subprocess.run(['openssl', 'genrsa', '2048'], capture_output=True, check=True).stdout
+
+        def program(name, content):
+            path = self.scratch / name.replace(' ', '-')
+            path.write_bytes(b'\x7fELF\0\xff\0' + content + b'\0\xff')
+            return self.check(path).returncode
+
+        def escaped(pem, how):
+            # Every fifth character of the body, so that no run of base64 is long enough to be seen as it stands.
+            begin, *body, end = pem.strip().split(b'\n')
+            return b'\\n'.join((begin, *(b''.join(how % c if i % 5 == 4 else bytes([c]) for i, c in enumerate(line))
+                                        for line in body), end)) + b'\n'
+
+        escapes = {'percent': b'"path": "a%20b"\n', 'unicode': b'"html": "\\u003cb\\u003e"\n', 'code point': b'"note": "U+0041 here"\n',
+                   'percent twice': b'"path": "a%2541b"\n', 'percent, then unicode': b'"path": "a%5Cu0041b"\n',
+                   'half a pair': b'"icon": "\\ud83d\\ude00"\n', 'touching': b'"mixed": "\\u0041%42"\n',
+                   'not text': b'"name": "%C3%A9"\n"path": "a%20b"\n'}
+        for name, text in escapes.items():
+            with self.subTest('headers only', escape=name):
+                self.assertEqual(program('names ' + name, named + words + text + words + named + words), 0)
+        everything = b''.join(escapes.values())
+        for how in (b'%%%02x', b'\\u%04x', b'%%25%02x'):
+            for kind, pem in (('Ed25519', key), ('RSA', rsa)):
+                secret = escaped(pem, how)
+                for place, content in (('between', named + words + everything + secret + words + named),
+                                       ('after', named + words + everything + named + words + secret + words),
+                                       ('alone', words + secret + words)):
+                    with self.subTest(kind, how=how, place=place):
+                        self.assertEqual(program(f'{kind} {place} {how.hex()}', content), 1)
+        # A key whose own BEGIN line ends the scanner's match, once its escapes are undone.
+        hidden = escaped(key, b'\\u%04x').replace(header, header.replace(b'P', b'\\u0050'))
+        self.assertEqual(program('hidden header', named + words + hidden + words), 1)
+        # Hexadecimal and base64 are undone by the scanner too, and never judged here.
+        for name, text in (('hexadecimal', key.hex().encode()), ('base64', base64.b64encode(key))):
+            with self.subTest(name):
+                self.assertEqual(program('encoded ' + name, named + words + b'"blob": "' + text + b'"\n' + words + named), 1)
+
+    def test_a_private_key_finding_whose_bytes_are_not_found_stays(self):
+        path = ROOT / 'scripts/check-artifact-secrets.py'
+        spec = importlib.util.spec_from_file_location('artifact_check', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        header = b'-' * 5 + b'BEGIN PRIVATE KEY' + b'-' * 5
+        region = header + b' names a header, and a%20b is an escape ' + header
+        program = self.scratch / 'printable.txt'
+        program.write_bytes(b'\n' + region + b'.",\n')
+        finding = {'RuleID': 'private-key', 'StartLine': 2, 'EndLine': 2,
+                   'SecretSHA256': hashlib.sha256(region.replace(b'%20', b' ')).hexdigest(), 'Tags': ['decoded:percent', 'decode-depth:1']}
+        self.assertTrue(module.names_headers_only(program, finding))
+        for name, change in (('another hash', {'SecretSHA256': '0' * 64}), ('no tag', {'Tags': []}), ('base64', {'Tags': ['decoded:base64']}),
+                             ('percent and hex', {'Tags': ['decoded:percent', 'decoded:hex']}), ('another line', {'StartLine': 3, 'EndLine': 3}),
+                             ('another rule', {'RuleID': 'github-pat'})):
+            with self.subTest(name):
+                self.assertFalse(module.names_headers_only(program, finding | change))
+
+    def test_a_key_that_the_scanner_does_not_report_blocks(self):
+        header, footer = (b'-' * 5 + word + b' PRIVATE KEY' + b'-' * 5 for word in (b'BEGIN', b'END'))
+        words = b'"fix": "The key cannot be read. Paste the whole file, also the line that begins it.",\n' * 9
+        named = b'"unreadable": "The file begins with ' + header + b'.",\n'
+        alphabet = string.ascii_letters.encode() + b'\0'
+        key = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519'], capture_output=True, check=True).stdout
+        rsa = subprocess.run(['openssl', 'genrsa', '2048'], capture_output=True, check=True).stdout
+        example = (b'# The file begins with ' + header + b'\nserver:\n  listen: 0.0.0.0:8443\n  name: an example of a server, to be filled in\n'
+                   b'  key: |\n' + header + b'\n')
+        region = named + words + header + b'\n'
+        # A body of 64 characters where no run between its escaped characters reaches 40.
+        body = b'MC4CAQAwBQYDK2VwBCIEI' + b'Ab/3dE+fGh1' * 3 + b'Jk4+Lm/N5='
+        self.assertEqual(len(body), 64)
+        cases = {
+            # The match of the scanner is there twice, and only the second is followed by a key.
+            'the second copy': region + b'plain words.\n' * 6000 + region + key.split(b'\n', 1)[1] + words,
+            'an example and its copy': example + b'(your key here)\n' + b'plain words.\n' * 6000 + example
+            + key.split(b'\n', 1)[1],
+            # The match holds a stop word of the scanner, which drops it with the BEGIN line of the key at its end.
+            'Ed25519 after an alphabet': named + words + alphabet + words + key + words,
+            'RSA after an alphabet': named + words + alphabet + words + rsa + words,
+        }
+        for name, slash, plus in (('JSON', b'\\/', b'+'), ('HTML', b'&#47;', b'&#43;'), ('HTML in hexadecimal', b'&#x2F;', b'&#x2B;'),
+                                  ('JavaScript', b'\\x2f', b'\\u002B'), ('a URL', b'%2F', b'%2b'), ('a URL twice', b'%252F', b'%252B')):
+            escaped = body.replace(b'/', slash).replace(b'+', plus)
+            if name == 'JSON':
+                escaped = (b'MC4CAQAwBQYDK2VwBCIEI' + b'Ab/3dE/fGh1' * 3 + b'Jk4/Lm/N5=').replace(b'/', slash)
+            cases['escaped for ' + name] = b'"key": "' + header + b'\\n' + escaped + b'\\n' + footer + b'\\n"\n'
+            cases['escaped, after a header name, for ' + name] = named + words + cases['escaped for ' + name] + words
+        for name, content in cases.items():
+            for kind, prefix, suffix in (('program', b'\x7fELF\0\xff\0', b'\0\xff'), ('text', b'', b'')):
+                with self.subTest(name, kind=kind):
+                    path = self.scratch / f'{kind} {name}'.replace(' ', '-')
+                    path.write_bytes(prefix + content + suffix)
+                    self.assertEqual(self.check(path).returncode, 1)
+        public = b'-' * 5 + b'BEGIN PUBLIC KEY' + b'-' * 5
+        spki = subprocess.run(['openssl', 'pkey', '-pubout'], input=key, capture_output=True, check=True).stdout
+        for name, content in (('an alphabet between two names', named + words + alphabet + words),
+                              ('a named public header', named + words + b'"public": "' + public + b'"\n' + words),
+                              ('a public key', named + words + spki + words), ('names twice', (named + words + named + words) * 2)):
+            with self.subTest(name):
+                path = self.scratch / name.replace(' ', '-')
+                path.write_bytes(b'\x7fELF\0\xff\0' + content + b'\0\xff')
+                self.assertEqual(self.check(path).returncode, 0)
+        # Base64 of a PEM header between two names: read, and refused as a run that looks like a key.
+        certificate = base64.b64encode(b'-' * 5 + b'BEGIN CERTIFICATE' + b'-' * 5 + b'\n' + b'example text of a manual ' * 4)
+        path = self.scratch / 'encoded'
+        path.write_bytes(b'\x7fELF\0\xff\0' + named + words + certificate + b'\n' + named + b'\0\xff')
+        self.assertEqual(self.check(path).returncode, 1)
 
     def test_finding_locations_do_not_disclose_secret_file_names(self):
         path = self.scratch / (CANARY + '.txt')

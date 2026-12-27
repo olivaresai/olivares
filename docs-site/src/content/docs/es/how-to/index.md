@@ -17,6 +17,7 @@ Las guías prácticas son recetas orientadas a objetivos para tareas concretas d
 - [Instalación aislada](/es/how-to/air-gap-install/)
 - [Reforzar un despliegue](/es/how-to/security-hardening/)
 - [Copia de seguridad y restauración](/es/how-to/backup-and-restore/)
+- [Alta disponibilidad](/es/how-to/high-availability/)
 - [Actualizar y revertir](/es/how-to/upgrade-and-rollback/)
 - [Monitorizar con Prometheus](/es/how-to/monitor-with-prometheus/)
 - [Solución de problemas](/es/how-to/troubleshooting/)

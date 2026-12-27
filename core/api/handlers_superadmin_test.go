@@ -5,10 +5,15 @@
 package api_test
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func TestSuperadminLifecycleEndpoints(t *testing.T) {
@@ -109,6 +114,32 @@ func TestSuperadminLifecycleSuperadminOnly(t *testing.T) {
 	if r := h.do("POST", "/v1/users/"+bID+"/disable", member, nil, tenantHdr(tenant)); r.code != http.StatusForbidden {
 		t.Fatalf("tenant-admin disable superadmin = %d, want 403", r.code)
 	}
+}
+
+// An id no account has is the caller's mistake: 404 like its sibling routes, on both stores,
+// and never a line in the log about a fault of the engine.
+func TestAnUnknownAccountIsNotFound(t *testing.T) {
+	var logged bytes.Buffer
+	onEachEngine(t, func(o *api.Options) { o.Logger = slog.New(slog.NewTextHandler(&logged, nil)) }, func(t *testing.T, h *harness) {
+		admin := h.elevatedAdmin()
+		tenant := h.createOrg(admin, "unknown-account")
+		logged.Reset()
+		for _, id := range []string{model.NewID().String(), "not-an-id"} {
+			for _, act := range []string{"disable", "enable"} {
+				if r := h.do("POST", "/v1/users/"+id+"/"+act, admin, nil, nil); r.code != http.StatusNotFound || errCode(r.body) != "not_found" {
+					t.Errorf("%s %s = %d %s, want 404 not_found", act, id, r.code, r.raw)
+				}
+			}
+		}
+		if r := h.do("POST", "/v1/memberships", admin, map[string]any{
+			"user_id": model.NewID().String(), "tenant": tenant.String(), "role": auth.RoleViewer,
+		}, nil); r.code != http.StatusNotFound || errCode(r.body) != "not_found" {
+			t.Errorf("grant a membership to an unknown account = %d %s, want 404 not_found", r.code, r.raw)
+		}
+		if strings.Contains(logged.String(), "level=ERROR") {
+			t.Errorf("an unknown account was logged as an engine fault:\n%s", logged.String())
+		}
+	})
 }
 
 // activeSuperadminID returns the id of an ACTIVE superadmin from the list endpoint.

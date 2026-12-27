@@ -67,8 +67,9 @@ forma lazy en la lectura y luego se materializa mediante un barrido explícito y
 acotado por tenant. Los backends de autoría (managed-settings/hooks, política como
 código Cedar/OPA, el grafo de objetos WIF) añaden una ruta de escritura
 **publish→immutable-revision→drift**; para Cedar una política publicada se activa
-sobre la overlay solo-deny por tenant en vivo y se recarga en el arranque, de modo
-que una afirmación `active` sobrevive a un reinicio.
+en vivo en su tenant y se decide antes que los roles: un `forbid` en ella
+restringe y un `permit` en ella concede. Se recarga en el arranque, de modo que
+una afirmación `active` sobrevive a un reinicio.
 
 ## Qué consume y produce
 

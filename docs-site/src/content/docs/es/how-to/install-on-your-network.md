@@ -52,8 +52,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 Ejecuta el comando en un shell POSIX (`bash`, `sh` o `zsh`; no en `fish`).
 
-Para otros sistemas, sigue la sección Install del
-[README](https://github.com/olivaresai/olivares#install). Una instalación nueva de `.deb` o `.rpm` en un host con systemd en ejecución arranca el servicio por sí sola e imprime la dirección que hay que abrir, el SHA-256 de la autoridad de certificación del servidor y el comando de abajo; los demás paquetes no arrancan nada e imprimen el comando de arranque. El servicio escucha en todas las interfaces: el puerto 8443 para la consola y la API, y el puerto 8444 para el listener gRPC que usan los colectores. Los navegadores solo necesitan el 8443.
+Para otros sistemas, consulta [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md). Una instalación nueva de `.deb` o `.rpm` en un host con systemd en ejecución arranca el servicio por sí sola e imprime la dirección que hay que abrir, el SHA-256 de la autoridad de certificación del servidor y el comando de abajo; los demás paquetes no arrancan nada e imprimen el comando de arranque. El servicio escucha en todas las interfaces: el puerto 8443 para la consola y la API, y el puerto 8444 para el listener gRPC que usan los colectores. Los navegadores solo necesitan el 8443.
 
 En un host con el paquete, comprueba que el servicio está en marcha (`systemctl status olivares`; si el paquete no lo arrancó, `sudo systemctl enable --now olivares`) y genera el token de configuración de un solo uso como root en tu terminal (el journal, que otras cuentas además de root pueden leer, nunca lo muestra):
 
@@ -61,7 +60,7 @@ En un host con el paquete, comprueba que el servicio está en marcha (`systemctl
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-Con el contenedor del README, lee el mismo panel con
+Con el contenedor del [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker), lee el mismo panel con
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`.
 
 El panel muestra la dirección de la consola, el token de configuración de un solo

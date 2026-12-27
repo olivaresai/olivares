@@ -19,8 +19,13 @@ import (
 // while it ran (runReplacedEngine).
 const replacedEngineStage = "__owned_replaced_engine"
 
+// ownImageStage is the test binary started by that engine from its own image (SelfImage), as the
+// engine starts the guard its git runs behind.
+const ownImageStage = "__owned_image_stage"
+
 // runReplacedEngine replaces the file at its own path as a package update does (a new file
-// renamed over it), with a program that only says it ran, then starts a session's program.
+// renamed over it), with a program that only says it ran, then starts a session's program and, in
+// a folder it holds, itself.
 func runReplacedEngine() int {
 	self, err := os.Executable()
 	if err != nil {
@@ -46,12 +51,35 @@ func runReplacedEngine() int {
 	if err != nil {
 		fmt.Println("launch:", err)
 	}
+	if err := runOwnImageInFolder(os.Getenv("WORK")); err != nil {
+		fmt.Println("own image:", err)
+	}
 	return 0
+}
+
+func runOwnImageInFolder(work string) error {
+	folder, err := os.Open(work)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folder.Close() }()
+	self, err := SelfImage()
+	if err != nil {
+		return err
+	}
+	cmd, _, err := EngineCommandInFolder(context.Background(), Policy{ReadOnly: []string{work}}, folder, self, ownImageStage)
+	if err != nil {
+		return err
+	}
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	fmt.Printf("%s", out)
+	return err
 }
 
 // The session helper is the engine's own image (coreconfine.SelfImage), so a session started after
 // an update replaced the engine's binary, before the service restarted, runs under the helper of
-// the engine that started it.
+// the engine that started it. So does what the engine starts of itself in a folder it holds.
 func TestTheSessionHelperIsTheEnginesOwnImageAfterItsFileWasReplaced(t *testing.T) {
 	requireLandlock(t)
 	src, err := os.Executable()
@@ -82,5 +110,8 @@ func TestTheSessionHelperIsTheEnginesOwnImageAfterItsFileWasReplaced(t *testing.
 	}
 	if strings.Contains(string(got), "the-replaced-file-ran") || !strings.Contains(string(got), "the-program-ran") {
 		t.Fatalf("the session helper was not the engine's own image:\n%s", got)
+	}
+	if !strings.Contains(string(got), "the-engines-own-image-ran") {
+		t.Fatalf("the engine did not start its own image in a held folder:\n%s", got)
 	}
 }

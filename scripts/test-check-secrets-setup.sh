@@ -326,7 +326,7 @@ run_candidate() {
 make_min_root() {
 	local dest="$1" with_classifier="${2:-}"
 	mkdir -p "$dest/scripts/lib" || return 2
-	cp "$CALLER/scripts/check-secrets.sh" "$dest/scripts/" || return 2
+	cp "$CALLER/scripts/check-secrets.sh" "$CALLER/scripts/scan-secrets.py" "$dest/scripts/" || return 2
 	# SG7: the gate sources its git-env sanitiser before any git call; a root without it is exit 2.
 	cp "$CALLER/scripts/lib/git-env.sh" "$dest/scripts/lib/" || return 2
 	cp "$CALLER/scripts/secrets-report-attribution.py" "$dest/scripts/" || return 2

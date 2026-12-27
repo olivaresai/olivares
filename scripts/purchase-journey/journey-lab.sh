@@ -11,7 +11,7 @@
 # so it runs as root on a THROWAWAY guest only (JOURNEY_THROWAWAY=yes), never on a shared host.
 #
 #   JOURNEY_EMAIL=email.txt JOURNEY_KEY=olivares-license.key JOURNEY_THROWAWAY=yes \
-#     JOURNEY_TRUST_PUBKEY=<sandbox public key> JOURNEY_CONNECT_ENDPOINT=https://licenses-sandbox.olivares.ai \
+#     JOURNEY_TRUST_PUBKEY=<sandbox public key> JOURNEY_CONNECT_ENDPOINT=https://licenses-sandbox.test \
 #     bash scripts/purchase-journey/journey-lab.sh
 #
 # Inputs (environment and files only):
@@ -142,7 +142,6 @@ login() { python3 -I -c 'import json,sys;print(json.dumps({"email":sys.argv[1],"
 api() { local code; code=$(curl -s -o "$O/$1.json" -w '%{http_code}' -X "$2" -H @"$W/auth.h" -H "X-Olivares-Tenant: $ORG" \
     -H 'Content-Type: application/json' ${4:+--data "$4"} "http://127.0.0.1:$PORT$3"); echo "$code" > "$O/$1.code"
   say "  $2 $3 -> $code $(head -c 240 "$O/$1.json" | tr '\n' ' ')"; }
-apply() { if [ "$APPLY" = "kill -HUP <pid>" ]; then kill -HUP $PID; sleep 4; say "BUYER kill -HUP <pid> after $1"; else say "the email says no way to apply: nothing applied after $1"; fi; }
 valid() { grep -qiE '^[[:space:]]*"?status"?:[[:space:]]*"?valid' "$1"; }
 body() { printf '%s' "${BODY/done-when/$1}"; }
 status() { olivares license status --data-dir "$D" > "$O/$1-status.txt" 2>&1; local rc=$?; sed 's/^/  status| /' "$O/$1-status.txt" | head -20; return $rc; }

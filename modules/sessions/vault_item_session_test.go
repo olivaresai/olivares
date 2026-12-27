@@ -175,6 +175,7 @@ func TestVaultItemNeverReachesASession(t *testing.T) {
 	// A fork («edit from here»): a new worktree at a turn of the launcher's own session. The
 	// same fork with no secret starts a child, so the name is the only thing that refuses it.
 	t.Run("named by a fork", func(t *testing.T) {
+		checkpointEveryTurn(t) // the fork starts at the first turn's checkpoint
 		repo := gitRepoFixture(t)
 		fr := &fakeRunner{initSID: "vault-item-fork-source"}
 		watch := &watchedVault{fakeVault: newFakeVault()}

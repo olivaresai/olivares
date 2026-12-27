@@ -293,11 +293,10 @@ comportement existant.
 
 Lorsque le nouveau worktree existe et avant le premier tour de la session, la commande
 approuvée est exécutée une fois avec `/bin/sh -c`, dans le dossier du worktree. Elle
-s’exécute sous le confinement du dossier (le worktree et ses métadonnées git) et la
-politique réseau de la session. La même liste d’autorisation s’applique aux téléchargements :
-une session liée à une clé de fournisseur atteint seulement son fournisseur et les hôtes
-explicitement autorisés ; autorisez donc le registre de paquets avant de lancer un
-installateur. Elle ne reçoit ni l’environnement, ni les identifiants, ni les répertoires
+s’exécute sous le confinement du dossier (le worktree et ses métadonnées git) et sur le
+réseau de la session. Elle atteint le réseau de votre organisation et Internet comme la
+session ; votre pare-feu, votre routeur ou votre DNS doit donc autoriser le registre de
+paquets dont un installateur a besoin. Elle ne reçoit ni l’environnement, ni les identifiants, ni les répertoires
 personnels du compte fournisseur, ni les fichiers d’identification de la session ; son `PATH`
 est celui de la session, donc les programmes de son profil sont trouvés. Un code de sortie
 non nul ou un arrêt à la limite de temps arrête le démarrage, et le ledger de l’exécution

@@ -206,9 +206,10 @@ func TestModuleSelectionRestartsOnlyWhenTheRunningModulesChange(t *testing.T) {
 	if got := recordedSelection(t, p); !slices.Equal(got, []string{"consoleviews", "eventing"}) {
 		t.Fatalf("an unknown module changed the record: %v", got)
 	}
+	// Saved, and the engine could not restart itself: the change waits for the next start.
 	svc.restart = func(string) error { return errors.New("not serving") }
-	if _, err := svc.SelectModules(ctx, operator(t), []string{"finops"}); !errors.Is(err, api.ErrModulesRestartUnavailable) {
-		t.Fatalf("restart failure = %v, want ErrModulesRestartUnavailable", err)
+	if dto, err := svc.SelectModules(ctx, operator(t), []string{"finops"}); err != nil || !dto.RestartRequired || dto.Restarting {
+		t.Fatalf("restart failure: restart_required=%v restarting=%v err=%v, want the change saved for the next start", dto.RestartRequired, dto.Restarting, err)
 	}
 }
 
@@ -277,8 +278,10 @@ func TestModuleSelectionRestartRereadsTheRunningSessions(t *testing.T) {
 			running = 1 // a session starts during Apply
 			return fmt.Errorf("%w: eventing", errBootBound)
 		}}
-	if _, err := svc.SelectModules(context.Background(), operator(t), []string{"eventing", "orchestration"}); !errors.Is(err, api.ErrModulesRestartUnavailable) || restarts != 0 {
-		t.Fatalf("a session started during Apply: err=%v restarts=%d, want ErrModulesRestartUnavailable and no restart", err, restarts)
+	dto, err := svc.SelectModules(context.Background(), operator(t), []string{"eventing", "orchestration"})
+	if err != nil || !dto.RestartRequired || dto.RunningSessions != 1 || restarts != 0 {
+		t.Fatalf("a session started during Apply: restart_required=%v running_sessions=%d restarts=%d err=%v, want the change saved for the next start and no restart",
+			dto.RestartRequired, dto.RunningSessions, restarts, err)
 	}
 }
 
@@ -338,13 +341,14 @@ func TestModuleSelectionSaysHowManySessionsRun(t *testing.T) {
 	if err != nil || dto.RunningSessions != 2 {
 		t.Fatalf("before Apply: running_sessions = %d (%v), want 2", dto.RunningSessions, err)
 	}
-	if _, err = svc.SelectModules(ctx, operator(t), []string{"eventing"}); !errors.Is(err, api.ErrModulesRestartUnavailable) {
-		t.Fatalf("a change that needs a restart while 2 sessions run = %v, want ErrModulesRestartUnavailable", err)
+	dto, err = svc.SelectModules(ctx, operator(t), []string{"eventing"})
+	if err != nil || !dto.RestartRequired || dto.Restarting || dto.RunningSessions != 2 {
+		t.Fatalf("a change that needs a restart while 2 sessions run: %+v (%v), want it saved for the next start", dto, err)
 	}
 	// A change that keeps what runs restarts nothing, and its reply still counts them.
 	dto, err = svc.SelectModules(ctx, operator(t), standardModuleSelection())
-	if err != nil || dto.Restarting || dto.RunningSessions != 2 {
-		t.Fatalf("the reply without a restart: restarting=%v running_sessions=%d (%v), want false 2", dto.Restarting, dto.RunningSessions, err)
+	if err != nil || dto.Restarting || dto.RestartRequired || dto.RunningSessions != 2 {
+		t.Fatalf("the reply without a restart: restarting=%v restart_required=%v running_sessions=%d (%v), want false false 2", dto.Restarting, dto.RestartRequired, dto.RunningSessions, err)
 	}
 	svc.sessions = nil
 	if dto, err := svc.ModuleSelection(ctx); err != nil || dto.RunningSessions != 0 {
@@ -444,6 +448,42 @@ func TestModuleSelectionReadsRunningFromTheEngine(t *testing.T) {
 		if m.Name == "identity" && !m.Running {
 			t.Fatalf("identity = %+v, want running", m)
 		}
+	}
+}
+
+func TestModuleSelectionReportsUnavailableWhenConverterIsMissing(t *testing.T) {
+	_, p := bootForSettings(t)
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	const wantReason = "Document converter is not installed at /usr/lib/olivares/markitdown/bin/python3; install the olivares-documents package."
+	svc := moduleSelectionService{
+		settings:   p,
+		running:    live.Load(),
+		live:       live,
+		log:        slog.Default(),
+		engineRuns: func(name string) bool { return live.Active(name) },
+		moduleUnavailable: func(name string) (string, string) {
+			if name == "documents" {
+				return "converter_missing", wantReason
+			}
+			return "", ""
+		},
+	}
+	dto, err := svc.ModuleSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, m := range dto.Modules {
+		if m.Name != "documents" {
+			continue
+		}
+		found = true
+		if !m.Selected || m.Running || m.UnavailableCode != "converter_missing" || m.UnavailableReason != wantReason {
+			t.Fatalf("documents = %+v, want selected=true running=false unavailable_code=%q unavailable_reason=%q", m, "converter_missing", wantReason)
+		}
+	}
+	if !found {
+		t.Fatal("documents module missing from selection DTO")
 	}
 }
 

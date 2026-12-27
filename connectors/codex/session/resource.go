@@ -5,6 +5,8 @@ package session
 
 import (
 	"strings"
+
+	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
 // resource.go derives a SANITIZED resource reference from a Codex tool call.
@@ -94,6 +96,19 @@ func commandHead(input map[string]any) string {
 		return fields[0]
 	}
 	return fields[0] + " " + fields[1]
+}
+
+// RecordedRef is the reference this call is RECORDED under: a shell command by the program
+// it starts, and nothing else of its text. The policy decides on ResourceRef, whose words its
+// rules were written against and which can hold a value (TOKEN=... deploy).
+func (r Request) RecordedRef() string {
+	if r.ResourceKind != kindShell {
+		return r.ResourceRef
+	}
+	if program := redact.ShellProgram(firstString(r.rawInput, "command", "cmd", "script")); program != "" {
+		return clip(program)
+	}
+	return kindShell
 }
 
 // looksLikeValue is a conservative filter: anything that could be a path, a URL, a token

@@ -303,7 +303,7 @@ func TestSourceOpenErrorsResolveKeyJWKSAndHandlerP61(t *testing.T) {
 		t.Fatalf("valid SET response = %d obs=%d", rec202.Code, len(sink.obs))
 	}
 
-	// Sink error returns 503 (use a fresh jti so replay protection does not reject with 400 first).
+	// Sink error returns 503.
 	tokErr, err := tx.RevokeSession(subjectID{Format: "opaque", ID: "agent-7"}, now, "jti-7-err")
 	if err != nil {
 		t.Fatalf("RevokeSession (err): %v", err)

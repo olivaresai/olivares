@@ -16,10 +16,10 @@ import (
 // serverSecretFileEnv are the variables naming a file this engine reads a secret from: a
 // signing key and its wrapped form, a keyring, a key-service or ledger-signer credential
 // or client key, a credential the session plane is handed, the target binding key, the
-// disaster-recovery secrets, the activation key and the instance identity a license is
-// bound to. They are the registry's *_FILE keys (config_registry.go) minus non-secret
-// policy and public X.509 certificate files; TestEveryConfiguredSecretFileIsProtected
-// holds the two lists together.
+// disaster-recovery secrets, the activation key, the instance identity a license is
+// bound to and the setup token of the deployment. They are the registry's *_FILE keys
+// (config_registry.go) minus non-secret policy and public X.509 certificate files;
+// TestEveryConfiguredSecretFileIsProtected holds the two lists together.
 var serverSecretFileEnv = []string{
 	envAuditKeyFile, envAuditWrapped,
 	envCatalogKeyFile, envCatalogWrapped,
@@ -52,6 +52,7 @@ var serverSecretFileEnv = []string{
 	"OLIVARES_DR_OFFSITE_ACCESS_KEY_ID_FILE", "OLIVARES_DR_OFFSITE_SECRET_ACCESS_KEY_FILE", "OLIVARES_DR_OFFSITE_SESSION_TOKEN_FILE",
 	"OLIVARES_BRIDGE_CONFIG",
 	envActivationKeyFile, envInstanceIDFile,
+	envSetupTokenFile,
 }
 
 // serverSecretFiles are the files this engine reads a secret from, by its configuration,

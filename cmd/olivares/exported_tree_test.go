@@ -82,14 +82,12 @@ const (
 	// modules/orchestration/workflow_work_run.go is its stand-in's own reader, exempt once the
 	// export withholds the whole module, and so are the red-team tables'
 	// citations of cmd/olivares/sandboxrt.go since the export withholds the red team and
-	// modules/schema/redteam declares its tables. With the circuit-breaker gate
-	// withheld, the circuit-breaker rule and state tables cite
-	// cmd/olivares/internal/inferencepep/circuitbreakergate.go (8). With orchestration withheld,
+	// modules/schema/redteam declares its tables. With orchestration withheld,
 	// the provider profile's session work grant cites
 	// modules/sessions/orchestration_work.go, which mints and confines it (2). With workstation
 	// inventory withheld (fleet check-in), the workstation_tool table cites
 	// modules/governance/workstation_inventory.go (3).
-	exportedNoneCitationSkips = 43
+	exportedNoneCitationSkips = 35
 	// exportedDoorTestSkips: tests named by a session door's row whose files the export
 	// withholds (TestEveryPublishedOperationThatNamesASessionIsClassified).
 	exportedDoorTestSkips = 32

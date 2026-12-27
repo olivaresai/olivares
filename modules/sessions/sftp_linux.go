@@ -34,6 +34,10 @@ func (m *Module) startSFTPChild(ctx context.Context, ws *resolvedWorkspace, prog
 	spec.Args = []string{"-d", start}
 	if readOnly || ws.mountMode == mountRO {
 		spec.Args = append(spec.Args, "-R") // the protocol refuses writes too, besides the policy
+		spec.allowHeldWithoutMounts = true
+		if holdMountsUnavailable() != nil {
+			spec.ConfinementRequireTruncateProtection = false
+		}
 	}
 	if spec.Confinement != nil {
 		// The program must run under the policy wherever the distribution keeps it.

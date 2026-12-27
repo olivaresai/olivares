@@ -44,7 +44,7 @@ func (m *Module) refuseForeignSteering(w http.ResponseWriter, r *http.Request, m
 		return false
 	}
 	if unlicensed != nil {
-		status, body, _ := api.StoreErrorBody(unlicensed)
+		status, body, _ := api.StoreErrorBodyForRequest(r.Context(), unlicensed)
 		writeJSON(w, status, body)
 		return true
 	}

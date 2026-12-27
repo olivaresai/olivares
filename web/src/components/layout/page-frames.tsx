@@ -29,6 +29,7 @@
 //    file, so its registry entry may say `frame: 'work'`: that is read here, nowhere else.
 import type { ReactNode } from 'react'
 import { resolveLocation } from '@/features/navigation/model'
+import { usePageScrollStop } from '@/lib/hooks/use-page-scroll-stop'
 import { cn } from '@/lib/utils'
 
 /**
@@ -82,8 +83,9 @@ export function frameFor(pathname: string): 'document' | 'work' {
 
 /** How wide a document is (CONCEPT §3.1): `page` is 1240 px, for lists and dashboards; `doc`
  * the 920 px column, for settings and a page that reads as rows; `form` the 760 px column,
- * for a page that is one form. The thread is full bleed: it is a workbench, not a document. */
-export type PageColumn = 'page' | 'doc' | 'form'
+ * for a page that is one form; `full` is the width there is, for a board of cards that scrolls
+ * (the cockpit). The thread is full bleed: it is a workbench, not a document. */
+export type PageColumn = 'page' | 'doc' | 'form' | 'full'
 
 /** The shell's own pages, which are not registry views, and their column. */
 const SHELL_COLUMNS: Readonly<Record<string, PageColumn>> = {
@@ -123,8 +125,10 @@ export function ConsolePage({
   className?: string
   column?: PageColumn
 }) {
+  const scrollStop = usePageScrollStop()
   return (
     <div
+      {...scrollStop}
       data-slot="console-page"
       className={cn(
         'min-h-0 flex-1 scroll-py-2 overflow-y-auto print:overflow-visible',
@@ -140,7 +144,9 @@ export function ConsolePage({
             ? 'max-w-doc'
             : column === 'form'
               ? 'max-w-form'
-              : 'max-w-page',
+              : column === 'full'
+                ? 'max-w-none'
+                : 'max-w-page',
         )}
       >
         {children}

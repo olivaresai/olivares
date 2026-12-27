@@ -34,6 +34,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { gitpublishApi, gitpublishKeys } from './api'
 import {
   actionAuthority,
@@ -98,6 +99,7 @@ export function PublishDialog({
   onPullRequest?: (initial: Draft) => void
 }) {
   const { t } = useTranslation('gitpublish')
+  const kept = useKeptForm(`publication:${target.id}:${effect}`)
   const { activeTenant, can } = useAuth()
   const [draft, setDraft] = useState<Draft>(() => ({
     ...EMPTY[effect],
@@ -121,7 +123,11 @@ export function PublishDialog({
       t('outcome.toast', {
         state: t(`states.${intent.answer ?? intent.state}`),
       }),
-    onDone: (intent) => setAnswer(outcomeOf({ data: intent })),
+    onDone: (intent) => {
+      const outcome = outcomeOf({ data: intent })
+      if (outcome.kind === 'settled') kept.forget()
+      setAnswer(outcome)
+    },
     // Refusals and lost answers are rendered here with their code; the hook still owns
     // the step-up ceremony and the authorization toast.
     onError: () => true,
@@ -289,6 +295,7 @@ export function PublishDialog({
                 </Field>
                 <Field label={t('fields.body')}>
                   <Textarea
+                    kept={kept.field('body')}
                     value={draft.body}
                     maxLength={65536}
                     rows={4}

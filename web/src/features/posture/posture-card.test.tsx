@@ -70,6 +70,8 @@ const fresh = (): SecurityPosture => ({
     folder: { mode: 'landlock', abi: 4, reason: '' },
     launches_refused: false,
     ceilings: { state: 'applied', reason: '' },
+    mounts: { state: 'given', reason: '', remedy: '' },
+    process_view: { state: 'given', reason: '', remedy: '' },
   },
   sign_in: {
     sso_configured: false,
@@ -228,6 +230,53 @@ describe('the security posture', () => {
     ).toBeVisible()
   })
 
+  it.each([
+    [
+      'refused' as const,
+      /refuses the read-only mounts of a session \(permission denied\), so Landlock alone/,
+    ],
+    [
+      'unanswered' as const,
+      /could not try the read-only mounts of a session \(permission denied\): no session starts/,
+    ],
+  ])('says when the read-only mounts are %s', async (state, sentence) => {
+    const p = fresh()
+    p.confinement = {
+      ...p.confinement!,
+      mounts: {
+        state,
+        reason: 'permission denied',
+        remedy: 'load the profile',
+      },
+    }
+    get.mockResolvedValue(p)
+    mount()
+    expect(await screen.findByText(sentence)).toHaveTextContent(
+      'To allow it: load the profile.',
+    )
+  })
+
+  it('says that a second person stops sessions here, and one setting once', async () => {
+    const p = fresh()
+    const refused = {
+      state: 'refused' as const,
+      reason: 'permission denied',
+      remedy: 'load the profile',
+    }
+    p.confinement = {
+      ...p.confinement!,
+      mounts: refused,
+      process_view: refused,
+    }
+    get.mockResolvedValue(p)
+    mount()
+    const sentence = await screen.findByText(
+      /no view of only its own processes \(permission denied\): with two or more people on this server/,
+    )
+    expect(sentence.textContent?.split('To allow it:')).toHaveLength(2)
+    expect(screen.getByText('Folder')).toHaveClass('text-warning')
+  })
+
   it('says sessions run under their memory and task ceilings', async () => {
     mount()
     const posture = await screen.findByRole('region', { name: 'Posture' })
@@ -298,11 +347,21 @@ describe('the security posture', () => {
 
   it('says a ledger that does not verify is broken', async () => {
     const p = fresh()
-    p.audit = { ...p.audit, ok: false, checkpoint_status: 'failed' }
+    p.audit = { ...p.audit!, ok: false, checkpoint_status: 'failed' }
     get.mockResolvedValue(p)
     mount()
     expect(await screen.findByText('Broken')).toBeVisible()
     expect(screen.getByText(/does not verify/)).toBeVisible()
+  })
+
+  // The key service that holds the checkpoint key did not answer: the ledger is not broken.
+  it('does not call broken a ledger whose checkpoints nobody could verify', async () => {
+    get.mockResolvedValue({ ...fresh(), audit: null })
+    mount()
+    expect(
+      await screen.findByText(/whether its audit ledger holds/),
+    ).toBeVisible()
+    expect(screen.queryByText('Broken')).toBeNull()
   })
 
   it('reads an answer without its sections as not known, and does not throw', async () => {

@@ -27,7 +27,7 @@ const (
 	filterWrite = auth.Permission("agent:write")
 	// noGrants is a policy that matches nothing, so a case with "no authored grant" still
 	// replaces whatever the previous case published.
-	noGrants = `permit(principal in Role::"nobody", action == Action::"agent:write", resource);`
+	noGrants = `permit(principal in User::"01980000-0000-7000-8000-000000000000", action == Action::"agent:write", resource);`
 )
 
 type filterWorld struct {

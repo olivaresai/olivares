@@ -75,14 +75,23 @@ vi.mock('@/features/sessions/session-meter', async (orig) => ({
 }))
 // AI access (`/group-access`) is a Business page: this tree has no such view, so a test
 // that needs it places one, and says whether it opens for the caller.
-const aiAccess = vi.hoisted(() => ({ placed: false, opens: true }))
+const aiAccess = vi.hoisted(() => ({
+  placed: false,
+  opens: true,
+  edition: undefined as 'business' | undefined,
+}))
 vi.mock('@/features/navigation/model', async (orig) => {
   const actual = await orig<typeof import('@/features/navigation/model')>()
   return {
     ...actual,
     viewById: (id: string) =>
       id === 'group-access' && aiAccess.placed
-        ? { id, path: '/group-access' }
+        ? {
+            id,
+            path: '/group-access',
+            permission: 'sourcescope:binding:read',
+            minEdition: aiAccess.edition,
+          }
         : actual.viewById(id),
   }
 })
@@ -129,6 +138,7 @@ import { agentOpsApi } from '@/lib/api/sessions/api'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { firstHourKeys } from '@/features/first-hour/api'
 import { OfflineActionsContext } from '@/components/ui/offline-actions'
+import { useModulesStore } from '@/stores/modules'
 import { ApiKeys } from './providers-view'
 
 const KEY = 'sk-ant-api03-LEAKCANARY-0123456789-ABCD'
@@ -154,6 +164,8 @@ beforeEach(() => {
   edition.licenseStatus = undefined
   aiAccess.placed = false
   aiAccess.opens = true
+  aiAccess.edition = undefined
+  useModulesStore.getState().setOff([])
   useStepUpStore.setState({ request: null })
   authState.can = () => true
   authState.phone = false
@@ -175,6 +187,30 @@ beforeEach(() => {
 })
 
 describe('ApiKeys', () => {
+  it('opens the list when the permissions arrive after the page', async () => {
+    providersApi.list.mockResolvedValue({ items: [registered] })
+    authState.can = () => false
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    withTestLicense(qc, 'engineer')
+    const page = () => (
+      <QueryClientProvider client={qc}>
+        <ApiKeys />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(page())
+    expect(
+      screen.getByText('You cannot read the providers of this tenant'),
+    ).toBeInTheDocument()
+
+    authState.can = () => true
+    rerender(page())
+    expect(
+      (await screen.findAllByText(registered.display_name)).length,
+    ).toBeGreaterThan(0)
+  })
+
   it('renders the truncated-list command as a copyable chip without backticks', async () => {
     providersApi.list.mockResolvedValue({ items: [registered], has_more: true })
     wrap(<ApiKeys />)
@@ -462,11 +498,15 @@ describe('ApiKeys', () => {
 
   it('shows state, verdict, reference and every action together on phone', async () => {
     authState.phone = true
+    // The reference tells apart two providers of one name; a name of its own shows none.
     providersApi.list.mockResolvedValue({
-      items: [{ ...registered, probe_state: 'refused' }],
+      items: [
+        { ...registered, probe_state: 'refused' },
+        { ...registered, provider_ref: 'prv_2' },
+      ],
     })
     wrap(<ApiKeys />)
-    const card = await screen.findByRole('article', {
+    const [card] = await screen.findAllByRole('article', {
       name: registered.display_name,
     })
     expect(
@@ -908,7 +948,11 @@ describe('ApiKeys', () => {
     preparation.status.mockResolvedValue({ installed: false, signed_in: false })
     const record = { ...registered, kind }
     providersApi.create.mockResolvedValue(record)
-    providersApi.test.mockResolvedValue({ ...record, probe_state: 'ok' })
+    providersApi.test.mockResolvedValue({
+      ...record,
+      probe_state: 'ok',
+      models: ['a-model'],
+    })
     fakeRouter.reset(`/providers?add=${kind}`)
     wrap(<ApiKeys />)
     const dialog = await screen.findByRole('dialog')
@@ -925,6 +969,50 @@ describe('ApiKeys', () => {
     await waitFor(() => expect(preparation.resolve).toHaveBeenCalled())
     expect(preparation.resolve.mock.calls[0][0]).toBe(driver)
     expect(preparation.install.mock.calls[0][0]).toBe(driver)
+    fakeRouter.reset('/')
+  })
+
+  it('says an Ollama with no model is not ready, and goes on once it has one', async () => {
+    const user = userEvent.setup()
+    preparation.status.mockResolvedValue({ installed: false, signed_in: false })
+    const record = {
+      ...registered,
+      kind: 'ollama',
+      display_name: 'Ollama',
+      probe_state: 'ok',
+    }
+    // The page reads the list again after the create and after each test.
+    let row: object | null = null
+    providersApi.list.mockImplementation(async () => ({
+      items: row ? [row] : [],
+    }))
+    providersApi.create.mockImplementation(async () => (row = record))
+    providersApi.test.mockResolvedValue(record)
+    fakeRouter.reset('/providers?add=ollama')
+    wrap(<ApiKeys />)
+    const dialog = await screen.findByRole('dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: /^Add provider$/ }),
+    )
+    expect(await screen.findByText('No model yet')).toBeVisible()
+    expect(
+      screen.getAllByText(/download one with “ollama pull”/).length,
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText('Accepted')).not.toBeInTheDocument()
+    expect(preparation.install).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Ready to start a session.'),
+    ).not.toBeInTheDocument()
+
+    providersApi.test.mockImplementation(
+      async () => (row = { ...record, models: ['a-model'] }),
+    )
+    await user.click(screen.getByRole('button', { name: /test connection/i }))
+    expect(
+      await screen.findByRole('button', { name: 'New session' }),
+    ).toBeVisible()
+    expect(preparation.resolve.mock.calls[0][0]).toBe('opencode')
+    expect(screen.getByText('Accepted')).toBeVisible()
     fakeRouter.reset('/')
   })
 
@@ -1292,11 +1380,35 @@ describe('ApiKeys', () => {
     })
   })
 
+  // The command line takes the name too: the reference is only for telling two apart.
+  it('shows the reference of a provider only where two share a name', async () => {
+    providersApi.list.mockResolvedValue({
+      items: [
+        registered,
+        { ...registered, provider_ref: 'prv_2' },
+        { ...registered, provider_ref: 'prv_3', display_name: 'Only one' },
+      ],
+    })
+    wrap(<ApiKeys />)
+    expect(await screen.findByText('prv_1')).toBeInTheDocument()
+    expect(screen.getByText('prv_2')).toBeInTheDocument()
+    expect(screen.queryByText('prv_3')).toBeNull()
+  })
+
+  it('counts one model as one model', async () => {
+    providersApi.list.mockResolvedValue({
+      items: [{ ...registered, probe_state: 'ok', models: ['a-model'] }],
+    })
+    wrap(<ApiKeys />)
+    expect(await screen.findByText('1 model')).toBeInTheDocument()
+  })
+
   // Business with the source bindings off (an upgraded server): the administrator is told how
   // to assign a key, which otherwise reaches nobody but its administrators.
   it('says how to assign a key when AI access is in the build but off', async () => {
     aiAccess.placed = true
     aiAccess.opens = false
+    useModulesStore.getState().setOff(['sourcescope'])
     providersApi.list.mockResolvedValue({ items: [registered] })
     wrap(<ApiKeys />)
     expect(
@@ -1304,6 +1416,17 @@ describe('ApiKeys', () => {
         'A provider here reaches only its administrators until it is assigned. To assign it, turn on Source binding in Settings › Modules.',
       ),
     ).toBeInTheDocument()
+  })
+
+  // Olivares AI Engineer: the build holds the page, the edition does not, and the module is on.
+  it('names no switch to turn on where the edition does not hold AI access', async () => {
+    aiAccess.placed = true
+    aiAccess.opens = false
+    aiAccess.edition = 'business'
+    providersApi.list.mockResolvedValue({ items: [registered] })
+    wrap(<ApiKeys />)
+    await screen.findByText('Anthropic (prod)')
+    expect(screen.queryByText(/turn on Source binding/)).toBeNull()
   })
 
   it('assigns the key itself from its row menu', async () => {
@@ -1440,11 +1563,22 @@ describe('which profiles run on each key', () => {
     })
     wrap(<ApiKeys />)
     expect(
-      await screen.findByRole('columnheader', { name: 'Used by' }),
+      await screen.findByRole('columnheader', { name: 'Accounts' }),
     ).toBeInTheDocument()
     // The header stands while the table loads: wait for the row, then for its users.
     const row = (await screen.findByText('Anthropic (prod)')).closest('tr')!
     expect(await within(row).findByText('claude-c')).toBeInTheDocument()
+  })
+
+  it('says that no account is set to a key, and not a dash', async () => {
+    providersApi.list.mockResolvedValue({ items: [registered] })
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    wrap(<ApiKeys />)
+    const row = (await screen.findByText('Anthropic (prod)')).closest('tr')!
+    expect(await within(row).findByText('None')).toBeInTheDocument()
   })
 
   it('keeps the column while the read is out, and says under the table when it failed', async () => {
@@ -1453,10 +1587,10 @@ describe('which profiles run on each key', () => {
     wrap(<ApiKeys />)
     await screen.findByText('Anthropic (prod)')
     expect(
-      screen.getByRole('columnheader', { name: 'Used by' }),
+      screen.getByRole('columnheader', { name: 'Accounts' }),
     ).toBeInTheDocument()
     expect(
-      await screen.findByText('Which profiles use each key could not be read.'),
+      await screen.findByText('Which accounts use each key could not be read.'),
     ).toBeInTheDocument()
   })
 
@@ -1470,14 +1604,14 @@ describe('which profiles run on each key', () => {
     wrap(<ApiKeys />)
     expect(
       await screen.findByText(
-        'Some profiles were not read: a key may be used by more than shown.',
+        'Some accounts were not read: a key may be used by more than shown.',
       ),
     ).toBeInTheDocument()
     const row = screen.getByText('Anthropic (prod)').closest('tr')!
-    const header = screen.getByRole('columnheader', { name: 'Used by' })
+    const header = screen.getByRole('columnheader', { name: 'Accounts' })
     const at = screen.getAllByRole('columnheader').indexOf(header)
     const usedBy = within(row).getAllByRole('gridcell')[at]!
-    expect(usedBy).not.toHaveTextContent('—')
+    expect(usedBy).toBeEmptyDOMElement()
   })
 
   it('leaves the column out, and reads no account, for a reader who cannot read them', async () => {
@@ -1485,7 +1619,7 @@ describe('which profiles run on each key', () => {
     providersApi.list.mockResolvedValue({ items: [registered] })
     wrap(<ApiKeys />)
     await screen.findByText('Anthropic (prod)')
-    expect(screen.queryByRole('columnheader', { name: 'Used by' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Accounts' })).toBeNull()
     expect(agentOpsApi.listAccounts).not.toHaveBeenCalled()
   })
 })
@@ -1627,7 +1761,7 @@ describe('what each key spent in 30 days', () => {
     await screen.findByText('Anthropic (prod)')
     await waitFor(async () =>
       expect(await cellOf('Anthropic (prod)')).toHaveTextContent(
-        'Not reported',
+        'Cost not reported',
       ),
     )
     expect(document.body).not.toHaveTextContent('$0')

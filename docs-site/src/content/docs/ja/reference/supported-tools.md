@@ -1,57 +1,60 @@
 ---
 title: 対応ツールと統合の深さ
-description: 各ツールが Olivares AI でできること、その制限、そして並列作業と出荷前レビューの手順。
+description: 各 AI ツールが Olivares AI でできること、使えるアカウントとキー、そして 1 つのタスクに複数のツールを使う 2 つのレシピ。
 ---
 
-必要な統合に応じてツールを選んでください。インベントリに表示されることは、そのツールに管理対象の
-会話があることを意味しません。これらの表は各エディションにおける Olivares AI アダプターを説明しています
-（各列の定義で Olivares AI Community と Olivares AI Engineer の区分を明記しています）。インストール済みの
-リリースが、記載されたアダプターより古い場合があります。まず[最初の 1 時間](/ja/how-to/first-hour/)を
-読み、次に[プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)を読んでください。
+Olivares AI では 12 種類の AI ツールが動きます。どれも開発元のプログラムをそのまま使い、変更は加えていません。このページでは、セッションの中で各ツールにできることと、使えるアカウントとキーを比べます。初めてのセッションについては、[最初の 1 時間](/ja/how-to/first-hour/) をご覧ください。
 
-## 管理対象の会話
+## 各ツールでできること
 
-**はい**は、Olivares AI のアダプターが存在することを意味します。ツール自体は、エンジンホスト上で
-インストールされ、サインイン済みまたはプロバイダーに紐づけられ、準備できている必要があります。
-**フック**は、ツールの内部で動く Olivares AI のツール呼び出しポリシーフックを意味します。
-**承認**は、管理対象のドライバーが判断のためにツール呼び出しを一時停止できることを意味します。
-どの権限プリセットでもすべての操作が許可を求める、という意味ではありません。
-**MCP** は、統治された Olivares AI の**セッション MCP サーバー**の提供（Community）を意味し、その付与と、
-ACP ツールの場合は広告された HTTP MCP のサポートに従います。**管理者が管理する MCP サーバー**は
-**Engineer** に含まれます。
-**スキル**（**Engineer**）は、新しい会話のために、固定されたカタログのスキルをツールの探索フォルダーへ配置する
-ことを意味します。配置にはネイティブのファイルシステムの隔離が必要で、コンテナー起動では割り当て
-られたスキルを受け取れません。スキルが実行されることを約束するものではありません。
-**アカウントの使用量ウィンドウ**では、自身のアカウントの 5 時間および週間の上限ウィンドウが
-**Community** で表示されます。完全な**使用量ページ**、クォータ、共有アカウントの上限は **Engineer** に含まれます。
+どのツールでも、コンソールまたはコマンドラインから指示を書き、ツールが何を変更したかを確認できます。どのツールも、操作の前にあなたに確認できます。いつ確認するかは、[セッションの権限](/ja/reference/permission-modes/) で決まります。
 
-| ツール（`--tool`） | 深さ | 管理対象セッション | フック | 承認 | MCP | スキル | 再開 | 会話の引き継ぎ | アカウントの使用量ウィンドウ |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code (`claude`) | ネイティブストリーム + フック | はい | はい | はい | はい | はい | はい | はい | はい（報告された場合） |
-| Codex (`codex`) | ネイティブ app-server | はい | いいえ | はい | はい | はい | はい | はい | はい（報告された場合） |
-| Grok Build (`grok`) | ACP | はい | いいえ | はい | はい | はい | ネゴシエーション | いいえ | いいえ |
-| OpenCode (`opencode`) | ACP | はい | いいえ | はい | はい | はい | ネゴシエーション | はい | いいえ |
-| Cursor CLI (`cursor`) | ACP | はい | いいえ | はい | いいえ | いいえ | ネゴシエーション | いいえ | いいえ |
-| Antigravity (`antigravity`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | はい | ネゴシエーション | いいえ | いいえ |
-| Mistral Vibe (`mistral-vibe`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | いいえ | いいえ | ネゴシエーション | いいえ | いいえ |
-| Muse Code (`muse-code`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | いいえ | ネゴシエーション | いいえ | いいえ |
-| Qwen Code (`qwen-code`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | いいえ | ネゴシエーション | いいえ | いいえ |
-| Kimi Code (`kimi-code`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | いいえ | ネゴシエーション | いいえ | いいえ |
-| GLM Agent (`glm-agent`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | いいえ | ネゴシエーション | いいえ | いいえ |
-| GitHub Copilot (`github-copilot`) | ACP（ACP レジストリ、汎用ドライバー） | はい | いいえ | はい | はい | いいえ | ネゴシエーション | いいえ | いいえ |
+| ツール（`--tool`） | Olivares AI のツール | スキル | 引き継ぎ | アカウントの上限 |
+| --- | --- | --- | --- | --- |
+| Claude Code（`claude`） | はい | はい | はい | はい |
+| Antigravity（`antigravity`） | はい | はい | いいえ | 報告がある場合 |
+| OpenCode（`opencode`） | はい | はい | はい | いいえ |
+| Kimi Code（`kimi-code`） | はい | いいえ | いいえ | いいえ |
+| Codex（`codex`） | はい | はい | はい | はい |
+| Grok Build（`grok`） | はい | はい | いいえ | 報告がある場合 |
+| Qwen Code（`qwen-code`） | はい | はい | いいえ | いいえ |
+| Mistral Vibe（`mistral-vibe`） | はい | いいえ | いいえ | いいえ |
+| Cursor CLI（`cursor`） | いいえ | いいえ | いいえ | 報告がある場合 |
+| Muse Code（`muse-code`） | はい | いいえ | いいえ | いいえ |
+| GLM Agent（`glm-agent`） | はい | いいえ | いいえ | いいえ |
+| GitHub Copilot（`github-copilot`） | はい | いいえ | いいえ | いいえ |
 
-Qwen Code、Kimi Code、GLM Agent、GitHub Copilot は ACP レジストリの npm パッケージです。ホストの Node.js で、各パッケージが package.json（`engines`）で宣言する範囲で動作し、範囲外の Node.js はその範囲を示して拒否されます。Muse Code、Antigravity、Mistral Vibe は単独のプログラムです。Qwen Code、Mistral Vibe、Kimi Code、GLM Agent は、Olivares AI で紐づけたプロバイダー（**ツール → APIキー**）でも動作します。Qwen Code は OpenAI キー、OpenAI 互換エンドポイント、ローカルモデル（Ollama）、Mistral Vibe は Mistral キーまたは OpenAI 互換キー、Kimi Code は Kimi Code キー、Anthropic キー、OpenAI 互換キー、GLM Agent は Z.ai キー、OpenAI 互換キー、Anthropic 互換キーで動作します。GitHub Copilot は github.com のデバイスコードで Olivares AI を通じてサインインします。Muse Code は、プロファイルのホームにすでにあるログインでのみ動作します。Olivares AI を通じた Muse Code のサインインは、このビルドにはまだありません。紐づけたプロバイダー、Olivares AI を通じたサインイン、ホームのログインのいずれもない間、Muse Code、Qwen Code、Mistral Vibe、Kimi Code、GitHub Copilot はセッションを開かず、サインインを求めます。GLM Agent はログインがなくてもセッションを開きます。その場合に使うキーは `glm-acp-agent --setup` がそのホームに保存するものです。
+- **Olivares AI のツール。** セッションは Olivares AI の MCP ツールを使えます。あなたのほかのセッションを読む、新しいセッションを開始する、メッセージを送る、プルリクエストを見守る、シークレットをあなたに求める、といったことができます。あなたより多くの権限は得られません。別のフォルダーでセッションを開始する前と、自分が開始していないセッションの読み取り、中断、停止の前には、あなたの承認を待ちます。Cursor CLI はこのツールを受け取りません。管理者がすべてのセッションのために管理する MCP サーバーは、Olivares AI Engineer に含まれます。
+- **スキル。** Olivares AI Engineer に含まれます。割り当てたスキルは、サーバー自体で新しい会話が始まるときにツールへ届きます。コンテナーの中では届きません。
+- **引き継ぎ。** このツールの会話を、どのツールの新しいセッションでも続けられます。コマンドは `olivares session handoff <セッション> --account <アカウント>` です。新しいセッションは、要約と会話の記録を受け取ります。要約は、先に読んで編集できます。
+- **アカウントの上限。** Olivares AI は、アカウントの上限をどれだけ使ったかを表示します。たとえば、Claude Code と Codex の 5 時間の上限と週間の上限です。ツールが報告しない上限は未報告と表示され、ゼロと表示されることはありません。
 
-ACP は Agent Client Protocol です。再開は、ツールが広告する再開/ロードの機能を使います。必要な
-機能を持たないツールは、黙って新しい会話を始めるのではなく、拒否します。Claude Code と Codex は、
-それぞれネイティブのセッション ID とスレッド ID を使います。引き継ぎは、保存された会話を新しい
-セッションのコンテキストとしてエクスポートします。元のツールの非公開の推論や認証情報は転送
-しません。元の会話は、認可されたツールのホームで利用できる必要があります。
+インストールされているツールのバージョンが会話を読み込める場合は、セッションを停止して、後で続けられます。読み込めない場合は、Olivares AI がそのことを伝えます。代わりに空の会話を始めることはありません。
 
-使用量ウィンドウはアカウントの上限であり、セッションごとのトークンとコストの観測とは別のもの
-です。値がない場合は不明であり、ゼロではありません。Cursor のスキル配置は未対応です。CLI の探索
-の取り決めとログインホームを、現在のアダプターでは安全に組み合わせられないためです。Cursor には、
-統治されたセッション MCP の提供もありません。
+Claude Code と Codex は、それぞれ独自のプロトコルで接続します。Claude Code は、さらにフックを通じて Olivares AI に確認します。ほかのツールは Agent Client Protocol（ACP）を使います。
+
+## アカウントとキー
+
+セッションは、そのツールの自分のアカウント、または **ツール > APIキー** に保存したキーかローカルモデルで動きます。ツールには、**ツール > AI ツール** で、または `olivares tool login <ツール>` でサインインします。
+
+| ツール | 自分のアカウント | キー、またはローカルモデル |
+| --- | --- | --- |
+| Claude Code | Claude | Anthropic |
+| Antigravity | Google、Gemini Enterprise、または Vertex AI | Gemini API |
+| OpenCode | OpenCode（Zen、Go、無料モデル）または ChatGPT | Anthropic、OpenAI、xAI、OpenRouter、DeepSeek、Mistral、Moonshot、Z.ai、Ollama、または OpenAI 互換 API を持つローカルサーバー |
+| Kimi Code | Kimi | Kimi Code、Anthropic、または OpenAI 互換 |
+| Codex | ChatGPT | OpenAI、OpenAI 互換、または Ollama |
+| Grok Build | xAI | いいえ |
+| Qwen Code | いいえ | OpenAI、OpenAI 互換、または Ollama |
+| Mistral Vibe | いいえ | Mistral、または OpenAI 互換 |
+| Cursor CLI | Cursor | いいえ |
+| Muse Code | Meta | いいえ |
+| GLM Agent | いいえ | Z.ai、OpenAI 互換、または Anthropic 互換 |
+| GitHub Copilot | GitHub | いいえ |
+
+- **いいえ** は、Olivares AI にそのツールのサインインがないこと、またはそのツールにキーを渡さないことを表します。サーバー上のツールのフォルダーに既にあるログインも使えます。
+- GLM Agent は、`glm-acp-agent --setup` が保存したキーも使えます。
+- Kimi Code、Qwen Code、GLM Agent、GitHub Copilot は Node.js で動きます。Olivares AI は、ツールと一緒に Node.js をインストールします。Alpine Linux では、`olivares` パッケージが Node.js をインストールします。
 
 ## 隔離は接続によって決まる
 
@@ -69,15 +72,15 @@ ACP は Agent Client Protocol です。再開は、ツールが広告する再�
 | ツール | プロバイダーキーのセッション | ツールアカウントのセッション |
 | --- | --- | --- |
 | Claude Code | はい（紐づけたエンドポイント） | はい（ベンダーが文書化したホスト。Remote Control のセッションと、推論がこのサーバーのゲートウェイを通るセッションは、ベンダーのホストを宣言しない） |
+| Antigravity | はい（サーバー保持キーによる Google エンドポイント） | 宣言したホストなし（ホストは未計測） |
+| OpenCode | はい（紐づけたエンドポイント。インベントリの証拠のみ） | はい（認識したモデルプロバイダーのサインインホスト） |
+| Kimi Code | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
 | Codex | はい（紐づけたエンドポイント） | はい（ベンダーが文書化したホスト） |
 | Grok Build | プロバイダーキーの紐づけなし | 宣言したホストなし（ホストは未計測） |
-| OpenCode | はい（紐づけたエンドポイント。インベントリの証拠のみ） | はい（認識したモデルプロバイダーのサインインホスト） |
-| Cursor CLI | プロバイダーキーの紐づけなし | はい（ベンダーが宣言したホスト。サインイン済みのターンは、プロキシ経由ではまだ計測していない） |
-| Antigravity | はい（サーバー保持キーによる Google エンドポイント） | 宣言したホストなし（ホストは未計測） |
-| Mistral Vibe | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
-| Muse Code | プロバイダーキーの紐づけなし | 宣言したホストなし（ホストは未計測） |
 | Qwen Code | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
-| Kimi Code | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
+| Mistral Vibe | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
+| Cursor CLI | プロバイダーキーの紐づけなし | はい（ベンダーが宣言したホスト。サインイン済みのターンは、プロキシ経由ではまだ計測していない） |
+| Muse Code | プロバイダーキーの紐づけなし | 宣言したホストなし（ホストは未計測） |
 | GLM Agent | はい（紐づけたエンドポイント） | 宣言したホストなし（ホストは未計測） |
 | GitHub Copilot | プロバイダーキーの紐づけなし | 宣言したホストなし（ホストは未計測） |
 
@@ -87,115 +90,68 @@ ACP は Agent Client Protocol です。再開は、ツールが広告する再�
 側の公開経路を使います。git worktree は変更を分離しますが、リポジトリのメタデータは共有
 します。セキュリティ用のサンドボックスではありません。
 
-## モデルサービスと軽量な統合
+## ローカルモデルとその他のツール
 
-README に挙げた残りのツールのすべてが、管理対象のエージェントを提供するわけではありません。この表
-の**いいえ**は、Olivares AI が管理する機能に対するもので、単体のツール自身が提供しうる機能に
-ついてではありません。
+- **Ollama** はサーバー上でモデルを動かします。キーは不要です。Olivares AI は、Ollama のインストール、起動、モデルのダウンロードを行います。コマンドは `olivares tool install ollama`、`olivares tool start ollama`、`olivares tool pull <モデル>` です。Codex、OpenCode、Qwen Code で使えます。
+- **llama.cpp** と **vLLM** も、サーバー上でモデルを動かします。インストールは自分で行い、`olivares tool start llama-cpp --model <モデル>` または `olivares tool start vllm --model <モデル>` で起動します。モデルには、サーバー上のパスか Hugging Face のリポジトリを指定します。OpenCode で使えます。
+- **OpenHands** には、Olivares AI のセッションがありません。コネクターが、インベントリのために設定を読み取ります。インベントリは Olivares AI Engineer に含まれます。
+- そのほかの AI ツールには、Olivares AI のセッションがありません。
 
-| ツール | 深さ | 管理対象セッション | フック / 承認 | セッション MCP | スキル | 再開 | 引き継ぎ | 使用量ウィンドウ | セッションの隔離 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ollama | インストール可能なローカルモデルサービス。Codex または OpenCode 経由で使用 | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ |
-| llama.cpp (`llama-cpp`) | インストール済みのモデルサーバーを起動・停止 | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ |
-| vLLM (`vllm`) | インストール済みのモデルサーバーを起動・停止 | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ |
-| OpenHands | コネクター / インベントリ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ |
-| その他の CLI エージェント | 汎用の管理対象セッションアダプターなし | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ | いいえ |
+キーまたはローカルモデルを保存する手順は、[プロバイダーを追加する](/ja/how-to/add-a-provider/) をご覧ください。
 
-ローカルモデルへの接続は、それを動かすエージェントの機能を引き継ぎます。**ツール → APIキー**で、
-到達可能なエンドポイントとテスト済みのモデルを選んでください。Ollama にキーは不要です。
-[プロバイダーを追加して Claude Code・Codex・Antigravity・OpenCode を起動する](/ja/how-to/add-a-provider/)を
-参照してください。
+## レシピ: 1 つのタスクを複数のツールで競わせる
 
-## 手順: 1 つのタスクで 3 つのエージェントを競わせる
+`olivares session race` は、1 つのタスクを複数のツールに渡します。各ツールは自分専用の Git worktree で作業し、すべて同じコミットから始まります。結果を比べて、1 つを残します。各ツールは自分のアカウントまたはキーを使うため、3 つのツールでは 3 回分の使用量がかかります。
 
-独立した 3 つの解決策がほしいときに使います。3 回分の実行コストがかかります。エンジンホストで
-`olivares login` でサインインし、`olivares tool ls` と `olivares tool providers` を確認します。
-**AI ツール**で Claude Code、Codex、OpenCode をインストールしてサインインするか、それらの
-プロバイダーを設定します。アカウントが複数ある場合は、各起動に `--account <account-name>` を
-付けます。モデルが必要なプロバイダーキーの起動には、保存された既定、または
-`--model <tested-model-id>` も必要です。
+1. タスクをファイルに書き、結果をどうテストするかも書きます。
 
-少なくとも 1 つのコミットがある、クリーンな git リポジトリのトップフォルダーを使います。下の
-`/path/to/project` は、**エンジンホスト上の**そのパスに置き換えてください。すべての worktree は
-同じコミットから始める必要があります。これらの起動にはプロンプトがないため、3 つの worktree が
-できるまで何も編集されません。フォルダーにセットアップコマンドがある場合は、先にそれを承認して
-ください。Compose では、[プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)に
-あるとおり、エンジンコンテナーの内部でコマンドを実行します。
+   ```sh
+   cat > task.md <<'EOF'
+   Fix the failing parser case. Reproduce it first, make the smallest fix, run the
+   affected tests, and report the commands and the results. Do not commit or push.
+   EOF
+   ```
 
-```sh
-olivares session start /path/to/project --tool claude --name race-claude --worktree --permission supervised
-olivares session start /path/to/project --tool codex --name race-codex --worktree --permission supervised
-olivares session start /path/to/project --tool opencode --name race-opencode --worktree --permission supervised
-```
+2. サーバーで `olivares login` を使ってサインインし、レースを開始します。フォルダーは、コミットが 1 つ以上ある Git リポジトリの最上位のフォルダーにします。各ツールは、インストールとサインインを済ませておきます。
 
-使っていない名前を選びます。観測可能な受け入れ確認を伴うタスクを 1 つ決め、各セッションに送ります。
-`--detach` は受け付けられた時点で戻るので、ターンを重ねて実行できます。
+   ```sh
+   olivares session race /path/to/project --tools claude,antigravity,opencode --prompt task.md
+   ```
 
-```sh
-prompt='Fix the failing parser case. Reproduce it first, make the smallest fix, run the affected tests, and report the commands and results. Do not commit or push.'
-olivares session send race-claude "$prompt" --detach
-olivares session send race-codex "$prompt" --detach
-olivares session send race-opencode "$prompt" --detach
-```
+   セッションの名前は `race-claude`、`race-antigravity`、`race-opencode` です。変更のたびに確認を受けるには、`--permission supervised` を追加します。Docker Compose では、コマンドの前に `docker compose exec -T olivares` を付け、`--prompt task.md` の代わりに `--prompt - < task.md` と書きます。
 
-**セッション**とその並列ビューを開いて、会話を追い、承認に答えます。あるいは、別々のターミナルで
-`olivares session follow <name>` を使います。各ターンが終わったら、`olivares session diff <name>`、
-テストの証拠、セッションのコストを比較します。正しさと保守しやすさで 1 つの解決策を選びます。
-残りは `olivares session stop <name>` で停止します。停止してもレビュー用に作業は残ります。
-採用しなかった worktree は、役に立つ未コミットの作業がないか確認するまで破棄しないでください。
-この手順は個別の起動を使います。fan-out コマンドは必要なく、最初に終わったエージェントを自動で
-マージすることもありません。
+3. コマンドが表示するリンクを開きます。**セッションを比較** ページに、各セッションのコミットとコストが表示されます。**未コミットの変更と Git** で、まだコミットされていない内容を読み、残したいものをコミットします。
 
-## 手順: 選んだ解決策をレビューして出荷する
+4. 次に、管理者が **これを残す** を選べます。Olivares AI は、セッションを停止し、そのブランチをフォルダーにマージし、ほかの worktree を削除します。フォルダーが変わっていて Git が fast-forward できない場合は、何もマージせず、何も削除しません。
 
-たとえば `race-codex` が勝った場合は、次のようにします。
+起動しないツールがあっても、起動したセッションは残り、コマンドがそのリンクを表示します。ツールごとにアカウントやモデルを選ぶには、`olivares session start <フォルダー> --tool <ツール> --worktree` で各セッションを開始し、`--account` または `--model` を追加します。
 
-1. `olivares session diff race-codex` を確認します。コンソールで変更されたファイルを開き、その会話へ
-   行コメントを返すか、`olivares session send race-codex "Handle empty input and rerun the parser test."`
-   で具体的な依頼を送ります。
-2. 2 人目の人に、できあがった diff と実際のテスト出力をレビューしてもらいます。エージェントによる
-   レビューでは、セッションの詳細に表示される、勝った worktree のフォルダーに対して、別の読み取り専用
-   セッションを開始します。受け入れ基準を渡し、勝った側のファイルは編集させないでください。指摘は元の
-   セッションで解決し、影響のある確認を繰り返します。
-3. セッションのワークスペースに公開先を設定します。リポジトリの認証情報は、push と PR の作成が許可された
-   ものにします。サーバーには `git` が必要で、Olivares AI のユーザープロフィールには、コミットのための
-   名前とメールアドレスが必要です。ツールのモデル利用サブスクリプションは、リポジトリの認証情報では
-   ありません。複数ある場合は `--target <target-id>` で公開先を選びます。
-4. コミット中にどのターンも編集できないよう、`olivares session stop race-codex` で勝ったセッションを
-   停止します。Ship はこのセッションの変更だけ（判定済みスナップショットから構築）をコミットし、
-   フォルダー内のその他の変更は未コミットのまま残して理由とともに一覧表示します。フォルダー内で
-   手作業で行った修正は Git パネルからコミットします。ターン実行中、またはターン終了スナップショットの
-   読み取り完了直前に Olivares の外（外部エディタや自分のターミナルなど）で行われた編集は、そのターンの
-   変更として扱われます。プッシュ前には、今回のコミットと、このセッション以外が作ったブランチ上の既存
-   コミット件数が表示されます。ship コマンドを実行します。ポリシーが公開の承認を求める場合は、終了コード 11 で
-   終了します。2 人目が**承認**で承認したら、同じ ship コマンドをもう一度実行します。リポジトリ、ブランチ、
-   認証情報、公開先のいずれかがないのは、直すべき拒否であり、ポリシーを回避してよいという許可では
-   ありません。
+## レシピ: 結果をレビューしてプルリクエストを開く
 
-```sh
-olivares session ship race-codex --title "Fix parser empty input" --body "Reproduces the empty-input failure, fixes it, and passes the parser tests."
-```
+この例は `race-claude` の続きです。
 
-実際の変更と証拠に合ったタイトルと本文を使ってください。Ship はコミットし、push し、PR を開きますが、
-マージはしません。返された PR を開き、リポジトリのレビューとチェックを完了させてから、通常の手順で
-マージします。その後で初めて、セッションの worktree を片づけます。クリーンアップは、あなたが明示的に
-その損失を認めない限り、未コミットまたは未マージの作業を破棄することを拒否します。
+1. セッションの **変更** で、変更内容を読みます。行へのコメントはセッションに送られます。コマンドラインから追加の依頼を送ることもできます。
 
-## ソースとメンテナンス
+   ```sh
+   olivares session send race-claude "Handle empty input and run the parser test again."
+   ```
 
-このページが、統合の深さの比較を管理しています。README とドキュメントのホームはここにリンクします。
-ドライバーの登録、スキルの探索、引き継ぎのリーダー、使用量のプローブ、ネットワーク起動のポリシーの
-いずれかが変わったときは、表を再確認してください。
+2. 別の意見が必要なときは、同じブランチで別のツールを **読み取り専用** の権限で開始します。そのツールに見えるのは、コミットされた内容だけです。ブランチは `olivares session show race-claude` で確認できます。
 
-- `core/driverfacts/facts.go`: ツール、インストーラー、紐づけ、スキルのディレクトリ。
-- `cmd/olivares/sessionruntime.go` と `modules/sessions/driver_*.go`: 登録済みのドライバー、承認、
-  再開のネゴシエーション。
-- `modules/sessions/child_launch.go` と `session_mcp_launch.go`: フック、ネットワークポリシー、統治された
-  MCP の提供。
-- `modules/sessions/session_skills.go` と `session_handoff.go`: スキルの提供と、会話エクスポーターの
-  明示的な一覧。
-- `cmd/olivares/internal/agenttoolsapi/providers_probe.go`: アカウントの使用量プローブ。
-- [CLI リファレンス](/ja/reference/cli/#command-olivares-session-start)と
-  [セッションランタイム API（公式 CLI）](/ja/reference/session-runtime-api/): コマンドのオプション、権限、
-  ライフサイクルの取り決め。公開先については、[管理された Git 公開](/ja/reference/modules/gitpublish/)を
-  参照してください。
+   ```sh
+   olivares session start /path/to/project "Review the last commit: is it correct, and is it tested?" \
+     --tool antigravity --name review-claude --worktree-from <ブランチ> --permission read-only
+   ```
+
+3. フォルダーの公開先を設定します。必要なのは 1 回だけです。**ファイル** でフォルダーを開き、**リモート** を選び、リポジトリと、そこへプッシュできるトークンを入力します。共有フォルダーの場合は、管理者が設定します。AI ツールのアカウントでは、リポジトリにアクセスできません。
+
+4. セッションの作業が終わったら、公開します。
+
+   ```sh
+   olivares session ship race-claude --title "Fix parser on empty input" \
+     --body "Reproduces the failure on empty input, fixes it and passes the parser tests."
+   ```
+
+   このコマンドは、このセッションが変更した内容を、あなたのプロフィールの名前とメールアドレスでコミットします。含めなかったものは一覧で示します。その後、プッシュは承認を 1 つ待ち、コマンドは終了コード 11 で終わります。**ルール > 承認** で承認し、同じコマンドをもう一度実行します。すると、ブランチがプッシュされ、プルリクエストが開きます。マージはしません。プッシュが [承認ポリシー](/ja/how-to/cookbook/hitl-approvals/) の対象になっている場合は、管理者の承認が必要です。
+
+5. マージの後、`olivares session rm race-claude` は、セッションとその worktree とブランチを削除します。残さなかった結果を削除するには、`--discard-worktree` を追加します。

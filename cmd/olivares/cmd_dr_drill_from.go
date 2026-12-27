@@ -45,6 +45,9 @@ type drDrillReport struct {
 	RTOExceeded      bool     `json:"rto_exceeded"`
 	LedgerSeq        int64    `json:"ledger_seq"`
 	Problems         []string `json:"problems,omitempty"`
+	// UnknownContent are the paths of the data directory the backup found no rule for, which
+	// the bundle does not carry (dr.Manifest.UnknownContent): the drill does not pass.
+	UnknownContent []string `json:"unknown_content,omitempty"`
 }
 
 type drDrillFromOpts struct {
@@ -104,6 +107,7 @@ func drillFromBundle(cmd *cobra.Command, o drDrillFromOpts) error {
 		ChainOK: rep.OK, Tenants: len(rep.Tenants), Problems: rep.Problems,
 		RPOSeconds: int64(now.Sub(takenAt) / time.Second), RPOTargetSeconds: int64(o.rpoTarget / time.Second),
 		RTOMillis: rto.Milliseconds(), RTOTargetMillis: o.rtoTarget.Milliseconds(),
+		UnknownContent: drPaths(m.UnknownContent()),
 	}
 	for _, tv := range rep.Tenants {
 		report.Events += tv.RestoredSeq
@@ -129,6 +133,8 @@ func drillFromBundle(cmd *cobra.Command, o drDrillFromOpts) error {
 		return fmt.Errorf("DR drill FAILED: bundle does not restore to a continuity-safe ledger: %v", report.Problems)
 	case sealErr != nil:
 		return fmt.Errorf("DR drill report is in the ledger but not checkpointed: %w", sealErr)
+	case len(report.UnknownContent) > 0:
+		return drUnknownContentVerdict(m)
 	case report.RTOExceeded || report.RPOExceeded:
 		var missed []string
 		if report.RTOExceeded {
@@ -161,6 +167,9 @@ func recordDrill(ctx context.Context, sf drFlags, r drDrillReport) (int64, error
 		return 0, err
 	}
 	defer func() { _ = eng.Close() }()
+	if err := eng.refuseRetiredAuditKey(ctx, dataDir); err != nil {
+		return 0, err
+	}
 	var seq int64
 	err = eng.store.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
 		ev, err := sc.Audit().Append(ctx, model.AuditDraft{

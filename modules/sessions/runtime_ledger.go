@@ -60,6 +60,10 @@ type runEventInput struct {
 	// launcher is the account that started the run, set only on a stop or interrupt
 	// by someone else (see transition).
 	launcher string
+	// startedBy is the recurring session schedule a "created" event's start was made by,
+	// for its owner: the audit names the schedule, the owner and the worker's node, so a
+	// scheduled start reads apart from the person's own.
+	startedBy *OwnerScheduledLaunch
 }
 
 // The three observations P1 may record. They are separate values because the
@@ -236,6 +240,12 @@ func appendRunEvent(ctx context.Context, sc store.Scope, in runEventInput) (int6
 	}
 	if in.launcher != "" {
 		meta[colRunLauncherUserID] = in.launcher
+	}
+	if s := in.startedBy; s != nil {
+		meta["started_by"] = "schedule"
+		meta[colRunScheduleRef] = s.ScheduleRef
+		meta["on_behalf_of"] = s.OwnerUserID.String()
+		meta["worker"] = s.Node
 	}
 	ev, err := sc.Audit().Append(ctx, model.AuditDraft{
 		Actor:       orSystem(in.actor),

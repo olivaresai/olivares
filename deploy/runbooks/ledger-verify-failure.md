@@ -56,6 +56,7 @@ olivares audit verify --tenant <TENANT_ID> --data-dir <DIR> --strict \
 | `chain` | `tail-truncated` / `head-mismatch` | the tail is shorter than the recorded head | truncation / DB-write attacker |
 | `checkpoints` | `checkpoint-sig-invalid` | a checkpoint signature doesn't verify against the key | **TAMPER** / wrong key |
 | `checkpoints` | `checkpoint-link-mismatch` | history was rewritten before a checkpoint | **TAMPER** |
+| `checkpoints` | `checkpoint-key-unavailable` | the API could not read the public half of the off-box key, so nobody checked a checkpoint; on an intact chain it answers HTTP `503` `checkpoint_key_unavailable` instead of a verdict | **NOT tamper**: restore the access to the key service and verify again |
 | `checkpoints` | `no-checkpoints` | nothing has been attested yet (`status: "unattested"`) | **NOT tamper**: young ledger or scheduler off. See the caveat below |
 | `event_sigs` | `event-sig-invalid` | a per-event signature is bad | **TAMPER** / wrong key |
 | `event_sigs` | `event-sig-missing` | an event has no signature | legacy pre-signing events **or** stripping |

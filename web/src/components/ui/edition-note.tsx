@@ -9,12 +9,15 @@
 // edition_required its stable key (`error.capability`), which the console translates and
 // never prints. The line shows the first time a person meets that refusal (the same memory
 // as a dismissed notice); afterwards only the quiet edition tag says it.
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
 import { Trans, useTranslation } from 'react-i18next'
 import { AppLink } from '@/components/ui/app-link'
 import { textLink } from '@/components/ui/button'
 import { Tag } from '@/components/ui/tag'
 import { ApiError, isPaidEdition, type PaidEdition } from '@/lib/api/errors'
+import { queryKeys } from '@/lib/api/query'
+import { commercialBuild } from '@/lib/edition'
 import { noticeSeen, rememberNotice } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 
@@ -88,6 +91,31 @@ export function useCapabilityName(key?: string): string | undefined {
   return undefined
 }
 
+/** The capabilities whose name is plural in every language that changes the verb with it. */
+const SEVERAL =
+  'skills eventing agent-groups usage access-requests channels routine-policies shared-vaults capabilities claude-agents consoleviews models reporting sessions documents ocr'
+/** The ones whose name is plural only in some: «Alertas» for Alerting, «Kosten» for Cost.
+ * A language that is not here keeps one form of the sentence (ja, ko, zh). */
+const SEVERAL_IN: Readonly<Record<string, string>> = {
+  en: 'evals',
+  de: 'evals notify session-templates finops',
+  es: 'evals notify session-templates',
+  fr: 'evals notify session-templates knowledge',
+  it: 'evals notify session-templates finops',
+  pt: 'evals notify session-templates',
+  ru: 'evals notify session-templates knowledge connections',
+  uk: 'notify session-templates connections',
+}
+
+/** Whether a capability's name takes the plural verb in this language: «Skills are part of». */
+export function namesSeveral(
+  key: string | undefined,
+  language: string,
+): boolean {
+  const here = SEVERAL_IN[language]
+  return !!key && !!here && `${SEVERAL} ${here}`.split(' ').includes(key)
+}
+
 /** The quiet tag a refused control carries once its line has been read. */
 export function EditionTag({
   edition,
@@ -111,13 +139,28 @@ export function EditionTag({
   )
 }
 
+/** The paid edition this server's license holds now, from the server-info the shell already
+ * read: a line on the page asks the engine nothing. A build that is not the licensed one, a
+ * license that ended and an answer not read yet hold none. */
+function useHeldPaidEdition(): PaidEdition | undefined {
+  const info = useContext(QueryClientContext)?.getQueryData<{
+    edition?: string
+    licensed_edition?: string
+  }>(queryKeys.serverInfo)
+  return commercialBuild(info) && isPaidEdition(info.licensed_edition)
+    ? info.licensed_edition
+    : undefined
+}
+
 /**
  * The line itself: the capability, the edition's whole name, then the way on. Whoever can
  * add a license (the mount decides, by the license tab's own gate) reads its two ways on,
  * Settings > Edition and olivares.ai/pricing, as links where the place can hold them (a
  * toast closes by itself, so there they are plain words); anyone else reads «Ask an
- * administrator.», with no link to a place they cannot use. An answer that names no
- * edition keeps the engine's sentence.
+ * administrator.», with no link to a place they cannot use. Where a paid license is held
+ * already, adding one is not the way on: the line says which edition the server has and
+ * where the editions are compared. An answer that names no edition keeps the engine's
+ * sentence.
  */
 export function EditionLine({
   refusal,
@@ -130,9 +173,14 @@ export function EditionLine({
   capabilityLabel?: string
   links?: boolean
 }) {
-  const { t } = useTranslation('common')
+  const { t, i18n } = useTranslation('common')
   const placedName = useCapabilityName(refusal.capability)
+  const held = useHeldPaidEdition()
   const capability = capabilityLabel ?? placedName
+  const several = namesSeveral(
+    refusal.capability,
+    i18n.resolvedLanguage ?? i18n.language,
+  )
   const { edition } = refusal
   // The license is held and not activated here: the way on is the engine's command, run by
   // whoever can manage the license, never a purchase.
@@ -161,20 +209,49 @@ export function EditionLine({
       : EDITION_NAMES[edition],
     destination,
   }
+  const destinationWord = links ? (
+    <a
+      key="1"
+      href={contracted ? 'mailto:enterprise@olivares.ai' : PRICING_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={textLink}
+    />
+  ) : (
+    <span key="1" />
+  )
   if (!canAddLicense)
     return (
       <>
-        {t(
-          capability ? 'edition.note.lineAsk' : 'edition.note.lineUnnamedAsk',
-          values,
-        )}
+        {!capability
+          ? t('edition.note.lineUnnamedAsk', values)
+          : several
+            ? t('edition.note.lineAskSeveral', values)
+            : t('edition.note.lineAsk', values)}
       </>
     )
   // The ways on are words of the sentence: inline, kept whole, wrapping with the line.
+  if (held && held !== edition)
+    return (
+      <Trans
+        t={t}
+        i18nKey={
+          capability ? 'edition.note.lineHeld' : 'edition.note.lineUnnamedHeld'
+        }
+        values={{ ...values, held: EDITION_NAMES[held] }}
+        components={[<span key="0" />, destinationWord]}
+      />
+    )
   return (
     <Trans
       t={t}
-      i18nKey={capability ? 'edition.note.line' : 'edition.note.lineUnnamed'}
+      i18nKey={
+        !capability
+          ? 'edition.note.lineUnnamed'
+          : several
+            ? 'edition.note.lineSeveral'
+            : 'edition.note.line'
+      }
       values={values}
       components={[
         links ? (
@@ -182,17 +259,7 @@ export function EditionLine({
         ) : (
           <span key="0" />
         ),
-        links ? (
-          <a
-            key="1"
-            href={contracted ? 'mailto:enterprise@olivares.ai' : PRICING_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={textLink}
-          />
-        ) : (
-          <span key="1" />
-        ),
+        destinationWord,
       ]}
     />
   )

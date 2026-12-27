@@ -13,14 +13,15 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // liveTransport is the transport of a client with the given timeout. Without one, a call
 // that has stopped is ended, so it cannot hang a sync worker, and one that is only slow (a
-// long query, a large document) is not. A nil transport is http.DefaultTransport.
+// long query, a large document) is not. Neither sends a private key.
 func liveTransport(timeout time.Duration) http.RoundTripper {
 	if timeout > 0 {
-		return nil
+		return keyguard.Transport(nil)
 	}
 	return boundedhttp.StallTransport(nil)
 }

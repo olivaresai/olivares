@@ -81,21 +81,32 @@
   },
   "steps": {
     "install": {
-      "title": "安装一个智能体工具",
-      "body": "Olivares 在此服务器上运行官方的 Claude Code 或 Codex。一个就够了。",
+      "title": "安装一个 AI 工具",
+      "body": "Olivares 在此服务器上运行官方的 {{tools}}。一个就够了。",
+      "bodyOne": "Olivares 在此服务器上运行官方的 {{tool}}。",
       "orUse": "或者改用 API 密钥或本地模型：",
       "addKey": "添加 API 密钥",
       "addLocal": "添加本地模型"
     },
     "signIn": {
       "title": "登录工具",
-      "body": "使用你的 Claude 或 ChatGPT 订阅。登录信息保留在此服务器上工具存放它的位置。"
+      "body": "使用你已有的账户或订阅。登录信息保留在此服务器上工具存放它的位置。"
     },
     "start": {
       "title": "启动会话",
       "body": "选择一个工具，如果愿意，可以说明先做什么。"
     },
     "progress": "已完成 {{done}}/3"
+  },
+  "setup": {
+    "label": "第一个会话之前",
+    "done": "已完成",
+    "tool": "安装一个工具",
+    "toolBody": "在“AI 工具”中安装 Claude Code、Codex 或其他官方工具。",
+    "model": "将它连接到模型",
+    "modelBody": "在“提供商”中添加 API 密钥或本地模型，或在“AI 工具”中用工具自己的账户登录。",
+    "folder": "添加文件夹（可选）",
+    "folderBody": "要在此服务器上已有的项目中工作，请给运行 Olivares AI 的用户（以软件包安装时为 olivares）写入权限，然后在“文件”中添加它。在启用 SELinux 的服务器上，“添加文件夹”会显示为它设置标签的命令。"
   },
   "workStart": {
     "title": "我们要做什么？",

@@ -258,6 +258,12 @@ install it from Docker's official repository for your distribution, remove `podm
 (it owns the `docker` command), and set `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`.
 Restart the engine; `olivares doctor` shows the runtime it found.
 
+**Rootless podman on a package install.** The packaged service has `NoNewPrivileges=true`, so rootless podman
+cannot set up its user namespace from inside it. It answers `cannot set user namespace` and the container
+session does not start. This was measured on Debian 13. Keep the setting, which protects the server, and start
+the session without `--isolation container`: native sessions are not affected. An Olivares AI Server comes with
+podman set up.
+
 **Where container sessions start.** The container's first process is the engine's own program: it checks
 that every folder mounted in the container is the folder the engine checked (the same device and inode), and
 only then starts the tool. That needs a runtime that runs the container on the engine's own Linux kernel, as
@@ -276,7 +282,14 @@ once, from the package or from a source checkout (`docker build` takes the same 
 From the package:
 
 ```bash
-podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+cd /
+sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+**If you installed podman after Olivares AI,** restart the user manager of the `olivares` account once before you build. Without it, the build stops at its first `RUN` step, and podman warns that it `couldn't determine address of session bus`. Sessions run under that manager, so do this when no session is running. A restart of the server does the same.
+
+```bash
+sudo systemctl restart "user@$(id -u olivares).service"
 ```
 
 From a source checkout:
@@ -304,12 +317,14 @@ host's Claude Code managed settings are mounted where the container reads them
 (`/etc/claude-code`), and a hook that cannot run in the image (another architecture, no
 `/bin/sh`) blocks the tool call instead of letting it through. The hooks call the engine on
 its loopback address. A session bound to a provider in Providers, including a local
-Ollama endpoint, runs with no external container network. An engine-side proxy enforces
-the bound endpoint and credential; loopback relays carry provider and hook requests.
-The tool cannot bypass the proxy through a direct external connection or a host Unix
-socket. If this boundary cannot be established, the session does not start.
-An unbound container that names an engine loopback endpoint uses the host network;
-otherwise it keeps the runtime's default network.
+Ollama endpoint, reaches it through an engine-side proxy that keeps the organization's key
+and adds it only to requests to the bound endpoint; loopback relays carry provider and
+hook requests. If they cannot be set up, the session does not start.
+Bound or not, the container keeps its runtime's own network, on SELinux hosts too: a
+program in the session can connect to your organization's network and to the internet
+directly, without that proxy, and never to this server's loopback. Limit its other
+destinations in the server's firewall, the metadata addresses of your cloud included, and
+leave port 53 open at an address that the server also uses as its DNS resolver.
 
 **Image requirements.** A tool that is a single program file works; one that needs its own directory beside it, or a
 runtime such as Node, needs an image that holds it.

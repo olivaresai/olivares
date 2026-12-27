@@ -145,6 +145,10 @@ made the backend and frontend framework-free unit tests pass:
 - `plugin-backend`: `pnpm run test` passed 20 `node:test` tests.
 - `plugin-frontend`: `pnpm run test` passed 26 `node:test` tests.
 
+The tests that need no Backstage package run with the TypeScript of the console:
+`pnpm --dir web install --frozen-lockfile`, then `bash scripts/test-backstage.sh`
+from the root of the repository.
+
 The package builds are still not green. `pnpm run build` in the root package,
 `plugin-backend`, and `plugin-frontend` fails with `No declaration files found at
 dist-types/src/index.d.ts`; `backstage-cli package prepack` also showed that the

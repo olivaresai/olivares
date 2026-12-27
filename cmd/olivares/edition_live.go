@@ -60,6 +60,7 @@ type editionLiveGates struct {
 	computerUse      editionLive[computerUseGate] //nolint:unused // used by cmd/olivares/inferenceproxyserver.go (//go:build enterprise)
 	renderInspector  editionLive[mcpc.RenderInspector]
 	threatIntel      editionLive[threatIntelSource]
+	caepTransmitter  editionLive[caepTransmitter] //nolint:unused // used by cmd/olivares/caeptransmitgate.go (//go:build enterprise)
 }
 
 // gates answers this engine's live gates. An engine built without a module set (a test)

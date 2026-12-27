@@ -20,6 +20,7 @@ import {
 import { ApiError } from '@/lib/api/errors'
 import type { Whoami } from '@/lib/api/types'
 import common from '@/lib/i18n/locales/en/common.json'
+import errors from '@/lib/i18n/locales/en/errors.json'
 import en from './i18n/en.json'
 import './i18n'
 
@@ -244,15 +245,26 @@ describe('MemberPasswordResetDialog', () => {
   })
 
   it.each([
-    ['sso_account', en.members.passwordResetSso],
-    ['account_has_own_credentials', en.members.passwordResetOwnCredentials],
-    ['cannot_reset_own_password', en.members.passwordResetOwn],
-    ['role_ceiling', en.members.passwordResetCeiling],
+    ['sso_account', undefined, en.members.passwordResetSso],
+    [
+      'account_has_own_credentials',
+      undefined,
+      en.members.passwordResetOwnCredentials,
+    ],
+    ['cannot_reset_own_password', undefined, en.members.passwordResetOwn],
+    [
+      'role_ceiling',
+      'role_ceiling_person_above',
+      en.members.passwordResetCeiling,
+    ],
+    ['role_ceiling', 'role_ceiling_directory', errors.roleCeiling.directory],
   ])(
-    'says the refusal %s in the console words and stays open',
-    async (code, words) => {
+    'says the refusal %s (%s) in the console words and stays open',
+    async (code, remedy_key, words) => {
       api.resetMemberPassword.mockRejectedValue(
-        new ApiError(409, code, 'engine sentence that may change'),
+        new ApiError(409, code, 'engine sentence that may change', undefined, {
+          remedy_key,
+        }),
       )
       const onClose = vi.fn()
       renderIntel(

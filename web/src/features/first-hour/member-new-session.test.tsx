@@ -36,6 +36,7 @@ const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 
 const launch = vi.hoisted(() => ({ launchSession: vi.fn() }))

@@ -121,6 +121,9 @@ func newServeCmd() *cobra.Command {
 			opts.engineSet = cmd.Flags().Changed("engine")
 			opts.publicURLSet = cmd.Flags().Changed("public-url")
 			opts.loginProxies.set = cmd.Flags().Changed("login-trusted-proxies")
+			if err := opts.readPlainHTTPBehindProxy(cmd.Flags().Changed("insecure"), osGetenv); err != nil {
+				return err
+			}
 			announce := func(ctx context.Context, out io.Writer, eng *engine, addr consoleAddress) error {
 				if opts.seedDemo {
 					if err := announceDemo(ctx, out, eng); err != nil {
@@ -157,7 +160,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.grpcClientCA, "grpc-client-ca", "", "PEM bundle of CAs authorized to issue collector client certs; when set, the gRPC server requires mutual TLS (verified client cert) for collector→core (docs/SECURITY-HARDENING.md §1/§3)")
 	cmd.Flags().StringVar(&opts.lic, "license", "", "path to a commercial license file (informational only)")
 	cmd.Flags().BoolVar(&opts.insecure, "insecure", false, "serve plaintext HTTP/gRPC (DANGEROUS; localhost dev only). A non-loopback bind is REFUSED unless --insecure-allow-public-bind is also given")
-	cmd.Flags().BoolVar(&opts.insecureAllowPublic, "insecure-allow-public-bind", false, "with --insecure, allow binding a non-loopback address (DANGEROUS: the console, bearer tokens and the first-boot setup token cross the network in CLEAR TEXT). Only for a deployment where something in front of the engine terminates TLS. Inert without --insecure")
+	cmd.Flags().BoolVar(&opts.insecureAllowPublic, "insecure-allow-public-bind", false, "with --insecure, allow binding a non-loopback address (DANGEROUS: the console, bearer tokens and the first-boot setup token cross the network in CLEAR TEXT). Only for a deployment where something in front of the engine terminates TLS. Inert without --insecure. In a container, set "+envPlainHTTPBehindProxy+"=true instead of both flags")
 	cmd.Flags().BoolVar(&opts.allowPrivilegedDBRole, "allow-privileged-db-role", false, "allow connecting Postgres as a superuser/BYPASSRLS role (DANGEROUS: disables the row-level-security tenant backstop; single-tenant/dev only)")
 	cmd.Flags().BoolVar(&opts.seedDemo, "seed-demo", false, "load a SYNTHETIC sample estate for demos/E2E (fabricated data; use a throwaway data-dir)")
 	cmd.Flags().DurationVar(&opts.checkpointInterval, "checkpoint-interval", time.Hour, "how often to write a signed audit checkpoint over every tenant chain (0 disables; tamper-evidence anchor, docs/SECURITY-HARDENING.md §5)")
@@ -329,20 +332,18 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 			log.Error("engine: close reported errors; the process exits next", "err", err)
 		}
 	}()
+	setupTokenFrom, err := useChosenSetupToken(ctx, eng, osGetenv)
+	if err != nil {
+		return err
+	}
 	// An install that already has its organization (a restart, an upgrade) gets the
 	// data directory owner's CLI credential now; a fresh one gets it when setup ends.
 	if err := ensureLocalOperatorToken(ctx, eng.authr, eng.store, eng.dataDir); err != nil {
 		log.Warn("the local operator's CLI credential was not left; the CLI signs in with `olivares login`", "err", err)
 	}
-	// Before any child starts: a previous engine's confined children are gone, and so is their need for the private
-	// TMPDIRs they left under <data>/tool-tmp.
-	if err := confine.SweepChildTemp(); errors.Is(err, confine.ErrChildTempHeld) {
-		log.Warn("sessions: another engine serves this data directory; its sessions' temporary directories were left in place, and this engine holds the folder once that engine exits")
-	} else if err != nil {
-		log.Warn("sessions: the start-up sweep of the confined children's temporary directories did not complete; folders a previous engine left stay until a start-up sweep completes", "err", err)
-	} else if err := sessionegress.SweepRuntimeRoot(); err != nil {
-		// Held by this engine: the session proxies' working directories a previous engine left in the data directory.
-		log.Warn("sessions: the start-up sweep of the session proxies' directories did not complete; what a previous engine left stays until a start-up sweep completes", "err", err)
+	// A server that leads in turn with others does this when it takes over (sessions.Module.Start).
+	if eng.sessionsMod == nil || !eng.sessionsMod.TakesTurns() {
+		sweepSessionLeftovers(log)
 	}
 	// Before any listener starts: this node's activation and module profile must
 	// match the deployment settings record, or the engine restarts once to build
@@ -382,10 +383,15 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// Ensure TLS material ONCE, up front, before any listener accepts — so
 	// both HTTP and gRPC use the same cert and neither falls back to plaintext.
 	if !opts.insecure {
+		caBefore, caBeforeFP, _ := secure.LocalCAOfFile(tlsCert)
 		// The address boot resolved: the flag, the environment, or the one saved in Settings.
 		created, fp, terr := secure.EnsureTLSCertForHost(tlsCert, tlsKey, eng.managedPublicAddr.Host, opts.tlsCert != "" || opts.tlsKey != "")
 		if terr != nil {
 			return terr
+		}
+		if secure.LocalCARewritten(caBefore, tlsCert) {
+			log.Info("the server's own certificate authority has a new certificate, which programs on Java can read: same key, name and dates, so every device that trusts it keeps trusting the server; only its fingerprint changed",
+				"old_ca_fingerprint_sha256", caBeforeFP)
 		}
 		if created {
 			log.Warn("generated a local TLS certificate; "+pinAdvice, tlsTrustAttrs(tlsCert, fp)...)
@@ -596,10 +602,12 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		refuseInferenceProxyBelowEdition(eng, log)
 	}
 	var proxyLapsed atomic.Bool
+	proxyListens := func() bool { return proxySrv != nil && !proxyLapsed.Load() }
+	eng.inferenceProxy.reportListening(proxyListens, eng.moduleOn)
 	eng.api.SetEnforcementPoints(func() []api.EnforcementPoint {
 		return enforcementPoints(eng.api.RunningEdition(), eng.gatewayMounted,
 			agentHookMounts{claude: hookPEPSrv != nil, codex: codexPEPSrv != nil, grok: grokPEPSrv != nil},
-			proxySrv != nil && !proxyLapsed.Load())
+			proxyListens())
 	})
 
 	// One registry supplies the active listener order, security setup and collision check.
@@ -653,8 +661,9 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	}
 	owned, err := acquireServeListeners(ctx, bind, specs, opts.reusePort, log)
 	// A saved port this start cannot listen on (taken since it was saved, or the same as
-	// another listener's) never leaves the server unreachable: it serves the deployment's
-	// port and says why in Settings › Server address and the log.
+	// gRPC's or the Claude hook's) never leaves the server unreachable: it serves the
+	// deployment's port and says why in Settings › Server address and the log. An optional
+	// part that asks for the console's port is left out below, and the console keeps it.
 	portError := portPlan.refusal
 	fallback := portPlan.deployment
 	if portPlan.image {
@@ -684,6 +693,26 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if err != nil {
 		return err
 	}
+	// A part whose address this start could not use is off: the security posture says so, and
+	// nothing below serves it. The agent gateway's server stays for the shutdown, which ends
+	// its task sweep.
+	for _, left := range owned.leftOut {
+		switch left.server {
+		case gatewaySrv:
+			eng.gatewayMounted = agentGatewayMounts{}
+		case codexPEPSrv:
+			codexPEPSrv = nil
+		case grokPEPSrv:
+			grokPEPSrv = nil
+		case proxySrv:
+			proxySrv = nil
+			eng.inferenceProxy.withdrawProxy()
+		}
+	}
+	auxHTTP = auxHTTP[:0]
+	for _, spec := range owned.specs[2:] { // after the console's and gRPC's
+		auxHTTP = append(auxHTTP, spec.server)
+	}
 	if previousListener != nil {
 		wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		manager, verdict := serverhandover.OpenImagePortManager(wait)
@@ -707,7 +736,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if tcp, ok := owned.listeners[0].Addr().(*net.TCPAddr); ok {
 		servedPort = tcp.Port
 	}
-	serviceStatus(fmt.Sprintf("Serving: the console listens on port %d.", servedPort))
+	serviceStatus(servingStatus(servedPort, owned.leftOut))
 	if portPlan.image && portPlan.followsPort && portError == "" {
 		moved, err := eng.authr.ConfirmImageConsolePort(ctx, portPlan.saved, servedPort, listenPortOf(portPlan.deployment))
 		if err != nil {
@@ -764,7 +793,11 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		browseListen = withListenPort(opts.listen, servedPort)
 	}
 	consoleAddr = resolveConsoleAddress(declared, browseListen, opts.insecure)
+	consoleAddr.SetupTokenFrom = setupTokenFrom
 	resolved := consoleAddr.withPlan(eng.webAuthn)
+	if opts.insecure {
+		warnPlaintext(log, hookPEPSrv, append([]*http.Server{httpSrv}, auxHTTP...)...)
+	}
 	if err := runAnnouncement(ctx, out, eng, resolved, announce); err != nil {
 		return withCloseErrors(err, owned.closeAll())
 	}
@@ -774,6 +807,9 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// container, with no shell and no credential (consolestate.go). A failure here
 	// is logged and never fatal: the engine is up and the banner was delivered.
 	state := newConsoleState(resolved, opts.listen, opts.grpcListen, opts.insecure)
+	for _, left := range owned.leftOut {
+		state.NotListening = append(state.NotListening, partNotListening{Part: left.part, Setting: left.configKey, Cause: left.err.Error()})
+	}
 	// An engine that SELinux should confine and does not says so at every start, in the banner's stream and the log.
 	selfSELinux := probeEngineSELinux()
 	state.SELinux, state.SELinuxUnconfined = selfSELinux.Context, selfSELinux.Unconfined
@@ -811,16 +847,16 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	}
 
 	errCh := make(chan error, nServers)
-	go serveHTTP(httpSrv, owned.listeners[0], opts.insecure, log, errCh)
+	go serveHTTP(httpSrv, owned.listeners[0], opts.insecure, errCh)
 	go serveGRPC(grpcSrv, owned.listeners[1], errCh)
 	for i, srv := range auxHTTP {
 		if srv == proxySrv {
-			go serveEditionListener(srv, owned.listeners[2+i], opts.insecure, log, errCh, &proxyLapsed)
+			go serveEditionListener(srv, owned.listeners[2+i], opts.insecure, errCh, &proxyLapsed)
 			go watchInferenceProxyEdition(ctx, srv, func() bool { return inferenceProxyIncluded(inferenceProxyEdition(eng)) },
 				inferenceProxyEditionInterval, &proxyLapsed, log)
 			continue
 		}
-		go serveHTTP(srv, owned.listeners[2+i], opts.insecure || (srv == hookPEPSrv && hostIsLoopback(srv.Addr)), log, errCh)
+		go serveHTTP(srv, owned.listeners[2+i], opts.insecure || (srv == hookPEPSrv && hostIsLoopback(srv.Addr)), errCh)
 	}
 
 	// SIGHUP reconciles the durable source roster into the running engine —
@@ -844,6 +880,13 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		drainDeadline = deadline
 		stopReload()
 		stopLedger()
+		// Before the listeners end the calls that wait on them: a session that ends from here
+		// on was ended by this stop, and what it still asked a person says so.
+		if eng.sessionsMod != nil {
+			stopCtx, done := context.WithTimeout(context.Background(), beginStopBound)
+			defer done()
+			eng.sessionsMod.BeginStop(stopCtx)
+		}
 	}
 	// re-evaluate the live license on a ticker so the operator gets a WARN at
 	// the moment it expires (the degradation half is observability; the seat policy
@@ -852,6 +895,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// Unified 12h activation refresh loop inside the running engine
 	// (replaces the legacy root systemd timer; silent no-op unless activation-refresh.json exists).
 	go watchActivationRefresh(ctx, eng, log)
+	go eng.dataDirectory.run(ctx)
 	// A container or a pod restarts itself onto the licensed build of its image's version once the
 	// data volume holds it (after `olivares activate`, or when the license service offers it).
 	var onActivated func(context.Context)
@@ -906,6 +950,18 @@ func editionAgentDepsFrom(eng *engine, loader *secure.CertificateLoader, getenv 
 		deps.Certificate = loader.GetCertificate
 	}
 	return deps
+}
+
+// sweepSessionLeftovers removes the private TMPDIRs that a previous engine's confined children left under
+// <data>/tool-tmp, and their proxies' working directories: those children are gone.
+func sweepSessionLeftovers(log *slog.Logger) {
+	if err := confine.SweepChildTemp(); errors.Is(err, confine.ErrChildTempHeld) {
+		log.Warn("sessions: another engine serves this data directory; its sessions' temporary directories were left in place, and this engine holds the folder once that engine exits")
+	} else if err != nil {
+		log.Warn("sessions: the start-up sweep of the confined children's temporary directories did not complete; folders a previous engine left stay until a start-up sweep completes", "err", err)
+	} else if err := sessionegress.SweepRuntimeRoot(); err != nil {
+		log.Warn("sessions: the start-up sweep of the session proxies' directories did not complete; what a previous engine left stays until a start-up sweep completes", "err", err)
+	}
 }
 
 // watchReloadSignal reconciles the source roster on each SIGHUP until ctx is done.
@@ -1032,9 +1088,11 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 	if has {
 		return nil
 	}
-	token, created, err := eng.setupTok.Ensure()
-	if err != nil {
-		return err
+	token, created := "", false
+	if addr.SetupTokenFrom == "" {
+		if token, created, err = eng.setupTok.Ensure(); err != nil {
+			return err
+		}
 	}
 	// THE TRANSPORT SENTENCE MUST MATCH THE TRANSPORT (2026-08-06). This banner used to
 	// state, unconditionally, that the console "serves HTTPS with a self-signed certificate
@@ -1061,7 +1119,13 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 	join := " "
 	if insecure {
 		transport = "--insecure is ON: TLS is OFF and the console is served over PLAIN HTTP.\n" +
-			"The setup token below travels in the clear — loopback development only."
+			"The setup token travels in the clear — loopback development only."
+		// Off the loopback, plain HTTP is served only to a proxy the operator declared (insecureBindGuard).
+		if addr.wildcard || !addr.loopback {
+			transport = "TLS is OFF: this server speaks PLAIN HTTP to the proxy in front of it, which\n" +
+				"must terminate TLS. Never publish this port: passwords and the setup token\n" +
+				"cross it in the clear."
+		}
 		join = "\n"
 	}
 	// The address advice goes HERE, in the transport slot: after the Token line and
@@ -1081,6 +1145,22 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 		trust = fmt.Sprintf("  Trust:    %s/trust\n  SHA-256:  %s\n  SHA-1:    %s\n", baseURL, eng.caFingerprint, eng.caFingerprintSHA1)
 	}
 	links += trust
+	// The deployment chose the token and shows it to the person who installs: the panel names the
+	// setting, and prints neither the token nor a link that carries it.
+	if addr.SetupTokenFrom != "" {
+		fmt.Fprintf(out, "\n=== FIRST-BOOT SETUP ===\n"+
+			"No accounts exist yet. Open the console and create the first administrator\n"+
+			"with the one-time token — setup also creates your first organization and\n"+
+			"makes that administrator its owner:\n\n"+
+			"  Console:  %s\n"+
+			"  Token:    not printed here: it is the one this deployment sets in\n"+
+			"            %s\n"+
+			"%s\n"+
+			"%s"+
+			"The token is single-use.\n"+
+			"========================\n\n", baseURL, addr.SetupTokenFrom, trust, transport)
+		return nil
+	}
 	// THE TOKEN IS A SECRET, AND THE JOURNAL IS A LOG. Under systemd this output is the
 	// journal, which the adm and wheel groups read through systemd's journal ACL (and which
 	// rsyslog copies on): printed there, the token would let any of them create the first
@@ -1371,6 +1451,10 @@ func waitServeLoops(deadline time.Time, log *slog.Logger, loops ...serveLoop) {
 // runtime must give the engine more than this before it kills it: the sessions,
 // their credentials and the store are closed only after the drain.
 const shutdownDrainBudget = 20 * time.Second
+
+// beginStopBound bounds closing the approval requests the live sessions wait on, the first
+// step of the drain and part of its budget.
+const beginStopBound = 5 * time.Second
 
 // waitAndShutdown blocks until a signal, a canceled context or a fatal listener
 // error, then drains the HTTP server(s) it was given and gracefully stops gRPC, all

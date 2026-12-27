@@ -24,11 +24,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/release"
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
+	"github.com/olivaresai/olivares/core/runtime/sandboxrt"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/webui"
 	"github.com/olivaresai/olivares/modules/sessions"
@@ -49,9 +51,16 @@ func main() {
 	if gitguard.Invoked(os.Args) {
 		os.Exit(gitguard.Main(os.Args))
 	}
+	// The process that delivers a red-team probe is this binary too, inside the confinement
+	// (core/runtime/sandboxrt/confined.go). It stands before the next check, which reads /proc:
+	// this process may not. It opens no connection, so that domain's network grant would give it
+	// nothing.
+	if len(os.Args) == 2 && os.Args[1] == sandboxrt.ConfinedGuestArg {
+		os.Exit(sandboxrt.RunConfinedGuest())
+	}
 	// On the Server, in the PEP hook's SELinux domain, only claude-hook runs.
 	if err := hookDomainArgs(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+		_ = printCLIError(os.Stderr, err)
 		os.Exit(exitcode.From(err))
 	}
 	// A session child is started through this binary re-executed as the
@@ -79,6 +88,7 @@ func main() {
 
 func runMain() int {
 	cliProcess = true
+	airgap.FenceDefaultTransport()
 	// ExecuteC (not Execute) so the resolved command is available to the
 	// classifier: it is the only way to classify the failures cobra reports
 	// past every hook, and the rejected invocations it reports as success.
@@ -150,9 +160,9 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "olivares",
-		Short:       "Olivares AI: self-hosted engine for enterprise AI",
-		Long: "olivares runs and manages the official AI tools (Claude Code, Codex, Antigravity, Grok Build,\n" +
-			"OpenCode, Cursor CLI and others) on your own server: one binary for the engine, its console and\n" +
+		Short:       "Olivares AI: one AI server for several people",
+		Long: "olivares runs the official AI tools (Claude Code, Antigravity, OpenCode, Codex, Grok Build, Cursor CLI and others) and\n" +
+			"local models on your own Linux server: one binary for the server, its console in the browser and\n" +
 			"this CLI.\n" +
 			"Run `olivares` alone to see this installation's state and the next step.\n" +
 			"Exit codes: olivares help exit-codes\n" +
@@ -202,6 +212,9 @@ func newRootCmd() *cobra.Command {
 	_ = root.RegisterFlagCompletionFunc("output", completeOutput)
 	addCommands(root, newFilesCmd(), newUICmd(), newQuickstartCmd(), newFirstBootCmd(), newSetupCmd(), newConfigCmd(), newHostCmd(), newCertificateCmd(), newPortCmd(), newAuthCmd(), newDBCmd(), newMigrateCmd(), newVersionCmd(), newStatusCmd(), newReadyzCmd(), newDoctorCmd(), newWebUIFilesCmd(), newServeCmd(), withheldCommand("collector"), newLicenseCmd(), newUpgradeCmd(), newUninstallCmd(), newReleaseCmd(), newAirgapCmd(), newAuditCmd(), newDDILCmd(), newDRCmd(), newOpenAPICmd(), newClaudeHookCmd(), newCodexHookCmd(), newGrokHookCmd(), newHookPEPCmd(), newKeysCmd(), withheldCommand("evals"), newAgentCmd(), newSessionCmd(), withheldCommand("ask"), newToolCmd(), newAuthLoginCmd(), newAuthLogoutCmd(), newProviderCmd(), withheldCommand("work"), withheldCommand("message"), withheldCommand("codex"), withheldCommand("grok"), withheldCommand("mcp"), withheldCommand("threatintel"), newHooksCmd(), newSecretsCmd(), newVaultCmd(), newSourcesCmd(), newConnectorCmd(), newSuperadminCmd(), newAdminCmd(), withheldCommand("eventing"), newSecurityCmd(), withheldCommand("findings"), withheldCommand("compliance"), newSupportCmd(), newCompletionCmd(root), newManCmd(), newCommandsCmd(), newFirstPartyBinsCmd(), newExtractCmd(), newPlaceInstallManifestCmd(), newRepairLicenseOwnerCmd(), newCPUFloorCmd(), newTokensCmd(), newUsersCmd(), newMembersCmd(), withheldCommand("groups"), newTenantsCmd(), newWorkspacesCmd(), withheldCommand("netfolder"), newGovernanceCmd(), newPolicyCmd(), withheldCommand("capabilities"))
 	for _, build := range optionalRootCommands {
+		root.AddCommand(build())
+	}
+	for _, build := range communityRootCommands {
 		root.AddCommand(build())
 	}
 	root.AddCommand(newAccountCmd(), newModulesCmd(), newActivateCmd(), newDeactivateCmd(), newEditionSwitchCmd())
@@ -372,7 +385,8 @@ func newExitCodesTopic() *cobra.Command {
 		Short:       "What the exit codes of olivares mean",
 		Hidden:      true,
 		Long: "Exit codes:\n" +
-			"  0  success\n" +
+			"  0  success; from `activate`, the license is in place: when the\n" +
+			"     licensed build still has to follow, the output names the next step\n" +
 			"  1  generic error\n" +
 			"  2  usage error (unknown flag or bad arguments); `doctor` and `readyz`\n" +
 			"     also use 2 when a required local check cannot be measured\n" +
@@ -384,7 +398,13 @@ func newExitCodesTopic() *cobra.Command {
 			"     that merely has optional capabilities unconfigured exits 0 and\n" +
 			"     names them; `security check` on an affected version; `activate`\n" +
 			"     when the activation is stored and its license waits for this\n" +
-			"     server's clock or has already ended at it)\n" +
+			"     server's clock or has already ended at it, or the server keeps\n" +
+			"     another license; `deactivate` when the key is released and the\n" +
+			"     server still uses a license or keeps an add-on on; `license\n" +
+			"     uninstall` when the license is removed and the add-ons it turned\n" +
+			"     on could not be turned off; `dr backup`,\n" +
+			"     `dr verify`, and `dr drill --from` when the data directory or bundle\n" +
+			"     contains undeclared content omitted from the bundle)\n" +
 			"  8  indeterminate — the answer could not be established (`security\n" +
 			"     check` on a build that declares no version; `audit verify\n" +
 			"     --strict` on a ledger no signed checkpoint attests yet). NOT a\n" +
@@ -397,14 +417,18 @@ func newExitCodesTopic() *cobra.Command {
 			" 13  session --wait: run cost cap reached\n" +
 			" 14  session --wait: another limit or stop ended the run\n" +
 			" 15  the engine refused to boot on a configuration or store only an\n" +
-			"     operator can change (a store a newer release migrated; a\n" +
-			"     PostgreSQL package upgrade without --admin-dsn); systemd does not\n" +
-			"     restart it",
+			"     operator can change (a store a newer release migrated, a permanent\n" +
+			"     store-guard refusal, or a PostgreSQL package upgrade without\n" +
+			"     --admin-dsn); applies to serve and commands that start the engine's\n" +
+			"     store, such as audit (not audit verify), dr, eventing, admin, keys,\n" +
+			"     secrets, sources, superadmin, support, and ddil import; systemd does\n" +
+			"     not restart it",
 	}
 }
 
 func newVersionCmd() *cobra.Command {
-	return &cobra.Command{
+	var dataDir string
+	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "version",
 		Short:       "Print the olivares version, build metadata and FIPS 140-3 mode",
@@ -412,9 +436,13 @@ func newVersionCmd() *cobra.Command {
 			"for the licensed build that an Olivares AI Engineer or Olivares AI Business license activates; the licensed\n" +
 			"build adds this host's license state, as the offline `license status` reports it), git commit,\n" +
 			"build date, OS/arch and Go runtime, its FIPS 140-3 mode (self-reported, not a validation claim), and the origins +\n" +
-			"fingerprints of the independent license and OTA verification keys compiled into it.",
-		Example: "  olivares version",
-		Args:    cobra.NoArgs,
+			"fingerprints of the independent license and OTA verification keys compiled into it.\n\n" +
+			"The edition and the license state are those of one server: the one whose data directory --data-dir or\n" +
+			"OLIVARES_DATA_DIR names, else this account's own, else the packaged service's. For a server with its data\n" +
+			"anywhere else, name it, or it reads as a server with no license.",
+		Example: "  olivares version\n" +
+			"  olivares version --data-dir /srv/olivares",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// FIPS 140-3 MODE of this process, self-verified in-process (SCP-09): the
 			// module version is the one GOFIPS140 linked at build time, and enabled
@@ -446,7 +474,7 @@ func newVersionCmd() *cobra.Command {
 			if err := renderOut(cmd, func(out io.Writer) error {
 				_, err := fmt.Fprintf(out,
 					"olivares %s %s (commit %s, built %s, %s/%s, %s, fips140=%s module=%s, license-key=%s, ota-key=%s)\n",
-					info.Version, editionSummary(), info.Commit, info.Date, info.OS, info.Arch, info.Go,
+					info.Version, editionSummary(dataDir), info.Commit, info.Date, info.OS, info.Arch, info.Go,
 					info.FIPS, info.Module, info.LicenseKey, info.OTAKey)
 				return err
 			}, info); err != nil {
@@ -458,6 +486,8 @@ func newVersionCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory of the server whose edition and license to name (default $OLIVARES_DATA_DIR, else this account's, else /var/lib/olivares)")
+	return cmd
 }
 
 // runningBuildInfo is shared by CLI version and the live server-info projection.
@@ -486,7 +516,7 @@ type versionOutput struct {
 // data, never as template text.
 func init() {
 	cobra.AddTemplateFunc("versionLine", func() string {
-		return fmt.Sprintf("%s %s (commit %s, built %s)", version, editionSummary(), commit, date)
+		return fmt.Sprintf("%s %s (commit %s, built %s)", version, editionSummary(""), commit, date)
 	})
 }
 
@@ -495,9 +525,10 @@ func init() {
 var unitLicenseDataDir = defaultUnitDataDir
 
 // editionSummary is what both version lines print after the version: the edition (editionName)
-// and, on the licensed build, the state of the license on this host.
-func editionSummary() string {
-	label, state := editionName()
+// and, on the licensed build, the state of the license. dataDir is the server's data directory, ""
+// for the one localLicense finds.
+func editionSummary(dataDir string) string {
+	label, state := editionName(dataDir)
 	if state == "" {
 		return label
 	}
@@ -511,11 +542,11 @@ func editionSummary() string {
 // Business share; with no license, or one that does not verify, it serves Community and says so.
 // When the license cannot be read here (the unit's directory refuses this account) the edition is
 // not known either, and it names both editions the build serves rather than guess one.
-func editionName() (label, state string) {
+func editionName(dataDir string) (label, state string) {
 	if thisEdition.name == license.EditionCommunity {
 		return editionLabel(thisEdition.name), ""
 	}
-	state, named := localLicense()
+	state, named := localLicense(dataDir)
 	switch {
 	case named != "":
 		return licensedEditionLabel(named), state
@@ -529,7 +560,7 @@ func editionName() (label, state string) {
 // editionLabelHere is editionName without the license state: what the terminal interface names
 // the edition of this host's server.
 func editionLabelHere() string {
-	label, _ := editionName()
+	label, _ := editionName("")
 	return label
 }
 
@@ -555,16 +586,20 @@ func licensedEditionLabel(edition string) string {
 // key is missing or unreadable (`license status` says why), or why a valid license covers nothing
 // here (a renewal the license service refused, a lease not renewed).
 //
-// With no OLIVARES_DATA_DIR and no license source in the account's data directory, it
+// A dataDir that is given is the only one it reads. Without it, and with no OLIVARES_DATA_DIR and
+// no license source in the account's data directory, it
 // reads the packaged unit's directory, where the documented install puts the license.
 // A shell the unit's 0750 directory refuses gets unknown, never none.
-func localLicense() (state, named string) {
-	dir, err := defaultDataDir()
+func localLicense(dataDir string) (state, named string) {
+	dir, err := dataDir, error(nil)
+	if dir == "" {
+		dir, err = defaultDataDir()
+	}
 	src := licenseSource{Kind: licenseSourceNone}
 	if err == nil {
 		src, err = resolveLicense("", dir, osGetenv)
 	}
-	if src.Kind == licenseSourceNone && envconfig.Get("OLIVARES_DATA_DIR") == "" {
+	if src.Kind == licenseSourceNone && dataDir == "" && envconfig.Get("OLIVARES_DATA_DIR") == "" {
 		dir = unitLicenseDataDir
 		src, err = resolveLicense("", dir, osGetenv)
 	}

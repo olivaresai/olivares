@@ -17,6 +17,7 @@ Anleitungen sind zielorientierte Rezepte für konkrete Betriebs-, Integrations- 
 - [Air-Gap-Installation](/de/how-to/air-gap-install/)
 - [Bereitstellung härten](/de/how-to/security-hardening/)
 - [Sichern und wiederherstellen](/de/how-to/backup-and-restore/)
+- [Hochverfügbarkeit](/de/how-to/high-availability/)
 - [Aktualisieren und zurücksetzen](/de/how-to/upgrade-and-rollback/)
 - [Mit Prometheus überwachen](/de/how-to/monitor-with-prometheus/)
 - [Fehlerbehebung](/de/how-to/troubleshooting/)

@@ -57,40 +57,157 @@ sudo sshd -t && sudo systemctl reload sshd
 
 ### 方案 A：`nftables`（默认拒绝入站）
 
+在既不运行 `firewalld` 也不运行 `ufw` 的主机上使用此方案。如果您的主机运行其中之一，请使用方案 B 或 C。
+
+规则是一张表 `inet olivares`，只针对进入主机本身的连接。Docker、fail2ban 和其他程序的规则保持不变，连接必须通过所有这些规则。
+
+#### 用您的值编写文件
+
+查看您的 SSH 会话来自哪里，以及 SSH 服务器的端口：
+
+```bash
+echo "$SSH_CONNECTION"
+sudo sshd -T | grep -i '^port '
+```
+
+第一条命令显示您的地址、您的端口、主机地址及其 SSH 端口。将下面的文件保存为 `/etc/nftables.d/olivares.nft`（用 `sudo mkdir -p /etc/nftables.d` 创建文件夹），并替换开头的五个值。您的地址必须在 `admin4` 或 `admin6` 中：该表会对其他所有地址关闭 SSH。如果您的网络没有 IPv6，请保留两个 IPv6 值，它们是没有人使用的示例地址。
+
 ```nft
 #!/usr/sbin/nft -f
-flush ruleset
 
-table inet filter {
+# Replace these five values before you load the file.
+define ssh_port = 22
+define admin4 = { 198.51.100.0/24 }
+define admin6 = { 2001:db8:100::/64 }
+define users4 = { 203.0.113.0/24 }
+define users6 = { 2001:db8:200::/64 }
+
+# Replace this table and no other.
+add table inet olivares
+delete table inet olivares
+
+table inet olivares {
   chain input {
-    type filter hook input priority 0; policy drop;
+    type filter hook input priority filter + 10; policy drop;
 
     iifname "lo" accept
     ct state established,related accept
+
+    # IPv6 does not work without these messages: never limit them.
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, mld-listener-query } accept
     ct state invalid drop
 
-    # 仅允许来自堡垒机子网的 SSH
-    ip saddr 198.51.100.0/24 tcp dport 22 accept
+    # Answers to a host that gets its address from DHCP
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 
-    # 来自内网或 VPN 的 Olivares AI 控制台/API
-    ip saddr 203.0.113.0/24 tcp dport 8443 accept
+    # SSH
+    ip saddr $admin4 tcp dport $ssh_port accept
+    ip6 saddr $admin6 tcp dport $ssh_port accept
 
-    # 可选：Business 边缘采集器 mTLS
+    # Olivares AI console and API
+    ip saddr $users4 tcp dport 8443 accept
+    ip6 saddr $users6 tcp dport 8443 accept
+
+    # Olivares AI Business: collectors over mTLS
     # ip saddr 192.0.2.0/24 tcp dport 8444 accept
 
-    icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 10/second accept
-    icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } limit rate 10/second accept
-  }
+    # A port that Docker publishes, for clients that come over IPv6
+    # tcp dport 8080 accept
 
-  chain forward {
-    type filter hook forward priority 0; policy drop;
-  }
+    # DNS for Podman networks, DNS and DHCP for libvirt guests
+    # iifname "podman*" meta l4proto { tcp, udp } th dport 53 accept
+    # iifname "virbr*" meta l4proto { tcp, udp } th dport { 53, 67 } accept
 
-  chain output {
-    type filter hook output priority 0; policy accept;
+    # Errors and ping
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+    icmp type echo-request limit rate 10/second accept
+    icmpv6 type echo-request limit rate 10/second accept
   }
 }
 ```
+
+该表会丢弃所有未列出的连接。对于主机上的容器和虚拟机，这包括客户端通过 IPv6 访问时 Docker 发布的端口，以及主机为 Podman 网络和 libvirt 客户机提供的 DNS 和 DHCP。请去掉您的主机所需各行的 `#`。该表不限制由 root 启动的容器通过 IPv4 发布的端口：这些连接会被转发，并不进入主机本身。请将此类端口发布在 `127.0.0.1` 或主机的某一个地址上，或在 Docker 的 `DOCKER-USER` 链中加以限制。
+
+#### 加载文件并留好退路
+
+第一条命令检查文件，第二条命令在五分钟后删除该表，第三条命令加载该表。每条命令只有在前一条成功后才会运行：
+
+```bash
+sudo nft -c -f /etc/nftables.d/olivares.nft &&
+  sudo systemd-run --collect --on-active=5min --unit=olivares-nft-undo /usr/sbin/nft delete table inet olivares &&
+  sudo nft -f /etc/nftables.d/olivares.nft
+```
+
+保持此会话打开。从您自己的电脑启动第二个 SSH 会话（如果使用 IPv6，也通过 IPv6 试一次），并打开控制台。如果都正常，就保留该表：
+
+```bash
+sudo systemctl stop olivares-nft-undo.timer
+```
+
+如果不正常，请等待。大约五分钟后该表会被删除，您可以修正文件并重新加载。每次修改文件时都按相同步骤操作。如果下文的单元已经启用，则该表被删除后，它仍显示 `active`。`sudo nft list table inet olivares` 可显示该表是否已加载。
+
+#### 每次启动时加载
+
+将此单元保存为 `/etc/systemd/system/olivares-nft@.service`。它只加载和删除 `@` 后面所写名称的表：
+
+```ini
+[Unit]
+Description=Firewall table inet %i
+DefaultDependencies=no
+After=local-fs.target nftables.service ufw.service
+Wants=network-pre.target
+Before=network-pre.target
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+# A restart that systemd refuses as one too many would leave the host without the table.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/%i.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/%i.nft
+# A file with an error keeps the table that is loaded, also on a restart.
+ExecStop=/bin/sh -c '/usr/sbin/nft -c -f /etc/nftables.d/%i.nft && /usr/sbin/nft delete table inet %i'
+
+[Install]
+WantedBy=sysinit.target
+```
+
+为该表启用它：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now olivares-nft@olivares
+```
+
+不要为此表启用 `nftables.service`。该服务停止或重启时（例如更新其软件包时），会删除主机上的所有规则，包括 Docker 的规则。如果它已经在加载您自己的规则，则每次该服务重启后，此单元都会重新加载此表。要移除该表，请运行 `sudo systemctl disable --now olivares-nft@olivares`。如果文件有错误，重新加载、重启或停止该单元都不会改变已加载的表。主机启动时尚未加载任何表，因此如果文件有错误，主机启动后就没有这张表。重启主机之前，请用 `sudo nft -c -f /etc/nftables.d/olivares.nft` 检查文件。
+
+#### 替换早期版本的文件
+
+直到 1.0.5<!-- release-fixed --> 版本，本指南的文件都以 `flush ruleset` 开头，每次加载都会删除其他程序（例如 Docker 和 fail2ban）的规则。它还只允许来自示例网络的 SSH，因此可能让您无法再通过 SSH 登录。要换用新文件：
+
+1. 按上文加载新表并启用其单元。旧表在第 3 步之前继续过滤。如果主机运行 `firewalld` 或 `ufw`，请改为执行方案 B 或 C，而不是本步骤。
+2. 从旧文件（通常是 `/etc/nftables.conf` 或 `/etc/sysconfig/nftables.conf`）中删除 `flush ruleset` 和旧表。如果文件中没有其他内容，请运行 `sudo systemctl disable nftables`，不要加 `--now`，因为停止该服务会删除主机上的所有规则。
+3. 按名称删除旧表：本指南中为 `inet filter`，其他指南中为 `inet olivares_host`、`inet olivares_sovereign`、`inet olivares_filter` 或 `inet olivares_mesh`。旧表还关闭了容器通过 IPv4 发布的端口，而新表不会：请先按上文所述加以限制。请先查看其内容，因为其他程序也会使用 `inet filter` 这个名称：
+
+   ```bash
+   sudo nft list table inet filter
+   sudo nft delete table inet filter
+   ```
+
+4. 重启主机。如果现在无法重启，请重启被旧文件删除了规则的程序。重启 Docker 也会重启其容器。请略去您的主机上没有的程序：
+
+   ```bash
+   sudo systemctl restart docker
+   sudo systemctl restart firewalld
+   sudo systemctl restart ufw
+   sudo systemctl restart fail2ban
+   ```
+
+   如果只重启 Docker 而不重启主机，其转发连接的默认策略会一直是 `accept`。重启主机后会恢复为 `drop`，除非 `/etc/sysctl.d` 中的某个文件启用了 `net.ipv4.ip_forward`。请尽快重启主机。
 
 ### 方案 B：`firewalld`（RHEL、AlmaLinux、Rocky Linux）
 
@@ -160,6 +277,8 @@ Olivares AI 使用 Linux `user`、`net` 与 `mnt` 命名空间隔离每个会话
 
 - **Debian / Ubuntu**：安装 `unattended-upgrades`，在 `/etc/apt/apt.conf.d/50unattended-upgrades` 中仅启用安全源，并安排受控的维护窗口重启。
 - **RHEL / AlmaLinux / Rocky Linux**：安装 `dnf-automatic`，在 `/etc/dnf/automatic.conf` 中设置 `upgrade_type = security` 和 `apply_updates = yes`，并启用 `dnf-automatic.timer`。
+
+这些设置获取的是操作系统的安全更新，不包括任何 Olivares AI 版本：请参阅[自动更新](/zh/how-to/install-from-packages/#自动更新)。
 
 检查 `/var/lib/olivares` 的属主与权限，确保只有 `olivares` 服务账户能够读取密钥与加密机密：
 

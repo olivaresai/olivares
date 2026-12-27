@@ -7,10 +7,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +27,7 @@ import (
 	"github.com/go-acme/lego/v4/challenge"
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	coreengine "github.com/olivaresai/olivares/core/engine"
@@ -264,6 +271,77 @@ func TestServerACMESwitchesSealedFieldsWithTheirProvider(t *testing.T) {
 	}
 	if _, stored, err := store.Get(ctx, auth.GlobalSecretScope, current); err != nil || stored {
 		t.Fatal("removed provider credential retained")
+	}
+}
+
+// In air-gap mode the engine builds no DNS provider whose library would connect past the fence, and
+// the certificate's status says why.
+func TestServerACMESaysThatAirgapModeDoesNotReachItsProvider(t *testing.T) {
+	ctx := t.Context()
+	a, fake, _, _, _ := acmeEngine(t)
+	admin := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: true}
+	settings := secure.ACMESettings{Email: "it@corp.example", Provider: "route53"}
+	fields := map[string]string{"AWS_ACCESS_KEY_ID": "dns-key-canary", "AWS_SECRET_ACCESS_KEY": "dns-secret-canary"}
+	if err := a.saveFields(ctx, admin, settings, fields); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(airgap.EnvAirgap, "1")
+	a.attempt(ctx, true)
+	if status, err := a.status(ctx); err != nil || !strings.Contains(status.LastError, "Air-gap mode") || fake.provider != nil {
+		t.Fatalf("status = %+v, %v; a provider was built: %t", status, err, fake.provider != nil)
+	}
+}
+
+// Servers that share their data directory share the certificate: the one that leads renews it, and one
+// that stands by does so only when nobody has for two days, as with a data directory of its own.
+func TestAServerThatStandsByLeavesADueCertificateToTheOneThatLeads(t *testing.T) {
+	ctx := t.Context()
+	a, fake, _, st, _ := acmeEngine(t)
+	admin := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: true}
+	if err := a.save(ctx, admin, secure.ACMESettings{Email: "it@corp.example", Provider: "cloudflare"}, "dns-provider-token-0123456789"); err != nil {
+		t.Fatal(err)
+	}
+	fake.due = true
+	server := &switchableElector{LeaderElector: st.Leader()}
+	a.st = electedStore{Store: st, le: server}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		leads   bool
+		left    time.Duration
+		renewed int
+	}{
+		{"stands by, due today", false, secure.ACMERenewBefore - time.Hour, 0},
+		{"leads, due today", true, secure.ACMERenewBefore - time.Hour, 1},
+		{"stands by, due for three days", false, secure.ACMERenewBefore - 72*time.Hour, 1},
+		{"stands by, expired", false, -time.Hour, 1},
+	} {
+		end := time.Now().Add(c.left)
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: end.Add(-90 * 24 * time.Hour), NotAfter: end}
+		der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(a.certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fake.renewed = 0
+		server.active.Store(c.leads)
+		a.attempt(ctx, false)
+		if fake.renewed != c.renewed {
+			t.Errorf("%s: renewed %d times, want %d", c.name, fake.renewed, c.renewed)
+		}
+	}
+	if err := os.Remove(a.certPath); err != nil {
+		t.Fatal(err)
+	}
+	fake.renewed = 0
+	server.active.Store(false)
+	if a.attempt(ctx, false); fake.renewed != 1 {
+		t.Errorf("stands by, no certificate: renewed %d times, want 1", fake.renewed)
 	}
 }
 

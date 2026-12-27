@@ -245,7 +245,7 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 	if len(refs2) != 1 || next2 != "" || refs2[0].Title != "Body fallback" {
 		t.Fatalf("List live page 2 = (%+v, %q)", refs2, next2)
 	}
-	if gotAuth != "Bearer jwt-token-p37" || gotTokenType != "KEYPAIR_JWT" {
+	if gotAuth != "Bearer jwt-token-p37" || gotTokenType != "" {
 		t.Fatalf("headers: auth=%q type=%q", gotAuth, gotTokenType)
 	}
 

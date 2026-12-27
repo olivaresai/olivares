@@ -23,6 +23,7 @@ vi.mock('@/lib/auth/context', () => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 const installed = vi.hoisted(() => ({ claude: false }))
 vi.mock('./api', async (orig) => ({
@@ -44,10 +45,11 @@ import { NetworkError } from '@/lib/api/errors'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { useTenantStore } from '@/stores/tenant'
 import { NewSessionDialog, WorkStart } from './first-hour'
+import { sessionTools } from './api'
 import { readinessOf } from './readiness.fixture'
 
 const INSTALL_SENTENCE =
-  'Olivares runs the official Claude Code or Codex on this server. One is enough.'
+  'Olivares runs the official Claude Code on this server.'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -171,6 +173,32 @@ describe('the first screen before any session', () => {
     )
   })
 
+  // A person with an API key or a model on this server needs no subscription: this screen,
+  // the first one after setup, says so before anything is installed, as the checklist does.
+  it('offers an API key or a local model beside Install, until a tool can start', async () => {
+    const first = renderWithProviders(<WorkStart />)
+    expect(await screen.findByTestId('tool-claude')).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Add an API key' }),
+    ).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/providers\?add=anthropic&returnTo=/),
+    )
+    expect(
+      screen.getByRole('link', { name: 'Add a local model' }),
+    ).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/providers\?add=ollama&returnTo=/),
+    )
+    first.unmount()
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf({ claude: 'own_login' }),
+    )
+    renderWithProviders(<WorkStart />)
+    await screen.findByRole('button', { name: 'Start session' })
+    expect(screen.queryByRole('link', { name: 'Add a local model' })).toBeNull()
+  })
+
   it('does not offer someone who cannot install a tool an Install; the composer says who gets it ready', async () => {
     auth.superadmin = false
     renderWithProviders(<WorkStart />)
@@ -178,6 +206,7 @@ describe('the first screen before any session', () => {
     expect(start).toBeDisabled()
     expect(screen.queryByTestId('tool-claude')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Add a local model' })).toBeNull()
     expect(screen.queryByText(INSTALL_SENTENCE)).toBeNull()
     expect(
       screen.getByText(/Ask an administrator to get it ready\./),
@@ -351,6 +380,72 @@ describe('the conversations the tools already had', () => {
     renderWithProviders(<WorkStart onImport={() => {}} />)
     await screen.findByRole('button', { name: 'Start session' })
     expect(screen.queryByText(/recent conversation/)).toBeNull()
+  })
+})
+
+// Everything a new server needs is said in order, each step a link to its page: the tool
+// alone does not start a session (olivares).
+describe('what a new server still needs', () => {
+  const list = () =>
+    screen.findByRole('list', { name: 'Before the first session' })
+
+  it.each([
+    ['the start composer', () => <WorkStart />],
+    [
+      'the New session dialog',
+      () => <NewSessionDialog open onOpenChange={() => {}} />,
+    ],
+  ])('names the tool, the model and the folder in %s', async (_, view) => {
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf(
+        Object.fromEntries(
+          sessionTools().map((driver) => [
+            driver,
+            { code: 'tool_not_installed', message: 'not installed' },
+          ]),
+        ),
+      ),
+    )
+    renderWithProviders(view())
+    const steps = within(await list()).getAllByRole('listitem')
+    expect(
+      steps.map((step) => {
+        const link = within(step).getByRole('link')
+        return [link.textContent, link.getAttribute('href')]
+      }),
+    ).toEqual([
+      ['Install a tool', '/agent-tools'],
+      ['Connect it to a model', '/providers'],
+      ['Add a folder (optional)', '/workspace'],
+    ])
+    expect(steps[2]).toHaveTextContent(/write access to it.*SELinux/)
+    expect(within(await list()).queryByText('Done')).toBeNull()
+  })
+
+  it('marks the tool done once one is installed', async () => {
+    renderWithProviders(<WorkStart />)
+    const [tool, model] = within(await list()).getAllByRole('listitem')
+    expect(within(tool).getByText('Done')).toBeVisible()
+    expect(within(model).queryByText('Done')).toBeNull()
+  })
+
+  it('goes once a tool can start, and is not drawn for someone who cannot take the steps', async () => {
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf({ claude: 'own_login' }),
+    )
+    const ready = renderWithProviders(<WorkStart />)
+    await screen.findByText('Choose a folder, or start without one.')
+    expect(
+      screen.queryByRole('list', { name: 'Before the first session' }),
+    ).toBeNull()
+    ready.unmount()
+    auth.superadmin = false
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(readinessOf({}))
+    renderWithProviders(<WorkStart />)
+    await screen.findByText(/Ask an administrator to get it ready\./)
+    expect(
+      screen.queryByRole('list', { name: 'Before the first session' }),
+    ).toBeNull()
   })
 })
 

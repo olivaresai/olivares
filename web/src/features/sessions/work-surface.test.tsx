@@ -1771,8 +1771,8 @@ it('leaves Details beside the conversation when the terminal is maximized', asyn
 describe('the terminal drawer', () => {
   // A session with a folder this person may use a terminal in, at 1600 px,
   // where Details is open beside the conversation.
-  async function renderWithFolder() {
-    stubViewportWidth(1600)
+  async function renderWithFolder(width = 1600, height?: number) {
+    stubViewportWidth(width, height)
     const folderRun = { ...RUN, workspace_ref: 'ws-main' }
     const managed = live({ attribution: 'managed' })
     renderSurface({
@@ -1848,6 +1848,60 @@ describe('the terminal drawer', () => {
     expect(
       grid.compareDocumentPosition(drawer) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  // A phone, and a phone on its side, have no room for the conversation and the terminal
+  // together: the message box used to be drawn over the session's header, and the
+  // terminal's bar over the "Messages" button.
+  it.each([
+    [390, 664],
+    [360, 740],
+    [412, 915],
+    [844, 390],
+  ])(
+    'covers the session at %i x %i until it is shut',
+    async (width, height) => {
+      spies.push(
+        vi
+          .spyOn(agentOpsApi, 'startTerminal')
+          .mockReturnValue(new Promise(() => {})),
+      )
+      const drawer = await renderWithFolder(width, height)
+      const conversation = document.querySelector(
+        '[data-context]',
+      ) as HTMLElement
+      expect(drawer).not.toHaveAttribute('data-covers')
+      fireEvent.keyDown(document.body, { key: 'j', ctrlKey: true })
+      await waitFor(() => expect(drawer).toHaveAttribute('data-covers'))
+      expect(drawer.className).toMatch(/\babsolute inset-0\b/)
+      // What is under it leaves the screen and the keyboard's reach, by the drawer's own mark.
+      expect(conversation.className).toContain(
+        'group-has-[[data-covers]]/surface:invisible',
+      )
+      expect(conversation.closest('.group\\/surface')).toContainElement(drawer)
+      // It has the whole session already: no button offers to take more.
+      expect(
+        within(drawer).queryByRole('button', { name: 'Maximize terminal' }),
+      ).toBeNull()
+      // Its toggle, not the «Terminal actions» menu a phone also shows.
+      fireEvent.click(
+        within(drawer).getByRole('button', { name: /^Terminal(?! actions)/ }),
+      )
+      await waitFor(() => expect(drawer).not.toHaveAttribute('data-covers'))
+      expect(drawer.className).not.toMatch(/\babsolute\b/)
+    },
+  )
+
+  it('keeps the conversation beside it where both fit', async () => {
+    spies.push(
+      vi
+        .spyOn(agentOpsApi, 'startTerminal')
+        .mockReturnValue(new Promise(() => {})),
+    )
+    const drawer = await renderWithFolder(1280, 720)
+    fireEvent.keyDown(document.body, { key: 'j', ctrlKey: true })
+    await within(drawer).findByRole('button', { name: 'Maximize terminal' })
+    expect(drawer).not.toHaveAttribute('data-covers')
   })
 
   it('is on the frame under the page, its bar a pane above the screen', async () => {

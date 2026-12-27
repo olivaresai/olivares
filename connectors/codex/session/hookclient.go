@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // hookclient.go is the HOOK COMMAND half: the process Codex actually launches.
@@ -83,7 +85,7 @@ func RunClient(ctx context.Context, in io.Reader, cfg ClientConfig) ClientResult
 		if to <= 0 {
 			to = 5 * time.Second
 		}
-		client = &http.Client{Timeout: to}
+		client = &http.Client{Timeout: to, Transport: keyguard.Transport(nil)}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))

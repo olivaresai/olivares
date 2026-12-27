@@ -17,6 +17,8 @@
 #   5. a module with go.mod and no .go files is skipped, not a false clean of the
 #      whole tree (empty-surface, while siblings still inspect)
 #   6. mktemp cannot create the stderr file → exit 2 UNVERIFIED, not exit 1
+#   7. an Apache module whose dependency, outside the module, imports a package that
+#      does not exist → exit 2 UNVERIFIED: its import set is cut short there
 #
 # Exit 0 = every case passed. Exit 1 = a named case failed.
 # Exit 2 = could not run the battery — NOT a pass.
@@ -228,6 +230,16 @@ if command -v go >/dev/null 2>&1; then
 	else
 		pass "5b mktemp failure is distinct from a violation"
 	fi
+
+	T="$(make_tree broken-dependency)"
+	write_gomod "$T/modules" "github.com/olivaresai/olivares/modules"
+	mkdir -p "$T/modules/x"
+	printf 'package x\n\nimport _ "github.com/olivaresai/olivares/modules/gone"\n' >"$T/modules/x/x.go"
+	printf '\nrequire github.com/olivaresai/olivares/modules v0.0.0\n\nreplace github.com/olivaresai/olivares/modules => ../modules\n' \
+		>>"$T/connectors/go.mod"
+	printf 'package connectors\n\nimport _ "github.com/olivaresai/olivares/modules/x"\n' >"$T/connectors/c.go"
+	rc="$(run_gate "$T" "$GO_PATH")"
+	expect "7 a dependency that cannot be loaded is UNVERIFIED exit 2" "$rc" "2" "'go list -deps ./...' failed in connectors"
 else
 	fail "4 actual violation" "go is not on PATH in the battery environment — cannot prove a real violation"
 fi

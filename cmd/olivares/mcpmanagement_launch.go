@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -60,6 +61,10 @@ func (m *mcpManagement) ConfigureSessionMCP(ctx context.Context, tenant model.Te
 	if err != nil {
 		return cleanup, err
 	}
+	spec.SessionMCPTransport = map[string]string{}
+	for _, server := range snapshot.Servers {
+		spec.SessionMCPTransport[server.Name] = sessionMCPTransport(server)
+	}
 	names, undecided := reachableServerNames(snapshot.Servers, m.visibleToSession(ctx, tenant, auth.Principal{SessionRunRef: runRef}))
 	if m.eng.log != nil {
 		for _, id := range undecided {
@@ -86,4 +91,44 @@ func reachableServerNames(servers []auth.MCPGatewayServer, assigned func(auth.MC
 		}
 	}
 	return names, undecided
+}
+
+// sessionMCPTransport is a server's transport in the words the catalog uses: "stdio", or
+// "http" for every transport that is not a local program.
+func sessionMCPTransport(server auth.MCPGatewayServer) string {
+	if server.Transport == "stdio" {
+		return "stdio"
+	}
+	return "http"
+}
+
+// SessionMCPTool reads back a tool name of the session endpoint (managedToolAlias): the
+// configured server it belongs to, by the id the name carries, and the server's own name
+// for the tool. A long name is shortened with a digest, so it is matched against the
+// server's probed tools; one that is no longer among them keeps what the alias says.
+func (m *mcpManagement) SessionMCPTool(ctx context.Context, tenant model.TenantID, runRef, alias string) (sessions.SessionMCPTool, bool, error) {
+	snapshot, err := m.store.Get(ctx, tenant)
+	if err != nil {
+		return sessions.SessionMCPTool{}, false, auth.ErrMCPGatewayUnavailable
+	}
+	for _, row := range snapshot.Servers {
+		name, ours := strings.CutPrefix(alias, managedToolAlias(row.ID, ""))
+		if !ours {
+			continue
+		}
+		for _, tool := range row.Probe.Tools {
+			if alias == managedToolAlias(row.ID, tool.Name) {
+				name = tool.Name
+			}
+		}
+		out := sessions.SessionMCPTool{Server: row.Name, Transport: sessionMCPTransport(row), Name: name}
+		if row.Enabled {
+			out.Assigned, err = m.visibleToSession(ctx, tenant, auth.Principal{SessionRunRef: runRef})(row)
+			if err != nil {
+				return sessions.SessionMCPTool{}, false, err
+			}
+		}
+		return out, true, nil
+	}
+	return sessions.SessionMCPTool{}, false, nil
 }

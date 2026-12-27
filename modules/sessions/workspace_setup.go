@@ -38,6 +38,10 @@ func storedSetupApproval(rec model.Record) *workspaceSetupApproval {
 
 // handleSetWorkspaceSetup stores the exact setup command text of one folder, or clears it when the text is empty. On a person's own folder only its owner may change or clear it; on a shared folder folder administration is required. The text is stored and never run by this operation, and an approval is bound to the SHA-256 of the exact text, so changing the text leaves the earlier approval unable to authorize it.
 func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
 		return
 	}
@@ -62,6 +66,10 @@ func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request,
 
 // handleApproveWorkspaceSetup records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash. On a person's own folder only its owner may approve; on a shared folder folder administration is required. An agent identity cannot approve, and the approval commits together with its audit entry.
 func (m *Module) handleApproveWorkspaceSetup(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
 		return
 	}

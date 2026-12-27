@@ -42,13 +42,16 @@ func TestTheActivationFilesHaveOneWriter(t *testing.T) {
 		"appliance/layer/entitled/snapshot.go":   {"activation.Serialize", "activation.Update"},
 		// Read only, never write: checked below for any write of license.key.
 		"cmd/olivares/activation_ota.go":               nil, // reads the channel credential
+		"cmd/olivares/activation_refresh.go":           nil, // looks whether a license is there
 		"cmd/olivares/boot.go":                         nil, // evidence of an installation
+		"cmd/olivares/cmd_airgap.go":                   nil, // help text names license.key; writes none
 		"cmd/olivares/cmd_doctor.go":                   nil, // inspects ownership of license and lock files
 		"cmd/olivares/cmd_repair_license_owner.go":     nil, // fd-safe pre-start ownership repair; writes no content
 		"cmd/olivares/cmd_serve.go":                    nil, // the --license flag, never license.key
 		"cmd/olivares/cmd_upgrade.go":                  nil, // help text names license.key; writes none
 		"cmd/olivares/dr_license.go":                   nil, // reads license custody during backup; writes only during offline DR restore when no engine runs
 		"cmd/olivares/package_datadir.go":              nil, // names licenses left elsewhere
+		"cmd/olivares/edition_switch_wait.go":          nil, // looks whether a channel credential is there
 		"core/dr/license.go":                           nil, // license custody manifest metadata and names; writes no files
 		"core/license/entitledrepo/channelstate.go":    nil, // names license.key in Server way-back guidance; writes none
 		"modules/sessions/server_data_entries.go":      nil, // names the files, writes none

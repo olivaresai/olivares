@@ -1,143 +1,120 @@
 ---
 title: "Hooks et application des règles dans Claude Code (le PEP)"
 description: >-
-  La moitié gouvernance du connecteur Claude Code : des hooks observés par
-  défaut, et un point d'application des politiques (PEP) optionnel qui répond
-  aux hooks PreToolUse / PermissionRequest par deny ou ask — chaque contrôle
-  étant enregistré comme un constat.
+  Une courte liste de règles avec laquelle le connecteur de Claude Code répond lui-même : refuser un
+  appel d'outil ou interroger la personne qui utilise Claude Code.
 sidebar:
   order: 5
 ---
 
-[Connecter Claude Code](/fr/how-to/connect-claude-code/) câble la moitié
-*observation* — télémétrie OTLP en entrée, arêtes d'accès en sortie. Cette page
-est la **moitié gouvernance** : les **hooks** de Claude Code rapportent les
-décisions d'outils au connecteur, et un **point d'application des politiques
-(PEP)** optionnel transforme ce canal en un contrôle — le connecteur répond à
-un hook `PreToolUse` / `PermissionRequest` correspondant avec une
-`permissionDecision` de `deny` ou `ask`, et enregistre chaque contrôle comme un
-constat.
+Cette page concerne un Claude Code qu'une personne lance hors d'Olivares AI. Le connecteur `claude` peut
+répondre à ses hooks selon une courte liste de règles. Toutes les éditions le contiennent.
 
-Le comportement par défaut est délibérément en **observation d'abord** : sans
-politique d'application configurée, les hooks sont *observés, jamais filtrés*.
-L'application est un choix explicite et nommé, et une politique invalide
-**échoue au démarrage** — le connecteur ne tournera pas silencieusement sans
-gouvernance.
+Il existe une seconde méthode, le hook `olivares claude-hook` :
 
-## Fonctionnement du canal de hooks
-
-Le récepteur OTLP/HTTP du connecteur (boucle locale `127.0.0.1:4318` par
-défaut) sert aussi le point d'accès des hooks à `hook_path` (par défaut
-**`/hooks`**). Sur la machine du développeur, la configuration des hooks de
-Claude Code envoie ses événements de hook à ce point de boucle locale — la
-syntaxe exacte des paramètres de hooks relève de la documentation propre à
-Claude Code ; ce que ce produit possède, c'est le récepteur et la politique
-ci-dessous.
-
-Les événements de hook et la télémétrie OTLP relatifs au même appel d'outil sont
-**corrélés** (la `correlation_window`, 5 s par défaut, fait attendre un côté
-l'autre), de sorte qu'une action filtrée et sa télémétrie atterrissent comme un
-récit cohérent, et non comme deux enregistrements déconnectés. Une session qui
-continue à émettre des hooks mais devient muette côté OTLP au-delà du
-`silence_threshold` (2 min par défaut) est signalée comme une lacune de
-télémétrie — le signal anti-évasion.
-
-## Activer l'application
-
-Ajoutez une politique `enforcement` à la configuration de la source
-(`OLIVARES_SOURCES_CONFIG`) :
-
-```json
-{
-  "sources": [{
-    "name": "claude",
-    "kind": "claude",
-    "tenant": "<tenant-id>",
-    "config": {
-      "enforcement": "{\"rules\":[{\"tool\":\"Bash\",\"decision\":\"ask\",\"reason\":\"shell needs a human\"},{\"resource_kind\":\"file\",\"mode\":\"write\",\"decision\":\"deny\"}]}"
-    }
-  }]
-}
-```
-
-Les règles s'appliquent en fonction du nom de l'outil et/ou du type de ressource
-et du mode d'accès ; la décision est `deny` ou `ask` (escalade vers l'humain
-présent dans la session). Les hooks `PreToolUse` / `PermissionRequest`
-correspondants reçoivent cette décision en retour sous forme de
-`permissionDecision` de Claude Code ; tout le reste passe en observation. Chaque
-contrôle est enregistré comme un **constat**, de sorte que la trace d'application
-est interrogeable, et non un folklore.
-
-:::note[Le coupe-circuit prime sur tout]
-Si le parc (ou l'agent concerné) est sous le coup d'un
-[arrêt d'urgence](/fr/how-to/cookbook/kill-switch-drill/), `claude.tool.use` est
-tué au niveau de la couche de gouvernance indépendamment de cette politique — le
-contrôle d'arrêt est vérifié avant toute règle par outil, et il échoue en mode
-fermé.
-:::
-
-## Posture du parc : managed settings, observés
-
-L'application au niveau du hook est une couche. La couche à l'échelle du parc est
-le fichier **managed settings** de Claude Code, que la source `managed-settings`
-observe en lecture seule :
-
-```json
-{
-  "sources": [{
-    "name": "fleet-policy",
-    "kind": "managed-settings",
-    "tenant": "<tenant-id>",
-    "config": {
-      "config_path": "/etc/claude-code/managed-settings.json",
-      "expected_policy": "{…governance-authored intent…}"
-    }
-  }]
-}
-```
-
-| Clé | Défaut | Signification |
+| | Le connecteur (cette page) | Le hook `olivares claude-hook` |
 |---|---|---|
-| `config_path` | `/etc/claude-code/managed-settings.json` (Linux) | le fichier managed-settings actif de l'hôte (macOS : `/Library/Application Support/ClaudeCode/…`) |
-| `scope` | nom d'hôte de l'OS | portée d'attribution (id d'hôte / nom de distribution) |
-| `expected_policy` | — | intention rédigée optionnelle ; lorsqu'elle est définie, le connecteur signale la **dérive** (politique permise vs configuration observée). Vide = observation seule |
+| Qui décide | Les règles du connecteur, les mêmes pour tous. | Le serveur, selon la personne qui utilise Claude Code. |
+| Ce qu'il faut à chaque personne | Le hook dans les paramètres de Claude Code. | Un jeton et deux variables. |
+| Approbations et coupe-circuit | Il ne les utilise pas. | Il les utilise. |
+| Si rien ne répond | L'outil s'exécute, sauf si le hook indique `"onFailure": "block"`. | L'outil ne s'exécute pas. |
 
-Observateurs optionnels apparentés sur la source `claude` : `managed_mcp_path`
-(modélise l'ordre d'évaluation de la liste d'autorisation managed-MCP et signale
-les entrées d'autorisation par nom seul) et `sandbox_path` (constats de posture
-sur les paramètres de verrouillage du sandbox) — tous deux en lecture seule,
-tous deux inactifs tant qu'ils ne pointent pas vers un fichier.
+Pour une équipe, choisissez la seconde méthode. Les étapes sont dans
+[Intégrer Claude Code](/fr/how-to/integrations/claude-code/). Ne combinez pas les deux : le fichier
+qu'installe la seconde désactive les hooks que les personnes ajoutent.
 
-## Ce que vous verrez dans la console
+## L'activer
 
-**Politique gérée** est la surface de rédaction et de boucle de vérité :
-la politique que vous visez, la configuration que les hôtes portent réellement,
-et la dérive entre les deux. Les contrôles et les constats de lacune de
-télémétrie atterrissent dans **Security** ; la session elle-même reste visible
-dans **Sessions** :
+1. Ajoutez le connecteur `claude`, comme dans [Intégrer Claude Code](/fr/how-to/integrations/claude-code/).
+2. Modifiez le connecteur et sélectionnez **Ajouter un paramètre**. Le paramètre est `enforcement` et sa
+   valeur contient vos règles :
 
-<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="La vue Politique gérée — rédaction de politique et posture du parc au même endroit." />
-<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="La vue Politique gérée — rédaction de politique et posture du parc au même endroit." />
+   ```json
+   {
+     "rules": [
+       { "tool": "Bash", "decision": "ask", "reason": "Une personne décide des commandes shell" },
+       {
+         "resource_kind": "file",
+         "mode": "write",
+         "decision": "deny",
+         "reason": "Cet ordinateur ne fait que lire"
+       }
+     ]
+   }
+   ```
 
-## Limites assumées
+3. Sélectionnez **Enregistrer le connecteur**. Si les règles ne sont pas correctes, le connecteur ne
+   démarre pas et son **Statut** est **En échec**.
+4. Ajoutez le hook à `settings.json`, dans le dossier `~/.claude`, pour une personne. Pour toutes
+   celles de l'ordinateur, ajoutez-le au fichier de paramètres gérés,
+   `/etc/claude-code/managed-settings.json` sous Linux.
 
-- **Le PEP filtre ce que les hooks rapportent.** Un hôte dont les hooks ne sont
-  pas configurés n'est pas filtré — associez le parc à
-  l'[observateur managed-settings](#posture-du-parc--managed-settings-observés)
-  pour que l'absence soit visible, et au
-  [filet de sécurité noyau](/fr/how-to/connectors/ebpf-tetragon/) pour qu'il ne
-  soit pas aveugle.
-- **`ask` s'en remet à un humain dans la session** — c'est une friction, pas un
-  verrou. `deny` est le verrou.
-- **Les sous-processus sont hors de portée ici** (les hooks se déclenchent pour
-  les appels d'outils propres à Claude Code) ; voyez la
-  page OTel entreprise (Olivares AI Business) pour ce que
-  l'environnement de télémétrie atteint et n'atteint pas.
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         {
+           "hooks": [
+             {
+               "type": "http",
+               "url": "http://127.0.0.1:4318/hooks",
+               "timeout": 10,
+               "onFailure": "block"
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
 
-## Voir aussi
+`onFailure` demande Claude Code 2.1.295 ou une version ultérieure. Sans lui, l'outil s'exécute quand le
+connecteur ne répond pas. Si le connecteur a un `auth_token`, le hook doit l'envoyer. Consultez
+[HTTP hook fields](https://code.claude.com/docs/en/hooks#http-hook-fields) dans la documentation de
+Claude Code.
 
-- [Connecter Claude Code](/fr/how-to/connect-claude-code/) — la moitié observation.
-- OTel entreprise pour Claude Code (Olivares AI Business) —
-  télémétrie du parc, étiquettes, traçage.
-- [Gouverner et approuver](/fr/how-to/govern-and-approve/) — le modèle
-  d'autorisation auquel le PEP se branche.
+Si vous configurez les connecteurs dans le fichier de `OLIVARES_SOURCES_CONFIG`, écrivez les règles sous
+forme d'une seule chaîne dans `config.enforcement`.
+
+## Les règles
+
+La première règle qui correspond décide. Si aucune ne correspond, Claude Code continue avec ses propres
+permissions.
+
+| Champ | Ce qu'il contient |
+|---|---|
+| `tool` | Le nom d'un outil, ou son début et `*` : `Bash`, `mcp__*`. |
+| `resource_kind` | Ce que l'outil touche : `file`, `shell`, `http.url`, `web.search`, `mcp.tool` ou `agent.task`. |
+| `mode` | `read` ou `write`. Seuls les outils de fichiers et de web en ont un. |
+| `decision` | `deny` ou `ask`. Avec `ask`, Claude Code pose la question à la personne qui l'utilise. |
+| `reason` | Le texte qu'affiche Claude Code. |
+
+Un champ que vous omettez dans une règle correspond à tout. Seul `decision` est obligatoire.
+
+## Ce que vous voyez dans la console
+
+Un administrateur ouvre la session dans **Sessions** et trouve chaque `deny` et chaque `ask` sous
+**Vérifications**. La même liste signale une session qui appelle encore le hook mais n'envoie plus de
+télémétrie depuis 2 minutes. Olivares AI Engineer réunit aussi ces constats dans **Sécurité**.
+
+## Surveiller les fichiers de paramètres
+
+Trois paramètres ne font que lire des fichiers sur l'ordinateur du serveur et signalent ce qu'ils
+trouvent :
+
+| Connecteur | Paramètre | Ce qu'il signale |
+|---|---|---|
+| `managed-settings` | `config_path` | Le fichier de paramètres gérés manque, n'est pas lisible ou diffère de `expected_policy`. |
+| `claude` | `managed_mcp_path` | Un serveur MCP est autorisé par son nom seul. |
+| `claude` | `sandbox_path` | Les paramètres du bac à sable laissent une commande s'exécuter hors du bac à sable. |
+
+Ces constats apparaissent dans **Sécurité**, une page d'Olivares AI Engineer. Olivares AI Community n'a pas
+de page pour eux. Olivares AI Engineer vérifie et écrit aussi le fichier de paramètres gérés depuis la
+console, dans **Politique gérée**.
+
+## Limites
+
+- Les règles n'atteignent qu'un Claude Code dont les paramètres contiennent le hook. Une personne peut le
+  retirer de son propre fichier, mais pas du fichier de paramètres gérés.
+- Une règle voit l'appel d'outil, pas ce que fait un programme après son lancement par Claude Code. Pour
+  qu'un agent reste dans un dossier, démarrez la session dans Olivares AI.

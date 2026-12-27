@@ -34,7 +34,8 @@ func newDDILCmd() *cobra.Command {
 			"unverifiable bundle is never partially applied.",
 		Example: "  olivares ddil keygen --out ddil-private.b64 > ddil-public.b64\n" +
 			"  olivares ddil verify --bundle transfer.ddil --pubkey @ddil-public.b64 -o json\n" +
-			"  olivares ddil import --bundle transfer.ddil --pubkey @ddil-public.b64",
+			"  olivares ddil import --bundle transfer.ddil --pubkey @ddil-public.b64 \\\n" +
+			"    --tenant t_abc123 --audit-out /srv/ddil/audit",
 		// This build links no air-gap transfer: every verb refuses before cobra checks the
 		// required flags or any file is touched, and installEditionAnswers words the
 		// refusal. The bare group keeps printing its help. An unknown flag or a stray
@@ -115,16 +116,23 @@ func newDDILVerifyCmd() *cobra.Command {
 
 func newDDILImportCmd() *cobra.Command {
 	var dataDir, engineName, dsn string
-	var bundle, pubkey, tenant, auditOut, evidenceOut string
+	var bundle, pubkey, tenant, sourceTenant, auditOut, evidenceOut string
 	var eventPubkeys, checkpointPubkeys []string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "import",
 		Short:       "Verify, reconcile and apply a DDIL courier bundle fail-closed",
 		Long: "import verifies a DDIL courier bundle, rejects tenant or audit-sequence mismatches,\n" +
-			"stages carried audit segments, extracts evidence read-only and adopts a newer signed policy snapshot.",
+			"stages carried audit segments, extracts evidence read-only and adopts a newer signed policy snapshot.\n\n" +
+			"A server that was installed on its own has an organization with its own id. To give that\n" +
+			"organization the policy of another one, name both: --tenant is the one of this server and\n" +
+			"--source-tenant the one that exported the bundle. The audit segments keep the id they were\n" +
+			"written with. Rules reach the workspaces and agent groups that have the same slug here;\n" +
+			"the report lists the names this organization does not have.",
 		Example: `  olivares ddil import --bundle transfer.ddil --pubkey @ddil-public.b64 \
-    --tenant t_abc123 --audit-out /srv/ddil/audit --evidence-out /srv/ddil/evidence`,
+    --tenant t_abc123 --audit-out /srv/ddil/audit --evidence-out /srv/ddil/evidence
+  olivares ddil import --bundle transfer.ddil --pubkey @ddil-public.b64 \
+    --tenant t_def456 --source-tenant t_abc123 --audit-out /srv/ddil/audit`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE:         refuseDDILVerb,
@@ -133,6 +141,7 @@ func newDDILImportCmd() *cobra.Command {
 	cmd.Flags().StringVar(&bundle, "bundle", "", "DDIL courier bundle file")
 	cmd.Flags().StringVar(&pubkey, "pubkey", "", "pinned raw Ed25519 bundle public key (base64, or @file)")
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant that is allowed to receive the bundle (default $OLIVARES_TENANT)")
+	cmd.Flags().StringVar(&sourceTenant, "source-tenant", "", "tenant that exported the bundle, when it is another one than --tenant")
 	cmd.Flags().StringVar(&auditOut, "audit-out", "", "local WORM archive directory for carried audit segments")
 	cmd.Flags().StringVar(&evidenceOut, "evidence-out", "", "directory under which carried evidence is extracted read-only")
 	cmd.Flags().StringArrayVar(&eventPubkeys, "event-pubkey", nil, "per-event Ed25519 public key pin for staged archive verification (repeatable), optionally epoch-FENCED as \"<base64>@<last_seq>\" or \"<base64>@<lo>:<hi>\"; a bare key is the current generation (pin every retired generation with its boundary to fence it)")

@@ -124,7 +124,7 @@ func supportBundleCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&o.out, "out", "", "output tar.gz path (default olivares-support-<UTC timestamp>.tar.gz)")
-	addStoreFlags(cmd, &o.dataDir, &o.engine, &o.dsn)
+	addServiceStoreFlags(cmd, &o.dataDir, &o.engine, &o.dsn)
 	cmd.Flags().StringVar(&o.server, "server", "", "the engine's address, https://<host>:8443 (default $OLIVARES_SERVER_URL)")
 	// `statusClientConfig` ALREADY carries caCert and pins —`status` exposes and uses them—, so here
 	// only the flags were missing. Without them, the help text further down offered `--insecure`

@@ -97,7 +97,7 @@ func TestDROffsiteScheduleReportsBucketLock(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, o, path := offsiteLockFixture(t, tc.lock, http.StatusNoContent)
-			lock, err := s.replicateScheduledBackup(context.Background(), o, path, now)
+			lock, err := s.replicateScheduledBackup(context.Background(), o, path, now, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestDROffsiteScheduleReportsBucketLock(t *testing.T) {
 func TestDROffsiteScheduleAuditsRefusedDelete(t *testing.T) {
 	ctx := context.Background()
 	s, st, o, path := offsiteLockFixture(t, lockConfig("COMPLIANCE"), http.StatusForbidden)
-	lock, err := s.replicateScheduledBackup(ctx, o, path, time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC))
+	lock, err := s.replicateScheduledBackup(ctx, o, path, time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC), true)
 	if err == nil {
 		t.Fatal("a refused offsite delete was hidden")
 	}

@@ -203,6 +203,38 @@ olv_record_ok() {
   grep -qx "boot=$olv_boot" "$2"
 }
 # --- end of the v1 record block
+# olv_exe PID: the name of the program that process runs; empty when /proc does not say.
+olv_exe() {
+  olv_ex=$(readlink "/proc/$1/exe" 2>/dev/null) || olv_ex=
+  olv_ex=${olv_ex##*/}
+  echo "${olv_ex%% (deleted)}"
+}
+# olv_transaction: the package manager process this script runs under, and its start time. dnf runs the
+# scripts itself; apt runs dpkg, and zypper runs rpm, once per step, so for dpkg and rpm it is the
+# process that runs them, unless that is a shell, which outlives the command. An edition swap keeps it
+# from the removal to the install; a removal and an install made later have different ones. unknown
+# when /proc does not say.
+olv_transaction() {
+  olv_tx_pid=$olv_ppid
+  case "$(olv_exe "$olv_ppid")" in
+    '') echo unknown; return 0 ;;
+    dpkg|rpm)
+      olv_tx_st=
+      if [ -r "/proc/$olv_ppid/stat" ]; then read -r olv_tx_st 2>/dev/null <"/proc/$olv_ppid/stat" || true; fi
+      case "$olv_tx_st" in *\)*) ;; *) echo unknown; return 0 ;; esac
+      olv_tx_st=${olv_tx_st##*\)}
+      # shellcheck disable=SC2086
+      set -- $olv_tx_st
+      case "${2-}" in ''|*[!0-9]*) echo unknown; return 0 ;; esac
+      case "$(olv_exe "$2")" in
+        '') echo unknown; return 0 ;;
+        sh|ash|bash|dash|zsh|fish|csh|tcsh|ksh*|mksh|busybox) ;;
+        *) olv_tx_pid=$2 ;;
+      esac ;;
+  esac
+  olv_tx_start=$(olv_starttime "$olv_tx_pid")
+  if [ "$olv_tx_start" = unknown ]; then echo unknown; else echo "$olv_tx_pid:$olv_tx_start"; fi
+}
 refuse() {
   echo "error: olivares package: refused: $1 — $2" >&2
   receipt "${format:-unknown}" "${action:-unknown}" "refused:$1"
@@ -220,6 +252,8 @@ pkg_init
 
 format=
 action=
+# The next steps of a fresh install, kept for the last script the package manager runs (show_last below).
+next_steps=/run/olivares.pkg-next-steps
 configured_old=
 if [ "$OLIVARES_PKG_INIT" = openrc ]; then
   [ $# -le 2 ] || refuse argument-class-inconsistent "package-init openrc with arguments '$*' (apk passes at most two versions)"
@@ -241,12 +275,58 @@ else
     configure)
       format=deb configured_old=${2-}
       olv_old=$(olv_ver "$configured_old")
-      if [ -n "$configured_old" ]; then action=upgrade; else action=install; fi ;;
-    abort-upgrade|abort-remove|abort-deconfigure) format=deb action=$1 ;;
+      # A removed package keeps its configured version (dpkg's config-files state), so its reinstall is configured with
+      # that version, as an upgrade is. The removal stopped and disabled olivares; this install starts it, as the rpm's
+      # does, unless the administrator had stopped or disabled it (below). preinstall.sh, which dpkg calls with
+      # "install" only then, recorded it.
+      olv_deb_install_record=/run/olivares.pkg-deb-install
+      olv_was_deb_install=no
+      olv_deb_swap=no
+      if olv_record_ok deb-install "$olv_deb_install_record"; then
+        olv_di_pkg=$(sed -n 's/^package=//p' "$olv_deb_install_record")
+        olv_di_ver=$(sed -n 's/^version=//p' "$olv_deb_install_record")
+        olv_di_old=$(sed -n 's/^old=//p' "$olv_deb_install_record")
+        olv_cur_pkg=${DPKG_MAINTSCRIPT_PACKAGE:-unknown}
+        case "$olv_cur_pkg" in ''|*[!A-Za-z0-9.+-]*) olv_cur_pkg=unknown ;; esac
+        olv_cur_ver=
+        if [ "$olv_cur_pkg" != unknown ] && command -v dpkg-query >/dev/null 2>&1; then
+          olv_cur_ver=$(dpkg-query --show --showformat='${Version}' "$olv_cur_pkg" 2>/dev/null || true)
+        fi
+        case "$olv_cur_ver" in ''|*[!0-9A-Za-z.+~:-]*) olv_cur_ver=unknown ;; esac
+        olv_cur_old=${configured_old:-none}
+        case "$olv_cur_old" in ''|*[!0-9A-Za-z.+~:-]*) olv_cur_old=none ;; esac
+        # dpkg gives the preinst of a first install no version, so its record says unknown.
+        [ "$olv_di_ver/$olv_di_old" != unknown/none ] || olv_di_ver=$olv_cur_ver
+        if [ "$olv_di_pkg" != unknown ] && [ "$olv_di_ver" != unknown ] &&
+          [ "$olv_di_pkg" = "$olv_cur_pkg" ] && [ "$olv_di_ver" = "$olv_cur_ver" ] && [ "$olv_di_old" = "$olv_cur_old" ]; then
+          olv_was_deb_install=yes
+          [ -z "$configured_old" ] || olv_new=$olv_di_ver
+          ! grep -Fqx swap=yes "$olv_deb_install_record" || olv_deb_swap=yes
+        fi
+      fi
+      # A record that is this install's stays until the install is done, so that a configure step retried after a failure
+      # (dpkg --configure -a) is still an install, and a removal after that failure knows that this install did not end
+      # (preremove.sh). A first install has no OLD to compare and is an install whatever the record says.
+      [ "$olv_was_deb_install" = yes ] || [ -z "$configured_old" ] || rm -f "$olv_deb_install_record"
+      if [ -n "$configured_old" ] && [ "$olv_was_deb_install" != yes ]; then
+        action=upgrade
+      else
+        action=install
+      fi ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+      rm -f /run/olivares.pkg-deb-install
+      format=deb action=$1 ;;
     triggered)
-      # No dpkg trigger interest is declared; a later slice that adds one adds its class.
+      # The deb's one trigger (packages.json, deb.triggers): the configure step of this same package activates it,
+      # and dpkg runs it after the triggers of the other packages. It prints the next steps and does nothing else.
       format=deb
-      refuse unknown-action "no trigger interest is declared for olivares" ;;
+      [ "$#" -eq 2 ] && [ "$2" = olivares-next-steps ] ||
+        refuse unknown-action "olivares declares interest in no trigger but olivares-next-steps"
+      if [ -f "$next_steps" ] && [ ! -L "$next_steps" ]; then
+        cat "$next_steps" || true
+        rm -f "$next_steps"
+      fi
+      exit 0 ;;
     *)
       if [ $# -eq 1 ] && is_count "$1" && [ "$1" -ge 1 ]; then
         format=rpm
@@ -267,6 +347,7 @@ fi
 # absent; anything else refuses before any effect.
 package_state_dir=/var/lib/olivares-package
 contract_marker=$package_state_dir/scripts-contract
+removed_state=$package_state_dir/removed-state
 olivares_manifest=/var/lib/olivares/install-manifest.json
 olivares_stage=$package_state_dir/install-manifest.json.new
 olivares_me=$(id -u)
@@ -363,15 +444,39 @@ rm -f "$olv_accounts_record"
 # System users get no subordinate IDs from useradd, on Debian as on RPM systems. The
 # account's rootless Podman (sandboxes, container sessions) needs a range in each file
 # to unpack an image's files owned by other users; retain administrator assignments on
-# upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
+# upgrade. Allocate outside all existing ranges, never a fixed range that might belong to
 # another user. On RPM and deb, preinstall.sh allocates them before the unpack, where a
 # failure refuses the install; this finds them there and changes nothing.
+# olv_subid_start FILE: the first of 65536 free ids. Above every range of FILE when they fit under the highest id there
+# is (4294967294), else in the lowest gap from 100000 up: a range can already reach the top, as the one the Podman guide
+# gives "containers" does. Status 3: no gap holds them.
+olv_subid_start() {
+  awk -F: '
+    function fits(a, i) {
+      if (a + 65536 > 4294967295) return 0
+      for (i = 1; i <= n; i++) if (a < last[i] && first[i] < a + 65536) return 0
+      return 1
+    }
+    BEGIN { n = 0; top = 100000 }
+    NF == 3 && $3 + 0 > 0 { n++; first[n] = $2 + 0; last[n] = $2 + $3; if (last[n] > top) top = last[n] }
+    END {
+      start = 0
+      if (fits(top)) start = top
+      else if (fits(100000)) start = 100000
+      else for (k = 1; k <= n; k++) if (last[k] > 100000 && (start == 0 || last[k] < start) && fits(last[k])) start = last[k]
+      if (start == 0) exit 3
+      printf "%.0f", start
+    }' "$1"
+}
 if [ "$format" = rpm ] || [ "$format" = deb ]; then
   for olv_id_kind in uids gids; do
     case "$olv_id_kind" in uids) olv_id_file=/etc/subuid ;; gids) olv_id_file=/etc/subgid ;; esac
     if [ ! -e "$olv_id_file" ]; then install -m 0644 /dev/null "$olv_id_file"; fi
     if ! grep -q '^olivares:' "$olv_id_file"; then
-      olv_id_start=$(awk -F: 'BEGIN { n=100000 } NF==3 && $2+$3>n { n=$2+$3 } END { printf "%.0f", n }' "$olv_id_file")
+      olv_id_start=$(olv_subid_start "$olv_id_file") || {
+        echo "error: olivares package: no 65536 free ids are left in $olv_id_file up to 4294967294, the highest there is, for the service account olivares; free a range there, or assign the account one of any size yourself (a line olivares:<first id>:<count>)" >&2
+        exit 1
+      }
       usermod "--add-sub$olv_id_kind" "$olv_id_start-$((olv_id_start + 65535))" olivares
     fi
   done
@@ -559,11 +664,16 @@ else
 fi
 olv_record install-state "$install_state" "$format" \
   "group_created=$group_created" "user_created=$user_created" || true
+# A removal gives its record the marker's time. With another time the record is not of the last removal: an install wrote
+# the marker after it, of a release older than this record, whose own removal wrote none. A
+# record that stays takes the time of the marker written here, so that this install, retried after a failure, still reads it.
+if [ "$contract_marker" -nt "$removed_state" ] || [ "$contract_marker" -ot "$removed_state" ]; then rm -f "$removed_state" 2>/dev/null || true; fi
 if ! { rm -f "$contract_marker" &&
   printf 'upgrade-dispatch-v1\nmanifest_ino=%s\nmanifest_mtime=%s\n' "$olv_placed_ino" "$olv_placed_mtime" >"$contract_marker" &&
   chmod 0644 "$contract_marker"; } 2>/dev/null; then
   refuse marker-write-failed "cannot write $contract_marker"
 fi
+touch -c -r "$contract_marker" "$removed_state" 2>/dev/null || true
 
 # Keep AppArmor 4 syntax out of older hosts' profile directories. The deb ships
 # it as data and activates it only where the kernel exposes the userns restriction
@@ -926,6 +1036,23 @@ Olivares AI: olivares was $unit_enabled/$unit_active before this upgrade, and no
 EOF
     fi
   fi
+  # On every upgrade, an enabled olivares-edition-switch.path that an earlier release left failed
+  # (its service's start limit refused a start: unit-start-limit-hit, and the path unit stopped
+  # watching) is cleared and restarted, so it watches again under the new units. A disabled or masked
+  # path unit is the administrator's decision and is left as it is. This comes before the engine restarts
+  # below: its license renewal at that start is then heard.
+  if [ "$action" = upgrade ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
+    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1 &&
+    [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+    [ -f /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+    case "$(systemctl is-system-running 2>/dev/null || true)/$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)/$(systemctl is-active olivares-edition-switch.path 2>/dev/null || true)" in
+      offline/*|unknown/*|/*) ;;
+      */enabled/active|*/enabled/failed)
+        systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+        systemctl restart olivares-edition-switch.path >/dev/null 2>&1 ||
+          echo "Olivares AI: olivares-edition-switch.path did not restart; see: systemctl status olivares-edition-switch.path" >&2 ;;
+    esac
+  fi
   if [ "$action" = upgrade ] && [ "$unit_active" = active ]; then
     case "$unit_enabled" in
       masked|masked-runtime|unknown) ;;
@@ -944,34 +1071,136 @@ EOF
         fi ;;
     esac
   fi
+  # Consume any boot-scoped swap-state record written by a replaced package's preremove
+  # (apt/dpkg or zypper edition swap) so the operator's prior enablement and running state for
+  # both olivares.service and olivares-edition-switch.path are preserved across the swap. A record
+  # of another transaction is a plain removal's: this is then a new install, which starts olivares
+  # unless a Debian removal found it disabled (next). A Debian swap that another transaction ends
+  # (dpkg --configure -a) is known by its preinst's record.
+  olv_swap_record=/run/olivares.pkg-swap-state
+  olv_has_swap_state=no
+  olv_swap_enabled=unknown
+  olv_swap_active=unknown
+  olv_swap_path_present=no
+  olv_swap_path_enabled=absent
+  olv_swap_path_active=absent
+  if [ "$action" = install ] && [ "$rpm_replacing" = no ] && [ "$OLIVARES_PKG_INIT" = systemd ] &&
+    { [ "$format" = deb ] || [ "$format" = rpm ]; } &&
+    olv_record_ok swap-state "$olv_swap_record" && grep -qx "format=$format" "$olv_swap_record" &&
+    { [ "${olv_deb_swap:-no}" = yes ] || { olv_swap_tx=$(olv_transaction) && [ "$olv_swap_tx" != unknown ] &&
+      grep -qx "transaction=$olv_swap_tx" "$olv_swap_record"; }; }; then
+    olv_has_swap_state=yes
+    olv_swap_enabled=$(sed -n 's/^enabled=//p' "$olv_swap_record")
+    olv_swap_active=$(sed -n 's/^active=//p' "$olv_swap_record")
+    olv_swap_path_present=$(sed -n 's/^path_present=//p' "$olv_swap_record")
+    olv_swap_path_enabled=$(sed -n 's/^path_enabled=//p' "$olv_swap_record")
+    olv_swap_path_active=$(sed -n 's/^path_active=//p' "$olv_swap_record")
+    case "$olv_swap_enabled" in ''|*[!a-z-]*) olv_swap_enabled=unknown ;; esac
+    case "$olv_swap_active" in ''|*[!a-z-]*) olv_swap_active=unknown ;; esac
+    # Only an inactive service was stopped by someone. Between two tries of Restart=on-failure (a
+    # database not up yet) systemd says activating, and after a crash failed: this install starts it.
+    # A state systemctl could not tell keeps nothing back either.
+    case "$olv_swap_active" in inactive|deactivating) ;; *) olv_swap_active=active ;; esac
+    if [ "$olv_swap_enabled" = unknown ]; then olv_swap_enabled=enabled olv_swap_active=active; fi
+    case "$olv_swap_path_present" in yes|no) ;; *) olv_swap_path_present=no ;; esac
+    case "$olv_swap_path_enabled" in ''|*[!a-z-]*) olv_swap_path_enabled=unknown ;; esac
+    case "$olv_swap_path_active" in ''|*[!a-z-]*) olv_swap_path_active=unknown ;; esac
+  fi
+  case "$action" in
+    install|upgrade|abort-upgrade|abort-remove|abort-deconfigure)
+      rm -f "$olv_swap_record" ;;
+  esac
+  # What an earlier removal found, for a Debian install that is no swap (preremove.sh): a service the administrator had
+  # disabled is not enabled, and it starts only if it ran. An enabled one starts, as on a first install, and so does one
+  # whose removal recorded nothing, as a release older than the record does. A swap's removal writes both records at once. The
+  # swap's is then the one that counts: it also says whether an enabled service was stopped, and what the path unit was.
+  olivares_verb='enable --now'
+  olivares_kept=
+  if [ "$olv_has_swap_state" = no ] && [ "$format" = deb ] && [ "$action" = install ] && [ -f "$removed_state" ] && [ ! -L "$removed_state" ] &&
+    read -r olv_removed_first <"$removed_state" && [ "$olv_removed_first" = schema=olivares.pkg-removed-state/v1 ] &&
+    grep -qx 'enabled=disabled' "$removed_state"; then
+    if grep -Eqx 'active=(active|activating|reloading)' "$removed_state"; then
+      olivares_verb=start olivares_kept=running
+    else
+      olivares_kept=stopped
+    fi
+  fi
+
   # A new install on a running systemd host starts the service; a replacement (above) does not.
+  # When replacing another edition on apt/dpkg or zypper, restore the exact enabled/active state
+  # recorded before the replaced package's preremove stopped and disabled the units.
   # is-system-running answers "offline" in a chroot or a container build; /run/install is
   # Anaconda's installroot. On a manual Debian edition swap over PostgreSQL without --admin-dsn
-  # or pg_dump, keep the new package installed and enabled, leave olivares stopped so data stays
-  # untouched and unmigrated, and print one recovery message below.
+  # or pg_dump, keep the new package installed and enabled (unless previously disabled), leave
+  # olivares stopped so data stays untouched and unmigrated, and print one recovery message below.
   olivares_pg_deferred=
   if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
     [ "$rpm_replacing" = no ] && [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
     case "$(systemctl is-system-running 2>/dev/null || true)/$unit_enabled" in
-      offline/*|unknown/*|/*|*/masked|*/masked-runtime) ;;
+      offline/*|unknown/*|/*|*/masked|*/masked-runtime) olivares_kept= ;;
       *)
         if [ "$format" = deb ] && [ "$olv_prior_install" = yes ] &&
-          [ -n "${DPKG_MAINTSCRIPT_PACKAGE-}" ] && [ "$DPKG_MAINTSCRIPT_PACKAGE" != olivares ] &&
+          { { [ -n "${DPKG_MAINTSCRIPT_PACKAGE-}" ] && [ "$DPKG_MAINTSCRIPT_PACKAGE" != olivares ]; } ||
+            { [ -n "$configured_old" ] && [ "$olv_old" != "$olv_new" ]; }; } &&
           ! olv_pg_snapshot_missing; then
-          systemctl enable olivares >/dev/null 2>&1 || true
+          # What was disabled stays disabled: by the swap's record, or by the removal's.
+          if [ "$olv_has_swap_state" = yes ]; then olv_pg_enable=$olv_swap_enabled
+          elif [ -n "$olivares_kept" ]; then olv_pg_enable=disabled
+          else olv_pg_enable=enabled; fi
+          [ "$olv_pg_enable" != enabled ] || systemctl enable olivares >/dev/null 2>&1 || true
           olivares_pg_deferred=$olv_pg_missing_why
+        elif [ "$olivares_kept" = stopped ]; then
+          : # The last lines say how to start it.
+        elif [ "$olv_has_swap_state" = yes ]; then
+          case "$olv_swap_enabled/$olv_swap_active" in
+            enabled/active)
+              if systemctl enable --now olivares; then
+                olivares_started=yes
+              else
+                echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
+              fi ;;
+            enabled/*)
+              systemctl enable olivares >/dev/null 2>&1 || true ;;
+            */active)
+              if systemctl start olivares; then
+                olivares_started=yes
+              else
+                echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
+              fi ;;
+          esac
         # A start that fails must not fail the install: dpkg would leave the package half-configured.
-        elif systemctl enable --now olivares; then
+        # shellcheck disable=SC2086
+        elif systemctl $olivares_verb olivares; then
           olivares_started=yes
+          [ "$olivares_kept" != running ] ||
+            echo "Olivares AI: olivares runs and is not enabled, as before the removal. To start it at every boot: sudo systemctl enable olivares"
         else
           echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
         fi
-        # Enable the non-appliance edition switcher path unit (never on Olivares AI Server).
+        # Enable or restore the non-appliance edition switcher path unit (never on Olivares AI Server).
+        # Clear any failed state left by a replaced earlier package (for example a DEB edition
+        # swap over an earlier release whose start limit failed the path unit), while preserving an
+        # administrator's disabled, stopped or masked choice on a swap from a current package.
         if [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
           [ -f /usr/lib/systemd/system/olivares-edition-switch.path ]; then
           case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
             masked|masked-runtime) ;;
-            *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+            *)
+              if [ "$olv_has_swap_state" = yes ] && [ "$olv_swap_path_present" = yes ]; then
+                case "$olv_swap_path_enabled/$olv_swap_path_active" in
+                  enabled/active|enabled/failed)
+                    systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+                    systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+                  enabled/*)
+                    systemctl enable olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+                  */active)
+                    systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+                    systemctl restart olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+                esac
+              else
+                systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+                systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true
+              fi ;;
           esac
           if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
             : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
@@ -991,7 +1220,9 @@ EOF
       *)
         case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
           masked|masked-runtime) ;;
-          *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+          *)
+            systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+            systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
         esac
         if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
           : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
@@ -999,9 +1230,47 @@ EOF
     esac
   fi
 fi
+# Neither name may fail an install that is done, whatever root put there.
+rm -f "$removed_state" /run/olivares.pkg-deb-install 2>/dev/null || true
 receipt "$format" "$action" ok
 
-# The last lines of every install message: where a package user reads on, and the check of the installed files
+# console_host: how another machine reaches this one, for printed links: the address this machine has on its network.
+# The host name comes second: most networks do not know it. "ip route get" only reads the routes; it sends nothing,
+# and the two addresses are the ones reserved for documentation. The same function is in every script that prints one.
+console_host() {
+  olv_addr="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n '1s/.* src \([0-9.]*\).*/\1/p')"
+  case "$olv_addr" in
+    ''|127.*|169.254.*) olv_addr="$(ip -6 route get 2001:db8::1 2>/dev/null | sed -n '1s/.* src \([0-9A-Fa-f:]*\).*/[\1]/p')" ;;
+  esac
+  case "$olv_addr" in ''|'[::1]'|'[fe80:'*) olv_addr="$(hostname -f 2>/dev/null || uname -n)" ;; esac
+  printf '%s' "$olv_addr"
+}
+
+# show_last: standard input is the closing message of an install, which holds what the person needs next: the address
+# of the console and the command for the one-time setup token. Printed here, it is followed by the output of other
+# packages' triggers (man-db, libc-bin, ufw) or scripts and leaves the screen. So the last script that the package
+# manager runs for this package prints it: the deb's own trigger, or the rpm's %posttrans (rpm-posttrans.sh). It holds
+# no secret. An apk has no such script, a deb may be built without the trigger, and /run may be missing: then the
+# message is printed here.
+show_last() {
+  olv_message=$(cat)
+  olv_later=no
+  case "$format" in
+    deb)
+      case "$(dpkg-query --control-path "${DPKG_MAINTSCRIPT_PACKAGE:-olivares}" triggers 2>/dev/null || true)" in
+        */*triggers) olv_later=yes ;;
+      esac ;;
+    rpm) olv_later=yes ;;
+  esac
+  if [ "$olv_later" = yes ] && ( umask 077; printf '%s\n' "$olv_message" >"$next_steps" ) 2>/dev/null; then
+    [ "$format" != deb ] || dpkg-trigger --no-await olivares-next-steps 2>/dev/null || olv_later=no
+    [ "$olv_later" = no ] || return 0
+    rm -f "$next_steps"
+  fi
+  printf '%s\n' "$olv_message"
+}
+
+# Every install message says where a package user reads on, and the check of the installed files
 # their package manager has. Verifying a release (its signature and provenance) is done on the downloaded files, as
 # the docs page says; the source tree's scripts/verify-release.sh is not in the package. The check names the package
 # that is installed, which is olivares or another edition's package that replaces it: dpkg gives the script its
@@ -1056,7 +1325,19 @@ firewall_notice() {
   fi
 }
 
+# installed_version: the version of the binary this package placed, with a space before it, or nothing when it does not
+# say one.
+installed_version() {
+  /usr/bin/olivares version 2>/dev/null | sed -n '1s/^olivares \([0-9][0-9A-Za-z.+~-]*\) .*/ \1/p'
+}
+
 case "$action" in abort-*) ;; *) firewall_load ;; esac
+rm -f "$next_steps"
+# An install over the data of a server whose setup is done (another edition's package in this one's place, a package
+# removed and installed again): it has its administrator, so no message asks for a setup token. The engine writes the
+# marker when the first administrator exists.
+setup_done=no
+[ ! -e /var/lib/olivares/public/setup.complete ] || setup_done=yes
 
 if [ -x "$package_phase" ]; then
   : # The appliance notice above is the whole message.
@@ -1100,20 +1381,49 @@ elif [ "$action" = upgrade ]; then
       esac
     fi
   fi
+elif [ "$setup_done" = yes ] && [ "$rpm_replacing" = no ] && [ -z "${olivares_pg_deferred:-}" ]; then
+  # The address this server already declares, if any: passkeys work there and not at an IP address.
+  olivares_console=$(sed -n 's/^[[:space:]]*OLIVARES_PUBLIC_URL=//p' /etc/olivares/olivares.env 2>/dev/null | tail -n 1 | tr -d "\"'")
+  case "$olivares_console" in
+    *[[:space:]]*|https://) olivares_console= ;;
+    https://*|http://*) ;;
+    *) olivares_console= ;;
+  esac
+  [ -n "$olivares_console" ] || olivares_console="https://$(console_host):8443"
+  {
+    if [ "$olivares_started" = yes ]; then
+      echo "Olivares AI$(installed_version) installed and started, on the data this server already had."
+    elif [ "${olivares_kept:-}" = stopped ]; then
+      echo "Olivares AI$(installed_version) installed, on the data this server already had; olivares stays disabled and stopped, as it was before the removal."
+    elif [ "${olv_has_swap_state:-no}" = yes ]; then
+      echo "Olivares AI$(installed_version) installed, on the data this server already had; olivares was $olv_swap_enabled/$olv_swap_active before the package replacement and stays stopped."
+    else
+      echo "Olivares AI$(installed_version) installed, on the data this server already had. It is not running."
+    fi
+    docs_line
+    firewall_notice
+    if [ "$olivares_started" = yes ]; then :
+    elif [ "$OLIVARES_PKG_INIT" = openrc ]; then echo "  Start it:  sudo rc-service olivares start"
+    elif [ "${olv_has_swap_state:-no}" = yes ]; then echo "  Start it:  sudo systemctl start olivares"
+    else echo "  Start it:  sudo systemctl enable --now olivares"
+    fi
+    echo "  Console:  $olivares_console"
+  } | show_last
 elif [ "$OLIVARES_PKG_INIT" = openrc ]; then
-  cat <<'EOF'
-Olivares AI installed.
+  olivares_host=$(console_host)
+  cat <<EOF
+Olivares AI installed. The package does not enable or start the service.
+$(docs_line)
   1. Review /etc/olivares/olivares.env: listeners use all interfaces (:8443/:8444); restrict to loopback with OLIVARES_EXTRA_ARGS="--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444".
   2. Start it:   sudo rc-service olivares start
      Optional enable (not done by the package): sudo rc-update add olivares default
-  3. The one-time setup token: the first start writes it to /var/log/olivares.log, which only
+  3. Open from another machine:  https://$olivares_host:8443/setup
+  4. The one-time setup token: the first start writes it to /var/log/olivares.log, which only
      root and the olivares account read (0640):
        sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log
      Lost, or setup still pending after a restart? Mint a new one:
        sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
-The package does not enable or start the service.
 EOF
-  docs_line
 elif [ "$rpm_replacing" != no ]; then
   # The replaced package's removal runs after this message; the %posttrans says what it restored.
   echo "Olivares AI installed, in place of the Olivares AI package it replaces (olivares was $prior_enabled/$prior_active)."
@@ -1130,14 +1440,13 @@ elif [ "$rpm_replacing" != no ]; then
       echo "  That package's removal runs next and stops and disables olivares; then restore it: $olivares_instruction"
   fi
   docs_line
+elif [ "${olivares_kept:-}" = stopped ] && [ -z "${olivares_pg_deferred:-}" ]; then
+  echo "Olivares AI installed; olivares stays disabled and stopped, as it was before the removal."
+  echo "  Start it:   sudo systemctl enable --now olivares"
+  docs_line
 elif [ "$olivares_started" = yes ]; then
   # This output reaches apt's term.log, so no token here: the engine prints it once, to the journal.
-  olivares_host=$(hostname -f 2>/dev/null || uname -n)
-  cat <<EOF
-Olivares AI installed and started.
-  Open from another machine:  https://$olivares_host:8443/setup
-EOF
-  firewall_notice
+  olivares_host=$(console_host)
   # The engine publishes leaf then CA; the DER digest of the CA is what the browser's trust dialog shows. It writes
   # them at its first start, which on a slow or busy host (2 vCPUs: measured 27 s after the unit became active) ends
   # well after enable --now returns. So the message waits for them while the service runs, at most
@@ -1147,7 +1456,7 @@ EOF
   olivares_ca_wait_max=120
   olivares_wait=0
   if [ ! -s "$olivares_public" ] && systemctl is-active olivares >/dev/null 2>&1; then
-    echo "  Waiting for the server's certificate authority (at most $olivares_ca_wait_max s)..."
+    echo "Olivares AI: waiting for the server's certificate authority (at most $olivares_ca_wait_max s)..."
     while [ ! -s "$olivares_public" ] && [ "$olivares_wait" -lt "$olivares_ca_wait_max" ] &&
       systemctl is-active olivares >/dev/null 2>&1; do
       sleep 1
@@ -1160,19 +1469,24 @@ EOF
     # sha256sum of nothing: no second certificate, so an operator pair and no local CA to compare.
     [ "$olivares_ca_fp" != e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ] || olivares_ca_fp=
   fi
-  if [ -n "$olivares_ca_fp" ]; then
-    echo "  Certificate authority SHA-256:  $olivares_ca_fp"
-  elif [ ! -s "$olivares_public" ]; then
-    # Not written yet (the first start is still running, or it failed): say where the fingerprint is read later. The
-    # server's log on this machine comes first: the /trust page is served by the very server being checked.
-    echo "  Certificate authority SHA-256: not written yet; once the server runs, read it on this machine:"
-    echo "    sudo journalctl -u olivares | grep ca_fingerprint_sha256"
-    echo "    (https://$olivares_host:8443/trust shows it too, as a convenience: that page is served by this server)"
-  fi
-  cat <<'EOF'
-  One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
-EOF
-  docs_line
+  # The two lines a person needs next are the last ones: the address, then the command for the token.
+  {
+    echo "Olivares AI installed and started."
+    docs_line
+    firewall_notice
+    if [ -n "$olivares_ca_fp" ]; then
+      echo "  Certificate authority SHA-256:  $olivares_ca_fp"
+      echo "    Compare it at https://$olivares_host:8443/trust, where a browser learns to trust this server."
+    elif [ ! -s "$olivares_public" ]; then
+      # Not written yet (the first start is still running, or it failed): say where the fingerprint is read later. The
+      # server's log on this machine comes first: the /trust page is served by the very server being checked.
+      echo "  Certificate authority SHA-256: not written yet; once the server runs, read it on this machine:"
+      echo "    sudo journalctl -u olivares | grep ca_fingerprint_sha256"
+      echo "    (https://$olivares_host:8443/trust shows it too, as a convenience: that page is served by this server)"
+    fi
+    echo "  Open from another machine:  https://$olivares_host:8443/setup"
+    echo "  One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token"
+  } | show_last
 elif [ -n "${olivares_pg_deferred:-}" ]; then
   olv_pkg_name=${DPKG_MAINTSCRIPT_PACKAGE:-olivares}
   echo "Olivares AI ($olv_pkg_name) installed; olivares was left stopped."
@@ -1182,13 +1496,21 @@ elif [ -n "${olivares_pg_deferred:-}" ]; then
     echo "  Your PostgreSQL data is untouched and unmigrated: this host stores its data in PostgreSQL and pg_dump is not installed, so no migration may run until a pre-migration snapshot can be captured. Install the PostgreSQL client package, then run: sudo systemctl start olivares (docs/UPGRADE-AND-ROLLBACK.md)" >&2
   fi
   docs_line
+elif [ "${olv_has_swap_state:-no}" = yes ]; then
+  echo "Olivares AI installed."
+  echo "  olivares was $olv_swap_enabled/$olv_swap_active before the package replacement and stays stopped; start it with: sudo systemctl start olivares"
+  docs_line
 else
-  cat <<'EOF'
-Olivares AI installed.
+  olivares_host=$(console_host)
+  {
+    echo "Olivares AI installed."
+    docs_line
+    firewall_notice
+    cat <<EOF
   1. Review /etc/olivares/olivares.env: listeners use all interfaces (:8443/:8444); restrict to loopback with OLIVARES_EXTRA_ARGS="--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444".
   2. Start it:   sudo systemctl enable --now olivares
-  3. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+  3. Open from another machine:  https://$olivares_host:8443/setup
+  4. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 EOF
-  docs_line
-  firewall_notice
+  } | show_last
 fi

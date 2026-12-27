@@ -128,6 +128,8 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 		ok("The caller's terminals in the folder", terminals)
 	case http.MethodPost + " /workspaces/{ref}/terminals", http.MethodPost + " /runs/{ref}/terminals":
 		created("The terminal, started", oas.SchemaFor[terminalStartedDTO]())
+		responses["423"] = oas.JSONResp("a legal hold covers the folder and this host or remote node cannot keep it read-only (legal_hold)")
+		responses["503"] = oas.JSONResp("legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable)")
 	case http.MethodDelete + " /workspaces/{ref}/terminals/{tid}", http.MethodDelete + " /runs/{ref}/terminals/{tid}":
 		ok("The terminal is closed", oas.SchemaFor[terminalClosedDTO]())
 	case http.MethodPost + " /workspaces/{ref}/terminals/{tid}/input", http.MethodPost + " /runs/{ref}/terminals/{tid}/input":
@@ -136,6 +138,8 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 		ok("Where to connect over SFTP", oas.SchemaFor[sftpStatusDTO]())
 	case http.MethodPost + " /workspaces/{ref}/sftp":
 		created("An SFTP credential for the folder (Cache-Control: no-store)", oas.SchemaFor[sftpCredentialDTO]())
+		responses["423"] = oas.JSONResp("a legal hold covers the folder or person (legal_hold)")
+		responses["503"] = oas.JSONResp("legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable)")
 	default:
 		return nil, false
 	}

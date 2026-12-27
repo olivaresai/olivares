@@ -152,7 +152,7 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down
+     * Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down. It names a damaged database file as readyz does
      * @description Answers 200 when the process serves and the store is reachable, WITHOUT consulting leadership, so a hot standby is Ready to its orchestrator and a rolling update can progress. It answers 503 only when the store is down.
      */
     get: operations['podReadyz']
@@ -172,7 +172,7 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe
+     * Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe. The store field says damaged, with HTTP 200, when the last check of the server's own database file found damage
      * @description Answers 200 when the store is reachable, this node is the active writer, and, when the install is not yet set up, the first-boot setup read can run. HTTP 200 with setup_required true is an observation that setup can be attempted; POST /v1/setup still rechecks authority. Answers 503 when the store is down, this node is a standby, setup state cannot be observed (setup_required is omitted because it is unknown), first-boot enumeration is not authoritative (setup_blocked), or the setup capability probe fails. A 503 is not ready.
      */
     get: operations['readyz']
@@ -907,7 +907,7 @@ export interface paths {
     put?: never
     /**
      * Exchange a subject token for a down-scoped, audience-bound delegated token (RFC 8693)
-     * @description Exchanges a subject token for a down-scoped, audience-bound delegated token (RFC 8693): a form in, OAuth JSON out, every answer with Cache-Control: no-store. The caller authenticates as for any route; the authority to down-scope comes from the subject token, which can only yield a lesser token. A browser caller passes subject_token=browser-session to exchange its own cookie session without handing its bearer to JavaScript.
+     * @description Exchanges a subject token for a down-scoped, audience-bound delegated token (RFC 8693): a form in, OAuth JSON out, every answer with Cache-Control: no-store. The caller authenticates as for any route; the authority to down-scope comes from the subject token, which can only yield a lesser token. A browser caller passes subject_token=browser-session to exchange its own cookie session without handing its bearer to JavaScript. A person's session exchanged for a token that administers also needs the administrative step-up (403 step_up_required).
      */
     post: operations['exchangeToken']
     delete?: never
@@ -1402,8 +1402,8 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Test connectivity for a connector configuration
-     * @description Tests connectivity for a candidate connector configuration without persisting it.
+     * Test the settings of a connector
+     * @description Opens a candidate connector with its settings and closes it, without persisting it. A document source is also read, and the answer lists its first documents. No other connector is contacted, so its success means only that its settings are complete.
      */
     post: operations['testConnector']
     delete?: never
@@ -1909,7 +1909,7 @@ export interface paths {
     get: operations['getModuleSelection']
     /**
      * Set which optional modules the engine runs; the running engine follows the change without stopping a session (AAL3 step-up)
-     * @description Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs it answers 503 modules_restart_unavailable: the change is saved, applies at the next start, and no session is stopped. A change the running engine cannot follow for any other reason answers the same 503 and restarts nothing. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.
+     * @description Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs, or when it cannot restart itself, the change is saved for the next start: the reply says restart_required, and no session is stopped. When a module fails to follow a live change, the answer is 503 modules_restart_unavailable: the change is saved for the next start and nothing restarts. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.
      */
     put: operations['selectModules']
     post?: never
@@ -2321,7 +2321,7 @@ export interface paths {
     get?: never
     /**
      * Add a person of the tenant to a group of the operator's own; idempotent; the Olivares AI Business edition (501 departments_unavailable in Community)
-     * @description Adds a person of the tenant to a group of the operator's own; idempotent. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+     * @description Adds a person of the tenant to a group of the operator's own; idempotent; a signed-in person also needs the administrative step-up. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
      */
     put: operations['addGroupMember']
     post?: never
@@ -2345,7 +2345,7 @@ export interface paths {
     get?: never
     /**
      * Nest (or, with an empty parent_id, un-nest) a group under another group of the same tenant; a member of the child is then also a member of the parent for authorization (409 on a cycle)
-     * @description Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409. Operator-only, never SCIM. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+     * @description Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409; a signed-in person also needs the administrative step-up to nest a group. Operator-only, never SCIM. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
      */
     put: operations['setGroupParent']
     post?: never
@@ -2365,7 +2365,7 @@ export interface paths {
     get?: never
     /**
      * Set (or clear, with an empty role) the role a group's members are elevated to in the group's tenant; ceiling-checked against the caller's authority
-     * @description Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited. Setting a role is Olivares AI Business: Community answers 403 edition_required and clears a stored mapping only.
+     * @description Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited; a signed-in person also needs the administrative step-up. Setting a role is Olivares AI Business: Community answers 403 edition_required and clears a stored mapping only.
      */
     put: operations['setGroupRole']
     post?: never
@@ -2385,7 +2385,7 @@ export interface paths {
     get?: never
     /**
      * Place a user group in a workspace of the same tenant, or clear its place with an empty workspace_id; membership and authorization are unchanged
-     * @description Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin. Membership, role mapping and group hierarchy are unchanged. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+     * @description Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin; a signed-in person also needs the administrative step-up to place a group. Membership, role mapping and group hierarchy are unchanged. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
      */
     put: operations['setGroupWorkspace']
     post?: never
@@ -2486,7 +2486,7 @@ export interface paths {
     put?: never
     /**
      * Rotate a pending invitation's secret, voiding the old link, and mail the new link to the invitee or, with delivery=link, return its token once (409 invite_delivery_unavailable without a mailer and without delivery=link)
-     * @description Rotates a pending invitation's secret, voiding the old link, and mails the new link to the invitee (202); with delivery=link the new token comes back once in the response instead. 409 when no mailer is configured and delivery=link is not asked.
+     * @description Rotates a pending invitation's secret, voiding the old link, and mails the new link to the invitee (202); with delivery=link the new token comes back once in the response instead, for a caller whose role is at least the invited person's, and owner when the organization's directory gives that person their role (403 role_ceiling otherwise). 409 when no mailer is configured and delivery=link is not asked.
      */
     post: operations['resendInvite']
     delete?: never
@@ -4077,6 +4077,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -4716,6 +4718,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -5822,6 +5826,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -6362,6 +6368,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -7046,6 +7054,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -7588,6 +7598,8 @@ export interface paths {
                     /** Format: int64 */
                     target_version: number
                   }
+                  secret_commit?: string
+                  secret_path?: string
                   state: string
                 }
               | {
@@ -8032,6 +8044,8 @@ export interface paths {
                 /** Format: int64 */
                 target_version: number
               }
+              secret_commit?: string
+              secret_path?: string
               state: string
             }
           }
@@ -8181,6 +8195,8 @@ export interface paths {
                 /** Format: int64 */
                 target_version: number
               }
+              secret_commit?: string
+              secret_path?: string
               state: string
             }
           }
@@ -8295,6 +8311,7 @@ export interface paths {
                 approve_count: number
                 change_class?: string
                 change_paths?: string[]
+                closed_by_restart?: boolean
                 consumed?: boolean
                 created_at?: string
                 decided_at?: string
@@ -8310,6 +8327,7 @@ export interface paths {
                 }[]
                 escalate_at?: string
                 escalated: boolean
+                escalated_to?: string
                 expires_at?: string
                 grant_expires_at?: string
                 id: string
@@ -8458,11 +8476,13 @@ export interface paths {
               approve_count: number
               change_class?: string
               change_paths?: string[]
+              closed_by_restart?: boolean
               consumed?: boolean
               created_at?: string
               decided_at?: string
               escalate_at?: string
               escalated: boolean
+              escalated_to?: string
               expires_at?: string
               grant_expires_at?: string
               id: string
@@ -8834,6 +8854,7 @@ export interface paths {
               approve_count: number
               change_class?: string
               change_paths?: string[]
+              closed_by_restart?: boolean
               consumed?: boolean
               created_at?: string
               decided_at?: string
@@ -8849,6 +8870,7 @@ export interface paths {
               }[]
               escalate_at?: string
               escalated: boolean
+              escalated_to?: string
               expires_at?: string
               grant_expires_at?: string
               id: string
@@ -9001,11 +9023,13 @@ export interface paths {
               approve_count: number
               change_class?: string
               change_paths?: string[]
+              closed_by_restart?: boolean
               consumed?: boolean
               created_at?: string
               decided_at?: string
               escalate_at?: string
               escalated: boolean
+              escalated_to?: string
               expires_at?: string
               grant_expires_at?: string
               id: string
@@ -9401,11 +9425,13 @@ export interface paths {
               approve_count: number
               change_class?: string
               change_paths?: string[]
+              closed_by_restart?: boolean
               consumed?: boolean
               created_at?: string
               decided_at?: string
               escalate_at?: string
               escalated: boolean
+              escalated_to?: string
               expires_at?: string
               grant_expires_at?: string
               id: string
@@ -9528,7 +9554,18 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Only the accounts of this execution environment. */
+          environment?: string
+          /** @description Only the accounts of this tool. */
+          driver?: string
+          /** @description Only the accounts in this state; absent lists every state. */
+          state?: string
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+          /** @description Opaque cursor returned by the previous page. */
+          cursor?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -9575,6 +9612,7 @@ export interface paths {
                 launch_env?: {
                   [key: string]: string
                 }
+                login_present?: boolean
                 name: string
                 os_user?: string
                 owner_id?: string
@@ -9583,6 +9621,7 @@ export interface paths {
                 provider_kind?: string
                 provider_name?: string
                 provider_record_ref?: string
+                provider_state?: string
                 release_ref?: string
                 seat_needed_by?: {
                   scope_ref: string
@@ -9693,7 +9732,12 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+          /** @description Opaque cursor returned by the previous page. */
+          cursor?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -9740,6 +9784,7 @@ export interface paths {
                 launch_env?: {
                   [key: string]: string
                 }
+                login_present?: boolean
                 name: string
                 os_user?: string
                 owner_id?: string
@@ -9748,6 +9793,7 @@ export interface paths {
                 provider_kind?: string
                 provider_name?: string
                 provider_record_ref?: string
+                provider_state?: string
                 release_ref?: string
                 seat_needed_by?: {
                   scope_ref: string
@@ -9898,6 +9944,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -9906,6 +9953,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -9962,6 +10010,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -9970,6 +10019,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -10132,6 +10182,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -10140,6 +10191,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -11366,6 +11418,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -11374,6 +11427,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -11618,7 +11672,14 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Only the profiles in this state; absent lists every state. */
+          state?: string
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+          /** @description Opaque cursor returned by the previous page. */
+          cursor?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -11663,6 +11724,7 @@ export interface paths {
                 provider_kind?: string
                 provider_name?: string
                 provider_record_ref?: string
+                provider_state?: string
                 retired_at?: string
                 seat_needed_by?: {
                   scope_ref: string
@@ -11759,8 +11821,8 @@ export interface paths {
     }
     put?: never
     /**
-     * Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
-     * @description Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
+     * Registers a provider profile on this node.
+     * @description Registers a provider profile on this node. Without config_home and user_home the server makes the profile's own homes; only an administrator of the organization names them, and named homes are validated on the server and must already exist.
      */
     post: {
       parameters: {
@@ -11777,8 +11839,8 @@ export interface paths {
           'application/json': {
             auth_source?:
               ('' | 'provider_account_home' | 'managed_injection') | null
-            /** @description Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored. */
-            config_home: string
+            /** @description Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored. Only an administrator of the organization names it (403 otherwise). Leave it and user_home out, or both empty, and the server makes the profile's own. */
+            config_home?: string
             display_name?: string | null
             /** @description Provider driver key, lower-cased ([a-z0-9][a-z0-9._-]*). Open set; only drivers with an operated runner on this node are launchable. */
             driver: string
@@ -11826,8 +11888,8 @@ export interface paths {
                */
               workspace_id: string
             } | null
-            /** @description Absolute path used as HOME for the launched process; validated like config_home. */
-            user_home: string
+            /** @description Absolute path used as HOME for the launched process; named and validated like config_home, and with it. */
+            user_home?: string
           }
         }
       }
@@ -11863,6 +11925,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               retired_at?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -12167,6 +12230,7 @@ export interface paths {
                 provider_kind?: string
                 provider_name?: string
                 provider_record_ref?: string
+                provider_state?: string
                 retired_at?: string
                 seat_needed_by?: {
                   scope_ref: string
@@ -12344,6 +12408,7 @@ export interface paths {
                 provider_kind?: string
                 provider_name?: string
                 provider_record_ref?: string
+                provider_state?: string
                 retired_at?: string
                 seat_needed_by?: {
                   scope_ref: string
@@ -12509,6 +12574,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               retired_at?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -12718,6 +12784,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               retired_at?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -13647,6 +13714,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               retired_at?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -13818,6 +13886,7 @@ export interface paths {
                   | 'openai_compatible'
                   | 'ollama'
                 models?: string[]
+                open_to_everyone?: boolean
                 own?: boolean
                 probe_detail?: string
                 /** Format: int64 */
@@ -13945,9 +14014,10 @@ export interface paths {
               | 'gemini'
               | 'openai_compatible'
               | 'ollama'
-            /** @description True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the caller's own. */
+            /** @description True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Shared with everyone on the server by default unless shared is set false. Absent or false, the key is the caller's own. */
             organization?: boolean
             service?: string | null
+            shared?: boolean | null
           } & unknown
         }
       }
@@ -13982,6 +14052,7 @@ export interface paths {
                 | 'openai_compatible'
                 | 'ollama'
               models?: string[]
+              open_to_everyone?: boolean
               own?: boolean
               probe_detail?: string
               /** Format: int64 */
@@ -14135,6 +14206,7 @@ export interface paths {
                 | 'openai_compatible'
                 | 'ollama'
               models?: string[]
+              open_to_everyone?: boolean
               own?: boolean
               probe_detail?: string
               /** Format: int64 */
@@ -14291,6 +14363,7 @@ export interface paths {
                 | 'openai_compatible'
                 | 'ollama'
               models?: string[]
+              open_to_everyone?: boolean
               own?: boolean
               probe_detail?: string
               /** Format: int64 */
@@ -14442,6 +14515,7 @@ export interface paths {
                 | 'openai_compatible'
                 | 'ollama'
               models?: string[]
+              open_to_everyone?: boolean
               own?: boolean
               probe_detail?: string
               /** Format: int64 */
@@ -14554,7 +14628,10 @@ export interface paths {
      */
     post: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description true also sends the provider's default model a few small requests to see what it can do. Only a self-hosted openai_compatible provider without a vendor preset takes it. */
+          deep?: boolean
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -14597,6 +14674,7 @@ export interface paths {
                 | 'openai_compatible'
                 | 'ollama'
               models?: string[]
+              open_to_everyone?: boolean
               own?: boolean
               probe_detail?: string
               /** Format: int64 */
@@ -14718,6 +14796,14 @@ export interface paths {
           archived?: 'true' | 'false'
           /** @description Only the sessions of this department, among those the caller may read; filtered in the store. A value that is not a department id is refused with 400; below Olivares AI Business the read answers 403 edition_required (usage-of-others). */
           department?: string
+          /** @description Only the sessions in this state. */
+          state?: string
+          /** @description Only the sessions on this provider profile. */
+          provider_profile_ref?: string
+          /** @description Only the session that runs this observed session. */
+          live_ref?: string
+          /** @description Only the sessions with no provider profile that recorded this external session id. */
+          claude_session_id?: string
         }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -14766,6 +14852,7 @@ export interface paths {
                   waiting: number
                 }
                 archived_at?: string
+                audit_target_id?: string
                 authz_workspace_id?: string
                 canonical_sid?: string
                 claude_session_id?: string
@@ -14954,6 +15041,10 @@ export interface paths {
                   waiting_for: 'server' | 'tool_home'
                 }
                 started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
                 /** @description The run's derived lifecycle state. */
                 state: string
                 stopped_at?: string
@@ -15166,6 +15257,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -15354,6 +15446,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -15432,6 +15528,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -15620,6 +15717,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -15795,6 +15896,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -15983,6 +16085,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -16570,7 +16676,12 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The record to start from. */
+          after?: number
+          /** @description The most lines the page holds; a larger value is treated as the maximum. */
+          limit?: number
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -16688,7 +16799,14 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The subagent that made the call. Omit for the session's own. */
+          agent?: string
+          /** @description The byte of the result the page starts at. */
+          offset?: number
+          /** @description The most bytes of the result the page holds; a larger value is treated as the maximum. */
+          limit?: number
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -16869,6 +16987,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -17057,6 +17176,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -17219,6 +17342,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -17407,6 +17531,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -17534,7 +17662,16 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Resume from this output sequence number. */
+          from?: number
+          /** @description Start with at most this many of the newest buffered frames; ignored with from or before. */
+          tail?: number
+          /** @description Read the buffered frames before this sequence number. */
+          before?: number
+          /** @description 1 sends the conversation before the buffered output first, for a tool that keeps one. */
+          history?: '1'
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -18072,7 +18209,16 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The file, relative to the session's folder. */
+          path: string
+          /** @description HEAD answers the text the repository's HEAD holds for the file. Omit for the file as it is now; not accepted with turn. */
+          rev?: 'HEAD'
+          /** @description Read the file as this turn of the session kept it; side is required with it. */
+          turn?: number
+          /** @description With turn: the file at the turn's start, at its end, or as it is now. */
+          side?: 'start' | 'end' | 'current'
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -18480,8 +18626,26 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or session (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description legal-hold check unavailable; nothing was changed (legal_hold_unavailable) */
+        503: {
           headers: {
             [name: string]: unknown
           }
@@ -18565,6 +18729,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -18753,6 +18918,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -19157,7 +19326,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The file, relative to the repository's top folder. */
+          path: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -19496,7 +19668,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -19830,6 +20005,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -19848,7 +20032,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -19880,7 +20064,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself. */
+          path?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -20098,7 +20285,10 @@ export interface paths {
      */
     delete: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself. */
+          path?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -20310,6 +20500,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -20328,7 +20527,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -20459,6 +20658,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -20477,7 +20685,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -20608,6 +20816,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -20626,7 +20843,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -20752,6 +20969,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -20770,7 +20996,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -20896,6 +21122,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -20914,7 +21149,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21037,6 +21272,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -21055,7 +21299,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21186,6 +21430,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -21204,7 +21457,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21330,6 +21583,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -21348,7 +21610,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21485,6 +21747,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -21503,7 +21774,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21640,6 +21911,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
           headers: {
@@ -21658,7 +21938,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description session confinement, Git, policy or store is unavailable */
+        /** @description session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable */
         503: {
           headers: {
             [name: string]: unknown
@@ -21836,6 +22116,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -21988,6 +22269,10 @@ export interface paths {
                 waiting_for: string
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               state: string
               stopped_at?: string
               summary_state: string
@@ -22042,6 +22327,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -22194,6 +22480,10 @@ export interface paths {
                 waiting_for: string
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               state: string
               stopped_at?: string
               summary_state: string
@@ -22547,6 +22837,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -22735,6 +23026,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -23090,6 +23385,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -23278,6 +23574,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -23461,6 +23761,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -23649,6 +23950,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -24065,6 +24370,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -24253,6 +24559,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -25500,7 +25810,10 @@ export interface paths {
      */
     post: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description When 1 or true on a tool without native mid-turn steer, cleanly interrupt the active turn first and immediately send the queued message. */
+          interrupt?: '1' | 'true'
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -25683,6 +25996,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -25871,6 +26185,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -26290,6 +26608,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -26478,6 +26797,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -26684,6 +27007,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -26872,6 +27196,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -27200,8 +27528,26 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder and this host or remote node cannot keep it read-only (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable) */
+        503: {
           headers: {
             [name: string]: unknown
           }
@@ -27584,7 +27930,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Resume from this output offset. */
+          from?: number
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -27755,6 +28104,7 @@ export interface paths {
                 waiting: number
               }
               archived_at?: string
+              audit_target_id?: string
               authz_workspace_id?: string
               canonical_sid?: string
               claude_session_id?: string
@@ -27943,6 +28293,10 @@ export interface paths {
                 waiting_for: 'server' | 'tool_home'
               }
               started_at?: string
+              started_by_schedule?: {
+                name: string
+                schedule_id: string
+              }
               /** @description The run's derived lifecycle state. */
               state: string
               stopped_at?: string
@@ -28302,6 +28656,10 @@ export interface paths {
           limit?: number
           /** @description Opaque cursor returned by the previous page; used only with pagination=cursor. */
           cursor?: string
+          /** @description Only the folder registered at this absolute path. */
+          root_path?: string
+          /** @description Only the folders in this state. */
+          state?: string
         }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -29049,7 +29407,14 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The directory to list, relative to the folder's root. Omit for the root itself. */
+          path?: string
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+          /** @description Opaque cursor returned by the previous page. */
+          cursor?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -29158,7 +29523,12 @@ export interface paths {
      */
     delete: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The file or directory to delete, relative to the folder's root. */
+          path: string
+          /** @description true deletes a directory with everything in it; without it a directory that is not empty is refused. */
+          recursive?: boolean
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -29269,7 +29639,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query: {
+          /** @description A file or directory to put in the zip, relative to the folder's root. Repeat it for each one. */
+          path: string[]
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -29390,7 +29763,10 @@ export interface paths {
      */
     post: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The directory to make, relative to the folder's root. */
+          path: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -29626,7 +30002,12 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The file to read, relative to the folder's root. */
+          path: string
+          /** @description HEAD answers the content the repository's HEAD holds for the file. Omit for the file as it is now. */
+          rev?: 'HEAD'
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -29735,7 +30116,9 @@ export interface paths {
      */
     put: {
       parameters: {
-        query?: {
+        query: {
+          /** @description The file to write, relative to the folder's root. */
+          path: string
           /** @description Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior. */
           documents?: 'markdown'
         }
@@ -30000,7 +30383,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The file or directory, relative to the folder's root. Omit for the root itself. */
+          path?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -30117,7 +30503,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself. */
+          path?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -30335,7 +30724,10 @@ export interface paths {
      */
     delete: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself. */
+          path?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -31550,8 +31942,26 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder or person (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable) */
+        503: {
           headers: {
             [name: string]: unknown
           }
@@ -31783,8 +32193,26 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description a legal hold covers the folder and this host or remote node cannot keep it read-only (legal_hold) */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
         /** @description rate limited */
         429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable) */
+        503: {
           headers: {
             [name: string]: unknown
           }
@@ -32167,7 +32595,10 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Resume from this output offset. */
+          from?: number
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -32443,7 +32874,7 @@ export interface paths {
     put?: never
     /**
      * Set a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password (409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold, cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; a person's session with the administrative step-up, never an API token)
-     * @description Sets a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password; 409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold and cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; it needs a person's session with the administrative step-up, never an API token.
+     * @description Sets a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password; 409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold and cannot_reset_own_password for the caller's own; 403 when the member outranks the caller, when the organization's directory gives them their role and the caller is no owner, and when the caller is confined to a workspace; 404 when the id is not a member; it needs a person's session with the administrative step-up, never an API token.
      */
     post: operations['resetMemberPassword']
     delete?: never
@@ -32523,7 +32954,7 @@ export interface paths {
     put?: never
     /**
      * Grant a user a role in a tenant
-     * @description Grants one user a role in a tenant.
+     * @description Grants one user a role in a tenant. When it makes a member an owner, the link of an invitation they have not accepted and a password they were given and have not replaced stop working: an owner sends the invitation again (POST /v1/invites/{id}/resend) or sets a new password (POST /v1/members/{id}/password). The same happens when a group makes them an owner.
      */
     post: operations['grantMembership']
     delete?: never
@@ -32543,7 +32974,7 @@ export interface paths {
     put?: never
     /**
      * Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token, or returns it once with delivery link)
-     * @description Creates-or-reuses an account and grants its tenant membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once for a link shown on the screen. An account this organization created and removed is re-admitted with the credential chosen (an initial password replaces its own; an invitation only when it has no sign-in of its own). Mode password refuses, writing nothing, a person on single sign-on (409 sso_account) and any member (409 account_has_own_credentials or already_member). Another account that is no member answers 202 consent_required and writes nothing.
+     * @description Creates-or-reuses an account and grants its membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once. An account this organization created and removed is re-admitted (a password replaces its own; an invitation only if it has no sign-in); one of its directory needs an owner, except by email (403 role_ceiling); a superadmin also re-admits one the deployment created that no organization has. Mode password refuses single sign-on people (409 sso_account) and members (409 account_has_own_credentials, already_member). Any other account answers 202 consent_required. Neither writes.
      */
     post: operations['onboardMember']
     delete?: never
@@ -33027,7 +33458,7 @@ export interface paths {
     put?: never
     /**
      * Issue an API token
-     * @description Issues one API token. The secret is returned once, at issue time, and is never readable again.
+     * @description Issues one API token. The secret is returned once, at issue time, and is never readable again. A signed-in person also needs the administrative step-up for a token that administers: admin, owner or superadmin, or any role when a grant lets them administer.
      */
     post: operations['issueToken']
     delete?: never
@@ -33067,7 +33498,7 @@ export interface paths {
     put?: never
     /**
      * Rotate an API token (issue new secret, revoke old)
-     * @description Issues a new token with the same specification and revokes the old one in the same step. The new secret is returned once.
+     * @description Issues a new token with the same specification and revokes the old one in the same step. The new secret is returned once. A signed-in person also needs the administrative step-up for a token that administers: admin, owner or superadmin, or any role when a grant lets them administer.
      */
     post: operations['rotateToken']
     delete?: never
@@ -34877,7 +35308,7 @@ export interface paths {
       }
       requestBody?: never
       responses: {
-        /** @description Stored workspace and agent version selections */
+        /** @description Stored version selections */
         200: {
           headers: {
             [name: string]: unknown
@@ -34888,6 +35319,7 @@ export interface paths {
                 /** Format: uuid */
                 agent_ref?: string
                 driver: string
+                organization?: boolean
                 version: string
                 workspace_ref?: string
               }[]
@@ -34960,8 +35392,8 @@ export interface paths {
       }
     }
     /**
-     * Saves or clears a version selection for a tenant's workspace or agent.
-     * @description Saves or clears a version selection for a tenant's workspace or agent.
+     * Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.
+     * @description Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.
      */
     put: {
       parameters: {
@@ -34976,6 +35408,7 @@ export interface paths {
             /** Format: uuid */
             agent_ref?: string
             driver: string
+            organization?: boolean
             /** Format: uuid */
             tenant_id: string
             version: string
@@ -38851,11 +39284,13 @@ export interface paths {
                 approve_count: number
                 change_class?: string
                 change_paths?: string[]
+                closed_by_restart?: boolean
                 consumed?: boolean
                 created_at?: string
                 decided_at?: string
                 escalate_at?: string
                 escalated: boolean
+                escalated_to?: string
                 expires_at?: string
                 grant_expires_at?: string
                 id: string
@@ -39091,11 +39526,13 @@ export interface paths {
                 approve_count: number
                 change_class?: string
                 change_paths?: string[]
+                closed_by_restart?: boolean
                 consumed?: boolean
                 created_at?: string
                 decided_at?: string
                 escalate_at?: string
                 escalated: boolean
+                escalated_to?: string
                 expires_at?: string
                 grant_expires_at?: string
                 id: string
@@ -39564,6 +40001,8 @@ export interface paths {
                       escalate_in_seconds?: number
                       /** Format: int64 */
                       expires_in_seconds?: number
+                      /** @description Olivares AI Business. The directory group, by its id or its name, asked to decide a request nobody has decided once escalate_in_seconds have passed. */
+                      fallback_group?: string
                       match?: {
                         action?: string
                         /** @enum {string} */
@@ -39867,6 +40306,8 @@ export interface paths {
                       escalate_in_seconds?: number
                       /** Format: int64 */
                       expires_in_seconds?: number
+                      /** @description Olivares AI Business. The directory group, by its id or its name, asked to decide a request nobody has decided once escalate_in_seconds have passed. */
+                      fallback_group?: string
                       match?: {
                         action?: string
                         /** @enum {string} */
@@ -40974,7 +41415,7 @@ export interface paths {
     }
     /**
      * governance module route (requires governance:rbac:admin)
-     * @description Replaces one permission group; the caller must be a tenant admin and every permission is validated. Requires Olivares AI Business; Community returns 501.
+     * @description Replaces one permission group; the caller must be a tenant admin and every permission is validated; a signed-in person also needs the administrative step-up. Requires Olivares AI Business; Community returns 501.
      */
     put: {
       parameters: {
@@ -41543,7 +41984,7 @@ export interface paths {
     }
     /**
      * governance module route (requires governance:rbac:admin)
-     * @description Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together. Requires Olivares AI Business; Community returns 501.
+     * @description Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together; a signed-in person also needs the administrative step-up. Requires Olivares AI Business; Community returns 501.
      */
     put: {
       parameters: {
@@ -43053,6 +43494,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -43061,6 +43503,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -43225,6 +43668,7 @@ export interface paths {
               launch_env?: {
                 [key: string]: string
               }
+              login_present?: boolean
               name: string
               os_user?: string
               owner_id?: string
@@ -43233,6 +43677,7 @@ export interface paths {
               provider_kind?: string
               provider_name?: string
               provider_record_ref?: string
+              provider_state?: string
               release_ref?: string
               seat_needed_by?: {
                 scope_ref: string
@@ -44433,6 +44878,12 @@ export interface paths {
                 at: string
                 kind: string
                 mode?: string
+                model_ref?: string
+                posture?: string
+                previous_model_ref?: string
+                previous_posture?: string
+                previous_project?: string
+                project?: string
                 resource_ref?: string
                 source?: string
                 title?: string
@@ -44710,6 +45161,12 @@ export interface paths {
                 at: string
                 kind: string
                 mode?: string
+                model_ref?: string
+                posture?: string
+                previous_model_ref?: string
+                previous_posture?: string
+                previous_project?: string
+                project?: string
                 resource_ref?: string
                 source?: string
                 title?: string
@@ -44799,8 +45256,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Lists stored network folders registered in the caller's tenant.
-     * @description Lists stored network folders registered in the caller's tenant.
+     * Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out.
+     * @description Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out. helper_available says whether this server mounts a network folder itself.
      */
     get: {
       parameters: {
@@ -44904,8 +45361,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Returns one registered network folder by name in the caller's tenant.
-     * @description Returns one registered network folder by name in the caller's tenant.
+     * Returns one network folder of the caller's organization by name, with the number of sessions working in it.
+     * @description Returns one network folder of the caller's organization by name, with the number of sessions working in it.
      */
     get: {
       parameters: {
@@ -44999,12 +45456,19 @@ export interface paths {
     put?: never
     post?: never
     /**
-     * Removes a registered network folder record by name in the caller's tenant.
-     * @description Removes a registered network folder record by name in the caller's tenant.
+     * Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.
+     * @description Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.
      */
     delete: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description true removes the folder although sessions run in it; without it the answer is 409. */
+          force?: boolean
+          /** @description true keeps the folder registered; without it its registration is removed too. */
+          keep_workspace?: boolean
+          /** @description true says the host no longer mounts the folder, so the server does not unmount it. */
+          host_handled?: boolean
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -45313,7 +45777,14 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Only the bindings of this profile. */
+          profile_ref?: string
+          /** @description Page size; default and maximum follow the store's list contract. */
+          limit?: number
+          /** @description Opaque cursor returned by the previous page. */
+          cursor?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -48023,7 +48494,7 @@ export interface paths {
       }
       requestBody?: never
       responses: {
-        /** @description The stored restriction of the organization's providers reached only by the people they were assigned to: whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom */
+        /** @description The stored restriction of the legacy tenant-wide provider assignment row (provider access is now decided per key, profile and tool from stored bindings, so this preview lists nothing to open and lifting clears any legacy row left from an earlier release): whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom */
         200: {
           headers: {
             [name: string]: unknown
@@ -48176,8 +48647,8 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
-     * @description Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+     * Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
+     * @description Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
      */
     post: {
       parameters: {
@@ -48198,7 +48669,7 @@ export interface paths {
         }
       }
       responses: {
-        /** @description The restriction of the organization's providers reached only by the people they were assigned to is lifted below Olivares AI Business; the audit log records it under the administrator */
+        /** @description The restriction of the legacy tenant-wide provider assignment row (provider access is now decided per key, profile and tool from stored bindings, so this preview lists nothing to open and lifting clears any legacy row left from an earlier release) is lifted below Olivares AI Business; the audit log records it under the administrator */
         200: {
           headers: {
             [name: string]: unknown
@@ -49030,7 +49501,12 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query: {
+          /** @description The https address of the GitHub issue or pull request. */
+          url: string
+          /** @description The registered folder whose approved repository binding reads it. */
+          workspace_ref: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -49142,7 +49618,14 @@ export interface paths {
      */
     get: {
       parameters: {
-        query?: never
+        query?: {
+          /** @description Only the rows of this external session id that name no provider profile. */
+          ref?: string
+          /** @description Only this row of GET /live; 404 when the caller reads no such row. */
+          live_ref?: string
+          /** @description Only the rows of this session of GET /runs; 404 when the caller reads no such session. The stream ends when the session does. */
+          run_ref?: string
+        }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
           'X-Olivares-Tenant'?: string
@@ -50237,6 +50720,11 @@ export interface components {
       /** Format: date-time */
       done_at?: string
       error?: string
+      /**
+       * @description Machine-readable reason for a failed backup or restore test. unknown_content: the bundle was written and kept without the undeclared data-directory paths listed in unknown_content.
+       * @enum {string}
+       */
+      failure_reason?: 'unknown_content'
       id: string
       /** @enum {string} */
       kind: 'backup' | 'restore'
@@ -50245,7 +50733,13 @@ export interface components {
       progress: number
       /** Format: date-time */
       started_at: string
-      status: string
+      /**
+       * @description pending, running, completed, or failed. When undeclared data-directory content is found, status is failed with failure_reason="unknown_content" and unknown_content listing the omitted paths; the bundle is still written and kept at bundle_id.
+       * @enum {string}
+       */
+      status: 'pending' | 'running' | 'completed' | 'failed'
+      /** @description Paths of the data directory that no version of the server declares and that the bundle does not carry (present when failure_reason is unknown_content). */
+      unknown_content?: string[]
     }
     DRManifest: {
       /**
@@ -50319,19 +50813,36 @@ export interface components {
       last_run?: string
       last_run_error?: string
       /**
-       * @description The most recent scheduled run's outcome, so a failing schedule is not a silent gap.
+       * @description Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content).
+       * @enum {string}
+       */
+      last_run_failure_reason?: 'unknown_content'
+      /**
+       * @description The most recent scheduled run's outcome, so a failing schedule is not a silent gap. When undeclared data-directory content is found, last_run_status is failed with last_run_failure_reason="unknown_content" and last_run_unknown_content listing the omitted paths while keeping the written bundle.
        * @enum {string}
        */
       last_run_status?: 'running' | 'completed' | 'failed'
+      /** @description Paths of the data directory omitted from the last scheduled backup bundle because no version of the server declares them. */
+      last_run_unknown_content?: string[]
       /** Format: date-time */
       last_verify?: string
       /** @description The copy the last scheduled restore test checked: the newest scheduled backup when the test began. */
       last_verify_bundle?: string
       last_verify_error?: string
+      /**
+       * @description Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths).
+       * @enum {string}
+       */
+      last_verify_failure_reason?: 'unknown_content'
       /** @description How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified. */
       last_verify_rto_ms?: number
-      /** @enum {string} */
+      /**
+       * @description Outcome of the last scheduled restore test. When the bundle carries undeclared content, last_verify_status is failed with last_verify_failure_reason="unknown_content" and last_verify_unknown_content listing the omitted paths.
+       * @enum {string}
+       */
       last_verify_status?: 'running' | 'completed' | 'failed'
+      /** @description Paths of the data directory omitted from the last verified bundle because no version of the server declares them. */
+      last_verify_unknown_content?: string[]
       /** @description Managed local backup disk mountpoint; absent uses the original backup directory. */
       local_target?: string
       /** Format: date-time */
@@ -50373,6 +50884,21 @@ export interface components {
       rto_minutes?: number
       /** @description UTC cron for scratch verification; omitted preserves it, empty disables it. */
       verify_cron?: string
+    }
+    /** @description What the last check of the server's own database file found. The server reads the whole file when it starts and once a day. Absent when it keeps no such file (PostgreSQL). */
+    DatabaseState: {
+      /**
+       * Format: date-time
+       * @description When the last check ended; absent while unchecked.
+       */
+      checked_at?: string
+      /** @description What the check reported. Only on GET /v1/console/health-summary. */
+      damage?: string
+      /**
+       * @description unchecked: the file was not read to its end since the server started, so nothing is known about it.
+       * @enum {string}
+       */
+      state: 'intact' | 'damaged' | 'unchecked'
     }
     DirectoryGroup: {
       display_name: string
@@ -50661,6 +51187,7 @@ export interface components {
       connectors_measured?: boolean
       /** @description Roster entries whose live status is running (same criterion as the running field of GET /v1/connectors/health). */
       connectors_running: number
+      database?: components['schemas']['DatabaseState']
       /** @enum {string} */
       embedder_kind?: 'semantic' | 'local-hash'
       guard_downgrade_count?: number
@@ -50864,6 +51391,10 @@ export interface components {
       fingerprint?: string
       /** @description Non-secret KEK provider and key identifier */
       kek?: string
+      /** @description Sealer only: the start found its key file empty, cut short or missing while the store keeps values sealed under it, so the sealer is off */
+      lost?: boolean
+      /** @description Sealer only, with lost: how many stored values were sealed under the lost key and cannot be opened; -1 when they could not be counted */
+      lost_sealed?: number
       /** @description Embedded license-key origin */
       origin?: string
       present?: boolean
@@ -50879,7 +51410,10 @@ export interface components {
         | 'eventing'
         | 'sso'
         | 'secret-store'
+        | 'totp'
         | 'memory-portability'
+      /** @description Sealer only, with lost: the command, run on the server with the engine stopped, that starts over with a new key */
+      recover?: string
       /** @enum {string} */
       source?: 'env' | 'file'
     }
@@ -51211,7 +51745,16 @@ export interface components {
         running: boolean
         /** @description The administrator chose it. */
         selected: boolean
+        /**
+         * @description Machine-readable reason why this module cannot run on this host (converter_missing or confinement_unavailable). When present, running is false.
+         * @enum {string}
+         */
+        unavailable_code?: 'converter_missing' | 'confinement_unavailable'
+        /** @description Operator explanation of why this module cannot run on this host (for example, the packaged document converter is not installed). When present, running is false. */
+        unavailable_reason?: string
       }[]
+      /** @description The change is saved and applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. No session was stopped. */
+      restart_required?: boolean
       /** @description The engine is restarting itself to apply the change. */
       restarting?: boolean
       /** @description Sessions this engine runs now. A module change that needs a restart is not applied while any run; it applies at the next start. */
@@ -51362,6 +51905,7 @@ export interface components {
     }
     PublicStatus: {
       components?: {
+        database?: components['schemas']['DatabaseState']
         /** @enum {string} */
         embedder_kind?: 'semantic' | 'local-hash'
         guard_downgrade_count?: number
@@ -51369,6 +51913,8 @@ export interface components {
         guard_profile?: 'acl_aware' | 'public_only'
         guard_warning?: string
         name?: string
+        /** @description The open incidents of what the server watches: the component counts them and names nothing. Absent on the server's own components. */
+        open_incidents?: number
         reason?: string
         retrieval_semantic?: boolean
         status?: string
@@ -51381,7 +51927,10 @@ export interface components {
       guard_warning?: string
       knowledge_status_reason?: string
       retrieval_semantic?: boolean
-      /** @enum {string} */
+      /**
+       * @description Whether this server works. A component with open_incidents is something the server watches, and is not part of it.
+       * @enum {string}
+       */
       status?: 'operational' | 'not_configured' | 'degraded' | 'outage'
       /** Format: date-time */
       updated_at?: string
@@ -51404,7 +51953,7 @@ export interface components {
        * @description The last time a session that can act in this tenant was used, to within a minute. Absent when the member has never signed in.
        */
       last_active_at?: string
-      /** @description True when an administrator of this organization may reset the member's password (POST /v1/members/{id}/password): the organization holds the account's credentials and the person does not sign in through single sign-on. */
+      /** @description True when an administrator of this organization may reset the member's password (POST /v1/members/{id}/password): the organization holds the account's credentials and the person does not sign in through single sign-on. For a person whose role the organization's directory gives, only an owner may. */
       password_resettable: boolean
       /** @enum {string} */
       role: 'viewer' | 'member' | 'editor' | 'admin' | 'owner'
@@ -51442,6 +51991,10 @@ export interface components {
     }
     SecretsList: {
       sealer_available: boolean
+      /** @description Why the sealer is off and what to do, when the server knows: its key is lost. Absent otherwise. */
+      sealer_remedy?: string
+      /** @description The stable key of sealer_remedy, as an error's remedy_key: secret_store_key_lost. */
+      sealer_remedy_key?: string
       secrets: {
         /** Format: date-time */
         created_at?: string
@@ -51654,6 +52207,16 @@ export interface components {
       /** @description The names the server's own authority can vouch for, besides localhost and loopback. Absent for an authority from before the limit, which can vouch for any name. */
       ca_limited_to?: string[]
       communication_ready?: boolean
+      /** @description The last check of the server's own database file found damage: stop the server, keep a copy of the file and restore the last good backup. Absent otherwise. */
+      database_damaged?: boolean
+      /** @description Local document conversion is unavailable on this host: attaching a non-image document answers 422 until olivares-documents is installed or Landlock confinement is available. Absent when document conversion is available. */
+      document_conversion_unavailable?: boolean
+      /**
+       * @description Machine-readable reason why document conversion is unavailable (converter_missing or confinement_unavailable). Carries no host path or installation layout. Absent when available.
+       * @enum {string}
+       */
+      document_conversion_unavailable_code?:
+        'converter_missing' | 'confinement_unavailable'
       edition?: string
       engine: string
       /** @description The engine cannot mail invitations (OLIVARES_INVITE_MAIL_DESTINATION with a declared console address): onboarding in invite mode answers 409 invite_delivery_unavailable. Absent when invitations are mailed. */
@@ -52098,6 +52661,8 @@ export interface components {
       }[]
       /** @enum {string} */
       kind: 'user' | 'token'
+      /** @description The installation's only organization, for a superadmin that belongs to none: the one a client works in when nobody named another. Absent when the installation has several organizations or their list cannot be read. */
+      only_tenant?: string
       /** @description Present and true while the account holds a password someone else typed: every other request answers 403 password_change_required until POST /v1/account/password succeeds. */
       password_change_required?: boolean
       /** @description Session lifetime in seconds at sign-in or refresh (sessions only; fixed by the engine). */
@@ -52782,6 +53347,7 @@ export interface operations {
         content: {
           'application/json': {
             status?: string
+            store?: string
           }
         }
       }
@@ -52867,6 +53433,7 @@ export interface operations {
         content: {
           'application/json': {
             status?: string
+            store?: string
           }
         }
       }
@@ -55054,7 +55621,7 @@ export interface operations {
               latest_attested_seq?: number
               /** @description Strict: true only once at least one checkpoint exists AND every signature and link verified. It is false BOTH for an unattested ledger and for a tampered one — read `status` to tell them apart. */
               ok?: boolean
-              /** @description "no-checkpoints" for the empty case, else the first failure. */
+              /** @description "no-checkpoints" for the empty case, "checkpoint-key-unavailable" when the chain is broken and the public half of the off-box key could not be read, else the first failure. */
               reason?: string
               /**
                * @description The three answers (core/audit CheckpointStatus): verified, verified BAD, or `pending` — nothing attested yet, which is NOT a failure and must not be rendered as one.
@@ -56956,7 +57523,7 @@ export interface operations {
           requested_token_type?: string
           /** @description The resources the token is for (RFC 8707); repeat the field for each. */
           resource?: string[]
-          /** @description Space-separated scopes, each no wider than the subject token's. */
+          /** @description Space-separated scopes, each no wider than the subject token's. Without one the token keeps the subject token's authority; a token that acts as an agent only reads. */
           scope?: string
           /** @description The token to exchange, or browser-session for the caller's own cookie session. */
           subject_token: string
@@ -57015,7 +57582,7 @@ export interface operations {
           }
         }
       }
-      /** @description The subject or the agent may not be exchanged into this token */
+      /** @description The subject or the agent may not be exchanged into this token, or the person's session needs the administrative step-up before it is exchanged for a token that administers (step_up_required) */
       403: {
         headers: {
           [name: string]: unknown
@@ -57023,7 +57590,7 @@ export interface operations {
         content: {
           'application/json': {
             /** @enum {string} */
-            error: 'access_denied' | 'agent_blocked'
+            error: 'access_denied' | 'agent_blocked' | 'step_up_required'
             /** @description What was refused, in words; an internal fault is described as «internal error» only. */
             error_description: string
           }
@@ -57052,7 +57619,7 @@ export interface operations {
           }
         }
       }
-      /** @description The store could not be read; try again */
+      /** @description The store, or what the administrative step-up asks, could not be read; try again after Retry-After */
       503: {
         headers: {
           [name: string]: unknown
@@ -66237,6 +66804,7 @@ export interface operations {
         }
         content: {
           'application/json': {
+            /** @description The ledger's state; null when its chain is intact and its checkpoints could not be verified, because the public half of the off-box key that signs them could not be read from its key service. */
             audit: {
               chain_ok: boolean
               /**
@@ -66252,7 +66820,7 @@ export interface operations {
               latest_attested_seq: number
               /** @description The ledger verdict of GET /v1/audit/verify. */
               ok: boolean
-            }
+            } | null
             /** @description What a session can be confined in on this node; null when the engine was not told (no session runner wired). */
             confinement: {
               available: ('native' | 'container' | 'sandbox')[]
@@ -66282,6 +66850,30 @@ export interface operations {
               }
               /** @description A native session must be confined to its folder and this host has no Landlock, so its launch is refused. */
               launches_refused: boolean
+              /** @description The read-only mounts that keep a native session from changing what it may not write, as the engine found them when it started. */
+              mounts: {
+                /** @description What the engine met; empty when given or unknown. */
+                reason: string
+                /** @description The setting of this deployment that allows them; empty when given or unknown. */
+                remedy: string
+                /**
+                 * @description unknown: the engine has not checked; given: every session has them; refused: this host refuses them; with one person sessions start with Landlock alone keeping them from what they may not write, and with two or more they are not started; unanswered: the engine could not try them, and a session starts once a launch can.
+                 * @enum {string}
+                 */
+                state: 'unknown' | 'given' | 'refused' | 'unanswered'
+              }
+              /** @description The view of only its own processes a native session gets, as the engine last found it on this node. Where this host refuses it, a server of two or more people starts no session, terminal or SFTP session. */
+              process_view: {
+                /** @description What the engine met; empty when given or unknown. */
+                reason: string
+                /** @description The setting of this deployment that allows it; empty when given or unknown. */
+                remedy: string
+                /**
+                 * @description unknown: the engine has not checked; given: from two people on, each session sees only its own processes; refused: this host refuses it.
+                 * @enum {string}
+                 */
+                state: 'unknown' | 'given' | 'refused'
+              }
             } | null
             /** @description The places this node enforces a decision and the blocks they wrote to the ledger; null when the engine was not told its enforcement points. */
             enforcement: {

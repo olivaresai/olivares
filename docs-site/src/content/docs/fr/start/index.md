@@ -1,12 +1,12 @@
 ---
 title: "Commencer ici"
-description: "Orientation, démarrage rapide, parcours par rôle, organisation de la documentation et limites du produit."
+description: "Ce qu'est Olivares AI, comment l'installer et quoi lire ensuite."
 ---
 
-Commencez ici pour comprendre ce que fait Olivares AI, effectuer votre première installation et choisir le parcours adapté à votre rôle.
+Lisez ce qu'est Olivares AI, puis installez-le avec le démarrage rapide.
 
-- [Qu’est-ce qu’Olivares AI](/fr/start/what-is-olivares-ai/) - Périmètre de la plateforme, architecture et ce qu’elle observe et gouverne.
-- [Démarrage rapide](/fr/start/quickstart/) - Installez le serveur, terminez la configuration initiale et connectez votre premier outil d’IA.
-- [Parcours par rôle](/fr/start/paths-by-role/) - Séquences de lecture recommandées pour les opérateurs, ingénieurs sécurité et développeurs.
-- [Organisation de la documentation](/fr/start/how-the-docs-are-organized/) - Comment cette documentation suit le cadre Diátaxis.
-- [Limites](/fr/start/honesty-and-limits/) - Ce qui est livré, ce qui est partiel et ce qui reste planifié.
+- [Qu'est-ce qu'Olivares AI](/fr/start/what-is-olivares-ai/) : ce qu'il fait, à qui il s'adresse et ce que contient chaque édition.
+- [Démarrage rapide](/fr/start/quickstart/) : installez le serveur, créez votre compte et démarrez une première session.
+- [Parcours par rôle](/fr/start/paths-by-role/) : quoi lire si vous exploitez le serveur, le sécurisez ou développez dessus.
+- [Organisation de la documentation](/fr/start/how-the-docs-are-organized/) : où trouver un tutoriel, une tâche, une information ou une explication.
+- [Limites](/fr/start/honesty-and-limits/) : ce qu'Olivares AI ne fait pas.

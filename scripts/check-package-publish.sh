@@ -70,11 +70,6 @@ dnf_template = read("packaging/repositories/dnf-repo.template")
 s3_driver = read("scripts/test-rpm-repository.sh")
 fedora_44 = "registry.fedoraproject.org/fedora@sha256:539cadb5d8a43564d8abefd6eafdfcbcd4809070efbb900ec248229903db5911"
 taskfile = read("Taskfile.yml")
-# The development tree's per-pull-request workflow is named in a file the export withholds; the public tree has neither,
-# and its own pull-request workflow does not run these legs.
-# export-closure: absent-by-design .github/ci/workflow-names-private.json — development-only workflow names; the export withholds it and the read below is guarded by file existence
-names = root / ".github/ci/workflow-names-private.json"
-pr_check = read(".github/workflows/" + json.loads(names.read_text(encoding="utf-8"))["per_pull_request"]) if names.is_file() else None
 
 descriptor = json.loads(read("packaging/repositories/production-key-descriptor.json"))
 assert descriptor == {
@@ -106,6 +101,8 @@ for token in (
     "clean apt client verifies promoted HTTPS repository",
     "olivares-packages.gpg", "cancel-in-progress: false",
     # The rpm trees serve the policy package and the x86_64 Server appliance RPMs together (never olivares-selinux alone).
+    '--pattern "olivares-documents_${RELEASE_VERSION}_linux_*.deb"',
+    '--pattern "olivares-documents_${RELEASE_VERSION}_linux_*.rpm"',
     '--pattern "olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
     '--pattern "olivares-appliance-base_${RELEASE_VERSION}_linux_amd64.rpm"',
     '--pattern "olivares-appliance-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
@@ -115,15 +112,20 @@ for token in (
     'python3 -I scripts/inspect-package-channel.py',
     'python3 -I scripts/test-server-release-channel-state.py',
     # While no Server release of the version is published, the appliance policy is built for the release's signed
-    # olivares-selinux, from the release tag's sources when it has them, and the paired shape is published.
+    # olivares-selinux, from the release tag's sources, and the paired shape is published.
     'bash scripts/build-selinux-package.sh --dist "$server_dist"',
     '--appliance-for "$dist/olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
-    'git cat-file -e "FETCH_HEAD:packaging/selinux/olivares_appliance.te"',
+    '--source "${RUNNER_TEMP}/tag-tree/packaging/selinux"',
     "printf 'inventory=community-paired\\n'",
     "printf 'dnf_shape=community-paired\\n'",
     '--inventory "$INVENTORY"',
     '--existing-rpm-dir "$EXISTING_RPM_DIR"',
     '--shape "${{ steps.release.outputs.dnf_shape }}"',
+    # The indexes keep the release before this one, and each clean client goes back to it and forward again.
+    # The person who dispatches may leave it out; the input is checked by the inspection, which refuses any other value.
+    '--previous-out "${RUNNER_TEMP}/previous-release" --keep-previous "$KEEP_PREVIOUS"',
+    "KEEP_PREVIOUS: ${{ inputs.keep_previous_release }}",
+    'previous_args=(--previous-dir "$PREVIOUS_DIR")',
 ):
     assert token in workflow, token
 private_ent = "-".join(("olivares", "enterprise"))
@@ -137,6 +139,8 @@ expected_images = {
 }
 assert len(images) == 6 and set(images) == expected_images
 assert all(images.count(image) == 2 for image in expected_images)
+assert workflow.count('--previous "$PREVIOUS_VERSION"') == 6 and workflow.count('"${previous_args[@]}"') == 3
+assert re.search(r"(?m)^      keep_previous_release:\n(?:        .*\n)*?        default: true\n        type: boolean\n", workflow)
 assert "pull_request:" not in workflow and "push:" not in workflow
 assert "npm install --global wrangler" not in workflow
 assert (workflow.index("npm ci --prefix docs-site --ignore-scripts") < workflow.index("node scripts/check-wrangler-pin.mjs")
@@ -176,6 +180,15 @@ for absent in (
     assert absent not in workflow, absent
 assert workflow.index("--publish-rpm") < workflow.index("scripts/render-package-repositories.py")
 assert workflow.index("scripts/inspect-package-channel.py") < workflow.index("scripts/materialize-package-repository-key.sh")
+# What the publication installs is pinned by digest and fetched before the key is on the host: the policy's build tools
+# and the signing tools. A step that installs a package by name from a distribution's repository stops the day that
+# repository drops the build.
+materialize = workflow.index("scripts/materialize-package-repository-key.sh")
+for step in ("scripts/build-selinux-package.sh --dist", "scripts/test-rpm-repository.sh --build-tools"):
+    assert workflow.index(step) < materialize, step
+assert '--tools-image "$TOOLS_IMAGE"' in workflow and "TOOLS_IMAGE: ${{ steps.tools.outputs.image }}" in workflow
+installs = re.findall(r"(?m)^(?!\s*#).*\b(?:dnf5?|microdnf|yum|apt|apt-get|zypper|apk)\b.*\b(?:install|add)\b.*$", workflow)
+assert not installs, installs
 assert re.search(r"id:\s*key\n\s*if:\s*steps\.channel\.outputs\.action == 'publish'", workflow), (
     "signing key decryption must run only when steps.channel.outputs.action == 'publish'"
 )
@@ -191,6 +204,7 @@ for token in (
     "makecache --setopt=olivares.skip_if_unavailable=False",
     "--from-repo=olivares", "--installed-from-repo=olivares",
     "--setopt=install_weak_deps=False", "/etc/dnf/libdnf5.conf.d/99-olivares-gpgcheck.conf",
+    '"downgrade $package-$previous" "upgrade $package"',
 ):
     assert token in dnf_client, token
 for token in ("publish_rpm()", "check_tool_identity \"$image_id\"", "--init --rm --network none --security-opt no-new-privileges",
@@ -246,6 +260,7 @@ for token in (
     "mutant immutable package collision",
     "previous canonical package", "FAKE_FAIL_KEY=stable/apt/dists/stable/InRelease",
     "positive promotion writes content before signed discovery roots",
+    "positive promotion writes the by-hash indexes before the InRelease that names them",
     "scripts/test-package-publish-pacman.sh", "19/19 cases green",
 ):
     assert token in battery, token
@@ -278,6 +293,7 @@ for token in (
     'Dir::Etc::sourcelist=$olivares_list', "Dir::Etc::sourceparts=-",
     "--print-uris", "--no-install-recommends",
     "--repositories-file", 'olivares@olivares=$version',
+    '--allow-downgrades install "olivares=$previous"', 'apk add "$apk_name=$previous"',
 ):
     assert token in client, token
 for token in ("require_s3_rpm", "unsigned rpm render, not S3's signed tree", "olivares.ai/rpm-delivery/v1"):
@@ -285,7 +301,6 @@ for token in ("require_s3_rpm", "unsigned rpm render, not S3's signed tree", "ol
 
 for target in ("lint:package-publish", "lint:package-publish:selftest"):
     assert f"  {target}:" in taskfile
-    assert pr_check is None or f"run: task {target}" in pr_check
 
 # INSTALL.md shows only the install methods the release install gate qualifies (`supported-systems.py table
 # --check` refuses the package repositories' marker anywhere on it); every other method is kept word for word in

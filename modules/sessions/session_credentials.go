@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,9 +31,15 @@ import (
 // A launch may name up to CredentialMaxNames managed credentials in credentials: an SSH
 // key or certificate, a database login, an API account. The Business edition's broker
 // holds the secret in the engine and gives the child a way to USE it, never the secret:
-// an SSH agent socket, a database proxy socket, a local reverse proxy. What the child
-// receives is the location of those helpers (a closed set of variables, validated here)
-// and the files it may read, nothing else. The broker revokes everything when the run ends.
+// an SSH gateway, a database proxy, a reverse proxy. What the child receives is the
+// location of those helpers (a closed set of variables, validated here) and the files it
+// may read, nothing else. The broker revokes everything when the run ends.
+//
+// A helper listens where this session alone reaches it: at an address of the session's own
+// network, whose connections the engine takes in its memory (egress.Policy.Listen). This
+// server has no port and no unix socket for it, so another run's session, a terminal and any
+// process of this server have nothing to connect to, and the session needs no more than the
+// TCP its boundary already allows, whatever else that boundary lets it reach.
 //
 // Community wires no broker: a launch that names a credential answers 501
 // business_required and starts nothing. Who may: tenant administration, like secret_env
@@ -40,31 +47,32 @@ import (
 //
 // ponytail: the helpers live in the engine process. A session that holds a credential is
 // launched with ConfinementRequired, so the engine's memory is out of its reach (Landlock)
-// and it does not start on a host that cannot confine it. Landlock does not mediate
-// connecting to a unix socket, and the kernel shows every socket path and loopback port to
-// every process of the network namespace, so the helpers cannot be hidden from another run's
-// session: each one serves only the run's own processes (the child and what it started),
-// which the broker learns through Bind once the child has started. Upgrade trigger: a helper
-// per operating-system user, or the sockets in a namespace of their own.
+// and it does not start on a host that cannot confine it. Upgrade trigger: a helper per
+// operating-system user.
 
 // SessionCredentialBroker is the Business edition's hook into a launch. The composition
 // root binds it; nil means this edition has no managed credentials. The context bounds
 // only the call: the helpers it starts live until Release, not until the context ends.
-// A broker's helpers serve only the run's own processes: a path, a port or a name is no
-// protection, since the kernel shows them to the whole network namespace, so each helper checks
-// who connects against the process the launch reports through Bind.
+// A broker serves its helpers only on listeners the request gives it (Listen): a port or a
+// unix socket of this server is out of the session's reach, and in reach of every other process.
 type SessionCredentialBroker interface {
 	BrokerSessionCredentials(ctx context.Context, req CredentialBrokerRequest) (BrokeredCredentials, error)
 }
 
-// CredentialBrokerRequest is everything the broker is told about a launch: the run, the
-// credential names the launch asked for, and whether the child's network reaches only its
-// provider (a helper that needs the child to dial a host cannot work there). No
-// environment value, token or argv reaches it.
+// CredentialBrokerRequest is everything the broker is told about a launch: the run and the
+// credential names the launch asked for. No environment value, token or argv reaches it.
 type CredentialBrokerRequest struct {
-	Tenant   model.TenantID
-	RunRef   string
-	Names    []string
+	Tenant model.TenantID
+	RunRef string
+	Names  []string
+	// Listen gives one helper a listener that this session alone reaches, at the address its
+	// Addr names in the session's own network. The broker closes it in Release.
+	Listen func() (net.Listener, error)
+	// Confined is never set.
+	//
+	// Deprecated: helpers use Listen. Confined and BrokeredCredentials.Bind belonged to helpers
+	// on this server's own ports and unix sockets, which no session reaches; both names go when
+	// the Business edition's broker no longer has them.
 	Confined bool
 }
 
@@ -73,7 +81,7 @@ type BrokeredCredentials struct {
 	// Env locates the helpers. Only the names credentialEnvName allows are accepted.
 	Env []EnvVar
 	// Read are the files (a generated ssh configuration, a known_hosts) a confined child
-	// may read. Sockets need no grant here; Landlock does not mediate connecting to one.
+	// may read.
 	Read []string
 	// Withhold are secret values the output redactor strips from what the plane stores and
 	// streams, in case a remote service echoes one back. The values are held for this
@@ -81,10 +89,9 @@ type BrokeredCredentials struct {
 	Withhold []string
 	// Detail is the ledger's line: which credentials, of which kind, never a value.
 	Detail string
-	// Bind is called once with the process id of the child, as soon as the runner has
-	// started it (LaunchSpec.OnStart). Until it is called the helpers serve nobody; after it
-	// they serve that process and its descendants and no other process. A success with no
-	// Bind is refused: its helpers could not tell the run's processes from any other.
+	// Bind is refused.
+	//
+	// Deprecated: see CredentialBrokerRequest.Confined.
 	Bind func(pid int)
 	// Release runs when the run ends or the launch fails: it closes the helpers and revokes
 	// what the broker issued. It must be safe to call once and must not block for long. The core
@@ -93,7 +100,7 @@ type BrokeredCredentials struct {
 }
 
 // CredentialRefusal is a launch the broker declines with a reason the caller can act on
-// (an unknown name, a kind the child's network cannot use). The reason names no secret.
+// (an unknown name, a credential that lacks a field). The reason names no secret.
 type CredentialRefusal struct{ Reason string }
 
 func (e *CredentialRefusal) Error() string { return e.Reason }
@@ -117,11 +124,11 @@ const engineCredentialMinterConfig = "OLIVARES_CREDENTIAL_MINTER_CONFIG"
 var credentialNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // credentialEnvName is the closed set of variables a broker may set on the child: where
-// ssh finds its agent, where psql finds its service file, and the broker's own
-// OLIVARES_CREDENTIAL_ locators. The provider families, the homes, the loader and exec
-// names and the engine's secrets stay out of its reach (reservedSecretEnvName).
+// psql finds its service file, and the broker's own OLIVARES_CREDENTIAL_ locators. The
+// provider families, the homes, the loader and exec names and the engine's secrets stay out
+// of its reach (reservedSecretEnvName).
 func credentialEnvName(name string) bool {
-	return (name == "SSH_AUTH_SOCK" || name == "PGSERVICEFILE" ||
+	return (name == "PGSERVICEFILE" ||
 		(strings.HasPrefix(name, "OLIVARES_CREDENTIAL_") && name != engineCredentialMinterConfig)) &&
 		validEnvName(name)
 }
@@ -168,15 +175,16 @@ func (m *Module) configureCredentials(ctx, runCtx context.Context, tenant model.
 	if err := m.refuseCredentialsFor(*p); err != nil {
 		return err
 	}
-	// A container (or sandbox) child has its own filesystem: the helpers' sockets and files are
-	// not in it, so the session would start without the access it asked for.
+	// A container (or sandbox) child has its own filesystem and network: the helpers' files and
+	// addresses are not in it, so the session would start without the access it asked for.
 	if spec.Isolation != "" && spec.Isolation != IsolationNative {
 		return &runErr{http.StatusUnprocessableEntity,
 			"credentials: a session in a container cannot reach the engine's helpers; start it with native isolation"}
 	}
-	// The secrets are in the engine's memory and the helpers' sockets are files of the engine's
-	// user: only confinement keeps the child out of both. Like a read-only session, a session
-	// that holds a credential does not start where this host cannot confine it.
+	// The secrets are in the engine's memory and the helpers' addresses are in the session's own
+	// network: only confinement keeps the child out of the first and gives it the second. Like a
+	// read-only session, a session that holds a credential does not start where this host cannot
+	// confine it.
 	spec.ConfinementRequired = true
 	outage := func(cause error) error {
 		m.warnf("sessions: the managed credentials could not be brokered", "run_ref", runRef, "names", p.Credentials, "err", redactErr(cause))
@@ -191,7 +199,7 @@ func (m *Module) configureCredentials(ctx, runCtx context.Context, tenant model.
 	}
 	bctx, cancel := context.WithTimeout(ctx, credentialBrokerTimeout)
 	got, err := m.rt.CredentialBroker.BrokerSessionCredentials(bctx, CredentialBrokerRequest{
-		Tenant: tenant, RunRef: runRef, Names: slices.Clone(p.Credentials), Confined: spec.NetworkPolicy != nil,
+		Tenant: tenant, RunRef: runRef, Names: slices.Clone(p.Credentials), Listen: spec.NetworkPolicy.Listen,
 	})
 	cancel()
 	release := func() {
@@ -240,10 +248,11 @@ func (m *Module) configureCredentials(ctx, runCtx context.Context, tenant model.
 	if got.Release == nil {
 		return breach(errors.New("the broker returned helpers it cannot release"))
 	}
-	// Helpers that cannot be bound to the run would serve any process that finds them.
-	if got.Bind == nil {
+	// Helpers that wait to be told the run's processes are on this server, not in the session's
+	// network: the session would start without the access it asked for.
+	if got.Bind != nil {
 		release()
-		return breach(errors.New("the broker returned no way to bind its helpers to the run's processes"))
+		return breach(errors.New("the broker's helpers are not on the listeners the launch gave it"))
 	}
 	var named []string
 	for _, e := range got.Env {
@@ -272,7 +281,6 @@ func (m *Module) configureCredentials(ctx, runCtx context.Context, tenant model.
 		granted = append(granted, file)
 	}
 	context.AfterFunc(runCtx, release)
-	spec.OnStart = got.Bind
 	spec.Env = append(spec.Env, got.Env...)
 	for _, file := range granted {
 		spec.AllowReadFile(file)

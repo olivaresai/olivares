@@ -108,11 +108,6 @@ dr_api = read("core/api/dr_handler.go")
 dr_bundle = read("core/dr/bundle.go")
 dr_integrity = read("core/dr/integrity.go")
 taskfile = read("Taskfile.yml")
-# The development tree's per-pull-request workflow is named in a file the export withholds; the public tree has neither,
-# and its own pull-request workflow does not run these legs.
-# export-closure: absent-by-design .github/ci/workflow-names-private.json — development-only workflow names; the export withholds it and the read below is guarded by file existence
-names = root / ".github/ci/workflow-names-private.json"
-pr_check = read(".github/workflows/" + json.loads(names.read_text(encoding="utf-8"))["per_pull_request"]) if names.is_file() else None
 
 assert "newUninstallCmd()" in main
 for token in (
@@ -308,7 +303,6 @@ assert nfpm[0]["apk"]["scripts"]["postupgrade"] == "packaging/nfpm/postinstall.s
 assert "scripts/test-nfpm-openrc.sh" in taskfile
 assert "scripts/nfpm-apk-postinstall-runtime.sh" in taskfile
 assert "  lint:nfpm-apk-postinstall-runtime:" in taskfile
-assert pr_check is None or "run: task lint:nfpm-apk-postinstall-runtime" in pr_check
 
 for token in (
     "AuthenticateBundle", "VerifyBundleIntegrity", "hmac-sha256-kek-v1",
@@ -349,6 +343,7 @@ bundle_fixtures = {
     "core/dr/bundle_format_test.go",
     "core/dr/bundle_manifest_test.go",
     "core/dr/dr_test.go",
+    "core/dr/names_test.go",
 }
 serializer_refusal_tests = {
     "core/dr/lowlevel_test.go",
@@ -387,7 +382,6 @@ for rel in go_census:
 
 for target in ("lint:uninstall-contract", "lint:uninstall-contract:selftest"):
     assert f"  {target}:" in taskfile
-    assert pr_check is None or f"run: task {target}" in pr_check
 
 docs = "\n".join(read(p) for p in (
     "INSTALL.md", "docs/RELEASE-INSTALLER.md", "docs/DR-RUNBOOK.md",

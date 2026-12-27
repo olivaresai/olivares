@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,11 +23,33 @@ import (
 // dockerSpecHashLabel records a non-sensitive fingerprint of the desired spec
 // (image + command + env REFERENCES, never values) on the container, so Plan/Observe
 // detect a command/env change — not only an image change — and stay truly idempotent.
-const dockerSpecHashLabel = "olivares.io/spec-hash"
+const dockerSpecHashLabel = "olivares.ai/spec-hash"
 
-const dockerTenantLabel = "olivares.io/tenant"
+// dockerTenantLabel records the tenant the container belongs to.
+const dockerTenantLabel = "olivares.ai/tenant"
 
-var errDockerOwnership = errors.New("executor: Docker workload is outside the configured tenant")
+// dockerLabel reads one of the two labels above. Versions before 1.0.6 wrote the same
+// label under another olivares.* domain: it is read, never written, so the container
+// stays the deployment's and its next replacement gets the current label.
+func dockerLabel(labels map[string]string, current string) string {
+	if v := labels[current]; v != "" {
+		return v
+	}
+	_, want, _ := strings.Cut(current, "/")
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		domain, name, _ := strings.Cut(key, "/")
+		if name == want && strings.HasPrefix(domain, "olivares.") && labels[key] != "" {
+			return labels[key]
+		}
+	}
+	return ""
+}
+
+// errDockerOwnership is returned for a container of another organization.
+var errDockerOwnership = fmt.Errorf("%w: the container belongs to another organization, so it is left as it is; use another subject reference", ErrNotOwned)
+
+// errDockerForeign is returned for a container that does not say Olivares AI created it.
+var errDockerForeign = fmt.Errorf("%w: this container is not marked as created by Olivares AI", ErrNotOwned)
 
 // dockerSpecHash is a short, non-sensitive fingerprint of the apply spec. It hashes
 // the image, command, and the SORTED env-reference locators (never a secret value).
@@ -76,7 +100,8 @@ type DockerBackend struct {
 // DockerConfig configures the Docker backend (operator-provisioned, no secrets).
 type DockerConfig struct {
 	// Tenant scopes product-managed workloads by name and ownership label. Empty
-	// preserves the existing explicitly provisioned operator backend's naming.
+	// preserves the existing explicitly provisioned operator backend's naming; one such
+	// backend serves every tenant, so ownership then follows each request's Desired.Tenant.
 	Tenant string
 	// DisableKeepAlives prevents temporary request-owned clients retaining sockets.
 	DisableKeepAlives bool
@@ -191,8 +216,49 @@ type dockerContainer struct {
 	id       string
 	image    string
 	state    string
-	specHash string // the olivares.io/spec-hash label, when set ("" for a legacy/foreign container)
+	specHash string // the spec-hash label ("" when Olivares AI did not create the container)
 	found    bool
+}
+
+// dockerUnmarked refuses a container without one of the labels every container of this
+// backend gets, and says what to do about it.
+func dockerUnmarked(name, label string) error {
+	return fmt.Errorf("%w: %q has no %s label (Olivares AI did not create it), so it is left as it is; remove it on the Docker host yourself and apply again, or use another subject reference", errDockerForeign, name, label)
+}
+
+// dockerOwned decides whether spec's organization may plan, change, read or retire a container:
+// checkOwner's rule, in the words of a Docker host, where nobody can add the missing label. A
+// backend bound to one tenant always wrote it. The operator's shared backend did not before
+// 1.0.6, so there a container without it is accepted for a definition that was applied before;
+// dockerMayChange still protects one that Olivares AI did not create.
+func (b *DockerBackend) dockerOwned(name string, labels map[string]string, spec dockerApply) error {
+	tenant := spec.tenant
+	if b.cfg.Tenant != "" {
+		tenant = b.cfg.Tenant
+	}
+	switch label := dockerLabel(labels, dockerTenantLabel); {
+	case label != "" && label != tenant:
+		return errDockerOwnership
+	case label != "":
+		return nil
+	case b.cfg.Tenant != "":
+		return dockerUnmarked(name, dockerTenantLabel)
+	case spec.appliedBefore:
+		return nil
+	case dockerLabel(labels, dockerSpecHashLabel) == "":
+		return dockerUnmarked(name, dockerSpecHashLabel)
+	default:
+		return fmt.Errorf("%w: container %q is from before 1.0.6 and does not say for which organization it was created, so it is left as it is; remove it on the Docker host yourself and apply again, or use another subject reference", ErrNotOwned, name)
+	}
+}
+
+// dockerMayChange refuses to start, replace or remove a container that is not marked as
+// ours. The name is the operator's own text, so a container of theirs can carry it.
+func dockerMayChange(name string, c dockerContainer) error {
+	if c.specHash == "" {
+		return dockerUnmarked(name, dockerSpecHashLabel)
+	}
+	return nil
 }
 
 // Plan computes the forward diff for the managed container. READ-ONLY: it lists the
@@ -200,27 +266,43 @@ type dockerContainer struct {
 //
 //   - absent          => create (additive)
 //   - present, image differs => replace (Destructive: stop+remove+recreate)
-//   - present, image matches  => empty Diff (idempotent noop)
+//   - present, image matches, not running => update (start it; nothing is removed)
+//   - present, image matches, running => empty Diff (idempotent noop)
+//
+// A replace or an update of a container Olivares AI did not create is refused.
 func (b *DockerBackend) Plan(ctx context.Context, d Desired, cred Credential) (Plan, error) {
 	name, err := b.dockerName(d)
 	if err != nil {
 		return Plan{}, err
 	}
-	cur, err := b.dockerFind(ctx, name, cred)
+	cur, err := b.dockerFind(ctx, name, dockerApplyFor(d), cred)
 	if err != nil {
 		return Plan{}, err
 	}
 	item := ChangeItem{Kind: dockerKind, Ref: name, Detail: d.Image}
-	// In sync iff the image matches AND (the recorded spec-hash matches, or the
-	// container predates the label — then fall back to image-only). A command/env
+	// In sync iff the image matches AND the recorded spec-hash matches. A command/env
 	// change moves the spec-hash and is correctly detected as drift.
 	inSync := dockerSpecMatches(cur.image, cur.specHash, dockerApplyFor(d))
+	if cur.found && (!inSync || !dockerRunning(cur.state)) {
+		if err := dockerMayChange(name, cur); err != nil {
+			return Plan{}, err
+		}
+	}
 	switch {
 	case !cur.found:
 		item.Action = "create"
 		diff := NewDiff([]ChangeItem{item}, nil, nil, true,
 			"reverse by retiring (stop+remove) the created container",
 			fmt.Sprintf("create container %q", name))
+		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
+
+	case inSync && !dockerRunning(cur.state):
+		// The right container, but it is not running: a deployment is up only when its
+		// container is. Starting it removes nothing.
+		item.Action, item.Detail = "update", dockerStoppedDetail(cur.state)
+		diff := NewDiff(nil, []ChangeItem{item}, nil, false,
+			"stop the container on the Docker host to undo the start",
+			fmt.Sprintf("start container %q (it is %s)", name, cur.state))
 		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
 
 	case inSync:
@@ -245,7 +327,7 @@ func (b *DockerBackend) DestroyPlan(ctx context.Context, d Desired, cred Credent
 	if err != nil {
 		return Plan{}, err
 	}
-	cur, err := b.dockerFind(ctx, name, cred)
+	cur, err := b.dockerFind(ctx, name, dockerApplyFor(d), cred)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -253,11 +335,14 @@ func (b *DockerBackend) DestroyPlan(ctx context.Context, d Desired, cred Credent
 		return Plan{Runtime: dockerKind, Intent: IntentDestroy,
 			Diff: NewDiff(nil, nil, nil, true, "", fmt.Sprintf("container %q already absent", name))}, nil
 	}
+	if err := dockerMayChange(name, cur); err != nil {
+		return Plan{}, err
+	}
 	item := ChangeItem{Action: "delete", Kind: dockerKind, Ref: name, Detail: cur.image, Destructive: true}
 	diff := NewDiff(nil, nil, []ChangeItem{item}, false,
 		"teardown is not auto-reversible (re-apply the desired spec to recreate)",
 		fmt.Sprintf("delete container %q", name))
-	return Plan{Runtime: dockerKind, Intent: IntentDestroy, Diff: diff, Handle: name}, nil
+	return Plan{Runtime: dockerKind, Intent: IntentDestroy, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
 }
 
 // Apply executes a SAVED plan (forward or destroy). It re-resolves the container by
@@ -291,7 +376,7 @@ func (b *DockerBackend) applyForward(ctx context.Context, p Plan, cred Credentia
 		return Result{}, errors.New("executor: docker apply expects exactly one container change")
 	}
 	spec := dockerSpecFrom(p, item)
-	cur, err := b.dockerFind(ctx, name, cred)
+	cur, err := b.dockerFindOwn(ctx, name, p, cred)
 	if err != nil {
 		return Result{}, err
 	}
@@ -301,6 +386,9 @@ func (b *DockerBackend) applyForward(ctx context.Context, p Plan, cred Credentia
 			// Raced: a container appeared at this name AFTER Plan classified an additive
 			// "create". If it matches the desired spec this is an idempotent noop.
 			if dockerSpecMatches(cur.image, cur.specHash, spec) {
+				if err := b.dockerEnsureRunning(ctx, name, cur, cred); err != nil {
+					return Result{}, err
+				}
 				return Result{Applied: p.Diff.Items(), Detail: "container already present at desired image"}, nil
 			}
 			// Otherwise a stop+remove here would be a DESTRUCTIVE change the blast-radius
@@ -319,13 +407,32 @@ func (b *DockerBackend) applyForward(ctx context.Context, p Plan, cred Credentia
 		if cur.found {
 			if dockerSpecMatches(cur.image, cur.specHash, spec) {
 				// Drift resolved itself before apply — idempotent noop.
+				if err := b.dockerEnsureRunning(ctx, name, cur, cred); err != nil {
+					return Result{}, err
+				}
 				return Result{Applied: p.Diff.Items(), Detail: "container already at desired image"}, nil
+			}
+			// Nothing pulls an image here, so look before removing: without the new image
+			// the create fails, and the workload that was running would already be gone.
+			if err := b.dockerImagePresent(ctx, spec.image, cred); err != nil {
+				return Result{}, err
 			}
 			if err := b.dockerStopRemove(ctx, cur, cred); err != nil {
 				return Result{}, err
 			}
 		}
 		if err := b.dockerCreateStart(ctx, name, spec, cred); err != nil {
+			return Result{}, err
+		}
+		return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
+
+	case "update":
+		// Start the container that is already there. Anything else at this name by now
+		// needs a fresh plan, which the blast-radius gate can judge.
+		if !cur.found || !dockerSpecMatches(cur.image, cur.specHash, spec) {
+			return Result{}, errors.New("executor: docker start conflict — the container changed since the plan; plan again")
+		}
+		if err := b.dockerEnsureRunning(ctx, name, cur, cred); err != nil {
 			return Result{}, err
 		}
 		return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
@@ -341,7 +448,7 @@ func (b *DockerBackend) applyDestroy(ctx context.Context, p Plan, cred Credentia
 	if name == "" {
 		return Result{}, errDockerName
 	}
-	cur, err := b.dockerFind(ctx, name, cred)
+	cur, err := b.dockerFindOwn(ctx, name, p, cred)
 	if err != nil {
 		return Result{}, err
 	}
@@ -371,7 +478,7 @@ func (b *DockerBackend) Rollback(ctx context.Context, p Plan, cred Credential) (
 	if name == "" {
 		return Result{}, errDockerName
 	}
-	cur, err := b.dockerFind(ctx, name, cred)
+	cur, err := b.dockerFindOwn(ctx, name, p, cred)
 	if err != nil {
 		return Result{}, err
 	}
@@ -424,10 +531,15 @@ func (b *DockerBackend) Observe(ctx context.Context, d Desired, cred Credential)
 	if jerr := json.Unmarshal(body, &insp); jerr != nil {
 		return RealState{Observable: false, Detail: "docker inspect response malformed"}, nil
 	}
-	if b.cfg.Tenant != "" && insp.Config.Labels[dockerTenantLabel] != b.cfg.Tenant {
-		return RealState{}, errDockerOwnership
+	if err := b.dockerOwned(name, insp.Config.Labels, dockerApplyFor(d)); err != nil {
+		return RealState{}, err
 	}
-	if dockerSpecMatches(insp.Config.Image, insp.Config.Labels[dockerSpecHashLabel], dockerApplyFor(d)) {
+	if dockerSpecMatches(insp.Config.Image, dockerLabel(insp.Config.Labels, dockerSpecHashLabel), dockerApplyFor(d)) {
+		if !dockerRunning(insp.State.Status) {
+			return RealState{Exists: true, Observable: true, InSync: false,
+				Drift:  []ChangeItem{{Action: "update", Kind: dockerKind, Ref: name, Detail: dockerStoppedDetail(insp.State.Status)}},
+				Detail: fmt.Sprintf("container %q is %s, not running", name, insp.State.Status)}, nil
+		}
 		return RealState{Exists: true, Observable: true, InSync: true,
 			Detail: fmt.Sprintf("container %q matches desired spec", name)}, nil
 	}
@@ -463,7 +575,8 @@ func (b *DockerBackend) dockerCall(ctx context.Context, method, path string, cre
 
 // dockerFind lists the daemon's containers and returns the named one (if any). It
 // uses GET /containers/json?all=1 with a name filter so stopped containers are seen.
-func (b *DockerBackend) dockerFind(ctx context.Context, name string, cred Credential) (dockerContainer, error) {
+// A container that is not spec's organization's is refused.
+func (b *DockerBackend) dockerFind(ctx context.Context, name string, spec dockerApply, cred Credential) (dockerContainer, error) {
 	if b.cfg.Tenant != "" && !strings.HasPrefix(name, b.tenantNamePrefix()) {
 		return dockerContainer{}, errDockerOwnership
 	}
@@ -492,14 +605,25 @@ func (b *DockerBackend) dockerFind(ctx context.Context, name string, cred Creden
 	for _, c := range list {
 		for _, n := range c.Names {
 			if n == want {
-				if b.cfg.Tenant != "" && c.Labels[dockerTenantLabel] != b.cfg.Tenant {
-					return dockerContainer{}, errDockerOwnership
+				if err := b.dockerOwned(name, c.Labels, spec); err != nil {
+					return dockerContainer{}, err
 				}
-				return dockerContainer{id: c.ID, image: c.Image, state: c.State, specHash: c.Labels[dockerSpecHashLabel], found: true}, nil
+				return dockerContainer{id: c.ID, image: c.Image, state: c.State, specHash: dockerLabel(c.Labels, dockerSpecHashLabel), found: true}, nil
 			}
 		}
 	}
 	return dockerContainer{found: false}, nil
+}
+
+// dockerFindOwn is dockerFind for a saved plan about to change the container: whatever
+// holds the name by now must still be the tenant's and created by Olivares AI.
+func (b *DockerBackend) dockerFindOwn(ctx context.Context, name string, p Plan, cred Credential) (dockerContainer, error) {
+	spec, _ := p.payload.(dockerApply)
+	cur, err := b.dockerFind(ctx, name, spec, cred)
+	if err == nil && cur.found {
+		err = dockerMayChange(name, cur)
+	}
+	return cur, err
 }
 
 // dockerApply is the backend-specific apply data carried on a docker Plan's payload:
@@ -510,6 +634,10 @@ type dockerApply struct {
 	image   string
 	command string
 	envRefs []SecretBinding
+	// Who the container belongs to, and whether they applied it before (Desired.AppliedBefore).
+	// Not part of dockerSpecHash.
+	tenant        string
+	appliedBefore bool
 	// Workspace / hardening: carried by reference/value (non-sensitive host
 	// paths only). Not part of dockerSpecHash (mounts are infra, not drift, in v1).
 	mounts         []Mount
@@ -522,7 +650,7 @@ type dockerApply struct {
 // dockerApplyFor builds the apply payload from a Desired (references only).
 func dockerApplyFor(d Desired) dockerApply {
 	return dockerApply{
-		image: d.Image, command: d.Command, envRefs: d.EnvRefs,
+		image: d.Image, command: d.Command, envRefs: d.EnvRefs, tenant: d.Tenant, appliedBefore: d.AppliedBefore,
 		mounts: d.Mounts, readonlyRootfs: d.ReadonlyRootfs, tmpfs: d.TmpfsMounts,
 		user: strings.TrimSpace(d.RunAsUser), workdir: strings.TrimSpace(d.WorkingDir),
 	}
@@ -548,6 +676,8 @@ func (b *DockerBackend) dockerCreateStart(ctx context.Context, name string, spec
 	cb := dockerCreateBody{Image: spec.image, Labels: map[string]string{dockerSpecHashLabel: dockerSpecHash(spec)}}
 	if b.cfg.Tenant != "" {
 		cb.Labels[dockerTenantLabel] = b.cfg.Tenant
+	} else if spec.tenant != "" {
+		cb.Labels[dockerTenantLabel] = spec.tenant
 	}
 	if c := strings.TrimSpace(spec.command); c != "" {
 		cb.Cmd = strings.Fields(c) // v1: whitespace-split argv (non-sensitive override)
@@ -564,21 +694,59 @@ func (b *DockerBackend) dockerCreateStart(ctx context.Context, name string, spec
 	if err != nil {
 		return errors.New("executor: docker create body could not be encoded")
 	}
-	status, _, err := b.dockerCall(ctx, http.MethodPost, "/containers/create?name="+dockerQueryEscape(name), cred, body)
+	status, answer, err := b.dockerCall(ctx, http.MethodPost, "/containers/create?name="+dockerQueryEscape(name), cred, body)
 	if err != nil {
 		return fmt.Errorf("executor: docker create failed: %w", err)
 	}
 	if !ok2xx(status) {
-		return fmt.Errorf("executor: docker create returned status %d", status)
+		return fmt.Errorf("executor: docker create returned status %d%s", status, dockerReason(answer))
 	}
-	// Start by name (the daemon accepts the name as the id-or-name path segment).
-	sstatus, _, err := b.dockerCall(ctx, http.MethodPost, "/containers/"+name+"/start", cred, nil)
+	return b.dockerStart(ctx, name, cred)
+}
+
+// dockerStart starts a container by name (the daemon accepts the name as the
+// id-or-name path segment).
+func (b *DockerBackend) dockerStart(ctx context.Context, name string, cred Credential) error {
+	sstatus, answer, err := b.dockerCall(ctx, http.MethodPost, "/containers/"+name+"/start", cred, nil)
 	if err != nil {
 		return fmt.Errorf("executor: docker start failed: %w", err)
 	}
 	// 204 = started, 304 = already started (idempotent).
 	if !ok2xx(sstatus) && sstatus != http.StatusNotModified {
-		return fmt.Errorf("executor: docker start returned status %d", sstatus)
+		return fmt.Errorf("executor: docker start returned status %d%s", sstatus, dockerReason(answer))
+	}
+	return nil
+}
+
+// dockerEnsureRunning starts a container that is there but does not run. A paused one
+// is resumed: the daemon refuses to start it.
+func (b *DockerBackend) dockerEnsureRunning(ctx context.Context, name string, cur dockerContainer, cred Credential) error {
+	if dockerRunning(cur.state) {
+		return nil
+	}
+	if cur.state != "paused" {
+		return b.dockerStart(ctx, name, cred)
+	}
+	status, answer, err := b.dockerCall(ctx, http.MethodPost, "/containers/"+name+"/unpause", cred, nil)
+	if err != nil {
+		return fmt.Errorf("executor: docker unpause failed: %w", err)
+	}
+	if !ok2xx(status) {
+		return fmt.Errorf("executor: docker unpause returned status %d%s", status, dockerReason(answer))
+	}
+	return nil
+}
+
+// dockerImagePresent refuses when the Docker host says it does not hold the image. Only
+// that answer refuses: a socket proxy that keeps the image API closed (403) says nothing
+// about the image, and the create that follows still has its say.
+func (b *DockerBackend) dockerImagePresent(ctx context.Context, image string, cred Credential) error {
+	status, _, err := b.dockerCall(ctx, http.MethodGet, "/images/"+strings.TrimSpace(image)+"/json", cred, nil)
+	if err != nil {
+		return fmt.Errorf("executor: docker image check failed: %w", err)
+	}
+	if status == http.StatusNotFound {
+		return fmt.Errorf("executor: image %q is not on the Docker host; pull it there and apply again (the current container was left as it is)", image)
 	}
 	return nil
 }
@@ -685,10 +853,48 @@ func dockerSoleItem(d Diff) (ChangeItem, bool) {
 	return items[0], true
 }
 
-// dockerSpecMatches preserves image-only matching for containers created before
-// the spec-hash label; labeled containers must match command/env references too.
+// dockerRunning reports whether a daemon state means the workload is up. A daemon that
+// gives no state is taken at its word that the container is there.
+func dockerRunning(state string) bool {
+	return state == "" || state == "running" || state == "restarting"
+}
+
+// dockerStoppedDetail is the short description of a container that must be started.
+func dockerStoppedDetail(state string) string {
+	return fmt.Sprintf("start the container (it is %s)", state)
+}
+
+// dockerReason is the daemon's own sentence for a refused create or start (": why"), so
+// the person who applies reads «No such image» and not only a number. One line, bounded;
+// a body that is not the daemon's {"message": …} adds nothing.
+func dockerReason(body []byte) string {
+	var answer struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return ""
+	}
+	msg := []rune(strings.Join(strings.Fields(answer.Message), " "))
+	if len(msg) == 0 {
+		return ""
+	}
+	if len(msg) > 300 {
+		msg = append(msg[:300], '…')
+	}
+	return ": " + string(msg)
+}
+
+// dockerSpecMatches compares the image and the recorded spec-hash. A container without
+// the hash says nothing about its command or environment references, so it matches only a
+// spec that asks for neither.
 func dockerSpecMatches(image, specHash string, spec dockerApply) bool {
-	return dockerImageMatches(image, spec.image) && (specHash == "" || specHash == dockerSpecHash(spec))
+	if !dockerImageMatches(image, spec.image) {
+		return false
+	}
+	if specHash == "" {
+		return spec.command == "" && len(spec.envRefs) == 0
+	}
+	return specHash == dockerSpecHash(spec)
 }
 
 // dockerImageMatches compares a desired image ref against the daemon's reported

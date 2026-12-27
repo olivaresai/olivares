@@ -32,7 +32,7 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Verified release removed after session admission and audit", jsonObject(map[string]any{"ok": map[string]any{"type": "boolean"}, "driver": text(), "version": text(), "sha256": text()}, "ok", "driver", "version", "sha256"))}
 	case "GET /pins":
 		declaration.Parameters = []map[string]any{{"name": "tenant_id", "in": "query", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}}
-		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Stored workspace and agent version selections", jsonObject(map[string]any{"pins": map[string]any{"type": "array", "items": toolPinSchema()}}, "pins"))}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Stored version selections", jsonObject(map[string]any{"pins": map[string]any{"type": "array", "items": toolPinSchema()}}, "pins"))}
 	case "PUT /pins":
 		declaration.BodyKind = api.ModuleOperationJSONBody
 		schema := toolPinSchema()
@@ -172,5 +172,5 @@ func signInSchema() map[string]any {
 }
 
 func toolPinSchema() map[string]any {
-	return jsonObject(map[string]any{"driver": map[string]any{"type": "string"}, "version": map[string]any{"type": "string", "maxLength": 128}, "workspace_ref": map[string]any{"type": "string"}, "agent_ref": map[string]any{"type": "string", "format": "uuid"}}, "driver", "version")
+	return jsonObject(map[string]any{"driver": map[string]any{"type": "string"}, "version": map[string]any{"type": "string", "maxLength": 128}, "workspace_ref": map[string]any{"type": "string"}, "agent_ref": map[string]any{"type": "string", "format": "uuid"}, "organization": map[string]any{"type": "boolean"}}, "driver", "version")
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 )
@@ -129,7 +130,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		c.endpoint = "https://bedrock-agent-runtime." + c.region + ".amazonaws.com"
 	}
 	s.cfg = c
-	s.doer = &http.Client{Timeout: c.timeout}
+	s.doer = &http.Client{Timeout: c.timeout, Transport: keyguard.Transport(nil)}
 	return nil
 }
 

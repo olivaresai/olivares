@@ -35,7 +35,9 @@ type sessionDecoyEngine interface {
 // sessionDecoyDeps are the two things the engine may do to a run it recognizes. Neither
 // hands it the engine, a credential or a store.
 type sessionDecoyDeps struct {
-	// Finding records one finding about a governed run in that run's own findings.
+	// Finding records one finding about a governed run in that run's own findings. One that
+	// names its session (SessionRef) says this run did it, and counts for the session and its
+	// agent; one that names none is about a home several sessions share, and counts for nobody.
 	Finding func(ctx context.Context, tenant model.TenantID, runRef string, f sdkmodel.FindingReport) error
 	// Stop ends a governed run for a policy reason. detail is the ledger's note.
 	Stop func(ctx context.Context, tenant model.TenantID, runRef, detail string) error
@@ -61,6 +63,9 @@ func newSessionDecoyDeps(credentials *auth.SessionCredentials, mod *sessions.Mod
 				return err
 			}
 			f.SubjectKind, f.SubjectRef = "session", runRef
+			if f.SessionRef != "" {
+				f.SessionRef, f.AgentRef = p.SessionIdentity, p.AgentIdentity
+			}
 			return mod.RecordSessionObservation(ctx, p, f)
 		},
 		Stop: func(ctx context.Context, tenant model.TenantID, runRef, detail string) error {

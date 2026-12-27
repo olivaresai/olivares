@@ -77,6 +77,12 @@ fi
 printf '{"type":"system","subtype":"init","session_id":"%s","cwd":"%s"}\n' "$sid" "$PWD"
 printf '{"type":"system","subtype":"journey_probe","probe":"%s"}\n' "$probe"
 while IFS= read -r line; do
+	case $line in # the start's registration (modules/sessions/claude_tool_hooks.go)
+	*'"subtype":"initialize"'*)
+		id=${line#*'"request_id":"'}
+		printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "${id%%'"'*}"
+		continue ;;
+	esac
  case "$line" in
   *large-output*)
    printf '{"type":"assistant","session_id":"%s","message":{"role":"assistant","content":[{"type":"text","text":"reading the file"}]}}\n' "$sid"

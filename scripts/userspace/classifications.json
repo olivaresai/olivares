@@ -1929,5 +1929,939 @@
     },
     "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users or counts people, so the key left the licence answer and its property left the schema. A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
     "evidence": "core/api/license.go: LicenseStatus has no MaxUsers (published 0.9 core/api/license.go:97 declared `MaxUsers int json:\"max_users\"`, not omitempty); cmd/olivares/license_service.go statusFor sets no max_users; git grep finds no read of max_users in web/src, clients/ or sdk/. The two exact schemas are pinned at components.schemas.LicenseStatus: published is web/openapi/openapi.json at the public 0.9 tag, candidate is web/openapi/openapi.json at this tree."
+  },
+  {
+    "finding": "openapi: GET /v1/security/posture response 200.audit: changed type",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/security/posture",
+      "get",
+      "responses",
+      "200",
+      "content",
+      "application/json",
+      "schema",
+      "properties",
+      "audit"
+    ],
+    "published": {
+      "properties": {
+        "chain_ok": {
+          "type": "boolean"
+        },
+        "checked": {
+          "description": "Links walked.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "checkpoint_status": {
+          "enum": [
+            "ok",
+            "failed",
+            "pending"
+          ],
+          "type": "string"
+        },
+        "checkpoints": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "latest_attested_seq": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "ok": {
+          "description": "The ledger verdict of GET /v1/audit/verify.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chain_ok",
+        "checked",
+        "checkpoint_status",
+        "checkpoints",
+        "latest_attested_seq",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "description": "The ledger's state; null when its chain is intact and its checkpoints could not be verified, because the public half of the off-box key that signs them could not be read from its key service.",
+      "properties": {
+        "chain_ok": {
+          "type": "boolean"
+        },
+        "checked": {
+          "description": "Links walked.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "checkpoint_status": {
+          "enum": [
+            "ok",
+            "failed",
+            "pending"
+          ],
+          "type": "string"
+        },
+        "checkpoints": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "latest_attested_seq": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "ok": {
+          "description": "The ledger verdict of GET /v1/audit/verify.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chain_ok",
+        "checked",
+        "checkpoint_status",
+        "checkpoints",
+        "latest_attested_seq",
+        "ok"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "reason": "Deliberate: audit is null in one state only, when the ledger's chain is intact and the public half of the off-box key that signs its checkpoints could not be read from its key service, so nobody could verify them. In every other state it is the published object with the published fields. The published release verified those checkpoints with the server's own key and reported a failed ledger that had not failed.",
+    "evidence": "core/api/handlers_security_posture.go: out.Audit stays nil only on that branch; core/api/openapi.go describes it; web/src/features/posture/posture-card.tsx reads null as no verdict."
+  },
+  {
+    "finding": "openapi: POST /v1/auth/token-exchange response 403.error: output enum expanded",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/auth/token-exchange",
+      "post",
+      "responses",
+      "403",
+      "content",
+      "application/json",
+      "schema",
+      "properties",
+      "error",
+      "enum"
+    ],
+    "published": [
+      "access_denied",
+      "agent_blocked"
+    ],
+    "candidate": [
+      "access_denied",
+      "agent_blocked",
+      "step_up_required"
+    ],
+    "reason": "Deliberate: where the administrative step-up applies, a signed-in person completes it before they exchange their session for a token that can administer, and the refusal carries the code every other route gives for it. An API token's own exchange, an exchange for a lower scope, and every exchange where no step-up applies answer as published.",
+    "evidence": "core/auth/tokenexchange.go asks only a person's session (KindUser) and only for a token that administers (AdministrativeToken); core/api/token_issuance_stepup_test.go: TestTokensAskTheStepUpARoleChangeAsks, TestATokenBelowAdministratorAsksNoStepUp, TestAnIssuedAdministratorTokenKeepsWorkingUnderAStepUpPolicy."
+  },
+  {
+    "finding": "openapi: DELETE /v1/m/sessions/workspaces/{ref}/files: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}/files",
+      "delete",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The file or directory to delete, relative to the folder's root.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      {
+        "description": "true deletes a directory with everything in it; without it a directory that is not empty is refused.",
+        "in": "query",
+        "name": "recursive",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace.go deleteFile: an empty path is the folder itself, \"cannot delete the workspace root itself\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: GET /v1/m/sessions/runs/{ref}/changes/file: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/runs/{ref}/changes/file",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The file, relative to the session's folder.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      {
+        "description": "HEAD answers the text the repository's HEAD holds for the file. Omit for the file as it is now; not accepted with turn.",
+        "in": "query",
+        "name": "rev",
+        "required": false,
+        "schema": {
+          "enum": [
+            "HEAD"
+          ],
+          "type": "string"
+        }
+      },
+      {
+        "description": "Read the file as this turn of the session kept it; side is required with it.",
+        "in": "query",
+        "name": "turn",
+        "required": false,
+        "schema": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      {
+        "description": "With turn: the file at the turn's start, at its end, or as it is now.",
+        "in": "query",
+        "name": "side",
+        "required": false,
+        "schema": {
+          "enum": [
+            "start",
+            "end",
+            "current"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/run_changes.go: cleanFolderPath(\"\") fails, \"path must name a file inside the session's folder\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: GET /v1/m/sessions/runs/{ref}/diff/file: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/runs/{ref}/diff/file",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The file, relative to the repository's top folder.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/run_worktree_diff.go handleRunWorktreeDiffFile: isRepoRelativePath(\"\") is false, \"path must name a file inside the repository\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: GET /v1/m/sessions/workspaces/{ref}/files/archive: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}/files/archive",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "A file or directory to put in the zip, relative to the folder's root. Repeat it for each one.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace_archive.go archiveFiles: no path, \"name at least one path to archive\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: GET /v1/m/sessions/workspaces/{ref}/files/raw: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}/files/raw",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The file to read, relative to the folder's root.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      {
+        "description": "HEAD answers the content the repository's HEAD holds for the file. Omit for the file as it is now.",
+        "in": "query",
+        "name": "rev",
+        "required": false,
+        "schema": {
+          "enum": [
+            "HEAD"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace_fs.go openRegularForRead: an empty path is the folder itself, \"path is a directory (use list)\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: POST /v1/m/sessions/workspaces/{ref}/files/dir: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}/files/dir",
+      "post",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The directory to make, relative to the folder's root.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace.go mkdir: an empty path is the folder itself, \"cannot mkdir the workspace root itself\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi: PUT /v1/m/sessions/workspaces/{ref}/files/raw: new required parameter ('query', 'path')",
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}/files/raw",
+      "put",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior.",
+        "in": "query",
+        "name": "documents",
+        "required": false,
+        "schema": {
+          "enum": [
+            "markdown"
+          ],
+          "type": "string"
+        }
+      },
+      {
+        "description": "Replace only the version a read returned in its ETag (412 when the file changed). Omit to replace whatever is there.",
+        "in": "header",
+        "name": "If-Match",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The value * creates only: 409 when the name exists. Omit to replace whatever is there.",
+        "in": "header",
+        "name": "If-None-Match",
+        "required": false,
+        "schema": {
+          "enum": [
+            "*"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "Path parameter ref.",
+        "in": "path",
+        "name": "ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The file to write, relative to the folder's root.",
+        "in": "query",
+        "name": "path",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      {
+        "description": "Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior.",
+        "in": "query",
+        "name": "documents",
+        "required": false,
+        "schema": {
+          "enum": [
+            "markdown"
+          ],
+          "type": "string"
+        }
+      },
+      {
+        "description": "Replace only the version a read returned in its ETag (412 when the file changed). Omit to replace whatever is there.",
+        "in": "header",
+        "name": "If-Match",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The value * creates only: 409 when the name exists. Omit to replace whatever is there.",
+        "in": "header",
+        "name": "If-None-Match",
+        "required": false,
+        "schema": {
+          "enum": [
+            "*"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?path, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace.go writeWorkspaceFile: an empty path is the folder itself, \"cannot write the workspace root itself\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi_beta: GET /v1/m/sessions/source-items: new required parameter ('query', 'url')",
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/sessions/source-items",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "The https address of the GitHub issue or pull request.",
+        "in": "query",
+        "name": "url",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The registered folder whose approved repository binding reads it.",
+        "in": "query",
+        "name": "workspace_ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?url, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/session_source_item.go parseSourceItemURL: an empty address is refused (badSourceItemURL). The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "openapi_beta: GET /v1/m/sessions/source-items: new required parameter ('query', 'workspace_ref')",
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/sessions/source-items",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      {
+        "description": "The https address of the GitHub issue or pull request.",
+        "in": "query",
+        "name": "url",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "The registered folder whose approved repository binding reads it.",
+        "in": "query",
+        "name": "workspace_ref",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the route has always refused a request without ?workspace_ref, and the document now names the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/sessions/workspace_api.go seenFolder: \"workspace ref required\". The published 1.0.5 source refuses it the same way."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_AUDIT_ARCHIVE_",
+    "path": [
+      "environment",
+      "OLIVARES_AUDIT_ARCHIVE_CONFIG"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_AUDIT_ARCHIVE_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual audit archive setting (OLIVARES_AUDIT_ARCHIVE_CONFIG, OLIVARES_AUDIT_ARCHIVE_DIR, OLIVARES_AUDIT_ARCHIVE_INTERVAL, OLIVARES_AUDIT_ARCHIVE_RETAIN_DAYS, OLIVARES_AUDIT_ARCHIVE_SEGMENT_EVENTS, OLIVARES_AUDIT_ARCHIVE_SINK) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_AUDIT_ARCHIVE_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 6 concrete OLIVARES_AUDIT_ARCHIVE_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_AUDIT_ARCHIVE_CONFIG unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_DR_OFFSITE_",
+    "path": [
+      "environment",
+      "OLIVARES_DR_OFFSITE_BUCKET"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_DR_OFFSITE_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual off-site backup setting (OLIVARES_DR_OFFSITE_ACCESS_KEY_ID_FILE, OLIVARES_DR_OFFSITE_BUCKET, OLIVARES_DR_OFFSITE_ENDPOINT, OLIVARES_DR_OFFSITE_PREFIX, OLIVARES_DR_OFFSITE_REGION, OLIVARES_DR_OFFSITE_SECRET_ACCESS_KEY_FILE, OLIVARES_DR_OFFSITE_SESSION_TOKEN_FILE) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_DR_OFFSITE_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 7 concrete OLIVARES_DR_OFFSITE_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_DR_OFFSITE_BUCKET unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_HOOK_PEP_",
+    "path": [
+      "environment",
+      "OLIVARES_HOOK_PEP_CONFIG"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_HOOK_PEP_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual Claude Code hook enforcement setting (OLIVARES_HOOK_PEP_ACCOUNT, OLIVARES_HOOK_PEP_AGENT, OLIVARES_HOOK_PEP_CONFIG, OLIVARES_HOOK_PEP_ORG, OLIVARES_HOOK_PEP_TENANT, OLIVARES_HOOK_PEP_TOKEN, OLIVARES_HOOK_PEP_URL) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_HOOK_PEP_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 7 concrete OLIVARES_HOOK_PEP_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_HOOK_PEP_CONFIG unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_LEDGER_KMS_",
+    "path": [
+      "environment",
+      "OLIVARES_LEDGER_KMS_AWS_KEY_ID"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_LEDGER_KMS_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual KMS ledger checkpoint signer setting (OLIVARES_LEDGER_KMS_AWS_KEY_ID, OLIVARES_LEDGER_KMS_AWS_REGION, OLIVARES_LEDGER_KMS_AWS_SIGNING_ALG, OLIVARES_LEDGER_KMS_AZURE_KEY_NAME, OLIVARES_LEDGER_KMS_AZURE_KEY_VERSION, OLIVARES_LEDGER_KMS_AZURE_TOKEN, OLIVARES_LEDGER_KMS_AZURE_TOKEN_FILE, OLIVARES_LEDGER_KMS_AZURE_VAULT_URL, OLIVARES_LEDGER_KMS_GCP_KEY, OLIVARES_LEDGER_KMS_GCP_TOKEN, OLIVARES_LEDGER_KMS_GCP_TOKEN_FILE) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_LEDGER_KMS_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 11 concrete OLIVARES_LEDGER_KMS_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_LEDGER_KMS_AWS_KEY_ID unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_OIDC_",
+    "path": [
+      "environment",
+      "OLIVARES_OIDC_CLIENT_ID"
+    ],
+    "published": {
+      "required": "yes",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "yes",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_OIDC_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual OIDC federation setting (OLIVARES_OIDC_CLIENT_ID, OLIVARES_OIDC_CLIENT_SECRET, OLIVARES_OIDC_GROUPS_CLAIM, OLIVARES_OIDC_ISSUER) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_OIDC_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 4 concrete OLIVARES_OIDC_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_OIDC_CLIENT_ID unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_VECTOR_",
+    "path": [
+      "environment",
+      "OLIVARES_VECTOR_BACKEND"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_VECTOR_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual external vector index setting (OLIVARES_VECTOR_API_KEY, OLIVARES_VECTOR_BACKEND, OLIVARES_VECTOR_DIM, OLIVARES_VECTOR_DSN, OLIVARES_VECTOR_NAMESPACE, OLIVARES_VECTOR_TIMEOUT) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_VECTOR_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 6 concrete OLIVARES_VECTOR_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_VECTOR_BACKEND unchanged in both snapshots."
+  },
+  {
+    "finding": "environment: key removed OLIVARES_WIF_",
+    "path": [
+      "environment",
+      "OLIVARES_WIF_BASE_URL"
+    ],
+    "published": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "candidate": {
+      "required": "no",
+      "documented_default": ""
+    },
+    "reason": "Deliberate: OLIVARES_WIF_ was a family-prefix placeholder in the configuration registry, not an environment variable read by the server. Every actual workload identity federation setting (OLIVARES_WIF_BASE_URL, OLIVARES_WIF_REFRESH_SLACK, OLIVARES_WIF_SPIFFE_SOCKET, OLIVARES_WIF_TRUST_DOMAIN) remains registered by exact name with the same default; dropping the open prefix lets `olivares config validate` and start-up report a misspelled OLIVARES_WIF_* name as unknown while a server carrying one still starts.",
+    "evidence": "cmd/olivares/config_registry.go exactConfigEnvKeys and scripts/config-env-catalog.tsv retain all 4 concrete OLIVARES_WIF_* variables unchanged; cmd/olivares/config_registry_test.go TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily verifies that invented names are reported as unknown while start-up proceeds. A removed family-prefix row has no candidate entry of its own, so the classification pins OLIVARES_WIF_BASE_URL unchanged in both snapshots."
   }
 ]

@@ -51,7 +51,7 @@ func guardAdmissionTransitionInTx(
 	}
 	if revision != history.Revision || retained != history.Retained {
 		return fmt.Errorf("%w: predecessor inventory changed between classification and transition",
-			ErrGuardManifestNoEdge)
+			ErrGuardHistoryChanged)
 	}
 	target, err := guardBootstrapRollout(current, revision, retained)
 	if err != nil {
@@ -448,7 +448,7 @@ func guardAdmissionVerifyHistoricalGates(
 		}
 		gate, gerr := verifyGuardGateTuple(ctx, q, dia, rollout)
 		if gerr != nil {
-			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %v",
+			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %w",
 				ErrGuardManifestNoEdge, manifest.CodeEpoch, gerr)
 		}
 		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate,
@@ -532,7 +532,7 @@ func guardAdmissionOpenOrVerifyGuardRollout(
 		locked.Revision != history.Revision || locked.Retained != history.Retained {
 		return guardRolloutContext{}, gateProjection{}, false, fmt.Errorf(
 			"%w: current guard history changed before pending-opened (history=%s gate=%s)",
-			ErrGuardManifestNoEdge, locked.Kind, locked.GateState)
+			ErrGuardHistoryChanged, locked.Kind, locked.GateState)
 	}
 	if _, err := appendGateEvent(ctx, tx, dia, gateEvent{
 		RolloutID:        rolloutID,
@@ -628,36 +628,105 @@ func guardAdmissionVerifyCompletedV7History(
 	dia dialect.Dialect,
 	current guardManifest,
 ) (guardEditionHistory, error) {
-	graph, err := guardAdmissionGraphFor(current)
+	boot, err := guardAdmissionCompiled.get(current)
 	if err != nil {
 		return guardEditionHistory{}, err
 	}
-	if _, commercial := graph.nodes[-current.CodeEpoch]; !commercial {
+	if _, commercial := boot.graph.nodes[-current.CodeEpoch]; !commercial {
 		return verifyGuardCompletedV7History(ctx, q, dia, current)
 	}
-	var attempts []string
-	var causes []error
-	for _, epoch := range graph.epochsDescending() {
-		node, _ := graph.node(epoch)
+	shapeErr := verifyGuardControlPlaneShape(ctx, q, dia)
+	var (
+		actual  []guardReceipt
+		readErr error
+	)
+	if shapeErr == nil {
+		actual, readErr = readGuardBootstrapReceiptHistory(ctx, q, dia)
+	}
+	if shapeErr != nil || readErr != nil {
+		// Control-plane shape and receipt-ledger reads do not depend on the edition;
+		// evaluate only the newest edition (current) so corrupt rows or DB errors stay
+		// bounded to one compiled graph and preserve transient errors in Unwrap.
+		history, verr := guardAdmissionVerifyHistory(ctx, q, dia, current)
+		if verr == nil && guardEditionHistoryCompletesV7(history.Kind) {
+			return history, nil
+		}
+		cause := verr
+		if cause == nil {
+			cause = fmt.Errorf("%w: history %q has no completed v7 witness", ErrGuardManifestNoEdge, history.Kind)
+		}
+		return guardEditionHistory{}, formatGuardCompletedV7WalkError(
+			fmt.Sprintf("epoch %d: %v", current.CodeEpoch, cause), 0, []error{cause})
+	}
+	matcher := boot.newActualMatcher(actual)
+	var (
+		matchedAttempt  string
+		fallbackAttempt string
+		newestEpoch     int64
+		hasNewest       bool
+		refusedCount    int
+		causes          []error
+	)
+	for _, epoch := range boot.graph.epochsDescending() {
+		node, _ := boot.graph.node(epoch)
 		if node.Manifest.CodeEpoch < 2 {
 			continue
+		}
+		if !hasNewest {
+			newestEpoch = epoch
+			hasNewest = true
+		}
+		fastPath := node.Manifest.Format == guardManifestFormat &&
+			node.Manifest.CodeEpoch <= guardCodeEpoch &&
+			len(missingGuardTablesForEpoch(node.Manifest, node.Manifest.CodeEpoch)) == 0 &&
+			len(boot.parentEpochs(epoch)) > 0
+		matchedReceipts := false
+		if fastPath {
+			matches, merr := boot.matchActualAsRoot(epoch, actual, matcher)
+			if merr == nil && len(matches) == 0 {
+				causes = append(causes, ErrGuardBootstrapReceiptsInvalid)
+				refusedCount++
+				continue
+			}
+			if merr == nil && len(matches) > 0 {
+				matchedReceipts = true
+			}
 		}
 		history, verr := guardAdmissionVerifyHistory(ctx, q, dia, node.Manifest)
 		if verr == nil && guardEditionHistoryCompletesV7(history.Kind) {
 			return history, nil
 		}
-		if verr != nil {
-			attempts = append(attempts, fmt.Sprintf("epoch %d: %v", epoch, verr))
-			causes = append(causes, verr)
-			continue
+		cause := verr
+		if cause == nil {
+			cause = fmt.Errorf("%w: history %q has no completed v7 witness", ErrGuardManifestNoEdge, history.Kind)
 		}
-		attempts = append(attempts, fmt.Sprintf("epoch %d: history %q has no completed v7 witness",
-			epoch, history.Kind))
+		causes = append(causes, cause)
+		attempt := fmt.Sprintf("epoch %d: %v", node.Manifest.CodeEpoch, cause)
+		if matchedReceipts && matchedAttempt == "" {
+			matchedAttempt = attempt
+		} else if fallbackAttempt == "" {
+			fallbackAttempt = attempt
+		}
+		refusedCount++
 	}
-	summary := fmt.Errorf("%w: tracked core v7 has no completed history in the compiled predecessor lineage (%s)",
-		ErrGuardManifestNoEdge, strings.Join(attempts, "; "))
-	if len(causes) == 0 {
-		return guardEditionHistory{}, summary
+	chosen := matchedAttempt
+	if chosen == "" && hasNewest {
+		diagEpoch := boot.selectGuardMismatchDiagnosticEpoch(actual, newestEpoch)
+		if diffs, derr := boot.mismatchDiagnostic(diagEpoch, actual); derr == nil {
+			diagNode, _ := boot.graph.node(diagEpoch)
+			verr := fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
+				ErrGuardBootstrapReceiptsInvalid, strings.Join(diffs, "; "))
+			// Added, never in place of a cause: one of them may be a read that failed in passing.
+			causes = append(causes, verr)
+			chosen = fmt.Sprintf("epoch %d: %v", diagNode.Manifest.CodeEpoch, verr)
+		}
 	}
-	return guardEditionHistory{}, errors.Join(append([]error{summary}, causes...)...)
+	if chosen == "" {
+		chosen = fallbackAttempt
+	}
+	otherRefused := 0
+	if refusedCount > 1 {
+		otherRefused = refusedCount - 1
+	}
+	return guardEditionHistory{}, formatGuardCompletedV7WalkError(chosen, otherRefused, causes)
 }

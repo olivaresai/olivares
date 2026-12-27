@@ -14,10 +14,11 @@ import { useTranslation } from 'react-i18next'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
 import { CodeDiff } from '@/components/ui/code-diff'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DiffDialog } from '@/components/ui/diff-dialog'
+import { useKeptOffer } from '@/components/ui/kept-offer'
 import { PathText } from '@/components/ui/path-text'
-import { Textarea } from '@/components/ui/textarea'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import type {
@@ -29,6 +30,7 @@ import type {
 import { currentControlFence } from '@/features/agentops/work-fence'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import { useStepUpOwner, type StepUpAttempt } from '@/stores/step-up'
 import { isLiveRun } from './provenance'
 import './i18n'
@@ -133,6 +135,7 @@ export function GitConflicts({
   const captureOwner = useStepUpOwner()
   const id = useId()
   const [open, setOpen] = useState<string | null>(null)
+  const kept = useKeptForm(`conflict:${run.run_ref}:${open ?? ''}`)
   const [confirming, setConfirming] = useState(false)
   const [asked, setAsked] = useState(false)
   const gitKey = agentOpsKeys.runGit(activeTenant, boundary.epoch, run.run_ref)
@@ -172,7 +175,10 @@ export function GitConflicts({
     },
     onSuccess: async (_answer, { action, tenant, attempt }) => {
       if (!attempt.current()) return
-      if (action === 'resolve') setOpen(null)
+      if (action === 'resolve') {
+        kept.forget()
+        setOpen(null)
+      }
       if (action === 'resolve-with-agent') setAsked(true)
       await Promise.all([
         client.invalidateQueries({
@@ -402,6 +408,7 @@ function ConflictDialog({
   )
   const [choices, setChoices] = useState<Record<number, ConflictChoice>>({})
   const [edited, setEdited] = useState<string | null>(null)
+  const kept = useKeptForm(`conflict:${run.run_ref}:${path}`)
   const [against, setAgainst] = useState<'ours' | 'theirs'>('ours')
   const sideLabel = {
     ours: t('git.conflicts.ours'),
@@ -415,6 +422,7 @@ function ConflictDialog({
       : null
   const result = edited ?? conflict?.working ?? ''
   const markers = MARKER.test(result)
+  const { typed, offer } = useKeptOffer(kept.field('result'), result, setEdited)
   const choose = (n: number, choice: ConflictChoice) => {
     const next = { ...choices, [n]: choice }
     setChoices(next)
@@ -546,25 +554,26 @@ function ConflictDialog({
               </fieldset>
             ))}
             <div className="flex min-w-0 flex-col gap-1">
-              <label htmlFor={`${id}-result`} className="text-caption">
+              <h5 className="text-caption font-medium">
                 {t('git.conflicts.result')}
-              </label>
-              <Textarea
-                id={`${id}-result`}
-                mono
-                rows={12}
+              </h5>
+              {offer}
+              <CodeEditor
                 value={result}
-                aria-describedby={markers ? `${id}-markers` : undefined}
-                onChange={(e) => setEdited(e.target.value)}
+                language="text"
+                ariaLabel={t('git.conflicts.result')}
+                describedById={`${id}-markers`}
+                onChange={(text) => {
+                  typed(text)
+                  setEdited(text)
+                }}
               />
-              {markers ? (
-                <p
-                  id={`${id}-markers`}
-                  className="text-caption text-muted-foreground"
-                >
-                  {t('git.conflicts.markersLeft')}
-                </p>
-              ) : null}
+              <p
+                id={`${id}-markers`}
+                className="text-caption text-muted-foreground"
+              >
+                {markers ? t('git.conflicts.markersLeft') : null}
+              </p>
             </div>
             <Button
               size="sm"

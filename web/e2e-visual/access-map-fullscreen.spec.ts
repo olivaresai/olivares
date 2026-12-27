@@ -171,6 +171,41 @@ test('Full screen fills the window; F and Esc leave; the address holds it', asyn
   await expect(page).not.toHaveURL(/full=1/)
 })
 
+test('at 1440 px with the drift open nothing covers a node of the map', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockApi(page, 'light', graphOf(30))
+  await page.goto('/access-map?view=graph')
+  await expect(page.locator('.react-flow__node').first()).toBeVisible()
+  await page.getByRole('button', { name: /permitted vs observed/i }).click()
+  await expect(page.getByText('Unused grant').first()).toBeVisible()
+  await settled(page)
+  await page.screenshot({ path: testInfo.outputPath('drift-1440.png') })
+  const seen = await page.evaluate(() => {
+    const box = (el: Element) => el.getBoundingClientRect()
+    const canvas = box(document.querySelector('.react-flow')!)
+    const legend = box(document.querySelector('[data-slot="access-legend"]')!)
+    const nodes = [...document.querySelectorAll('.react-flow__node')].map(box)
+    return {
+      nodes: nodes.length,
+      legendOverCanvas: legend.bottom > canvas.top,
+      // The small map is there only when a node is out of view.
+      smallMap: document.querySelector('.react-flow__minimap') !== null,
+      outOfView: nodes.some(
+        (n) =>
+          n.left < canvas.left - 1 ||
+          n.right > canvas.right + 1 ||
+          n.top < canvas.top - 1 ||
+          n.bottom > canvas.bottom + 1,
+      ),
+    }
+  })
+  expect(seen.nodes).toBeGreaterThan(1)
+  expect(seen.legendOverCanvas).toBe(false)
+  expect(seen.smallMap).toBe(seen.outOfView)
+})
+
 test('at 390 px the map opens full screen and pans and pinches', async ({
   browser,
 }, testInfo) => {
@@ -183,10 +218,10 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
   try {
     await mockApi(page, 'light', graphOf(30))
     await page.goto('/access-map?view=graph')
+    const open = page.getByRole('button', { name: /open the full-screen map/i })
+    await expect(open).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('narrow-card-390.png') })
-    await page
-      .getByRole('button', { name: /open the full-screen map/i })
-      .click()
+    await open.click()
     await expect(page.locator('.react-flow__node').first()).toBeVisible()
     await expect(page.getByText(/click one to open it/i)).toBeVisible()
     await expect(page.locator('.react-flow__minimap')).toBeHidden()
@@ -195,7 +230,7 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
       .getByRole('button', { name: /exit full screen/i })
       .boundingBox()
     const legendBox = await page
-      .locator('.react-flow__panel.top.left')
+      .locator('[data-slot="access-legend"]')
       .boundingBox()
     const groupedBox = await page
       .getByText(/click one to open it/i)
@@ -233,10 +268,11 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
       })
     const before = await matrix()
     const cdp = await context.newCDPSession(page)
-    // Pinch out at the middle of the map: the zoom must grow.
+    // Pinch out at the middle of the map, both fingers on it: the zoom must grow.
+    const canvas = (await page.locator('.react-flow__pane').boundingBox())!
     await cdp.send('Input.synthesizePinchGesture', {
-      x: 195,
-      y: 420,
+      x: canvas.x + canvas.width / 2,
+      y: canvas.y + canvas.height / 2,
       scaleFactor: 1.8,
       relativeSpeed: 400,
       gestureSourceType: 'touch',
@@ -306,8 +342,11 @@ for (const theme of ['light', 'dark']) {
         await mockApi(page, theme, graphOf(30))
         await page.goto(full ? '/access-map?full=1' : '/access-map?view=graph')
         // At 390 px the page shows the card, not the graph; full screen shows the graph.
-        if (width > 768 || full)
-          await expect(page.locator('.react-flow__node').first()).toBeVisible()
+        await expect(
+          width > 768 || full
+            ? page.locator('.react-flow__node').first()
+            : page.getByRole('button', { name: /open the full-screen map/i }),
+        ).toBeVisible()
         await settled(page)
         await page.screenshot({
           path: testInfo.outputPath(

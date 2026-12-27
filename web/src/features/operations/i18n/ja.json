@@ -12,7 +12,13 @@
     "heading": "コンポーネント",
     "healthy": "すべて正常に動作しています。",
     "healthyConfigured": "設定済みのものはすべて正常に動作しています。未設定: {{list}}。",
-    "attention": "対応が必要: {{list}}。"
+    "attention": "対応が必要: {{list}}。",
+    "dataDirectory": {
+      "apart": "このインストールのサーバーは 1 つのデータディレクトリを共有していません。あるサーバーに保存されたファイル、ツールのサインイン、鍵は、ほかのサーバーにはありません。",
+      "inUse": "別のサーバーがまだデータディレクトリを使用しています。そのサーバーが手放すと、ここでセッションが始まります。",
+      "unlocked": "このサーバーはデータディレクトリをロックできません。ロックできるようになると、ここでセッションが始まります。原因はサーバーのログにあります。",
+      "guide": "共有する方法"
+    }
   },
   "host": {
     "heading": "ホスト",
@@ -106,7 +112,10 @@
       "store": "データベース",
       "connectors": "コネクター",
       "ingest": "データ取り込み",
-      "audit_spool": "監査スプール"
+      "audit_spool": "監査スプール",
+      "data_directory": "共有データディレクトリ",
+      "agents": "エージェント",
+      "mcp_servers": "MCP サーバー"
     },
     "status": {
       "operational": "正常",
@@ -114,7 +123,8 @@
       "degraded": "劣化",
       "outage": "障害"
     },
-    "refresh": "更新"
+    "refresh": "更新",
+    "openIncidents_other": "未解決のインシデント {{count}} 件"
   },
   "figures": {
     "live": "稼働中のセッション",
@@ -126,6 +136,10 @@
     "disk": "空きディスク",
     "diskCaption": "{{mount}} の {{total}} 中",
     "backup": "最新のバックアップ",
+    "database": "データベース",
+    "databaseDamaged": "破損",
+    "databaseIntact": "破損なし",
+    "databaseUnchecked": "未確認",
     "noBackup": "まだありません",
     "noBackupCaption": "このサーバーではまだバックアップが実行されていません",
     "backupOld": "バックアップ目標より古い",

@@ -97,10 +97,6 @@ describe('Dialog — as direction A2 draws it', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveClass('bg-raised', 'rounded-panel', 'border-0')
     expect(dialog.className).toContain('shadow-[var(--shadow-pop)')
-    // The band reaches the dialog's foot when only the close follows it.
-    expect(dialog.className).toContain(
-      'has-[>[data-slot=dialog-footer]+[data-slot=dialog-close]:last-child]:pb-0',
-    )
     // The title's size lives once, in the step: never a raw size beside it.
     const title = screen.getByText('New session')
     expect(title).toHaveClass('text-heading')

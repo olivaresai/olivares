@@ -23,10 +23,11 @@ import (
 // offer it) answers PUT /v1/groups/{id}/role in two halves (docs/editions.md):
 //   - a non-empty role is refused with 403 edition_required naming Business, and the
 //     group stays as it was;
-//   - an empty role clears a stored mapping, which only narrows access, exactly as the
-//     licensed build clears it: membership:write on the route, the group's stored
-//     tenant, the scim.group.role.map audit, and the members' effective role falls back
-//     to their direct one.
+//   - an empty role clears a stored mapping, which gives nobody access, exactly as the
+//     licensed build clears it: membership:write on the route, a role at least as high as
+//     the one it clears (group_role_ceiling_test.go), the group's stored tenant, the
+//     scim.group.role.map audit, and the members' effective role falls back to their
+//     direct one.
 //
 // The mapping already stored stays readable in the group list (I9 reads below).
 var withoutTheGroupRoleMapper = map[string]func(*api.Options){

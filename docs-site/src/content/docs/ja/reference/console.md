@@ -56,7 +56,7 @@ append-only な一覧であり、画面が追加、移動、消失すれば、�
 
 <!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-コンソールは **73 ルート**を公開します。以下の表に、必要な権限と、製品内
+コンソールは **74 ルート**を公開します。以下の表に、必要な権限と、製品内
 ヘルプリンクが開くリファレンスページとともに、すべて掲載されています。
 Engineer または Business と記された画面は、そのエディションと上位のエディションに含まれます。
 Community のコンソールでは、その画面のアドレスを開くと、必要なエディションが示されます。
@@ -114,6 +114,7 @@ Community のコンソールでは、その画面のアドレスを開くと、�
 | 新しいチャネル · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | チャネルを作成し、誰が使えるかを選択 | `sessions:channel:write` | [reference/modules/ii-sessions](/ja/reference/modules/ii-sessions/) |
 | プロトコルバインディング · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | エージェントを他のエージェントや MCP サーバーに接続し、各接続が機能しているかを確認 | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/ja/reference/modules/ii-sessions/) |
 | コックピット · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | 作業中のセッションを一度に。あなたを待っているものが先頭です | `sessions:run:read` | [reference/modules/ii-sessions](/ja/reference/modules/ii-sessions/) |
+| セッションのスケジュール · **[Engineer](https://olivares.ai/pricing)** | `/sessions/schedules` | 所有者に代わって決まった間隔で開始するセッションと、開始が拒否された理由 | `sessions:schedule:read` | [reference/modules/ii-sessions](/ja/reference/modules/ii-sessions/) |
 | 作業 · **[Engineer](https://olivares.ai/pricing)** | `/work` | 共有作業：項目、依存関係、受け入れ、決定 | `sessions:work:read` | [reference/modules/ii-sessions](/ja/reference/modules/ii-sessions/) |
 
 ### 自動化
@@ -160,7 +161,7 @@ Community のコンソールでは、その画面のアドレスを開くと、�
 | リーチ · **[Engineer](https://olivares.ai/pricing)** | `/reach` | 各ツールが到達できる接続先と、承認待ちの接続先を確認できます。 | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | 保持期間 · **[Business](https://olivares.ai/pricing)** | `/retention` | 記録クラスごとの保持期間、それを適用するスイープ、封印された証明書 | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | 予算 · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | 保存済みの各上限に対する消費を表示します。予約済みキャパシティは上限にカウントされます。 | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
-| 使用量 · **[Engineer](https://olivares.ai/pricing)** | `/usage` | 各アカウントの公式の 5 時間と週の上限（上限に近い順）と、今日のトークンとコスト。 | `sessions:account:read` | [reference/console](/ja/reference/console/) |
+| 使用量 · **[Engineer](https://olivares.ai/pricing)** | `/usage` | 選んだ日にセッションが使った量を、各アカウントの 5 時間と週の上限と並べて表示します。 | `sessions:run:read` | [reference/console](/ja/reference/console/) |
 
 ### システムと設定
 

@@ -260,5 +260,5 @@ func restoreVerifyScratch(ctx context.Context, work string, m *dr.Manifest, ciph
 	if err != nil {
 		return nil, err
 	}
-	return dr.RestoreVerify(ctx, eng.store, m, eng.signer.PublicKey(), cpv)
+	return dr.RestoreVerify(ctx, eng.store, m, eng.signer.PublicKey(), cpv, eng.signer.PriorKeys()...)
 }

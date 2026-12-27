@@ -161,8 +161,7 @@ func (ev OutcomeEvaluation) terminal() bool {
 }
 
 // sessionPage is the sessions LIST envelope: {data, next_page} with an opaque `page`
-// cursor (live ListSessions schema — NOT the data/has_more/last_id envelope the other
-// CMA list endpoints use).
+// cursor (live ListSessions schema).
 type sessionPage struct {
 	Data     []Session `json:"data"`
 	NextPage string    `json:"next_page"`
@@ -190,7 +189,7 @@ func (c *client) fetchActiveSessions(ctx context.Context) ([]Session, error) {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		q := url.Values{"limit": {"100"}, "statuses": {"idle", "running", "rescheduling"}}
+		q := url.Values{"limit": {"100"}, "statuses[]": {"idle", "running", "rescheduling"}}
 		if page != "" {
 			q.Set("page", page)
 		}
@@ -200,11 +199,11 @@ func (c *client) fetchActiveSessions(ctx context.Context) ([]Session, error) {
 		}
 		out = append(out, p.Data...)
 		if p.NextPage == "" {
-			break
+			return out, nil
 		}
 		page = p.NextPage
 	}
-	return out, nil
+	return out, errListPageLimit
 }
 
 // fetchSessionsByMemoryStore lists sessions whose resources include the given memory
@@ -249,13 +248,14 @@ const requiresAction = "requires_action"
 // event paused on requires_action, plus how many event ids are blocking. The decode is
 // structural-only (sessionEvent declares no content field).
 //
-// Ordering: the CMA list family is newest-first (the convention every sibling list in
-// this package documents), so the FIRST status_idle in the page is the latest idle and
-// decides; older idles are superseded. The probe runs event-driven off the
-// session.status_idled webhook, so the just-fired idle sits at the head of the page.
+// Ordering: the event list is chronological unless it is asked for order=desc, so the probe
+// asks for the idle events alone, newest first: the FIRST one is the latest idle and decides;
+// older idles are superseded.
 func (c *client) fetchAwaitingConfirmation(ctx context.Context, sessionID string) (blocking int, awaiting bool, err error) {
 	var p sessionEventPage
-	if err := c.getJSON(ctx, "/v1/sessions/"+sessionID+"/events", nil, &p); err != nil {
+	if err := c.getJSON(ctx, "/v1/sessions/"+sessionID+"/events", url.Values{
+		"order": {"desc"}, "types[]": {"session.status_idle"}, "limit": {"1"},
+	}, &p); err != nil {
 		return 0, false, err
 	}
 	for _, ev := range p.Data {

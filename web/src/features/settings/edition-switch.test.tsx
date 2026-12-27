@@ -8,6 +8,7 @@ import { renderIntel, screen, waitFor, within } from '@/test/intel'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { toast } from '@/components/ui/toaster'
+import { consoleApi, type HealthSummaryDTO } from '@/features/console/api'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
@@ -57,6 +58,10 @@ const switching: EngineUpdate = {
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
+  // Updates also reads the engine's automatic check; none has run here.
+  vi.spyOn(consoleApi, 'healthSummary').mockResolvedValue(
+    {} as HealthSummaryDTO,
+  )
 })
 
 describe('Switch to the licensed edition', () => {

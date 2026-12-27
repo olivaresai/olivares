@@ -103,3 +103,8 @@ session-cockpit:transcript:read
 The session cockpit
 session_cockpit_console_audit_index
 session_cockpit_runtime_session_original
+
+# ⛔ ONE DR DESCRIPTION JOINS: cmd/olivares/dr_entries.go declares every data-directory entry
+# so `olivares dr backup` preserves a paid install's `session-cockpit` folder as data without
+# classifying it as unknown content. It is a manifest text string, not a route or capability.
+as a data tree, as it is: the session cockpit's folder an Olivares AI Engineer or Olivares AI Business install left, so a paid install that serves the restored data directory finds its nodes, enrollments, node CA and policies

@@ -195,7 +195,7 @@ func TestBlastRadiusPolicyDecideEdgeCasesP15(t *testing.T) {
 			diff:        NewDiff(nil, []ChangeItem{uDest}, nil, false, "", ""),
 			intent:      IntentApply,
 			wantAllowed: false,
-			wantSub:     "blast-radius threshold",
+			wantSub:     "set blast_radius.max_apply_destructive to 1 or more",
 		},
 		{
 			name:        "raised threshold allows matching destructive apply",

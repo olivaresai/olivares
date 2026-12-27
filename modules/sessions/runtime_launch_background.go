@@ -63,6 +63,7 @@ type preparingProcess struct {
 	mu       sync.Mutex
 	inner    Process
 	resolved bool
+	refused  error // why the start may not go on (refuse)
 }
 
 func newPreparingProcess(cancelSetup context.CancelFunc) *preparingProcess {
@@ -95,6 +96,27 @@ func (p *preparingProcess) resolve(proc Process) {
 		}
 		close(p.out)
 	}()
+}
+
+// refuse ends the setup and makes err the start's failure. It reports false for a start that
+// resolved already: what it resolved to is stopped as any session's process is.
+func (p *preparingProcess) refuse(err error) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.resolved {
+		return false
+	}
+	if p.refused == nil {
+		p.refused = err
+	}
+	p.cancelSetup()
+	return true
+}
+
+func (p *preparingProcess) refusal() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.refused
 }
 
 func (p *preparingProcess) current() Process {
@@ -242,6 +264,14 @@ func newBackgroundLaunch(ctx, runCtx context.Context) *backgroundLaunch {
 	}
 }
 
+// abandon ends a start that is refused before its setup begins: there is no process, and
+// nobody waits for one any more.
+func (b *backgroundLaunch) abandon() {
+	b.cancelSetup()
+	b.pp.resolve(nil)
+	close(b.pp.settled)
+}
+
 // canceled is the check before the tool starts: the setup's own context, and the
 // request's while the request is still being waited for.
 func (b *backgroundLaunch) canceled() error {
@@ -317,6 +347,10 @@ func (m *Module) runBackgroundLaunch(b *backgroundLaunch) launchResult {
 	// The lease as the queue renewed it while the start waited.
 	m.leaseRenewed(b.lr, b.p.launchLease)
 	b.pp.resolve(proc)
+	// A refusal that came while the tool was starting found no process to stop: this one.
+	if err := b.pp.refusal(); err != nil {
+		return m.failBackgroundLaunch(b, proc, backgroundFolderStage, err)
+	}
 	dto, err := b.finish(proc)
 	return launchResult{dto, err}
 }
@@ -376,13 +410,16 @@ func (m *Module) judgeBackgroundFolder(b *backgroundLaunch) (*resolvedWorkspace,
 // the failed (or, for a stop that asked for it, stopped) row, as for any other process.
 // A process the failed setup left behind is the session's process until it is gone.
 func (m *Module) failBackgroundLaunch(b *backgroundLaunch, proc Process, stage string, lerr error) launchResult {
+	// What a setup left behind is read from its own end, also when a refusal ended it.
+	launchErr, setupProcess := lerr, stage == worktreeSetupStage
+	if err := b.pp.refusal(); err != nil {
+		stage, lerr = backgroundFolderStage, err
+	}
 	failure := launchFailedErr(stage, lerr)
 	m.warnf("session launch failed", "run_ref", b.runRef, "reason", launchLogReason(stage, lerr))
-	b.p.startTicket.release()
 	lr := b.lr
 	lr.mu.Lock()
-	lr.launchErr = lerr
-	lr.setupProcess = stage == worktreeSetupStage
+	lr.launchErr, lr.setupProcess = launchErr, setupProcess
 	var canceled *startCanceledErr
 	switch {
 	case lr.stopRequested:
@@ -406,6 +443,7 @@ func (m *Module) failBackgroundLaunch(b *backgroundLaunch, proc Process, stage s
 	}
 	stopped, stopErr := m.teardownLiveWithContext(b.wctx, lr)
 	if stopped {
+		b.p.startTicket.release()
 		m.awaitFinalize(lr)
 	}
 	return launchResult{err: errors.Join(failure, stopErr)}

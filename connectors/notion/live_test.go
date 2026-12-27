@@ -85,7 +85,7 @@ func TestNotionDeltaListParsesSearch(t *testing.T) {
 		t.Errorf("Changes[0].Title = %q, want Architecture Overview", c0.DocRef.Title)
 	}
 	// ResumeToken should be the most recently edited changed page; NextToken is
-	// empty because this implementation does not paginate Notion search results.
+	// empty because every page of the search is read in the call.
 	if page.NextToken != "" {
 		t.Errorf("NextToken = %q, want empty", page.NextToken)
 	}

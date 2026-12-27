@@ -44,7 +44,10 @@ func (m *Module) finishInterruptedTurn(ctx context.Context, lr *liveRun, id mode
 
 func (m *Module) logInterruptFailure(ctx context.Context, w http.ResponseWriter, ref, stage string, err error) bool {
 	class := "interrupt_failed"
-	if _, body, known := api.StoreErrorBody(err); known {
+	// Asked before the body is built: the body logs an error the mapping does not know, and
+	// this line says that one's class and never its text, which may hold the session's content.
+	if _, _, known := api.StoreErrorStatusForRequest(ctx, err); known {
+		_, body, _ := api.StoreErrorBodyForRequest(ctx, err)
 		if envelope, ok := body["error"].(map[string]string); ok {
 			class = envelope["code"]
 		}
@@ -91,7 +94,7 @@ func (m *Module) writeInterruptError(ctx context.Context, w http.ResponseWriter,
 		writeRunErr(w, r, err)
 		return
 	}
-	status, _, known := api.StoreErrorBody(err)
+	status, _, known := api.StoreErrorStatusForRequest(ctx, err)
 	if known {
 		writeRunErr(w, r, err)
 		return

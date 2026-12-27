@@ -22,7 +22,7 @@ func newPinecone(t *testing.T, fn func(method, path string, body map[string]any)
 func TestPineconeRankHonorsCandidateSetAndMapsScores(t *testing.T) {
 	p, d := newPinecone(t, func(method, path string, body map[string]any) (int, any) {
 		switch {
-		case method == "POST" && path == "/vectors/fetch":
+		case method == "GET" && path == "/vectors/fetch":
 			return 200, map[string]any{"vectors": map[string]any{}}
 		case method == "POST" && path == "/vectors/upsert":
 			return 200, map[string]any{"upsertedCount": 3}
@@ -76,7 +76,7 @@ func TestPineconeRankUpsertsOnlyMissing(t *testing.T) {
 	var upsertedCount int
 	p, _ := newPinecone(t, func(method, path string, body map[string]any) (int, any) {
 		switch {
-		case method == "POST" && path == "/vectors/fetch":
+		case method == "GET" && path == "/vectors/fetch":
 			return 200, map[string]any{"vectors": map[string]any{
 				"a": map[string]any{"id": "a"},
 			}}

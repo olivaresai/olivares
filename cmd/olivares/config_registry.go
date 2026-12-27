@@ -53,6 +53,7 @@ var exactConfigEnvKeys = []string{
 	// --strict. Unset, empty, "0" and anything else all mean "no".
 	"OLIVARES_ALLOW_CLEARTEXT",
 	"OLIVARES_APPROVAL_BRIDGE_CONFIG",
+	"OLIVARES_APPROVAL_ESCALATION_CONFIG", // Business input; a Community serve refuses it by name
 	"OLIVARES_APPROVAL_SWEEP_INTERVAL",
 	"OLIVARES_AUDIT_ARCHIVE_CONFIG",
 	"OLIVARES_AUDIT_ARCHIVE_DIR",
@@ -70,8 +71,7 @@ var exactConfigEnvKeys = []string{
 	// verbs display the value without opening a referenced file. OLIVARES_DURABLE and
 	// OLIVARES_DURABLE_DEDUP stay unregistered: they are JetStream resource names, not keys.
 	"OLIVARES_AUDIT_LEGALHOLD_RECONCILE",
-	// read at boot (auditspool.go:97) to select the metadata-commitment write
-	// rule. The registry's OLIVARES_AUDIT_ARCHIVE_ prefix does not reach it.
+	// Read at boot (auditspool.go:97) to select the metadata-commitment write rule.
 	"OLIVARES_AUDIT_META_BLINDING",
 	"OLIVARES_AUDIT_SIGNING_KEY",
 	"OLIVARES_AUDIT_SIGNING_KEY_FILE",
@@ -134,6 +134,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_DECOY_CREDENTIALS_CONFIG", // T9 addon_airs input, see OLIVARES_COMPUTER_USE_CONFIG
 	"OLIVARES_DEPLOY_EXECUTOR_CONFIG",
 	"OLIVARES_DR_KEK_FILE",
+	"OLIVARES_DR_LEAVE_OUT",
 	"OLIVARES_DR_OFFSITE_ACCESS_KEY_ID_FILE",
 	"OLIVARES_DR_OFFSITE_BUCKET",
 	"OLIVARES_DR_OFFSITE_ENDPOINT",
@@ -328,6 +329,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_PG_POOL_MODE",
 	"OLIVARES_PII_TOKENS_CONFIG", // addon_airs input, see OLIVARES_COMPUTER_USE_CONFIG
 	"OLIVARES_PIV_CONFIG",
+	"OLIVARES_PLAIN_HTTP_BEHIND_PROXY",
 	"OLIVARES_POLICY_MAX_STALENESS",
 	"OLIVARES_POLICY_SIGNING_KEY",
 	"OLIVARES_POLICY_SIGNING_KEY_FILE",
@@ -390,6 +392,8 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_SESSION_TMP_MAX",
 	"OLIVARES_SESSION_WORKTREE_BRANCH_PREFIX",
 	"OLIVARES_SESSION_WORKTREE_DIR",
+	"OLIVARES_SETUP_TOKEN",
+	"OLIVARES_SETUP_TOKEN_FILE",
 	"OLIVARES_SIEM_FORWARD_INTERVAL",
 	"OLIVARES_SOURCES_CONFIG",
 	"OLIVARES_SSO_PROTOCOL",
@@ -432,15 +436,17 @@ var exactConfigEnvKeys = []string{
 // prefixConfigEnvKeys covers families whose members are constructed at runtime or
 // passed to child processes. Concrete members remain above so the grep-derived
 // contract is reviewable; prefixes admit valid dynamically constructed members.
+//
+// A family whose members are all named above is not here: under a prefix a name that
+// nothing reads counts as recognized, and OLIVARES_AUDIT_ARCHIVE_LEGAL_HOLD, which a
+// guide gave, passed `config validate` and a start while no archived segment was held.
 var prefixConfigEnvKeys = []string{
-	"OLIVARES_AUDIT_ARCHIVE_",
-	// the Codex hook family — the exact twin of OLIVARES_HOOK_PEP_ below, which
-	// has been a registered prefix all along. The Codex PEP server config
+	// The Codex hook family — the twin of the OLIVARES_HOOK_PEP_ keys above, which
+	// have been registered all along. The Codex PEP server config
 	// (codexhookpepserver.go:59) and the six hook-client keys (cmd_codexhook.go) were
 	// all reported "unrecognized" by the same boot that mounts them. One tier-1
 	// integration registered and its tier-2 twin not is the shape a registry drifts in.
 	"OLIVARES_CODEX_HOOK_",
-	"OLIVARES_DR_OFFSITE_",
 	"OLIVARES_EMBEDDINGS_",
 	// And the same case once more, now with Grok (2026-08-19): seven keys read
 	// —six in cmd_grokhook.go and OLIVARES_GROK_HOOK_PEP_CONFIG in grokhookpepserver.go— and
@@ -448,16 +454,11 @@ var prefixConfigEnvKeys = []string{
 	// that set them. Third time that a hook family arrives without its prefix. It goes HERE and not
 	// next to its Codex twin because the list is SORTED and a test checks that.
 	"OLIVARES_GROK_HOOK_",
-	"OLIVARES_HOOK_PEP_",
 	"OLIVARES_KEY_WRAP_",
-	"OLIVARES_LEDGER_KMS_",
-	"OLIVARES_OIDC_",
 	"OLIVARES_OTEL_",
 	"OLIVARES_SAML_",
 	"OLIVARES_SECRETREF_",
 	"OLIVARES_SESSION_RUNTIME_",
-	"OLIVARES_VECTOR_",
-	"OLIVARES_WIF_",
 }
 
 var (

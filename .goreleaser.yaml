@@ -340,7 +340,7 @@ homebrew_casks:
     # `.Env.PUBLISH_HOMEBREW` renders with missingkey=error: an unclassified caller fails.
     skip_upload: '{{ if eq .Env.PUBLISH_HOMEBREW "true" }}false{{ else if and (eq .Env.PUBLISH_HOMEBREW "auto") (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}false{{ else }}true{{ end }}'
     homepage: https://olivares.ai
-    description: "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser."
+    description: "Olivares AI Community: one AI server for several people. Run Claude Code, Antigravity, OpenCode, Codex and local models on a Linux machine you own, and work with them from the browser."
     caveats: |
       Listens on every interface by default: TLS on, no default credentials, and the
       engine prints a one-time setup token on first boot. To keep it on this machine:
@@ -390,6 +390,10 @@ dockers:
       - "--label=org.opencontainers.image.created={{ .CommitDate }}"
       - "--label=org.opencontainers.image.licenses=AGPL-3.0-only"
       - "--label=org.opencontainers.image.source={{ .Env.SOURCE_REPOSITORY_URL }}"
+      # Artifact Hub reads these two from the Community image, so they point at the public
+      # repository's files at this release tag (raw files, never the HTML pages).
+      - "--label=io.artifacthub.package.readme-url={{ replace .Env.SOURCE_REPOSITORY_URL \"https://github.com/\" \"https://raw.githubusercontent.com/\" }}/{{ .Tag }}/README.md"
+      - "--label=io.artifacthub.package.logo-url={{ replace .Env.SOURCE_REPOSITORY_URL \"https://github.com/\" \"https://raw.githubusercontent.com/\" }}/{{ .Tag }}/.github/assets/olivares-icon-badge.svg"
 
   # Base image, arm64 (Graviton / Apple Silicon). Same Dockerfile.release; goreleaser
   # feeds it the arm64 binary (ids + goarch). Combined with the amd64 image into a
@@ -429,6 +433,10 @@ dockers:
       - "--label=org.opencontainers.image.created={{ .CommitDate }}"
       - "--label=org.opencontainers.image.licenses=AGPL-3.0-only"
       - "--label=org.opencontainers.image.source={{ .Env.SOURCE_REPOSITORY_URL }}"
+      # Artifact Hub reads these two from the Community image, so they point at the public
+      # repository's files at this release tag (raw files, never the HTML pages).
+      - "--label=io.artifacthub.package.readme-url={{ replace .Env.SOURCE_REPOSITORY_URL \"https://github.com/\" \"https://raw.githubusercontent.com/\" }}/{{ .Tag }}/README.md"
+      - "--label=io.artifacthub.package.logo-url={{ replace .Env.SOURCE_REPOSITORY_URL \"https://github.com/\" \"https://raw.githubusercontent.com/\" }}/{{ .Tag }}/.github/assets/olivares-icon-badge.svg"
 
 
 # Manifest lists so the BARE tags resolve to a multi-arch image. Without these the

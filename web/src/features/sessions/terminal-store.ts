@@ -75,9 +75,12 @@ export interface TerminalView {
   shell?: string
   /** The shell ended with a server restart; the server keeps its history until it is closed. */
   restarted?: boolean
+  /** The shell ended because a legal hold was placed on its folder; translated by the console. */
+  endedLegalHold?: boolean
   /**
-   * Why the shell ended before it took any input, in the exit frame's words. The server keeps
-   * such a terminal, ended, for ten minutes or until it is closed.
+   * Why the shell ended, in the exit frame's words (a server restart and legal_hold aside,
+   * which are translated codes): a shell that ended before it took any input, which the server
+   * keeps, ended, for ten minutes or until it is closed.
    */
   endedWhy?: string
 }
@@ -90,6 +93,10 @@ const SCROLLBACK_LINES = 10_000
 const RESTART_REASON = 'the server restarted'
 /** How an exit frame's reason starts for a shell that ended before it took any input. */
 const ENDED_BEFORE_INPUT = 'the shell ended before it took any input'
+/** Exit frame reason code for a shell closed because a legal hold was placed on its folder. */
+const LEGAL_HOLD_REASON = 'legal_hold'
+/** Exit frame reasons that are codes, not words for a person: the plain end is shown. */
+const CODE_REASONS = new Set(['access_revoked', 'access_unverified'])
 /** How long after the person last acted in a terminal a program may set the clipboard. */
 const CLIPBOARD_GESTURE_MS = 5000
 
@@ -490,17 +497,30 @@ export class TerminalController {
 
   // A shell a server restart ended leaves its history there until the person closes the
   // terminal, and so does one that ended before it took any input (for ten minutes), so
-  // their id stays: closing it has the server forget the terminal. The reason is the exit
-  // frame's; none for an end the stream did not explain.
+  // their id stays: closing it has the server forget the terminal. Any other end the server
+  // explained (a legal hold placed on the folder) is shown with its reason; the server has
+  // already forgotten that terminal. The reason is the exit frame's; none for an end the
+  // stream did not explain.
   private end(code: number | null, reason?: string) {
     const restarted = reason === RESTART_REASON
-    const endedWhy = reason?.startsWith(ENDED_BEFORE_INPUT) ? reason : undefined
+    const endedLegalHold = reason === LEGAL_HOLD_REASON
+    const endedWhy =
+      reason && !restarted && !endedLegalHold && !CODE_REASONS.has(reason)
+        ? reason
+        : undefined
     this.stream?.abort()
     this.stream = null
-    if (!restarted && !endedWhy) this.serverId = null
+    if (!restarted && !reason?.startsWith(ENDED_BEFORE_INPUT))
+      this.serverId = null
     this.unsent = ''
     this.queued = []
-    this.set({ state: 'ended', exitCode: code, restarted, endedWhy })
+    this.set({
+      state: 'ended',
+      exitCode: code,
+      restarted,
+      endedLegalHold,
+      endedWhy,
+    })
   }
 
   // Reads the output until the shell ends. A dropped connection is retried, from the offset

@@ -46,6 +46,7 @@
     "withheld": "Visible solo para administradores de destinos",
     "noMergeBases": "Ninguna",
     "bindingHint": "Los push se quedan bajo el prefijo de push, y las pull requests y las fusiones solo van a las bases de fusión. El motor comprueba que ambas vinculaciones estén aprobadas en el espacio de trabajo cada vez que se envía una solicitud.",
+    "networkHint": "Si este repositorio está en HTTP o HTTPS, una sesión de este espacio de trabajo con la red limitada puede llegar a todo su servidor en ese puerto, no solo a este repositorio.",
     "actions": "Acciones",
     "administration": "Administración del destino",
     "notHeld": "Permiso no concedido",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "El repositorio está fuera de los propietarios que permite la vinculación de credencial.",
     "runtime_credential_refused": "La credencial de runtime de una sesión no puede publicar. Actúa con tu propia credencial.",
     "scoped_grant_required": "Esta acción necesita una concesión acotada sobre este destino.",
-    "secret_detected": "El commit contiene algo que parece una credencial, así que no se envió nada. Quítalo del commit y vuelve a hacer la solicitud.",
+    "secret_detected": "Lo que se enviaría contiene algo que parece una credencial, así que no se envió nada.",
     "secret_scan_unavailable": "No se pudo comprobar si el commit contiene credenciales, así que no se publicó nada.",
     "separation_of_duty": "Iniciaste la sesión que creó este cambio. Pide a otra persona que lo revise y lo fusione.",
     "session_source_refused": "La ejecución de sesión no está en el espacio de trabajo de este destino, o su carpeta no es un repositorio del que el motor pueda traer commits.",
@@ -230,6 +231,10 @@
     "session_required": "Una publicación al remoto propio de una carpeta viene de una sesión: indica la ejecución de la sesión que publica.",
     "invalid_pull_request_url": "El enlace no es la dirección de una pull request de un repositorio aprobado.",
     "pull_request_not_found": "El host no tiene esa pull request, o la credencial aprobada no puede verla."
+  },
+  "secret": {
+    "amend": "Está en {{path}}. Quítala del archivo, corrige el commit (git commit --amend) y vuelve a intentarlo.",
+    "rewrite": "El commit {{commit}} la añade en {{path}}. Reescríbelo sin ella (git rebase -i {{commit}}~1, o git rebase -i --root si es el primero) y vuelve a intentarlo. Si la quitas en un commit posterior, se queda en el historial. Si el remoto ya tiene ese commit, déjalo como está: pon la rama al día con el remoto y vuelve a intentarlo."
   },
   "commitRefused": {
     "read_only": "La carpeta de la sesión es de solo lectura, o tu acceso a ella está restringido, así que el commit no puede escribirse ahí.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Abrir la pull request",
     "awaitingTitle": "Esperando la aprobación de otra persona",
     "awaitingBody": "Tus cambios están confirmados. Otra persona debe aprobar el push (aprobación {{id}}) antes de que salga. Cuando lo haya hecho, entrega de nuevo.",
+    "awaitingSecret": "El push espera porque contiene algo que parece una credencial. Una aprobación la envía tal cual.",
     "again": "Entregar de nuevo",
     "incompleteTitle": "La entrega no terminó",
     "incompletePush": "El push de <branch /> no se aplicó ({{state}}). Revisa las intenciones de este destino y entrega de nuevo.",
@@ -386,6 +392,8 @@
     "pushTruncated": "Hay más confirmaciones en la rama de las que muestra esta lista."
   },
   "refusalReasons": {
+    "base_not_in_folder": "La rama de destino de este cambio tiene en el servidor Git commits que la carpeta de la sesión no tiene, así que no se pueden comparar. Haz fetch y merge de esa rama en la carpeta (o rebase sobre ella) y vuelve a publicar.",
+    "branch_not_in_folder": "La rama ya tiene en el servidor Git commits que la carpeta de la sesión no tiene. No se ha sobrescrito nada. Haz fetch y merge de esa rama en la carpeta, o trabaja en una rama con otro nombre, y vuelve a publicar.",
     "nothing_of_this_session": "No queda nada que esta sesión haya cambiado para hacer commit. Los otros cambios de la carpeta no los hizo esta sesión y siguen sin commit."
   }
 }

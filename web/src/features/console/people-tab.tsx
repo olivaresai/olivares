@@ -72,6 +72,7 @@ import {
   PersonAccounts,
   type OwnedAccount,
 } from '@/features/home/person-accounts'
+import { SecondPersonStopsSessions } from '@/features/posture/host-refusal'
 import { isEngineEmail } from '@/lib/email'
 import { useAuth } from '@/lib/auth/context'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
@@ -1756,6 +1757,7 @@ function OnboardForm({
       </DialogHeader>
 
       <div className="flex flex-col gap-4">
+        <SecondPersonStopsSessions />
         <Field
           label={t('console:people.email')}
           htmlFor="ob-email"

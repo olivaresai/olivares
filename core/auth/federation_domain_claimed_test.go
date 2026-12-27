@@ -50,7 +50,7 @@ func TestAClaimedDomainNamesWhatHoldsIt(t *testing.T) {
 	}
 	keycloak := oidcDomains("https://keycloak.corp.example/realms/corp", false, "corp.example")
 	_, err := f.service.PutConfigIdP(ctx, f.super, f.tenant, "keycloak", keycloak)
-	contains(t, refusal(t, err), `"corp.example"`, `this organization's directory "Larkspur LDAP"`, "user federation", "Global scope")
+	contains(t, refusal(t, err), `"corp.example"`, `this organization's directory "Larkspur LDAP"`, "user federation", "disable the directory", "Global scope")
 
 	sso := oidcDomains("https://sso.corp.example", false, "sso.example")
 	ssoName := "Larkspur SSO"

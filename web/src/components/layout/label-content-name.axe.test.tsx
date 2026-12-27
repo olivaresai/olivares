@@ -5,8 +5,8 @@
 // WCAG 2.5.3 Label in Name, as axe-core's label-content-name-mismatch measures it: a
 // control's visible text is part of its accessible name. These are the controls the
 // console audit found failing it on every page: the account button, the workspace
-// card, the recent-work rows of Now and the fingerprint chips of the audit table; and
-// the account button again in the open sidebar, where it also shows the name and the role.
+// card, the recent-work rows and the folder rows of Now and the fingerprint chips of the
+// audit table; and the account button again in the open sidebar, where it also shows the name and the role.
 // The negative fixture proves the rule runs here and is not clean by construction.
 import axe from 'axe-core'
 import type { ReactNode } from 'react'
@@ -14,6 +14,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen } from '@/test/intel'
 import { HashChip } from '@/features/_intel'
 import { RecentWork } from '@/features/home/recent-work'
+import { YourFolders } from '@/features/home/your-folders'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { mergeSessions } from '@/features/sessions/provenance'
 import { UserMenu } from './user-menu'
 import { WorkspaceSwitcher } from './workspace-switcher'
@@ -145,6 +147,38 @@ describe('visible text is part of the accessible name (WCAG 2.5.3)', () => {
     expect(await screen.findByTestId('home-recent-row')).toHaveAccessibleName(
       /Filed PR 7723/,
     )
+    expect(await mismatches(container)).toEqual([])
+  })
+
+  it('the folder row, with a name and with its path alone', async () => {
+    const folder = {
+      max_read_bytes: 0,
+      dlp_mode: 'off',
+      state: 'active',
+      mount_mode: 'rw',
+    }
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({
+      items: [
+        {
+          ...folder,
+          workspace_ref: 'ws-mine',
+          name: 'My files',
+          root_path: '/srv/mine',
+        },
+        {
+          ...folder,
+          workspace_ref: 'ws-path',
+          root_path: '/srv/finance/contracts',
+          mount_mode: 'ro',
+        },
+      ],
+      has_more: false,
+    } as never)
+    const { container } = renderIntel(<YourFolders />)
+    expect(
+      await screen.findByRole('button', { name: 'My files Can work Start' }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toHaveLength(2)
     expect(await mismatches(container)).toEqual([])
   })
 

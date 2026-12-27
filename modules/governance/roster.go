@@ -34,22 +34,25 @@ type RosterReport struct {
 	Note            string                  `json:"note,omitempty"`
 }
 
-// RosterProviderFailure identifies one identity source that could not be snapshotted.
+// RosterProviderFailure is one identity source that a roster sync could not read: which one it
+// is in the configuration, and why, in words this server wrote.
 //
-// Provider is the connector's Go type (e.g. "*conjur.Connector"), not a configured
-// name: GraphProvider carries no name, and adding one to a public interface for a
-// diagnostic would make every implementer pay for it. The type is enough to tell an
-// operator WHICH connector to look at, which is the question this field answers.
-//
-// Reason is deliberately FIXED and carries no error text. Before this change the route
-// answered a generic "identity source snapshot failed" and put the real error in the
-// debug log, and that disclosure posture is not what is being changed here: a directory
-// error can carry a host, a DN or a token fragment. This change is about AVAILABILITY —
-// one dead source no longer kills the others — and it would be a poor trade to buy that
-// by leaking what the old 502 was careful not to say. The detail stays in the log.
+// The error itself stays in the log. A directory's error can carry a host, a DN or a fragment
+// of a token, and this answer goes to whoever may ask for a sync.
 type RosterProviderFailure struct {
+	// Name and Kind are those of the source's entry in the configuration.
+	Name string `json:"name,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	// Provider is the Go type of the connector, e.g. "*conjur.Source".
 	Provider string `json:"provider"`
-	Reason   string `json:"reason"`
+	// Class is why it could not be read, one of a closed set: credential, forbidden,
+	// not_found, limit_exceeded, http_status, dns, tls, timeout, connection_refused,
+	// unreachable, invalid_answer, or other when only the log says it.
+	Class string `json:"class"`
+	// HTTPStatus is the status the source answered, when it answered one.
+	HTTPStatus int `json:"http_status,omitempty"`
+	// Reason says the class in words.
+	Reason string `json:"reason"`
 }
 
 // identityByExternalID resolves a core Identity by external_id with the bridge's

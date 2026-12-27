@@ -267,6 +267,67 @@ func egressSeedDescriptor() model.EntityDescriptor {
 	}
 }
 
+// subscriptionDescriptor is a subscription: its signing secret and delivery credential are sealed.
+func subscriptionDescriptor() model.EntityDescriptor {
+	return model.EntityDescriptor{
+		Kind:  SubscriptionKind,
+		Table: SubscriptionTable,
+		Fields: []model.FieldSpec{
+			{Name: ColSubName, Kind: model.KindText, Indexed: true, Principal: model.None("the subscription's display name, rendered and searched: subscription.go:143, search.go:40")},
+			{Name: ColSubEnabled, Kind: model.KindBool, Indexed: true},
+			{Name: ColSubTypes, Kind: model.KindText, Principal: model.None("a list of cataloged event types, validated at write and matched per event: subscription.go:217, capture.go:223")},
+			{Name: ColSubSources, Kind: model.KindText, Nullable: true, Principal: model.None("a list of emitter source names, matched per event: capture.go:226")},
+			{Name: ColSubEndpoint, Kind: model.KindText, Principal: model.None("the consumer URL, validated at write and dialed at delivery: subscription.go:197, dispatch.go:457")},
+			{Name: ColSubSecret, Kind: model.KindText, Principal: model.None("a sealed signing secret: subscription.go:352, dispatch.go:458")},
+			{Name: ColSubSecretHint, Kind: model.KindText, Principal: model.None("a digest prefix of the signing secret: subscription.go:701")},
+			{Name: ColSubRole, Kind: model.KindText, Principal: model.None("a closed tenant role for the per-event authorization filter: subscription.go:200, dispatch.go:456")},
+			{Name: ColSubDescription, Kind: model.KindText, Nullable: true, Principal: model.None("operator prose, rendered only: subscription.go:150")},
+			{Name: ColSubOwnerActor, Kind: model.KindText, Principal: PdeclSubscriptionOwner},
+			{Name: ColSubOwnerActorK, Kind: model.KindText, Principal: PdeclNoneActorKind},
+			{Name: ColWriterNonce, Kind: model.KindText, Nullable: true, Principal: model.None("a random per-mutation nonce stamped by the writer fence: egresswriterfence.go:244, egresswriterfence.go:273")},
+			{Name: ColSubAuthType, Kind: model.KindText, Nullable: true, Principal: model.None("a closed delivery auth-type set: subscription.go:91-96, subscription.go:230")},
+			{Name: ColSubAuthValSealed, Kind: model.KindText, Nullable: true, Principal: model.None("a sealed delivery credential: subscription.go:367, dispatch.go:469")},
+			{Name: ColSubAuthValHint, Kind: model.KindText, Nullable: true, Principal: model.None("a digest prefix of the delivery credential: subscription.go:407, subscription.go:701")},
+			{Name: ColSubAuthHeaderName, Kind: model.KindText, Nullable: true, Principal: model.None("an HTTP header name, sent at delivery: subscription.go:237, dispatch.go:468")},
+			{Name: ColSubMaxAttempts, Kind: model.KindInt, Nullable: true},
+			{Name: ColSubInitInterval, Kind: model.KindInt, Nullable: true},
+		},
+		Indexes: []model.IndexSpec{{
+			Name:    "eventing_subscription_uniq",
+			Columns: []string{model.ColTenantID, ColSubName},
+			Unique:  true,
+		}},
+	}
+}
+
+// subscriptionSinkDescriptor is a subscription's sink: its credential is sealed.
+func subscriptionSinkDescriptor() model.EntityDescriptor {
+	return model.EntityDescriptor{
+		Kind:  SubscriptionSinkKind,
+		Table: SubscriptionSinkTable,
+		Fields: []model.FieldSpec{
+			{Name: ColSinkSubRef, Kind: model.KindUUID, Principal: model.None("the id of the owning subscription, the 1:1 lookup key: sink.go:168")},
+			{Name: ColSinkKind, Kind: model.KindText, Principal: model.None("a closed sink-kind set: sink.go:90-105")},
+			{Name: ColSinkFormat, Kind: model.KindText, Nullable: true, Principal: model.None("a closed sink-format set: sink.go:116-133")},
+			{Name: ColSinkCred, Kind: model.KindText, Nullable: true, Principal: model.None("a sealed sink credential: sink.go:302, sink.go:182")},
+			{Name: ColSinkOpts, Kind: model.KindText, Nullable: true, Principal: PdeclSinkOpts},
+			{Name: ColSinkHint, Kind: model.KindText, Nullable: true, Principal: model.None("a digest prefix of the sink credential: sink.go:342-347")},
+			{Name: ColWriterNonce, Kind: model.KindText, Nullable: true, Principal: model.None("a random per-mutation nonce stamped by the writer fence: egresswriterfence.go:244, egresswriterfence.go:273")},
+		},
+		Indexes: []model.IndexSpec{{
+			Name:    "eventing_subscription_sink_uniq",
+			Columns: []string{model.ColTenantID, ColSinkSubRef},
+			Unique:  true,
+		}},
+	}
+}
+
+// SealedProjections are the entities that hold values sealed under the eventing key, for a
+// reader of an existing installation that counts them (an offline extension reader).
+func SealedProjections() []model.EntityDescriptor {
+	return []model.EntityDescriptor{subscriptionDescriptor(), subscriptionSinkDescriptor()}
+}
+
 // EgressCompatProjections are the entities the egress compatibility report reads, for a reader
 // of an existing installation that registers them in memory only (an offline extension reader).
 func EgressCompatProjections() []model.EntityDescriptor {
@@ -295,35 +356,7 @@ func egressWriterFenceControl() store.RolloutControl {
 func Register(reg store.ExtensionRegistry) error {
 	for _, d := range []model.EntityDescriptor{
 		revisionDescriptor(),
-		{
-			Kind:  SubscriptionKind,
-			Table: SubscriptionTable,
-			Fields: []model.FieldSpec{
-				{Name: ColSubName, Kind: model.KindText, Indexed: true, Principal: model.None("the subscription's display name, rendered and searched: subscription.go:143, search.go:40")},
-				{Name: ColSubEnabled, Kind: model.KindBool, Indexed: true},
-				{Name: ColSubTypes, Kind: model.KindText, Principal: model.None("a list of cataloged event types, validated at write and matched per event: subscription.go:217, capture.go:223")},
-				{Name: ColSubSources, Kind: model.KindText, Nullable: true, Principal: model.None("a list of emitter source names, matched per event: capture.go:226")},
-				{Name: ColSubEndpoint, Kind: model.KindText, Principal: model.None("the consumer URL, validated at write and dialed at delivery: subscription.go:197, dispatch.go:457")},
-				{Name: ColSubSecret, Kind: model.KindText, Principal: model.None("a sealed signing secret: subscription.go:352, dispatch.go:458")},
-				{Name: ColSubSecretHint, Kind: model.KindText, Principal: model.None("a digest prefix of the signing secret: subscription.go:701")},
-				{Name: ColSubRole, Kind: model.KindText, Principal: model.None("a closed tenant role for the per-event authorization filter: subscription.go:200, dispatch.go:456")},
-				{Name: ColSubDescription, Kind: model.KindText, Nullable: true, Principal: model.None("operator prose, rendered only: subscription.go:150")},
-				{Name: ColSubOwnerActor, Kind: model.KindText, Principal: PdeclSubscriptionOwner},
-				{Name: ColSubOwnerActorK, Kind: model.KindText, Principal: PdeclNoneActorKind},
-				{Name: ColWriterNonce, Kind: model.KindText, Nullable: true, Principal: model.None("a random per-mutation nonce stamped by the writer fence: egresswriterfence.go:244, egresswriterfence.go:273")},
-				{Name: ColSubAuthType, Kind: model.KindText, Nullable: true, Principal: model.None("a closed delivery auth-type set: subscription.go:91-96, subscription.go:230")},
-				{Name: ColSubAuthValSealed, Kind: model.KindText, Nullable: true, Principal: model.None("a sealed delivery credential: subscription.go:367, dispatch.go:469")},
-				{Name: ColSubAuthValHint, Kind: model.KindText, Nullable: true, Principal: model.None("a digest prefix of the delivery credential: subscription.go:407, subscription.go:701")},
-				{Name: ColSubAuthHeaderName, Kind: model.KindText, Nullable: true, Principal: model.None("an HTTP header name, sent at delivery: subscription.go:237, dispatch.go:468")},
-				{Name: ColSubMaxAttempts, Kind: model.KindInt, Nullable: true},
-				{Name: ColSubInitInterval, Kind: model.KindInt, Nullable: true},
-			},
-			Indexes: []model.IndexSpec{{
-				Name:    "eventing_subscription_uniq",
-				Columns: []string{model.ColTenantID, ColSubName},
-				Unique:  true,
-			}},
-		},
+		subscriptionDescriptor(),
 		{
 			Kind:  EventKind,
 			Table: EventTable,
@@ -385,24 +418,7 @@ func Register(reg store.ExtensionRegistry) error {
 				Unique:  true,
 			}},
 		},
-		{
-			Kind:  SubscriptionSinkKind,
-			Table: SubscriptionSinkTable,
-			Fields: []model.FieldSpec{
-				{Name: ColSinkSubRef, Kind: model.KindUUID, Principal: model.None("the id of the owning subscription, the 1:1 lookup key: sink.go:168")},
-				{Name: ColSinkKind, Kind: model.KindText, Principal: model.None("a closed sink-kind set: sink.go:90-105")},
-				{Name: ColSinkFormat, Kind: model.KindText, Nullable: true, Principal: model.None("a closed sink-format set: sink.go:116-133")},
-				{Name: ColSinkCred, Kind: model.KindText, Nullable: true, Principal: model.None("a sealed sink credential: sink.go:302, sink.go:182")},
-				{Name: ColSinkOpts, Kind: model.KindText, Nullable: true, Principal: PdeclSinkOpts},
-				{Name: ColSinkHint, Kind: model.KindText, Nullable: true, Principal: model.None("a digest prefix of the sink credential: sink.go:342-347")},
-				{Name: ColWriterNonce, Kind: model.KindText, Nullable: true, Principal: model.None("a random per-mutation nonce stamped by the writer fence: egresswriterfence.go:244, egresswriterfence.go:273")},
-			},
-			Indexes: []model.IndexSpec{{
-				Name:    "eventing_subscription_sink_uniq",
-				Columns: []string{model.ColTenantID, ColSinkSubRef},
-				Unique:  true,
-			}},
-		},
+		subscriptionSinkDescriptor(),
 		egressExceptionDescriptor(),
 		egressSeedDescriptor(),
 		writerAttestDescriptor(),

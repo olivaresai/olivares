@@ -198,11 +198,7 @@ function RowState({ approval }: { approval: ApprovalDTO }) {
           {t('approvals.rejectedCount', { count: approval.reject_count })}
         </span>
       ) : null}
-      {approval.escalated ? (
-        <Badge variant="warning" title={t('approvals.escalatedHint')}>
-          {t('approvals.escalatedBadge')}
-        </Badge>
-      ) : null}
+      {approval.escalated ? <EscalatedBadge approval={approval} /> : null}
       {/* An expired request says so with the time the engine stored (acceptance: a no-expiry
           policy has no expires_at, but the bounded wait still ends it). */}
       {expiredAt ? (
@@ -218,10 +214,31 @@ function RowState({ approval }: { approval: ApprovalDTO }) {
   )
 }
 
+/** An escalated request, and the group that was asked to decide it where one was. */
+export function EscalatedBadge({ approval }: { approval: ApprovalDTO }) {
+  const { t } = useTranslation('governance')
+  const group = approval.escalated_to
+  return (
+    <Badge
+      variant="warning"
+      className="max-w-full"
+      title={t('approvals.escalatedHint')}
+    >
+      <span className="truncate">
+        {group
+          ? t('approvals.escalatedTo', { group })
+          : t('approvals.escalatedBadge')}
+      </span>
+    </Badge>
+  )
+}
+
 /** The state of a request, as the engine reads it. An approved one also says whether its
  * grant was spent (`consumed`): that is all the console knows of its use. */
 export function ApprovalStatusWord({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
+  if (approval.closed_by_restart)
+    return <StatusChip tone="neutral">{t('status.closedByRestart')}</StatusChip>
   if (approval.status !== 'approved')
     return <StatusBadge status={approval.status} />
   return (

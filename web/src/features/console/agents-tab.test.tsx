@@ -33,6 +33,7 @@ const { api, authState } = vi.hoisted(() => ({
     activeRole: 'owner' as string | null,
     isSuperadmin: true,
     principal: { aal: 3 } as { aal?: number } | null,
+    confinedWorkspace: null as string | null,
     can: (_p: string): boolean => true,
   },
 }))
@@ -89,6 +90,7 @@ function wrap(
 beforeEach(() => {
   vi.clearAllMocks()
   authState.can = (_p: string) => true
+  authState.confinedWorkspace = null
   api.listAgents.mockResolvedValue(emptyList)
   api.listWorkspaces.mockResolvedValue({ items: [workspace], has_more: false })
 })
@@ -173,6 +175,91 @@ describe('AgentsTab', () => {
         { tenant: 't1' },
       ),
     )
+  })
+})
+
+// The server keeps the identity of an agent that an update leaves out, and refuses a change of
+// it (or of the external ID it is found by) to who may not bind agents. The form sends a change
+// only when there is one, and offers it only to who may make it.
+describe('the identity of an agent', () => {
+  const bound = { ...agent, identity_id: 'id-1' }
+
+  async function openEdit(row: typeof agent) {
+    api.listAgents.mockResolvedValue({ items: [row], has_more: false })
+    api.updateAgent.mockResolvedValue(row)
+    const user = userEvent.setup()
+    wrap(<AgentsTab />)
+    const tr = (await screen.findByText('Build bot')).closest('tr')!
+    await user.click(within(tr).getByRole('button', { name: /row actions/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /edit/i }))
+    const dialog = await screen.findByRole('dialog')
+    const save = async () => {
+      await user.click(within(dialog).getByRole('button', { name: /save/i }))
+      await waitFor(() => expect(api.updateAgent).toHaveBeenCalledTimes(1))
+      return api.updateAgent.mock.calls[0]![1]
+    }
+    return { user, dialog, save }
+  }
+
+  it('is not sent by an edit that does not change it', async () => {
+    const { user, dialog, save } = await openEdit(bound)
+    await user.type(within(dialog).getByLabelText(/^name/i), ' 2')
+    const sent = await save()
+    expect(sent).toMatchObject({ name: 'Build bot 2', external_id: 'ext-1' })
+    expect(sent.identity_id).toBeUndefined()
+  })
+
+  it('is removed with an empty value, not by leaving it out', async () => {
+    const { user, dialog, save } = await openEdit(bound)
+    await user.clear(within(dialog).getByLabelText(/identity id/i))
+    await user.clear(within(dialog).getByLabelText(/external id/i))
+    expect(await save()).toMatchObject({ identity_id: '', external_id: '' })
+  })
+
+  it.each([
+    ['who edits agents', false, null],
+    ['an administrator confined to a department', true, 'w1'],
+  ])('is read only, with the external ID, for %s', async (_who, admin, ws) => {
+    authState.can = (permission) =>
+      admin || permission !== 'governance:identity:admin'
+    authState.confinedWorkspace = ws
+    const { dialog, save } = await openEdit(bound)
+    expect(within(dialog).getByLabelText(/identity id/i)).toBeDisabled()
+    expect(within(dialog).getByLabelText(/external id/i)).toBeDisabled()
+    expect(
+      within(dialog).getAllByText(
+        'An administrator binds an agent to an identity.',
+      ),
+    ).toHaveLength(2)
+    expect((await save()).identity_id).toBeUndefined()
+  })
+
+  it('leaves the external ID of an agent with no identity to who edits it', async () => {
+    authState.can = (permission) => permission !== 'governance:identity:admin'
+    const { user, dialog, save } = await openEdit(agent)
+    expect(within(dialog).getByLabelText(/identity id/i)).toBeDisabled()
+    const externalId = within(dialog).getByLabelText(/external id/i)
+    await user.clear(externalId)
+    await user.type(externalId, 'ext-2')
+    expect(await save()).toMatchObject({ external_id: 'ext-2' })
+  })
+
+  it('is not sent when the agent is deactivated', async () => {
+    api.listAgents.mockResolvedValue({ items: [bound], has_more: false })
+    api.updateAgent.mockResolvedValue({ ...bound, status: 'inactive' })
+    const user = userEvent.setup()
+    wrap(<AgentsTab />)
+    const row = (await screen.findByText('Build bot')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: /row actions/i }))
+    await user.click(
+      await screen.findByRole('menuitem', { name: /deactivate/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: /deactivate/i }),
+    )
+    await waitFor(() => expect(api.updateAgent).toHaveBeenCalledTimes(1))
+    expect(api.updateAgent.mock.calls[0]![1]).not.toHaveProperty('identity_id')
   })
 })
 
@@ -328,13 +415,15 @@ describe('AgentsTab — one-line rows', () => {
   // An administrator places an agent in a department: the server refuses an editor's move,
   // so the editor's form keeps the department and says who places it.
   it.each([
-    ['an editor', false],
-    ['an administrator', true],
+    ['an editor', false, false, null],
+    ['an administrator', true, true, null],
+    ['an administrator confined to a department', false, true, 'w1'],
   ])(
     'offers %s the department of an agent it edits: %s',
-    async (_who, place) => {
+    async (_who, place, admin, ws) => {
       authState.can = (permission: string) =>
-        permission !== 'membership:write' || place
+        permission !== 'membership:write' || admin
+      authState.confinedWorkspace = ws
       api.listAgents.mockResolvedValue({ items: [agent], has_more: false })
       const user = userEvent.setup()
       wrap(<AgentsTab />)
@@ -452,6 +541,36 @@ describe('AgentsTab — first work row', () => {
       empty.closest('[data-slot="empty-state"]')!.className,
       'and it takes the height rather than sitting at the top of it',
     ).toMatch(/\bflex-1\b/)
+  })
+})
+
+// The server refuses the deletion of an agent that has an identity to who may not unbind it.
+describe('AgentsTab: deleting an agent that has an identity', () => {
+  const row = { ...agent, identity_id: 'id-1' }
+
+  async function openMenu(item: typeof agent) {
+    api.listAgents.mockResolvedValue({ items: [item], has_more: false })
+    const user = userEvent.setup()
+    wrap(<AgentsTab />)
+    const tr = (await screen.findByText('Build bot')).closest('tr')!
+    await user.click(within(tr).getByRole('button', { name: /row actions/i }))
+    await screen.findByRole('menuitem', { name: /edit/i })
+    return screen.queryByRole('menuitem', { name: /^delete$/i })
+  }
+
+  it.each([
+    ['is not offered to an editor', row, false, null, false],
+    ['is offered to an administrator', row, true, null, true],
+    ['is not offered to one confined to a department', row, true, 'w1', false],
+    ['is offered to them when it has none', agent, true, 'w1', true],
+    ['is offered to an editor when it has none', agent, false, null, true],
+  ])('%s', async (_name, item, admin, ws, offered) => {
+    authState.can = (permission) =>
+      admin || permission !== 'governance:identity:admin'
+    authState.confinedWorkspace = ws
+    const remove = await openMenu(item)
+    if (offered) expect(remove).toBeInTheDocument()
+    else expect(remove).not.toBeInTheDocument()
   })
 })
 

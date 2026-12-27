@@ -22,21 +22,24 @@ import (
 // caller cannot reach another tenant's data through it. It implements
 // store.Scope.
 type tenantScope struct {
-	dispositionFault       error
-	dispositionGateHeld    *dispositionGate
-	dispositionRetryNeeded bool
-	// dispositionWaitOutside is set on a Mutate's scope: on PostgreSQL a disposition lock held
-	// elsewhere then ends the attempt (dispositionRetryNeeded) instead of waiting inside it.
-	dispositionWaitOutside bool
-	lineageWriter          *lineageWriteTracker
-	s                      *sqlStore
-	tx                     *sql.Tx
-	tenant                 model.TenantID
-	readOnly               bool                   // true in a View scope
-	audit                  *auditLog              // one chain head per transaction
-	directoryWriter        *directoryWriteTracker // shared by all protected repositories
-	bindingPoison          error                  // binding failures terminate View and prevent Mutate commit
-	authorityLocked        bool                   // prevents late SYSTEM locks after tenant authority
+	dispositionFault error
+	// The tenant's disposition lock in this transaction (lockDisposition): how it holds it; what
+	// hands on the gate it took by itself, when it ends; and, on a Mutate's scope
+	// (dispositionTry), the mode it asked for and found held, which ends the attempt instead of
+	// waiting inside it.
+	dispositionHeld    dispositionMode
+	dispositionRelease func()
+	dispositionTry     bool
+	dispositionWant    dispositionMode
+	lineageWriter      *lineageWriteTracker
+	s                  *sqlStore
+	tx                 *sql.Tx
+	tenant             model.TenantID
+	readOnly           bool                   // true in a View scope
+	audit              *auditLog              // one chain head per transaction
+	directoryWriter    *directoryWriteTracker // shared by all protected repositories
+	bindingPoison      error                  // binding failures terminate View and prevent Mutate commit
+	authorityLocked    bool                   // prevents late SYSTEM locks after tenant authority
 
 	// directoryFactLocked records that this transaction locked the tenant's
 	// directory fact (applyAuthoritySnapshot); the write seam reads it for the
@@ -135,38 +138,17 @@ func (sc *tenantScope) LockTransaction(ctx context.Context, key string) error {
 	if key == "" {
 		return errors.New("sqlstore: transaction lock key is empty")
 	}
+	switch key {
+	case store.DispositionLockKey(sc.tenant):
+		return sc.lockDisposition(ctx, dispositionAct)
+	case store.DispositionChangeLockKey(sc.tenant):
+		return sc.lockDisposition(ctx, dispositionChange)
+	}
 	if err := sc.guardScopeWrite(scopeRowLock, originOrdinary, "core.transaction_lock", model.ID(key)); err != nil {
 		return err
 	}
 	switch sc.s.dia.Name() {
 	case store.EnginePostgres:
-		if sc.dispositionWaitOutside && key == dispositionLockKey(sc.tenant) {
-			// A Mutate never waits for the tenant's disposition lock after its other locks:
-			// it already holds the tenant's lineage lock, which a write that a disposition
-			// barrier's destruction makes would wait for. It tries the lock, and when a barrier
-			// or another transaction holds it, Mutate rolls back and runs the callback again in
-			// a transaction that waits for the lock first (Mutate). On this node the tenant's
-			// gate comes first, so a write never barges ahead of those waiting in its line.
-			if sc.dispositionGateHeld == nil {
-				gate := sc.s.dispositionGate(sc.tenant)
-				if !gate.tryLock() {
-					sc.dispositionRetryNeeded = true
-					return errRetryWithDispositionLock
-				}
-				sc.dispositionGateHeld = gate
-			}
-			var got bool
-			if err := sc.tx.QueryRowContext(ctx,
-				`SELECT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`,
-				key).Scan(&got); err != nil {
-				return fmt.Errorf("sqlstore: lock transaction: %w", wrapUnavailableErr(err))
-			}
-			if got {
-				return nil
-			}
-			sc.dispositionRetryNeeded = true
-			return errRetryWithDispositionLock
-		}
 		if _, err := sc.tx.ExecContext(ctx,
 			`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`,
 			key); err != nil {
@@ -683,41 +665,54 @@ func (sc *tenantScope) Ext(kind model.Kind) (store.GenericRepo, error) {
 	return sc.repo(d), nil
 }
 
-// SQLite already holds its single writer slot after binding this tenant.
-// PostgreSQL mutations use READ COMMITTED, so each policy query after the
-// advisory lock observes the preceding holder's committed state.
-func (sc *tenantScope) lockDisposition(ctx context.Context) error {
-	return sc.LockTransaction(ctx, dispositionLockKey(sc.tenant))
-}
-
-// lockDispositionAuthority acquires the tenant disposition lock for a
-// PreservationAuthority write (legal hold create, update or release). On
-// PostgreSQL it uses the same transaction advisory lock as lockDisposition; on
-// SQLite it also acquires the per-tenant disposition gate so external-store
-// disposition barriers serialize with hold commits without holding SQLite's
-// single connection across waits.
-func (sc *tenantScope) lockDispositionAuthority(ctx context.Context) error {
+// lockDisposition takes the tenant's disposition lock for this transaction: as an act for a
+// destruction that asks the holds and the retention periods, as a change for the write that
+// changes them. PostgreSQL mutations use READ COMMITTED, so each query after the lock sees
+// what the preceding holder committed. On SQLite an act needs no lock: a change is another
+// Mutate, and the single writer already excludes it; a change takes the tenant's gate, for
+// the barriers whose destruction runs outside the store.
+//
+// A Mutate never waits for the lock after its other locks: it already holds the tenant's
+// lineage lock (on SQLite, the single connection), which a write that a barrier's destruction
+// makes would wait for. It tries the lock, and when that fails Mutate rolls back, waits in the
+// tenant's line and runs the callback again. The tenant's gate on this node comes before
+// PostgreSQL's lock, so a write never barges ahead of those waiting in its line.
+func (sc *tenantScope) lockDisposition(ctx context.Context, mode dispositionMode) error {
 	if sc.readOnly {
 		return store.ErrReadOnly
 	}
-	switch sc.s.dia.Name() {
-	case store.EnginePostgres:
-		return sc.lockDisposition(ctx)
-	case store.EngineSQLite:
-		if err := sc.guardScopeWrite(scopeRowLock, originOrdinary, "core.transaction_lock", model.ID(dispositionLockKey(sc.tenant))); err != nil {
-			return err
-		}
-		if sc.dispositionGateHeld != nil {
-			return nil
-		}
-		gate := sc.s.dispositionGate(sc.tenant)
-		if gate.tryLock() {
-			sc.dispositionGateHeld = gate
-			return nil
-		}
-		sc.dispositionRetryNeeded = true
-		return errRetryWithDispositionLock
-	default:
-		return fmt.Errorf("sqlstore: lock disposition authority: unsupported engine %q", sc.s.dia.Name())
+	key := dispositionLockKey(sc.tenant)
+	if err := sc.guardScopeWrite(scopeRowLock, originOrdinary, "core.transaction_lock", model.ID(key)); err != nil {
+		return err
 	}
+	postgres := sc.s.dia.Name() == store.EnginePostgres
+	if sc.dispositionHeld >= mode || mode == dispositionAct && !postgres {
+		return nil
+	}
+	if !sc.dispositionTry {
+		if !postgres {
+			return errors.New("sqlstore: a legal hold or a retention period is changed only in a Mutate")
+		}
+		if _, err := sc.tx.ExecContext(ctx, pgDispositionLock("pg_advisory_xact_lock", mode), key); err != nil {
+			return fmt.Errorf("sqlstore: disposition lock: %w", wrapUnavailableErr(err))
+		}
+		sc.dispositionHeld = mode
+		return nil
+	}
+	gate := sc.s.dispositionGate(sc.tenant)
+	got := sc.dispositionWant == dispositionNone && gate.tryLock(mode)
+	if got {
+		sc.dispositionRelease = func() { gate.unlock(mode) }
+		if postgres {
+			if err := sc.tx.QueryRowContext(ctx, pgDispositionLock("pg_try_advisory_xact_lock", mode), key).Scan(&got); err != nil {
+				return fmt.Errorf("sqlstore: disposition lock: %w", wrapUnavailableErr(err))
+			}
+		}
+	}
+	if !got {
+		sc.dispositionWant = max(sc.dispositionWant, mode)
+		return errRetryWithDispositionLock
+	}
+	sc.dispositionHeld = mode
+	return nil
 }

@@ -127,13 +127,8 @@ func (c observeCall) do(cmd *cobra.Command) (observeResult, error) {
 	// tests assert both: a caller with no credential learns nothing about
 	// whether the host answers, and a script gets 2 (fix the invocation) rather
 	// than 6 (retry the server), which is the C08-03 defect one layer up.
-	switch {
-	case resolved.Server == "":
-		return observeResult{}, missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
-	case resolved.Token == "":
-		return observeResult{}, missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
-	case resolved.Tenant == "":
-		return observeResult{}, missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+	if resolved, err = c.flags.target(cmd, resolved); err != nil {
+		return observeResult{}, err
 	}
 	client, headers, err := cliTransport(cliTransportOptions{
 		Resolved:       resolved,

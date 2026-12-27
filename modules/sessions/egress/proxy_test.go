@@ -564,7 +564,7 @@ func TestProxyCheckedPublicFailover(t *testing.T) {
 		allowed bool
 	}{
 		{"192.0.2.2", true}, {"2001:db8::2", true},
-		{"169.254.169.254", false}, {"100.64.0.1", false},
+		{"169.254.7.1", false}, {"100.64.0.1", false},
 		{"64:ff9b::a9fe:a9fe", false}, {"2002:a9fe:a9fe::1", false}, {"2001::1", false},
 	} {
 		t.Run(fallback.ip, func(t *testing.T) {

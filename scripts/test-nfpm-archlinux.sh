@@ -341,6 +341,14 @@ grep -Fxq 'usermod --add-subuids 165536-231071 olivares' "$calls" || fail 'subui
 grep -Fxq 'usermod --add-subgids 265536-331071 olivares' "$calls" || fail 'subgid allocation overlapped existing range'
 ok 'subuid/subgid allocation starts beyond existing administrator ranges without collision'
 
+# A range that ends at the highest id there is leaves the first free range, never one past 4294967294.
+printf 'topuser:4294901759:65536\n' | tee "$fake/etc/subuid" >"$fake/etc/subgid"
+: >"$calls"
+run_scriptlet post_upgrade 26.10.2-1 26.10.1-1 >"$scratch/upgrade-subid-top.out" || fail 'post_upgrade with a range at the top failed'
+grep -Fxq 'usermod --add-subuids 100000-165535 olivares' "$calls" || fail 'subuid allocation went past the highest id'
+grep -Fxq 'usermod --add-subgids 100000-165535 olivares' "$calls" || fail 'subgid allocation went past the highest id'
+ok 'subuid/subgid allocation takes a free range when one ends at the highest id'
+
 : >"$calls"
 run_scriptlet pre_remove 26.10.1-1 || fail 'pre_remove failed'
 grep -Fxq "olivares uninstall --preserve --data-dir $fake/var/lib/olivares" "$calls" || fail 'pre_remove did not preserve'

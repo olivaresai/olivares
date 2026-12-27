@@ -28,17 +28,6 @@ var immutableSystemReadOnly = []string{
 	"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32",
 }
 
-// AddSystemReadOnlyForTest adds paths to the directories every session child may read and run
-// (systemReadOnly), so a test on a host whose toolchain lives outside them (a CI host's node under
-// its own opt directory) can run that toolchain in a confined child the engine starts itself, a
-// person's terminal among them. It returns the function that restores the list. Tests only; it is
-// not safe while a child is being launched.
-func AddSystemReadOnlyForTest(paths ...string) (restore func()) {
-	saved := systemReadOnly
-	systemReadOnly = append(append([]string{}, saved...), paths...)
-	return func() { systemReadOnly = saved }
-}
-
 // deviceFiles are read and written by ordinary programs (and shells). /dev/ptmx opens a new
 // pseudo-terminal, whose device then appears under /dev/pts.
 var deviceFiles = []string{"/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx"}
@@ -59,12 +48,13 @@ var probe = func() State {
 	return State{Mode: Mode(s.Mode), ABI: s.ABI, Reason: s.Reason}
 }
 
-// sessionPolicy is p with what every session child needs: the system directories, the
-// devices, and what program loads from beside itself (its directory, package tree and
-// library). An empty program adds nothing for it (CommandInFolder).
+// sessionPolicy is p with what every session child needs: the system directories, what a host
+// name is found with, the devices, and what program loads from beside itself (its directory,
+// package tree and library). An empty program adds nothing for it (CommandInFolder).
 func sessionPolicy(p Policy, program string) coreconfine.Policy {
 	q := coreconfine.Policy{ReadWrite: append([]string{}, p.ReadWrite...), ReadOnly: append([]string{}, p.ReadOnly...), Protect: p.Protect, Sealed: p.Sealed, Limits: sessionLimits()}
 	q.ReadOnly = append(q.ReadOnly, systemReadOnly...)
+	q.ReadOnly = append(q.ReadOnly, resolverPath())
 	if program != "" {
 		q.ReadOnly = append(q.ReadOnly, ProgramReadDirs(program)...)
 	}

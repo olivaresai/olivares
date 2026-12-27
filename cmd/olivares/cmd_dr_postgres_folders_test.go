@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,8 +82,25 @@ func pgRegistry(t *testing.T, f *pgSplitFixture) []string {
 // carried none of the registered folders, while SQLite carried them all. A backup
 // of a PostgreSQL estate with a folder holding files, restored on a clean
 // PostgreSQL target, must give the files back byte for byte, and leave out only the
-// folder registered with backup: false.
+// folder registered with backup: false. The same holds for a finished dump on a server
+// that has no PostgreSQL programs, as the scheduled backup of the Helm chart has it, and
+// for one with every name in quotes, as pg_dump --quote-all-identifiers writes it.
 func TestDRPostgresBackupCarriesRegisteredFolders(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		finished, quoted, noPrograms bool
+	}{
+		{name: "pg_dump run by the backup"},
+		{name: "a finished dump, no PostgreSQL programs", finished: true, noPrograms: true},
+		{name: "a finished dump with quoted names", finished: true, quoted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testDRPostgresBackupCarriesRegisteredFolders(t, tc.finished, tc.quoted, tc.noPrograms)
+		})
+	}
+}
+
+func testDRPostgresBackupCarriesRegisteredFolders(t *testing.T, finished, quoted, noPrograms bool) {
 	stampVersion(t)
 	src := newPGSplitFixture(t, "fsrc", false)
 	dataDir := t.TempDir()
@@ -91,10 +109,44 @@ func TestDRPostgresBackupCarriesRegisteredFolders(t *testing.T) {
 	bundle := filepath.Join(t.TempDir(), "estate.drbundle")
 	pf := passphraseFile(t)
 	args := append([]string{"backup", "--data-dir", dataDir}, src.drArgs()...)
-	args = append(args, "--pg-dump", src.bin("pg_dump"), "--out", bundle, "--passphrase-file", pf)
+	args = append(args, "--out", bundle, "--passphrase-file", pf)
+	path := os.Getenv("PATH")
+	if finished {
+		pgDump := src.bin("pg_dump")
+		if quoted {
+			script := "#!/bin/sh\nexec '" + pgDump + "' --quote-all-identifiers \"$@\"\n"
+			pgDump = filepath.Join(t.TempDir(), "pg_dump")
+			if err := os.WriteFile(pgDump, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dump := filepath.Join(t.TempDir(), "dump.pgcustom")
+		if err := runPgDump(t.Context(), pgDump, src.adminDSN, dump); err != nil {
+			t.Fatal(err)
+		}
+		// Without its last byte it is refused, also where pg_restore is, which lists it and gives no error.
+		whole, err := os.ReadFile(dump)
+		if err != nil {
+			t.Fatal(err)
+		}
+		short := append(slices.Clone(args), "--pg-dump", src.bin("pg_dump"), "--snapshot-file", damaged(t, whole[:len(whole)-1]))
+		if out, err := runDR(t, short...); err == nil || !strings.Contains(err.Error(), "cut short") {
+			t.Fatalf("dr backup of a dump without its last byte: %v\n%s", err, out)
+		}
+		if _, err := os.Stat(bundle); !os.IsNotExist(err) {
+			t.Fatalf("the refused backup left a bundle: %v", err)
+		}
+		args = append(args, "--snapshot-file", dump)
+	}
+	if noPrograms {
+		t.Setenv("PATH", t.TempDir())
+	} else {
+		args = append(args, "--pg-dump", src.bin("pg_dump"))
+	}
 	if out, err := runDR(t, args...); err != nil {
 		t.Fatalf("dr backup: %v\n%s", err, out)
 	}
+	t.Setenv("PATH", path)
 	out, err := runDR(t, "inspect", "--in", bundle)
 	if err != nil {
 		t.Fatalf("inspect: %v\n%s", err, out)
@@ -205,7 +257,7 @@ func TestDRConsolePostgresBackupListsTheRegisteredFolders(t *testing.T) {
 	}
 
 	cfg := consoleDRConfig(bootConfig{DataDir: dataDir}, store.EnginePostgres, nil, nil, nil, nil)
-	sources, left, _, err := cfg.TreeSources(t.Context(), dump)
+	sources, left, _, err := cfg.TreeSources(t.Context(), dump, nil, nil)
 	if err != nil {
 		t.Fatalf("TreeSources: %v", err)
 	}

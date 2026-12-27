@@ -120,7 +120,7 @@ Claude Code 通过它自己的 OpenTelemetry 环境变量来配置。在智能�
 
 在 Claude Code 正在导出且源已声明的情况下，运行一个会触及某个资源（读取一个文件、运行一条命令、调用
 一个 MCP 工具）的 Claude Code 会话，然后查看 access map。查看 access 图是一项**需特权的、按租户限定
-范围的、被审计的动作**（editor 角色及以上——绝非最低的 viewer），因此请使用一个具有正确角色的令牌：
+范围的、被审计的动作**（图为 admin 角色及以上，漂移为 editor 角色及以上——绝非最低的 viewer），因此请使用一个具有正确角色的令牌：
 
 - access 图在模块路由 `/v1/m/accessmap/graph` 提供。
 - “已许可对比已观测”的结果——最小权限**漂移（drift）**——在 `/v1/m/accessmap/drift`。

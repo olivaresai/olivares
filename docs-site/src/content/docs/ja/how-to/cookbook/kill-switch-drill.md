@@ -1,103 +1,61 @@
 ---
 title: "レシピ: estate キルスイッチ (とそのドリルの仕方)"
 description: >-
-  一度の呼び出しで estate 内のガバナンスされたすべての作動を、あるいは
-  一つのエージェントを、停止する。設計上すばやく作動できる; 再有効化には
-  二人の人間が必要で、インシデントは証拠パックを残す。必要になる前にドリルせよ。
+  すべてのエージェント、または 1 つのエージェントを、1 回のクリックで停止します。再開には、ほかの管理者 2 人の承認と事後レビューが必要です。必要になる前に練習してください。
 sidebar:
   order: 5
 ---
 
-**目的:** エージェントがマシンの速度で暴走したとき、それを、あるいはすべてを、
-*今すぐ* 認証付きの一度の呼び出しで停止し、後に dual control の下で停止を解除し、
-インシデント全体を記録に残す。
+管理者は 1 人で、承認なしに、サーバー上のすべての AI エージェントを停止できます。再開するには、ほかの管理者 2 人が承認し、その後 1 人が何が起きたかをレビューします。キルスイッチはすべてのエディションにあります。
 
-この非対称性が設計である: **作動はすばやい** (admin 層、承認ゲートなし：
-緊急停止がキューで待たされることは決してあってはならない)、
-**再有効化は遅い** (相異なる二人の人間、そしてインシデントは事後レビュー用の証跡パックを残す)。
-停止の周りには意図的に break-glass を設けていない: 停止された状態 *こそが*
-安全な状態である。
+<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="キルスイッチのページ。1 つのエージェントまたはすべてのエージェントを停止するボタン、停止したときの動作、実行中のセッションが表示されています。" />
+<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="キルスイッチのページ。1 つのエージェントまたはすべてのエージェントを停止するボタン、停止したときの動作、実行中のセッションが表示されています。" />
 
-## 作動させる
+:::caution[管理者アカウントが 3 つ必要です]
+再開を要求した人は、その要求を承認できません。ほかに再開する方法はありません。アカウントが足りない場合は、代わりにセッションを停止するか (`olivares session stop <名前>`)、先にアカウントを作成してください。停止した後でも作成できます。
 
-```bash
-# Stop the whole estate:
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{"scope_kind":"estate","reason":"runaway agent incident"}'
+```sh
+olivares users create --email '<メールアドレス>' --password-file '<ファイル>' --member-of '<組織 ID>' --role admin
+```
+:::
 
-# Or stop one agent (by UUID or external id):
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"scope_kind":"agent","scope_ref":"agent:billing-reconciler","reason":"…"}'
+## 停止すると起きること
+
+- 開いているセッションは終了します。フォルダーはそのまま残ります。
+- サーバーはエージェントのすべての操作を拒否します。ツール呼び出し、MCP 呼び出し、スケジュール、音声、モデル呼び出し、デプロイ、イベント配信が対象です。
+- セッションとエージェントの操作の承認要求は取り消されます。人がセッションの外で行った要求は残ります。
+- 誰が、いつ、なぜ停止したかが、署名付きの記録に残ります。
+
+コンソールは引き続き使えます。停止の対象は、すべてのエージェントまたは 1 つのエージェントです。Olivares AI Business では、特定の人、グループ、プロバイダー、ノードのセッションも停止できます。
+
+## 停止する
+
+1. セッションが動作している間、コンソールの下部のバーに **すべて停止** が表示されます。**セキュリティ > キルスイッチ** のページには、いつでも **すべてのエージェントを停止** と **1つのエージェントを停止…** があります。
+2. 時間があれば理由を書き、確定します。
+
+スクリプトから停止するには、`admin` ロールを持つトークンを使います。この例の `olivares-ca.crt` は[サーバーの認証局](/ja/how-to/install-on-your-network/#3-2-台目のマシンからサーバーの認証局を信頼する)のファイルで、`admin.header` ファイルには `Authorization: Bearer <トークン>` の行が入っています。
+
+```sh
+curl --cacert olivares-ca.crt -H @admin.header -H 'Content-Type: application/json' \
+  -d '{"scope_kind":"estate","reason":"エージェントがファイルを削除している"}' \
+  https://<名前>:8443/v1/m/governance/killswitch
 ```
 
-即座に、かつ fail-closed で停止するもの: ガバナンスされた **作動** 面：
-`claude.tool.use`、`mcp.tool.call`、`deploy.apply`、`deploy.retire`、
-`orchestration.schedule.fire`、`voice.session.open`。スコープ内の保留中の
-作動承認は **同一トランザクションでキャンセルされる** ため、承認済みだが
-未実行のものが停止後にすり抜けることはない。
+1 つのエージェントを停止するには、`"scope_kind":"agent"` と、`"scope_ref"` にエージェントの ID を指定します。API では理由が必須です。同じ停止がすでに有効な場合は `409` を返します。何が停止しているかを確認するには、`olivares governance killswitch state` を実行します。
 
-意図的に停止 *しない* もの: 観測、およびガバナンスそのもの
-(findings、identity ライフサイクル、コンプライアンス)：停止中でも
-依然として閲覧およびガバナンスが可能である。すでに停止済みのスコープを
-再作動させると `409` が返る (スコープに対して冪等であり、スタックではない)。
+## 再開する
 
-```bash
-# Live posture — is anything stopped right now?
-curl -ks "$BASE/v1/m/governance/killswitch/state" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT"
-```
+1. **セキュリティ > キルスイッチ** の **履歴** で停止を探し、**再有効化**、**再有効化を要求** の順に選択します。
+2. ほかの管理者 2 人が、**ルール > 承認** で要求を承認します。
+3. **ステータスを確認** を選択します。エージェントは再び動作できます。終了したセッションは、誰かが再開するまで終了したままです。
+4. 停止、再開の要求、再開の完了のどれも行っていない人が **レビュー** を選択し、何が起きたかを書きます。承認した 2 人のうちの 1 人でもかまいません。レビューが書かれるまで、もう一度停止することはできますが、もう一度再開することはできません。
 
-Guardian ルールは、containment ルールが発火したときに同じ停止を自動で
-作動させることができる (`stop_agent` / `stop_estate` アクション)：
-自動経路と人間経路は同じゲートであり、自動停止は CRITICAL finding を発する。
+**証拠パックをダウンロード** を選択すると、停止、取り消された要求、2 件の承認、台帳の記録が 1 つのファイルに保存されます。
 
-## 再有効化 (dual control)
+## 練習する
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/reenable" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"reason":"root cause fixed: …"}'
-```
+落ち着いた日に、たとえば四半期に 1 回行ってください。
 
-これは **承認を開く** のであって、決して停止を直接解除しない。このアクションは
-あらかじめ CRITICAL に分類されている: **相異なる二人の人間の承認者**、
-決定ごとに強力 (AAL3) 認証、そして二人の人間というフロアは構造的であり、
-承認ポリシーが層を引き下げようとしてもトランザクション内で強制される。
-リクエスト者は判断者になれない; 拒否または期限切れのリクエストは
-新たな定足数を開く。
-
-再有効化の後、さらに別の人間 (作動させた者、リクエスト者、*および*
-再有効化した者とは別の人) による **事後レビュー** がインシデントを締めくくる。
-それが記録されるまでは、同じスコープをレビューなしで再び
-停止して再有効化することはできない:
-
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/review" … 
-curl -ks "$BASE/v1/m/governance/killswitch/$STOP_ID/evidence"   # the evidence pack
-```
-
-evidence エンドポイントはインシデントのパック (停止、キャンセルされた
-承認、決定、そして追跡記録) を、監査人に提出できる状態で返す。
-
-## コンソール
-
-Management セクションの **Kill switch** は同じゲートのワンクリック版であり、
-ライブ状態と再有効化フローを備えている:
-
-<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="Kill switch コンソールビュー: estate の状態と停止ごとの履歴。" />
-<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="Kill switch コンソールビュー: estate の状態と停止ごとの履歴。" />
-
-## ドリルする
-
-一度も引いたことのないキルスイッチは仮説にすぎない。四半期ごとに、
-メンテナンスウィンドウで:
-
-1. 影響の小さいエージェントに対して **agent スコープ** の停止を作動させる;
-   そのツール呼び出しが拒否され、finding が発火することを検証する。
-2. 再有効化を一通り歩く: 二人の承認者、事後レビュー、証拠パックの取得と
-   アーカイブ。
-3. ループ全体を端から端まで計時する：その数値があなたの本当の containment
-   レイテンシであり、ドリルはそれを示す完全な ledger の追跡記録を残す。
+1. 重要な作業をしていないエージェントを 1 つ停止します。次のツール呼び出しが拒否されることを確認します。
+2. ほかの管理者 2 人と一緒に再開し、レビューを書きます。
+3. 証拠パックを保存します。その後、`olivares audit verify` を実行し、台帳が改ざんされていないことを確認します。

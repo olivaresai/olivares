@@ -28,5 +28,5 @@ func (m *Module) stopPipelineRun(lr *liveRun, reason string) {
 	lr.mu.Lock()
 	lr.stopReason = reason
 	lr.mu.Unlock()
-	go m.stopOwnedRun(lr, reason)
+	go m.stopOwnedRun(lr, reason, "")
 }

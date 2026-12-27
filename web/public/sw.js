@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The console's service worker. It does two things and nothing else: it shows a
-// notification when the engine pushes one, and it opens the session that notification is about
+// notification when the engine pushes one, and it opens the page that notification is about
 // when the person taps it. It caches nothing and answers no fetch: the console is always the
 // server's own.
 //
@@ -19,6 +19,7 @@ const TEXTS_URL = '/push-texts.json'
 const FALLBACK_TEXTS = {
   app: 'Olivares AI',
   approval: 'This session needs you.',
+  asked: 'A request needs this group’s approval.',
   finished: 'The session finished.',
   failed: 'The session stopped with an error.',
 }
@@ -74,7 +75,9 @@ self.addEventListener('push', (event) => {
           body: texts[message.kind] || texts.app,
           tag,
           // A newer message about the same session alerts again, but only an approval is worth it.
-          renotify: tag !== undefined && message.kind === 'approval',
+          renotify:
+            tag !== undefined &&
+            (message.kind === 'approval' || message.kind === 'asked'),
           icon: '/icon-192.png',
           data: { url: ownPath(message.url) },
         },

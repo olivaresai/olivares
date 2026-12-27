@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -1173,5 +1174,45 @@ func TestCodexInputSlashNameIsNativeSkillDollarNameIsText(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// The app-server names a goal's turn as it names any other. It is this conversation's
+// running turn, and its usage is this launch's even on a resumed thread nobody has written
+// to yet; another thread's turn, and one already over, are not.
+func TestCodexFollowsATurnNobodyAskedFor(t *testing.T) {
+	var own []bool
+	peer := newCodexPeer(t, func(c *DriverSessionConfig) {
+		c.OnUsage = func(_ resultUsage, ofThisLaunch bool) { own = append(own, ofThisLaunch) }
+	})
+	s := peer.session.(*codexSession)
+	s.mu.Lock()
+	s.threadID = "thread-goal"
+	s.mu.Unlock()
+	turn := func(method, thread, id, status string) {
+		s.Deliver(OutputFrame{Stream: streamStdout, Data: fmt.Appendf(nil,
+			`{"method":%q,"params":{"threadId":%q,"turn":{"id":%q,"status":%q,"items":[]}}}`, method, thread, id, status)})
+	}
+	usage := func(id string, input int) {
+		s.Deliver(OutputFrame{Stream: streamStdout, Data: fmt.Appendf(nil,
+			`{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-goal","turnId":%q,"tokenUsage":{"total":{"inputTokens":%d,"outputTokens":1}}}}`, id, input)})
+	}
+	usage("turn-of-an-earlier-process", 10)
+	turn("turn/started", "thread-of-a-subagent", "turn-other", "inProgress")
+	if got := s.ActiveTurn(); got != "" {
+		t.Fatalf("another thread's turn %q is this conversation's", got)
+	}
+	turn("turn/started", "thread-goal", "turn-goal", "inProgress")
+	if got := s.ActiveTurn(); got != "turn-goal" {
+		t.Fatalf("active turn = %q, want the goal's", got)
+	}
+	usage("turn-goal", 20)
+	turn("turn/completed", "thread-goal", "turn-goal", "completed")
+	turn("turn/started", "thread-goal", "turn-goal", "inProgress")
+	if got := s.ActiveTurn(); got != "" {
+		t.Fatalf("a finished turn is active again: %q", got)
+	}
+	if len(own) != 2 || own[0] || !own[1] {
+		t.Fatalf("usage counted as this launch's: %v; want only the goal's turn", own)
 	}
 }

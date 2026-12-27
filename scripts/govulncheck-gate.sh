@@ -16,12 +16,39 @@
 # upstream fix is never allowlisted — the dependency is bumped instead. Reviewed
 # scanner false positives require an exact, dated scope for EVERY called finding.
 #
+# It answers two questions, like scripts/npm-vuln-gate.sh:
+#   govulncheck-gate.sh --since REV   a pull request: refuses a called vulnerability in a module version that REV does not
+#                                     use. A change that touches no go.mod, go.sum or go.work adds none and passes.
+#   govulncheck-gate.sh               a release, and every night: every module and every entry of the allowlist.
+#
 # go.work caveat (golang/go#50745): govulncheck ./... only covers the current
 # module, so this runs it per workspace module plus cloud/control-plane.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
+
+SINCE=
+case "${1:-}" in
+	'') ;;
+	--since)
+		# git exports GIT_DIR to hooks, and it outranks the cd above: without this the base would be another checkout's.
+		# shellcheck source=lib/git-env.sh
+		. "${ROOT}/scripts/lib/git-env.sh" || { echo "govulncheck-gate: cannot isolate git; the gate certifies nothing." >&2; exit 2; }
+		SINCE="$(git rev-parse --verify --quiet "${2:-}^{commit}")" || {
+			echo "govulncheck-gate: --since needs a commit of this checkout, not '${2:-}'; the gate certifies nothing." >&2
+			exit 2
+		}
+		if git diff --quiet "${SINCE}" -- '*go.mod' '*go.sum' go.work go.work.sum .github/linters/govulncheck-allow.yaml; then
+			echo "vuln:gate: no go.mod, go.sum or go.work differs from ${SINCE}: this change adds no module. The census runs every night."
+			exit 0
+		fi
+		;;
+	*)
+		echo "usage: govulncheck-gate.sh [--since REV]" >&2
+		exit 2
+		;;
+esac
 
 GOVC="${GOVULNCHECK:-govulncheck}"
 if ! command -v "${GOVC}" >/dev/null 2>&1; then
@@ -107,9 +134,18 @@ for extra in ${STANDALONE_MODULES}; do
 	fi
 done
 
-python3 - "${tmp}" "${ALLOW}" "${TODAY}" <<'PY'
+# What the base used, per scan: the workspace resolves as one, a standalone module by itself, both on go.work's toolchain.
+base_files() { local f; for f in "$@"; do git show "${SINCE}:${f#./}" 2>/dev/null || true; done; }
+if [ -n "${SINCE}" ]; then
+	base_files go.work "${MODULES[@]/%//go.mod}" >"${tmp}/base"
+	for extra in ${STANDALONE_MODULES}; do
+		base_files go.work "${extra}/go.mod" >"${tmp}/base-${extra//\//-}"
+	done
+fi
+
+python3 - "${tmp}" "${ALLOW}" "${TODAY}" "${SINCE}" <<'PY'
 import sys, json, glob, os, re, hashlib, datetime
-tmp, allowf, today = sys.argv[1], sys.argv[2], sys.argv[3]
+tmp, allowf, today, since = sys.argv[1:]
 
 # Parse the dated allowlist without a YAML dependency (controlled, simple format).
 allow = {}  # osv id -> dated entry, optionally scoped to a scanner false positive
@@ -170,6 +206,39 @@ def in_scope(record, entry):
             and all(fr.get('version') == entry['version'] and fr.get('package') in packages
                     for fr in trace if fr.get('module') == entry['module']))
 
+def order(version):
+    release, _, pre = version.partition('-')
+    return [int(n) for n in re.findall(r'\d+', release)], not pre, pre
+
+def used(label):
+    """{module: version} the base built this scan with: the highest version its go.mod files name, or what replaces it, and
+    its Go toolchain as govulncheck names the standard library."""
+    path = os.path.join(tmp, 'base-' + label.replace('/', '-'))
+    have, replaced, block = {}, [], []
+    for line in open(path if os.path.exists(path) else os.path.join(tmp, 'base')):
+        words = line.split('//')[0].split()
+        if words[-1:] == ['(']:
+            block = words[:1]
+        elif words == [')']:
+            block = []
+        elif words:
+            words = block + words
+            if words[0] == 'replace':
+                replaced.append(words)
+            elif words[0] in ('require', 'go', 'toolchain'):
+                module, version = words[1:] if words[0] == 'require' else ('stdlib', 'v' + words[1].removeprefix('go'))
+                have[module] = max(have.get(module, version), version, key=order)
+    for _, module, *words in replaced:
+        only, target = words[:words.index('=>')], words[words.index('=>') + 1]
+        if only in ([], [have.get(module)]):
+            have[module] = have[target] = words[-1]   # a version, or the directory of a local copy, which no finding names
+    return have
+
+def refused(label, finding):
+    """Whether this question refuses the finding: every one, or on a pull request the ones the base does not have."""
+    first = (finding.get('trace') or [{}])[0]
+    return not since or used(label).get(first.get('module')) != first.get('version')
+
 # Collect CALLED vulnerabilities from the govulncheck JSON streams.
 #
 # Every stream is checked for SHAPE before it is graded. A govulncheck run emits a
@@ -227,7 +296,10 @@ for osv, records in sorted(called.items()):
     summ = ((records[0][2] or {}).get('summary') or '').strip()
     entry = allow.get(osv, {})
     exp = entry.get('expires')
-    if not exp:
+    if not any(refused(label, fd) for label, fd, _ in records):
+        print(f"::warning::vuln:gate: called vulnerability {osv} ({summ}): this change does not add it. "
+              f"The nightly census has an issue with the date to fix it by.")
+    elif not exp:
         print(f"vuln:gate: BLOCKING — called vulnerability {osv} is not allowlisted: {summ}")
         fail = True
     elif exp < today:
@@ -241,7 +313,7 @@ for osv, records in sorted(called.items()):
 
 for osv, entry in sorted(allow.items()):
     exp = entry.get('expires', '')
-    if osv not in called and exp < today:
+    if not since and osv not in called and exp < today:
         print(f"vuln:gate: BLOCKING — allowlist entry {osv} EXPIRED {exp} (today {today}) and no finding needs it; remove it.")
         fail = True
 

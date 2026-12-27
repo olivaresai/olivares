@@ -15,14 +15,18 @@ import (
 // EdgeObservation). They are open strings the engine resolves to Resource
 // entities; documented in the contract for modules I/III.
 const (
-	resFile  = "file"        // a filesystem path
-	resShell = "shell"       // a shell invocation (program only; args are never stored)
-	resHTTP  = "http.url"    // a web endpoint (host+path, no query/credentials)
-	resWeb   = "web.search"  // a web search (the query is not stored)
-	resMCP   = "mcp.tool"    // an observed MCP tool invocation
-	resAgent = "agent.task"  // a delegated subagent task
-	resTool  = "claude.tool" // fallback: the tool itself, when no resource detail is known
+	resFile  = "file"         // a filesystem path
+	resShell = "shell"        // a shell invocation (program only; args are never stored)
+	resHTTP  = "http.url"     // a web endpoint (host+path, no query/credentials)
+	resWeb   = "web.search"   // a web search (the query is not stored)
+	resMCP   = "mcp.tool"     // an observed MCP tool invocation
+	resAgent = "agent.task"   // a delegated subagent task
+	resTool  = "claude.tool"  // fallback: the tool itself, when no resource detail is known
+	resSkill = "claude.skill" // a skill the session used, by its name; what is recorded only (observedResource)
 )
+
+// skillTool is the Claude Code tool that runs a skill, named by its input's "skill" field.
+const skillTool = "Skill"
 
 // mcpToolPrefix is the Claude Code naming prefix for an MCP tool
 // (mcp__<server>__<tool>).
@@ -101,6 +105,30 @@ func resourceFromTool(toolName string, input map[string]any) (kind, ref string, 
 	}
 	return spec.kind, raw, spec.mode
 }
+
+// observedResource is resourceFromTool as an access is RECORDED: a shell command by the
+// program it starts, without the operator that follows it ("pwd; ls" is pwd), and a skill by
+// its name. The policy decision keeps resourceFromTool's own words: a rule was written
+// against them, and "pwd;" must not begin to match a rule that allows pwd.
+func observedResource(toolName string, input map[string]any) (kind, ref string, mode model.AccessMode) {
+	kind, ref, mode = resourceFromTool(toolName, input)
+	switch {
+	case kind == resShell:
+		if ref = redact.ShellProgram(inputString(input, "command")); ref == "" {
+			ref = resShell
+		}
+	case toolName == skillTool:
+		// The name is the model's own text: bounded, one line, scrubbed like a path.
+		name := strings.TrimSpace(inputString(input, "skill"))
+		if name != "" && len(name) <= maxSkillName && !strings.ContainsAny(name, "\r\n\x00") {
+			return resSkill, sanitizePath(name), model.ModeRead
+		}
+	}
+	return kind, ref, mode
+}
+
+// maxSkillName bounds a skill's name in a reference (plugin:skill names included).
+const maxSkillName = 160
 
 // mcpResourceRef converts a Claude Code MCP tool name (mcp__server__tool) into a
 // "server/tool" reference that aligns with the mcp connector's capability edges,

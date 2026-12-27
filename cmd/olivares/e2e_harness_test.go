@@ -134,6 +134,7 @@ func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionR
 	if err != nil {
 		t.Fatalf("build modules: %v", err)
 	}
+	set.bindSessionNames()
 	for _, m := range set.all {
 		if err := rt.AddModule(m.(sdk.Module), sdk.Config{}); err != nil {
 			t.Fatalf("add module %q: %v", m.APINamespace(), err)
@@ -167,9 +168,13 @@ func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionR
 	// them (bindIdentityAndLeadership).
 	set.complianceRecords.UseData(data)
 	set.complianceSet.useData(data) //nolint:staticcheck // QF1008: names the compliance set it binds, as boot does
+	erasedSpace, _ := st.(store.ErasedSpaceReclaimer)
+	set.complianceRecords.UseErasedSpace(erasedSpace)
+	set.complianceSet.useErasedSpace(erasedSpace) //nolint:staticcheck // QF1008: as useData above
 	set.bindData(data, st, set.knowledgeStatus, set.resolver())
 
 	authr := auth.NewAuthenticator(st, nil)
+	authr.SetAgentLifecycleChecker(set.gov)
 	// wire the production-equivalent authorizer (deny-overlay + per-tenant scoped
 	// grants) so e2e tests exercise the real authorization path, not only the overlay.
 	authz := auth.NewAuthorizer(set.gov.RequestEvaluator(), auth.WithScopedGrants(set.gov.ScopedGrants()))
@@ -218,10 +223,11 @@ func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionR
 		}
 		_ = st.Close()
 	})
-	if err := set.bindHarness(dir, st, authz, set.sessions); err != nil {
+	if err := set.bindHarness(dir, st, authz, set.sessions, set.gov); err != nil {
 		t.Fatal(err)
 	}
 	set.sessionDependencies.WorkAuthorizer = authz
+	set.sessionDependencies.LauncherStanding = authr
 	set.sessionDependencies.ProfileAccess = set.profileAccess(data)
 	// open the deferred secret-bearing connectors (notify destinations,
 	// knowledge document sources, claude-agents readers) the same way boot() does,
@@ -240,7 +246,7 @@ func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionR
 	opts := api.Options{
 		Store: st, Authenticator: authr, Authorizer: authz, Signer: signer,
 		PrincipalEvidenceProducer: authr,
-		CoreEntityResolver:        coreEntityResolver{st: st},
+		CoreEntityResolver:        coreEntityResolver{st: st, people: authr},
 		// The route composition boot serves (boot.go: set.apiModules), so an edition's route
 		// wrappers are the harness's too; the harness runs no host tools.
 		SetupToken: setupTok, Logger: log, Version: "e2e", Modules: set.apiModules(nil),
@@ -448,11 +454,39 @@ func (h *harness) eventually(what string, timeout time.Duration, fn func() error
 	}
 }
 
-// busDrainTimeout bounds the liveness wait for the seed batch, not the batch
-// itself: the bus completion barrier decides when delivery is done. It is
-// generous because a loaded host can take tens of seconds to run the handlers;
-// it turns a wedged handler into a clear failure instead of a package timeout.
-const busDrainTimeout = 2 * time.Minute
+// busStallTimeout is how long the bus may stand still before the wait for the seed batch calls it
+// wedged. It bounds a pause, not the batch: a host that runs the handlers slowly still finishes
+// (310 of 1724 events in two minutes on a loaded runner, so eleven for all). busDrainTimeout bounds
+// the whole, for a chain of events that never ends.
+const (
+	busStallTimeout = 2 * time.Minute
+	busDrainTimeout = 15 * time.Minute
+)
+
+// whileTheBusAdvances polls fn until it returns nil, failing with its last error once the bus has
+// neither taken nor handled an event for busStallTimeout, or after busDrainTimeout whatever it does.
+func (h *harness) whileTheBusAdvances(what string, fn func() error) {
+	h.t.Helper()
+	var seen uint64
+	start := time.Now()
+	moved := start
+	for {
+		last := fn()
+		if last == nil {
+			return
+		}
+		if s := h.stats.BusStats(); s.Enqueued+s.Handled != seen {
+			seen, moved = s.Enqueued+s.Handled, time.Now()
+		}
+		if time.Since(moved) > busStallTimeout {
+			h.t.Fatalf("%s: the bus stood still for %s: %v", what, busStallTimeout, last)
+		}
+		if time.Since(start) > busDrainTimeout {
+			h.t.Fatalf("%s: the bus still moves after %s: %v", what, busDrainTimeout, last)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
 
 // waitForBusDrain waits until the one-shot seed source has returned from Gather
 // and the bus has no event queued or in flight. Stats.Enqueued/Handled are the
@@ -465,7 +499,7 @@ const busDrainTimeout = 2 * time.Minute
 // derived read model is not that proof.
 func (h *harness) waitForBusDrain() {
 	h.t.Helper()
-	h.eventually("seed source finished gathering", busDrainTimeout, func() error {
+	h.whileTheBusAdvances("seed source finished gathering", func() error {
 		for _, cs := range h.rt.Status() {
 			if cs.Type != sdk.TypeSource || cs.Name != seedSourceA {
 				continue
@@ -481,7 +515,7 @@ func (h *harness) waitForBusDrain() {
 		}
 		return fmt.Errorf("seed source %q is not registered", seedSourceA)
 	})
-	h.eventually("seed events handled to completion", busDrainTimeout, func() error {
+	h.whileTheBusAdvances("seed events handled to completion", func() error {
 		s := h.stats.BusStats()
 		if s.Handled < s.Enqueued {
 			return fmt.Errorf("handled %d of %d events placed on the bus (handler errors %d)", s.Handled, s.Enqueued, s.HandlerErrors)

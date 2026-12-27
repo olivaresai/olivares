@@ -72,6 +72,8 @@ anonyme et de déclarer une posture qu'il n'a pas authentifiée. `server_url` do
 }
 ```
 
+Supprimez les commentaires `//` avant d'enregistrer le fichier : JSON n'accepte pas de commentaires, et le moteur ne démarre pas avec un fichier qu'il ne peut pas lire.
+
 ## 2. Ingestion : recevoir du CoT via UDP et TCP
 
 Activez un listener et le connecteur recevra du CoT : un message par datagramme **UDP**
@@ -90,7 +92,7 @@ n'établit pas de connexion au serveur pour extraire les données.
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

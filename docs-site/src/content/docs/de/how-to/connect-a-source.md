@@ -152,7 +152,7 @@ Korrigieren Sie bei einer konfigurierten Datei den Pfad, die Leserechte oder das
 
 ## Wo das läuft
 
-Das Data Plane — die Collectoren, die diese Quellen ausführen — **läuft immer auf Kundeninfrastruktur**, ob der Server ein einzelnes self-hosted Binary, ein verteiltes Deployment oder air-gapped ist. Die Quelle beobachtet lokal und die Engine ingestiert. Es gibt keine verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter. Deinen Perimeter überschreitet nur, was **du** dafür konfigurierst: Aufrufe an deine Modell-APIs, die von dir eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls du einen bereitstellst. Siehe [Self-Hosting](/de/how-to/self-hosting/) und [Air-Gap-Installation](/de/how-to/air-gap-install/) für die Deployment-Topologien.
+Die Kollektoren, die diese Quellen ausführen, **laufen immer auf Ihrer eigenen Infrastruktur**, ob der Server ein einzelnes Binary, ein verteiltes Deployment oder air-gapped ist. Es gibt keine verpflichtende Telemetrie. Olivares AI Community ruft Olivares AI nie auf. Olivares AI Engineer und Olivares AI Business aus dem Onlinekauf erneuern ihre Lizenz bei `licenses.olivares.ai`, und ein Vertrag für Olivares AI Enterprise kann eine Lizenz enthalten, die keinen Aufruf braucht. [Was Ihr Netzwerk verlässt](/de/explanation/security/security-model/#self-hosted-der-kunde-bestimmt-was-seinen-perimeter-überschreitet) nennt jeden Fall. Die Deployment-Topologien beschreiben [Self-Hosting](/de/how-to/self-hosting/) und [Air-Gap-Installation](/de/how-to/air-gap-install/).
 
 ## Verwandt
 

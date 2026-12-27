@@ -8,6 +8,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -96,6 +99,54 @@ func TestDRBootDoesNotRecordSecretUseRefusalInSystemLedger(t *testing.T) {
 	}
 	if seqAfter != seqBefore {
 		t.Fatalf("drBoot advanced SystemTenantID ledger seq from %d to %d during licensed secret probe; RestoreVerify would fail exact tip match", seqBefore, seqAfter)
+	}
+}
+
+// Nor does it write what the server's state makes every other start write: the record of a start
+// with login enforcement off, the import of the operator file's sources, and the first check value
+// of the secret store's key, which a store lacks after `olivares keys reset-store`. The next start
+// writes the three.
+func TestDRBootLeavesTheConfiguredEntriesToTheNextStart(t *testing.T) {
+	dir := t.TempDir()
+	seedDataDir(t, dir)
+	(&rotateEstate{dir: dir}).forgetStoreKeyCheck(t)
+	sources := filepath.Join(t.TempDir(), "sources.json")
+	if err := os.WriteFile(sources, []byte(`{"sources":[{"name":"vault-prod","kind":"vault","tenant":"acme","config":{"addr":"https://vault.invalid"}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// recorded boots and returns what the installation's ledger holds after its first entries.
+	recorded := func(first int, cfg bootConfig) []string {
+		t.Helper()
+		prepareCompositionTestBoot(t)
+		cfg.DataDir, cfg.Engine, cfg.Version, cfg.Logger, cfg.NoIngest = dir, "sqlite", "test", discardLog(), true
+		eng, err := boot(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = eng.Close() }()
+		var actions []string
+		if err := eng.store.View(t.Context(), model.SystemTenantID, func(sc store.Scope) error {
+			return sc.Audit().Walk(t.Context(), int64(first)+1, func(e model.AuditEvent) error {
+				actions = append(actions, e.Action)
+				return nil
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return actions
+	}
+	before := len(recorded(0, bootConfig{ReadOnly: true}))
+
+	t.Setenv("OLIVARES_SOURCES_CONFIG", sources)
+	t.Setenv(envLoginEnforcement, "off")
+	if wrote := recorded(before, bootConfig{DRVerify: true}); len(wrote) != 0 {
+		t.Fatalf("the offline boot moved the end of the installation's ledger: it wrote %v", wrote)
+	}
+	wrote := recorded(before, bootConfig{})
+	for _, action := range []string{auditLoginRecovery, "source.seed", auth.SecretStoreKeyRecordAction} {
+		if !slices.Contains(wrote, action) {
+			t.Errorf("the next start wrote %v, without %s", wrote, action)
+		}
 	}
 }
 

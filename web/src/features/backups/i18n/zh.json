@@ -53,7 +53,8 @@
     },
     "checked": "已检查 {{time}}",
     "checkFailed": "检查失败",
-    "checking": "正在检查…"
+    "checking": "正在检查…",
+    "checkIncomplete": "已于 {{time}} 检查，不完整"
   },
   "schedule": {
     "updated": "备份计划已更新",
@@ -132,6 +133,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% 完成",
+    "unknownContent": "备份已写入，但未包含数据目录中的以下内容，服务器的任何版本都未声明这些内容。从此备份恢复不会将其带回：",
+    "unknownContentRemedy": "如果是您的内容，请将其移出数据目录，或在服务器的环境文件（`{{file}}`）中设置 `{{variable}}={{value}}` 并重启服务器：下一次备份会将其记录为已排除。如果是服务器写入的，请将其副本与此备份一起保存并报告。",
     "phases": {
       "preparing": "正在准备",
       "snapshot": "正在创建快照",

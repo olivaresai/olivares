@@ -203,6 +203,10 @@ func (a *readinessSeatAccess) Limited(ctx context.Context, tenant model.TenantID
 	return a.toolAssignment().Limited(ctx, tenant, principal, profileRef, driver)
 }
 
+func (*readinessSeatAccess) Forbidden(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return false, nil
+}
+
 func (a *readinessSeatAccess) Assigned(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error) {
 	a.mu.Lock()
 	seat := a.seats[profileRef]

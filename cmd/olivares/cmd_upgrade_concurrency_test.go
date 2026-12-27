@@ -445,5 +445,5 @@ func atomicSwap(target string, newBytes []byte) (string, string, error) {
 		_ = os.Remove(tmpName)
 		return "", "", err
 	}
-	return atomicSwapStaged(target, tmpName)
+	return atomicSwapStaged(target, tmpName, hexSHA(string(newBytes)), "")
 }

@@ -124,6 +124,12 @@ type terminalHub struct {
 	stopped bool
 	// root is where histories are kept across a restart (terminal_history.go); "" keeps none.
 	root string
+	// pruning lets one pass over the histories at rest run at a time. past is what the last one left
+	// past the disk budget, with when the legal holds were asked about each, and pastSaid is when
+	// the log last said so (pruneTerminalHistoryDisk).
+	pruning  sync.Mutex
+	past     map[string]time.Time
+	pastSaid time.Time
 
 	// used is the output history every terminal holds, in bytes; budget overrides
 	// terminalHistoryBudget when set.
@@ -145,6 +151,16 @@ type terminal struct {
 	session string
 	// folder is the folder's root as it was judged, where the terminal's activity is kept.
 	folder string
+	// held is a shell started read-only because a legal hold covers its primary folder
+	// (resolveLaunchWorkspace); heldFolders records every folder (primary, read_only_folders or a
+	// repository's Git directories) bound read-only for a legal hold at launch; readOnlyFolders
+	// records all read_only_folders attached to the terminal, and gitDirs the Git directories it is
+	// granted outside its folder (LaunchSpec.gitDirs), so EnforceLegalHolds closes it if any of
+	// them becomes held later.
+	held            bool
+	readOnlyFolders []string
+	gitDirs         []string
+	heldFolders     []string
 
 	started time.Time
 	shell   string // the shell's name, such as bash
@@ -155,7 +171,8 @@ type terminal struct {
 	cancel      context.CancelFunc
 	release     func()
 	doneCh      chan struct{}
-	sealed      bool // the start is in the ledger, so the close is too
+	askNow      chan struct{} // wakes terminalWatch: who reaches a folder changed
+	sealed      bool          // the start is in the ledger, so the close is too
 
 	// restored is a terminal that ended with a restart: its history only (terminal_history.go).
 	restored bool
@@ -362,6 +379,25 @@ func (h *terminalHub) closeFolder(tenant model.TenantID, ref, reason string) {
 	}
 }
 
+// recheck has every terminal open in tenant ask its person's rights now, not at its next tick.
+func (h *terminalHub) recheck(tenant model.TenantID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, t := range h.byID {
+		if t.tenant == tenant {
+			askNow(t.askNow)
+		}
+	}
+}
+
+// askNow wakes a watch that reads wake; one that was already woken asks once.
+func askNow(wake chan<- struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 // dropOlderEnded removes the oldest of the terminals of t's person whose shells ended before
 // any input, past terminalMaxPerPerson: a shell that ends at every start leaves its latest
 // ends to read, not one more for each try.
@@ -417,6 +453,12 @@ func (m *Module) startSessionTerminal(ctx context.Context, tenant model.TenantID
 // table's name for that place: a registered folder's ref, or a session's own folder
 // (terminal_run.go). It takes ws: every way out closes it.
 func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, ref, runRef string, opener model.ID, who terminalWho, rows, cols uint16, tools ...string) (*terminal, error) {
+	ctx, entered, err := m.rt.leads.enter(ctx, "")
+	defer entered()
+	if err != nil {
+		ws.close()
+		return nil, err
+	}
 	network, err := m.terminalNetwork(ctx, tenant, ws, runRef, opener)
 	if err != nil {
 		ws.close()
@@ -456,7 +498,7 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 	if err != nil {
 		cancel()
 		ws.close()
-		return nil, err
+		return nil, childStartRefusal(spec.HeldFolders, "terminal start", err)
 	}
 	cmd.Dir = spec.Dir
 	cmd.Env = sanitizedEnv(spec.EnvAllow, env)
@@ -487,13 +529,18 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 		cancel()
 		release()
 		ws.close()
+		if networkReady != nil {
+			return nil, terminalNetworkErr(boundaryStartErr(err))
+		}
 		return nil, &runErr{http.StatusBadGateway, "the terminal could not start: " + redactErr(err)}
 	}
 	t := &terminal{
-		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, folder: ws.rootReal, who: who, session: runRef,
+		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, folder: ws.rootReal, held: ws.underHold,
+		readOnlyFolders: slices.Clone(ws.readOnlyFolders), gitDirs: spec.gitDirs, heldFolders: ws.heldFolders(),
+		who: who, session: runRef,
 		confinement: state, master: master, cmd: cmd, cancel: cancel,
 		release: func() { release(); ws.close() },
-		doneCh:  make(chan struct{}), changed: make(chan struct{}), started: time.Now(),
+		doneCh:  make(chan struct{}), changed: make(chan struct{}), askNow: make(chan struct{}, 1), started: time.Now(),
 		shell: filepath.Base(spec.Program),
 	}
 	if networkReady != nil {
@@ -502,7 +549,7 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 			return nil, terminalNetworkErr(err)
 		}
 	}
-	if err := m.terminals.add(t); err != nil {
+	if err := m.registerTerminal(ctx, tenant, ws, ref, t); err != nil {
 		t.discard()
 		return nil, err
 	}
@@ -527,6 +574,58 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 		m.watchHostProcessViews()
 	}
 	return t, nil
+}
+
+// boundForHolds reports whether the shell was started read-only for a legal hold on every folder
+// it reaches: a hold placed since asks nothing more of it.
+func (t *terminal) boundForHolds() bool {
+	return t.held && allPathsCovered(slices.Concat(t.readOnlyFolders, t.gitDirs), t.heldFolders)
+}
+
+// registerTerminal adds t to the open terminals. Unless its shell is bound read-only for every
+// folder it reaches, the legal holds are asked again in the same act of the disposition barrier:
+// a hold placed since the start judged its folder refuses it here, or finds it open and closes it.
+func (m *Module) registerTerminal(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, ref string, t *terminal) error {
+	if m.holdGate == nil || t.boundForHolds() {
+		return m.terminals.add(t)
+	}
+	return m.underLegalHolds(ctx, tenant, "terminal-register", func(ctx context.Context) error {
+		if !t.held {
+			var held bool
+			var err error
+			if run, ok := runOfTerminalKey(ref); ok {
+				var rec model.Record
+				if rec, err = m.loadRun(ctx, tenant, run); err == nil {
+					held, err = m.runFolderHeld(ctx, tenant, rec, run)
+				}
+			} else {
+				held, err = m.folderUnderHold(ctx, tenant, ws)
+			}
+			if err != nil {
+				return err
+			}
+			if held {
+				return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; reopen the terminal to read its files"}, "legal_hold"}
+			}
+		}
+		for _, ro := range t.readOnlyFolders {
+			if pathCoveredBy(ro, t.heldFolders) {
+				continue
+			}
+			roHeld, herr := m.PathUnderLegalHold(ctx, tenant, ro)
+			if herr != nil {
+				return herr
+			}
+			if roHeld {
+				return &codedRunErr{&runErr{http.StatusLocked, "a read-only folder of this terminal is under a legal hold; reopen the terminal to read its files"}, "legal_hold"}
+			}
+		}
+		if err := m.refuseHeldGit(ctx, tenant, t.gitDirs, t.heldFolders, "reopen the terminal to work with the repository read-only"); err != nil {
+			return err
+		}
+		holdWindow("terminal-register", "destroy")
+		return m.terminals.add(t)
+	})
 }
 
 // terminalSpec is the launch of the shell: the folder's confinement as a session in it
@@ -586,7 +685,8 @@ func (m *Module) folderChildSpec(ws *resolvedWorkspace, readOnly bool) LaunchSpe
 	if readOnly || ws.mountMode == mountRO {
 		preset = PresetReadOnly
 	}
-	policy, judged := m.folderConfinement(ws, ws.rootReal, nil, preset)
+	layout, _ := ws.gitLayout(ws.rootReal)
+	policy, judged := m.folderConfinement(ws, ws.rootReal, layout, nil, preset)
 	var noDelete []string
 	if policy != nil && ws.mountMode == mountNoDelete && preset != PresetReadOnly {
 		noDelete = withoutDelete(policy, ws.rootReal)
@@ -599,7 +699,7 @@ func (m *Module) folderChildSpec(ws *resolvedWorkspace, readOnly bool) LaunchSpe
 	var mounts confine.Mounts
 	var mountsNote string
 	if policy != nil && preset != PresetReadOnly && ws.shared() {
-		mounts, mountsNote = m.gitMounts(ws, ws.rootReal)
+		mounts, mountsNote = m.gitMounts(ws, ws.rootReal, layout)
 	}
 	if policy != nil {
 		mounts.Isolate = append(mounts.Isolate, m.personalFilesIsolation(ws.rootReal)...)
@@ -615,6 +715,12 @@ func (m *Module) folderChildSpec(ws *resolvedWorkspace, readOnly bool) LaunchSpe
 		ConfinementMounts:     mounts, ConfinementMountsNote: mountsNote,
 		// A shell that cannot be confined does not start, whatever the node's own setting.
 		ConfinementRequired: true,
+		// A folder a legal hold covers is not truncated either (Landlock before ABI 3 lets
+		// a read-only grant truncate): where that cannot be stopped, the shell does not start.
+		ConfinementRequireTruncateProtection: len(ws.heldFolders()) > 0,
+		// And it stays read-only whatever else the launch grants (holdConfinement).
+		HeldFolders: ws.heldFolders(),
+		gitDirs:     m.gitDirsOutside(ws, ws.rootReal, layout),
 	}
 }
 
@@ -929,6 +1035,13 @@ func (t *terminal) close(reason string) {
 }
 
 func (t *terminal) done() <-chan struct{} { return t.doneCh }
+
+// ended reports a shell that has exited or is being closed.
+func (t *terminal) ended() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.exited || t.closing
+}
 
 func (t *terminal) closeReason() string {
 	t.mu.Lock()
@@ -1267,8 +1380,7 @@ func isTerminalCredentialFlag(tok string) bool {
 		return false
 	}
 	trimmed := strings.TrimLeft(tok, "-")
-	// Require at least 3 characters so single-letter flags like -p (mkdir -p, ssh -p)
-	// are never misclassified as password flags.
+	// A one-letter flag means what its program says: terminalCommand reads those.
 	return len(trimmed) >= 3 && secret.IsCredentialName(tok)
 }
 
@@ -1338,19 +1450,39 @@ func scrubTokenURLAndHeaders(tok string) string {
 	}
 	out = terminalBearerRe.ReplaceAllStringFunc(out, func(m string) string {
 		sub := terminalBearerRe.FindStringSubmatch(m)
-		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) {
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(strings.TrimRight(sub[2], `\`)) {
 			return m
 		}
-		return sub[1] + terminalRedactedBear
+		return sub[1] + terminalRedactedBear + terminalTrailingEscape(sub[2])
 	})
 	out = terminalAuthHeaderRe.ReplaceAllStringFunc(out, func(m string) string {
 		sub := terminalAuthHeaderRe.FindStringSubmatch(m)
-		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) || strings.EqualFold(sub[2], "bearer") {
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(strings.TrimRight(sub[2], `\`)) || strings.EqualFold(sub[2], "bearer") {
 			return m
 		}
-		return sub[1] + terminalRedactedAuth
+		return sub[1] + terminalRedactedAuth + terminalTrailingEscape(sub[2])
 	})
 	return out
+}
+
+// terminalTrailingEscape returns the backslashes that end a header's value: in a quoted
+// command they belong to the quote after it, which the scrubber still has to read.
+func terminalTrailingEscape(value string) string {
+	return value[len(strings.TrimRight(value, `\`)):]
+}
+
+// isTerminalRedirection reports whether the operator tokens[i] redirects input or output, as
+// > and the & of 2>&1 and &>file do: the words after its target still belong to the command.
+func isTerminalRedirection(line string, tokens []shellToken, i int) bool {
+	switch tok := tokens[i]; line[tok.start] {
+	case '<', '>':
+		return true
+	case '&':
+		after := i > 0 && tokens[i-1].operator && tokens[i-1].end == tok.start && strings.IndexByte("<>", line[tok.start-1]) >= 0
+		before := tok.end < len(line) && line[tok.end] == '>' && tok.end-tok.start == 1
+		return after || before
+	}
+	return false
 }
 
 // scrubTerminalCommandLine removes secrets from a terminal command line before it is
@@ -1369,21 +1501,29 @@ func scrubTerminalCommandLine(line string) string {
 	out.Grow(len(line))
 	last := 0
 	var prev string
-	for _, tok := range tokens {
+	var cmd terminalCommand
+	for i, tok := range tokens {
 		out.WriteString(line[last:tok.start])
 		raw := line[tok.start:tok.end]
 		if tok.operator {
 			out.WriteString(raw)
 			prev = ""
+			if !isTerminalRedirection(line, tokens, i) {
+				cmd = terminalCommand{}
+			}
 			last = tok.end
 			continue
 		}
 		replaced := raw
+		hidden, handled := cmd.hide(raw)
 		switch {
 		case prev != "" && isTerminalCredentialFlag(prev) && !strings.HasPrefix(raw, "-"):
 			if !terminalCleanMarkerRe.MatchString(stripOuterShellQuotes(raw)) {
 				replaced = terminalRedactedCLI
 			}
+			prev = ""
+		case handled:
+			replaced = hidden
 			prev = ""
 		case prev != "" && isUserFlag(prev) && !strings.HasPrefix(raw, "-"):
 			unquoted := stripOuterShellQuotes(raw)

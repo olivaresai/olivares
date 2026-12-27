@@ -7,8 +7,8 @@
     "federation": "Authentification unique"
   },
   "seam": {
-    "badge": "Backend en attente",
-    "body": "{{what}} est un contrat déclaré — le point d’accès backend n’est pas encore actif, il n’y a donc rien à afficher. Ce panneau se remplira dès qu’il sera disponible ; il ne fabrique jamais de données."
+    "badge": "Pas encore disponible",
+    "body": "{{what}} n’est pas encore disponible sur ce serveur."
   },
   "assurance": {
     "address": {

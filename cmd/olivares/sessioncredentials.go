@@ -25,8 +25,8 @@ const credentialSecretPrefix = "credential/"
 // sessionCredentialDeps is the one thing the broker may ask the engine for: the sealed
 // document of one named credential of the launch's own tenant.
 type sessionCredentialDeps struct {
-	// DataDir is the engine's absolute data directory, where a run's helpers keep their
-	// sockets and files (mode 0700) for the length of the run.
+	// DataDir is the engine's absolute data directory, where the files that locate a run's
+	// helpers are kept (mode 0700) for the length of the run.
 	DataDir string
 	// Open returns the credential document sealed as credential/<name> for tenant. The
 	// caller holds it for one launch and never persists, logs or returns it.

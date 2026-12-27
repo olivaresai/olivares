@@ -32,6 +32,7 @@ import {
   newOperationId,
   refusalKey,
   safePullRequestUrl,
+  secretWayOut,
   sessionTargets,
 } from '@/features/gitpublish/model'
 import { IntentSheet } from '@/features/gitpublish/intent-sheet'
@@ -51,6 +52,7 @@ import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useModuleOn } from '@/stores/modules'
+import { useKeptForm } from '@/lib/kept-text'
 import '@/features/gitpublish/i18n'
 import './i18n'
 
@@ -140,6 +142,7 @@ export function SessionPush({
   subject: string
 }) {
   const { t } = useTranslation(['sessions', 'gitpublish'])
+  const kept = useKeptForm(`pull-request:${run.run_ref}`)
   const { activeTenant, can } = useAuth()
   const { navigable } = useViewAccess()
   const moduleOn = useModuleOn('gitpublish')
@@ -215,6 +218,10 @@ export function SessionPush({
             state: t(`gitpublish:states.${answerOf(answer)}`),
           }),
     successIntent: (answer) => (isHeld(answer) ? 'warning' : 'success'),
+    // A held one is sent again with the same words once it is approved.
+    onDone: (answer, act) => {
+      if (act.effect !== 'push' && !isHeld(answer)) kept.forget()
+    },
     // Refusals are said in the panel; the hook still owns the step-up ceremony.
     onError: () => true,
   })
@@ -449,8 +456,15 @@ export function SessionPush({
   const said = refused
     ? t(PANEL_WORDS[refused] ?? `gitpublish:${refusalKey(refused)}`, lastAct)
     : null
+  const secret = failure?.kind === 'refused' ? failure.secret : undefined
   const refusal = refused
-    ? `${said} (${refused})`
+    ? [
+        `${said} (${refused})`,
+        secret ? secretWayOut(secret, t) : '',
+        refused === 'secret_detected' ? t('git.secretShip') : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
     : failure?.kind === 'rejected'
       ? `${t('gitpublish:outcome.rejected.title')}. ${t('gitpublish:outcome.rejected.body')}`
       : failure?.kind === 'unknown'
@@ -607,6 +621,7 @@ export function SessionPush({
             </Field>
             <Field label={t('gitpublish:fields.body')}>
               <Textarea
+                kept={kept.field('body')}
                 value={body}
                 maxLength={65536}
                 rows={3}

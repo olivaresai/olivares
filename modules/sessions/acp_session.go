@@ -929,7 +929,7 @@ func acpHandshakeErr(step string, err error) error {
 	if errors.Is(err, errRPCClosed) {
 		return refusalWithCause(&runErr{http.StatusBadGateway, "the owned provider process ended during " + step}, err)
 	}
-	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}, err)
+	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch" + toolReasonInLog}, err)
 }
 
 // acpProtocolVersionMatches reports whether the agent answered the ONE major

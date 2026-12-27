@@ -74,12 +74,28 @@ func isGitDirectory(dir string) bool {
 
 // refuseGitPath answers a file-API change of rel, the path the request names, which the folder's
 // jail admitted as abs: in a shared folder, a path of a Git directory is refused with 403, judged on
-// the name asked for and on where its existing part leads.
+// the name asked for, as given, and on where its existing part leads.
 func (ws *resolvedWorkspace) refuseGitPath(rel, abs string) error {
 	if !ws.shared() {
 		return nil
 	}
-	if hasGitComponent(filepath.Clean(filepath.FromSlash(strings.TrimSpace(rel)))) || gitControlPath(ws.rootReal, realTarget(abs)) {
+	return refuseGitAt(ws.rootReal, rel, realTarget(abs))
+}
+
+// refuseGitEntry is refuseGitPath for a delete or a move, which act on the entry named and never on
+// what it leads to (jailEntry): the entry's directory is judged by where it leads, as every path
+// is, and the entry by its own name. So a link that leads into a Git directory is an entry outside
+// it, and removing or renaming the link changes nothing there; an entry that lies in a Git
+// directory, or is named .git, is refused whatever it is.
+func (ws *resolvedWorkspace) refuseGitEntry(rel string, entry *namedEntry) error {
+	if !ws.shared() {
+		return nil
+	}
+	return refuseGitAt(ws.rootReal, rel, filepath.Join(realTarget(filepath.Dir(entry.abs)), filepath.Base(entry.abs)))
+}
+
+func refuseGitAt(rootReal, rel, realPath string) error {
+	if hasGitComponent(filepath.Clean(filepath.FromSlash(rel))) || gitControlPath(rootReal, realPath) {
 		return forbiddenErr(gitPathRefusal)
 	}
 	return nil

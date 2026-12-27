@@ -43,6 +43,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -218,7 +219,7 @@ type Options struct {
 func NewClient(o Options) *Client {
 	h := o.HTTP
 	if h == nil {
-		h = http.DefaultClient
+		h = keyguard.DefaultClient
 	}
 	mb := o.MaxResponseBytes
 	if mb <= 0 {

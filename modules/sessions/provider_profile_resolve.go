@@ -316,7 +316,7 @@ func (m *Module) chooseProfileSourceFor(ctx context.Context, tenant model.Tenant
 	}
 	if rec == nil {
 		if deniedCompatible {
-			return resolveChoice{}, ErrProfileNotAssigned
+			return resolveChoice{}, m.profileNotAssignedErr()
 		}
 		if driver == providerDriverOpenCode && len(records) > 0 {
 			facts, _ := driverfacts.Lookup(driver)
@@ -341,20 +341,16 @@ func (m *Module) PreviewProfile(ctx context.Context, tenant model.TenantID, driv
 	return m.previewProfileFor(ctx, tenant, driver, nil)
 }
 
-// PreviewProfileFor is PreviewProfile scoped, under Business, to the provider records mc may
-// access.
+// PreviewProfileFor is PreviewProfile scoped to the provider records mc may access.
 func (m *Module) PreviewProfileFor(ctx context.Context, mc api.ModuleContext, driver string) (ResolvedProfile, error) {
 	return m.previewProfileFor(ctx, mc.Tenant, driver, m.grantedRecordsFor(ctx, mc))
 }
 
-// grantedRecordsFor is the record filter of the Business rule: a provider no person owns
-// reaches only the people it was assigned to (grantedProvider), so the rule picks among the
-// keys the caller reaches. Below Business it is nil and the rule picks as it always has; the
-// refusals that follow (requireRecordShare, checkProviderAssignment) answer for the key.
+// grantedRecordsFor filters organization provider records to the ones mc may use under the
+// per-key access rule in every edition (shared and unassigned, or assigned to mc, and not
+// forbidden), so resolve and readiness skip inaccessible older keys rather than picking one
+// and failing with 403 while a usable shared or personal provider exists.
 func (m *Module) grantedRecordsFor(ctx context.Context, mc api.ModuleContext) func(ProviderRecord) error {
-	if !m.providersGranted(ctx, mc.Tenant) {
-		return nil
-	}
 	return func(rec ProviderRecord) error {
 		return m.requireRecordAccess(ctx, mc, rec.Ref)
 	}

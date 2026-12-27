@@ -43,6 +43,7 @@ import type {
 } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import { cn } from '@/lib/utils'
 import { chordHint } from '@/lib/keybindings/model'
 import { currentControlFence } from '@/features/agentops/work-fence'
@@ -136,6 +137,7 @@ function SessionGitPanel({
   onViewDiff?: (path: string) => void
 }) {
   const { t } = useTranslation('sessions')
+  const kept = useKeptForm(`commit:${run.run_ref}`)
   const { activeTenant, can } = useAuth()
   const offlineGuard = useOfflineGuard()
   const client = useQueryClient()
@@ -224,6 +226,7 @@ function SessionGitPanel({
     onSuccess: async (_answer, { action, body, attempt, tenant }) => {
       if (!attempt.current()) return
       if (action === 'commit') {
+        kept.forget()
         setMessage('')
         setWriting(false)
         setSubject(body.message?.split('\n')[0] ?? '')
@@ -584,6 +587,7 @@ function SessionGitPanel({
                 description={t('git.commitHint')}
               >
                 <Textarea
+                  kept={kept.field('message')}
                   ref={messageBox}
                   value={message}
                   rows={2}

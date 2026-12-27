@@ -281,14 +281,15 @@ func (s *Server) handleTOTPPolicyPut(w http.ResponseWriter, r *http.Request, mc 
 }
 
 // handleUserTOTPStatus reports another account's factor to an administrator
-// (tenant-scoped read, the members-grid permission).
+// (tenant-scoped read, the members-grid permission), of the people that
+// administrator sees in the roster.
 func (s *Server) handleUserTOTPStatus(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	tenant := mc.Tenant
 	accountID, ok := totpAccountParam(w, r)
 	if !ok {
 		return
 	}
-	status, err := s.authr.TOTPStatusInTenant(r.Context(), tenant, accountID)
+	status, err := s.authr.TOTPStatusInTenant(r.Context(), mc.Principal, tenant, accountID)
 	if err != nil {
 		s.writeError(w, r, err)
 		return

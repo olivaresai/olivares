@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/model"
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
@@ -82,11 +83,13 @@ import (
 //     ephemeral, attested instance behind a deny-by-default egress proxy, with
 //     pluggable gVisor/Firecracker backends selected by policy and gated by a
 //     preflight (closes gap 943). Wired ONLY when an operator provisions it
-//     (OLIVARES_SANDBOX_RUNTIME_CONFIG). Unwired => the modules keep their honest
-//     defaults: the in-proc-mock runner (isolated by construction, synthetic-only)
-//     and the offline sandbox (red-team runs DEGRADED). A configured-but-host-
-//     incapable runtime fails CLOSED per run (ErrNoIsolation), never a faked
-//     microVM. See sandboxrt.go, sandboxrt_load.go.
+//     (OLIVARES_SANDBOX_RUNTIME_CONFIG). Unwired => the sandbox keeps the
+//     in-proc-mock runner (isolated by construction, synthetic-only), and the red
+//     team delivers its probes from a confined process of the engine's own
+//     (sandboxrt.NewConfined), or, on a host that cannot confine one, keeps the
+//     offline sandbox (runs DEGRADED). A configured-but-host-incapable runtime
+//     fails CLOSED per run (ErrNoIsolation), never a faked microVM. See
+//     sandboxrt.go, sandboxrt_load.go, wire_redteam_enterprise.go.
 //
 // Always wired (in-process, no operator config):
 //   - knowledge.RetrievalGuard -> the governanceRetrievalGuard: resolves an
@@ -138,6 +141,15 @@ type moduleSet struct {
 	// after boot.
 	active func(module string) bool
 
+	// groupsOf answers the groups a stored user is in now, as their sign-in would carry
+	// them, and whether their account is still active in the tenant, for a gate that decides
+	// on a person who is not the caller. Boot binds it (groupsOfPerson).
+	groupsOf func(ctx context.Context, tenant model.TenantID, user model.ID) (groups []string, active bool, err error)
+
+	// personOf names who launched or last resumed a running session, whom its spend is
+	// recorded for. Boot binds it to the issuer of the sessions' credentials.
+	personOf func(tenant model.TenantID, runRef string) (person auth.PersonRef, ok bool)
+
 	// activity is the same answer for the gates built here, before the live profile
 	// exists; boot binds it (bindActivity). Voice and models ask it whether FinOps runs.
 	activity *moduleActivity
@@ -150,6 +162,7 @@ type moduleSet struct {
 	outsideStorePresence func(ctx context.Context, module string) (bool, error)
 
 	all                 []api.Module
+	documents           *documents.Module
 	bindCatalogDispatch func(http.Handler)
 	gov                 *governance.Module
 	// the identity console, held so boot() can late-bind the SSO posture source
@@ -183,6 +196,9 @@ type moduleSet struct {
 	// the privileged-session recorder, handed to api.Options.Recorder by
 	// boot() (the engine wraps every module route through it).
 	recorder privilegedRecorder
+	// circuitBreaker is the engine's runtime circuit breaker, which the session gates ask
+	// (nil without one). boot() builds it after the store and binds it here.
+	circuitBreaker circuitBreakerEngine
 	// the RTBF account-anonymization adapter into the auth partition,
 	// late-bound to the store handle by boot() (the knowledgeGuard pattern).
 	accountEraser *accountEraserAdapter
@@ -306,12 +322,9 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	if err != nil {
 		return moduleSet{}, err
 	}
-	// Workspace drift guard stays unwired in 1.0.4: its snapshot currently caps
-	// at 4096 entries / 64 MiB (including ignored directories), reads container
-	// paths on the host, and bypasses session-allowance reuse. Any pre-existing
-	// snapshotted approval still fails closed with guard_unavailable on consume.
 	gov := governance.New(append(govOpts,
 		governance.WithBusinessApprovals(thisEdition.businessApprovals),
+		governance.WithWorkspaceDriftGuard(newWorkspaceDriftGuard()),
 		governance.WithScopedStops(thisEdition.steerOthers),
 		governance.WithGrantEdition(thisEdition.grantEdition), governance.WithMemberRole(thisEdition.memberRole))...)
 	// The source-scoping plane (Engineer). The licensed build
@@ -382,6 +395,10 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// A folder that holds the server's own data is never granted: every folder grant asks
 	// the sessions module, which answers the 409 every use of that folder gets.
 	gov.UseFolderGrantCheck(sm.FolderGrantRefusal)
+	// What a session asks about its tool calls is read and decided by the person who launched
+	// it, and by an approver only outside a person's own folder: the sessions module knows
+	// which folder a session works in.
+	gov.UseSessionFolders(approvalSessionFolders(sm))
 	// the place a session with NO registered workspace works in, bound
 	// through the door that reports a refusal. A refused root does not stop the
 	// engine — it deny-closes exactly those launches, and the ERROR line names the
@@ -409,18 +426,18 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// credential references can only resolve once the store exists), then registered
 	// on the knowledge module (when linked) by deferredSecretWiring.openAll.
 	pendingContent := knowledgeContentSources(srcCfg, log)
-	// the real isolated, egress-controlled execution runtime (core/runtime/
-	// sandboxrt) backing BOTH the sandbox.Runner (XVII) and the redteam.Sandbox
-	// (XVIII) seams. nil when no operator config (OLIVARES_SANDBOX_RUNTIME_CONFIG) —
-	// the modules then keep their honest defaults (in-proc-mock runner / offline
-	// sandbox). When wired, gVisor/Firecracker are selected by policy and gated by a
-	// preflight; a host without the primitive fails CLOSED, never a faked microVM.
+	// the isolation runtime the operator configured (core/runtime/sandboxrt,
+	// OLIVARES_SANDBOX_RUNTIME_CONFIG), behind BOTH the sandbox.Runner (XVII) and the
+	// redteam.Sandbox (XVIII) seams. nil without that configuration: the sandbox then keeps
+	// its in-proc-mock runner, and the red team delivers its probes with the runner the
+	// engine carries itself. When wired, gVisor/Firecracker are selected by policy and gated
+	// by a preflight; a host without the primitive fails CLOSED, never a faked microVM.
 	sbrt := newSandboxRuntime(sandboxCfg, dataDir, log)
 
 	// The sandbox (XVII) is configured by the licensed build only (sandbox_enterprise.go,
 	// through newWithheldModules); the red team (XVIII) takes the same engine, and only the
 	// licensed build constructs it (wire_redteam_enterprise.go).
-	redteamModules := newRedteamModules(sbrt)
+	redteamModules := newRedteamModules(sbrt, log)
 
 	// Configured tenants propose through the authenticated handler; otherwise the
 	// bridge uses governance's local service. Boot binds both before requests start.
@@ -452,11 +469,16 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	tombstones := &erasureTombstoneLog{dir: dataDir}
 	records := complianceschema.NewRecords(nil, nil, accEraser, tombstones)
 	sessions.WithHoldGate(sessionsHoldGate{m: records})(sm)
+	sessions.WithNetfolderStatus(readNetfolderStatus)(sm)
 	// XIII: the compliance module (Olivares AI Business: retention, legal holds, erasure,
 	// the frameworks and their evidence). The licensed build constructs it with its
 	// edition's ports (wire_compliance_enterprise.go); a Community build constructs none,
 	// and the registry placeholder holds its namespace and its tables.
 	complianceWired, complianceModules := newComplianceModules(bridge, records, accEraser, tombstones, eraserCfg, filesCfg, log)
+	// Once a hold is placed, the terminals, agent sessions and writable SFTP sessions that could
+	// still change the folders it covers are ended, and files there that have another hard link
+	// are detached from it.
+	complianceWired.onHoldLifecycle(sm.EnforceAndDetachLegalHold, sm.PendingNotDetachedFiles)
 
 	// module VII (deployment, Business). The licensed build wires the REAL deploy
 	// executor, the firm IdentityBinder, the drift loop, the approval bridge and the
@@ -522,8 +544,8 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 
 	// the policy/identity AUTHORING consoles the web already calls.
 	// Closed the truth loop — the seams that were honest nils are now real:
-	//   - claudePolicy (B): managed-* validate/dry-run at /v1/m/claude-policy in every
-	//     edition. The fleet half is Business: publish and versions, the signed-artifact
+	//   - claudePolicy (B): managed-* validate, dry-run, apply and versions at
+	//     /v1/m/claude-policy. The fleet half is Business: publish, the signed-artifact
 	//     distribution seam (the decided v1 mechanism: signed artifact in the plane +
 	//     agent PULL with attestation; deny-closed — "distributed" only after the signed
 	//     record committed) and the OBSERVED-config provider over the attested check-ins,
@@ -545,7 +567,8 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	policyOpts, policyBind := governance.FleetPolicyOptions(policySigner)
 	// A department's instructions file (managed-instructions@<department>) is rendered from the
 	// text a session of that department is given, so the two read one source.
-	policyOpts = append(policyOpts, governance.WithInstructionsSource(departmentInstructions{sessions: sm}))
+	policyOpts = append(policyOpts, governance.WithInstructionsSource(departmentInstructions{sessions: sm}),
+		governance.WithInlineSecretCheck(configHasInlineSecret))
 	claudePolicyConsole := governance.NewPolicyConsole(policyOpts...)
 	// the thread-event provider is always wired (non-nil); its per-tenant
 	// readers are POPULATED post-store by deferredSecretWiring.openAll, because a
@@ -578,6 +601,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// IX: the security module (Olivares AI Engineer) and its audit checkpoint verification;
 	// a Community build has none, and its namespace answers through the registry placeholder.
 	securityModules := newSecurityModules(signer, auditPriors, bridge)
+	ipx.useGuardrails(securityModules) // the enforced classes block on the inference proxy
 	// XV: the notify module routes findings to output connectors through the
 	// connector-dispatcher adapter (notifydispatch.go). Destinations are provisioned by
 	// the operator (OLIVARES_NOTIFY_CONFIG, secrets out of the store); with none
@@ -675,7 +699,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 		}
 		recorder.UseKnownNamespaces(known)
 	}
-	return moduleSet{deployWiring: deployWired, activity: activity, all: all, bindCatalogDispatch: bindCatalogDispatch, gov: gov, approvalBridge: bridge, complianceSet: complianceWired, complianceRecords: records, knowledgeWiring: knowledgeWired, live: live, wif: wifAdapter, wifBroker: wifBroker, recorder: recorder, accountEraser: accEraser, eventingWiring: eventingWired, withheldModules: withheld, orchestrationWiring: orchWired, policyBind: policyBind, sessions: sm, sessionDependencies: sessionDependencies, skillsWiring: skillsWired, protocolBindingReconciler: protocolBindingReconciler, finops: finWired.module, finopsBackstop: finWired.backstop, modelsWiring: mdlWired, inferenceProxy: ipx, editionGates: editionGates,
+	return moduleSet{deployWiring: deployWired, activity: activity, all: all, documents: documentsMod, bindCatalogDispatch: bindCatalogDispatch, gov: gov, approvalBridge: bridge, complianceSet: complianceWired, complianceRecords: records, knowledgeWiring: knowledgeWired, live: live, wif: wifAdapter, wifBroker: wifBroker, recorder: recorder, accountEraser: accEraser, eventingWiring: eventingWired, withheldModules: withheld, orchestrationWiring: orchWired, policyBind: policyBind, sessions: sm, sessionDependencies: sessionDependencies, skillsWiring: skillsWired, protocolBindingReconciler: protocolBindingReconciler, finops: finWired.module, finopsBackstop: finWired.backstop, modelsWiring: mdlWired, inferenceProxy: ipx, editionGates: editionGates,
 		knowledgeStatus:   ci.knowledgeStatus,
 		sourcescopeWiring: ssWired,
 		pinVerifier:       gatewayPinVerifier(pinVerifier),
@@ -720,6 +744,7 @@ var businessProtectionKeys = []struct {
 	env       string
 	switchKey bool
 }{
+	{"OLIVARES_APPROVAL_ESCALATION_CONFIG", false},
 	{"OLIVARES_SERVERTOOL_EGRESS_CONFIG", false},
 	{"OLIVARES_CONTENT_FIREWALL_CONFIG", false},
 	{"OLIVARES_HOOK_FIREWALL_CONFIG", false},
@@ -843,7 +868,7 @@ func businessActivationRefusal(getenv, processEnv func(string) string, m *Activa
 			"which turns them off. ", strings.Join(licenseAddons, ", "))
 	}
 	if len(operatorAddons) > 0 {
-		fmt.Fprintf(&b, "An operator turned on %s in the activation manifest %s and the deployment settings record it is copied from: run the Olivares AI Business edition, or turn them off with the Olivares AI Business edition's %s (it needs no license). ",
+		fmt.Fprintf(&b, "An operator turned on %s in the activation manifest %s and the deployment settings record it is copied from: run the Olivares AI Business edition, or turn them off with %s (this binary runs it, with no license, while the engine is stopped). ",
 			strings.Join(operatorAddons, ", "), ActivationManifestPath(dataDir), enterpriseDisableCommand(operatorAddons, dataDir))
 	}
 	if len(envKeys) > 0 {
@@ -937,7 +962,8 @@ func refuseBusinessProtectionsInCommunity(getenv func(string) string) error {
 }
 
 // loadGovernanceOptions assembles every governance.Option from the environment: the
-// optional external PDP (Cedar/OPA deny-overlay) AND the offline-staleness bound,
+// optional external PDP (Cedar/OPA deny-overlay), the operator's fallback groups for
+// unanswered approvals (Business) AND the offline-staleness bound,
 // which are independent — the staleness bound governs the ALWAYS-present
 // scoped-grant engine, not the external PDP, so it must not be gated behind
 // OLIVARES_PDP_ENGINE. The PDP is validated FIRST, so a deployment that gets both
@@ -956,7 +982,11 @@ func loadGovernanceOptions(getenv func(string) string, log *slog.Logger) ([]gove
 		opts = append(opts, governance.WithOfflinePolicyStaleness(d))
 		log.Info("governance: offline-staleness enforcement enabled — positive scoped grants expire deny-closed past the bound (forbid/deny stay enforced)", "policy_max_staleness", d.String())
 	}
-	return opts, nil
+	routes, err := approvalEscalationOptions(getenv, log)
+	if err != nil {
+		return nil, err
+	}
+	return append(opts, routes...), nil
 }
 
 // loadGovernancePDP builds the IDN-09 external policy engine from the environment.

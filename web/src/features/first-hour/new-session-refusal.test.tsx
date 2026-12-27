@@ -28,6 +28,7 @@ vi.mock('@/lib/auth/context', () => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 
 import { ApiError } from '@/lib/api/errors'

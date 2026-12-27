@@ -8,6 +8,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,8 +91,7 @@ func TestServeListenerRegistryRefusesCollisionBeforeBinding(t *testing.T) {
 			// The test owns its address: a held port no other process can bind or
 			// answer on, never the product's default that a neighbor may serve.
 			_, addr := bindAnnounceOccupy(t)
-			t.Setenv("OLIVARES_HITL_CONFIG", writeBindAnnounceHITLConfig(t, addr))
-			opts := bindAnnounceInsecureOpts(dataDir, addr, "127.0.0.1:0")
+			opts := bindAnnounceInsecureOpts(dataDir, addr, addr)
 			opts.reusePort = reuse
 			binds := 0
 			opts.bindListener = func(context.Context, string, bool) (net.Listener, error) {
@@ -103,7 +103,7 @@ func TestServeListenerRegistryRefusesCollisionBeforeBinding(t *testing.T) {
 			if res.err == nil {
 				t.Fatal("boot accepted two listeners on one address")
 			}
-			for _, want := range []string{"collision", "http", "hitl", addr, "OLIVARES_HITL_CONFIG"} {
+			for _, want := range []string{"collision", "http", "grpc", addr, "--grpc-listen"} {
 				if !strings.Contains(res.err.Error(), want) {
 					t.Errorf("boot error %q does not name %q", res.err, want)
 				}
@@ -142,6 +142,10 @@ func TestServeListenerRegistryDefaultAddresses(t *testing.T) {
 	for i := range specs {
 		if specs[i].name == "" || specs[i].configKey == "" || specs[i].admission == "" || specs[i].defaultAddr == "" {
 			t.Fatalf("listener %d lacks its name, default, config key or admission explanation", i)
+		}
+		// A start leaves out an optional part; it does not serve without its own listeners.
+		if own := specs[i].part == ""; own != slices.Contains([]string{"http", "grpc", "claude-hook-pep"}, specs[i].name) {
+			t.Errorf("listener %s: part %q; the server's own listeners are the console's, gRPC's and the Claude hook's", specs[i].name, specs[i].part)
 		}
 		specs[i].addr = specs[i].defaultAddr
 	}

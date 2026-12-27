@@ -1,0 +1,28 @@
+{
+  "type": 3,
+  "title": "Olivares AI",
+  "name": "olivares",
+  "description": "Runs coding tools such as Claude Code, Codex and OpenCode on your server, in confined sessions you open from a browser. Source: https://github.com/olivaresai/olivares",
+  "categories": ["AI", "Development"],
+  "platform": "linux",
+  "logo": "https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-icon-badge.svg",
+  "restart_policy": "unless-stopped",
+  "repository": {
+    "url": "https://github.com/olivaresai/olivares",
+    "stackfile": "deploy/compose/docker-compose.yml"
+  },
+  "env": [
+    {
+      "name": "OLIVARES_PUBLIC_URL",
+      "label": "Address you will open it at",
+      "description": "For example https://server.example.lan:8443. Passkeys and the server's certificate follow it. You can leave it empty and set it later."
+    },
+    {
+      "name": "OLIVARES_APPARMOR_PROFILE",
+      "label": "AppArmor profile",
+      "description": "On Debian 13 and Ubuntu 24.04 or later, load our profile on the host (see the note) and write olivares-sessions. Elsewhere keep docker-default.",
+      "default": "docker-default"
+    }
+  ],
+  "note": "Deploy it as a Portainer administrator: the stack uses the <code>/dev/net/tun</code> device, so that each session has its own network, and a seccomp file from the repository.<br><br><b>Debian 13, Ubuntu 24.04 or later:</b> Docker's own AppArmor profile stops sessions from starting (with Docker 29.5 or later, only from the second person on). Run this on the host as root, then set the profile above to <code>olivares-sessions</code>:<br><code>docker run --rm --entrypoint cat olivaresai/olivares:latest /usr/share/olivares/olivares-sessions.conf &gt; /etc/apparmor.d/olivares-sessions &amp;&amp; apparmor_parser -r /etc/apparmor.d/olivares-sessions</code><br><br><b>First start:</b> open <code>https://&lt;your-host&gt;:8443</code>. The browser warns about the certificate, because the server made it. Copy the setup token from the log of the <code>olivares</code> container and create your account. The data is in the <code>olivares-data</code> volume. Docs: <a href=\"https://docs.olivares.ai/how-to/docker-deployment/\" target=\"_blank\">docs.olivares.ai</a>"
+}

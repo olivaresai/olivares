@@ -35,6 +35,7 @@ import { consoleApi, consoleKeys } from '@/features/console/api'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { gitpublishApi, gitpublishKeys } from './api'
 import { outcomeOf, parseMergeBases } from './model'
 import { AuthorityNote, OutcomePanel } from './parts'
@@ -56,6 +57,7 @@ export function TargetFormDialog({
   onOpenIntent?: (id: string) => void
 }) {
   const { t } = useTranslation('gitpublish')
+  const kept = useKeptForm(`publication-target:${target?.id ?? 'new'}`)
   const { activeTenant } = useAuth()
   const [credential, setCredential] = useState('')
   const [repository, setRepository] = useState('')
@@ -121,7 +123,10 @@ export function TargetFormDialog({
       gitpublishKeys.target(activeTenant, saved.id),
     ],
     successMessage: target ? t('target.updated') : t('target.created'),
-    onDone: onClose,
+    onDone: () => {
+      kept.forget()
+      onClose()
+    },
     onError: () => true,
   })
   const failure =
@@ -148,7 +153,11 @@ export function TargetFormDialog({
               ? t('targetForm.editTitle', { id: target.id })
               : t('targetForm.createTitle')}
           </DialogTitle>
-          <DialogDescription>{t('targetForm.description')}</DialogDescription>
+          <DialogDescription>
+            {t('targetForm.description')}
+            {/* A folder's own remote opens no network to a session. */}
+            {target?.folder_ref ? null : ` ${t('target.networkHint')}`}
+          </DialogDescription>
         </DialogHeader>
         <form
           id="gitpublish-target"
@@ -290,6 +299,7 @@ export function TargetFormDialog({
             description={t('targetForm.basesHint')}
           >
             <Textarea
+              kept={kept.field('bases')}
               mono
               rows={3}
               value={bases}

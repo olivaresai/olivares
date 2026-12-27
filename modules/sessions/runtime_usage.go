@@ -761,10 +761,28 @@ func (m *Module) postSpendRows(ctx context.Context, lr *liveRun, deltas []credit
 // profile this run launched under. It is a label for attribution, never a
 // credential and never a home path.
 func (lr *liveRun) providerRefForCost() string {
-	if lr.profile != nil && lr.profile.Driver != "" {
-		return lr.profile.Driver
+	if lr.profile != nil {
+		return ledgerProviderRef(lr.profile.Driver)
+	}
+	return ledgerProviderRef("")
+}
+
+// ledgerProviderRef is the provider the spend ledger records a run of driver under, and so
+// the one a budget on a provider names. A run with no profile is Claude Code's.
+func ledgerProviderRef(driver string) string {
+	if driver != "" {
+		return driver
 	}
 	return providerDriverClaude
+}
+
+// runUsageModel is the run's model: the one its provider reported using, else the one the
+// launch asked for.
+func runUsageModel(rec model.Record) string {
+	if ref := rec.String(colRunUsageModelRef); ref != "" {
+		return ref
+	}
+	return rec.String(colRunModelRef)
 }
 
 // workspaceRefForCost is the billing workspace dimension: the run's own

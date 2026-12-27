@@ -48,19 +48,23 @@ func listenPorts(procfs string, root int, helper func(int) bool) ([]listenPort, 
 	for _, pid := range tree {
 		isHelper[pid] = helper != nil && helper(pid)
 	}
-	// A session guard is the root when there is one. It is the parent of whatever
-	// the session orphaned, so being its child says nothing: the tool is the one
-	// process it started.
-	guarded, tool := isSessionGuard(procfs, root), 0
-	if guarded {
-		tool = launchedChild(procfs, root, parent)
+	// A session guard is the root when there is one, and under a private view of
+	// processes the first process it started is that view's init. Each is the
+	// parent of whatever the session orphaned, so being its child says nothing: the
+	// next stage, or the tool, is the first process it started. Only the launch's
+	// own chain is followed, never a process of the session by its name.
+	adopts, launched := map[int]bool{}, map[int]bool{}
+	for pid := root; isHelper[pid] && !adopts[pid] && (isSessionGuard(procfs, pid) || isProcessInit(procfs, pid)); {
+		adopts[pid] = true
+		pid = launchedChild(procfs, pid, parent)
+		launched[pid] = true
 	}
 	session, excluded := map[string]bool{}, map[string]bool{}
 	for _, pid := range tree {
 		held := session
 		// The tool is the topmost process that is not a helper: the root, or a
 		// helper's child (in the session's own network the root is the bridge).
-		if isHelper[pid] || pid == root || pid == tool || (isHelper[parent[pid]] && (!guarded || parent[pid] != root)) {
+		if isHelper[pid] || pid == root || launched[pid] || (isHelper[parent[pid]] && !adopts[parent[pid]]) {
 			held = excluded
 		}
 		dir := filepath.Join(procfs, strconv.Itoa(pid), "fd")
@@ -110,12 +114,12 @@ func listenPorts(procfs string, root int, helper func(int) bool) ([]listenPort, 
 	return out, nil
 }
 
-// launchedChild is the process the guard started: the earliest of its children.
-// What the session orphaned is the guard's child too, but started later.
-func launchedChild(procfs string, guard int, parent map[int]int) int {
+// launchedChild is the process a stage started: the earliest of its children.
+// What the session orphaned is the stage's child too, but started later.
+func launchedChild(procfs string, stage int, parent map[int]int) int {
 	first, firstStart := 0, uint64(0)
 	for pid, ppid := range parent {
-		if ppid != guard {
+		if ppid != stage {
 			continue
 		}
 		start := startTime(procfs, pid)

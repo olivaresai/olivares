@@ -279,7 +279,7 @@ func TestServeHTTPServesTheAllowedPostures(t *testing.T) {
 			_, port, _ := net.SplitHostPort(lis.Addr().String())
 			errCh := make(chan error, 1)
 			srv := &http.Server{Addr: c.addr, Handler: http.NotFoundHandler(), ReadHeaderTimeout: time.Second}
-			go serveHTTP(srv, lis, c.insecure, logger, errCh)
+			go serveHTTP(srv, lis, c.insecure, errCh)
 			t.Cleanup(func() {
 				_ = srv.Close()
 				if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {

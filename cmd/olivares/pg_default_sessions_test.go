@@ -42,9 +42,9 @@ func TestDefaultPostgresSessionsStartAndTheKillSwitchStopsASession(t *testing.T)
 	t.Setenv(envSessionKillSwitchSweep, "100ms")
 	t.Setenv(workOutboxPumpIntervalEnv, "200ms")
 	agent := filepath.Join(folder, "agent.py")
-	stub := "#!" + python + "\nimport json, sys\n" +
+	stub := "#!" + python + "\nimport json, sys\n" + claudeStandInTurns +
 		"print(json.dumps({'type':'system','subtype':'init','session_id':'pg-stub'}), flush=True)\n" +
-		"for line in sys.stdin:\n" +
+		"for line in turns():\n" +
 		"    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'ok','session_id':'pg-stub'}), flush=True)\n"
 	if err := os.WriteFile(agent, []byte(stub), 0o700); err != nil {
 		t.Fatal(err)

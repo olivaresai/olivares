@@ -19,16 +19,25 @@ import (
 // A person declining an approval, or the tool-call being canceled while one waits, is
 // not the policy refusing and is not counted. A review nobody answered in time is.
 
-// humanAnswerKey carries one decision's humanAnswer down to the approval gate.
-type humanAnswerKey struct{}
+// refusalKey carries one decision's refusal down to the gates that can make it.
+type refusalKey struct{}
 
-// humanAnswer is set by the approval gate when the refusal it returns is the person's.
-type humanAnswer struct{ declined bool }
+// refusal says whose the refusal in progress is, where that decides what it counts for: a
+// person's is left out of the budget above, and the finding of a written policy's names the
+// session and its agent (publishDecisionSignal). One that is neither is the platform's own.
+type refusal struct{ byPerson, byPolicy bool }
 
 // declinedByPerson marks the decision in progress as a person's refusal.
 func declinedByPerson(ctx context.Context) {
-	if answer, ok := ctx.Value(humanAnswerKey{}).(*humanAnswer); ok {
-		answer.declined = true
+	if r, ok := ctx.Value(refusalKey{}).(*refusal); ok {
+		r.byPerson = true
+	}
+}
+
+// refusedByPolicy marks the decision in progress as the refusal of a policy somebody wrote.
+func refusedByPolicy(ctx context.Context) {
+	if r, ok := ctx.Value(refusalKey{}).(*refusal); ok {
+		r.byPolicy = true
 	}
 }
 
@@ -36,7 +45,7 @@ func declinedByPerson(ctx context.Context) {
 // gating events count (a tool-call before it runs); a lifecycle or output event is
 // neither a refusal nor a permit of a tool-call. The verdict is already final: a
 // failure here is logged and changes nothing.
-func (d *Decider) countSessionDecision(tenant model.TenantID, principal auth.Principal, authErr error, in claude.HookDecisionInput, out claude.HookDecisionResult, answer *humanAnswer) {
+func (d *Decider) countSessionDecision(tenant model.TenantID, principal auth.Principal, authErr error, in claude.HookDecisionInput, out claude.HookDecisionResult, refused *refusal) {
 	if d.SessionDecision == nil || authErr != nil || principal.SessionIdentity == "" || !impedesBeforeTheCall(in.Event) {
 		return
 	}
@@ -44,7 +53,7 @@ func (d *Decider) countSessionDecision(tenant model.TenantID, principal auth.Pri
 	switch out.Permission {
 	case claude.DecisionAllow:
 	case claude.DecisionDeny:
-		if answer.declined {
+		if refused.byPerson {
 			return
 		}
 		denied = true

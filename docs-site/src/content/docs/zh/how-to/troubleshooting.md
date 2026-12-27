@@ -12,6 +12,7 @@ description: >-
 ### 我错过了安装令牌
 
 重启 **不会** 重新打印它（只有令牌的哈希被存储，位于数据目录下的 `setup.token`）。在尚无任何用户存在时，在主机上生成一个替代令牌：`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`（在容器中为 `docker exec olivares olivares first-boot --new-token`）。之前的令牌会立即失效。这 *仅* 在没有用户的安装上有效，因此并不构成接管路径。引擎只在其输出不是其他账户会读取的日志的地方打印令牌：终端，或 Docker/Kubernetes 上的容器日志。在 systemd 下，其输出是 `adm` 和 `wheel` 组可读取的 journal，因此不会在那里打印，其首次启动面板会给出上面的命令。
+若要自行设定令牌，参见[自行设定 setup token](/zh/how-to/docker-deployment/#自行设定-setup-token)。
 
 ### Setup 返回 `setup_token_unreadable`（HTTP 503）
 
@@ -27,6 +28,20 @@ sudo olivares first-boot --data-dir /var/lib/olivares --new-token
 ### `=== FIRST-BOOT SETUP ===` 从未出现
 
 该数据目录中已经存在用户 — 你并不处于首次启动状态。要么用现有管理员登录，要么，若想真正全新开始，使用一个全新的 `--data-dir`。
+
+### 登录时提示服务器不信任反向代理
+
+代理从服务器不认识的地址连接，因此服务器无法确认该请求来自它自己的控制台。服务器日志在以
+`refused a request of this server's console` 开头的一行中给出该地址。如果它是你的代理的地址，请将其加入
+`OLIVARES_LOGIN_TRUSTED_PROXIES`（例如 `127.0.0.1/32`），然后重启服务器。
+
+如果页面提示代理没有传递浏览器打开的地址，请让代理通过 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 发送该地址，
+参见[在反向代理之后](/zh/how-to/change-port-and-certificate/#在反向代理之后)。
+
+### 在容器中，终端或工具会话无法启动
+
+容器启动时缺少会话所需的选项。拒绝信息会指出该选项，更改方法参见
+[终端和工具会话无法启动时](/zh/how-to/docker-deployment/#终端和工具会话无法启动时)。
 
 ### 引擎在首次启动时就密钥发出告警
 

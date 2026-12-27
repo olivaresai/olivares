@@ -390,6 +390,38 @@ func TestProfileModelCatalogCoalescesAndDiscardsChangedProfile(t *testing.T) {
 	}
 }
 
+// Requests that wait for one read get its refusal too. Otherwise each asks again and waits for the gate
+// in turn, and the last ones are past the time in which the API can answer.
+func TestRequestsThatWaitForOneModelListShareItsRefusal(t *testing.T) {
+	peer := &catalogToolPeer{t: t, signed: true}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(peer), WithProviderDriver(NewCodexDriver()))
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "codex", UserHome: t.TempDir(), ConfigHome: t.TempDir(), AuthSource: AuthSourceAccountHome})
+	const requests, wait = 9, 500 * time.Millisecond
+	m.rt.leads.wait = wait
+	m.rt.leads.set(takingOver("this server has just taken over; try again in a few seconds"), true)
+	refusals := make(chan error, requests)
+	began := time.Now()
+	for range requests {
+		go func() {
+			_, err := m.ProfileModelCatalog(t.Context(), tenant, profile.Ref, false)
+			refusals <- err
+		}()
+	}
+	for range requests {
+		if err := <-refusals; gateRefusal(err) == nil {
+			t.Errorf("a list of models while this server takes over: %v, want the gate's refusal", err)
+		}
+	}
+	// One after the other they take nine waits.
+	if took := time.Since(began); took > requests/2*wait {
+		t.Errorf("%d requests for one list took %s, and the gate lets one wait %s", requests, took, wait)
+	}
+	if len(peer.specs) != 0 {
+		t.Errorf("the tool was started %d times", len(peer.specs))
+	}
+}
+
 // gatedCatalogRunner lets the first tool start through and holds every later one until
 // release is closed: the read behind a stale answer is slow.
 type gatedCatalogRunner struct {

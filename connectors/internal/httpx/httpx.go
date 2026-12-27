@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -98,6 +99,22 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("httpx: GET %s: status %d: %s", e.Path, e.Status, e.Excerpt)
 }
 
+// UpstreamStatus is the HTTP status the provider answered, for a caller that says in its own
+// words why a source did not answer: the error's text can carry what the provider sent back.
+func (e *StatusError) UpstreamStatus() int { return e.Status }
+
+// Answered gives err the UpstreamStatus of a StatusError, for a request this client does not
+// make: a token grant, a POST. The text stays err's.
+func Answered(status int, err error) error { return &answeredError{error: err, status: status} }
+
+type answeredError struct {
+	error
+	status int
+}
+
+func (e *answeredError) Unwrap() error       { return e.error }
+func (e *answeredError) UpstreamStatus() int { return e.status }
+
 // defaultMaxBody bounds a successful JSON body (a directory page is small; this
 // protects memory against a hostile or runaway endpoint).
 const defaultMaxBody = 16 << 20 // 16 MiB
@@ -143,7 +160,7 @@ func New(base string, doer Doer, auth AuthFunc, headers map[string]string) *Clie
 				hardened.CheckRedirect = refuseCrossOriginRedirect
 			}
 			if hardened.Transport == nil {
-				hardened.Transport = defaultHTTPTransport
+				hardened.Transport = keyguard.Transport(defaultHTTPTransport)
 			}
 			if hardened.Timeout <= 0 {
 				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)

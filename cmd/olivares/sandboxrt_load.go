@@ -16,8 +16,9 @@ import (
 // This file loads the isolated-execution runtime from the operator-provisioned
 // config (OLIVARES_SANDBOX_RUNTIME_CONFIG) and assembles the real sandboxrt
 // engine. It mirrors loadDeployExecutorConfig: an absent path yields NO engine
-// (the modules keep their honest defaults — the in-proc-mock runner / the offline
-// sandbox), while a supplied unreadable/invalid file fails startup. When backends ARE
+// (the sandbox keeps the in-proc-mock runner; the red team takes the runner the engine
+// carries itself, wire_redteam_enterprise.go), while a supplied unreadable/invalid file
+// fails startup. When backends ARE
 // configured, the engine is wired even if the host primitive turns out absent: it then
 // fails closed per run (ErrNoIsolation), exactly as the deploy executor errors per
 // operation when its backend is unreachable — an explicit operator request for
@@ -74,8 +75,7 @@ func loadSandboxRuntimeConfig(_ *slog.Logger) (sandboxRuntimeConfig, error) {
 }
 
 // newSandboxRuntime builds the sandboxrt engine from config, or nil when NO
-// backend is configured (the modules then keep the in-proc-mock runner / offline
-// sandbox). Backends are registered in POLICY order: Default first, then the rest
+// backend is configured. Backends are registered in POLICY order: Default first, then the rest
 // in declaration order (gVisor, Firecracker).
 // dataDir is the engine's resolved data directory: a backend whose operator names no
 // instance root keeps its runs under it (sandboxInstanceRoot).

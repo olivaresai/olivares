@@ -76,15 +76,24 @@ func (c *agentClientConfig) resolve() error {
 	if err := c.load(); err != nil {
 		return err
 	}
-	switch {
-	case c.server == "":
-		return missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", c.resolved)
-	case c.token == "":
-		return missingCLIValueError("token", "--token", "OLIVARES_TOKEN", c.resolved)
-	case c.tenant == "":
-		return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", c.resolved)
+	resolved, err := requireCLITarget(c.context(), c.transportOptions(), c.changed("tenant"))
+	if err != nil {
+		return err
 	}
+	c.resolved, c.tenant = resolved, resolved.Tenant
 	return nil
+}
+
+// context is the command's own context, so Ctrl-C ends a request resolve makes.
+func (c *agentClientConfig) context() context.Context {
+	if c.command != nil && c.command.Context() != nil {
+		return c.command.Context()
+	}
+	return context.Background()
+}
+
+func (c *agentClientConfig) transportOptions() cliTransportOptions {
+	return cliTransportOptions{Resolved: c.resolved, Insecure: c.insecure, Timeout: c.timeout}
 }
 
 // load resolves the flags, the environment and the active client context
@@ -1058,13 +1067,8 @@ func mcpClient(cmd *cobra.Command, flags *authClientFlags) (agentClientConfig, e
 	if err != nil {
 		return agentClientConfig{}, err
 	}
-	switch {
-	case resolved.Server == "":
-		return agentClientConfig{}, missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
-	case resolved.Token == "":
-		return agentClientConfig{}, missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
-	case resolved.Tenant == "":
-		return agentClientConfig{}, missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+	if resolved, err = flags.target(cmd, resolved); err != nil {
+		return agentClientConfig{}, err
 	}
 	return agentClientConfig{resolved: resolved, server: resolved.Server, token: resolved.Token, tenant: resolved.Tenant,
 		insecure: flags.insecure, timeout: flags.timeout}, nil

@@ -63,6 +63,66 @@ func TestTheUpdateWindowIsGivenOnceForEachNewBinary(t *testing.T) {
 	}
 }
 
+// Servers that share a data directory share the record, each with a binary of its own. That another
+// server started last is no update here: otherwise each start would ask again what failed since this
+// server's binary was installed, weeks ago. An update of this server's own binary still counts, and so
+// does a record that names no server, which an earlier version wrote.
+func TestAnotherServersStartIsNoUpdateHere(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, engineStartRecordName)
+	log := slog.New(slog.DiscardHandler)
+	now := time.Now().Add(time.Minute)
+	window := func() bool {
+		from, _ := engineUpdateWindow(dir, now, log)
+		return !from.IsZero()
+	}
+	read := func() (rec engineStartRecord) {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	write := func(rec engineStartRecord) {
+		t.Helper()
+		raw, _ := json.Marshal(rec)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window()
+	mine := read()
+	if mine.Server == "" {
+		t.Skip("this host has no name")
+	}
+	for _, c := range []struct {
+		name   string
+		server string
+		ino    uint64
+		want   bool
+	}{
+		{"another server's binary", "another-" + mine.Server, mine.Ino + 1, false},
+		{"another server, the same file", "another-" + mine.Server, mine.Ino, false},
+		{"an update of this server's binary", mine.Server, mine.Ino + 1, true},
+		{"this binary, no server named", "", mine.Ino, false},
+		{"another binary, no server named", "", mine.Ino + 1, true},
+	} {
+		rec := mine
+		rec.Server, rec.Ino = c.server, c.ino
+		write(rec)
+		if got := window(); got != c.want {
+			t.Errorf("after a start of %s: a window %v, want %v", c.name, got, c.want)
+		}
+		if got := read(); got != mine {
+			t.Errorf("after a start of %s the record is %+v, want this server's: %+v", c.name, got, mine)
+		}
+	}
+}
+
 // A record that cannot be read gives no window and says so: launches are never asked again on a guess.
 func TestAnUnreadableStartRecordGivesNoWindow(t *testing.T) {
 	dir := t.TempDir()

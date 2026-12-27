@@ -12,7 +12,13 @@
     "heading": "组件",
     "healthy": "一切正常。",
     "healthyConfigured": "已配置的部分一切正常。未配置：{{list}}。",
-    "attention": "需要处理：{{list}}。"
+    "attention": "需要处理：{{list}}。",
+    "dataDirectory": {
+      "apart": "此安装的各台服务器没有共用同一个数据目录。保存在其中一台上的文件、工具登录和密钥，在其他服务器上没有。",
+      "inUse": "另一台服务器仍在使用数据目录。它交还后，会话才会在此启动。",
+      "unlocked": "此服务器无法锁定数据目录。能够锁定后，会话才会在此启动。原因见服务器日志。",
+      "guide": "如何共用"
+    }
   },
   "host": {
     "heading": "主机",
@@ -106,7 +112,10 @@
       "store": "数据库",
       "connectors": "连接器",
       "ingest": "数据摄取",
-      "audit_spool": "审计缓冲池"
+      "audit_spool": "审计缓冲池",
+      "data_directory": "共享数据目录",
+      "agents": "智能体",
+      "mcp_servers": "MCP 服务器"
     },
     "status": {
       "operational": "正常",
@@ -114,7 +123,8 @@
       "degraded": "降级",
       "outage": "故障"
     },
-    "refresh": "刷新"
+    "refresh": "刷新",
+    "openIncidents_other": "{{count}} 个未解决事件"
   },
   "figures": {
     "live": "正在运行的会话",
@@ -126,6 +136,10 @@
     "disk": "可用磁盘",
     "diskCaption": "{{mount}} 上共 {{total}}",
     "backup": "上次备份",
+    "database": "数据库",
+    "databaseDamaged": "已损坏",
+    "databaseIntact": "未发现损坏",
+    "databaseUnchecked": "尚未检查",
     "noBackup": "尚无",
     "noBackupCaption": "此服务器上还没有运行过备份",
     "backupOld": "早于您的备份目标",

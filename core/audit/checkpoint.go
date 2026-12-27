@@ -31,8 +31,9 @@ const checkpointDomain = "olivares.audit.checkpoint.v1"
 // the checkpoint signatures so the host-compromise case is covered without a
 // private key on the host — the per-event hot path stays on-box (docs/SECURITY-HARDENING.md).
 type Signer struct {
-	priv ed25519.PrivateKey
-	cp   CheckpointKey // nil => on-box Ed25519 checkpoints (the default)
+	priv   ed25519.PrivateKey
+	cp     CheckpointKey       // nil => on-box Ed25519 checkpoints (the default)
+	priors []ed25519.PublicKey // on-box keys a rotation retired (WithPriorKeys)
 }
 
 // NewSigner wraps an Ed25519 private key. Options may attach an off-box checkpoint
@@ -56,6 +57,9 @@ func (s *Signer) PublicKey() ed25519.PublicKey {
 	return s.priv.Public().(ed25519.PublicKey)
 }
 
+// PriorKeys returns the on-box keys a rotation retired (WithPriorKeys), oldest first.
+func (s *Signer) PriorKeys() []ed25519.PublicKey { return s.priors }
+
 // OffBoxCheckpoints reports whether checkpoints are signed by an off-box
 // (KMS/HSM) key rather than the on-box Ed25519 key.
 func (s *Signer) OffBoxCheckpoints() bool { return s.cp != nil }
@@ -65,29 +69,36 @@ func (s *Signer) OffBoxCheckpoints() bool { return s.cp != nil }
 // public material for the advisory keys.json.
 func (s *Signer) CheckpointKey() CheckpointKey { return s.cp }
 
-// CheckpointVerifier returns a verifier covering this signer's checkpoint key(s):
-// always the on-box Ed25519 key, plus the off-box KMS/HSM key when configured — so
-// a chain that adopted an off-box signer mid-life self-verifies end-to-end. It may
-// fetch the off-box public key (cached) and so takes a context.
+// ErrCheckpointKeyUnavailable: the public half of the off-box key that signs the
+// checkpoints could not be read from its key service. It says nothing about the ledger:
+// report that its checkpoints were not verified, never that they failed.
+var ErrCheckpointKeyUnavailable = errors.New("audit: the checkpoints were not verified")
+
+// CheckpointVerifier returns a verifier covering every key this installation signed
+// checkpoints with: the on-box Ed25519 key, the on-box keys a rotation retired and the
+// off-box KMS/HSM key when one is configured, so a chain that changed signer mid-life
+// self-verifies end-to-end. VerifyCheckpoints with PublicKey alone calls such a chain
+// tampered. It may read the off-box public key from its key service (the backends cache
+// it), so call it before a store transaction opens; when that read fails the error is
+// ErrCheckpointKeyUnavailable.
 func (s *Signer) CheckpointVerifier(ctx context.Context) (*CheckpointVerifier, error) {
-	v := NewCheckpointVerifier().AddEd25519(s.PublicKey())
-	if s.cp == nil {
-		return v, nil
-	}
-	der, err := s.cp.PublicKey(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("audit: fetch off-box checkpoint public key: %w", err)
-	}
-	if s.cp.Algorithm() == AlgEd25519 {
-		if err := v.AddEd25519Raw(der); err != nil {
-			return nil, err
+	v := s.OnBoxCheckpointVerifier()
+	if s.cp != nil {
+		if err := v.AddCheckpointKey(ctx, s.cp); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrCheckpointKeyUnavailable, err)
 		}
-		return v, nil
-	}
-	if err := v.AddPublicKey(s.cp.Algorithm(), der); err != nil {
-		return nil, err
 	}
 	return v, nil
+}
+
+// OnBoxCheckpointVerifier is CheckpointVerifier without the off-box key, so it asks no key
+// service: a checkpoint it accepts is verified, and one it refuses may be the off-box key's.
+func (s *Signer) OnBoxCheckpointVerifier() *CheckpointVerifier {
+	v := NewCheckpointVerifier().AddEd25519(s.PublicKey())
+	for _, prior := range s.priors {
+		v.AddEd25519(prior)
+	}
+	return v
 }
 
 // Checkpoint appends a signed checkpoint to a tenant's ledger, notarizing the
@@ -286,6 +297,11 @@ func (s *Signer) CheckpointAll(ctx context.Context, st store.Store) error {
 // yet" — and never the name of a failure. Anything that renders a verdict must
 // match on this exact string rather than on OK alone.
 const ReasonNoCheckpoints = "no-checkpoints"
+
+// ReasonCheckpointKeyUnavailable is the CheckpointReport.Reason of checkpoints nobody
+// verified, because the off-box key could not be read (ErrCheckpointKeyUnavailable). Such
+// a report counts none and names no bad one, and its Status is the deny-closed failed.
+const ReasonCheckpointKeyUnavailable = "checkpoint-key-unavailable"
 
 // CheckpointStatus is the checkpoint verdict as the THREE answers it really has,
 // so no caller has to re-derive them from a boolean that cannot carry them:

@@ -43,31 +43,9 @@ type Agent struct {
 	Multiagent *MultiagentRoster `json:"multiagent"`
 }
 
-type agentPage struct {
-	Data    []Agent `json:"data"`
-	HasMore bool    `json:"has_more"`
-	LastID  string  `json:"last_id"`
-}
-
 // fetchAgents lists the workspace's agents (for the skill governance dimension).
 func (c *client) fetchAgents(ctx context.Context) ([]Agent, error) {
-	var out []Agent
-	after := ""
-	for i := 0; i < c.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var page agentPage
-		if err := c.getJSON(ctx, "/v1/agents", listQuery("after_id", after), &page); err != nil {
-			return out, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || page.LastID == "" {
-			break
-		}
-		after = page.LastID
-	}
-	return out, nil
+	return listAll[Agent](ctx, c, "/v1/agents")
 }
 
 // skillEdge maps an agent's attached skill to an agent → skill PERMITTED edge. A

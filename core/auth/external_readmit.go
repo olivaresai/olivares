@@ -19,7 +19,10 @@ import (
 // offboard, recorded as DirectoryWithdrawalActor of that directory. When the directory lists
 // them again and verifies their sign-in, the sign-in re-admits them as SCIM re-provision does
 // (readmitCustodian). Only the directory's own withdrawal is undone this way: a person an
-// administrator, SCIM or an erasure removed stays removed whatever the directory says.
+// administrator, SCIM or an erasure removed is not re-admitted whatever the directory says.
+// An erasure that anonymized the account (account_erasure.go) leaves no one here to
+// recognize, so while the directory still lists that person their next sign-in makes a new
+// account, with nothing of the erased one.
 
 // directoryWithdrawalVia is the path a directory's withdrawal is recorded under, followed by
 // the directory's connector reference.

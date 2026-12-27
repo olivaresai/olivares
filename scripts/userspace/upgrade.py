@@ -6,6 +6,7 @@
 its backup on a clean second server."""
 import argparse
 import base64
+import copy
 import gzip
 from functools import wraps
 import hashlib
@@ -194,8 +195,34 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def module_profile_snapshot(value):
-    """Hash the complete document and its reviewed v1-to-v2 module migration."""
+CANONICAL_UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+NIL_UUID = '00000000-0000-0000-0000-000000000000'
+
+
+def is_recorded_data_directory(value):
+    """Whether a data_directory setting matches the first-boot leader record."""
+    if not isinstance(value, dict):
+        return False
+    keys = set(value.keys())
+    if not ({'id'} <= keys <= {'id', 'server'}):
+        return False
+    directory_id = value['id']
+    if type(directory_id) is not str or directory_id == NIL_UUID or CANONICAL_UUID.fullmatch(directory_id) is None:
+        return False
+    if 'server' in value and (type(value['server']) is not str or not value['server'].strip()):
+        return False
+    return True
+
+
+def deployment_settings_snapshot(value):
+    """Hash deployment_settings.doc across reviewed one-way first-boot transitions.
+
+    A Community upgrade may apply any subset of three bounded boot writes:
+    1. module profile v1 -> v2 (adding liveingest and updating modules.updated_at);
+    2. first-boot data_directory leader recording (when absent before);
+    3. first-boot modules_offered_at = 'community' recording (when absent before and
+       a modules block is present; offerEditionModules in cmd/olivares/license_modules.go).
+    """
     if not isinstance(value, str):
         return {}
     try:
@@ -204,21 +231,73 @@ def module_profile_snapshot(value):
         return {}  # Unrecognized documents keep the ordinary whole-value check.
     if not isinstance(doc, dict) or doc.get('version') != 'olivares.deployment.settings.v1':
         return {}
+    has_dir = 'data_directory' in doc
+    valid_dir = has_dir and is_recorded_data_directory(doc['data_directory'])
+    has_offer = 'modules_offered_at' in doc
     modules = doc.get('modules')
-    if not isinstance(modules, dict):
-        return {}
-    selected = modules.get('selected')
-    if not isinstance(selected, list) or not all(isinstance(name, str) for name in selected):
-        return {}
-    # reconcileModules changes only this timestamp, the profile version, and
-    # selectedModules' sorted union with liveingest (forced on before v2).
-    modules.pop('updated_at', None)
-    result = {'doc': digest(doc)}
-    if modules.get('version', '') in ('', 'olivares.module.profile.v1'):
-        modules['version'] = 'olivares.module.profile.v2'
-        modules['selected'] = sorted(set(selected) | {'liveingest'})
-        result['v2'] = digest(doc)
+    has_modules = isinstance(modules, dict)
+    valid_community_offer = (
+        has_modules
+        and type(doc.get('modules_offered_at')) is str
+        and doc['modules_offered_at'] == 'community'
+    )
+
+    def variants(base_doc):
+        out = {'none': digest(base_doc)}
+        if valid_dir:
+            out['dir'] = digest({k: v for k, v in base_doc.items() if k != 'data_directory'})
+        if valid_community_offer:
+            out['offer'] = digest({k: v for k, v in base_doc.items() if k != 'modules_offered_at'})
+        if valid_dir and valid_community_offer:
+            out['dir+offer'] = digest(
+                {k: v for k, v in base_doc.items() if k not in ('data_directory', 'modules_offered_at')}
+            )
+        return out
+
+    result = {
+        'has_dir': has_dir,
+        'has_offer': has_offer,
+        'has_modules': has_modules,
+        'exact': variants(doc),
+    }
+    if has_modules:
+        selected = modules.get('selected')
+        if isinstance(selected, list) and all(isinstance(name, str) for name in selected):
+            # reconcileModules changes modules.updated_at only during v1 -> v2 migration
+            # (or when modules are added); Community offerEditionModules adds none.
+            v2_after = copy.deepcopy(doc)
+            v2_after['modules'].pop('updated_at', None)
+            result['v2_after'] = variants(v2_after)
+            if modules.get('version', '') in ('', 'olivares.module.profile.v1'):
+                v2_expected = copy.deepcopy(v2_after)
+                v2_expected['modules']['version'] = 'olivares.module.profile.v2'
+                v2_expected['modules']['selected'] = sorted(set(selected) | {'liveingest'})
+                result['v2_expected'] = digest(v2_expected)
     return result
+
+
+def deployment_settings_boot_migrated(before, after):
+    """Whether after is a reviewed first-boot transition of before on deployment_settings.doc."""
+    if not before or not after:
+        return False
+    if (before['has_dir'] and not after['has_dir']) or (before['has_offer'] and not after['has_offer']):
+        return False
+    added_dir = (not before['has_dir']) and after['has_dir']
+    added_offer = (not before['has_offer']) and after['has_offer']
+    if added_offer and not before['has_modules']:
+        return False
+    key = (
+        'dir+offer' if added_dir and added_offer else
+        'dir' if added_dir else
+        'offer' if added_offer else
+        'none'
+    )
+    if key != 'none' and before['exact']['none'] == after['exact'].get(key):
+        return True
+    expected_v2 = before.get('v2_expected')
+    if expected_v2 is not None and expected_v2 == after.get('v2_after', {}).get(key):
+        return True
+    return False
 
 
 SYSTEM_TENANT_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
@@ -304,7 +383,7 @@ def snapshot_rows(tables):
             identity = digest([row[k] for k in keys]) if keys else digest(values)
             entry = entries.setdefault(identity, {'count': 0, 'values': values})
             if table == 'deployment_settings' and 'doc' in row:
-                entry['module_profile'] = module_profile_snapshot(row['doc'])
+                entry['deployment_settings'] = deployment_settings_snapshot(row['doc'])
             if table == 'orgs' and 'settings' in row:
                 entry['system_dr_schedule'] = system_org_dr_schedule_snapshot(row)
             if table == 'sessions_provider_profile':
@@ -333,9 +412,11 @@ def row_diff(before, after):
                 continue
             for field, value in row['values'].items():
                 if other['values'].get(field) != value:
-                    upgraded = row.get('module_profile', {}).get('v2')
-                    if (table == 'deployment_settings' and field == 'doc' and upgraded is not None
-                            and upgraded == other.get('module_profile', {}).get('doc')):
+                    if (table == 'deployment_settings' and field == 'doc'
+                            and deployment_settings_boot_migrated(
+                                row.get('deployment_settings', {}),
+                                other.get('deployment_settings', {}),
+                            )):
                         continue
                     if (table == 'sessions_provider_profile' and field in PROFILE_NAMING
                             and boot_named(row.get('naming'), other.get('naming'))):

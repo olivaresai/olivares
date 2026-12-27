@@ -1,66 +1,297 @@
 <div align="center">
-<a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
+<a href="https://olivares.ai"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-hero-dark.webp">
+  <img src="../../.github/assets/readme-hero-light.webp" width="880" alt="Olivares AI. Усі інструменти ШІ. Один сервер. Будь-який браузер. Огляд у консолі показує запит, що чекає на схвалення, шість активних сесій у Claude Code, Antigravity, OpenCode, Kimi Code, Codex і на локальній моделі, готові інструменти та перевірений підписаний журнал.">
+</picture></a><br><sub>Малюнок із прикладними даними.</sub>
 
-# Olivares AI
+**Ваш власний сервер ШІ.** Встановіть його один раз на Linux, і всі працюватимуть з офіційними інструментами ШІ та вашими локальними моделями з браузера: одна людина, команда чи вся компанія.
 
-**Кожен ШІ-інструмент. Один сервер. Будь-який браузер.**
+[**Встановлення**](#встановлення) · [Перша сесія](#перша-сесія) · [Що ви отримуєте](#що-ви-отримуєте) · [Редакції](#редакції) · [Жива демонстрація](https://demo.olivares.ai) · [Документація](https://docs.olivares.ai/)
 
-[Встановлення](#встановлення) · [Документація](https://docs.olivares.ai) · [Релізи](https://github.com/olivaresai/olivares/releases) · [Архітектура](../ARCHITECTURE.md)
-
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![Останній випуск](https://img.shields.io/github/v/release/olivaresai/olivares?color=f08000&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-28282B)](../../LICENSING.md)
+[![Discussions](https://img.shields.io/badge/questions-Discussions-28282B?logo=github)](https://github.com/olivaresai/olivares/discussions)
 
 [English](../../README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Українська** · [한국어](./README.ko.md) · [Português](./README.pt.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-overview-dark.webp">
-  <img src="../../.github/assets/readme-overview-light.webp" width="840" alt="Екран «Огляд» консолі Olivares AI Community для організації Larkspur Freight: сесії та підтвердження за сьогодні, запити, що чекають на вас, і сесії в роботі в офіційних ШІ-інструментах">
-</picture>
-
 </div>
-
-Olivares AI запускає офіційних ШІ-агентів для програмування та ваші локальні моделі на вашому власному сервері Linux, а всі працюють з ними в браузері. Він запускає Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI та інструменти з ACP Registry у тому вигляді, в якому їх випускають постачальники, поруч із моделями на Ollama, vLLM або llama.cpp, ізолює кожну сесію ядром Linux і записує виконане до підписаного журналу. Цей репозиторій — Olivares AI Community: сервер, рушій і вебконсоль з відкритим кодом.
-
-## Що ви отримуєте
-
-- **Сесії в браузері.** Запускайте, відстежуйте, спрямовуйте, зупиняйте й відновлюйте сесії офіційних інструментів і стежте за кожним викликом інструмента й кожним субагентом під час їхньої роботи. Сесія працює далі, коли ноутбук закрито.
-- **Власні постачальники та локальні моделі.** Вхід у постачальника, API-ключ, OpenAI-сумісний ендпоінт або Ollama, vLLM і llama.cpp. Збережений ключ залишається на сервері: кожна сесія отримує власний токен, а не сам ключ.
-- **Термінал, файли та Git.** Термінали на хості Linux поруч з агентом, файловий браузер, diff кожної зміни та Git аж до pull request.
-- **Сесії, ізольовані ядром.** У Linux кожна сесія працює в ізоляції, а сесії, транскрипти й облікові записи кожної людини, зокрема адміністратора, належать лише їй. Наскільки далеко сягає ізоляція, залежить від інструмента: [підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/).
-- **Підтвердження, аварійна зупинка та підписаний запис.** Ви відповідаєте на запитання вашого агента, один перемикач зупиняє всі сесії, а [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) перевіряє запис виконаного, пов'язаний ланцюжком гешів і підписаний Ed25519.
-- **Перевірки deny-closed.** В Olivares AI є чотири deny-closed точки застосування, які перевіряють дію до її виконання. До Olivares AI Community входять дві з них: хук Claude Code і шлюз викликів інструментів MCP.
-- **Без обмеження кількості людей.** Локальні користувачі без підрахунку місць. Кожне встановлення саме щодня робить резервну копію й раз на тиждень перевіряє відновлення.
-- **Один бінарний файл Go.** 33 модулі та 136 інтеграцій за REST API, підмножиною gRPC та CLI, на SQLite або на PostgreSQL із захистом на рівні рядків.
 
 ## Встановлення
 
-Сервер працює на Linux (або в Docker Desktop на macOS і Windows); люди користуються консоллю в браузері в будь-якій системі. Кожен реліз підписано за допомогою Sigstore.
+<p>
+<a href="#rpm"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/almalinux-dark.png"><img src="../../.github/assets/systems/almalinux-light.png" height="34" alt="AlmaLinux"></picture></a>
+<a href="#rpm"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/rocky-dark.png"><img src="../../.github/assets/systems/rocky-light.png" height="34" alt="Rocky Linux"></picture></a>
+<a href="#rpm"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/redhat-dark.png"><img src="../../.github/assets/systems/redhat-light.png" height="34" alt="Red Hat Enterprise Linux"></picture></a>
+<a href="#rpm"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/fedora-dark.png"><img src="../../.github/assets/systems/fedora-light.png" height="34" alt="Fedora"></picture></a>
+<a href="#deb"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/debian-dark.png"><img src="../../.github/assets/systems/debian-light.png" height="34" alt="Debian"></picture></a>
+<a href="#deb"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/ubuntu-dark.png"><img src="../../.github/assets/systems/ubuntu-light.png" height="34" alt="Ubuntu"></picture></a>
+<a href="#opensuse"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/opensuse-dark.png"><img src="../../.github/assets/systems/opensuse-light.png" height="34" alt="openSUSE"></picture></a>
+<a href="#alpine"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/alpine-dark.png"><img src="../../.github/assets/systems/alpine-light.png" height="34" alt="Alpine Linux"></picture></a>
+<a href="../INSTALL-OTHER-WAYS.md#arch-linux"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/arch-dark.png"><img src="../../.github/assets/systems/arch-light.png" height="34" alt="Arch Linux"></picture></a>
+<a href="#docker"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/docker-dark.png"><img src="../../.github/assets/systems/docker-light.png" height="34" alt="Docker"></picture></a>
+<a href="#windows"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/windows-dark.png"><img src="../../.github/assets/systems/windows-light.png" height="34" alt="Windows"></picture></a>
+<a href="#macos"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/macos-dark.png"><img src="../../.github/assets/systems/macos-light.png" height="34" alt="macOS"></picture></a>
+<a href="#server"><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/systems/server-dark.png"><img src="../../.github/assets/systems/server-light.png" height="34" alt="Olivares AI Server"></picture></a>
+</p>
 
-**AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 і Fedora 45.** Пакет `.rpm` додає захищену службу `olivares` з її політикою SELinux, приносить `git`, а на працюючому systemd-хості запускає службу сам.
+**На сервері Linux достатньо однієї команди.** Вона визначає вашу систему, встановлює підписаний пакет і запускає службу:
 
-**openSUSE Leap 16.0.** Той самий `.rpm`, встановлений через `zypper` разом із його політикою SELinux, додає ту саму захищену службу `olivares`, а на працюючому systemd-хості запускає її.
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
+```
 
-**Debian 12, Debian 13, Ubuntu 24.04 LTS і Ubuntu 26.04 LTS.** Пакет `.deb` додає захищену службу `olivares`, а на працюючому systemd-хості запускає її сам. В Ubuntu 24.04 і новіших він також завантажує профіль AppArmor, потрібний сесіям.
+Перевірено на AlmaLinux, Rocky Linux і RHEL 10, Fedora 44 і 45, Debian 12 і 13, Ubuntu 24.04 і 26.04 та openSUSE Leap 16 (для неї є [окремі кроки](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)). Команди призначені для `bash`, `sh` і `zsh`. У `fish` спочатку запустіть `bash`.
 
-Кроки для пакетів у `INSTALL.md` перевіряють підписані контрольні суми за допомогою `cosign` і пакет за допомогою `sha256sum` перед встановленням і показують, як відкрити мережевий екран. Усі файли релізу: [сторінка релізу](https://github.com/olivaresai/olivares/releases/latest).
+Потім відкрийте `https://<server>:8443` з будь-якого комп’ютера й перейдіть до розділу [Перша сесія](#перша-сесія). Щоб скористатися менеджером пакетів своєї системи або іншою платформою, відкрийте потрібний блок:
 
-**Docker.** Образ для кількох архітектур на основі AlmaLinux 10, який працює від імені користувача без прав root. [Кроки для Docker](../../INSTALL.md#docker) перевіряють підпис образу за допомогою `cosign`, завантажують профілі сесій і запускають перевірений дайджест. У Windows: інсталятор `OlivaresAI-Setup-<version>-x64.exe`, `install.ps1` (WSL 2) або Docker Desktop, див. [встановлення у Windows](https://docs.olivares.ai/how-to/install-on-windows/).
+<details>
+<summary><a id="rpm"></a><b>AlmaLinux, Rocky Linux, RHEL і Fedora</b></summary>
 
-Перший запуск, одноразовий токен налаштування та сертифікат сервера: [`INSTALL.md`](../../INSTALL.md) і [встановлення у вашій мережі](https://docs.olivares.ai/how-to/install-on-your-network/) (англійською).
+AlmaLinux 10, Rocky Linux 10, RHEL 10, Fedora 44 і Fedora 45. Політика SELinux входить до пакета.
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
+```
+
+</details>
+
+<details>
+<summary><a id="deb"></a><b>Debian і Ubuntu</b></summary>
+
+Debian 12 і 13, Ubuntu 24.04 і 26.04. Профіль AppArmor входить до пакета.
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
+```
+
+</details>
+
+<details>
+<summary><a id="opensuse"></a><b>openSUSE Leap 16</b></summary>
+
+```sh
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
+```
+
+</details>
+
+<details>
+<summary><a id="alpine"></a><b>Alpine Linux</b></summary>
+
+Від імені root:
+
+```sh
+apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
+```
+
+</details>
+
+<details>
+<summary><a id="docker"></a><b>Docker</b></summary>
+
+На будь-якому хості з Docker Engine. Блок бере останній випуск, читає з образу профілі безпеки сесій і запускає сервер:
+
+```sh
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+docker run --rm --entrypoint cat $img \
+  /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
+  docker run --rm --entrypoint cat $img \
+    /usr/share/olivares/olivares-sessions.conf > olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
+  apparmor=--security-opt=apparmor=olivares-sessions
+fi &&
+docker run -d --name olivares --hostname olivares --restart unless-stopped \
+  -p 8443:8443 -p 8444:8444 -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
+  --device /dev/net/tun --security-opt no-new-privileges \
+  --security-opt systempaths=unconfined \
+  --security-opt seccomp=olivares-sessions.json $apparmor \
+  $img serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
+```
+
+Токен налаштування міститься в журналі контейнера:
+
+```sh
+docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+```
+
+Той самий образ доступний у `ghcr.io/olivaresai/olivares:$tag` для amd64 і arm64. З файлом, який можна тримати в Git, з PostgreSQL і резервними копіями: [Docker Compose](../INSTALL-OTHER-WAYS.md#docker-compose).
+
+</details>
+
+<details>
+<summary><a id="windows"></a><b>Windows</b></summary>
+
+У PowerShell від імені адміністратора. Команда встановлює збірку для Linux в окреме середовище WSL 2, запускає її разом із Windows і відкриває консоль:
+
+```powershell
+irm https://olivares.ai/olivares/install.ps1 | iex
+```
+
+Є також програма встановлення `OlivaresAI-Setup-<version>-x64.exe` в [останньому випуску](https://github.com/olivaresai/olivares/releases/latest). Windows 11 22H2 або новіша: [усі кроки](https://docs.olivares.ai/how-to/install-on-windows/).
+
+</details>
+
+<details>
+<summary><a id="macos"></a><b>macOS</b></summary>
+
+Командний рядок і консоль через Homebrew:
+
+```sh
+brew install olivaresai/tap/olivares && olivares quickstart
+```
+
+Щоб запускати сесії на Mac, скористайтеся [Docker Desktop](../../deploy/compose/README.md#session-confinement-on-docker-desktop).
+
+</details>
+
+<details>
+<summary><a id="server"></a><b>Olivares AI Server: ISO, qcow2 і OVA</b></summary>
+
+Операційна система й Olivares AI в одному образі для порожньої машини. Усе готово після першого завантаження. Завантажте його з [останнього випуску Server](https://github.com/olivaresai/olivares-server/releases/latest).
+
+| Де | Образ |
+|---|---|
+| Фізичний сервер або будь-яка віртуальна машина | `olivares-appliance-server-amd64.iso` |
+| Те саме, з робочим столом GNOME | `olivares-appliance-server-gnome-amd64.iso` |
+| Proxmox, KVM і libvirt | `olivares-appliance-server-amd64.qcow2` |
+| VMware і VirtualBox | `olivares-appliance-server-amd64.ova` |
+
+Від 2 vCPU (x86-64-v3), 4 ГБ пам’яті та 12 ГБ диска: [Proxmox і vSphere, крок за кроком](https://docs.olivares.ai/how-to/deploy-olivares-ai-server-appliance-on-proxmox-ve-and-vmware-vsphere/).
+
+</details>
+
+Якщо встановити з пакета, нові випуски надходять разом з оновленнями системи. Відбиток ключа репозиторію: `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`.
+
+Інші способи, кожен зі своїми командами: [Arch Linux, завантажений `.rpm`, `.deb` або `.apk`, окремий двійковий файл, збирання з вихідного коду](../INSTALL-OTHER-WAYS.md). Як перевірити завантажене: [перевірка випуску](../../INSTALL.md#verifying-a-release).
+
+## Перша сесія
+
+1. **Покажіть токен налаштування** на сервері:
+
+   ```sh
+   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+   ```
+
+2. **Відкрийте `https://<server>:8443`** у будь-якому браузері на комп’ютері чи телефоні. Сервер сам підписує свій сертифікат: довіртеся йому один раз на `https://<server>:8443/trust`.
+
+   <details>
+   <summary>Якщо працює брандмауер, відкрийте його порти</summary>
+
+   ```sh
+   # firewalld: AlmaLinux, Rocky Linux, RHEL, Fedora, openSUSE
+   sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
+   # ufw: Debian, Ubuntu
+   sudo ufw allow 'Olivares AI'
+   ```
+
+   </details>
+
+3. **Створіть адміністратора** за допомогою токена.
+4. У розділі **Інструменти ШІ** встановіть інструмент і увійдіть у нього. Ключ API або локальну модель додають у розділі **Постачальники**.
+5. У розділі **Сесії** виберіть папку й почніть.
+
+Кожен екран по черзі: [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/).
+
+## Що ви отримуєте
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-session-dark.webp">
+  <img src="../../.github/assets/readme-session-light.webp" width="880" alt="Сесія Claude Code у консолі: розмова з командою push, що чекає на схвалення, головний агент із трьома субагентами, diff файлу Go з кнопками Commit і Create PR та два термінали, де виконуються go test і git diff.">
+</picture><br><sub>Одна сесія: розмова, її субагенти, diff, pull request і термінали. Малюнок із прикладними даними.</sub>
+</p>
+
+- **Усі офіційні інструменти поруч.** Кожен встановлюється без змін, і кожна людина працює зі своїм обліковим записом. GLM Agent є проєктом спільноти, а не продуктом Z.ai.
+- **Ваші ключі та ваші моделі.** Ключ API залишається на сервері, а кожна сесія отримує власний токен. Локальні моделі працюють через Ollama, vLLM, llama.cpp або LM Studio.
+- **Робота триває.** Закрийте ноутбук, і сесія продовжиться на сервері. Поверніться до неї з телефона.
+- **Термінал, файли та Git.** Кілька терміналів, diff кожної зміни та Git аж до pull request.
+- **Сесії ізолює Linux.** Кожну оточують namespaces, seccomp і Landlock. Сесії та облікові записи кожної людини належать лише їй.
+- **Вирішуєте ви.** Схвалюйте важливе з браузера, зупиняйте всі сесії одним перемикачем і перевіряйте підписаний журнал командою `olivares audit verify`.
+- **Без обмеження кількості людей** у будь-якій редакції.
+
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/claude-code-dark.png"><img src="../../.github/assets/tools/claude-code-light.png" height="34" alt="Claude Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/antigravity-dark.png"><img src="../../.github/assets/tools/antigravity-light.png" height="34" alt="Antigravity"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/opencode-dark.png"><img src="../../.github/assets/tools/opencode-light.png" height="34" alt="OpenCode"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/kimi-code-dark.png"><img src="../../.github/assets/tools/kimi-code-light.png" height="34" alt="Kimi Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/codex-dark.png"><img src="../../.github/assets/tools/codex-light.png" height="34" alt="Codex"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/grok-build-dark.png"><img src="../../.github/assets/tools/grok-build-light.png" height="34" alt="Grok Build"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/qwen-code-dark.png"><img src="../../.github/assets/tools/qwen-code-light.png" height="34" alt="Qwen Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/mistral-vibe-dark.png"><img src="../../.github/assets/tools/mistral-vibe-light.png" height="34" alt="Mistral Vibe"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/cursor-cli-dark.png"><img src="../../.github/assets/tools/cursor-cli-light.png" height="34" alt="Cursor CLI"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/github-copilot-dark.png"><img src="../../.github/assets/tools/github-copilot-light.png" height="34" alt="GitHub Copilot"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/muse-code-dark.png"><img src="../../.github/assets/tools/muse-code-light.png" height="34" alt="Muse Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/glm-agent-dark.png"><img src="../../.github/assets/tools/glm-agent-light.png" height="34" alt="GLM Agent"></picture>
+</p>
+
+Що вміє кожен інструмент у сесії: [підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/).
+
+## Редакції
+
+Ціна вказана за сервер, без обмеження кількості людей. Кожна редакція містить попередню, а ліцензія вмикає її на сервері, який у вас уже є.
+
+| | Для кого | Що додає |
+|---|---|---|
+| **Olivares&nbsp;AI&nbsp;Community**<br>Безкоштовно,&nbsp;AGPL-3.0 | Одна людина, родина, перша команда | Усе перелічене вище |
+| **Olivares&nbsp;AI&nbsp;Engineer**<br>19&nbsp;$&nbsp;США&nbsp;на&nbsp;місяць | Досвідчений користувач або невелика команда | Багато сесій на одному екрані, карта доступу, правила, навички, знання, пам’ять, сервери MCP, використання та ліміти, спільні постачальники, папки, відкриті окремим людям, і секрети, якими агенти користуються, але яких ніхто не читає |
+| **Olivares&nbsp;AI&nbsp;Business**<br>99&nbsp;$&nbsp;США&nbsp;на&nbsp;місяць | Компанія | Вхід через ваш каталог (LDAP, SAML, OIDC, SCIM), групи й відділи, підключення до ваших серверів, баз даних і API, портал для тих, хто не програмує, витрати за людьми та відділами й докази для аудиту |
+| **Olivares&nbsp;AI&nbsp;Enterprise**<br>За&nbsp;договором | Кілька організацій або майданчик без інтернету | Багато організацій в одному розгортанні та встановлення, ізольовані від мережі |
+
+### Olivares AI Engineer
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-engineer-dark.webp">
+  <img src="../../.github/assets/readme-engineer-light.webp" width="880" alt="Olivares AI Engineer: шість активних сесій на одному екрані в Claude Code, Antigravity, Kimi Code, Codex, OpenCode і Grok Build, з тестами, diff, командою push, що чекає на схвалення, і локальною моделлю. Нижче: робочі завдання, передавання роботи між агентами й карта того, що кожна сесія прочитала, записала й викликала.">
+</picture>
+</p>
+
+### Olivares AI Business
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-business-dark.webp">
+  <img src="../../.github/assets/readme-business-light.webp" width="880" alt="Olivares AI Business: один сервер для розробки, фінансів, операцій і юристів, люди беруться з каталогу компанії. Розгортання чекає на друге схвалення, фінансисти звіряють рахунки із замовленнями без термінала, підписана подія запускає агента, робочий процес порівнює договори. Сервер зберігає ключі до GitHub, серверів SSH, PostgreSQL, HTTP API і серверів MCP та веде підписаний журнал.">
+</picture>
+</p>
+
+### Olivares AI Server
+
+Система, рушій та інструменти в одному образі для порожньої машини. [Встановити](#server).
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-server-dark.webp">
+  <img src="../../.github/assets/readme-server-light.webp" width="880" alt="З чого складається Olivares AI Server: люди, програми, SSH і адміністратор заходять через порти, які відкриває firewalld. Рушій містить вхід, ролі, схвалення, аварійну зупинку, збережені ключі, проксі кожної сесії, підписаний журнал і сертифікати. Кожен інструмент працює за namespaces, seccomp і Landlock на AlmaLinux 10 із SELinux, firewalld і Cockpit.">
+</picture>
+</p>
+
+[Порівняти редакції](https://olivares.ai/pricing) · [Увімкнути ліцензію](https://docs.olivares.ai/how-to/install-a-license/) · [Спробувати демо](https://demo.olivares.ai)
 
 ## Документація
 
-Уся документація на [docs.olivares.ai](https://docs.olivares.ai) (англійською): [Швидкий старт](https://docs.olivares.ai/start/quickstart/) · [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/) · [Резервне копіювання та відновлення](https://docs.olivares.ai/how-to/backup-and-restore/) · [Оновлення та відкат](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Мережеві адреси призначення](https://docs.olivares.ai/reference/network-destinations/) · [Усі модулі](https://docs.olivares.ai/reference/modules/overview/).
+[Швидкий старт](https://docs.olivares.ai/start/quickstart/) · [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/) · [У вашій мережі](https://docs.olivares.ai/how-to/install-on-your-network/) · [Docker](https://docs.olivares.ai/how-to/docker-deployment/) · [Резервне копіювання та відновлення](https://docs.olivares.ai/how-to/backup-and-restore/) · [Оновлення](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Посилення захисту](https://docs.olivares.ai/how-to/security-hardening/) · [Модель безпеки](https://docs.olivares.ai/explanation/security/security-model/) · [Архітектура](../ARCHITECTURE.md) · [План розвитку](../ROADMAP.md) · [Список змін](../../CHANGELOG.md)
 
-Як усе влаштовано: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Усі конектори: [`connectors/README.md`](../../connectors/README.md). Що змінилося: [`CHANGELOG.md`](../../CHANGELOG.md).
+Olivares AI Community не потребує ліцензійного ключа, не надсилає телеметрію та ніколи не зв’язується з нами.
 
-## Безпека
+## Спільнота
 
-Знайшли вразливість? Повідомте про неї конфіденційно за інструкцією в [`SECURITY.md`](../../SECURITY.md). В Olivares AI немає обов'язкової телеметрії. Olivares AI Community ніколи не звертається до Olivares AI. Ліцензія самообслуговування Olivares AI Engineer або Olivares AI Business потребує одноразової онлайн-активації в сервісі ліцензій (`licenses.olivares.ai`) і подовжує 72-годинну оренду кожні 12 годин за наявності зв'язку; команди оновлення та каналу пакетів також звертаються до сервісу під час запуску. Для роботи без вихідних звернень до Olivares AI використовуйте Olivares AI Community або офлайн-ліцензію за контрактом Olivares AI Enterprise. Дії перевіряють чотири deny-closed точки застосування: коли перевірка в одній із них не може ухвалити рішення, дія не виконується. [Модель безпеки](https://docs.olivares.ai/explanation/security/security-model/) · [Захист встановлення](https://docs.olivares.ai/how-to/security-hardening/).
+- Запитання або встановлення, що застрягло: [Discussions](https://github.com/olivaresai/olivares/discussions).
+- Помилка: [створіть issue](https://github.com/olivaresai/olivares/issues/new/choose). Вразливість: повідомте конфіденційно, як описано в [`SECURITY.md`](../../SECURITY.md).
+- Зміна: підготовку та підпис описано в [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md).
 
-## Участь
+<div align="center">
 
-Внески вітаються. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) описує налаштування середовища, sign-off і влаштування конекторів. [Кодекс поведінки](../../.github/CODE_OF_CONDUCT.md) · [Керування проєктом](../../.github/GOVERNANCE.md) · [`SUPPORT.md`](../../.github/SUPPORT.md) підкаже, куди надсилати запитання й помилки.
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/olivaresai)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Z1R625SAD2)
 
-## Ліцензія
+<a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="44" height="44"></a>
 
-Рушій, модулі та консоль поширюються під **AGPL-3.0-only**, а SDK, конектори та клієнти під **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). Внески потребують підтвердження DCO (`git commit -s`) і [CLA](../../.github/CLA.md). Надається **«як є»**, без жодних гарантій і без відповідальності за втрату даних, переривання діяльності чи втрачений прибуток: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+<sub><strong>Усі інструменти ШІ. Один сервер. Будь-який браузер.</strong><br>
+Сервер і консоль: AGPL-3.0. SDK, конектори та клієнти: Apache-2.0. <a href="../../LICENSING.md">Ліцензії</a> · <a href="../../DISCLAIMER.md">Відмова від відповідальності</a> · <a href="https://olivares.ai">olivares.ai</a></sub>
+
+</div>

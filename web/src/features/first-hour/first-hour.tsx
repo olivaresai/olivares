@@ -6,6 +6,7 @@
 // login, start a session in a folder — and the one New session form every entry
 // point opens. Every error says in one sentence what to do and offers the
 // button that does it.
+import { useKeptOffer } from '@/components/ui/kept-offer'
 import { focusOnMount } from '@/lib/focus-on-mount'
 import { BrandMark } from '@/components/layout/brand'
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -98,8 +99,10 @@ import { LaunchPreflight } from '@/features/agentops/launch-identity'
 import type { ProviderKind } from '@/features/providers/types'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { isRefusal } from '@/lib/api/query'
 import type { RequestOptions } from '@/lib/api/client'
+import { START_SESSION_TEXT, useKeptForm } from '@/lib/kept-text'
 import { chordHint, resolveBinding } from '@/lib/keybindings/model'
 import { useKeyName } from '@/lib/keybindings/key-names'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
@@ -114,7 +117,9 @@ import {
   useSessionStarted,
   useToolsReadiness,
 } from './setup-progress'
+import { useKeyboardRing } from '@/lib/use-keyboard-ring'
 import { cn } from '@/lib/utils'
+import { localeTag } from '@/lib/i18n'
 import { BringConversationsStep, BringFoldersStep } from './bring-folders'
 import { EngineKeyStep, useEngineKeys } from './engine-key'
 import { useRegisteredFolders } from './folders-query'
@@ -231,12 +236,40 @@ const STEP_COUNT = 3
 /** The engine's code for a tool whose only key was refused at its last test. */
 const KEY_REFUSED = 'key_refused'
 
-/** The wizard's "Add an API key" or "Add a local model": a page link to the Providers
+/** "Add an API key" or "Add a local model": a page link to the Providers
  * form on that provider, which brings the person back to this page once the new key
  * passes its test. The sign-in sheet's own "Use an API key instead" is KeyInstead. */
 function keyHref(kind: ProviderKind): string {
   const returnTo = window.location.pathname + window.location.search
   return `/providers?${new URLSearchParams({ add: kind, returnTo })}`
+}
+
+/** The other way to a first session, wherever a tool is offered to install and sign in:
+ * a person with an API key or a local model needs neither. */
+function KeyOrLocalModel({ className }: { className?: string }) {
+  const { t } = useTranslation('firstHour')
+  return (
+    <p
+      className={cn(
+        'flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-text-2',
+        className,
+      )}
+    >
+      {t('steps.install.orUse')}
+      <AppLink
+        href={keyHref('anthropic')}
+        className="text-foreground underline underline-offset-2"
+      >
+        {t('steps.install.addKey')}
+      </AppLink>
+      <AppLink
+        href={keyHref('ollama')}
+        className="text-foreground underline underline-offset-2"
+      >
+        {t('steps.install.addLocal')}
+      </AppLink>
+    </p>
+  )
 }
 
 /** What the tool itself says on this node: installed, and signed in. Only a
@@ -367,6 +400,9 @@ export function ToolCard({
       ]),
   })
   const answer = useToolReadiness(driver)
+  // A status that was not read (its read failed, or this person may not ask) is unknown:
+  // the card says neither "Not installed" nor offers Install over a tool that may be there.
+  const known = status.data !== undefined
   const installed = status.data?.installed ?? false
   const signedIn = status.data?.signed_in ?? false
   // A status the tool did not answer in time is unknown, never "not signed in".
@@ -392,7 +428,7 @@ export function ToolCard({
             <Spinner />
           ) : (
             <>
-              {part !== 'signIn' ? (
+              {known && part !== 'signIn' ? (
                 <StatusLine ok={installed}>
                   {installed ? t('status.installed') : t('status.notInstalled')}
                 </StatusLine>
@@ -437,7 +473,7 @@ export function ToolCard({
             </Button>
           </p>
         ) : null}
-        {!status.isLoading && !installed && part !== 'signIn' ? (
+        {known && !installed && part !== 'signIn' ? (
           <div className="flex flex-col gap-2">
             {/* Secondary on purpose: several tool rows offer Install at once.
                 Only the first screen's one card fills its Install. */}
@@ -1046,6 +1082,16 @@ export function StartSessionForm({
   const offlineGuard = useOfflineGuard()
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '')
   const field = useRef<HTMLTextAreaElement>(null)
+  const keyboardRing = useKeyboardRing()
+  const kept = useKeptForm(START_SESSION_TEXT)
+  const { typed, offer } = useKeptOffer(
+    kept.field('prompt'),
+    prompt,
+    (text) => {
+      setPrompt(text)
+      field.current?.focus()
+    },
+  )
   // New session (the N key, the list's +) puts the keyboard here.
   const composeRequest = useNewSessionDialog((s) => s.composeRequest)
   useEffect(() => {
@@ -1057,8 +1103,10 @@ export function StartSessionForm({
     ref: field,
     form: formId,
     value: prompt,
-    onChange: (e: ChangeEvent<HTMLTextAreaElement>) =>
-      setPrompt(e.target.value),
+    onChange: (e: ChangeEvent<HTMLTextAreaElement>) => {
+      typed(e.target.value)
+      setPrompt(e.target.value)
+    },
     // As in a session's composer, through its bindings: the chosen key starts (Enter,
     // or Ctrl+Enter with Enter breaking the line), Ctrl+Enter always does, and
     // Shift+Enter starts a new line.
@@ -1083,6 +1131,7 @@ export function StartSessionForm({
   const message = composer ? (
     <textarea
       {...messageProps}
+      {...keyboardRing.field}
       aria-label={t('start.prompt')}
       rows={3}
       className="max-h-48 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-body-l text-text outline-none placeholder:text-text-3"
@@ -1094,10 +1143,11 @@ export function StartSessionForm({
     <div
       className={cn(
         'flex min-w-0 flex-col gap-4',
-        composer && cn(COMPOSER_CARD, 'gap-0'),
+        composer && cn(COMPOSER_CARD, 'gap-0', keyboardRing.ring),
       )}
     >
       {composer ? message : <Field label={t('start.prompt')}>{message}</Field>}
+      {composer && offer ? <div className="px-4 pb-1.5">{offer}</div> : offer}
       <StartSessionChoices
         initialDraft={initialDraft}
         formId={formId}
@@ -1147,6 +1197,7 @@ function StartSessionChoices({
   startVariant: 'primary' | 'secondary'
 }) {
   const { t } = useTranslation('firstHour')
+  const keptPrompt = useKeptForm(START_SESSION_TEXT)
   const navigate = useNavigate()
   const opensAtEdition = useOpensAtEdition()
   const { ready, installed, reported, refusal, boundKey, isLoading } =
@@ -1561,6 +1612,7 @@ function StartSessionChoices({
   // message. Its owner retires as it settles, or when the person, organization or sign-in
   // changes. The dialog keeps its own rule: it holds itself open while it writes.
   const captureOwner = useStepUpOwner({ outlivesUnmount: !dialog })
+  const report = useFailedActionReporter('sessions')
   // Whether this form is still on screen when its launch answers: one that went (the person
   // opened a session) does not move them.
   const onScreen = useRef(false)
@@ -1594,8 +1646,17 @@ function StartSessionChoices({
       if (!dialog) useNewSessionDialog.setState({ composing: true })
       return { before }
     },
-    onError: (_error, _variables, context) =>
-      giveBackComposing(context?.before),
+    // A start that gives the session a secret can ask the person for the administrative
+    // step-up, as storing the secret does: offer the ceremony, and start again after it.
+    onError: (error, variables, context) => {
+      giveBackComposing(context?.before)
+      if (!variables.attempt.current()) return
+      if (error instanceof ApiError && error.isStepUpRequired)
+        report(error, () => {
+          const owner = captureOwner()
+          start.mutate({ ...variables, owner, attempt: owner.begin() })
+        })
+    },
     // The launch's owner goes with the launch: released once it settles, however it ends.
     onSettled: (_run, _error, { owner }) => owner.retire(),
     mutationFn: async ({
@@ -1685,6 +1746,7 @@ function StartSessionChoices({
     },
     onSuccess: (run, { attempt, chosen, typed }, context) => {
       if (!attempt.current()) return giveBackComposing(context?.before)
+      keptPrompt.forget()
       holds.current = Math.max(0, holds.current - 1)
       useClientSettings
         .getState()
@@ -1709,6 +1771,10 @@ function StartSessionChoices({
   })
   const AccessRequestAction = PANEL_EXTENSIONS.accessRequestAction
   const failureReason = start.isError ? errorText(start.error) : ''
+  // The step-up is asked by the shared ceremony, not said under the form.
+  const startRefused =
+    start.isError &&
+    !(start.error instanceof ApiError && start.error.isStepUpRequired)
   const accessSourceType =
     start.variables?.access.sourceType ?? (profileRef ? 'profile' : 'tool')
   const accessSourceRef =
@@ -1868,7 +1934,7 @@ function StartSessionChoices({
   )
   const startNotes = (
     <>
-      {start.isError ? (
+      {startRefused ? (
         isSignInRequired(start.error) ? (
           // No account of their own signed in to run on: the single state, one button.
           <SignInFirst onGo={onStarted} orAsk={!maySetUpAccount} />
@@ -2671,6 +2737,48 @@ function ToolCards() {
   return FIRST_HOUR_TOOLS.map((d) => <ToolCard key={d} driver={d} />)
 }
 
+/** What a new server still needs before a session can run, in order, each step a link to its
+ * page: on the empty Sessions page and wherever New session offers a tool's card. Drawn
+ * while no tool can start, for the system administrator who takes the steps; the Settings
+ * checklist (FirstHourSteps) does them in place. */
+export function SetupPath() {
+  const { t } = useTranslation('firstHour')
+  const { isSuperadmin } = useAuth()
+  const canStart = useCanStart()
+  const { installed } = useReadyTools()
+  if (canStart !== false || !isSuperadmin) return null
+  const steps = [
+    { id: 'tool', href: '/agent-tools', done: installed.length > 0 },
+    { id: 'model', href: '/providers', done: false },
+    { id: 'folder', href: '/workspace', done: false },
+  ] as const
+  return (
+    <ol
+      aria-label={t('setup.label')}
+      className="flex w-full max-w-xl list-decimal flex-col gap-3 ps-6 text-start text-body text-text"
+    >
+      {steps.map((step) => (
+        <li key={step.id}>
+          <AppLink
+            href={step.href}
+            className="font-medium underline underline-offset-2"
+          >
+            {t(`setup.${step.id}`)}
+          </AppLink>
+          {step.done ? (
+            <Badge variant="neutral" className="ms-2">
+              {t('setup.done')}
+            </Badge>
+          ) : null}
+          <p className="text-caption text-text-2">
+            {t(`setup.${step.id}Body`)}
+          </p>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 /** The work surface before any session, drawn as an empty state: the brand mark over one
  * heading and one sentence, then one action. With a tool ready the action is the composer;
  * until then it is the card that gets the composer's tool ready (install, then sign in),
@@ -2707,7 +2815,7 @@ export function WorkStart({ onImport }: { onImport?: () => void } = {}) {
     ? t('workStart.body')
     : cardStatus.data?.installed
       ? t('steps.signIn.body')
-      : t('steps.install.body')
+      : t('steps.install.bodyOne', { tool: t(`tools.${cardTool}`) })
   return (
     <div
       data-testid="work-start"
@@ -2727,6 +2835,8 @@ export function WorkStart({ onImport }: { onImport?: () => void } = {}) {
       </div>
       {canStart === false ? <EngineKeyStep /> : null}
       {cardTool ? <ToolCard driver={cardTool} primary={!keyOffered} /> : null}
+      {cardTool ? <KeyOrLocalModel className="justify-center" /> : null}
+      <SetupPath />
       <StartSessionForm
         composer
         onAdvanced={openAdvanced}
@@ -2770,6 +2880,7 @@ export function SessionReady({
   // No tool ready: the cards that get one ready, and the advanced dialog as the only link.
   return (
     <div className="flex flex-col gap-3">
+      <SetupPath />
       <ToolCards />
       {onAdvanced ? (
         <Button
@@ -2837,7 +2948,7 @@ function Step({
 
 /** The three steps of the setup wizard, as a checklist under a meter. */
 export function FirstHourSteps() {
-  const { t } = useTranslation('firstHour')
+  const { t, i18n } = useTranslation('firstHour')
   const status = {
     claude: useToolStatus('claude'),
     codex: useToolStatus('codex'),
@@ -2897,6 +3008,10 @@ export function FirstHourSteps() {
   }
   const installedList = [...new Set([...installedTools, ...readySignInTools])]
   const installedNames = installedList.map((d) => t(`tools.${d}`)).join(', ')
+  // The tools this step offers, named as their cards name them, in the engine's order.
+  const offeredNames = new Intl.ListFormat(localeTag(i18n.language), {
+    type: 'disjunction',
+  }).format(tools.map((d) => t(`tools.${d}`)))
   const readyNames = readySignInTools.map((driver, i) => {
     const on = runsOn(driver)
     return (
@@ -2909,26 +3024,8 @@ export function FirstHourSteps() {
     )
   })
   // A key or a local model needs no install first, and stays offered until a tool can
-  // start a session. A page link to the Providers form, which brings the person back here
-  // (keyHref).
-  const orUse =
-    signedIn || deciding ? null : (
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-text-2">
-        {t('steps.install.orUse')}
-        <AppLink
-          href={keyHref('anthropic')}
-          className="text-foreground underline underline-offset-2"
-        >
-          {t('steps.install.addKey')}
-        </AppLink>
-        <AppLink
-          href={keyHref('ollama')}
-          className="text-foreground underline underline-offset-2"
-        >
-          {t('steps.install.addLocal')}
-        </AppLink>
-      </p>
-    )
+  // start a session.
+  const orUse = signedIn || deciding ? null : <KeyOrLocalModel />
   return (
     <div className="flex flex-col gap-4">
       {deciding ? (
@@ -2948,7 +3045,9 @@ export function FirstHourSteps() {
       <BoxedList>
         <Step
           title={t('steps.install.title')}
-          body={installedNames || t('steps.install.body')}
+          body={
+            installedNames || t('steps.install.body', { tools: offeredNames })
+          }
           state={state(installed, true)}
         >
           {installed ? null : (

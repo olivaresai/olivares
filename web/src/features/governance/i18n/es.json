@@ -129,6 +129,7 @@
     "rejectedCount_many": "{{count}} rechazos",
     "rejectedCount_other": "{{count}} rechazos",
     "escalatedBadge": "Escalada",
+    "escalatedTo": "Escalada a {{group}}",
     "escalatedHint": "Esta solicitud superó su ventana de escalado y fue escalada.",
     "filterStatus": "Estado",
     "statusAll": "Todos los estados",
@@ -160,6 +161,7 @@
     "rejected": "Rechazada",
     "canceled": "Cancelada",
     "expired": "Caducada",
+    "closedByRestart": "Cerrada por un reinicio",
     "approvedNotUsed": "Aprobada, sin usar",
     "approvedUsed": "Aprobada, usada"
   },
@@ -233,6 +235,7 @@
     "decisionReject": "Rechazada",
     "reenableNeedsAdmins": "Dos cuentas de administrador distintas deben aprobarlo. Créalas en Identidad y acceso, o con `olivares users create`.",
     "openPeople": "Abrir Personas",
+    "closedByRestart": "El servidor se reinició mientras esta solicitud esperaba, así que se cerró y la llamada no se ejecutó. La sesión la pedirá de nuevo si aún la necesita.",
     "cannotDecideOwn": "No puedes aprobar tu propia solicitud. Otro administrador debe decidir.",
     "ownRequest": "No puedes aprobar tu propia solicitud.",
     "launchedBy": "Iniciada por",
@@ -321,7 +324,10 @@
     "updated": "Política actualizada",
     "credentialWarning": "Eso parece el valor de una credencial. Las reglas de política solo llevan referencias y selectores — nunca un secreto.",
     "expiresIn": "Caduca en",
-    "escalateIn": "Escala en"
+    "escalateIn": "Escala en",
+    "fallbackGroup": "Después, preguntar a este grupo",
+    "fallbackGroupHint": "Pasado ese tiempo, se avisa a las personas de este grupo y pueden decidir.",
+    "fallbackGroupNone": "A nadie más"
   },
   "policyRemove": {
     "title": "¿Eliminar esta política?",

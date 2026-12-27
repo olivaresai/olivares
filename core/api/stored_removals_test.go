@@ -61,3 +61,29 @@ func TestStoredRemovalsOnlyInTheBuildThatCarriesThem(t *testing.T) {
 		}
 	}
 }
+
+// A rotation of a stored identity done by hand is recorded on the route that also sets its
+// rotation policy. The build that stores identities leaves that choice to the handler; the
+// Community build stores none and refuses the route.
+func TestRotationPolicyRouteReachesTheHandlerOnlyWhereIdentitiesAreStored(t *testing.T) {
+	const nhi = "/v1/m/governance/nhi/{ref}"
+	doc := map[string]any{"paths": map[string]any{nhi + "/policy": map[string]any{"put": map[string]any{}}}}
+	_, licensedBuild := api.PublishedOpenAPI(doc)["paths"].(map[string]any)[nhi+"/policy"]
+	refusedAtBusiness := func(method, path string) bool {
+		var refusal *api.EditionRequiredError
+		return errors.As(api.EditionRouteRefusal(license.EditionCommunity, method, path), &refusal) && refusal.Edition == license.EditionBusiness
+	}
+	if got := refusedAtBusiness(http.MethodPut, nhi+"/policy"); got == licensedBuild {
+		t.Errorf("licensed build %v: PUT policy refused by the placement = %v", licensedBuild, got)
+	}
+	for _, business := range []struct{ method, path string }{
+		{http.MethodPut, nhi + "/ownership"}, {http.MethodGet, nhi + "/policy"}, {http.MethodPost, "/v1/m/governance/nhi/sweep"},
+	} {
+		if !refusedAtBusiness(business.method, business.path) {
+			t.Errorf("%s %s is not refused below Business", business.method, business.path)
+		}
+	}
+	if api.CommunityPublishes(http.MethodPut, nhi+"/policy") {
+		t.Error("Community describes PUT policy")
+	}
+}

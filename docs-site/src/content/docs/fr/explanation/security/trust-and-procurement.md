@@ -1,32 +1,26 @@
 ---
 title: Confiance et approvisionnement
 description: >-
-  Ce que l'équipe sécurité d'un acheteur peut vérifier aujourd'hui : la
-  préparation à la certification (et non des affirmations), le programme de
-  tests d'intrusion, le modèle d'objectifs de réponse du support, la conformité en matière
-  d'accessibilité et les preuves de conformité lisibles par machine — ainsi que
-  ce qui, en toute honnêteté, n'existe pas encore.
+  Ce que l'équipe sécurité d'un acheteur peut vérifier aujourd'hui : la préparation à la
+  certification (sans affirmation), le périmètre d'un test d'intrusion, le support,
+  l'accessibilité et des preuves de conformité lisibles par machine, ainsi que ce qui
+  n'existe pas encore.
 ---
 
 Cette page est le point d'entrée pour les équipes sécurité, conformité et
-approvisionnement qui évaluent Olivares AI. La posture de conformité du produit
-suit une seule règle, appliquée dans le code autant que dans la prose :
-**énoncer ce qui est construit et vérifiable ; ne jamais revendiquer une
-attestation qui n'existe pas.** Le module de conformité signale un contrôle
-étayé uniquement par des preuves de conception comme `by_design` — jamais
-`satisfied` — et chaque entrée de framework dans le catalogue porte sa propre
-clause de non-responsabilité « pas une certification ».
+approvisionnement qui évaluent Olivares AI. Une règle s'applique dans le code comme dans
+le texte : **énoncer ce qui est construit et vérifiable ; ne jamais revendiquer une
+attestation qui n'existe pas.** Dans Olivares AI Business, le module de conformité signale
+une exigence étayée uniquement par des preuves de conception comme `by_design`, jamais
+`satisfied`, et chaque framework du catalogue porte un avertissement qui dit ce que la
+correspondance ne prouve pas.
 
 :::note[État actuel, sans surprises]
 Olivares AI ne détient **aucun rapport SOC 2, aucun certificat ISO/IEC 27001 ou
 42001**, n'a **pas encore fait l'objet d'un test d'intrusion par un tiers**, et
-**ne figure pas** dans le CSA STAR Registry. Ce qui existe à la place — et qui
-est sans doute plus utile avant la signature d'un contrat — est un package de
-préparation vérifiable : des correspondances contrôle par contrôle vers des
-preuves que vous pouvez extraire vous-même d'un déploiement en fonctionnement,
-ainsi que la liste explicite des décisions (engagements de certification,
-contractualisation des tests d'intrusion) qui
-restent ouvertes. FedRAMP/ATO est explicitement hors périmètre pour le produit
+**ne figure pas** dans le CSA STAR Registry. Aucune date n'est fixée. Ce qui existe est un
+package de préparation que vous pouvez vérifier : il relie des exigences aux capacités du
+produit et à des preuves. FedRAMP/ATO est explicitement hors périmètre pour le produit
 auto-hébergé.
 :::
 
@@ -35,43 +29,40 @@ auto-hébergé.
 Le package complet destiné aux acheteurs réside dans le dépôt sous
 `docs/trust/` :
 
-- **Préparation à la certification** — des correspondances SOC 2 Type II,
-  ISO/IEC 27001:2022 et ISO/IEC 42001:2023 de chaque contrôle vers la capacité
-  du produit et le point de terminaison de preuve en direct qui l'étaye, y
-  compris les preuves spécifiques à l'IA qu'un auditeur de 2026 demande
-  (journalisation des prompts/interactions, versionnage des modèles, lignage,
-  inventaire des sous-traitants LLM).
-- **Banque de réponses aux questionnaires** — des réponses fournisseur
-  pré-vérifiées alignées sur les domaines Shared Assessments SIG 2026 et prêtes
-  à transcrire dans un CSA AI-CAIQ pour STAR for AI Level 1.
-- **Programme de tests d'intrusion** — cadence engagée (test par un tiers avec
-  périmètre défini lors de la première GA commerciale, annuel par la suite,
-  re-tests déclenchés par événement), périmètre, et un flux de remédiation câblé
-  aux objectifs de remédiation de CVE publiés dans `SECURITY.md`.
+- **Préparation à la certification** — des exigences de SOC 2 Type II,
+  ISO/IEC 27001:2022 et ISO/IEC 42001:2023, chacune avec la capacité du produit et la
+  preuve qui l'étaye. On y trouve ce qu'un auditeur demande sur l'IA : journaux des
+  prompts et des interactions, versions des modèles, lignage et liste des fournisseurs de
+  LLM. Les documents disent quelles preuves nécessitent une édition payante.
+- **Banque de réponses aux questionnaires** — des réponses fournisseur pour les domaines
+  du Shared Assessments SIG 2026, avec la date de leur dernière révision. Le package
+  contient aussi des auto-évaluations sur les questionnaires CSA CAIQ v4 et AI-CAIQ.
+- **Tests d'intrusion** — aucun test par un tiers n'a été réalisé et aucun n'est
+  commandé ; il n'y a donc pas de date. Le document dit ce qu'un test couvrira et ce que
+  les clients recevront. Les constats suivront les objectifs de remédiation de CVE publiés
+  dans `SECURITY.md`.
 - **Architecture de référence** — topologies de déploiement (nœud unique, HA
   actif-passif, multi-région, air-gapped), zones de confiance, mesures datées de
   dimensionnement avec leurs limites de charge, estimations de planification,
   objectifs RPO/RTO et surface d'intégration IdP/SIEM/ITSM/KMS.
-- **Artefacts d'approvisionnement UE** — un modèle de documentation technique
-  Annexe IV de l'EU AI Act rempli à partir de preuves en direct, et une
-  table de correspondance clause par clause vers les clauses contractuelles
-  types MCC-AI de la Commission (variantes High-Risk et Light).
+- **Artefacts d'approvisionnement UE** — un modèle pour la documentation technique de
+  l'Annexe IV de l'EU AI Act, qui dit quelles preuves le serveur fournit et ce que vous
+  rédigez vous-même, et une table de correspondance clause par clause vers les clauses
+  contractuelles types MCC-AI de la Commission (variantes High-Risk et Light).
 - **Dossier de sûreté des agents** — un modèle d'argumentation structurée de
-  type CAE, prospectif, avec des colonnes honnêtes de risque résiduel.
-- **Risque mono-fournisseur** — l'objection de viabilité traitée
-  structurellement : Olivares AI Community, le build AGPL, est l'édition de base et
-  fonctionne seule. Olivares AI Engineer et Olivares AI Business sont construits
-  séparément et distribués en privé, absents du binaire ouvert, qui répond à ce
-  qu'ils contiennent par une ligne nommant l'édition. Dans ce binaire ouvert, la clé de licence sert
-  uniquement à l'attestation et fonctionne hors ligne — elle n'active rien —, et
-  les builds sont reproductibles et assortis d'une attestation de provenance, de
-  sorte que la continuité ne dépend pas de l'existence du fournisseur.
+  type CAE, prospectif, avec des colonnes de risque résiduel.
+- **Risque mono-fournisseur** — ce qui se passe si le fournisseur disparaît. Olivares AI
+  Community, le build AGPL, continue de fonctionner : il n'a besoin d'aucune clé de
+  licence, n'appelle jamais le fournisseur, et vous pouvez le reconstruire à partir du
+  code source public. Olivares AI Engineer et Olivares AI Business sont construits
+  séparément et distribués en privé. Une licence achetée en ligne renouvelle un bail de 72
+  heures auprès de notre service de licences. Sans ce service, les fonctions payantes
+  s'arrêtent à la fin du bail ; le serveur, les fonctions de Community et vos données
+  restent.
 
 ## Ce que vous pouvez vérifier sans nous faire confiance
 
-L'auto-hébergement inverse la relation d'attestation habituelle : la plupart des
-contrôles qu'un rapport SOC 2 attesterait, vous pouvez les vérifier directement
-dans votre propre déploiement.
+Vous exploitez le serveur ; vous pouvez donc vérifier ces points vous-même :
 
 - **Releases :** signatures cosign, SBOM, provenance SLSA Build L3 (SLSA v1.2), OpenVEX — voir
   [Vérifier une release](/fr/how-to/verify-a-release/).
@@ -82,12 +73,12 @@ dans votre propre déploiement.
 - **Altérations détectables :** l'audit ledger en ajout seul, chaîné par hachage et signé
   par événement se vérifie hors ligne — voir le
   [modèle de sécurité](/fr/explanation/security/security-model/).
-- **Preuves de conformité en direct :** statut des frameworks, analyse des
-  écarts, packages de preuves scellés (JSON/CSV/OSCAL), AIBOM des modèles
-  (CycloneDX 1.6 / SPDX 3.0.1 AI profile), model cards et le calendrier
-  réglementaire sont tous des réponses d'API, pas des PDF — le produit traite
-  les dates et les correspondances de conformité comme des données figées par
-  version.
+- **Preuves de conformité en direct (Olivares AI Business) :** le statut des frameworks,
+  l'analyse des écarts, les packages de preuves scellés (JSON/CSV/OSCAL), les AIBOM des
+  modèles (CycloneDX 1.6 / SPDX 3.0.1 AI profile) et le calendrier réglementaire sont des
+  réponses d'API qu'un script peut lire. Le produit conserve les dates et les
+  correspondances comme des données figées par version. Les model cards font partie
+  d'Olivares AI Engineer.
 - **Affirmations opérationnelles :** distinguez objectifs d'exploitation,
   mesures historiques à périmètre défini et engagements envers le client. Les
   objectifs SLO et RPO/RTO ne sont pas des références mesurées ; les observations
@@ -106,17 +97,22 @@ dans votre propre déploiement.
   support et la procédure d'escalade sont publiés dans `SUPPORT.md` et dans
   l'[offre actuelle](https://olivares.ai/pricing) ; la chaîne d'escalade ne compte
   aujourd'hui qu'une seule personne.
-- Le rapport de conformité en matière d'accessibilité est un ACR édition **VPAT
-  2.5Rev INT** complété (WCAG 2.1/2.2 AA + Revised Section 508 + EN 301 549
-  V3.2.1) dans `docs/accessibility/VPAT-olivares-admin.md`, le passage formel
-  avec technologies d'assistance restant en attente et divulgué comme tel. La
-  console est livrée en anglais et en espagnol ; la feuille de route i18n au-delà
-  de EN/ES est conditionnée à la demande et documentée dans le package de
-  confiance.
+- Le rapport de conformité en matière d'accessibilité est une auto-évaluation sur
+  **VPAT 2.5Rev INT** (WCAG 2.1/2.2 AA + Revised Section 508 + EN 301 549 V3.2.1) dans
+  `docs/accessibility/VPAT-olivares-admin.md`. Personne n'a encore testé la console avec un
+  lecteur d'écran, et le rapport le dit.
+- La console est disponible en 11 langues : anglais, espagnol, allemand, français,
+  italien, japonais, coréen, russe, chinois, ukrainien et portugais. Le document sur les
+  langues du package de confiance dit quelles traductions attendent encore la relecture
+  d'un locuteur natif.
 
 ## Centre de confiance public
 
-Le [Centre de confiance](https://olivares.ai/trust) sur le site web du produit présente les mêmes artefacts de chaîne d'approvisionnement décrits ci-dessus sur une page publique indépendante : attestations SLSA Build L3, signatures cosign, téléchargements SBOM, avis OpenVEX et le script de vérification. Les titulaires de licences commerciales peuvent accéder aux artefacts de conformité par version via le [portail client](https://licenses.olivares.ai/portal).
+Le [Centre de confiance](https://olivares.ai/trust) du site web du produit explique les
+mêmes preuves de release sur une page publique : provenance SLSA Build L3, signatures
+cosign, SBOM, avis OpenVEX et script de vérification. Si vous détenez une licence
+commerciale, le [portail client](https://licenses.olivares.ai/portal) affiche aussi les
+étapes de vérification de la release actuelle.
 
 ## Où aller ensuite
 

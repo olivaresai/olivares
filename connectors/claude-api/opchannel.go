@@ -35,6 +35,7 @@ package claudeapi
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // SystemMessage builds a mid-conversation operator-channel message (D3): a
@@ -101,10 +102,26 @@ func systemReminderBlock(text string) ContentBlock {
 }
 
 // SupportsMidConversationSystem reports whether a model supports the mid-conversation
-// system role (D3). Verified jun-2026: available from Opus 4.7 onward. Older Opus and
-// non-Opus families return false here (fail-closed → the caller uses the fallback);
-// Sonnet/Haiku support is not asserted (to-confirm) rather than guessed, so the
-// channel never silently 400s on an unverified model.
+// system role (D3), from the list the feature's page publishes (read 2026-12-22): Fable
+// and Mythos 5 and later, Opus 4.8 and later, Sonnet 5.5 and later, Haiku 5.5 and later.
+// Any other id returns false (fail-closed → the caller uses the fallback), so the channel
+// never silently 400s on a model that does not take the role.
 func SupportsMidConversationSystem(modelID string) bool {
-	return RejectsSamplingParams(modelID) // both gate on Opus 4.7+ (the verified floor)
+	id := strings.TrimSpace(modelID)
+	major, minor, ok := claudeVersion(id)
+	if !ok {
+		return false
+	}
+	from := func(needMajor, needMinor int) bool {
+		return major > needMajor || major == needMajor && minor >= needMinor
+	}
+	switch {
+	case strings.HasPrefix(id, "claude-fable-"), strings.HasPrefix(id, "claude-mythos-"):
+		return from(5, 0)
+	case strings.HasPrefix(id, "claude-opus-"):
+		return from(4, 8)
+	case strings.HasPrefix(id, "claude-sonnet-"), strings.HasPrefix(id, "claude-haiku-"):
+		return from(5, 5)
+	}
+	return false
 }

@@ -110,21 +110,54 @@ shell, run the download of its step 2 and the commands of its step 7 first. They
 
 ## Check the signed record
 
-Open **Audit ledger** in the console to read the signed record. To check that it
-is intact, verify it from the command line. On
-a new server the report can say that no signed checkpoint exists yet. That is not
-tampering: the server writes checkpoints on a schedule.
+Open **Audit ledger** in the console to read the signed record. To check that it is intact, verify it from the command line.
 
-On the server:
+First save the server's own certificate authority. The commands need `curl` and `python3`:
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+Then read your tenant id. Type your own email, and the password at the prompt. The commands work in bash and in zsh:
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+Then, on the server, as the user that runs it:
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-The [quickstart](/start/quickstart/#7-check-the-signed-record) shows how to read
-`$TENANT` and the report. The command reads the data directory that
-`./bin/olivares quickstart` uses. For a server started from the packaged systemd
-unit, run it as the `olivares` user and add `--data-dir /var/lib/olivares`.
+Both audit commands read the data directory that `./bin/olivares quickstart` uses. A
+server started from the packaged systemd unit keeps its data in `/var/lib/olivares`,
+which only the `olivares` user can read: run them as that user and add
+`--data-dir /var/lib/olivares`, for example
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+The report is JSON. `chain` and `event_sigs` cover every event. `status` is `ok`
+when a signed checkpoint covers the chain, and `latest_attested_at` says when that
+checkpoint was signed. The server signs one when setup completes, each time it starts
+and on a schedule, so a new server already says `ok`. `unattested` means that no
+signed checkpoint exists yet. That is not tampering. Entries written after the newest
+checkpoint are covered by the next one. To cover them now, write a checkpoint and
+verify again. With `--strict` the command exits with status 0 only when the status is
+`ok`:
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer: the access map
 

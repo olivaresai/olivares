@@ -115,3 +115,39 @@ func TestDoctorReportsWhetherSessionsGetTheirCeilings(t *testing.T) {
 		t.Fatalf("session-ceilings with a record it cannot read = %+v, want unknown", check)
 	}
 }
+
+// Servers that share a data directory share the records of what each found on its own host. Doctor
+// names the host whose engine checked last when it is another one, and says that the step is for it,
+// so nobody repairs the wrong machine. A record of this host, or of an engine that named none, reads
+// as before.
+func TestDoctorNamesTheServerWhoseEngineChecked(t *testing.T) {
+	here, err := os.Hostname()
+	if err != nil {
+		t.Skip("this host has no name")
+	}
+	for _, c := range []struct{ check, file, record, step string }{
+		{"session-ceilings", sessions.SessionCeilingsFile, `"state":"missing","reason":"no user manager","remedy":"sudo loginctl enable-linger olivares"`, "sudo loginctl enable-linger olivares"},
+		{"selinux-tool-home-check", sessions.ToolHomeCheckFile, `"state":"cannot_look","reason":"SELinux is permissive","remedy":"sudo setenforce 1"`, "sudo setenforce 1"},
+		{"session-confinement", sessions.ProcessViewCheckFile, `"available":false,"deployment":"systemd unit","refusal":"operation not permitted","remedy":"set RestrictNamespaces"`, "set RestrictNamespaces"},
+		{"session-confinement", sessions.ProcessViewCheckFile, `"available":true,"deployment":"systemd unit","session_mounts":{"state":"refused","cause":"permission denied","remedy":"load the profile"}`, "load the profile"},
+	} {
+		for server, other := range map[string]bool{"": false, here: false, "another-" + here: true} {
+			o, deps := doctorFixture(t)
+			deps.processViewUnavailable = func() error { return nil }
+			deps.executable = nil
+			body := `{"checked_at":"2026-12-24T09:00:00Z","server":"` + server + `",` + c.record + `}`
+			if err := os.WriteFile(filepath.Join(o.dataDir, c.file), []byte(body), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			report, _, err := runDoctor(t.Context(), o, deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := doctorCheckByName(report, c.check)
+			if named := strings.Contains(got.Detail, "the engine on "+server+" "); !strings.Contains(got.Remediation, c.step) || named != other ||
+				strings.Contains(got.Remediation, "on "+server+": "+c.step) != other {
+				t.Errorf("%s with the record of %q on %q = %+v; want the other server named only when it is another one, and the step", c.check, server, here, got)
+			}
+		}
+	}
+}

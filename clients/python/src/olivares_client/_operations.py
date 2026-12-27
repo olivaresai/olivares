@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "b93c45ee16967808370b15d3f5bca957b77f55c19b983966c358a526f44e469b"
+SPEC_HASH = "1b75b7452727c9ba9b26a1a5790f91bcd6bf46d8cf0c1333134d0aa8ad664512"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -110,14 +110,14 @@ class OperationsMixin:
         return self._do("GET", "/openapi.json", "/openapi.json", query=query, headers=headers, tenant=tenant)
 
     def get_pod_readyz(self, *, tenant=None, headers=None, **query):
-        """GET /pod-readyz — Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down.
+        """GET /pod-readyz — Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down. It names a damaged database file as readyz does.
 
         Stability: stable.
         """
         return self._do("GET", "/pod-readyz", "/pod-readyz", query=query, headers=headers, tenant=tenant)
 
     def get_readyz(self, *, tenant=None, headers=None, **query):
-        """GET /readyz — Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe.
+        """GET /readyz — Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe. The store field says damaged, with HTTP 200, when the last check of the server's own database file found damage.
 
         Stability: stable.
         """
@@ -613,7 +613,7 @@ class OperationsMixin:
         return self._do("DELETE", "/v1/console/connectors", "/v1/console/connectors", query=query, headers=headers, tenant=tenant)
 
     def post_v1_console_connectors_test(self, body=None, *, tenant=None, headers=None, **query):
-        """POST /v1/console/connectors/test — Test connectivity for a connector configuration.
+        """POST /v1/console/connectors/test — Test the settings of a connector.
 
         Stability: stable.
         """
@@ -1397,7 +1397,7 @@ class OperationsMixin:
         return self._do("GET", "/v1/m/sessions/provider-profiles", "/v1/m/sessions/provider-profiles", query=query, headers=headers, tenant=tenant)
 
     def post_v1_m_sessions_provider_profiles(self, body, *, tenant=None, headers=None, **query):
-        """POST /v1/m/sessions/provider-profiles — Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
+        """POST /v1/m/sessions/provider-profiles — Registers a provider profile on this node.
 
         Stability: stable.
         """
@@ -2762,7 +2762,7 @@ class OperationsMixin:
         return self._do("GET", "/v1/m/agenttools/pins", "/v1/m/agenttools/pins", query=query, headers=headers, tenant=tenant)
 
     def put_v1_m_agenttools_pins(self, body, *, tenant=None, headers=None, **query):
-        """PUT /v1/m/agenttools/pins — Saves or clears a version selection for a tenant's workspace or agent.
+        """PUT /v1/m/agenttools/pins — Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.
 
         Stability: beta.
         """
@@ -3322,21 +3322,21 @@ class OperationsMixin:
         return self._do("GET", "/v1/m/sessions/live/{ref}/timeline", "/v1/m/sessions/live/" + quote(str(ref), safe="") + "/timeline", query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_network_folders(self, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/network-folders — Lists stored network folders registered in the caller's tenant.
+        """GET /v1/m/sessions/network-folders — Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out.
 
         Stability: beta.
         """
         return self._do("GET", "/v1/m/sessions/network-folders", "/v1/m/sessions/network-folders", query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_network_folders_by_name(self, name, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/network-folders/{name} — Returns one registered network folder by name in the caller's tenant.
+        """GET /v1/m/sessions/network-folders/{name} — Returns one network folder of the caller's organization by name, with the number of sessions working in it.
 
         Stability: beta.
         """
         return self._do("GET", "/v1/m/sessions/network-folders/{name}", "/v1/m/sessions/network-folders/" + quote(str(name), safe=""), query=query, headers=headers, tenant=tenant)
 
     def delete_v1_m_sessions_network_folders_by_name(self, name, *, tenant=None, headers=None, **query):
-        """DELETE /v1/m/sessions/network-folders/{name} — Removes a registered network folder record by name in the caller's tenant.
+        """DELETE /v1/m/sessions/network-folders/{name} — Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.
 
         Stability: beta.
         """
@@ -3490,7 +3490,7 @@ class OperationsMixin:
         return self._do("GET", "/v1/m/sessions/restrictions/providers", "/v1/m/sessions/restrictions/providers", query=query, headers=headers, tenant=tenant)
 
     def post_v1_m_sessions_restrictions_providers_lift(self, body, *, tenant=None, headers=None, **query):
-        """POST /v1/m/sessions/restrictions/providers/lift — Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+        """POST /v1/m/sessions/restrictions/providers/lift — Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
 
         Stability: beta.
         """

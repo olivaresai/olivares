@@ -328,11 +328,13 @@ export function TerminalPanel({
   else if (ended)
     status = activeView.restarted
       ? t('terminal.restarted')
-      : activeView.endedWhy
-        ? t('terminal.endedBecause', { reason: activeView.endedWhy })
-        : activeView.exitCode === null
-          ? t('terminal.ended')
-          : t('terminal.endedWith', { code: activeView.exitCode })
+      : activeView.endedLegalHold
+        ? t('terminal.endedLegalHold')
+        : activeView.endedWhy
+          ? t('terminal.endedBecause', { reason: activeView.endedWhy })
+          : activeView.exitCode === null
+            ? t('terminal.ended')
+            : t('terminal.endedWith', { code: activeView.exitCode })
   // Closing a terminal a restart ended deletes its history: its Close says so.
   const closeLabel = t(
     activeView.restarted ? 'terminal.closeWithHistory' : 'terminal.closeNamed',

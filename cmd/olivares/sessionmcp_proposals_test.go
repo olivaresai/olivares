@@ -189,13 +189,14 @@ func TestSessionMCPProposalsEditionAndAuthBoundary(t *testing.T) {
 	writeSanitizedSessionProposal(sanitizedRec, http.StatusCreated, []byte(`{
 		"id":"prop-1",
 		"state":"pending_approval",
+		"proposer_user_id":"user:prop-owner",
 		"scan_verdict":"warn",
 		"content_sha256":"deadbeef",
 		"unified_diff":"--- a/secret\n+++ b/secret\n-SENSITIVE_DIFF_CONTENT\n+new\n",
 		"proposed_content":"SENSITIVE_PROPOSED_CONTENT",
 		"files":[{"path":"SKILL.md","content":"SENSITIVE_FILE_CONTENT"}],
 		"scan_findings":[{"code":"secret_literal_detected","severity":"high","verdict":"warn","path":"SKILL.md","summary":"secret detected","detail_hash":"abcd"}]
-	}`))
+	}`), "olivares skills proposal")
 	if sanitizedRec.Code != http.StatusCreated {
 		t.Fatalf("sanitized status = %d, want 201", sanitizedRec.Code)
 	}
@@ -205,7 +206,7 @@ func TestSessionMCPProposalsEditionAndAuthBoundary(t *testing.T) {
 			t.Fatalf("sanitized session proposal response leaked %q: %s", leaked, sanitizedBody)
 		}
 	}
-	for _, want := range []string{`"id":"prop-1"`, `"state":"pending_approval"`, `"scan_verdict":"warn"`, `"content_sha256":"deadbeef"`, `"secret_literal_detected"`} {
+	for _, want := range []string{`"id":"prop-1"`, `"state":"pending_approval"`, `"scan_verdict":"warn"`, `"content_sha256":"deadbeef"`, `"secret_literal_detected"`, "olivares skills proposal approve prop-1", "the person who started this session"} {
 		if !strings.Contains(sanitizedBody, want) {
 			t.Fatalf("sanitized session proposal response missing %q: %s", want, sanitizedBody)
 		}

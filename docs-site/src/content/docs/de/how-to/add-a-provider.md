@@ -67,6 +67,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # Oder aus einer Umgebungsvariablen Ihrer eigenen Shell:
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# Ein lokales Ollama hat keinen Schlüssel. Ohne --base-url gilt http://127.0.0.1:11434.
+olivares provider add --kind ollama
 ```
 
 ## 2. Verbindung testen
@@ -116,6 +119,9 @@ Setup-Flag verdecken. Wenn kein nutzbarer Tool-Aufruf beobachtet wird, prüfen S
 Keine zurückgegebene Funktion wird ausgeführt.
 
 ## 3. Profil registrieren und Anbieter binden
+
+Ohne `--config-home` und `--user-home` legt der Server die eigenen Homes des Profils an.
+Nur ein Administrator der Organisation kann sie per Pfad angeben.
 
 Explizit angegebene Home-Verzeichnisse müssen auf der Maschine, die die
 Server ausführt, bereits existieren. Der Server validiert sie dort und
@@ -236,10 +242,10 @@ tun Sie in dessen eigener Konsole.
 Auf dem Olivares AI Server (der Appliance, SELinux enforcing) erreicht eine Sitzung, die an einen Anbieter auf einer Loopback-Adresse gebunden ist, ihn nur auf einem Port, den die Richtlinie für lokale Modell-Laufzeiten kennzeichnet: 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) und 8080 (`llama-server` von llama.cpp). Für eine Laufzeit auf einem anderen Port kennzeichnen Sie ihn einmalig als root:
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+Gibt der Befehl eine Zeile aus, trägt der Port bereits ein Label, und nichts wird geändert. Gehört dieses Label einem anderen Dienst, verwenden Sie einen anderen Port: Sonst könnte jener Dienst seinen Port verlieren.
 
 Bis dahin startet die Sitzung nicht, und ihre Fehlermeldung nennt diesen Befehl.
 

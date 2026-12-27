@@ -12,9 +12,12 @@
 // on and the sibling threads of their cores; foreign is the time they were busy (user, nice, system and
 // steal, from /proc/stat) less the CPU time of this proof's own cgroup (the job, its engine and its browser,
 // from cpu.stat). Interrupt time is left out of both: on the proof's own cores it serves the proof's own
-// disk and loopback traffic. Past MAX_FOREIGN_SHARE of the window, the proof fails with «could not measure»
-// and what it saw; it never passes, skips or retries on that answer. Before it measures it waits, at most
-// QUIET_WAIT_MS, for a second in which its CPUs are its own. Shared by the timed proofs; not a spec.
+// disk and loopback traffic. Before it measures it waits, at most QUIET_WAIT_MS, for a second in which its
+// CPUs are its own. Other work only adds time, also the work this accounting cannot see (a loaded host
+// lowers the clock and shares the memory), so a budget met once is met, and a missed one is measured again,
+// at most MAX_WINDOWS times. A proof that missed every time fails: with «could not measure» if other work
+// took more than MAX_FOREIGN_SHARE of every window, with its budget otherwise. Shared by the timed proofs;
+// not a spec.
 import { readFileSync } from 'node:fs'
 
 /** Clock ticks per second in /proc/stat (USER_HZ): 100 on Linux on x86-64 and arm64. */
@@ -23,8 +26,15 @@ const USER_HZ = 100
 export const MAX_FOREIGN_SHARE = 0.05
 const ALONE_SAMPLE_MS = 1_000
 const QUIET_POLL_MS = 5_000
-/** The longest a proof waits for its CPUs to be its own; its own time limit adds this. */
-export const QUIET_WAIT_MS = 6 * 60_000
+/** The longest a proof waits for its CPUs to be its own before its first window. */
+const QUIET_WAIT_MS = 6 * 60_000
+/** The same before each window it repeats. */
+const QUIET_REPEAT_WAIT_MS = 60_000
+/** The windows a proof measures at most while its budget is missed. */
+export const MAX_WINDOWS = 3
+/** All the waiting judgedWindow can do; a timed proof adds it to its own time limit. */
+export const QUIET_WAITS_MS =
+  QUIET_WAIT_MS + (MAX_WINDOWS - 1) * QUIET_REPEAT_WAIT_MS
 
 /** A kernel CPU list («0-3,8,10-11») as numbers. */
 export function cpuList(text: string): number[] {
@@ -166,8 +176,8 @@ export function couldNotMeasure(seen: Seen): string | null {
   return null
 }
 
-/** Waits for a second in which the watched CPUs are this proof's own, at most QUIET_WAIT_MS; says what it saw. */
-export async function untilAlone(): Promise<string> {
+/** Waits for a second in which the watched CPUs are this proof's own, at most `longest` ms; says what it saw. */
+async function untilAlone(longest: number): Promise<string> {
   const start = Date.now()
   for (;;) {
     const before = snapshot()
@@ -176,8 +186,39 @@ export async function untilAlone(): Promise<string> {
     const waited = Math.round((Date.now() - start) / 1000)
     if (couldNotMeasure(seen) === null)
       return `alone after ${waited} s: ${told(seen)}`
-    if (Date.now() - start >= QUIET_WAIT_MS)
+    if (Date.now() - start >= longest)
       return `not alone after ${waited} s: ${told(seen)}`
     await new Promise((resolve) => setTimeout(resolve, QUIET_POLL_MS))
+  }
+}
+
+/** A measurement and why it cannot be judged: null when its budget is met or a window was the proof's own. */
+export type Judged<T> = { result: T; blocked: string | null; said: string }
+
+/** Measures until the budget is met, at most MAX_WINDOWS times. */
+export async function judgedWindow<T>(
+  measure: () => Promise<T>,
+  met: (result: T) => boolean,
+  probe: {
+    wait: (longest: number) => Promise<string>
+    see: () => Snapshot
+  } = { wait: untilAlone, see: snapshot },
+): Promise<Judged<T>> {
+  let own = false
+  for (let n = 1; ; n++) {
+    const alone = await probe.wait(
+      n === 1 ? QUIET_WAIT_MS : QUIET_REPEAT_WAIT_MS,
+    )
+    const window = probe.see()
+    const result = await measure()
+    const seen = seenBetween(window, probe.see())
+    const shared = couldNotMeasure(seen)
+    own ||= shared === null
+    if (met(result) || n === MAX_WINDOWS)
+      return {
+        result,
+        blocked: met(result) || own ? null : shared,
+        said: `window ${n} of at most ${MAX_WINDOWS}; while measuring: ${told(seen)}; before: ${alone}`,
+      }
   }
 }

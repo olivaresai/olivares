@@ -9,6 +9,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,6 +59,7 @@ type directoryWriteTracker struct {
 	heldUsers                map[model.ID]userAuthorityHeldState
 	lastHeldUser             model.ID
 	bumped                   map[model.TenantID]struct{}
+	departments              bool // a department of presentationTenant was changed, moved or deleted
 	poisoned                 error
 	auditBeforeDirectory     bool
 	authorityBeforeDirectory bool
@@ -71,6 +74,16 @@ func newDirectoryWriteTracker(
 		tx: tx, dia: dia, presentationTenant: presentationTenant,
 		bumped: make(map[model.TenantID]struct{}),
 	}
+}
+
+// changed are the tenants that Config.DirectoryChanged is told of: those whose directory the
+// transaction bumped, and its own when it changed the departments.
+func (t *directoryWriteTracker) changed() []model.TenantID {
+	tenants := slices.Collect(maps.Keys(t.bumped))
+	if t.departments && !slices.Contains(tenants, t.presentationTenant) {
+		tenants = append(tenants, t.presentationTenant)
+	}
+	return tenants
 }
 
 // poison makes it impossible for a callback to discard a protected writer's

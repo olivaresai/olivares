@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -124,6 +125,7 @@ func NewChatTextTransport(cfg ChatTextTransportConfig) (*ChatTextTransport, erro
 			ExpectContinueTimeout: time.Second,
 		})
 	}
+	client.Transport = keyguard.Transport(client.Transport)
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &ChatTextTransport{

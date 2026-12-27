@@ -13,12 +13,9 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
-// cookbookCedarPolicy is the policy the deny-closed cookbook and the CLI recipes
-// tell an operator to dry-run; keep it equal to the cookbook.
-const cookbookCedarPolicy = `permit(principal, action, resource);
-
-forbid(principal, action, resource)
-  when { resource.kind == "credential" && resource.sensitivity == "secret" };`
+// cookbookCedarPolicy is the first rule of the policy the deny-closed cookbook tells an
+// operator to dry-run.
+const cookbookCedarPolicy = `forbid(principal, action == Action::"models:keys:read", resource);`
 
 // TestPdpDryRunAcceptsPublishedExampleRequest proves the request body every help
 // text and doc shows (PDPExampleRequestJSON) is one the live dry-run and explain
@@ -38,16 +35,16 @@ func TestPdpDryRunAcceptsPublishedExampleRequest(t *testing.T) {
 			t.Fatalf("%s rejected the published example request: %d %s", route, got.code, got.raw)
 		}
 		if got.body["allow"] != false {
-			t.Fatalf("%s: the cookbook forbid must deny the example secret credential: %s", route, got.raw)
+			t.Fatalf("%s: the cookbook forbid must deny the example read of the provider keys: %s", route, got.raw)
 		}
-		// The cookbook policy never reads `permission` or the principal, so the
-		// decode of those members is proved by a policy that does.
-		byPermission := h.do("POST", "/v1/m/governance/pdp/"+route, tok, map[string]any{
-			"engine": "cedar", "source": `forbid(principal, action, resource) when { context.permission == "models:keys:read" };`,
+		// The cookbook rule reads only the action, so the decode of the resource is
+		// proved by a policy that reads it.
+		byKind := h.do("POST", "/v1/m/governance/pdp/"+route, tok, map[string]any{
+			"engine": "cedar", "source": `forbid(principal, action, resource) when { resource.kind == "keys" };`,
 			"request": json.RawMessage(governance.PDPExampleRequestJSON),
 		}, hdr)
-		if byPermission.code != http.StatusOK || byPermission.body["allow"] != false {
-			t.Fatalf("%s: the example's permission member must reach the policy: %d %s", route, byPermission.code, byPermission.raw)
+		if byKind.code != http.StatusOK || byKind.body["allow"] != false {
+			t.Fatalf("%s: the example's resource member must reach the policy: %d %s", route, byKind.code, byKind.raw)
 		}
 	}
 }

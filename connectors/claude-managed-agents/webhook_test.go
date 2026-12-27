@@ -5,10 +5,12 @@ package claudemanagedagents
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -297,5 +299,81 @@ func TestNewWebhookReceiverRequiresSecret(t *testing.T) {
 	}
 	if _, err := newWebhookReceiver("whsec_", defaultWebhookMaxSkew, nil, func(context.Context, model.Observation) error { return nil }, nil); err == nil {
 		t.Error("a receiver with an empty secret body must not be constructed")
+	}
+}
+
+// deliver sends body the way Anthropic does: signed over its id, the time of the attempt and
+// the body, in the three documented headers.
+func deliver(r *webhookReceiver, id string, attempt time.Time, body []byte) int {
+	stamp := strconv.FormatInt(attempt.Unix(), 10)
+	mac := computeWebhookMAC(deriveWebhookKey(testSecret), signedContent(id, stamp, body))
+	req := httptest.NewRequest(http.MethodPost, "/cma/webhooks", strings.NewReader(string(body)))
+	req.Header.Set("webhook-id", id)
+	req.Header.Set("webhook-timestamp", stamp)
+	req.Header.Set("webhook-signature", "v1,"+base64.StdEncoding.EncodeToString(mac))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w.Code
+}
+
+// TestWebhookDocumentedDelivery proves that a delivery with the documented headers is
+// accepted, and that its age is the age of the ATTEMPT: a retry of an older event is stamped
+// again and must not be refused, while a captured delivery sent later is.
+func TestWebhookDocumentedDelivery(t *testing.T) {
+	c := &capture{}
+	r := newTestReceiver(t, c)
+	body := envelopeBody("whe_1", "session.status_idled", "sesn_1", testTime)
+	if code := deliver(r, "whe_1", testTime, body); code != http.StatusOK || c.count() != 1 {
+		t.Fatalf("documented delivery: status=%d count=%d, want 200/1", code, c.count())
+	}
+	if code := deliver(r, "whe_1", testTime.Add(time.Minute), body); code != http.StatusOK || c.count() != 1 {
+		t.Fatalf("second attempt of the same event: status=%d count=%d, want 200/1", code, c.count())
+	}
+	late := envelopeBody("whe_2", "session.status_idled", "sesn_2", testTime.Add(-10*time.Minute))
+	if code := deliver(r, "whe_2", testTime, late); code != http.StatusOK || c.count() != 2 {
+		t.Fatalf("retry of an older event: status=%d count=%d, want 200/2", code, c.count())
+	}
+	replay := envelopeBody("whe_3", "session.status_idled", "sesn_3", testTime)
+	if code := deliver(r, "whe_3", testTime.Add(-10*time.Minute), replay); code != http.StatusUnauthorized || c.count() != 2 {
+		t.Fatalf("delivery signed 10 minutes ago: status=%d count=%d, want 401/2", code, c.count())
+	}
+}
+
+// TestWebhookWrongSignatureIsNotRetriedAsTheOlderForm proves that a delivery with a
+// webhook-signature is judged by it alone.
+func TestWebhookWrongSignatureIsNotRetriedAsTheOlderForm(t *testing.T) {
+	c := &capture{}
+	r := newTestReceiver(t, c)
+	req := signedRequest(envelopeBody("whe_4", "session.status_idled", "sesn_4", testTime))
+	req.Header.Set("webhook-id", "whe_4")
+	req.Header.Set("webhook-timestamp", strconv.FormatInt(testTime.Unix(), 10))
+	req.Header.Set("webhook-signature", "v1,AAAA")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized || c.count() != 0 {
+		t.Fatalf("status=%d count=%d, want 401/0", w.Code, c.count())
+	}
+}
+
+func TestMapWebhookEventResourceFamilies(t *testing.T) {
+	for dataType, want := range map[string]string{
+		"agent.created":          kindAgentDef,
+		"environment.deleted":    kindEnvironment,
+		"memory_store.archived":  kindMemoryStore,
+		"deployment.created":     "",
+		"deployment_run.started": "",
+	} {
+		var ev webhookEnvelope
+		ev.Data.Type, ev.Data.ID = dataType, "id_1"
+		obs := mapWebhookEvent(ev, testTime)
+		if want == "" {
+			if len(obs) != 0 {
+				t.Errorf("%s: got %+v, want nothing", dataType, obs)
+			}
+			continue
+		}
+		if len(obs) != 1 || obs[0].(model.FindingReport).SubjectKind != want {
+			t.Errorf("%s: got %+v, want one finding on %s", dataType, obs, want)
+		}
 	}
 }

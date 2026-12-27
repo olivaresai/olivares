@@ -151,23 +151,23 @@ describe('session display state has one classifier', () => {
         ts.ScriptTarget.Latest,
         true,
       )
-      for (const [adapter, classifier] of [
-        ['runRailState', 'railGroups'],
-        ['runGroup', 'groupOf'],
-      ]) {
+      for (const adapter of ['runRailState', 'runStatus', 'runGroup']) {
         let imports = 0
         let calls = 0
         const independent: string[] = []
         function visit(node: ts.Node, display = false) {
           if (ts.isFunctionDeclaration(node))
             display = node.name?.text === adapter
-          if (ts.isImportSpecifier(node) && node.name.text === classifier)
+          if (
+            ts.isImportSpecifier(node) &&
+            node.name.text === 'sessionDisplayState'
+          )
             imports++
           if (
             display &&
             ts.isCallExpression(node) &&
             ts.isIdentifier(node.expression) &&
-            node.expression.text === classifier
+            node.expression.text === 'sessionDisplayState'
           )
             calls++
           if (
@@ -185,7 +185,13 @@ describe('session display state has one classifier', () => {
           independent: [],
         })
       }
-      for (const view of ['thread-view.tsx', 'workspace-sidebar.tsx']) {
+      // The chip of a session has its state and its status: without the status, one that
+      // failed is drawn as finished.
+      for (const view of [
+        'thread-view.tsx',
+        'workspace-sidebar.tsx',
+        'phone-list.tsx',
+      ]) {
         const path = resolve(src, 'features/session-cockpit', view)
         const source = ts.createSourceFile(
           path,
@@ -201,21 +207,18 @@ describe('session display state has one classifier', () => {
           if (
             ts.isJsxSelfClosingElement(node) &&
             node.tagName.getText(source) === 'RailGlyph'
-          ) {
-            for (const attribute of node.attributes.properties) {
-              if (
-                ts.isJsxAttribute(attribute) &&
-                attribute.name.getText(source) === 'state'
-              )
-                chips.push(attribute.initializer?.getText(source) ?? '')
-            }
-          }
+          )
+            chips.push(
+              node.attributes.properties
+                .map((attribute) => attribute.getText(source))
+                .join(' '),
+            )
           ts.forEachChild(node, visit)
         }
         visit(source)
         expect({ imports, chips }, view).toEqual({
           imports: 1,
-          chips: ['{runRailState(run)}'],
+          chips: ['state={runRailState(run)} status={runStatus(run)}'],
         })
       }
     },

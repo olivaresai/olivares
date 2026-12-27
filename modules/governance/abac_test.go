@@ -6,10 +6,12 @@ package governance_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -246,6 +248,41 @@ func TestABACMalformedSpecFailsClosed(t *testing.T) {
 	d, err := h.gov.Evaluator().Evaluate(context.Background(), req(tenant, "agent:read"))
 	if err == nil || d.Allow {
 		t.Fatalf("a corrupt enabled policy must fail closed (deny): allow=%v err=%v", d.Allow, err)
+	}
+}
+
+// unreadableStore is governance's data while the store does not answer its reads.
+type unreadableStore struct{ api.ModuleData }
+
+func (unreadableStore) View(context.Context, model.TenantID, func(store.Scope) error) error {
+	return errors.New("the store does not answer")
+}
+
+// Nobody is let past a deny rule because the rules could not be read, and the next request reads
+// them again.
+func TestABACUnreadableRulesRefuse(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	_, ola := h.roleUser(admin, tenant, "ola@acme.example", auth.RoleEditor)
+	h.authorPolicy(admin, tenant, "no-agent-writes", map[string]any{"rules": []any{map[string]any{"deny": true, "permission": "agent:write"}}})
+
+	data := api.NewModuleData(h.st)
+	for _, tc := range []struct {
+		when        string
+		data        api.ModuleData
+		write, read int
+	}{
+		{"while the rules cannot be read", unreadableStore{data}, http.StatusForbidden, http.StatusForbidden},
+		{"once they can", data, http.StatusForbidden, http.StatusOK},
+	} {
+		h.gov.UseData(tc.data)
+		if r := h.do("POST", "/v1/agents", ola, map[string]any{"name": "bot", "kind": "claude-code"}, tenantHdr(tenant)); r.code != tc.write {
+			t.Errorf("%s: the agent a rule forbids = %d %s, want %d", tc.when, r.code, r.raw, tc.write)
+		}
+		if r := h.do("GET", "/v1/agents", ola, nil, tenantHdr(tenant)); r.code != tc.read {
+			t.Errorf("%s: the list of agents = %d %s, want %d", tc.when, r.code, r.raw, tc.read)
+		}
 	}
 }
 

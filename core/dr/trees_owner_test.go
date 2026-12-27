@@ -12,6 +12,17 @@ import (
 	"testing"
 )
 
+// asRoot makes the restores of t set owners as root does, but through give: it gets the path and the ids of each
+// entry that would get an owner, and what holds the entry open (nil for a link).
+func asRoot(t *testing.T, give func(path string, f *os.File, uid, gid int) error) {
+	t.Helper()
+	prevRoot, prevChown, prevFchown := treeRestoreAsRoot, treeLchown, treeFchown
+	t.Cleanup(func() { treeRestoreAsRoot, treeLchown, treeFchown = prevRoot, prevChown, prevFchown })
+	treeRestoreAsRoot = func() bool { return true }
+	treeLchown = func(in heldDir, name string, uid, gid int) error { return give(in.at(name), nil, uid, gid) }
+	treeFchown = func(f *os.File, uid, gid int) error { return give(f.Name(), f, uid, gid) }
+}
+
 // A backup records numeric ids, and the engine's account has other ids on another
 // machine: 999 for the package on one distribution, 998 on another, 65532 in the
 // container. A tree restored for an account gives it what the engine owned where the
@@ -76,14 +87,11 @@ func TestRestoreTreesByRootGivesTheAccountTheEnginesEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prevRoot, prevChown := treeRestoreAsRoot, treeLchown
-	t.Cleanup(func() { treeRestoreAsRoot, treeLchown = prevRoot, prevChown })
-	treeRestoreAsRoot = func() bool { return true }
 	var given map[string][2]int
-	treeLchown = func(path string, uid, gid int) error {
+	asRoot(t, func(path string, _ *os.File, uid, gid int) error {
 		given[path] = [2]int{uid, gid}
 		return nil
-	}
+	})
 
 	for _, c2 := range []struct {
 		name    string

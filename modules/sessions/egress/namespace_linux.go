@@ -34,6 +34,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 	"github.com/olivaresai/olivares/sdk/netbind"
@@ -64,7 +65,8 @@ type helperSpec struct {
 	KeyFD   int    `json:",omitempty"`
 	KeyFile string `json:",omitempty"`
 	// Route is the engine's socket where the helper asks for its route to the organisation's
-	// network (route_linux.go); empty when the session has none (offline, or no stack on the host).
+	// network (route_linux.go); empty when the session has none (a policy that does not open that
+	// network, or no stack on the host).
 	Route string `json:",omitempty"`
 	Args  []string
 }
@@ -77,7 +79,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 	if err != nil {
 		return nil, nil, "", err
 	}
-	p, err := startPolicyProxy(ctx, policy, ds, withCredential(policy), withControlDial(policy.ControlDial), withOrigin(policy.Origin), withOpenNetwork(!policy.Offline))
+	p, err := startPolicyProxy(ctx, policy, ds, withCredential(policy), withControlDial(policy.ControlDial), withOrigin(policy.Origin), withOpenNetwork(policy.OpensNetwork()))
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("session egress proxy: %w", err)
 	}
@@ -118,7 +120,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 	var route *attachedRoute
 	var routeListener *net.UnixListener
 	closeRouteSocket := func() {}
-	if routers := lookRouters(); len(routers) > 0 && !policy.Offline {
+	if routers := lookRouters(); len(routers) > 0 && policy.OpensNetwork() {
 		req.Route = filepath.Join(p.dir, routeSocketName)
 		l, closeSocket, err := listenUnix(ctx, req.Route, "session route")
 		if err != nil {
@@ -130,16 +132,18 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		}
 		routeListener, closeRouteSocket = l, closeSocket
 		routed := make(chan *attachedRoute, 1)
+		attachCtx, stopAttach := context.WithCancel(ctx)
 		go func() {
-			a, err := serveRoute(ctx, l, p.key, routers)
+			a, err := serveRoute(attachCtx, l, p.key, routers)
 			if err != nil && !errors.Is(err, net.ErrClosed) {
 				log.Printf("sessions: the session's route to the network failed: %v", err)
 			}
 			routed <- a
 		}()
 		defer func() {
-			// The route ends with the proxy (release, below).
+			// The route ends with the proxy (release, below), and so does a stack still starting.
 			stopRoute := func() {
+				stopAttach()
 				_ = routeListener.Close()
 				closeRouteSocket()
 				select {
@@ -214,13 +218,13 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		defer reader.Close()
 		// ReadinessTimeout (proxy.go): the helper reported ready, measured on a CI host, in at most
 		// 0.59 s idle, 1.43 s on 2 CPUs under load and 9.6 s on 2 CPUs under load with the race detector.
-		if err := reader.SetReadDeadline(time.Now().Add(ReadinessTimeout)); err != nil {
+		if err := reader.SetReadDeadline(time.Now().Add(readinessTimeout)); err != nil {
 			result <- fmt.Errorf("session network boundary readiness deadline: %w", err)
 			return
 		}
 		response, err := io.ReadAll(io.LimitReader(reader, 1024))
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			result <- fmt.Errorf("session network boundary was not ready within %s (%q): %w", ReadinessTimeout, strings.TrimSpace(string(response)), err)
+			result <- fmt.Errorf("session network boundary was not ready within %s (%q): %w", readinessTimeout, strings.TrimSpace(string(response)), err)
 			return
 		}
 		if err != nil {
@@ -470,7 +474,7 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 		}
 		// The server's own networks are refused before the tool starts, and kept refused as the
 		// engine reads them during the session (netguard.go, watchRefused).
-		if err := allowSessionNetwork(); err != nil {
+		if err := allowSessionNetwork(metadataNameservers(resolvConf)); err != nil {
 			return 126, fmt.Errorf("session route to the network: %w", err)
 		}
 		refused := &refusedRoutes{installed: map[netip.Prefix]bool{}, add: prohibitRoutes, del: liftRoutes}
@@ -490,21 +494,40 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 		}
 		defer stopDNS()
 	}
-	proxyListener, relays, err := listenSessionPorts(ds, func(network, address string, p netbind.Policy) (net.Listener, error) {
+	services, err := listenerDestinations(req.Policy.Listeners)
+	if err != nil {
+		return 126, err
+	}
+	// The relays dial the proxy for every connection the session makes. By then this helper has
+	// covered what the session must not reach (ConsumeMounts, below), and the runtime directory of
+	// a user with a user manager is part of it (/run/user/<uid>, for the manager's bus). The
+	// engine's own runtime directory is inside that one when a person runs it as a user service
+	// (RuntimeDirectory= in a user unit), so the socket's path stops leading to it: the relays
+	// hold the socket itself, from before the cover. A container's relay covers nothing.
+	socket := req.Socket
+	if !req.Container {
+		held, release, err := unixsock.Hold(req.Socket)
+		if err != nil {
+			return 126, fmt.Errorf("session proxy: %w", err)
+		}
+		defer release()
+		socket = held
+	}
+	proxyListener, relays, err := listenSessionPorts(append(ds, services...), func(network, address string, p netbind.Policy) (net.Listener, error) {
 		return netbind.Listen(context.Background(), network, address, p)
 	})
 	if err != nil {
 		return 126, err
 	}
 	defer proxyListener.Close()
-	go relayAccept(proxyListener, req.Socket, key, "")
+	go relayAccept(proxyListener, socket, key, "")
 	// The preview relay never reaches the bridge's own listeners.
 	own := map[string]bool{portOf(proxyListener.Addr()): true}
 	for _, r := range relays {
 		own[portOf(r.l.Addr())] = true
 		defer r.l.Close()
 		if r.d.control || r.d.scheme == "http" {
-			srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: endpointRelay(req.Socket, key, r.d)}
+			srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: endpointRelay(socket, key, r.d)}
 			defer srv.Close()
 			go func(l net.Listener) {
 				if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
@@ -512,7 +535,7 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 				}
 			}(r.l)
 		} else {
-			go relayAccept(r.l, req.Socket, key, r.d.address())
+			go relayAccept(r.l, socket, key, r.d.address())
 		}
 	}
 	if req.Preview != "" {
@@ -584,7 +607,12 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	}
 	child.Env = os.Environ()
 	if !req.Policy.OwnNetwork {
-		child.Env = proxyEnvironment(child.Env, "http://"+proxyListener.Addr().String(), caFile, req.Policy.LoopbackPorts, req.Policy.Loopback)
+		child.Env = proxyEnvironment(child.Env, "http://"+proxyListener.Addr().String(), caFile)
+	}
+	// The proxy is the only way out of a child held to its listed hosts, and Node.js uses one its
+	// environment names only when this is set. A value the child was given stays.
+	if _, set := os.LookupEnv(nodeProxyEnv); req.Policy.ListedOnly && !set {
+		child.Env = append(child.Env, nodeProxyEnv+"=1")
 	}
 	child.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	// Pdeathsig fires when the starting thread exits, not the process; keep
@@ -622,7 +650,21 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 // certificate under the variables driverfacts.TrustEnv names.
 const gitCAInfoEnv = "GIT_SSL_CAINFO"
 
-func proxyEnvironment(env []string, address, caFile string, loopbackPorts []int, loopback bool) []string {
+// nodeProxyEnv makes Node.js (22.21, 24.5 and later) send its requests, https and fetch alike,
+// through HTTP_PROXY and HTTPS_PROXY.
+const nodeProxyEnv = "NODE_USE_ENV_PROXY"
+
+// sessionLoopback is the NO_PROXY of a session in its network boundary: the loopback of the
+// session's own network namespace. Only the session's own listeners are there, and the relays
+// this helper binds at the engine's declared endpoints, which go through the session's proxy;
+// the host's loopback is in another namespace. Without it a tool that obeys HTTP_PROXY sends a
+// request for its own local server to the proxy, which refuses it. ::1 has no brackets: httpx
+// (Python) reads [::1] as a host with a port and then creates no client at all, for any host.
+// Python's urllib and Node's fetch match an IPv6 host only in brackets, so there a literal
+// [::1] still goes to the proxy; localhost and 127.0.0.1 do not.
+const sessionLoopback = "127.0.0.1,localhost,::1"
+
+func proxyEnvironment(env []string, address, caFile string) []string {
 	var out []string
 	for _, value := range env {
 		key, _, _ := strings.Cut(value, "=")
@@ -633,18 +675,7 @@ func proxyEnvironment(env []string, address, caFile string, loopbackPorts []int,
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		out = append(out, name+"="+address)
 	}
-	var direct []string
-	if loopback {
-		direct = append(direct, "127.0.0.1", "localhost", "::1")
-	} else {
-		for _, port := range loopbackPorts {
-			direct = append(direct, "127.0.0.1:"+strconv.Itoa(port))
-		}
-	}
-	if len(direct) > 0 {
-		value := strings.Join(direct, ",")
-		out = append(out, "NO_PROXY="+value, "no_proxy="+value)
-	}
+	out = append(out, "NO_PROXY="+sessionLoopback, "no_proxy="+sessionLoopback)
 	if caFile != "" {
 		for _, name := range driverfacts.TrustEnv {
 			out = append(out, name+"="+caFile)
@@ -913,7 +944,7 @@ func endpointRelay(socket, key string, d destination) http.Handler {
 // relayListenError names how to allow a refused relay port. On the Olivares Server the
 // session's relay may bind only a port labeled for a local model runtime (11434, 1234,
 // 8000, 8080: olivares_model_runtime_port_t); a provider on any other loopback port is
-// refused until its administrator labels it. Where olivares-selinux runs alone, 1234, 8000
+// refused until its administrator labels it, unless another service has the port. Where olivares-selinux runs alone, 1234, 8000
 // and 8080 keep the base policy's types and the relay binds them while the boolean
 // olivares_engine_connect_local_models is on: a refusal there names that boolean.
 func relayListenError(err error, port string) error {
@@ -924,7 +955,7 @@ func relayListenError(err error, port string) error {
 	case "1234", "8000", "8080":
 		return fmt.Errorf("%w; on an SELinux host, let sessions use a local model runtime on this port: setsebool -P olivares_engine_connect_local_models on", err)
 	}
-	return fmt.Errorf("%w; on an SELinux host, label the port for a local model runtime: semanage port -a -t olivares_model_runtime_port_t -p tcp %s (or port -m if it already has a label)", err, port)
+	return fmt.Errorf("%w; on an SELinux host, label the port for a local model runtime: %s (if it prints a line and stops, the port belongs to another service: run the model server on another port)", err, hostcmd.LabelPort("olivares_model_runtime_port_t", port))
 }
 
 // selinuxEnforcePath reports the kernel's SELinux enforcement state ("1" enforcing, "0" permissive).

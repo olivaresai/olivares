@@ -128,6 +128,10 @@ type MCPConfig struct {
 	IntrospectionAuth         string            `json:"introspection_auth"` // secret: the RS's OWN introspection credential
 	Tenant                    string            `json:"tenant"`
 	Tools                     []mcpc.ToolPolicy `json:"tools"`
+	// UITemplates is the inventory of the MCP App cards (ui:// resources) this gateway
+	// serves. A card that is not declared here is refused, whatever the upstream offers;
+	// one with require_consent also waits for a person's approval.
+	UITemplates []mcpc.UITemplatePolicy `json:"ui_templates"`
 	// RoleClaim is the token claim the per-role tool allowlist (E1) reads roles from
 	// (default "roles"); per-tool AllowedRoles ride inside each Tools entry.
 	RoleClaim      string   `json:"role_claim"`

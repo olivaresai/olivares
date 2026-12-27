@@ -20,6 +20,10 @@ import (
 // openNoFollow makes a read refuse a file that became a symlink after the walk.
 const openNoFollow = unix.O_NOFOLLOW
 
+// flushDisks writes to the disks what the system still holds in memory. A restore writes to several
+// filesystems (the data directory, a store and folders outside it), so it flushes them all.
+var flushDisks = func() { syscall.Sync() }
+
 // treeOwnerOf is the numeric owner and group of a file the walk found.
 func treeOwnerOf(info fs.FileInfo) (uid, gid int, ok bool) {
 	st, ok := info.Sys().(*syscall.Stat_t)
@@ -29,56 +33,6 @@ func treeOwnerOf(info fs.FileInfo) (uid, gid int, ok bool) {
 	return int(st.Uid), int(st.Gid), true
 }
 
-// makeTreeParents makes the folders above dest that do not exist, outermost first, each in
-// the one above it through that folder's descriptor (no path is looked up again, no link
-// followed), holds each open, and checks it is a folder this process owns: the one it made.
-// giveTreeParents gives them their mode and owner once the tree is read.
-func makeTreeParents(dest string) ([]madeTreeDir, error) {
-	var names []string
-	at := filepath.Dir(dest)
-	for ; at != filepath.Dir(at); at = filepath.Dir(at) {
-		if _, err := os.Lstat(at); err == nil {
-			break
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		names = append([]string{filepath.Base(at)}, names...)
-	}
-	if len(names) == 0 {
-		return nil, nil
-	}
-	dirfd, err := unix.Open(at, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, fmt.Errorf("open %s to make the folders below it: %w", at, err)
-	}
-	defer func() { _ = unix.Close(dirfd) }()
-	var made []madeTreeDir
-	fail := func(err error) ([]madeTreeDir, error) {
-		closeMadeTreeDirs(made)
-		return nil, err
-	}
-	path, parent := at, dirfd
-	for _, name := range names {
-		path = filepath.Join(path, name)
-		if err := unix.Mkdirat(parent, name, 0o700); err != nil {
-			return fail(fmt.Errorf("make %s: %w", path, err))
-		}
-		fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return fail(fmt.Errorf("open %s, just made: %w", path, err))
-		}
-		var st unix.Stat_t
-		if err := unix.Fstat(fd, &st); err != nil || st.Uid != uint32(os.Geteuid()) {
-			_ = unix.Close(fd)
-			return fail(fmt.Errorf("%s is not the folder this restore made", path))
-		}
-		m := madeTreeDir{path: path, f: os.NewFile(uintptr(fd), path), dev: uint64(st.Dev), ino: st.Ino}
-		made = append(made, m)
-		parent = fd
-	}
-	return made, nil
-}
-
 // madeTreeDirStill reports whether m's path still names the folder the restore made.
 func madeTreeDirStill(m madeTreeDir) bool {
 	var st unix.Stat_t
@@ -86,6 +40,88 @@ func madeTreeDirStill(m madeTreeDir) bool {
 		return false
 	}
 	return st.Mode&unix.S_IFMT == unix.S_IFDIR && uint64(st.Dev) == m.dev && st.Ino == m.ino
+}
+
+// treeWay is dest, where a tree of kind goes, without the links on the way to it. It follows the links on
+// the way to given, the directory the administrator named (the data directory, --files-root; "" for a
+// registered path), as they are, and any other only when no other account can have put it there
+// (onlyOwnersPut). With replaced, the caller moves what is at dest aside first, a link too. What does not
+// exist yet, or this account may not look at, stays as it is written.
+func treeWay(kind, given, dest string, replaced bool) (string, error) {
+	if replaced {
+		above, err := treeWay(kind, given, filepath.Dir(dest), false)
+		return filepath.Join(above, filepath.Base(dest)), err
+	}
+	dest, err := filepath.Abs(dest)
+	if err != nil {
+		return "", err
+	}
+	rest := splitRelSegments(dest)
+	named := 0 // how many of the names of dest are given's
+	if given != "" {
+		if given, err = filepath.Abs(given); err != nil {
+			return "", err
+		}
+		named = len(splitRelSegments(given))
+	}
+	below := len(rest) - named
+	way, asked := string(filepath.Separator), false
+	for links := 0; len(rest) > 0; {
+		// Once below given, the names a link brings are asked about too.
+		asked = asked || len(rest) <= below
+		name := rest[0]
+		rest = rest[1:]
+		if name == ".." {
+			way = filepath.Dir(way)
+			continue
+		}
+		at := filepath.Join(way, name)
+		info, err := os.Lstat(at)
+		if err != nil {
+			return filepath.Join(append([]string{at}, rest...)...), nil
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			way = at
+			continue
+		}
+		if asked && !onlyOwnersPut(at, info) {
+			return "", linkInTheWayError(kind, at)
+		}
+		target, err := os.Readlink(at)
+		if err != nil {
+			return "", err
+		}
+		if links++; links > maxSymlinkHops {
+			return "", fmt.Errorf("%s: too many symbolic links on the way", dest)
+		}
+		if filepath.IsAbs(target) {
+			way = string(filepath.Separator)
+		}
+		rest = append(splitRelSegments(target), rest...)
+	}
+	return way, nil
+}
+
+// onlyOwnersPut reports whether only root, or the account this process runs as, can have put the link at p
+// there, p being without links up to it: one of the two owns the link and every folder above it, and no
+// other account may write in those folders, unless the sticky bit keeps what is there from it, as in
+// /tmp. An ACL that lets another account write shows in the group's bits.
+func onlyOwnersPut(p string, link fs.FileInfo) bool {
+	ours := func(info fs.FileInfo) bool {
+		uid, _, ok := treeOwnerOf(info)
+		return ok && (uid == 0 || uid == os.Geteuid())
+	}
+	if !ours(link) {
+		return false
+	}
+	for dir := p; dir != filepath.Dir(dir); {
+		dir = filepath.Dir(dir)
+		info, err := os.Lstat(dir)
+		if err != nil || !ours(info) || (info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // treeDestinationBlocked reports the folder that keeps this process from making dest and

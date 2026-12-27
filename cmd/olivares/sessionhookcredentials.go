@@ -10,6 +10,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -49,6 +50,15 @@ type sessionHookCredentials struct {
 	store     store.Store
 	stopEpoch func(context.Context, model.TenantID, string) (string, error)
 	boundURL  atomic.Value // string, set only after the engine owns the listener
+	// scheduled is the runs a schedule-launch credential was minted for in this process:
+	// their end withdraws it (releaseScheduleLaunch).
+	scheduledMu sync.Mutex
+	scheduled   map[scheduledRunKey]struct{}
+}
+
+type scheduledRunKey struct {
+	tenant model.TenantID
+	run    string
 }
 
 func newSessionHookCredentials(a *auth.Authenticator, st store.Store, m *sessions.Module, stops ...killSwitchGuard) *sessionHookCredentials {
@@ -127,6 +137,7 @@ func newSessionHookCredentials(a *auth.Authenticator, st store.Store, m *session
 	}), authr: a, store: st, stopEpoch: stopEpoch}
 	if m != nil {
 		m.SetSessionAccessCheck(credentials.CheckOwnerAccess)
+		m.SetLaunchCredentialRelease(credentials.releaseScheduleLaunch)
 	}
 	return credentials
 }
@@ -169,6 +180,9 @@ func (c *sessionHookCredentials) mint(ctx context.Context, tenant model.TenantID
 	if intent.Schedule != nil {
 		return c.mintScheduled(ctx, tenant, intent)
 	}
+	if intent.OwnerSchedule != nil {
+		return c.mintOwnerScheduled(ctx, tenant, intent)
+	}
 	return c.mintForPrincipalContext(ctx, intent.LauncherPrincipal, tenant, intent)
 }
 
@@ -193,6 +207,73 @@ func (c *sessionHookCredentials) mintScheduled(ctx context.Context, tenant model
 		return "", err
 	}
 	return c.mintScoped(ctx, agent, tenant, intent)
+}
+
+// mintOwnerScheduled mints the session credential of a recurring session schedule's start.
+// The owner who pressed run-now launches on their own credential, as any start of theirs.
+// A start the schedule worker made has no credential behind it: the launch gate already
+// passed every check of a start for the owner as their account is now, and the issuer
+// mints the owner's schedule-launch credential for this one run, rebuilt from their account
+// at each use, at base assurance, refused for any other run, and ended with their rights.
+// A start that names a schedule of someone else, or carries an orchestration provenance
+// too, is refused.
+func (c *sessionHookCredentials) mintOwnerScheduled(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent) (string, error) {
+	owner, launcher := intent.OwnerSchedule.OwnerUserID, intent.LauncherPrincipal
+	if owner.IsZero() || launcher.UserID != owner || intent.Schedule != nil || c.authr == nil {
+		return "", auth.ErrUnauthenticated
+	}
+	if _, held := launcher.Ref(); held {
+		return c.mintForPrincipalContext(ctx, launcher, tenant, intent)
+	}
+	if intent.Actor != "user:"+owner.String() {
+		return "", auth.ErrUnauthenticated
+	}
+	system, err := auth.NewSystemOperator("sessions.schedule-worker", "a recurring session schedule starts its session for its owner")
+	if err != nil {
+		return "", err
+	}
+	p, err := c.authr.IssueScheduleLaunchCredential(ctx, system, auth.ScheduleLaunchSpec{
+		Tenant: tenant, OwnerUserID: owner, RunRef: intent.RunRef,
+		ScheduleRef: intent.OwnerSchedule.ScheduleRef, ScheduleName: intent.OwnerSchedule.ScheduleName,
+		Node: intent.OwnerSchedule.Node,
+	})
+	if err != nil {
+		return "", err
+	}
+	c.scheduledMu.Lock()
+	if c.scheduled == nil {
+		c.scheduled = map[scheduledRunKey]struct{}{}
+	}
+	c.scheduled[scheduledRunKey{tenant, intent.RunRef}] = struct{}{}
+	c.scheduledMu.Unlock()
+	token, err := c.mintScoped(ctx, p, tenant, intent)
+	if err != nil {
+		// A start refused after the issue leaves no credential behind.
+		if rerr := c.releaseScheduleLaunch(context.WithoutCancel(ctx), tenant, intent.RunRef); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+		return "", err
+	}
+	return token, nil
+}
+
+// releaseScheduleLaunch withdraws the schedule-launch credential of a run that ended (or
+// whose start was refused), so it does not outlive the run. A run that has none is left as is.
+func (c *sessionHookCredentials) releaseScheduleLaunch(ctx context.Context, tenant model.TenantID, run string) error {
+	key := scheduledRunKey{tenant, run}
+	c.scheduledMu.Lock()
+	_, minted := c.scheduled[key]
+	c.scheduledMu.Unlock()
+	if !minted || c.authr == nil {
+		return nil
+	}
+	if err := c.authr.RevokeScheduleLaunchCredentials(ctx, tenant, run); err != nil {
+		return err
+	}
+	c.scheduledMu.Lock()
+	delete(c.scheduled, key)
+	c.scheduledMu.Unlock()
+	return nil
 }
 
 func (c *sessionHookCredentials) mintForPrincipal(p auth.Principal, tenant model.TenantID, intent sessions.LaunchIntent) (string, error) {
@@ -236,7 +317,7 @@ func (c *sessionHookCredentials) mintScoped(ctx context.Context, p auth.Principa
 		}
 		ctx = context.WithValue(ctx, freshStopEpochKey{}, freshStopEpoch{tenant, intent.AgentRef, epoch})
 	}
-	return c.Mint(ctx, p, auth.SessionScope{TenantID: tenant, WorkspaceID: workspace, FolderRef: firstNonEmptyStr(intent.WorkspaceRef, intent.RunRef), FolderPath: intent.FolderPath, SessionRef: intent.ClaimSID, RunRef: intent.RunRef, AgentRef: intent.AgentRef, Holder: intent.Holder, Fence: intent.Fence, StopEpoch: epoch, Preset: intent.Preset(), AllowedTools: intent.AllowedTools,
+	return c.Mint(ctx, p, auth.SessionScope{TenantID: tenant, WorkspaceID: workspace, FolderRef: firstNonEmptyStr(intent.WorkspaceRef, intent.RunRef), FolderPath: intent.FolderPath, HostFolderPath: intent.HostFolderPath, SessionRef: intent.ClaimSID, RunRef: intent.RunRef, AgentRef: intent.AgentRef, Holder: intent.Holder, Fence: intent.Fence, StopEpoch: epoch, Preset: intent.Preset(), AllowedTools: intent.AllowedTools,
 		SecretEnv: strings.Join(redactedSecretNames(intent), ",")})
 }
 

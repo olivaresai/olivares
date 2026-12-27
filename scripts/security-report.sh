@@ -6,11 +6,10 @@
 # security-report.sh — consolidate the security gate into one legible report
 # (E4): SAST (full informational gosec scan), dependency vulnerabilities
 # (govulncheck fail-closed gate), secret scan (gitleaks) and SBOM presence,
-# rendered to docs/security/gate-report.md.
+# rendered to dist/security/gate-report.md, which Git ignores: a report describes one
+# commit on one day, so it is not kept in the tree.
 #
-# This is the product-led assurance artifact the trust center links in place of
-# an external audit. It is regenerable and consumed by the re-executable
-# adversarial campaign. It reports HONESTLY: a tool that is unavailable or
+# The adversarial campaign starts from this report. A tool that is unavailable or
 # errors is recorded as "not run", never as a pass.
 set -euo pipefail
 
@@ -30,8 +29,8 @@ unset _olivares_git_env
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-OUT="docs/security/gate-report.md"
-mkdir -p docs/security
+OUT="dist/security/gate-report.md"
+mkdir -p dist/security
 
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -106,9 +105,8 @@ sbom_state="not generated (run 'task build:repro && task sbom')"
 	echo "- **Generated:** ${STAMP}"
 	echo "- **Commit:** \`${COMMIT}\`"
 	echo ""
-	echo "This is the product-led assurance evidence the trust center links in place of an"
-	echo "external audit (the recorded decision: automate/analyze/test in pre-release sessions, no"
-	echo "external pen-test yet). Regenerate with \`task security:report\`."
+	echo "This report shows what the automated security checks found on this commit. It does not"
+	echo "replace an external audit. Regenerate it with \`task security:report\`."
 	echo ""
 	echo "## Summary"
 	echo ""

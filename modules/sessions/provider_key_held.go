@@ -65,11 +65,6 @@ func heldKeyRefusal(driver, kind string) error {
 		name + "'s own sign-in, or another tool on this key."}
 }
 
-// errHeldKeyOnAnotherNode refuses a launch on another node with a key from Providers: that
-// node's proxy would have to hold the key, and the key stays in this server.
-var errHeldKeyOnAnotherNode = &runErr{http.StatusConflict,
-	"a session on another node cannot run on a key from Providers, because the key stays in this server. Start the session on this server"}
-
 // providerKeyRedactName and providerKeyMark withhold a session token, and the key it stands
 // for, from the run's output: "[secret provider key]".
 const (
@@ -98,9 +93,6 @@ func heldKeyLaunchRefusal(cred Credential, spec LaunchSpec) error {
 	if len(cred.heldKey) == 0 {
 		return nil
 	}
-	if spec.RunOn != "" {
-		return errHeldKeyOnAnotherNode
-	}
 	if p := spec.NetworkPolicy; p == nil || len(p.ProviderKey) == 0 || p.CredentialSHA256 != sha256.Sum256([]byte(cred.sessionToken)) {
 		return &runErr{http.StatusServiceUnavailable,
 			"the server could not prepare the connection that adds the provider key to this session's requests, so the session did not start. Start the session again; if this repeats, tell your administrator"}
@@ -110,12 +102,13 @@ func heldKeyLaunchRefusal(cred Credential, spec LaunchSpec) error {
 
 // withoutHeldKey is a session's network policy for a process that is not the session's
 // tool and holds no token (its folder's setup command, a sandbox check): the same
-// destinations, no key for its proxy to hold, and no granted secret for it to add.
+// destinations, no key for its proxy to hold, no granted secret for it to add, and none of
+// the services the engine gives this session alone (a managed credential's helper).
 func withoutHeldKey(p *egress.Policy) *egress.Policy {
-	if p == nil || len(p.ProviderKey) == 0 && len(p.Secrets) == 0 && p.OnResponseHeaders == nil && p.ContentInspector == nil && p.ResponseInspector == nil {
+	if p == nil || len(p.ProviderKey) == 0 && len(p.Secrets) == 0 && len(p.Listeners) == 0 && p.OnResponseHeaders == nil && p.ContentInspector == nil && p.ResponseInspector == nil {
 		return p
 	}
 	c := *p
-	c.ProviderKey, c.Secrets, c.OnResponseHeaders, c.ContentInspector, c.ResponseInspector = nil, nil, nil, nil, nil
+	c.ProviderKey, c.Secrets, c.Listeners, c.OnResponseHeaders, c.ContentInspector, c.ResponseInspector = nil, nil, nil, nil, nil, nil
 	return &c
 }

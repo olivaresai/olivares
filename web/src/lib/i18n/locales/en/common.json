@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (by contract)",
       "line": "{{capability}} is part of {{edition}}. Add a license in <0>Settings > Edition</0>, or see <1>{{destination}}</1>.",
+      "lineSeveral": "{{capability}} are part of {{edition}}. Add a license in <0>Settings > Edition</0>, or see <1>{{destination}}</1>.",
       "lineUnnamed": "This is part of {{edition}}. Add a license in <0>Settings > Edition</0>, or see <1>{{destination}}</1>.",
       "lineAsk": "{{capability}} is part of {{edition}}. Ask an administrator.",
+      "lineAskSeveral": "{{capability}} are part of {{edition}}. Ask an administrator.",
       "lineUnnamedAsk": "This is part of {{edition}}. Ask an administrator.",
       "notActivated": "This license is valid but not activated on this server. Activate it here with:",
       "notActivatedAsk": "This license is valid but not activated on this server. Ask an administrator.",
       "readsBelow": "What is already stored stays readable and exportable.",
-      "tag": "Part of {{edition}}"
+      "tag": "Part of {{edition}}",
+      "lineHeld": "{{capability}}: part of {{edition}}. This server has {{held}}. See <1>{{destination}}</1>.",
+      "lineUnnamedHeld": "This is part of {{edition}}. This server has {{held}}. See <1>{{destination}}</1>."
     },
     "capabilities": {
       "connections": "Registering connections and granting them",
@@ -84,6 +88,11 @@
     "learnMore": "Learn more",
     "openMenu": "Open menu",
     "help": "Open documentation for this view"
+  },
+  "kept": {
+    "unsent": "Text you wrote here was not sent.",
+    "restore": "Bring it back",
+    "discard": "Discard"
   },
   "states": {
     "loading": "Loading…",

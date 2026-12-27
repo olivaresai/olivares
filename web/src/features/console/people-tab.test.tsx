@@ -128,6 +128,7 @@ vi.mock('./api', async (importOriginal) => {
 import { ApiError } from '@/lib/api/errors'
 import { http } from '@/lib/api'
 import { EDITION_SLOTS } from '@/features/edition-slots'
+import { postureApi, type SecurityPosture } from '@/features/posture/api'
 import i18n, { LANGUAGE_CODES } from '@/lib/i18n'
 import { PeopleTab } from './people-tab'
 import { PageActionsProvider } from '@/components/ui/page-actions'
@@ -1520,6 +1521,32 @@ describe('PeopleTab — onboarding checks the address', () => {
     )
   })
 
+  // A container without the image's AppArmor profile stops every session once there are two
+  // people: said here, before the second one is added.
+  it('says first that a second person stops the sessions of this server', async () => {
+    const posture = vi.spyOn(postureApi, 'get').mockResolvedValue({
+      confinement: {
+        available: ['native'],
+        folder: { mode: 'landlock', abi: 7, reason: '' },
+        process_view: {
+          state: 'refused',
+          reason: 'permission denied',
+          remedy: 'load the AppArmor profile',
+        },
+      },
+    } as SecurityPosture)
+    const { dialog } = await openOnboard()
+    expect(
+      await within(dialog).findByText(
+        'With two or more people, no session starts on this server',
+      ),
+    ).toBeVisible()
+    expect(
+      within(dialog).getByText('To allow it: load the AppArmor profile.'),
+    ).toBeVisible()
+    posture.mockRestore()
+  })
+
   it('an address the sign-in refuses is refused here too: "bad@" is not onboarded', async () => {
     const { user, dialog } = await openOnboard()
     await user.type(within(dialog).getByLabelText(/^Email/), 'bad@')
@@ -1583,6 +1610,23 @@ describe('PeopleTab — onboarding checks the address', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'email address is not valid',
     )
+  })
+
+  // The engine writes nothing for an account that exists and is not a member: its holder
+  // must consent. A person this organization removed can no longer sign in to do that, so
+  // the dialog also says who can add them back.
+  it('says who can add back a person who can no longer consent', async () => {
+    api.onboard.mockResolvedValue({ status: 'consent_required' })
+    const { user, dialog } = await openOnboard()
+    await user.type(within(dialog).getByLabelText(/^Email/), 'ana@acme.io')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Create invitation' }),
+    )
+    expect(
+      await screen.findByText(
+        /^ana@acme\.io already has an account\. Nothing was changed: .* a superadmin can add them back\.$/,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('a password the administrator sets is still one choice away', async () => {

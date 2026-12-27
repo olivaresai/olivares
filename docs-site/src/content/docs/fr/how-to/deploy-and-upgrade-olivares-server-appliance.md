@@ -21,7 +21,7 @@ awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
 sha256sum --check --strict selected-image.sha256
 ```
 
-Ne poursuivez que si `sha256sum` indique `OK`. Consultez [Vérifier une version](/fr/how-to/verify-a-release/#verifying-a-server-image) pour l'ISO bureau, QCOW2 et OVA.
+Ne poursuivez que si `sha256sum` indique `OK`. Consultez [Vérifier une version](/fr/how-to/verify-a-release/#vérifier-une-image-server) pour l'ISO bureau, QCOW2 et OVA.
 
 ## 2. Provisionner de manière interactive ou par supports de fichiers de réponses
 
@@ -66,8 +66,10 @@ rpm -q olivares-selinux
 - Les moteurs de modèles locaux sur loopback sont autorisés sur les ports `11434` (Ollama), `1234` (LM Studio), `8000` (vLLM) et `8080` (`llama-server`). Pour un autre port, étiquetez-le une fois en root :
 
   ```sh
-  sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
+  sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
   ```
+
+  Si la commande affiche une ligne, le port a déjà une étiquette et rien n'est modifié. Si cette étiquette appartient à un autre service, utilisez un autre port : la changer pourrait priver ce service du sien.
 
 Exécutez `olivares doctor` en root pour confirmer SELinux, le confinement Landlock, la clé du magasin de secrets et le pare-feu :
 
@@ -104,6 +106,8 @@ Sur Olivares AI Server, l'activation d'une licence fait passer l'appliance de **
 ```sh
 sudo olivares activate
 ```
+
+Le code de sortie `0` signifie que la licence est en place sur ce serveur. Tant que le canal de paquets ne fournit pas le paquet sous licence, le serveur continue avec **Olivares AI Community** : la sortie le dit et indique la raison et la commande suivante, et `olivares-edition.service` réessaie toutes les six heures. Un basculement qui échoue se termine avec un autre code de sortie et en donne la raison ; la licence reste en place.
 
 Pour revenir plus tard à **Olivares AI Community**, libérez la licence (`sudo olivares deactivate`) et exécutez le service d'édition de l'appliance :
 
@@ -153,4 +157,4 @@ Consultez [Installer une licence](/fr/how-to/install-a-license/) pour les fichie
    curl -fsS --cacert /var/lib/olivares/tls.crt https://127.0.0.1:8443/readyz
    ```
 
-4. En cas d'échec nécessitant un retour arrière sur Olivares AI Server, exécutez `olivares upgrade rollback` (licensed route; uses the snapshot taken by `olivares-appliance-update.service`) pour restaurer les paquets et les données à l'état antérieur, ou restaurez le bundle DR préalable avec le binaire précédent selon [Mettre à niveau et restaurer](/fr/how-to/upgrade-and-rollback/#rolling-back) et [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/).
+4. En cas d'échec nécessitant un retour arrière sur Olivares AI Server, exécutez `olivares upgrade rollback` (licensed route; uses the snapshot taken by `olivares-appliance-update.service`) pour restaurer les paquets et les données à l'état antérieur, ou restaurez le bundle DR préalable avec le binaire précédent selon [Mettre à niveau et restaurer](/fr/how-to/upgrade-and-rollback/#revenir-en-arrière) et [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/).

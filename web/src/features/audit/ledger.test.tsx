@@ -86,6 +86,12 @@ vi.mock('@/features/sessions/api', async (importOriginal) => {
   return { ...actual, sessionsApi: { ...actual.sessionsApi, ...sessions } }
 })
 
+const runs = vi.hoisted(() => ({ listRuns: vi.fn() }))
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
+  return { ...actual, agentOpsApi: { ...actual.agentOpsApi, ...runs } }
+})
+
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   recent: vi.fn(),
@@ -170,6 +176,7 @@ beforeEach(() => {
   })
   governance.listPolicies.mockResolvedValue({ items: [] })
   sessions.live.mockResolvedValue({ items: [], has_more: false })
+  runs.listRuns.mockResolvedValue({ items: [], has_more: false })
   window.history.replaceState(null, '', '/audit')
   api.recent.mockResolvedValue({ items: [], head_seq: 44 })
   api.list.mockResolvedValue({ items: MATCHING, has_more: false })
@@ -695,6 +702,61 @@ describe('the Ledger entries', () => {
         expect.objectContaining({ actor: `session:${SID}` }),
       ),
     )
+  })
+
+  it('is one group for a session, its start and its tool calls, under the name a person gave it', async () => {
+    const SID = 'osn_01a19998-0000-7000-8000-000000000002'
+    const NAME = 'Fix the one-penny difference at checkout'
+    api.list.mockResolvedValue({
+      items: [
+        entry(53, {
+          actor: `session:${SID}`,
+          actor_kind: 'agent',
+          action: 'hook.tool.allow',
+          target_kind: 'claude.tool.use',
+          target_id: 'toolu_3',
+          occurred_at: '2026-10-20T16:10:00Z',
+        }),
+        entry(52, { target_id: 'row-1' }),
+        entry(51, { action: 'sessions.run.created', target_id: 'row-1' }),
+      ],
+      has_more: false,
+    })
+    sessions.live.mockResolvedValue({
+      items: [
+        {
+          session_ref: 'claude-2',
+          live_ref: 'live-2',
+          canonical_sid: SID,
+          run_ref: 'run-2',
+          current_action: 'Edit',
+          current_resource: 'src/checkout/totals.test.ts',
+        },
+      ],
+      has_more: false,
+    })
+    runs.listRuns.mockResolvedValue({
+      items: [
+        {
+          run_ref: 'run-2',
+          canonical_sid: SID,
+          audit_target_id: 'row-1',
+          name: NAME,
+          title: 'The totals are one penny off',
+        },
+      ],
+      has_more: false,
+    })
+    wrap(<AuditView />)
+    const list = await screen.findByRole('list', { name: 'Ledger entries' })
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getAllByRole('heading', { level: 2 })
+          .map((h) => h.textContent),
+      ).toEqual([`${NAME}3 entries`]),
+    )
+    expect(sentences()).toContain(`Hook: tool call allowed by ${NAME}`)
   })
 
   // Every entry is a table: time, actor, action, resource, decision, rule, entry.

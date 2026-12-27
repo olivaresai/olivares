@@ -73,6 +73,10 @@ type sessionPublisher interface {
 type publisherModule interface {
 	Push(context.Context, gitpublish.Caller, gitpublish.PushInput) (gitpublish.Receipt, error)
 	OpenPullRequest(context.Context, gitpublish.Caller, gitpublish.PullRequestInput) (gitpublish.Receipt, error)
+	// CheckPush and CheckPullRequest refuse a proposal that gives a credential,
+	// before a person is asked for it.
+	CheckPush(context.Context, gitpublish.Caller, model.ID, gitpublish.PushInput) error
+	CheckPullRequest(context.Context, gitpublish.Caller, model.ID, gitpublish.PullRequestInput) error
 	// PushChanges and PullRequestChanges list the paths a proposal would
 	// change on the host, in the session's workspace.
 	PushChanges(context.Context, gitpublish.Caller, model.ID, gitpublish.PushInput) ([]string, error)
@@ -173,6 +177,8 @@ type publication struct {
 	action, tool, summary, review string
 	target                        model.ID
 	run                           func(context.Context, gitpublish.Caller, gitpublish.Proposal) (gitpublish.Receipt, error)
+	// check refuses what a person is not asked to approve, as the launcher.
+	check func(context.Context, gitpublish.Caller, model.ID) error
 	// changes lists the paths the proposal would change, as the launcher.
 	changes func(context.Context, gitpublish.Caller, model.ID) ([]string, error)
 }
@@ -209,7 +215,8 @@ func (s sessionPublications) publication(p auth.Principal, tool string, raw json
 		if err != nil {
 			return publication{}, refused(errors.New("target_id is not a publication target id"))
 		}
-		in := gitpublish.PushInput{Target: target, Ref: a.Ref, ExpectedOld: a.ExpectedOld, Commit: a.Commit, Tree: a.Tree, SessionRun: run}
+		in := gitpublish.PushInput{Target: target, Ref: a.Ref, ExpectedOld: a.ExpectedOld, Commit: a.Commit, Tree: a.Tree, SessionRun: run,
+			Proposal: gitpublish.Proposal{CredentialBinding: id.CredentialBinding}}
 		if err := in.Validate(); err != nil {
 			return publication{}, refused(err)
 		}
@@ -223,6 +230,9 @@ func (s sessionPublications) publication(p auth.Principal, tool string, raw json
 			run: func(ctx context.Context, c gitpublish.Caller, pr gitpublish.Proposal) (gitpublish.Receipt, error) {
 				in.OperationID, in.Proposal = "proposal:"+pr.Approval, pr
 				return s.module.Push(ctx, c, in)
+			},
+			check: func(ctx context.Context, c gitpublish.Caller, workspace model.ID) error {
+				return s.module.CheckPush(ctx, c, workspace, in)
 			},
 			changes: func(ctx context.Context, c gitpublish.Caller, workspace model.ID) ([]string, error) {
 				return s.module.PushChanges(ctx, c, workspace, in)
@@ -245,7 +255,8 @@ func (s sessionPublications) publication(p auth.Principal, tool string, raw json
 			}
 			body += id.Trailer
 		}
-		in := gitpublish.PullRequestInput{Target: target, HeadRef: a.HeadRef, Base: a.Base, Commit: a.Commit, Title: a.Title, Body: body, Draft: a.Draft}
+		in := gitpublish.PullRequestInput{Target: target, HeadRef: a.HeadRef, Base: a.Base, Commit: a.Commit, Title: a.Title, Body: body, Draft: a.Draft,
+			Proposal: gitpublish.Proposal{CredentialBinding: id.CredentialBinding}}
 		if err := in.Validate(); err != nil {
 			return publication{}, refused(err)
 		}
@@ -259,6 +270,9 @@ func (s sessionPublications) publication(p auth.Principal, tool string, raw json
 			run: func(ctx context.Context, c gitpublish.Caller, pr gitpublish.Proposal) (gitpublish.Receipt, error) {
 				in.OperationID, in.Proposal = "proposal:"+pr.Approval, pr
 				return s.module.OpenPullRequest(ctx, c, in)
+			},
+			check: func(ctx context.Context, c gitpublish.Caller, workspace model.ID) error {
+				return s.module.CheckPullRequest(ctx, c, workspace, in)
 			},
 			changes: func(ctx context.Context, c gitpublish.Caller, workspace model.ID) ([]string, error) {
 				return s.module.PullRequestChanges(ctx, c, workspace, in)
@@ -349,7 +363,11 @@ func (s sessionPublications) proposePublication(ctx context.Context, w http.Resp
 		publishRefusal(w, http.StatusConflict, "proposal_pending", "This session already has a publication waiting for a person; wait for its answer.")
 		return nil
 	}
-	class, launchedBy, ok := s.classify(ctx, w, p, tenant, workspace, &pub)
+	proposer, ok := s.screen(ctx, w, p, tenant, workspace, pub)
+	if !ok {
+		return nil
+	}
+	class, launchedBy, ok := s.classify(ctx, w, p, proposer, workspace, &pub)
 	if !ok {
 		return nil
 	}
@@ -474,43 +492,60 @@ func (s sessionPublications) proposePublication(ctx context.Context, w http.Resp
 	return nil
 }
 
+// screen reads a proposal as the session's launcher before a person is asked: the
+// request says what is published and where, and nothing more, so a commit that
+// gives a credential goes back to the agent, who can rewrite it. The launcher it
+// returns is only for what is read before the decision.
+func (s sessionPublications) screen(ctx context.Context, w http.ResponseWriter, p auth.Principal, tenant model.TenantID, workspace model.ID, pub publication) (gitpublish.Caller, bool) {
+	launcher, err := s.launcher(ctx, p)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		publishRefusal(w, http.StatusForbidden, "session_access_ended", "This session's launcher can no longer publish; nothing was proposed.")
+		return gitpublish.Caller{}, false
+	}
+	if err != nil {
+		s.log.Warn("session publish: launcher unresolved", "session", p.SessionIdentity, "action", pub.action, "err", err)
+		publishRefusal(w, http.StatusServiceUnavailable, "approval_unavailable", "The approval service could not answer; ask again later.")
+		return gitpublish.Caller{}, false
+	}
+	c := gitpublish.Caller{Principal: launcher, Tenant: tenant}
+	if err := pub.check(ctx, c, workspace); err != nil {
+		// The module's own refusal, as the publication itself would answer it.
+		gitpublish.WriteReceipt(w, gitpublish.Receipt{}, err)
+		return gitpublish.Caller{}, false
+	}
+	return c, true
+}
+
 // classify is the change class of a proposal, when an approval policy of the
-// tenant matches by it: the commit's changed paths are read as the session's
-// launcher, classified by the tenant's sensitive globs and appended to what a
-// person reviews, so the approval is bound to the class it was asked under.
-// With no such policy it reads nothing and changes nothing. A refused or failed
-// read answers the agent and reports false: an unclassified change is never
-// proposed in place of a classified one.
-func (s sessionPublications) classify(ctx context.Context, w http.ResponseWriter, p auth.Principal, tenant model.TenantID, workspace model.ID, pub *publication) (governance.ChangeClassification, string, bool) {
-	unavailable := func(what string, err error) (governance.ChangeClassification, string, bool) {
-		s.log.Warn("session publish: "+what, "session", p.SessionIdentity, "action", pub.action, "err", err)
+// tenant decides by it (governance.ReviewPublication, as for a person's own
+// publication): the commit's changed paths are read as the session's launcher
+// and the class leads what a person reviews, so the approval is bound to the
+// class it was asked under. With no such policy it reads nothing and changes
+// nothing. A refused or failed read answers the agent and reports false: an
+// unclassified change is never proposed in place of a classified one.
+func (s sessionPublications) classify(ctx context.Context, w http.ResponseWriter, p auth.Principal, proposer gitpublish.Caller, workspace model.ID, pub *publication) (governance.ChangeClassification, string, bool) {
+	launchedBy := managedMCPLauncher(proposer.Principal)
+	var unread error
+	review, err := s.approvals.ReviewPublication(ctx, proposer.Tenant, governance.Publication{
+		Action: pub.action, SubjectKind: publishSubjectKind, SessionRef: p.SessionIdentity, LaunchedBy: launchedBy,
+		Changes: func(ctx context.Context) ([]string, error) {
+			paths, err := pub.changes(ctx, proposer, workspace)
+			unread = err
+			return paths, err
+		}})
+	if unread != nil {
+		// The module's own refusal, as the publication itself would answer it.
+		gitpublish.WriteReceipt(w, gitpublish.Receipt{}, unread)
+		return governance.ChangeClassification{}, "", false
+	}
+	if err != nil {
+		s.log.Warn("session publish: change class undecided", "session", p.SessionIdentity, "action", pub.action, "err", err)
 		publishRefusal(w, http.StatusServiceUnavailable, "approval_unavailable", "The approval service could not answer; ask again later.")
 		return governance.ChangeClassification{}, "", false
 	}
-	active, err := s.approvals.ChangeClassPolicyActive(ctx, tenant, pub.action)
-	if err != nil {
-		return unavailable("change class policy unreadable", err)
-	}
-	if !active {
-		return governance.ChangeClassification{}, "", true
-	}
-	launcher, err := s.launcher(ctx, p)
-	if err != nil {
-		if !errors.Is(err, auth.ErrUnauthenticated) {
-			return unavailable("launcher unresolved", err)
-		}
-		publishRefusal(w, http.StatusForbidden, "session_access_ended", "This session's launcher can no longer publish; nothing was proposed.")
-		return governance.ChangeClassification{}, "", false
-	}
-	paths, err := pub.changes(ctx, gitpublish.Caller{Principal: launcher, Tenant: tenant}, workspace)
-	if err != nil {
-		// The module's own refusal, as the publication itself would answer it.
-		gitpublish.WriteReceipt(w, gitpublish.Receipt{}, err)
-		return governance.ChangeClassification{}, "", false
-	}
-	class, err := s.approvals.ClassifyChange(ctx, tenant, pub.action, paths)
-	if err != nil {
-		return unavailable("change classification failed", err)
+	class := review.Change
+	if class.Class == "" {
+		return class, "", true
 	}
 	// The class leads what a reviewer reads, before any text the agent wrote,
 	// one path to a line; the paths are already printable and bounded.
@@ -527,10 +562,6 @@ func (s sessionPublications) classify(ctx context.Context, w http.ResponseWriter
 		return governance.ChangeClassification{}, "", false
 	}
 	pub.review = head.String() + "\n" + pub.review
-	launchedBy := launcher.Actor()
-	if !launcher.UserID.IsZero() {
-		launchedBy = "user:" + launcher.UserID.String()
-	}
 	return class, launchedBy, true
 }
 

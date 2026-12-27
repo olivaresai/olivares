@@ -25,6 +25,9 @@ import (
 	"github.com/olivaresai/olivares/core/license/entitledrepo"
 )
 
+// runEditionSwitch is the switch the command runs. Tests replace it.
+var runEditionSwitch = runLiveEditionSwitch
+
 // newEditionSwitchCmd implements `olivares edition-switch`, the zero-secret root switcher
 // invoked by `olivares-edition-switch.service` (triggered by `olivares-edition-switch.path`),
 // by `sudo olivares activate`, or directly by an administrator on hosts where the path unit
@@ -50,7 +53,12 @@ func newEditionSwitchCmd() *cobra.Command {
 			if dir == "" {
 				dir = packagedDataDir
 			}
-			res, err := runLiveEditionSwitch(cmd.Context(), dir, !fromUnit)
+			res, err := runEditionSwitch(cmd.Context(), dir, !fromUnit)
+			// With no license in effect (removed, or its term ended) the unit has nothing to switch: it did its work, and
+			// a failed unit would tell the administrator otherwise. By hand, the missing license stays an error.
+			if fromUnit && err != nil && res.Status.Phase == activation.SwitchPhaseIdle {
+				err = nil
+			}
 			if err != nil {
 				if errors.Is(err, editionswitch.ErrPermission) {
 					return exitcode.New(exitcode.Usage, errors.New("edition-switch must run as root (try: sudo olivares edition-switch)"))
@@ -165,7 +173,8 @@ func readPublicTLSCertNoFollow(dataDir string) ([]byte, error) {
 	return data, nil
 }
 
-// waitEngineReady polls local /readyz up to 15 minutes (package first-start migrations).
+// waitEngineReady polls local /readyz up to 15 minutes (package first-start migrations). A server
+// that stands by has started: it answers 503 for as long as another one leads.
 func waitEngineReady(ctx context.Context, dataDir string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, editionswitch.DefaultReadinessBudget)
 	defer cancel()
@@ -193,7 +202,7 @@ func waitEngineReady(ctx context.Context, dataDir string) error {
 			CAPEM:   caPEM,
 			Timeout: 3 * time.Second,
 		})
-		if err == nil && res.Outcome == readyzprobe.Ready {
+		if err == nil && (res.Outcome == readyzprobe.Ready || res.Standby) {
 			return nil
 		}
 		select {

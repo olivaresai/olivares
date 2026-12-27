@@ -361,6 +361,25 @@ func (g *guardStore) AuditSpoolStatus(ctx context.Context) (store.AuditSpoolStat
 	return statuser.AuditSpoolStatus(ctx)
 }
 
+// Integrity forwards what the wrapped store knows about damage to its database file. Its own
+// bool says "no file of its own", so it needs no capability split.
+func (g *guardStore) Integrity() (store.Integrity, bool) {
+	checker, ok := g.inner.(store.IntegrityChecker)
+	if !ok {
+		return store.Integrity{}, false
+	}
+	return checker.Integrity()
+}
+
+// CheckIntegrity forwards the check of that file; without one there is nothing to read.
+func (g *guardStore) CheckIntegrity(ctx context.Context) error {
+	checker, ok := g.inner.(store.IntegrityChecker)
+	if !ok {
+		return nil
+	}
+	return checker.CheckIntegrity(ctx)
+}
+
 // DirectoryStatus forwards the optional directory-fence witness. The
 // supported result stays false when the wrapped store has no such capability,
 // so this always-armed decorator does not manufacture K3 readiness.

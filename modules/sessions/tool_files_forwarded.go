@@ -100,9 +100,6 @@ const forwardedValuesByHandRun = "variables-forwarded-by-hand"
 // as a file whose mask failed is, and the next start continues.
 var forwardedValuesMaskBound = 30 * time.Minute
 
-// beforeForwardedValuesMask runs as the one-time mask starts, in its own goroutine (tests).
-var beforeForwardedValuesMask = func() {}
-
 // maskToolFilesOnce is the mask the one-time pass and the administrator's command use (tests count
 // its calls).
 var maskToolFilesOnce = maskToolFiles
@@ -152,21 +149,18 @@ func (m *Module) sharedSignInHome(prof ProviderProfile) bool {
 }
 
 // startForwardedValuesMask runs the one-time mask (maskForwardedValuesLeftBefore) in the background:
-// the start does not wait for it, and sessions resume meanwhile.
-func (m *Module) startForwardedValuesMask() {
+// the start does not wait for it, and sessions resume meanwhile. Stop ends ctx and waits for it; the
+// next start continues, as after its bound.
+func (m *Module) startForwardedValuesMask(ctx context.Context) {
 	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil {
 		return
 	}
 	listTenants := m.rt.ApprovalRecoveryTenants
-	done := make(chan struct{})
-	m.rt.forwardedMaskDone = done
-	go func() {
-		defer close(done)
-		beforeForwardedValuesMask()
-		ctx, cancel := context.WithTimeout(context.Background(), forwardedValuesMaskBound)
+	m.startRunFollowUp(func() {
+		ctx, cancel := context.WithTimeout(ctx, forwardedValuesMaskBound)
 		defer cancel()
 		m.maskForwardedValuesLeftBefore(ctx, listTenants)
-	}()
+	})
 }
 
 // maskForwardedValuesLeftBefore runs once: the tool's files of every home where another person's

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,6 +36,10 @@ import (
 // STATE INTEGRITY (docs/SECURITY-HARDENING.md, the 2026 CTO bar): a remote backend with state
 // locking is MANDATORY. A workspace on local state is REFUSED (ErrStateUnlocked) —
 // never a silent workaround.
+//
+// OWNERSHIP: a workspace has no place where Olivares AI could write whose it is without
+// changing the operator's files, so the WorkspaceRegister keeps it. One that another
+// organization applied is refused, and so is one that manages resources nobody is recorded for.
 //
 // CREDENTIALS: the short-lived, environment-attested credential is injected into the
 // child process ENVIRONMENT (never argv — `ps`-visible secrets are forbidden,
@@ -85,6 +90,21 @@ type TofuConfig struct {
 	LockTimeout time.Duration
 	// Timeout bounds a single tofu invocation (default 10m).
 	Timeout time.Duration
+	// Organizations lists who may use these workspaces (none: every organization). With one,
+	// they are all that organization's.
+	Organizations []string
+	// Workspaces keeps whose each workspace is. Without it every operation is refused.
+	Workspaces WorkspaceRegister
+}
+
+// WorkspaceRegister keeps which organization each workspace belongs to. A workspace is named by
+// its directory, absolute and with its symbolic links resolved.
+type WorkspaceRegister interface {
+	// Owner returns the organization a workspace belongs to ("" for none).
+	Owner(ctx context.Context, workspace string) (string, error)
+	// Move gives a workspace from one organization to another ("" for none). When it is not
+	// from's any more it changes nothing and returns ErrNotOwned.
+	Move(ctx context.Context, workspace, from, to string) error
 }
 
 // NewTofuBackend builds a declarative backend. kind is the runtime selector the
@@ -106,12 +126,72 @@ func NewTofuBackend(cfg TofuConfig) *TofuBackend {
 func (t *TofuBackend) Kind() string { return t.cfg.Binary }
 
 // workdir resolves the workspace directory for a target.
-func (t *TofuBackend) workdir(d Desired) string {
+func (t *TofuBackend) workdir(d Desired) (string, error) {
 	ref := targetPath(d.Target)
 	if t.cfg.WorkdirRoot == "" {
-		return ref
+		return ref, nil
 	}
-	return filepath.Join(t.cfg.WorkdirRoot, filepath.Base(ref))
+	name := filepath.Base(ref)
+	if name == ".." {
+		return "", errors.New("executor: the target names a directory outside the workspace root")
+	}
+	return filepath.Join(t.cfg.WorkdirRoot, name), nil
+}
+
+// tofuClaim is a workspace with its recorded owner ("" for none) and who asks for it.
+type tofuClaim struct{ workspace, owner, tenant string }
+
+// claim reads whose the workspace in dir is, and refuses it to anybody else. settled=false means
+// that nothing says whose it is: then it is free only while it manages nothing.
+func (t *TofuBackend) claim(ctx context.Context, d Desired, dir string) (c tofuClaim, settled bool, err error) {
+	listed := func(organization string) bool {
+		return len(t.cfg.Organizations) == 0 || slices.Contains(t.cfg.Organizations, organization)
+	}
+	if !listed(d.Tenant) {
+		return c, false, fmt.Errorf("%w: the operator of this server keeps these workspaces for other organizations; use another target", ErrNotOwned)
+	}
+	if t.cfg.Workspaces == nil {
+		return c, false, errors.New("executor: nothing keeps whose each workspace is (fail-closed)")
+	}
+	c.tenant = d.Tenant
+	if c.workspace, err = filepath.Abs(dir); err == nil {
+		c.workspace, err = filepath.EvalSymlinks(c.workspace)
+	}
+	if err != nil {
+		return c, false, fmt.Errorf("executor: workspace %q cannot be resolved: %w", targetLabel(dir), err)
+	}
+	if c.owner, err = t.cfg.Workspaces.Owner(ctx, c.workspace); err != nil {
+		return c, false, fmt.Errorf("executor: cannot read whose workspace %q is: %w", targetLabel(dir), err)
+	}
+	// An owner the operator does not list counts as none: the list is how a workspace changes hands.
+	if c.owner != "" && c.owner != d.Tenant && listed(c.owner) {
+		return c, false, fmt.Errorf("%w: workspace %q belongs to another organization, so it is left as it is; use another target", ErrNotOwned, targetLabel(dir))
+	}
+	return c, c.owner == d.Tenant || d.AppliedBefore || len(t.cfg.Organizations) == 1, nil
+}
+
+// settle records what p makes true: the workspace is the organization's, or after a destroy
+// nobody's.
+func (t *TofuBackend) settle(ctx context.Context, p Plan) error {
+	c, ok := p.payload.(tofuClaim)
+	if !ok {
+		return errors.New("executor: the plan does not say whose workspace it is for (fail-closed)")
+	}
+	to := c.tenant
+	if p.Intent == IntentDestroy {
+		to = ""
+	}
+	if to == c.owner {
+		return nil
+	}
+	err := t.cfg.Workspaces.Move(ctx, c.workspace, c.owner, to)
+	if errors.Is(err, ErrNotOwned) {
+		return fmt.Errorf("%w: another organization has just taken workspace %q, so nothing was changed; use another target", ErrNotOwned, targetLabel(c.workspace))
+	}
+	if err != nil {
+		return fmt.Errorf("executor: cannot record whose workspace %q is: %w", targetLabel(c.workspace), err)
+	}
+	return nil
 }
 
 // Plan computes the forward diff: plan -out -detailed-exitcode, then show -json.
@@ -125,8 +205,15 @@ func (t *TofuBackend) DestroyPlan(ctx context.Context, d Desired, cred Credentia
 }
 
 func (t *TofuBackend) plan(ctx context.Context, d Desired, cred Credential, intent Intent) (Plan, error) {
-	dir := t.workdir(d)
+	dir, err := t.workdir(d)
+	if err != nil {
+		return Plan{}, err
+	}
 	if err := t.requireRemoteState(dir); err != nil {
+		return Plan{}, err
+	}
+	claim, settled, err := t.claim(ctx, d, dir)
+	if err != nil {
 		return Plan{}, err
 	}
 	env, err := t.childEnv(cred)
@@ -151,31 +238,62 @@ func (t *TofuBackend) plan(ctx context.Context, d Desired, cred Credential, inte
 		cleanup()
 		return Plan{}, fmt.Errorf("executor: tofu plan failed: %w", runErr)
 	}
-	switch code {
-	case 0: // no changes — idempotent noop
+	if code != 0 && code != 2 { // 1 (or any other) — error
 		cleanup()
-		return Plan{Runtime: t.Kind(), Intent: intent, Diff: NewDiff(nil, nil, nil, true, "", "no changes (up to date)")}, nil
-	case 2: // changes present — parse the saved plan
-		diff, perr := t.parsePlan(ctx, dir, env, planPath, intent)
+		return Plan{}, fmt.Errorf("executor: tofu plan reported an error (exit %d)", code)
+	}
+	p := Plan{Runtime: t.Kind(), Intent: intent, payload: claim}
+	if code == 2 || !settled { // changes present, or what is there decides whose it is — parse the saved plan
+		diff, manages, perr := t.parsePlan(ctx, dir, env, planPath, intent)
+		if perr == nil && manages && !settled {
+			perr = fmt.Errorf("%w: workspace %q already manages resources and nothing says whose they are, so it is left as it is; use another target, or have the operator of this server give these workspaces to your organization", ErrNotOwned, targetLabel(dir))
+		}
 		if perr != nil {
 			cleanup()
 			return Plan{}, perr
 		}
-		p := Plan{Runtime: t.Kind(), Intent: intent, Diff: diff, Handle: planPath, workdir: dir}
-		return p.WithCleanup(cleanup), nil
-	default: // 1 (or any other) — error
-		cleanup()
-		return Plan{}, fmt.Errorf("executor: tofu plan reported an error (exit %d)", code)
+		p.Diff = diff
 	}
+	if code == 0 { // no changes — idempotent noop
+		cleanup()
+		p.Diff = NewDiff(nil, nil, nil, true, "", "no changes (up to date)")
+		return p, nil
+	}
+	p.Handle, p.workdir = planPath, dir
+	return p.WithCleanup(cleanup), nil
 }
 
-// parsePlan reads `show -json <tfplan>` and maps resource_changes to a Diff.
-func (t *TofuBackend) parsePlan(ctx context.Context, dir string, env []string, planPath string, intent Intent) (Diff, error) {
+// tofuModule is one module of a state: its resources, and those of the modules it calls.
+type tofuModule struct {
+	Resources []struct {
+		Mode string `json:"mode"`
+	} `json:"resources"`
+	ChildModules []tofuModule `json:"child_modules"`
+}
+
+// manages reports whether the module holds a resource. A data source is only read.
+func (m tofuModule) manages() bool {
+	for _, r := range m.Resources {
+		if r.Mode != "data" {
+			return true
+		}
+	}
+	return slices.ContainsFunc(m.ChildModules, tofuModule.manages)
+}
+
+// parsePlan reads `show -json <tfplan>`: it maps resource_changes to a Diff, and prior_state
+// (left out for an empty state) says whether the workspace manages anything already.
+func (t *TofuBackend) parsePlan(ctx context.Context, dir string, env []string, planPath string, intent Intent) (diff Diff, manages bool, err error) {
 	out, code, err := t.runner.run(ctx, dir, env, t.cfg.Binary, "show", "-json", "-no-color", planPath)
 	if err != nil || code != 0 {
-		return Diff{}, errors.New("executor: tofu show -json failed")
+		return Diff{}, false, errors.New("executor: tofu show -json failed")
 	}
 	var doc struct {
+		PriorState struct {
+			Values struct {
+				RootModule tofuModule `json:"root_module"`
+			} `json:"values"`
+		} `json:"prior_state"`
 		ResourceChanges []struct {
 			Address string `json:"address"`
 			Type    string `json:"type"`
@@ -185,7 +303,7 @@ func (t *TofuBackend) parsePlan(ctx context.Context, dir string, env []string, p
 		} `json:"resource_changes"`
 	}
 	if jerr := json.Unmarshal(out, &doc); jerr != nil {
-		return Diff{}, errors.New("executor: tofu plan JSON is malformed")
+		return Diff{}, false, errors.New("executor: tofu plan JSON is malformed")
 	}
 	var creates, updates, deletes []ChangeItem
 	for _, rc := range doc.ResourceChanges {
@@ -208,10 +326,12 @@ func (t *TofuBackend) parsePlan(ctx context.Context, dir string, env []string, p
 	}
 	reversible := intent != IntentDestroy // a destroy is not auto-reversible without a prior revision
 	summary := fmt.Sprintf("tofu plan: %d create, %d update, %d delete", len(creates), len(updates), len(deletes))
-	return NewDiff(creates, updates, deletes, reversible, "re-declare a prior revision and apply to roll back", summary), nil
+	diff = NewDiff(creates, updates, deletes, reversible, "re-declare a prior revision and apply to roll back", summary)
+	return diff, doc.PriorState.Values.RootModule.manages(), nil
 }
 
-// Apply executes the SAVED plan: `apply <tfplan>`.
+// Apply executes the SAVED plan: `apply <tfplan>`. The workspace is recorded as the
+// organization's before anything is created in it, and as nobody's once all of it is destroyed.
 func (t *TofuBackend) Apply(ctx context.Context, p Plan, cred Credential) (Result, error) {
 	if p.Handle == "" {
 		// An empty handle means the plan was a noop (exit 0) — nothing to apply.
@@ -221,12 +341,25 @@ func (t *TofuBackend) Apply(ctx context.Context, p Plan, cred Credential) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	if p.Intent != IntentDestroy {
+		if err := t.settle(ctx, p); err != nil {
+			return Result{}, err
+		}
+	}
 	// Apply runs in the workspace the saved plan belongs to (recorded at plan time);
 	// tofu apply consumes the absolute plan path against that workspace's backend.
 	_, code, runErr := t.runner.run(ctx, p.workdir, env, t.cfg.Binary, "apply", "-input=false", "-no-color",
 		fmt.Sprintf("-lock-timeout=%s", t.cfg.LockTimeout.String()), p.Handle)
 	if runErr != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: tofu apply failed (exit %d): %w", code, runErr)
+		return Result{}, commandFailed("tofu apply", code, runErr)
+	}
+	if p.Intent == IntentDestroy {
+		// It is done, so it is recorded even when the caller has left.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := t.settle(ctx, p); err != nil {
+			return Result{}, err
+		}
 	}
 	return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
 }
@@ -238,11 +371,20 @@ func (t *TofuBackend) Rollback(ctx context.Context, p Plan, cred Credential) (Re
 	return Result{}, errors.New("executor: tofu rollback is a re-declare of a prior revision (deploy module revision history), not a state operation")
 }
 
-// Observe runs `plan -refresh-only -detailed-exitcode` — read-only drift detection.
+// Observe runs `plan -refresh-only -detailed-exitcode` — read-only drift detection. A workspace
+// that is another organization's is refused.
 func (t *TofuBackend) Observe(ctx context.Context, d Desired, cred Credential) (RealState, error) {
-	dir := t.workdir(d)
+	dir, err := t.workdir(d)
+	if err != nil {
+		return RealState{}, err
+	}
 	if err := t.requireRemoteState(dir); err != nil {
 		return RealState{Observable: false, Detail: "state backend not remote/locked: " + err.Error()}, nil
+	}
+	if _, settled, err := t.claim(ctx, d, dir); err != nil {
+		return RealState{}, err
+	} else if !settled {
+		return RealState{Observable: false, Detail: "the organization has not applied this workspace yet"}, nil
 	}
 	env, err := t.childEnv(cred)
 	if err != nil {

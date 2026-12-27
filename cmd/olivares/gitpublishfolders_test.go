@@ -269,7 +269,7 @@ func TestShipGateAsksAFolderPublicationAsItsSession(t *testing.T) {
 	g := shipGate{policy: fakeShipPolicy{}, bridge: bridge}
 	d, err := g.Authorize(context.Background(), gitpublishTestTenant, gitpublish.GateRequest{Action: "gitpublish.push", SubjectKind: gitpublish.FolderGateSubject,
 		SubjectRef: "f1", PlanHash: "p", RequestedBy: "user:ivan", ConsumerID: "op-1", RequireApproval: true, SessionRef: "run-7"})
-	if err != nil || d.State != gitpublish.GatePending || bridge.gated != 1 || bridge.session != "run-7" || bridge.requestedBy != "user:ivan" {
-		t.Fatalf("decision %+v %v, bridge asked %d with session %q by %q", d, err, bridge.gated, bridge.session, bridge.requestedBy)
+	if err != nil || d.State != gitpublish.GatePending || bridge.gated != 1 || bridge.change.SessionRef != "run-7" || bridge.requestedBy != "user:ivan" {
+		t.Fatalf("decision %+v %v, bridge asked %d with session %q by %q", d, err, bridge.gated, bridge.change.SessionRef, bridge.requestedBy)
 	}
 }

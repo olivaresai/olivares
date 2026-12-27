@@ -55,9 +55,14 @@ REST サーフェスは、製品が作成したスキーマから直接 [API リ
 | resource | `olivares_policy` | ガバナンスポリシー宣言 |
 | resource | `olivares_agent_identity_binding` | エージェントの非人間アイデンティティへのバインディング |
 | resource | `olivares_deployment` | デプロイメント**定義**（望ましい状態、宣言的） |
+| resource | `olivares_budget` / `olivares_notification_route` | 支出の予算; 通知ルート |
+| resource | `olivares_model_access` / `olivares_model_group` | モデルを許可または拒否するルール; 名前付きのモデルグループ |
+| resource | `olivares_capability_config` | MCP サーバーへの接続 |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | ユーザー、グループ、サービスアカウントのロール; ワークスペース |
 | data source | `olivares_policies` / `olivares_identities` | ガバナンス下のロスターの読み取り専用ビュー |
 | data source | `olivares_access_edges` | R/RW アクセスマップと permitted-vs-observed ドリフト |
 | data source | `olivares_deployment` / `olivares_server_info` | デプロイメント定義; エンジンメタデータ |
+| data source | `olivares_budgets` / `olivares_inventory` | 支出の予算; 調整済みインベントリ |
 
 これらがプロバイダーが提供する**唯一の**リソースとデータソースです。`olivares_deployment` の宣言は
 望ましい状態をサーバーに記録します。インフラに**触れません**; apply パスは

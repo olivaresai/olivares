@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,11 +161,11 @@ func (h *sessionMCPHandler) scheduleTools(_ context.Context, _ auth.Principal, _
 			sessionScheduleCreateArgs{}, []string{"prompt"}, false),
 		sessionTool(scheduleListTool, "List your session schedules and timers in this workspace, including next_run_at, enabled state, and run_count.",
 			sessionScheduleListArgs{}, nil, true),
-		sessionTool(scheduleUpdateTool, "Update an existing session schedule or pause/resume it with enabled=false/true.",
+		sessionTool(scheduleUpdateTool, "Update an existing session schedule or pause/resume it with enabled=false/true. A change waits for a person's approval when the schedule belongs to a session that this one did not start or that may do more than it, or when it starts sessions in a folder that is not this session's; pausing never waits.",
 			sessionScheduleUpdateArgs{}, []string{"scheduled_task_id"}, false),
 		sessionTool(scheduleDeleteTool, "Delete a session schedule or timer immediately by scheduled_task_id.",
 			sessionScheduleDeleteArgs{}, []string{"scheduled_task_id"}, false),
-		sessionTool(scheduleRunNowTool, "Trigger a session schedule immediately under your launcher's live RBAC ceiling and S7 emergency-stop checks.",
+		sessionTool(scheduleRunNowTool, "Trigger a session schedule immediately under your launcher's live RBAC ceiling and S7 emergency-stop checks. It waits for a person's approval when the schedule belongs to a session that this one did not start or that may do more than it, or when it starts a session in a folder that is not this session's.",
 			sessionScheduleRunNowArgs{}, []string{"scheduled_task_id"}, false),
 	}
 }
@@ -567,6 +568,72 @@ func (r sessionScheduleRow) queuedCredential() auth.QueuedCredential {
 	}
 }
 
+// startsElsewhere reports whether r starts sessions of its own in a folder other than
+// folderRef, the calling session's: its maker worked there, not the session that calls.
+func (r sessionScheduleRow) startsElsewhere(folderRef string) bool {
+	return (!r.BindCurrent || r.FreshSession) && r.FolderRef != folderRef
+}
+
+// facts are what a person reads of the schedule before they approve it.
+func (r sessionScheduleRow) facts() string {
+	facts := "schedule: " + firstNonEmptyStr(r.Title, r.ID.String())
+	if r.NextRunAt != nil {
+		facts += "\nnext run: " + r.NextRunAt.String()
+	}
+	return facts + "\nprompt: " + r.Prompt
+}
+
+// terms are what a person approves of r: all of it but what each of its runs changes.
+func (r sessionScheduleRow) terms() sessionScheduleDTO {
+	terms := r.dto()
+	terms.NextRunAt, terms.LastRunAt, terms.LastRunRef, terms.RunCount = "", "", "", 0
+	return terms
+}
+
+// askSchedule asks the person before a call changes row, or runs it now, when the calling
+// session would otherwise choose what runs with another session's rights
+// (sessions.AgentSchedule) or in another folder than its own (startsElsewhere).
+func (e *engine) askSchedule(ctx context.Context, session, launcher auth.Principal, folderRef string, tenant model.TenantID, tool string, row sessionScheduleRow) error {
+	does := "This session changes a schedule"
+	if tool == scheduleRunNowTool {
+		does = "This session runs a schedule now"
+	}
+	var made *sessions.AgentReachApproval
+	err := e.sessionsMod.AgentSchedule(ctx, tenant, row.WorkspaceID, session, launcher, row.SessionRun)
+	switch {
+	case errors.As(err, &made):
+		facts := reachFacts(made.Target, "")
+		if made.Target.PermissionMode != "" {
+			facts += "\npermission mode: " + made.Target.PermissionMode
+		}
+		return e.askPerson(ctx, session, sessionAsk{
+			tool: tool, why: does + " that another session made. Its prompt runs with the rights of that session, not of this one.",
+			facts: facts + "\n" + row.facts(),
+		})
+	case err != nil:
+		return err
+	case !row.startsElsewhere(folderRef):
+		return nil
+	}
+	folder, err := e.sessionsMod.ReadRunWorkspacePath(ctx, tenant, row.WorkspaceID, row.SessionRun)
+	if err != nil {
+		folder = row.FolderRef
+	}
+	return e.askPerson(ctx, session, sessionAsk{
+		tool: tool, why: does + " that starts sessions in a folder that is not its own.", facts: "folder: " + folder + "\n" + row.facts(),
+	})
+}
+
+// writeScheduleAskRefusal answers why a call that waited for a person does not go on.
+func writeScheduleAskRefusal(w http.ResponseWriter, err error) {
+	status, message := sessions.AgentStatusCode(err)
+	code := agentErrorCode(status)
+	if status == http.StatusUnauthorized {
+		status, code = http.StatusForbidden, "session_turn_ended"
+	}
+	writePRWatchJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
+
 func (r sessionScheduleRow) dto() sessionScheduleDTO {
 	spec := sessionScheduleTriggerSpec{
 		Type:      r.ScheduleType,
@@ -663,6 +730,12 @@ func writeScheduleEditionRefusal(w http.ResponseWriter, minEdition string) {
 	writePRWatchJSON(w, http.StatusForbidden, scheduleEditionRefusalBody(minEdition))
 }
 
+func writeScheduleRulesUnavailable(w http.ResponseWriter) {
+	writePRWatchJSON(w, http.StatusServiceUnavailable, map[string]any{
+		"error": map[string]string{"code": "schedule_rules_unavailable", "message": "The organization's rules for schedules could not be read."},
+	})
+}
+
 func validateScheduleText(title, prompt string) (string, string, error) {
 	cleanTitle := strings.TrimSpace(title)
 	if len([]rune(cleanTitle)) > sessionScheduleMaxTitleLen {
@@ -755,6 +828,44 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 
 		clientReqID := strings.TrimSpace(a.ClientRequestID)
 		capPerUser := e.sessionScheduleCap()
+		row := sessionScheduleRow{
+			WorkspaceID:  workspace,
+			FolderRef:    folderRef,
+			OwnerUserID:  launcher.UserID,
+			OwnerActor:   launcher.Actor(),
+			OwnerActorK:  launcher.ActorKind(),
+			SessionRun:   session.SessionRunRef,
+			BindCurrent:  bindCurrent,
+			FreshSession: a.FreshSession,
+			Title:        cleanTitle,
+			Prompt:       cleanPrompt,
+			ScheduleType: validated.scheduleType,
+			EveryMs:      validated.everyMs,
+			TimeOfDay:    validated.timeOfDay,
+			WeekdaysCSV:  validated.weekdaysCSV,
+			RunAt:        validated.runAt,
+			Enabled:      enabled,
+			NextRunAt:    validated.nextRunAt,
+			CredID:       boundQC.ID,
+			CredKind:     boundQC.Kind,
+			CredVersion:  boundQC.Version,
+			CredSeal:     boundQC.Seal,
+			ClientReqID:  clientReqID,
+		}
+		var ruling sessions.ScheduleRuling
+		if row.recurring() {
+			ruling, err = e.agentScheduleRuling(callCtx, tenant, launcher.UserID, workspace)
+			if err == nil {
+				err = agentScheduleKept(ruling, row, row.Enabled)
+			}
+			if err != nil {
+				if !e.writeAgentScheduleRefusal(callCtx, w, tenant, launcher, "", "create", err) {
+					e.log.Warn("session-schedules: the rules for schedules cannot be read", "tenant", tenant.String(), "err", err)
+					writeScheduleRulesUnavailable(w)
+				}
+				return nil
+			}
+		}
 		var created sessionScheduleRow
 		var capExceeded bool
 		err = e.store.Mutate(callCtx, tenant, func(sc store.Scope) error {
@@ -785,29 +896,10 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				capExceeded = true
 				return nil
 			}
-			row := sessionScheduleRow{
-				WorkspaceID:  workspace,
-				FolderRef:    folderRef,
-				OwnerUserID:  launcher.UserID,
-				OwnerActor:   launcher.Actor(),
-				OwnerActorK:  launcher.ActorKind(),
-				SessionRun:   session.SessionRunRef,
-				BindCurrent:  bindCurrent,
-				FreshSession: a.FreshSession,
-				Title:        cleanTitle,
-				Prompt:       cleanPrompt,
-				ScheduleType: validated.scheduleType,
-				EveryMs:      validated.everyMs,
-				TimeOfDay:    validated.timeOfDay,
-				WeekdaysCSV:  validated.weekdaysCSV,
-				RunAt:        validated.runAt,
-				Enabled:      enabled,
-				NextRunAt:    validated.nextRunAt,
-				CredID:       boundQC.ID,
-				CredKind:     boundQC.Kind,
-				CredVersion:  boundQC.Version,
-				CredSeal:     boundQC.Seal,
-				ClientReqID:  clientReqID,
+			if ruling != nil && row.Enabled {
+				if rerr := ruling.Room(callCtx, sc, row.asSchedule(), false); rerr != nil {
+					return rerr
+				}
 			}
 			saved, cerr := repo.Create(callCtx, row.toRecord())
 			if cerr != nil {
@@ -832,6 +924,9 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			})
 			return aerr
 		})
+		if e.writeAgentScheduleRefusal(callCtx, w, tenant, launcher, "", "create", err) {
+			return nil
+		}
 		if err != nil {
 			writePRWatchJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"error": map[string]string{"code": "schedule_store_unavailable", "message": "Could not persist session schedule."},
@@ -922,13 +1017,23 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			return nil
 		}
 
+		triggerChanged := a.Schedule != nil || strings.TrimSpace(a.Type) != "" || a.EveryMs != 0 || strings.TrimSpace(a.TimeOfDay) != "" || len(a.Weekdays) > 0 || strings.TrimSpace(a.RunAt) != "" || a.DurationSeconds != 0
+		edited := triggerChanged || a.BindToCurrentSession != nil || a.FreshSession != nil || a.Prompt != nil || a.Title != nil
+
 		capPerUser := e.sessionScheduleCap()
+		// Read before the transaction, which holds the store; they matter only to a recurring
+		// schedule, so pausing one or changing a timer never waits on them.
+		ruling, rulingErr := e.agentScheduleRuling(callCtx, tenant, launcher.UserID, workspace)
 		var updated sessionScheduleRow
 		var refusalStatus int
 		var refusalBody map[string]any
 		var clientErr error
+		// waiting is the schedule as the change leaves it, while a person may have to approve it
+		// (askSchedule); approved is the one they did, or that needs nobody.
+		var waiting, approved *sessionScheduleRow
 
-		err = e.store.Mutate(callCtx, tenant, func(sc store.Scope) error {
+		change := func(sc store.Scope) error {
+			waiting = nil
 			if ferr := acquireSessionScheduleFence(callCtx, sc); ferr != nil {
 				return ferr
 			}
@@ -952,7 +1057,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				return nil
 			}
 
-			wasEnabled := row.Enabled
+			wasEnabled, wasRecurring := row.Enabled, row.recurring()
 			if a.Enabled != nil {
 				row.Enabled = *a.Enabled
 				if row.Enabled {
@@ -984,7 +1089,6 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			row.Title = cleanTitle
 			row.Prompt = cleanPrompt
 
-			triggerChanged := a.Schedule != nil || strings.TrimSpace(a.Type) != "" || a.EveryMs != 0 || strings.TrimSpace(a.TimeOfDay) != "" || len(a.Weekdays) > 0 || strings.TrimSpace(a.RunAt) != "" || a.DurationSeconds != 0
 			if triggerChanged || (!wasEnabled && row.Enabled) {
 				baseSpec := sessionScheduleTriggerSpec{
 					Type:      row.ScheduleType,
@@ -1018,12 +1122,26 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			// Pausing (enabled=false with no other field modified) is always permitted under
 			// Reads-below; active or modified schedules (including title
 			// edits on paused recurring schedules) check edition.
-			if row.Enabled || triggerChanged || a.BindToCurrentSession != nil || a.FreshSession != nil || a.Prompt != nil || a.Title != nil {
+			if row.Enabled || edited {
 				minEd := sessionScheduleRequiredEdition(row.ScheduleType, row.BindCurrent, row.FreshSession)
 				if !sessionMCPEditionCovers(minEd) {
 					refusalStatus = http.StatusForbidden
 					refusalBody = scheduleEditionRefusalBody(minEd)
 					return nil
+				}
+			}
+
+			if row.recurring() && (row.Enabled || triggerChanged) {
+				if rulingErr != nil {
+					return rulingErr
+				}
+				if kerr := agentScheduleKept(ruling, row, row.Enabled); kerr != nil {
+					return kerr
+				}
+				if ruling != nil && row.Enabled && (!wasEnabled || !wasRecurring) {
+					if rerr := ruling.Room(callCtx, sc, row.asSchedule(), false); rerr != nil {
+						return rerr
+					}
 				}
 			}
 
@@ -1052,6 +1170,13 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				}
 			}
 
+			// Pausing asks nobody: it starts nothing.
+			if (row.Enabled || edited) && (row.SessionRun != session.SessionRunRef || row.startsElsewhere(folderRef)) &&
+				(approved == nil || !reflect.DeepEqual(approved.terms(), row.terms())) {
+				waiting = &row
+				return nil
+			}
+
 			row.CredID = boundQC.ID
 			row.CredKind = boundQC.Kind
 			row.CredVersion = boundQC.Version
@@ -1076,9 +1201,26 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				},
 			})
 			return aerr
-		})
+		}
+		err = e.store.Mutate(callCtx, tenant, change)
+		if err == nil && waiting != nil {
+			if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, tool, *waiting); aerr != nil {
+				writeScheduleAskRefusal(w, aerr)
+				return nil
+			}
+			approved = waiting
+			if err = e.store.Mutate(callCtx, tenant, change); err == nil && waiting != nil {
+				writePRWatchJSON(w, http.StatusConflict, map[string]any{
+					"error": map[string]string{"code": "conflict", "message": "The schedule changed in the meantime; read it and call again."},
+				})
+				return nil
+			}
+		}
 		if clientErr != nil {
 			return clientErr
+		}
+		if e.writeAgentScheduleRefusal(callCtx, w, tenant, launcher, schedID, "update", err) {
+			return nil
 		}
 		if refusalStatus != 0 {
 			writePRWatchJSON(w, refusalStatus, refusalBody)
@@ -1199,6 +1341,11 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			writeScheduleEditionRefusal(w, minEd)
 			return nil
 		}
+		if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, tool, row); aerr != nil {
+			writeScheduleAskRefusal(w, aerr)
+			return nil
+		}
+		now = time.Now().UTC()
 		stopped, serr := e.isSessionEmergencyStopped(callCtx, tenant, row.SessionRun)
 		if serr != nil || stopped {
 			writePRWatchJSON(w, http.StatusConflict, map[string]any{
@@ -1207,6 +1354,9 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			return nil
 		}
 		runRef, ferr := e.fireSessionScheduleRow(callCtx, tenant, row, now, true)
+		if e.writeAgentScheduleRefusal(callCtx, w, tenant, launcher, row.ID, "fire", ferr) {
+			return nil
+		}
 		if ferr != nil {
 			writePRWatchJSON(w, http.StatusConflict, map[string]any{
 				"error": map[string]string{"code": "schedule_fire_failed", "message": ferr.Error()},
@@ -1340,6 +1490,16 @@ func (e *engine) fireSessionScheduleRow(ctx context.Context, tenant model.Tenant
 			return "", errors.New("launcher access has ended; schedule paused")
 		}
 		return "", err
+	}
+
+	if row.recurring() {
+		if rerr := sessions.StartRefusal(e.checkAgentScheduleStart(ctx, tenant, row, now, manual)); rerr != nil {
+			if !manual {
+				e.auditAgentScheduleRefusal(ctx, tenant, launcherPrincipal, row.ID, "fire", rerr)
+				e.settleRefusedAgentStart(ctx, tenant, row, now, rerr)
+			}
+			return "", rerr
+		}
 	}
 
 	if !fresh {
@@ -1544,6 +1704,7 @@ func (e *engine) launchScheduledFreshSession(ctx context.Context, tenant model.T
 	if err != nil {
 		return "", err
 	}
+	grant.Ask.Tool, grant.Ask.Prompt = scheduleCreateTool, row.Prompt
 	ctx = sessions.WithAgentStart(ctx, grant)
 	createPayload := map[string]any{"permission_mode": mode}
 	for key, value := range map[string]string{
@@ -1566,7 +1727,8 @@ func (e *engine) launchScheduledFreshSession(ctx context.Context, tenant model.T
 	req.Header.Set("Content-Type", "application/json")
 	resp := &sessionAPIResponse{header: make(http.Header)}
 	e.api.ServeSessionWake(resp, req, launcher, tenant)
-	if resp.status != http.StatusCreated && resp.status != http.StatusOK {
+	// Accepted: the session waits for a person's approval, and keeps its prompt until then.
+	if resp.status != http.StatusCreated && resp.status != http.StatusOK && resp.status != http.StatusAccepted {
 		return "", fmt.Errorf("fresh session launch refused with status %d", resp.status)
 	}
 	var created struct {

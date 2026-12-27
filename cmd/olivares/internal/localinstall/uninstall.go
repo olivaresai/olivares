@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
@@ -46,6 +47,8 @@ type Options struct {
 	Root      string
 	Out       io.Writer
 	Run       func(string, ...string) error
+	// removeDir removes the emptied data directory; nil is os.Remove.
+	removeDir func(string) error
 }
 
 // BuildPlan returns the complete effect list after validating every path.
@@ -268,6 +271,17 @@ func Execute(m *Manifest, opts Options) error {
 			return err
 		}
 		if err := purgeDataTree(target, filepath.Base(m.ManifestPath)); err != nil {
+			return fmt.Errorf("purge data directory %s: %w", m.DataDir, err)
+		}
+		removeDir := opts.removeDir
+		if removeDir == nil {
+			removeDir = os.Remove
+		}
+		// rmdir answers EBUSY for a mount point. Everything of ours in it is gone, the manifest too, so a retry could not
+		// finish the purge: the empty directory stays and the purge goes on.
+		if err := removeDir(target); errors.Is(err, syscall.EBUSY) {
+			fmt.Fprintf(opts.Out, "note: %s is empty now and stays, because it is a mount point; unmount it to remove it\n", m.DataDir)
+		} else if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("purge data directory %s: %w", m.DataDir, err)
 		}
 		if m.Custom() {
@@ -676,9 +690,9 @@ func writeWitness(m *Manifest, root string, op Operation, pending []string) erro
 	return nil
 }
 
-// purgeDataTree removes the data directory so that an interrupted purge can be
-// retried: every entry except the ownership manifest goes first, the manifest
-// only once the rest is gone, and the directory itself last.
+// purgeDataTree empties the data directory so that an interrupted purge can be
+// retried: every entry except the ownership manifest goes first, and the
+// manifest only once the rest is gone. The caller removes the directory last.
 func purgeDataTree(target, manifestName string) error {
 	entries, err := os.ReadDir(target)
 	if err != nil {
@@ -695,10 +709,7 @@ func purgeDataTree(target, manifestName string) error {
 			return err
 		}
 	}
-	if err := removeExact(filepath.Join(target, manifestName)); err != nil {
-		return err
-	}
-	return os.Remove(target)
+	return removeExact(filepath.Join(target, manifestName))
 }
 
 func bytesReader(b []byte) io.Reader { return &byteReader{b: b} }

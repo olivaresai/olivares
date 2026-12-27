@@ -10,8 +10,16 @@ import { useEffect, useState } from 'react'
  * different arrow keys, which CSS alone cannot change.
  */
 export function useMinWidth(px: number): boolean {
-  const query = `(min-width: ${px}px)`
-  const [wide, setWide] = useState(
+  return useMediaQuery(`(min-width: ${px}px)`)
+}
+
+/** True while the viewport is at most `px` high: a phone on its side, a very short window. */
+export function useMaxHeight(px: number): boolean {
+  return useMediaQuery(`(max-height: ${px}px)`)
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
     () =>
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -24,10 +32,10 @@ export function useMinWidth(px: number): boolean {
     )
       return
     const list = window.matchMedia(query)
-    const sync = () => setWide(list.matches)
+    const sync = () => setMatches(list.matches)
     sync()
     list.addEventListener('change', sync)
     return () => list.removeEventListener('change', sync)
   }, [query])
-  return wide
+  return matches
 }

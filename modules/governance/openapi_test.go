@@ -47,6 +47,7 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 		{http.MethodPost, "/nhi/{ref}/offboard", governanceBodyful},
 		{http.MethodPost, "/nhi/{ref}/offboard/finalize", governanceBodyful},
 		{http.MethodPost, "/nhi/{ref}/restore", governanceBodyless},
+		{http.MethodPost, "/nhi/{ref}/quarantine/lift", governanceBodyful},
 		{http.MethodPost, "/nhi/sweep", governanceBodyless},
 		{http.MethodPost, "/agents", governanceBodyful},
 		{http.MethodPost, "/killswitch", governanceBodyful},
@@ -80,7 +81,7 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 	}
 
 	wantCounts := map[governanceRequestBodyKind]int{
-		governanceBodyful:         42,
+		governanceBodyful:         43,
 		governanceBodyless:        16,
 		governanceBodyNoDerivable: 0,
 		governanceBodyPending:     0,
@@ -115,8 +116,8 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 			t.Errorf("%s returned a body with ok=false: %#v", key, body)
 		}
 	}
-	if len(seen) != 58 {
-		t.Fatalf("classified %d mutations, want 58", len(seen))
+	if len(seen) != 59 {
+		t.Fatalf("classified %d mutations, want 59", len(seen))
 	}
 	if !reflect.DeepEqual(gotCounts, wantCounts) {
 		t.Fatalf("classification counts = %#v, want %#v", gotCounts, wantCounts)

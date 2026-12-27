@@ -225,6 +225,61 @@ class TestSystemdUnitsContract(unittest.TestCase):
             svc.get("ExecStart", [None])[-1],
             "/usr/libexec/olivares/olivares-edition-switch",
         )
+        # A start refused by a rate limit fails olivares-edition-switch.path (unit-start-limit-hit),
+        # which then stops watching: the oneshot has no start limit and never restarts itself.
+        unit = parsed["Unit"]
+        self.assertEqual(unit.get("StartLimitIntervalSec", [None])[-1], "0")
+        self.assertNotIn("StartLimitBurst", unit)
+        self.assertNotIn("Restart", svc)
+
+    def test_edition_switch_path_contract(self) -> None:
+        parsed = _parse_systemd_unit(PACKAGING_DIR / "systemd" / "olivares-edition-switch.path")
+        path = parsed["Path"]
+        self.assertEqual(
+            path.get("PathChanged"),
+            ["/var/lib/olivares/public/license.changed"],
+        )
+        self.assertEqual(path.get("Unit", [None])[-1], "olivares-edition-switch.service")
+        # The watched folder can be on network storage: only this unit waits for it, never basic.target
+        # and with it the machine's SSH server.
+        unit = parsed["Unit"]
+        self.assertEqual(unit.get("DefaultDependencies", [None])[-1], "no")
+        self.assertEqual(unit.get("Before"), ["shutdown.target"])
+        self.assertEqual(unit.get("Conflicts"), ["shutdown.target"])
+        self.assertEqual(unit.get("After"), ["sysinit.target"])
+        self.assertEqual(parsed["Install"].get("WantedBy"), ["multi-user.target"])
+        # systemd's own flood guard stays: no trigger limit is turned off.
+        self.assertNotEqual(path.get("TriggerLimitIntervalSec", [None])[-1], "0")
+        self.assertNotEqual(path.get("TriggerLimitBurst", [None])[-1], "0")
+
+    def test_edition_switch_path_repair_in_scriptlets(self) -> None:
+        reset = "systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path"
+        preinstall = (PACKAGING_DIR / "nfpm" / "preinstall.sh").read_text(encoding="utf-8")
+        preremove = (PACKAGING_DIR / "nfpm" / "preremove.sh").read_text(encoding="utf-8")
+        postremove = (PACKAGING_DIR / "nfpm" / "postremove.sh").read_text(encoding="utf-8")
+        postinstall = (PACKAGING_DIR / "nfpm" / "postinstall.sh").read_text(encoding="utf-8")
+        posttrans = (PACKAGING_DIR / "nfpm" / "rpm-posttrans.sh").read_text(encoding="utf-8")
+
+        # DEB install marker is bound to boot, package, version, and old version, and removed on
+        # abort-install / abort-upgrade / remove / purge / disappear.
+        self.assertIn("schema=olivares.pkg-deb-install/v1", preinstall)
+        for field in ("package=", "version=", "old="):
+            self.assertIn(field, preinstall)
+            self.assertIn(f"s/^{field}//p", postinstall)
+        self.assertIn("abort-install", postremove)
+        self.assertIn("rm -f /run/olivares.pkg-deb-install", postremove)
+
+        # Operator choice for both olivares.service and olivares-edition-switch.path is recorded
+        # before swap (preinstall.sh for dnf swap, preremove.sh for apt/dpkg and zypper swap) and
+        # restored in postinstall.sh / rpm-posttrans.sh without re-enabling disabled units.
+        self.assertIn("schema=olivares.pkg-replaced-path/v1", preinstall)
+        self.assertIn("schema=olivares.pkg-swap-state/v1", preremove)
+        self.assertIn("olv_record_ok swap-state", postinstall)
+        self.assertIn("olv_record_ok replaced-path", posttrans)
+        self.assertIn(reset, postinstall)
+        self.assertIn("edition-switch-path-configured", posttrans)
+        self.assertIn(reset, posttrans)
+        self.assertIn("systemctl restart olivares-edition-switch.path", posttrans)
 
 
 class TestPackagingShellScriptsSyntax(unittest.TestCase):
@@ -292,6 +347,74 @@ class TestContainerReleaseDockerfileContract(unittest.TestCase):
         copies = "\n".join(by_instr.get("COPY", []))
         for required_doc in ("LICENSE", "NOTICE", "DISCLAIMER.md"):
             self.assertIn(required_doc, copies, f"Dockerfile.release must COPY {required_doc}")
+
+
+    def test_artifact_hub_labels_for_the_community_image(self) -> None:
+        labels = " ".join(arg for instr, arg in self.instructions if instr == "LABEL")
+        for expected in (
+            'io.artifacthub.package.license="AGPL-3.0-only"',
+            'io.artifacthub.package.category="ai-machine-learning"',
+            'io.artifacthub.package.keywords="claude-code,codex,opencode,coding-agents,self-hosted"',
+        ):
+            self.assertIn(expected, labels)
+
+        # The two version-bound labels come from GoReleaser, once per architecture.
+        goreleaser = (REPO_ROOT / ".goreleaser.yaml").read_text(encoding="utf-8")
+        for key, path in (("readme-url", "README.md"), ("logo-url", ".github/assets/olivares-icon-badge.svg")):
+            self.assertEqual(goreleaser.count(f"--label=io.artifacthub.package.{key}="), 2, key)
+            self.assertEqual(goreleaser.count(f"/{{{{ .Tag }}}}/{path}"), 2, key)
+
+
+    def test_artifact_hub_labels_reach_the_index_and_never_shadow_the_images(self) -> None:
+        # Artifact Hub reads an image index from the index annotations ALONE once the index carries any key it
+        # looks for, and ignores the labels of the images inside. scripts/describe-image-index.sh rewrites the
+        # release index, so it has to write the whole set; otherwise the index shadows the child labels.
+        def labels_of(path: pathlib.Path) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for instr, arg in _parse_dockerfile_instructions(path):
+                if instr != "LABEL":
+                    continue
+                for key, value in re.findall(r'([A-Za-z0-9_.\-]+)="([^"]*)"', arg):
+                    out[key] = value
+            return out
+
+        release = labels_of(self.dockerfile)
+        root = labels_of(REPO_ROOT / "Dockerfile")
+        static_keys = (
+            "io.artifacthub.package.license",
+            "io.artifacthub.package.category",
+            "io.artifacthub.package.keywords",
+        )
+        for key in static_keys:
+            self.assertIn(key, release, key)
+            self.assertEqual(root.get(key), release[key], f"root Dockerfile and Dockerfile.release disagree on {key}")
+
+        script = (REPO_ROOT / "scripts" / "describe-image-index.sh").read_text(encoding="utf-8")
+        index_keys = (
+            "org.opencontainers.image.created",
+            "org.opencontainers.image.title",
+            "org.opencontainers.image.description",
+            "org.opencontainers.image.version",
+            "org.opencontainers.image.vendor",
+            "org.opencontainers.image.source",
+            "org.opencontainers.image.licenses",
+            "io.artifacthub.package.readme-url",
+            "io.artifacthub.package.logo-url",
+            "io.artifacthub.package.license",
+            "io.artifacthub.package.category",
+            "io.artifacthub.package.keywords",
+        )
+        for key in index_keys:
+            self.assertRegex(script, rf"(?m)^ann {re.escape(key)} ", f"the index does not carry {key}")
+        # Every key the index copies from the images must exist in Dockerfile.release, or the script refuses to run.
+        for key in ("org.opencontainers.image.title", "org.opencontainers.image.vendor", "org.opencontainers.image.licenses", *static_keys):
+            self.assertIn(key, release, key)
+        # The two version-bound URLs are the same in the index and in the images' GoReleaser labels.
+        goreleaser = (REPO_ROOT / ".goreleaser.yaml").read_text(encoding="utf-8")
+        self.assertIn('${raw}/README.md', script)
+        self.assertIn('${raw}/.github/assets/olivares-icon-badge.svg', script)
+        self.assertIn("/{{ .Tag }}/README.md", goreleaser)
+        self.assertIn("/{{ .Tag }}/.github/assets/olivares-icon-badge.svg", goreleaser)
 
 
 class TestWindowsPackagingContract(unittest.TestCase):

@@ -39,7 +39,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。
 
-其他系统请遵循 [README](https://github.com/olivaresai/olivares#install) 的 Install 一节。在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，软件包会自行启动服务，并打印要打开的地址、服务器证书颁发机构的 SHA-256 和下面的命令；其他软件包不会启动任何内容，并打印启动命令。服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。浏览器只需要 8443。
+其他系统请遵循 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md)。在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，软件包会自行启动服务，并打印要打开的地址、服务器证书颁发机构的 SHA-256 和下面的命令；其他软件包不会启动任何内容，并打印启动命令。服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。浏览器只需要 8443。
 
 在已安装软件包的主机上，确认服务正在运行（`systemctl status olivares`；如果软件包没有启动它，运行 `sudo systemctl enable --now olivares`），并以 root 身份在终端中生成一次性设置令牌（root 以外的账户也能读取的日志从不显示它）：
 
@@ -47,7 +47,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-对于 README 中的容器，用
+对于 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) 中的容器，用
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'` 读取同一面板。
 
 面板会显示控制台地址、一次性设置令牌，以及服务器自己的证书颁发机构的 SHA-256 和 SHA-1 指纹。请保留面板，第 3 步要用。

@@ -73,7 +73,9 @@ export function Toaster({
             'min-h-11 rounded-[22px] bg-[var(--inverse)] py-1.5 ps-5 pe-1.5 text-body font-medium text-[var(--on-inverse)] shadow-pop',
           ),
           title: 'text-body font-medium',
-          description: 'text-caption opacity-80',
+          // sonner's dark theme paints this line light gray, `unstyled` or not, and the pill is
+          // almost white there: `!` keeps the pill's own ink.
+          description: 'text-caption text-inherit! opacity-80',
           icon: 'shrink-0 [&_svg]:size-4',
           content: 'me-2.5 flex min-w-0 flex-col gap-0.5',
           actionButton: cn(

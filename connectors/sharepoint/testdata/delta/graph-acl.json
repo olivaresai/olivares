@@ -1,5 +1,5 @@
 {
-  "id": "item-3",
-  "permissions": [{"grantedToV2": {"siteGroup": {"displayName": "Members"}}}],
-  "sensitivityLabel": {"displayName": "Confidential"}
+  "value": [
+    {"id": "1", "roles": ["read"], "grantedToV2": {"siteGroup": {"id": "5", "displayName": "Members"}}}
+  ]
 }

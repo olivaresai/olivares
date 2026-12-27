@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +57,9 @@ func TestBootPromotionRetriesWaitingLaunchInventoryWithoutAborting(t *testing.T)
 	defer func() { eng.sessionsMod.ApprovalRecoveryTenants = list }()
 	calls := 0
 	eng.sessionsMod.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) {
+		if !calledByWaitingLaunchRecovery() {
+			return []model.TenantID{tenant}, nil // the serving engine's own workers list them too, every few seconds
+		}
 		calls++
 		if calls == 1 {
 			return nil, errors.New("tenant inventory temporarily unavailable")
@@ -191,6 +196,21 @@ func startWaitingPromotionNode(t *testing.T, pg enginetest.DSNs) *engine {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	return eng
+}
+
+// calledByWaitingLaunchRecovery reports whether the recovery of waiting launches is among the callers.
+func calledByWaitingLaunchRecovery() bool {
+	pcs := make([]uintptr, 16)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	for {
+		frame, more := frames.Next()
+		if strings.HasSuffix(frame.Function, ".RecoverWaitingLaunchesForAllTenants") {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 func parkPromotionWaitingLaunch(t *testing.T, st store.Store) (model.TenantID, string) {

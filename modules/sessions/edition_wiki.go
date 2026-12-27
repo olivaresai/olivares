@@ -30,6 +30,10 @@ func (m *Module) UseWikiSkills(assign func(context.Context, api.ModuleContext, s
 }
 
 func (m *Module) handleInitWikiRoute(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if wikiInit != nil {
 		wikiInit(m, w, r, mc)
 		return

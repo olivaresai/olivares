@@ -6,8 +6,8 @@
 
     python3 -I scripts/purchase-journey/test_purchase_journey.py -v
 
-The email and the portal page are synthetic (invented identifiers and token). buy-test.sh reads a local
-page through file:// and must refuse a buy link that is not Dodo's TEST checkout before any browser runs.
+The email and the portal page are synthetic (invented identifiers and token). buy-test.sh reads a local page
+through file://, curl answers for the license service, and a stand-in of Playwright holds the TEST checkout.
 """
 import json
 import os
@@ -31,7 +31,7 @@ EMAIL = f"""Your commercial license
 =======================
 
 Download commercial binary:
-https://licenses-sandbox.olivares.ai/download?token={TOKEN}
+https://licenses-sandbox.test/download?token={TOKEN}
 
 Install it, activate your server, keep it activated
 ---------------------------------------------------
@@ -47,7 +47,7 @@ A deb, rpm or apk package (its service runs as the olivares user):
   cat olivares-license.key | sudo -u olivares olivares license install --data-dir /var/lib/olivares -
   sudo -u olivares olivares license connect start --data-dir /var/lib/olivares {IDS}
 
-After each install and after completing connect start, apply the key to the running engine. Apply it again after each refresh. Binary: kill -HUP <pid> (replace <pid> with the engine process ID). Systemd package: sudo systemctl kill --signal=HUP olivares.
+After each install and after completing connect start, apply the key to the running engine. Binary: kill -HUP PID (replace PID with the engine process ID). Systemd package: sudo systemctl kill --signal=HUP olivares.
 
 Your license key
 ----------------
@@ -65,7 +65,7 @@ A binary you installed yourself (run it as the user that owns the data directory
 A deb, rpm or apk package (its service runs as the olivares user)
 cat olivares-license.key | sudo -u olivares olivares license install --data-dir /var/lib/olivares -
 """
-PORTAL_LINK = ("https://licenses-sandbox.olivares.ai/download/release-v1?token=" + TOKEN +
+PORTAL_LINK = ("https://licenses-sandbox.test/download/release-v1?token=" + TOKEN +
                "&amp;os=linux&amp;arch=amd64&amp;channel=stable&amp;expected_set=eng&amp;manifest_sha256=aa&amp;signature_sha256=bb")
 PORTAL_HTML = f"""<html><body><h2>Downloads</h2>
 <div class="platform-card"><div class="platform-os">Linux</div><div class="platform-arch">linux/amd64</div>
@@ -76,6 +76,58 @@ PORTAL_HTML = f"""<html><body><h2>Downloads</h2>
 {BINARY[2]}</code></div>
 <p>A deb, rpm or apk package (its service runs as the olivares user)</p>
 </body></html>
+"""
+
+# The website's /engineer page: two buttons, the yearly one first here so that the order decides nothing.
+SANDBOX, LIVE = "https://licenses-sandbox.test", "https://licenses.olivares.ai"
+BUY_LINK = SANDBOX + "/buy/engineer/monthly?lang=en"
+SESSION = "https://checkout.stripe.com/g/pay/cs_test_a1B2c3D4"
+ENGINEER_PAGE = """<html><body>
+<a class="btn" href="{annual}" data-engineer-buy aria-describedby="engineer-card-annual-price engineer-card-tax">Buy</a>
+<a class="btn" href="{monthly}" data-engineer-buy aria-describedby="engineer-card-monthly-price engineer-card-tax">Buy</a>
+</body></html>"""
+# Asks nobody: it notes the address and gives the answer of the license service. A local page goes to the real curl.
+CURL = """for last; do :; done
+case "$last" in file://*) exec "$REAL_CURL" "$@" ;; esac
+printf '%s\\n' "$last" >> "$REQUESTS"
+printf '%s\\n' "$ANSWER"
+"""
+# Stands for @playwright/test. The checkout's form is in a frame of its own, as on the real page: the card's fields come
+# once the card is chosen, Link's box is ticked, and the button pays only what is complete. It notes what is done to it.
+PLAYWRIGHT = """const fs = require("fs"), vm = require("vm");
+const { lands, after } = JSON.parse(process.env.CHECKOUT_PAGE);
+const note = (line) => fs.appendFileSync(process.env.DONE, line + "\\n");
+let url = "about:blank", text = "Subscribe to Olivares AI Engineer", chosen = false;
+const values = { email: "", country: "ES", number: "", expiry: "", cvc: "", name: "", postalCode: "" };
+const field = (name) => ({ value: () => values[name], set: (v) => { values[name] = v; note(`${name}=${v}`); }, there: () => chosen || name === "email" });
+const link = { ticked: true };
+const things = {
+  '[data-value="card"][aria-expanded="false"]': { there: () => !chosen, click: () => { chosen = true; note("card chosen"); } },
+  'input[type="checkbox"][name^="link"]:checked': { there: () => link.ticked, uncheck: () => { link.ticked = false; } },
+  "text=/declined|payment failed|expired/i >> visible=true": { there: () => text.includes("declined") },
+  '[data-testid="payment-form-submit-button"]': { there: () => true, click: () => {
+    note("pay");
+    if (link.ticked || values.country !== "US" || Object.values(values).some((v) => v === "")) { text = "Your card's details are incomplete."; return; }
+    if (after.startsWith("http")) url = after; else text = after;
+  } },
+};
+for (const name of ["email", "number", "expiry", "cvc", "name", "postalCode"]) things[`input[name="${name}"]`] = field(name);
+things['select[name="country"]'] = field("country");
+const locator = (selector) => {
+  const thing = things[selector], there = () => Boolean(thing && thing.there());
+  const act = (how) => async (value) => { if (!there()) throw new Error(`nothing at ${selector}`); how(value); };
+  return { first() { return this; }, count: async () => (there() ? 1 : 0), isVisible: async () => there(), isEditable: async () => there(),
+    isEnabled: async () => there(), inputValue: async () => thing.value(), fill: act((v) => thing.set(v)), selectOption: act((v) => thing.set(v)),
+    click: act(() => thing.click()), uncheck: act(() => thing.uncheck()) };
+};
+const nothing = () => ({ first() { return this; }, count: async () => 0, isVisible: async () => false });
+const frame = (words, find) => ({ url: () => url, locator: find,
+  evaluate: async (read) => vm.runInNewContext(`(${read})()`, { document: { body: { innerText: words() }, querySelectorAll: () => [] } }) });
+const frames = [frame(() => "Sandbox", nothing), frame(() => text, locator)];
+const page = { setDefaultTimeout() {}, url: () => url, frames: () => frames, waitForLoadState: async () => {}, screenshot: async () => {},
+  goto: async (to) => { note(`open ${to}`); if (lands === "nowhere") throw new Error(`page.goto: net::ERR_FAILED at ${to}`); url = lands || to; },
+  waitForURL: async (wanted) => { if (!wanted.test(url)) throw new Error("page.waitForURL: Timeout"); } };
+exports.chromium = { launch: async () => ({ newPage: async () => page, close: async () => { note("closed"); } }) };
 """
 
 
@@ -111,8 +163,8 @@ class Journey(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertEqual(got["binary_commands"], BINARY)
-        self.assertEqual(got["download_url"], f"https://licenses-sandbox.olivares.ai/download?token={TOKEN}")
-        self.assertEqual(got["apply_binary"], "kill -HUP <pid>")
+        self.assertEqual(got["download_url"], f"https://licenses-sandbox.test/download?token={TOKEN}")
+        self.assertEqual(got["apply_binary"], "kill -HUP PID")
 
     def test_email_steps_refuses_an_email_without_the_binary_block(self):
         self.write("email.txt", EMAIL.split("A binary you installed yourself")[0])
@@ -130,7 +182,7 @@ class Journey(unittest.TestCase):
         self.assertFalse(json.loads(r.stdout)["portal_matches_email"])
 
     def test_email_steps_takes_the_download_from_the_portal_page_when_the_email_has_none(self):
-        self.write("email.txt", EMAIL.replace("Download commercial binary:\nhttps://licenses-sandbox.olivares.ai/download?token=" + TOKEN,
+        self.write("email.txt", EMAIL.replace("Download commercial binary:\nhttps://licenses-sandbox.test/download?token=" + TOKEN,
                                               "The commercial download link is not in this message; downloads are handled in your customer portal."))
         r = self.steps()
         self.assertEqual(r.returncode, 1, "no link in the email and no portal page: nothing to download")
@@ -186,7 +238,7 @@ class Journey(unittest.TestCase):
         curl = ('printf "%s\\n" "$@" > "$STUB_DIR/curl.argv"\n'
                 'while [ $# -gt 0 ]; do if [ "$1" = -K ]; then cp "$2" "$STUB_DIR/curl.cfg"; stat -c %a "$2" > "$STUB_DIR/curl.mode"; fi; shift; done\n'
                 'echo 200\n')
-        url = f"https://licenses-sandbox.olivares.ai/download?token={TOKEN}&os=linux"
+        url = f"https://licenses-sandbox.test/download?token={TOKEN}&os=linux"
         r, stubdir = self.lib(f'fetch_url "{url}" -s -m 60 -o "$W/out"', {"curl": curl})
         self.assertEqual(r.returncode, 0, r.stderr)
         argv = self.stub_text(stubdir, "curl.argv")
@@ -243,7 +295,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.archive("", "amd64"), 1)
 
     def test_saved_output_is_redacted_not_only_the_printed_copy(self):
-        line = f'echo "get https://licenses-sandbox.olivares.ai/download?token={TOKEN}&os=linux"'
+        line = f'echo "get https://licenses-sandbox.test/download?token={TOKEN}&os=linux"'
         r, _ = self.lib(f'run_buyer 3-line1 \'{line}\' > "$W/printed"; ls "$O"; cat "$O/3-line1.txt"')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn(TOKEN, r.stdout)
@@ -258,6 +310,13 @@ class Journey(unittest.TestCase):
         with open(os.path.join(HERE, "journey-lab.sh"), encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn('2> "$O/email-steps.err"', text, "the raw stderr of email-steps.py is saved in the output directory")
+
+    def test_apply_does_what_the_email_says_to_the_engine_and_nothing_else(self):
+        lab = 'say() { echo "$*"; }; kill() { echo "kill $*"; }; sleep() { :; }; PID=4321; '
+        r, _ = self.lib(lab + f"APPLY='{json.loads(self.steps().stdout)['apply_binary']}'; apply 'line 1'")
+        self.assertEqual(r.stdout.splitlines(), ["kill -HUP 4321", "BUYER kill -HUP PID after line 1"], r.stderr)
+        r, _ = self.lib(lab + "APPLY=''; apply 'line 1'")
+        self.assertEqual(r.stdout.splitlines(), ["the email says no way to apply: nothing applied after line 1"], r.stderr)
 
     # Step 7c, the product owner's decision of 2026-11-15: stored data stays readable (GET/HEAD)
     # during a lapse, for both editions. The step names the module it reads.
@@ -343,60 +402,121 @@ class Journey(unittest.TestCase):
 
     def test_lab_plan_is_exactly_the_email_lines_and_prints_no_secret(self):
         r = self.lab({"JOURNEY_EMAIL": self.email, "JOURNEY_KEY": self.key, "JOURNEY_PORTAL": self.portal,
-                      "JOURNEY_PLAN_ONLY": "1", "JOURNEY_CONNECT_ENDPOINT": "https://licenses-sandbox.olivares.ai"})
+                      "JOURNEY_PLAN_ONLY": "1", "JOURNEY_CONNECT_ENDPOINT": "https://licenses-sandbox.test"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         out = r.stdout + r.stderr
         plan = [line.split("BUYER ", 1)[1] for line in r.stdout.splitlines() if " BUYER " in line]
         self.assertEqual(plan, BINARY)
-        self.assertIn("TESTER --endpoint https://licenses-sandbox.olivares.ai", out)
+        self.assertIn("TESTER --endpoint https://licenses-sandbox.test", out)
         self.assertIn("portal matches the email", out)
         self.assertNotIn(TOKEN, out)
         self.assertNotIn(KEY_TEXT, out)
 
     def test_lab_plan_downloads_from_the_portal_page_and_prints_no_token(self):
-        self.write("email.txt", EMAIL.replace("Download commercial binary:\nhttps://licenses-sandbox.olivares.ai/download?token=" + TOKEN, ""))
+        self.write("email.txt", EMAIL.replace("Download commercial binary:\nhttps://licenses-sandbox.test/download?token=" + TOKEN, ""))
         portal = self.write("portal-downloads.html", PORTAL_HTML)
         r = self.lab({"JOURNEY_EMAIL": self.email, "JOURNEY_KEY": self.key, "JOURNEY_PORTAL": portal, "JOURNEY_PLAN_ONLY": "1"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("download from the portal's Downloads page", r.stdout)
         self.assertNotIn(TOKEN, r.stdout + r.stderr)
 
-    # buy-test.sh: TEST checkout only.
-    def buy(self, page_html, env=None):
-        page = self.write("engineer.html", page_html, mode=0o644)
+    # buy-test.sh and buy-test.cjs: TEST checkout only.
+    def buy(self, monthly=BUY_LINK, answer=f"303 {SESSION}#fid", checkout=None, env=None):
+        page = self.write("engineer.html", ENGINEER_PAGE.format(monthly=monthly, annual=monthly.replace("monthly", "annual")), mode=0o644)
         bindir = os.path.join(self.tmp, "bin")
         os.makedirs(bindir, exist_ok=True)
-        marker = os.path.join(self.tmp, "node-ran")
-        for tool in ("node", "npx"):
-            stub = os.path.join(bindir, tool)
-            with open(stub, "w") as f:
-                f.write(f"#!/bin/sh\ntouch {marker}\nexit 0\n")
-            os.chmod(stub, stat.S_IRWXU)
-        full = {"PATH": bindir + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
+        stub = os.path.join(bindir, "curl")
+        with open(stub, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\n" + CURL)
+        os.chmod(stub, stat.S_IRWXU)
+        requests, done = (self.write(name, "") for name in ("requests", "done"))
+        full = {"PATH": bindir + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"), "REAL_CURL": shutil.which("curl"),
+                "ANSWER": answer, "REQUESTS": requests, "DONE": done, "OLIVARES_PLAYWRIGHT": self.write("playwright.cjs", PLAYWRIGHT),
+                "CHECKOUT_PAGE": json.dumps(checkout or {"after": "https://site.example/purchase/return"}),
+                "JOURNEY_BUYER_EMAIL": "buyer+t@example.test", "JOURNEY_CONNECT_ENDPOINT": SANDBOX,
                 "JOURNEY_SITE": "file://" + page, "JOURNEY_OUT": os.path.join(self.tmp, "out")}
         full.update(env or {})
-        return run(["bash", os.path.join(HERE, "buy-test.sh")], env=full, cwd=self.tmp), marker
+        r = run(["bash", os.path.join(HERE, "buy-test.sh")], env=full, cwd=self.tmp)
+        self.assertNotIn("buyer+t@example.test", r.stdout + r.stderr)
+        self.assertNotIn("a1B2c3D4", r.stdout + r.stderr, "whoever has the address of a session can open it")
+        return r, self.lines(requests), self.lines(done)
+
+    @staticmethod
+    def lines(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
 
     def test_buy_needs_a_buyer_address(self):
-        r, marker = self.buy("<html></html>")
+        r, requests, done = self.buy(env={"JOURNEY_BUYER_EMAIL": ""})
         self.assertEqual(r.returncode, 2)
         self.assertIn("JOURNEY_BUYER_EMAIL", r.stdout + r.stderr)
-        self.assertFalse(os.path.exists(marker))
+        self.assertEqual((requests, done), ([], []))
 
     def test_buy_needs_the_page_to_take_the_link_from(self):
-        r, marker = self.buy("<html></html>", {"JOURNEY_BUYER_EMAIL": "buyer+t@example.test", "JOURNEY_SITE": ""})
+        r, requests, done = self.buy(env={"JOURNEY_SITE": ""})
         self.assertEqual(r.returncode, 2)
         self.assertIn("JOURNEY_SITE", r.stdout + r.stderr)
-        self.assertFalse(os.path.exists(marker))
+        self.assertEqual((requests, done), ([], []))
 
-    def test_buy_refuses_a_live_checkout_link_before_any_browser(self):
-        live = ('<a href="https://checkout.dodopayments.com/buy/pdt_LIVE123" data-engineer-buy '
-                'aria-describedby="engineer-card-monthly-price">Buy</a>')
-        r, marker = self.buy(live, {"JOURNEY_BUYER_EMAIL": "buyer+t@example.test"})
+    def test_buy_needs_the_sandbox_license_service_and_refuses_the_live_one(self):
+        for service in ("", LIVE, LIVE + "/", LIVE.upper()):
+            r, requests, done = self.buy(monthly=LIVE + "/buy/engineer/monthly", env={"JOURNEY_CONNECT_ENDPOINT": service})
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("JOURNEY_CONNECT_ENDPOINT", r.stdout)
+            self.assertEqual((requests, done), ([], []), service)
+
+    def test_buy_takes_the_address_of_the_sandbox_with_a_slash_at_its_end(self):
+        r, requests, _ = self.buy(env={"JOURNEY_CONNECT_ENDPOINT": SANDBOX + "/"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(requests, [BUY_LINK])
+
+    def test_buy_pays_in_the_one_session_that_the_link_opens(self):
+        r, requests, done = self.buy()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for step in ("STEP1a PASS", "STEP1b PASS", "STEP1c PASS", "STEP1 PASS"):
+            self.assertIn(step, r.stdout)
+        self.assertEqual(requests, [BUY_LINK], "each visit opens a session: the browser goes on with this one")
+        self.assertEqual(done[0], f"open {SESSION}#fid", "the page reads its own settings after the #")
+        self.assertEqual(done[-2:], ["pay", "closed"])
+        for value in ("number=4242424242424242", "country=US", "postalCode=78701", "email=buyer+t@example.test"):
+            self.assertIn(value, done)
+
+    def test_buy_asks_nothing_of_a_link_that_is_not_the_sandbox_monthly_one(self):
+        for link in (LIVE + "/buy/engineer/monthly?lang=en", SANDBOX + ".example.test/buy/engineer/monthly",
+                     SANDBOX + "/buy/engineer/annual", BUY_LINK + "&then=elsewhere", ""):
+            r, requests, done = self.buy(monthly=link)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("STEP1a FAIL", r.stdout)
+            self.assertEqual((requests, done), ([], []), link)
+
+    def test_buy_opens_no_browser_without_a_test_session(self):
+        for answer in ("303 https://checkout.stripe.com/g/pay/cs_live_a1B2c3D4#fid", "303 https://checkout.example.test/g/pay/cs_test_a1B2c3D4",
+                       f"200 {SESSION}", "503 "):
+            r, _, done = self.buy(answer=answer)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("STEP1b FAIL", r.stdout)
+            self.assertIn("STEP1c FAIL not attempted", r.stdout)
+            self.assertEqual(done, [], answer)
+
+    def test_buy_types_nothing_where_the_browser_is_not_on_a_test_session(self):
+        r, _, done = self.buy(checkout={"lands": "https://checkout.stripe.com/g/pay/cs_live_a1B2c3D4", "after": "https://site.example/purchase/return"})
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("STEP1a FAIL", r.stdout)
-        self.assertFalse(os.path.exists(marker), "a browser step ran for a LIVE link")
-        self.assertNotIn("buyer+t@example.test", r.stdout + r.stderr)
+        self.assertEqual(done, [f"open {SESSION}#fid", "closed"])
+
+    def test_buy_says_why_when_the_browser_cannot_open_the_session(self):
+        r, _, done = self.buy(checkout={"lands": "nowhere"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("STEP1c FAIL", r.stdout)
+        self.assertIn("ERR_FAILED at https://checkout.stripe.com/g/pay/cs_test_…", r.stdout)
+        self.assertEqual(done, [f"open {SESSION}#fid", "closed"])
+
+    def test_buy_is_a_failure_without_the_return_of_a_buyer_who_paid(self):
+        for after, says in (("Your card was declined.", "error-text"), ("https://site.example/pricing", "error")):
+            r, _, done = self.buy(checkout={"after": after})
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("STEP1c FAIL", r.stdout)
+            self.assertIn(says, r.stdout)
+            self.assertEqual(done.count("pay"), 1, after)
 
 
 if __name__ == "__main__":

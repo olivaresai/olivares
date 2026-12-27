@@ -40,6 +40,7 @@ import (
 //     deliberately KEPT on scrub: a re-delivery of the same bucket then collapses
 //     onto the scrubbed row (applySampleValues touches value columns only,
 //     modules/finops/ingest.go:219-226) instead of re-creating the identifier.
+//     person_ref names the person of the API token in actor; it is on this row alone.
 //   - governance.nhi_lifecycle: owner_ref/sponsor_ref (external_ids of roster HUMAN
 //     identities — directory external ids are often emails) at
 //     modules/governance/schema.go:53-56.
@@ -142,7 +143,7 @@ var erasureTargetRegistry = []ErasureTarget{
 		Label:          "finops.cost_sample",
 		Kind:           "finops.cost_sample",
 		DataClass:      ClassCostSample,
-		SubjectColumns: map[string][]string{ErasureSubjectUser: {"actor"}},
+		SubjectColumns: map[string][]string{ErasureSubjectUser: {"actor", "person_ref"}},
 		Mode:           EraseModeScrub,
 	},
 	{
@@ -391,10 +392,11 @@ type ErasureHeldError struct{ Holds []HoldRef }
 func (*ErasureHeldError) Error() string { return ErrErasureHeld.Error() }
 func (*ErasureHeldError) Unwrap() error { return ErrErasureHeld }
 
-// scrubRow nulls the matching identifier column(s) on one row. For
-// finops.cost_sample it also de-identifies the linked canonical cost_records row
-// (Metadata["actor"], modules/finops/ingest.go:301-306) — the same identifier
-// duplicated at write time must fall in the same act.
+// scrubRow nulls the matching identifier column(s) on one row. When a
+// finops.cost_sample loses its actor it also de-identifies the linked canonical
+// cost_records row (Metadata["actor"], modules/finops/ingest.go:301-306) — the same
+// identifier duplicated at write time must fall in the same act. A row that loses the
+// person of an API token keeps the token, there and in the ledger.
 func (m *Records) scrubRow(ctx context.Context, sc store.Scope, repo store.GenericRepo, t ErasureTarget, rec model.Record, cols []string, ref string) error {
 	for _, c := range cols {
 		if rec.String(c) == ref {
@@ -404,7 +406,7 @@ func (m *Records) scrubRow(ctx context.Context, sc store.Scope, repo store.Gener
 	if _, err := repo.Update(ctx, rec); err != nil {
 		return err
 	}
-	if t.Kind == "finops.cost_sample" {
+	if t.Kind == "finops.cost_sample" && rec.String("actor") == "" {
 		if crID := rec.String("cost_record_id"); crID != "" {
 			cr, err := sc.Costs().Get(ctx, model.ID(crID))
 			if err != nil {
@@ -426,7 +428,7 @@ func (m *Records) scrubRow(ctx context.Context, sc store.Scope, repo store.Gener
 
 // eraseDocumentCascade erases ONE knowledge document by row id: chunks (embeddings
 // live in-row), its sensitivity labels, the KB counters and finally the document
-// row — mirroring the knowledge KB-delete cascade (modules/knowledge/kb.go) at
+// row, with its access history — mirroring the knowledge KB-delete cascade (modules/knowledge/kb.go) at
 // document granularity. Append-only knowledge evidence (lineage, pii_scan,
 // dlp_event) is deliberately retained: ids, hashes and counts only (docs/SECURITY-HARDENING.md).
 // The per-document hold was already cleared by the gate (the subject IS the
@@ -495,6 +497,22 @@ func (m *Records) eraseDocumentCascade(ctx context.Context, tenant model.TenantI
 			}
 			for _, rec := range recs {
 				if err := labels.Delete(ctx, model.ID(rec.String(model.ColID))); err != nil {
+					return err
+				}
+			}
+		} else if !errors.Is(err, store.ErrUnknownEntity) {
+			return err
+		}
+
+		// Who could read the document while a hold kept it goes with it: it names people.
+		history, err := sc.Ext(model.Kind("knowledge.access_history"))
+		if err == nil {
+			recs, lerr := listAll(ctx, history, eq("doc_ref", docID))
+			if lerr != nil {
+				return lerr
+			}
+			for _, rec := range recs {
+				if err := history.Delete(ctx, model.ID(rec.String(model.ColID))); err != nil {
 					return err
 				}
 			}

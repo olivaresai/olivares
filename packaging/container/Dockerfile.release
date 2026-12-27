@@ -240,19 +240,23 @@ ENV HOME=/var/lib/olivares/home
 ENV OLIVARES_DATA_DIR=/var/lib/olivares
 WORKDIR /var/lib/olivares
 LABEL org.opencontainers.image.title="olivares" \
-      org.opencontainers.image.description="Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser." \
+      org.opencontainers.image.description="Olivares AI Community: one AI server for several people. Run Claude Code, Antigravity, OpenCode, Codex and local models on a Linux machine you own, and work with them from the browser." \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       ai.olivares.image.cpu-floor.amd64="x86-64-v2" \
-      org.opencontainers.image.vendor="Olivares AI"
+      org.opencontainers.image.vendor="Olivares AI" \
+      io.artifacthub.package.license="AGPL-3.0-only" \
+      io.artifacthub.package.category="ai-machine-learning" \
+      io.artifacthub.package.keywords="claude-code,codex,opencode,coding-agents,self-hosted"
 COPY olivares /usr/local/bin/olivares
 # Seed the named-volume mountpoint with the runtime uid and a private mode. The
 # tracked marker is supplied through GoReleaser's extra_files build context.
 COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /var/lib/olivares/
 # The data, CA and store key live here: declare the volume (after the seed above, which a
 # later layer cannot change) so `docker run` without -v keeps them in an anonymous volume
-# and not in the container layer. The probe is the one Compose uses (deploy/compose/docker-compose.yml).
+# and not in the container layer. The probe asks the engine at the address it recorded there: over TLS, or
+# plain HTTP behind a proxy (OLIVARES_PLAIN_HTTP_BEHIND_PROXY), so a platform never stops a good container.
 VOLUME ["/var/lib/olivares"]
-HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--server=https://127.0.0.1:8443", "--ca-cert=/var/lib/olivares/public/tls.crt", "--timeout=3s"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--data-dir=/var/lib/olivares", "--timeout=3s"]
 # The shipped backup service (deploy/compose/docker-compose.backup.yml) runs as this
 # image's user and writes bundles to the `olivares-backups` named volume at /backups.
 # Seed that mountpoint the same way, or a fresh volume is root-owned and unwritable.

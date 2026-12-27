@@ -360,7 +360,7 @@ func canonicalApprovedRepoPath(raw string) (string, bool) {
 // A failure to list them does not refuse the launch: the session keeps its
 // boundary and the remote is simply not granted.
 func (m *Module) configureApprovedRemotes(ctx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, spec *LaunchSpec) {
-	if m.rt.ApprovedRemotes == nil || spec.NetworkPolicy == nil || spec.NetworkPolicy.Open {
+	if m.rt.ApprovedRemotes == nil || !spec.NetworkPolicy.Closed() {
 		// A session held to no host reaches its remotes on the organization's network.
 		return
 	}

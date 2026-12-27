@@ -841,7 +841,7 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     ).toBe(target.id)
     expect(
       run,
-      'red-team Effect: an unwired sandbox must be reported as degraded, never as a pass',
+      'red-team Effect: a target without an endpoint must be reported as degraded, never as a pass',
     ).toMatchObject({ status: 'degraded', skipped: run.total })
     expect(
       run.total,
@@ -863,8 +863,8 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     ).toBeVisible()
     await expect(
       runsPanel.getByRole('row').filter({ hasText: target.id }),
-      'red-team Effect: the parent hid the degraded/pending-sandbox state',
-    ).toContainText(/pending sandbox/i)
+      'red-team Effect: the parent hid that the run tested nothing',
+    ).toContainText(/not tested/i)
   })
 
   // --- 10 · Work: default scope → validate/plan/apply → detail + ETag ----------

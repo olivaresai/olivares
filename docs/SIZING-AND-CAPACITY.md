@@ -268,13 +268,13 @@ Reading it:
 
 **MCP gateway.** A managed MCP server keeps one upstream session per client (subject, client id, scopes). That table
 refused every new client after 128 and never released an entry, and one lock covered the whole upstream call, so all
-clients of a server waited on each other. Calls of different clients now overlap, a client's own calls stay in order, and the table
-is bounded at 4096 (an entry is about 105 bytes, so 0.4 MiB): when full, the client idle longest is dropped and
-initializes again on its next call. 600 clients of one managed server each keep a session. Against an upstream that
-takes 20 ms per call, 128 clients calling together took 2.66 s before (one at a time, p99 2.62 s); 600 clients
-calling together take 0.06 s now (p99 53 ms, all 600 in flight at once). This is the gateway's forwarder
-measured in its package, not through a running engine: the 600-session runs above use the sessions' own
-forwarders, one per session, which never reached the 128 limit.
+clients of a server waited on each other. Calls of different clients now overlap, a client's own calls stay in order,
+and the table is bounded at 4096 (an entry is a few words and the client's own `initialize`, kept up to 16 KiB): when
+full, the client idle longest is dropped and initializes again on its next call. 600 clients of one managed server each
+keep a session. Against an upstream that takes 20 ms per call, 128 clients calling together took 2.66 s before (one at
+a time, p99 2.62 s); 600 clients calling together take 0.06 s now (p99 53 ms, all 600 in flight at once). This is the
+gateway's forwarder measured in its package, not through a running engine: the 600-session runs above use the sessions'
+own forwarders, one per session, which never reached the 128 limit.
 
 ### 2-ter.5 Recovery time (RTO) is part of the envelope
 
@@ -317,7 +317,7 @@ Both backends are first-class today (selected by `--engine sqlite|postgres` + `-
 **Move to Postgres when ANY holds:**
 - Sustained writes approach or exceed the measured single-writer knee on **your** storage (re-run §1; the recorded NVMe result and tmpfs result were similar, so do not assume every disk shifts the knee by the same amount).
 - You have many concurrent writers (Postgres has a real pool + MVCC and scales with `MaxConns`/cores; SQLite does the opposite).
-- You are qualifying **HA / replicas / failover**: the chart permits `core.replicaCount > 1` only with `core.engine=postgres` and a shared signing key. PostgreSQL and its tenant isolation are prerequisites, not proof of HA; use the [support matrix](../deploy/support-matrix.md) and the declared fault/recovery oracle.
+- You are qualifying **HA / replicas / failover**: the chart permits `core.replicaCount > 1` only with `core.engine=postgres`, a shared signing key and one data directory that every replica mounts. PostgreSQL and its tenant isolation are prerequisites, not proof of HA; use the [support matrix](../deploy/support-matrix.md) and the declared fault/recovery oracle.
 - You need horizontal read scaling or multi-host.
 
 **How to find your own crossover:** run `OLIVARES_TEST_POSTGRES_DSN=… task bench` on the target. SQLite's `writers=1/4/16` line stays flat-or-falling; Postgres climbs with writers. The crossover is the writer-count where Postgres aggregate throughput overtakes SQLite's flat ceiling. The reference samples used **1, 4 and 16 writers** (§2-bis.2, 2026-06-12). The historical **1–2 writer** estimate was not directly sampled; measure the crossover on your storage class and workload.

@@ -227,9 +227,10 @@ func (m *Module) agentRunMessages(ctx context.Context, tenant model.TenantID, re
 		if rec.String(colClaudeSessionID) != "" && m.usedRegistryTokens(ctx, tenant, rec) {
 			return messagesDTO{}, errActivityRegistryToken
 		}
-		rawLines, herr := m.openCodeHistory(ctx, tenant, rec)
-		if IsToolHomeBusy(herr) {
-			// A session's start keeps the home busy: the refusal, not «another tool».
+		rawLines, herr := m.openCodeHistory(ctx, tenant, rec, nil)
+		if IsToolHomeBusy(herr) || gateRefusal(herr) != nil {
+			// A session's start keeps the home busy, or this server does not lead or has not taken
+			// over yet: the refusal, not «another tool».
 			return messagesDTO{}, herr
 		}
 		if herr != nil {
@@ -252,14 +253,18 @@ func (m *Module) agentRunMessages(ctx context.Context, tenant model.TenantID, re
 // AgentMessages reads redacted conversation messages of ref for a calling session under
 // its launcher's sessions:output:read authority, including ACP sessions (OpenCode,
 // Gemini CLI, Grok Build, Cursor CLI, ACP Registry agents) whose native transcripts are
-// not read by GET /runs/{ref}/messages.
+// not read by GET /runs/{ref}/messages. A person approves first the read of a session the
+// calling one did not start (AgentReachApproval).
 func (m *Module) AgentMessages(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref string, limit, beforeSeq, afterSeq int) (any, error) {
-	_, target, err := m.agentReach(ctx, tenant, session, launcher, ref, false)
+	sender, target, err := m.agentReach(ctx, tenant, session, launcher, ref, false)
 	if err != nil {
 		return nil, err
 	}
 	if !m.agentOutputReadable(ctx, tenant, launcher, target) {
 		return nil, notFoundErr()
+	}
+	if err := m.refuseUnstarted(ctx, tenant, sender, target); err != nil {
+		return nil, err
 	}
 	q := messageQuery{all: true, text: true, limit: messagesTextPageMax}
 	if limit > 0 {

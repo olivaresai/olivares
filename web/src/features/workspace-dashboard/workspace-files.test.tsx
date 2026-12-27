@@ -63,6 +63,7 @@ vi.mock('@/features/edition-slots', () => ({ EDITION_SLOTS: slots }))
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type { FileEntry, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
+import { useSessionStore } from '@/stores/session'
 import { WorkspaceView } from './workspace-files'
 
 function folder(ref: string, name: string, root: string): WorkspaceDTO {
@@ -497,6 +498,24 @@ describe('the /workspace preview', () => {
     await user.click(within(crumbs).getByRole('button', { name: 'src' }))
     await waitFor(() => expect(param('file')).toBeNull())
     expect(param('path')).toBe('src')
+  })
+
+  it('keeps the open file mounted when the credential renews, and reads again under it', async () => {
+    show('/workspace?workspace=ws_repo&file=README.md')
+    const viewer = await screen.findByTestId('viewer')
+    const reads = vi.mocked(agentOpsApi.listWorkspaces).mock.calls.length
+    act(() =>
+      useSessionStore.setState((s) => ({
+        credentialGeneration: s.credentialGeneration + 1,
+      })),
+    )
+    await waitFor(() =>
+      expect(
+        vi.mocked(agentOpsApi.listWorkspaces).mock.calls.length,
+      ).toBeGreaterThan(reads),
+    )
+    expect(viewer).toBeInTheDocument()
+    expect(screen.getByTestId('viewer')).toBe(viewer)
   })
 
   it('opens a deep link in its folder and reveals the file', async () => {

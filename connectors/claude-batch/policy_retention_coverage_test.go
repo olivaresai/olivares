@@ -83,14 +83,6 @@ func TestClaudeBatchFormattersAndHelpersCoverage(t *testing.T) {
 	if got := rc.totalLines(); got != 15 {
 		t.Errorf("totalLines() = %d, want 15", got)
 	}
-
-	set := toSet([]string{"a", "b", "a"})
-	if len(set) != 2 {
-		t.Errorf("toSet len = %d, want 2", len(set))
-	}
-	if empty := toSet(nil); empty == nil || len(empty) != 0 {
-		t.Errorf("toSet(nil) = %v, want non-nil empty map", empty)
-	}
 }
 
 func TestClaudeBatchParsePolicyAndEnforcementCoverage(t *testing.T) {
@@ -210,10 +202,10 @@ func TestClaudeBatchOpenConfigFilePaginationAndErrorsCoverage(t *testing.T) {
 			return http.StatusOK, `{"data":[{"id":""}],"has_more":false}`
 		case strings.HasPrefix(req.URL.Path, filesPath):
 			fileCalls++
-			if req.URL.Query().Get("after_id") == "" {
-				return http.StatusOK, `{"data":[{"id":""},{"id":"f1","filename":"a.csv","size_bytes":2048,"purpose":"batch","created_at":"2026-06-25T10:00:00Z"}],"has_more":true,"last_id":"f1"}`
+			if req.URL.Query().Get("page") == "" {
+				return http.StatusOK, `{"data":[{"id":""},{"id":"f1","filename":"a.csv","size_bytes":2048,"created_at":"2026-06-25T10:00:00Z"}],"next_page":"page_2"}`
 			}
-			return http.StatusOK, `{"data":[{"id":"f2","filename":"b.csv","size_bytes":100,"purpose":"batch","created_at":"2026-06-25T11:00:00Z"}],"has_more":false,"last_id":"f2"}`
+			return http.StatusOK, `{"data":[{"id":"f2","filename":"b.csv","size_bytes":100,"created_at":"2026-06-25T11:00:00Z"}],"next_page":null}`
 		default:
 			return http.StatusNotFound, `{}`
 		}

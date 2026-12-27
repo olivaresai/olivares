@@ -366,10 +366,10 @@ it has no skip option. Starts without a worktree keep their existing behavior.
 
 Once the new worktree exists and before the session's first turn, the approved
 command runs once with `/bin/sh -c`, in the worktree folder. It runs under the
-folder's confinement (the worktree and its git metadata) and the session's network
-policy. The same allowlist applies to downloads: a key-bound session reaches only
-its provider and explicitly allowed hosts, so allow the package registry before
-running an installer. It gets none of the session's environment, credentials,
+folder's confinement (the worktree and its git metadata) and on the session's network.
+It reaches your organization's network and the internet as the session does, so your
+firewall, router or DNS must allow the package registry that an installer needs.
+It gets none of the session's environment, credentials,
 provider account homes or credential files; its `PATH` is the session's, so the
 programs of the session's profile are found. The permission mode does not
 restrict it: the mode governs the tool's turns, not the command the person

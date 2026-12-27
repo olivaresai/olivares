@@ -14,7 +14,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
 	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -31,12 +31,10 @@ const (
 	defaultRegion  = "us-east-1"
 	defaultTimeout = 30 * time.Second
 
-	envAccessKeyID     = "AWS_ACCESS_KEY_ID"
-	envSecretAccessKey = "AWS_SECRET_ACCESS_KEY"
-	envSessionToken    = "AWS_SESSION_TOKEN"
-
 	s3SigningService    = "s3"
 	s3DeltaCursorPrefix = "s3delta:"
+	// maxRefusalBytes bounds what is read of an answer that says why there is no object.
+	maxRefusalBytes = 16 << 10
 )
 
 type liveClient struct {
@@ -64,20 +62,24 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if endpoint == "" {
 		endpoint = fmt.Sprintf("https://s3.%s.amazonaws.com", region)
 	}
-	akid := firstNonEmpty(strings.TrimSpace(cfg.Get("access_key_id")), os.Getenv(envAccessKeyID))
-	secret := firstNonEmpty(strings.TrimSpace(cfg.Get("secret_access_key")), os.Getenv(envSecretAccessKey))
-	token := firstNonEmpty(strings.TrimSpace(cfg.Get("session_token")), os.Getenv(envSessionToken))
+	creds, err := credentials(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return &liveClient{
-		http:      &http.Client{Timeout: cfg.GetDuration("timeout", defaultTimeout)},
+		http:      &http.Client{Timeout: cfg.GetDuration("timeout", defaultTimeout), Transport: keyguard.Transport(nil)},
 		endpoint:  strings.TrimRight(endpoint, "/"),
 		bucket:    bucket,
 		prefix:    strings.TrimSpace(cfg.Get("prefix")),
 		region:    region,
 		pathStyle: endpointSet || cfg.GetBool("path_style", false),
-		creds:     awssig.Creds{AKID: akid, Secret: secret, Token: token},
+		creds:     creds,
 		now:       time.Now,
 	}, nil
 }
+
+// OmitsDeletes says that DeltaList never names a deleted document (contentsource.DeletionBlind).
+func (s *Source) OmitsDeletes() bool { return true }
 
 // DeltaList walks ListObjectsV2 and reports objects modified after sinceToken.
 //
@@ -90,7 +92,7 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 // └─────────────────────────────────────────────────────────────────────────────┘
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("s3content: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("s3content: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 	sinceTime, continuation, maxSeen, expired, err := decodeDeltaCursor(sinceToken)
 	if err != nil {
@@ -169,39 +171,47 @@ func (s *Source) fetchLive(ctx context.Context, key string) (contentsource.Docum
 	if s.live == nil {
 		return contentsource.Document{}, errors.New("s3content: Fetch requires live mode")
 	}
-	body, contentType, err := s.live.getObject(ctx, key)
+	resp, err := s.live.open(ctx, s.live.s3URL(key, ""))
 	if err != nil {
 		return contentsource.Document{}, err
 	}
+	defer func() { _ = resp.Body.Close() }()
+	text, err := s.ReadText(ctx, resp.Body)
+	if err != nil {
+		return contentsource.Document{}, fmt.Errorf("s3content: read response body: %w", err)
+	}
+	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	// Without the permissions the document has none, and contentsource.FetchWithPermissions
+	// asks for them again.
 	acl, classification, err := s.live.fetchACLAndClassification(ctx, key)
-	if err != nil {
+	if unknown := (contentsource.ReadersUnknown{}); err != nil && !errors.As(err, &unknown) {
 		return contentsource.Document{}, err
 	}
-	return contentsource.Document{
+	doc := contentsource.Document{
 		Source:         contentsource.SourceS3,
 		DocID:          content.Truncate(key, content.MaxRefLen),
 		Title:          content.Truncate(path.Base(key), content.MaxTitleLen),
-		Body:           string(body),
-		ContentType:    contentType,
 		ACL:            content.CleanACL(acl),
 		Classification: classification,
 		SpaceRef:       "s3:" + s.live.bucket,
 		Attributes:     map[string]string{"key": key},
-	}, nil
+	}
+	text.Describe(&doc, contentType)
+	return doc, nil
 }
 
 func (s *Source) FetchACL(ctx context.Context, key string) (contentsource.ACLResult, error) {
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("s3content: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("s3content: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
 	acl, classification, err := s.live.fetchACLAndClassification(ctx, key)
-	if err != nil {
-		return contentsource.ACLResult{}, err
-	}
 	return contentsource.ACLResult{
 		ACL:            content.CleanACL(acl),
 		Classification: classification,
-	}, nil
+	}, err
 }
 
 func (lc *liveClient) listObjects(ctx context.Context, continuation string) (s3ListBucketResult, error) {
@@ -214,7 +224,7 @@ func (lc *liveClient) listObjects(ctx context.Context, continuation string) (s3L
 		values.Set("continuation-token", continuation)
 	}
 	reqURL := lc.s3URL("", values.Encode())
-	body, _, err := lc.doGET(ctx, reqURL, content.MaxBodyBytes*16)
+	body, err := lc.doGET(ctx, reqURL, content.MaxBodyBytes*16)
 	if err != nil {
 		return s3ListBucketResult{}, err
 	}
@@ -225,60 +235,92 @@ func (lc *liveClient) listObjects(ctx context.Context, continuation string) (s3L
 	return result, nil
 }
 
-func (lc *liveClient) getObject(ctx context.Context, key string) ([]byte, string, error) {
-	body, resp, err := lc.doGET(ctx, lc.s3URL(key, ""), content.MaxBodyBytes)
-	if err != nil {
-		return nil, "", err
-	}
-	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-	return body, contentType, nil
-}
-
+// fetchACLAndClassification reads who an object is shared with and its classification tag. A
+// store that has no such request (HTTP 501, as Cloudflare R2 for tags) has none of it to
+// give, as one that names nobody (aclFromPolicy): without permissions, the knowledge base's
+// default applies. When only the permissions cannot be read, the error is a
+// contentsource.ReadersUnknown.
 func (lc *liveClient) fetchACLAndClassification(ctx context.Context, key string) ([]string, string, error) {
-	aclBody, _, err := lc.doGET(ctx, lc.s3URL(key, "acl"), content.MaxBodyBytes)
-	if err != nil {
-		return nil, "", err
-	}
 	var policy s3AccessControlPolicy
-	if err := xml.Unmarshal(aclBody, &policy); err != nil {
-		return nil, "", fmt.Errorf("s3content: parse GetObjectAcl response: %w", err)
-	}
-	tagBody, _, err := lc.doGET(ctx, lc.s3URL(key, "tagging"), content.MaxBodyBytes)
-	if err != nil {
-		return nil, "", err
+	aclErr := lc.getXML(ctx, "GetObjectAcl", lc.s3URL(key, "acl"), &policy)
+	if notImplemented(aclErr) {
+		aclErr = nil
 	}
 	var tagging s3Tagging
-	if err := xml.Unmarshal(tagBody, &tagging); err != nil {
-		return nil, "", fmt.Errorf("s3content: parse GetObjectTagging response: %w", err)
+	if err := lc.getXML(ctx, "GetObjectTagging", lc.s3URL(key, "tagging"), &tagging); err != nil && !notImplemented(err) {
+		err = fmt.Errorf("the tags of the object could not be read: %w", err)
+		if aclErr != nil {
+			err = fmt.Errorf("%w; %w", aclErr, err)
+		}
+		return nil, "", err
+	}
+	if aclErr != nil {
+		return nil, classificationFromTags(tagging), contentsource.ReadersUnknown{Err: aclErr}
 	}
 	return aclFromPolicy(policy), classificationFromTags(tagging), nil
 }
 
-func (lc *liveClient) doGET(ctx context.Context, reqURL string, limit int64) ([]byte, *http.Response, error) {
+func (lc *liveClient) getXML(ctx context.Context, what, reqURL string, out any) error {
+	body, err := lc.doGET(ctx, reqURL, content.MaxBodyBytes)
+	if err != nil {
+		return err
+	}
+	if err := xml.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("s3content: parse %s response: %w", what, err)
+	}
+	return nil
+}
+
+// statusError is an answer that is not 200.
+type statusError int
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("s3content: request returned HTTP %d", int(e))
+}
+
+// UpstreamStatus is the HTTP status of the answer (contentsource.Refused).
+func (e statusError) UpstreamStatus() int { return int(e) }
+
+func notImplemented(err error) bool {
+	var status statusError
+	return errors.As(err, &status) && status == http.StatusNotImplemented
+}
+
+// open sends one signed request and returns an answer of 200 with its body open.
+func (lc *liveClient) open(ctx context.Context, reqURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("s3content: build request: %w", err)
+		return nil, fmt.Errorf("s3content: build request: %w", err)
 	}
 	awssig.Sign(req, nil, s3SigningService, lc.region, lc.creds, lc.now())
 	resp, err := lc.http.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("s3content: request: %w", err)
-	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit))
-	closeErr := resp.Body.Close()
-	if readErr != nil {
-		return nil, nil, fmt.Errorf("s3content: read response body: %w", readErr)
-	}
-	if closeErr != nil {
-		return nil, nil, fmt.Errorf("s3content: close response body: %w", closeErr)
+		return nil, fmt.Errorf("s3content: request: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("s3content: request returned HTTP %d", resp.StatusCode)
+		defer func() { _ = resp.Body.Close() }()
+		var refusal struct {
+			Code string `xml:"Code"`
+		}
+		if resp.StatusCode == http.StatusForbidden && xml.NewDecoder(io.LimitReader(resp.Body, maxRefusalBytes)).Decode(&refusal) == nil && refusal.Code == "InvalidObjectState" {
+			return nil, fmt.Errorf("s3content: the object is archived and cannot be read until it is restored: %w", contentsource.ErrSkipDocument)
+		}
+		return nil, statusError(resp.StatusCode)
 	}
-	return body, resp, nil
+	return resp, nil
+}
+
+func (lc *liveClient) doGET(ctx context.Context, reqURL string, limit int64) ([]byte, error) {
+	resp, err := lc.open(ctx, reqURL)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return nil, fmt.Errorf("s3content: read response body: %w", err)
+	}
+	return body, nil
 }
 
 func (lc *liveClient) s3URL(key, rawQuery string) string {
@@ -325,7 +367,8 @@ type s3AccessControlPolicy struct {
 }
 
 type s3Grant struct {
-	Grantee s3Grantee `xml:"Grantee"`
+	Grantee    s3Grantee `xml:"Grantee"`
+	Permission string    `xml:"Permission"`
 }
 
 type s3Grantee struct {
@@ -346,9 +389,18 @@ type s3Tag struct {
 	Value string `xml:"Value"`
 }
 
+// aclFromPolicy names who may read the object. A permission to change it or to see its
+// access list does not let anyone read it. When the list says something and names no reader
+// known here, nobody may read the object.
 func aclFromPolicy(policy s3AccessControlPolicy) []string {
 	var acl []string
+	says := false
 	for _, grant := range policy.Grants {
+		switch strings.ToUpper(strings.TrimSpace(grant.Permission)) {
+		case "WRITE", "WRITE_ACP", "READ_ACP":
+			says = true
+			continue
+		}
 		g := grant.Grantee
 		switch strings.ToLower(firstNonEmpty(g.XSIType, g.Type)) {
 		case "canonicaluser":
@@ -356,6 +408,10 @@ func aclFromPolicy(policy s3AccessControlPolicy) []string {
 				acl = append(acl, "user:"+id)
 			} else if displayName := strings.TrimSpace(g.DisplayName); displayName != "" {
 				acl = append(acl, "user:"+displayName)
+			} else {
+				// MinIO keeps no list of an object's readers: it answers for every object with
+				// this one grant, to a user it does not name.
+				continue
 			}
 		case "group":
 			if uri := strings.TrimSpace(g.URI); uri != "" {
@@ -366,6 +422,10 @@ func aclFromPolicy(policy s3AccessControlPolicy) []string {
 				acl = append(acl, "email:"+email)
 			}
 		}
+		says = true
+	}
+	if says && len(acl) == 0 {
+		return []string{contentsource.NoReader}
 	}
 	return acl
 }

@@ -134,6 +134,14 @@ type OutsideSchemaProber interface {
 	OutsideSchemaPresent(ctx context.Context, schema string) (bool, error)
 }
 
+// KindRowsProber is an OPTIONAL capability of a SQLite core store: whether a row of any of
+// the kinds exists, whoever owns it. A deleted organization leaves the rows its descriptors
+// retain (model.EntityDescriptor.RetainOnTenantDrop), and no organization list names it any
+// more, so a walk over the organizations cannot prove absence. An error is never absence.
+type KindRowsProber interface {
+	KindRowsPresent(ctx context.Context, kinds []model.Kind) (bool, error)
+}
+
 // CompositionContributionRegistry is the OPTIONAL registry capability a
 // composition declares each edition's contribution through, before the registry
 // closes. The readiness verdict computed at open then requires every expected

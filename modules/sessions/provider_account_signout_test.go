@@ -158,6 +158,42 @@ func TestSignOutIsTheOwnersAndAnAdministrators(t *testing.T) {
 	}
 }
 
+// TestOnlyTheOwnerAndAnAdministratorReadWhetherAnAccountIsSignedIn: the accounts list tells an
+// administrator, as it tells Ana, whether her account holds a login. A colleague's list does not
+// have her account, and a read of it by its name is the 404 of an unknown one.
+func TestOnlyTheOwnerAndAnAdministratorReadWhetherAnAccountIsSignedIn(t *testing.T) {
+	p := newAccountPeople(t)
+	present := false
+	p.m.AccountLogin = func(string, string, string) (bool, bool) { return present, true }
+	listed := func(token string) (map[string]any, bool) {
+		t.Helper()
+		r := p.h.doJSON("GET", accountsBase, token, nil, p.hdr)
+		if r.code != http.StatusOK {
+			t.Fatalf("the accounts list = %d %s, want 200", r.code, r.raw)
+		}
+		items, _ := r.body["items"].([]any)
+		for _, item := range items {
+			if row, _ := item.(map[string]any); row["account_ref"] == p.ref {
+				return row, true
+			}
+		}
+		return nil, false
+	}
+	for _, present = range []bool{true, false} {
+		for name, token := range map[string]string{"Ana": p.ana, "the administrator": p.marta} {
+			if row, found := listed(token); !found || row["login_present"] != present {
+				t.Errorf("%s reads login_present = %v (listed %v), want %v", name, row["login_present"], found, present)
+			}
+		}
+	}
+	if row, found := listed(p.luis); found {
+		t.Errorf("Luis reads Ana's account in his list: %v", row)
+	}
+	if r := p.h.doJSON("GET", accountsBase+"/"+p.ref, p.luis, nil, p.hdr); r.code != http.StatusNotFound {
+		t.Errorf("Luis reads Ana's account = %d %s, want 404", r.code, r.raw)
+	}
+}
+
 // TestOnlyTheOwnerRenamesAPersonsOwnAccount (dev row 2, row 36): Ana renames and
 // relabels her own account; an administrator, who sees it as metadata, may not (403) and a
 // colleague gets the 404 of an unknown account. The account an administrator made for

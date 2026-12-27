@@ -391,6 +391,7 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 	boundID := r.body["id"].(string)
 	// The audit record is an administrator's read: a viewer, an editor and an
 	// editor's token are refused it by both transports before Community's 501 answers.
+	// So is an administrator placed in a department ("confined"): it is the organization's.
 	allow := [resultCount]int{200, 200, 200, 201, 403, 403}
 	adminAllow := allow
 	adminAllow[auditResult] = 200
@@ -421,11 +422,11 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 		{"invalid-tenant", bound, "invalid", agents["alpha"], badTenant, nil, false},
 		{"reserved-tenant", bound, model.SystemTenantID.String(), agents["alpha"], badTenant, nil, false},
 		{"superadmin-missing-tenant", "Bearer " + admin, "", agents["alpha"], badTenant, nil, false},
-		{"own-workspace", tokens["confined"], tenant.String(), agents["alpha"], [resultCount]int{200, 200, 200, 403, 200, 403}, []string{agents["alpha"]}, false},
-		{"padded-own-workspace", tokens["confined"], "  " + tenant.String() + "  ", agents["alpha"], [resultCount]int{200, 200, 200, 403, 200, 403}, []string{agents["alpha"]}, false},
+		{"own-workspace", tokens["confined"], tenant.String(), agents["alpha"], [resultCount]int{200, 200, 200, 403, 403, 403}, []string{agents["alpha"]}, false},
+		{"padded-own-workspace", tokens["confined"], "  " + tenant.String() + "  ", agents["alpha"], [resultCount]int{200, 200, 200, 403, 403, 403}, []string{agents["alpha"]}, false},
 		{"padded-other-tenant", bound, "  " + other.String() + "  ", agents["alpha"], denied, nil, false},
-		{"other-workspace", tokens["confined"], tenant.String(), agents["beta"], [resultCount]int{200, 200, 403, 403, 200, 403}, []string{agents["alpha"]}, false},
-		{"unassigned-agent", tokens["confined"], tenant.String(), agents["unassigned"], [resultCount]int{200, 200, 403, 403, 200, 403}, []string{agents["alpha"]}, false},
+		{"other-workspace", tokens["confined"], tenant.String(), agents["beta"], [resultCount]int{200, 200, 403, 403, 403, 403}, []string{agents["alpha"]}, false},
+		{"unassigned-agent", tokens["confined"], tenant.String(), agents["unassigned"], [resultCount]int{200, 200, 403, 403, 403, 403}, []string{agents["alpha"]}, false},
 		{"empty-workspace", tokens["empty"], tenant.String(), agents["alpha"], [resultCount]int{200, 200, 403, 403, 403, 403}, []string{}, false},
 		{"missing-agent", tokens["viewer"], tenant.String(), model.NewID().String(), [resultCount]int{200, 200, 404, 403, 403, 403}, nil, false},
 	} {
@@ -435,7 +436,7 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 		{name: "empty-authorization-header", headerPresent: true, tenant: tenant.String(), id: agents["alpha"], want: unauth},
 		{name: "blank-authorization-header", authorization: "  ", tenant: tenant.String(), id: agents["alpha"], want: unauth},
 		{name: "padded-authorization-header", authorization: "  " + tokens["admin"] + "  ", tenant: tenant.String(), id: agents["alpha"], want: adminAllow},
-		{name: "padded-confined-authorization-header", authorization: "  " + tokens["confined"] + "  ", tenant: tenant.String(), id: agents["alpha"], want: [resultCount]int{200, 200, 200, 403, 200, 403}, visible: []string{agents["alpha"]}},
+		{name: "padded-confined-authorization-header", authorization: "  " + tokens["confined"] + "  ", tenant: tenant.String(), id: agents["alpha"], want: [resultCount]int{200, 200, 200, 403, 403, 403}, visible: []string{agents["alpha"]}},
 	} {
 		check(tc)
 	}

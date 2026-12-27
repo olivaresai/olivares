@@ -353,3 +353,24 @@ describe('scoped grants on People › Roles', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+// Olivares AI Engineer gives a person the helpdesk role; Olivares AI Business has it among its
+// ready-made roles, and Olivares AI Community has neither.
+describe('People › Roles: the helpdesk', () => {
+  it.each([
+    ['community', false],
+    ['engineer', true],
+    ['business', false],
+  ] as const)('is offered on %s: %s', async (edition, offered) => {
+    slots.HelpdeskSection = ({ canAdmin }: { canAdmin: boolean }) => (
+      <p>The helpdesk section, administrator {String(canAdmin)}</p>
+    )
+    renderRoles(edition)
+    await waitFor(() => expect(api.delegationAuthority).toHaveBeenCalled())
+    if (offered)
+      expect(
+        await screen.findByText('The helpdesk section, administrator true'),
+      ).toBeInTheDocument()
+    else expect(screen.queryByText(/The helpdesk section/)).toBeNull()
+  })
+})

@@ -5,6 +5,7 @@
 package kmssign_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -20,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -221,6 +223,59 @@ func TestAzureBackend(t *testing.T) {
 	verifyOffBox(t, der, sig, preimage)
 	if !fk.sawAuth {
 		t.Error("Azure request had no bearer token")
+	}
+}
+
+// freshKMS answers each request on its own, so concurrent ones share only the backend.
+type freshKMS struct{ fakeKMS }
+
+func (f freshKMS) Do(req *http.Request) (*http.Response, error) {
+	kms := f.fakeKMS
+	return kms.Do(req)
+}
+
+// TestPublicKeyServesConcurrentRequests: every request that verifies the ledger asks for the
+// key, and the first ones do it at the same time. The race detector is what judges it.
+func TestPublicKeyServesConcurrentRequests(t *testing.T) {
+	priv := newKey(t)
+	want, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := func(provider string) freshKMS { return freshKMS{fakeKMS{t: t, priv: priv, provider: provider}} }
+	aws, err := kmssign.NewAWS(kmssign.AWSConfig{
+		Region: "eu-west-1", KeyID: "arn:aws:kms:eu-west-1:0:key/ledger",
+		Creds: kmssign.AWSCreds{AccessKeyID: "AKIA", SecretAccessKey: "secret"}, Doer: service("aws"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcp, err := kmssign.NewGCP(kmssign.GCPConfig{
+		KeyVersionName: "proj" + "ects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1",
+		Token:          kmssign.StaticToken("tok"), Doer: service("gcp"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	azure, err := kmssign.NewAzure(kmssign.AzureConfig{
+		VaultURL: "https://v.vault.azure.net", KeyName: "ledger", KeyVersion: "abc",
+		Token: kmssign.StaticToken("tok"), Doer: service("azure"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, key := range map[string]audit.CheckpointKey{"aws": aws, "gcp": gcp, "azure": azure} {
+		t.Run(name, func(t *testing.T) {
+			var requests sync.WaitGroup
+			for range 8 {
+				requests.Go(func() {
+					if der, err := key.PublicKey(context.Background()); err != nil || !bytes.Equal(der, want) {
+						t.Errorf("PublicKey = (%x, %v), want the key of the service", der, err)
+					}
+				})
+			}
+			requests.Wait()
+		})
 	}
 }
 

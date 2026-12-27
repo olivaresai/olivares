@@ -27,6 +27,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk"
 )
@@ -142,14 +143,19 @@ func secretStoreKeyMismatch(dataDir string, getenv func(string) string) error {
 		from = secretStoreKeyEnv
 	}
 	return exitcode.New(exitcode.Conflict, fmt.Errorf("%w: this node reads it from %s. %s",
-		auth.ErrSecretStoreKeyMismatch, from, secretStoreKeyMismatchRemedy))
+		auth.ErrSecretStoreKeyMismatch, from, secretStoreKeyMismatchRemedy(dataDir)))
 }
 
 // secretStoreKeyMismatchRemedy is what to do when a node's store key is not the
 // key in effect: the refusal and `olivares doctor` both say it.
-const secretStoreKeyMismatchRemedy = "Give this node the key the store's other nodes use: set " + secretStoreKeyEnv +
-	" to their value (after `olivares keys rotate-store`, the key in its --next-key-file), or put back the " +
-	secretStoreKeyFile + " this store was sealed under (a backup taken with it holds it). No stored secret was opened or written."
+func secretStoreKeyMismatchRemedy(dataDir string) string {
+	return "Give this node the key the store's other nodes use: set " + secretStoreKeyEnv +
+		" to their value (after `olivares keys rotate-store`, the key in its --next-key-file), or put back the " +
+		secretStoreKeyFile + " this store was sealed under (a backup taken with it holds it). If no node and no backup holds that key any more " +
+		"(a single server whose " + secretStoreKeyFile + " a power cut emptied, then removed), stop the engine and run " +
+		"`olivares keys reset-store --data-dir " + shellQuote(dataDir) + " --" + resetStoreConfirmFlag + " --actor <who> --reason <why>`: it removes what the lost key sealed, " +
+		"and the engine then starts with the key in effect. No stored secret was opened or written."
+}
 
 // storeKeyRotationPending reports whether dataDir holds the next key of a rotation
 // that has not finished. Anything at that name counts, whatever it is: a path this
@@ -186,7 +192,7 @@ func refuseStartBesideStoreKeyRotation(dataDir string) error {
 		return nil
 	}
 	return exitcode.New(exitcode.Conflict, fmt.Errorf("the rotation of the store's key in %s is half-done (%s is there), so the engine does not start until `olivares keys rotate-store --data-dir %s` finishes it or the same command with --abandon gives it up",
-		dataDir, secretStoreNextKeyFile, dataDir))
+		dataDir, secretStoreNextKeyFile, shellQuote(dataDir)))
 }
 
 // errKeyFileNotWhole marks a key file that holds no whole key: empty, cut short or
@@ -206,9 +212,12 @@ func readSealerKeyFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("secret-store: key file %q is not a regular file; refusing to use it", path)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("secret-store: key file %q is group/world accessible (%v); refusing to use it", path, fi.Mode().Perm())
+		return nil, fmt.Errorf("secret-store: key file %q is group/world accessible (%v); refusing to use it; repair it with: %s", path, fi.Mode().Perm(), secure.RepairCommand(path, 0o600))
 	}
 	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrPermission) {
+		return nil, fmt.Errorf("secret-store: read key file: %w; repair it with: %s", err, secure.RepairCommand(path, 0o600))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("secret-store: read key file: %w", err)
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
+	"github.com/olivaresai/olivares/modules/governance/testsupport"
 	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
@@ -200,6 +201,8 @@ type harnessOpts struct {
 	// memberRole is the server's member role gate, as the composition root wires it (nil:
 	// the server does not give the role).
 	memberRole func() error
+	// govOpts are appended last, for the options of one build or one test.
+	govOpts []governance.Option
 	// sessionSecret is told which secret that agents use lost a grant, as the composition
 	// root wires the sessions module (nil: nobody is told).
 	sessionSecret func(context.Context, model.TenantID, string)
@@ -256,6 +259,22 @@ func (r tappedRecorder) RecordAuthorization(ctx context.Context, record auth.Aut
 
 func newHarness(t *testing.T) *harness { return newHarnessWith(t, harnessOpts{}) }
 
+// storeGrant puts a policy in force as an earlier version stored it, so it can name what no
+// request of this harness carries.
+func (h *harness) storeGrant(tenant model.TenantID, src string) {
+	h.t.Helper()
+	testsupport.SeedCedar(h.t, h.st, tenant, src, h.gov)
+}
+
+// asks declares permissions of modules this harness does not mount: a policy may name only
+// what the server asks. The next harness starts from its own modules again.
+func (h *harness) asks(permissions ...auth.Permission) {
+	h.t.Helper()
+	if err := auth.RegisterModulePermissions(permissions); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func newHarnessWith(t *testing.T, hopts harnessOpts) *harness {
 	t.Helper()
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
@@ -278,8 +297,13 @@ func newHarnessWith(t *testing.T, hopts harnessOpts) *harness {
 	if hopts.memberRole != nil {
 		govOpts = append(govOpts, governance.WithMemberRole(hopts.memberRole))
 	}
-	gov := governance.New(govOpts...)
+	gov := governance.New(append(govOpts, hopts.govOpts...)...)
 	gov.UseSessionSecretRevoked(hopts.sessionSecret)
+	// The harness runs no sessions module: every session works in a folder of the
+	// organization unless a test says otherwise.
+	gov.UseSessionFolders(func(context.Context, store.Scope, string) (governance.SessionFolder, error) {
+		return governance.SessionFolderShared, nil
+	})
 	// break-glass demands an active recording session (deny-closed). The
 	// module harness records nothing engine-side, so tests wire a permissive
 	// fake; TestBreakGlassRequiresRecording proves the deny-closed default.

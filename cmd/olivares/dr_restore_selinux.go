@@ -10,24 +10,22 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // selinuxEnforcePath is the file the kernel has while SELinux is on, enforcing or permissive.
 var selinuxEnforcePath = "/sys/fs/selinux/enforce"
 
-// restoreSELinuxLabels gives paths and what they hold the labels the host's policy gives them, as
-// restorecon -R does, leaving out a managed Ollama's model storage, which keeps its container runtime's
-// labels (as the olivares-selinux package's relabel does). It reports whether SELinux is on; without
-// it there is nothing to give. A host with SELinux and no restorecon is refused: the files would keep
-// the type of the folder root wrote them in. Tests replace it.
-var restoreSELinuxLabels = func(dataDir string, paths []string) (bool, error) {
+// restoreSELinuxLabels gives paths and what they hold the labels the host's policy gives them, with
+// restorecon -R, as the olivares-selinux package's relabel does. It reports whether SELinux is on;
+// without it there is nothing to give. A host with SELinux and no restorecon is refused: the files
+// would keep the type of the folder root wrote them in. Tests replace it.
+var restoreSELinuxLabels = func(paths []string) (bool, error) {
 	if _, err := os.Stat(selinuxEnforcePath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
@@ -38,13 +36,10 @@ var restoreSELinuxLabels = func(dataDir string, paths []string) (bool, error) {
 	if err != nil {
 		return true, fmt.Errorf("SELinux is on and restorecon is not installed (policycoreutils): %w", err)
 	}
-	args := []string{"-R"}
-	if ollama := filepath.Join(dataDir, "ollama"); func() bool { _, err := os.Lstat(ollama); return err == nil }() {
-		args = append(args, "-e", ollama)
-	}
+	args := append([]string{"-R"}, paths...)
 	// #nosec G204 -- restorecon is the policy's own tool; the paths are the restore's data directory and destinations, one argument each, without a shell.
-	if out, err := exec.Command(restorecon, append(args, paths...)...).CombinedOutput(); err != nil {
-		return true, fmt.Errorf("%s: %w: %s", strings.Join(append([]string{"restorecon"}, append(args, paths...)...), " "), err, strings.TrimSpace(string(out)))
+	if out, err := exec.Command(restorecon, args...).CombinedOutput(); err != nil {
+		return true, fmt.Errorf("restorecon %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return true, nil
 }
@@ -90,7 +85,7 @@ var labelRestoredFolders = func(folders []string) (bool, error) {
 	}
 	var errs []error
 	for _, folder := range unruled {
-		rule := regexp.QuoteMeta(folder) + "(/.*)?"
+		rule := hostcmd.FileContextRule(folder)
 		// Force LC_ALL=C so semanage's "already defined" diagnostic is never localized.
 		// #nosec G204 -- semanage is the policy's own tool; the rule is one argument, without a shell.
 		addCmd := exec.Command(semanage, "fcontext", "-a", "-t", sessions.FolderSELinuxType, rule)
@@ -139,9 +134,9 @@ func relabelRestored(cmd *cobra.Command, dataDir string, outside []string, resul
 			err, sessions.FolderSELinuxType, strings.Join(commands, " && ")))
 	}
 	paths := append([]string{dataDir}, outside...)
-	on, err := restoreSELinuxLabels(dataDir, paths)
+	on, err := restoreSELinuxLabels(paths)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("give what the restore wrote the SELinux labels of this host's policy: %w; until it has them the engine may be refused its own files: run restorecon -R %s", err, strings.Join(paths, " ")))
+		errs = append(errs, fmt.Errorf("give what the restore wrote the SELinux labels of this host's policy: %w; until it has them the engine may be refused its own files: run restorecon -R %s", err, hostcmd.Words(paths...)))
 	}
 	if len(errs) > 0 {
 		return errors.Join(append([]error{result}, errs...)...)
@@ -150,7 +145,7 @@ func relabelRestored(cmd *cobra.Command, dataDir string, outside []string, resul
 		if labeled {
 			drNote(cmd, "SELinux: the folders restored outside the data directory have the workspaces' type ("+sessions.FolderSELinuxType+", semanage fcontext): "+strings.Join(outside, " "))
 		}
-		drNote(cmd, "SELinux: what the restore wrote has the labels of this host's policy (restorecon -R "+strings.Join(paths, " ")+")")
+		drNote(cmd, "SELinux: what the restore wrote has the labels of this host's policy (restorecon -R "+hostcmd.Words(paths...)+")")
 	}
 	return result
 }

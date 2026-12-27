@@ -145,14 +145,15 @@ if (existsSync(DIST)) {
   if (unfilled.length > 0) {
     fail(`built pages still carry ${CORE_PATHS_TOKEN} (the markdown plugin did not run):\n  ${unfilled.join('\n  ')}`)
   }
-  // Each locale's reference index states the count three times; a page that still shows an older
-  // number has the old value, whatever the cache or the plugin did.
+  // Each locale's reference index states the count; a page that still shows an older number has the
+  // old value, whatever the cache or the plugin did.
   for (const locale of ['', 'de/', 'es/', 'fr/', 'ja/', 'ru/', 'zh/']) {
     const page = `${DIST}/${locale}reference/index.html`
     if (!existsSync(page)) fail(`${page} is missing: dist is a partial build, so the count cannot be checked.`)
-    const shown = (await readFile(page, 'utf8')).match(new RegExp(`(?<![0-9])${count}(?![0-9])`, 'g'))?.length ?? 0
-    if (shown < 3) {
-      fail(`dist/${locale}reference/index.html shows ${shown} of 3 places with ${count}, the core path count in web/openapi/openapi.json.`)
+    // The text only: a number in a style, a script or an attribute is not the count.
+    const text = (await readFile(page, 'utf8')).replace(/<(script|style)\b[\s\S]*?<\/\1>|<[^>]*>/g, ' ')
+    if (!new RegExp(`(?<![0-9])${count}(?![0-9])`).test(text)) {
+      fail(`dist/${locale}reference/index.html does not show ${count}, the core path count in web/openapi/openapi.json.`)
     }
   }
   const english = await readFile(`${DIST}/reference/index.html`, 'utf8')

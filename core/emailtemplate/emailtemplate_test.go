@@ -348,7 +348,7 @@ func TestSessionTemplatesDeclareTheirMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"sessionApproval", "sessionFinished", "sessionFailed"} {
+	for _, id := range []string{"sessionApproval", "sessionFinished", "sessionFailed", "sessionAsked"} {
 		if got := strings.Join(b.Placeholders[id], ","); got != "SESSION_NAME,SESSION_URL" {
 			t.Errorf("%s declares %q", id, got)
 		}

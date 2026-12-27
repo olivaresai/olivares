@@ -40,8 +40,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
 import { RelTimeLabel } from '@/features/shared'
 import { ListTruncationBadge } from '@/features/_intel'
+import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import {
+  useFailedActionReporter,
+  usePrivilegedMutation,
+} from '@/lib/hooks/use-privileged-mutation'
 import {
   consoleApi,
   consoleKeys,
@@ -102,6 +106,23 @@ export function ApiKeysTab() {
     },
     [qc, activeTenant],
   )
+
+  const report = useFailedActionReporter('apiKeys')
+  const rotate = async (id: string) => {
+    try {
+      handleRotated(await consoleApi.rotateToken(id))
+    } catch (err) {
+      // The engine asks for the administrative step-up before it gives out a key that
+      // administers: offer the ceremony and rotate after it.
+      if (err instanceof ApiError && err.isStepUpRequired) {
+        report(err, () => void rotate(id))
+        return
+      }
+      toast.error(
+        err instanceof Error ? err.message : t('common:errors.generic'),
+      )
+    }
+  }
 
   const tokens = tokensQuery.data?.items ?? []
 
@@ -264,17 +285,7 @@ export function ApiKeysTab() {
         confirmLabel={t('console:apiKeys.rotate')}
         tone="danger"
         pending={false}
-        onConfirm={() => {
-          if (!rotating) return
-          consoleApi
-            .rotateToken(rotating.id)
-            .then(handleRotated)
-            .catch((err) => {
-              toast.error(
-                err instanceof Error ? err.message : t('common:errors.generic'),
-              )
-            })
-        }}
+        onConfirm={() => rotating && void rotate(rotating.id)}
       />
 
       {newToken !== null && (
@@ -297,6 +308,7 @@ function CreateTokenForm({
   const [role, setRole] = useState<string>('viewer')
   const [asSuperadmin, setAsSuperadmin] = useState(false)
   const [pending, setPending] = useState(false)
+  const report = useFailedActionReporter('apiKeys')
 
   const valid = name.trim().length > 0
 
@@ -312,6 +324,12 @@ function CreateTokenForm({
       const result = await consoleApi.issueToken(input)
       onCreated(result)
     } catch (err) {
+      // A key that administers asks for the administrative step-up: offer the ceremony
+      // and create the key after it.
+      if (err instanceof ApiError && err.isStepUpRequired) {
+        report(err, () => void handleCreate())
+        return
+      }
       toast.error(
         err instanceof Error ? err.message : t('common:errors.generic'),
       )

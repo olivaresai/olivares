@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/dr"
@@ -42,6 +44,50 @@ func externallyHeldSigningKeys() map[string]bool {
 		}
 	}
 	return held
+}
+
+// operatorSigningKeyVariable names the variable that gives the server the signing key file at
+// path, a sealed envelope (CMEK) or the operator's own key, or "" when none does. The operator
+// chooses the file's name and may reach it through a link, so the files are compared, not
+// their paths.
+func operatorSigningKeyVariable(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	for _, env := range []string{
+		envAuditWrapped, envCatalogWrapped, envPolicyWrapped,
+		envAuditKeyFile, envCatalogKeyFile, envPolicyKeyFile,
+	} {
+		file := strings.TrimSpace(envconfig.Get(env))
+		if file == "" {
+			continue
+		}
+		if named, err := os.Stat(file); err == nil && os.SameFile(info, named) {
+			return env
+		}
+	}
+	return ""
+}
+
+// drHoldsOnlyOperatorSigningKeys reports whether dir, a folder of the data directory, holds
+// signing key files the operator's variables name (operatorSigningKeyVariable) and nothing else.
+func drHoldsOnlyOperatorSigningKeys(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if e.IsDir() {
+			if !drHoldsOnlyOperatorSigningKeys(path) {
+				return false
+			}
+		} else if operatorSigningKeyVariable(path) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // auditKeySource names the variable that supplies the audit key, or "" for the data
@@ -87,6 +133,13 @@ func checkRestoreAuditKey(m *dr.Manifest) error {
 	got := dr.PubFingerprint(k.priv.Public().(ed25519.PublicKey))
 	if got == want.PubSHA256 {
 		return nil
+	}
+	// A backup from before a rotation of the audit key: the key in effect continues the one
+	// that signed it, and its history verifies the restored ledger.
+	for _, prior := range k.priors {
+		if dr.PubFingerprint(prior) == want.PubSHA256 {
+			return nil
+		}
 	}
 	if carried {
 		return fmt.Errorf("this backup carries its audit key (sha256 %s), and %s gives this command another (sha256 %s): run it without %s, or with the key the source signed with; nothing was restored",

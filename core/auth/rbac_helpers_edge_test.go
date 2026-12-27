@@ -124,15 +124,15 @@ func TestRoleRankCoversAndPermissionInvariants(t *testing.T) {
 		if !RoleGrants(RoleMember, "sessions:run:write") {
 			t.Fatal("member must hold sessions:run:write")
 		}
-		// ConfinementRemoves includes recon perms and refused session collection writes.
-		for _, p := range []Permission{"accessgraph:read", "accessmap:graph:read", "accessmap:drift:read", "authz:read"} {
-			if !IsAccessGraphReconPerm(p) || !ConfinementRemoves(p) {
+		// ConfinementRemoves includes the organization's reads and refused session collection writes.
+		for _, p := range []Permission{"accessgraph:read", "accessmap:graph:read", "accessmap:drift:read", "authz:read", "audit:read", "token:read"} {
+			if !IsOrganizationWideRead(p) || !ConfinementRemoves(p) {
 				t.Fatalf("expected %q to be removed under confinement", p)
 			}
 		}
-		for _, p := range []Permission{"sessions:own-account:write", "sessions:profile:write"} {
-			if IsAccessGraphReconPerm(p) || !ConfinementRemoves(p) {
-				t.Fatalf("expected %q to be confinement-refused (not recon)", p)
+		for _, p := range []Permission{"sessions:profile:write", "sessions:provider:admin"} {
+			if IsOrganizationWideRead(p) || !ConfinementRemoves(p) {
+				t.Fatalf("expected %q to be confinement-refused (not a read of the organization)", p)
 			}
 		}
 		if ConfinementRemoves("agent:read") {

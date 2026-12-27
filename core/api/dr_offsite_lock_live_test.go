@@ -78,13 +78,13 @@ func TestDROffsiteScheduleLiveWriteOnlyCredential(t *testing.T) {
 	// The bucket the script creates has Object Lock without a default retention:
 	// the engine's unlocked puts land, and the console is told so.
 	writer := &drOffsite{Endpoint: endpoint, Bucket: lockBucket, Region: "us-east-1", Prefix: "engine", CredentialRef: "store:dr/writer"}
-	lock, err := s.replicateScheduledBackup(ctx, writer, bundle("a-old.drbundle"), time.Now())
+	lock, err := s.replicateScheduledBackup(ctx, writer, bundle("a-old.drbundle"), time.Now(), true)
 	if err != nil || lock != "no_default" {
 		t.Fatalf("first copy: lock=%q err=%v, want no_default and no error", lock, err)
 	}
 	time.Sleep(1100 * time.Millisecond) // LastModified has one-second resolution.
 	writer.GFS = drGFS{KeepLast: 1}
-	_, err = s.replicateScheduledBackup(ctx, writer, bundle("b-new.drbundle"), time.Now())
+	_, err = s.replicateScheduledBackup(ctx, writer, bundle("b-new.drbundle"), time.Now(), true)
 	if err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("retention DELETE with the write-only credential: %v, want the bucket's 403", err)
 	}
@@ -104,7 +104,7 @@ func TestDROffsiteScheduleLiveWriteOnlyCredential(t *testing.T) {
 	}
 
 	unlocked := &drOffsite{Endpoint: endpoint, Bucket: "dr-qualification", Region: "us-east-1", Prefix: "engine", CredentialRef: "store:dr/root"}
-	if lock, err := s.replicateScheduledBackup(ctx, unlocked, bundle("c.drbundle"), time.Now()); err != nil || lock != "none" {
+	if lock, err := s.replicateScheduledBackup(ctx, unlocked, bundle("c.drbundle"), time.Now(), true); err != nil || lock != "none" {
 		t.Fatalf("bucket without Object Lock: lock=%q err=%v, want none", lock, err)
 	}
 }

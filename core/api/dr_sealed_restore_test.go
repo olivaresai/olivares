@@ -132,6 +132,25 @@ func TestConsoleRestoreWarnsOnlyForABundleWhoseSnapshotIsNotEncrypted(t *testing
 	}
 }
 
+// The notes of a console restore carry every line about what the bundle does not hold.
+func TestConsoleRestoreSaysWhatTheBundleDoesNotHold(t *testing.T) {
+	consoleRestoreNotCarried = func(m *dr.Manifest) []string {
+		if m == nil || m.EngineKind != "sqlite" {
+			t.Errorf("asked about %+v, want the restored bundle's manifest", m)
+		}
+		return []string{"it lacks a folder", "it lacks two files"}
+	}
+	t.Cleanup(func() { consoleRestoreNotCarried = nil })
+	bundle, _ := buildTestBundle(t)
+	job, _, _, _ := runConsoleRestoreBundle(t, bundle, false, false)
+	if job.Status != drJobCompleted {
+		t.Fatalf("restore job: status=%q phase=%q error=%q", job.Status, job.Phase, job.Error)
+	}
+	if !strings.Contains(job.Notes, ". Warning: it lacks a folder. Warning: it lacks two files") {
+		t.Fatalf("the notes do not say what the bundle lacks: %s", job.Notes)
+	}
+}
+
 // An altered sealed snapshot is refused while the bundle is still in the scratch
 // directory: the live store and the signing key stay as they were.
 func TestConsoleRestoreRefusesAnAlteredSealedSnapshotBeforeTouchingTheLiveStore(t *testing.T) {

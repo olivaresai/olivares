@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -78,11 +79,66 @@ func (s *SetupToken) EnsureAs(uid, gid int) (plaintext string, created bool, err
 		return "", false, fmt.Errorf("secure: read entropy: %w", err)
 	}
 	token := setupPrefix + setupB32.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(token))
-	if err := writeSecretAs(s.path, []byte(setupB32.EncodeToString(sum[:])+"\n"), uid, gid); err != nil {
+	// Of servers that start together on one data directory only one shows a token: the one that counts.
+	made, err := createOnce(s.path, setupTokenRecord(token), keyFilePerm, uid, gid)
+	if err != nil || !made {
 		return "", false, err
 	}
 	return token, true, nil
+}
+
+// setupTokenRecord is what the token file holds of token: its hash.
+func setupTokenRecord(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return []byte(setupB32.EncodeToString(sum[:]) + "\n")
+}
+
+// Choose puts in force the setup token the deployment chose, so that the person who installs
+// has it already instead of reading a minted one from the engine's output. Only its hash is
+// stored, as for a minted token, and it replaces any other token in force. A token somebody
+// else could guess is refused with ErrSetupTokenGuessable: whoever presents it first becomes
+// the administrator.
+func (s *SetupToken) Choose(token string) error {
+	if why := guessableSetupToken(token); why != "" {
+		return fmt.Errorf("%w: %s", ErrSetupTokenGuessable, why)
+	}
+	if s.Verify(token) {
+		return nil
+	}
+	return writeSecret(s.path, setupTokenRecord(token))
+}
+
+// ErrSetupTokenGuessable is Choose's refusal; the text after it says why and never holds the token.
+var ErrSetupTokenGuessable = errors.New("the setup token can be guessed")
+
+// chosenSetupTokenMin is the shortest token a deployment may choose: 32 characters carry 128
+// bits even in hexadecimal, the smallest alphabet the generators of deployment platforms use.
+const chosenSetupTokenMin = 32
+
+// placeholderToken matches what templates and examples write where a generated value belongs.
+var placeholderToken = regexp.MustCompile(`(?i)change.?(me|this)|replace.?(me|this|with)|your[-_ .]|placeholder|example|password`)
+
+// guessableSetupToken says why token must not be the setup token, or "".
+func guessableSetupToken(token string) string {
+	if len(token) < chosenSetupTokenMin {
+		return fmt.Sprintf("it is shorter than %d characters", chosenSetupTokenMin)
+	}
+	if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "it has a space or a character outside ASCII"
+	}
+	if placeholderToken.MatchString(token) {
+		return "it is a placeholder"
+	}
+	// A word written several times, or a series such as 0123456789, goes from one character to
+	// the next in few different ways; random characters hardly ever repeat one.
+	steps := map[[2]int]bool{}
+	for i := 2; i < len(token); i++ {
+		steps[[2]int{int(token[i-1]) - int(token[i-2]), int(token[i]) - int(token[i-1])}] = true
+	}
+	if len(steps) < chosenSetupTokenMin/2 {
+		return "it repeats itself or follows a series"
+	}
+	return ""
 }
 
 // ErrSetupTokenUnreadable is Match's refusal when the token file exists but this

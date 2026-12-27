@@ -85,6 +85,27 @@ func TestWriteDRStatusCoverage(t *testing.T) {
 			wantAbsent: []string{"Same disk:"},
 		},
 		{
+			name: "a backup and restore test failed with unknown_content name each path and what to do",
+			status: drStatus{
+				LastRun:                  "2026-12-14T02:00:00Z",
+				LastRunStatus:            "failed",
+				LastRunFailureReason:     "unknown_content",
+				LastRunUnknownContent:    []string{"/var/lib/olivares/stray-notes.txt"},
+				VerifyCron:               "0 3 * * 0",
+				LastVerify:               "2026-12-14T03:00:00Z",
+				LastVerifyStatus:         "failed",
+				LastVerifyFailureReason:  "unknown_content",
+				LastVerifyUnknownContent: []string{"/var/lib/olivares/stray-notes.txt", "/var/lib/olivares/old-exports"},
+			},
+			wantContain: []string{
+				"Last backup: 2026-12-14T02:00:00Z failed",
+				"The bundle does not carry /var/lib/olivares/stray-notes.txt of the data directory",
+				"OLIVARES_DR_LEAVE_OUT=stray-notes.txt in the environment",
+				"Restore test: 0 3 * * 0 (UTC); last 2026-12-14T03:00:00Z failed",
+				"OLIVARES_DR_LEAVE_OUT=stray-notes.txt,old-exports",
+			},
+		},
+		{
 			name: "enabled without retention or next run and same disk warning",
 			status: drStatus{
 				Enabled:       true,

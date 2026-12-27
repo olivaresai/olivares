@@ -122,6 +122,9 @@
   "Health, SLA & uptime": {
     "ja": "ヘルス・SLA・稼働時間"
   },
+  "High availability": {
+    "ja": "高可用性"
+  },
   "Limits": {
     "ja": "限界"
   },

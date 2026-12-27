@@ -1,16 +1,20 @@
 {
   "data": [
     {
+      "type": "external_key",
       "id": "ekey_prod_kms",
-      "name": "prod-cmek",
-      "status": "active",
-      "in_use": true,
-      "provider_config": { "type": "aws_kms" },
-      "last_validated_at": "2026-06-05T09:00:00Z",
-      "created_at": "2025-12-01T00:00:00Z"
+      "display_name": "prod-cmek",
+      "geo": "us",
+      "attachment": { "type": "attached" },
+      "provider_config": {
+        "type": "aws",
+        "kms_arn": "arn:aws:kms:us-east-1:111122223333:key/abcd1234-5678-90ab-cdef-000011112222",
+        "region": "us-east-1"
+      },
+      "created_at": "2025-12-01T00:00:00Z",
+      "updated_at": "2026-06-05T09:00:00Z",
+      "user_profile_id": null
     }
   ],
-  "has_more": false,
-  "first_id": "ekey_prod_kms",
-  "last_id": "ekey_prod_kms"
+  "next_page": null
 }

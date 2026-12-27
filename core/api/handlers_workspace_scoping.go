@@ -310,6 +310,11 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, m
 	writeJSON(w, http.StatusCreated, dto)
 }
 
+// errDepartmentNotDelegated refuses a department under a parent the caller does not
+// administer. It names the grant that is missing: the role an administrator holds in
+// their department opens its other pages, so a bare refusal here reads as a defect.
+var errDepartmentNotDelegated = auth.ClientErrorf(errForbidden, "creating a department under another one takes an admin grant on that parent department")
+
 // createWorkspaceUnder creates ws under ws.ParentID through the Business
 // department service, for the owner or an administrator of that parent.
 func (s *Server) createWorkspaceUnder(w http.ResponseWriter, r *http.Request, p auth.Principal, tenant model.TenantID, ws model.Workspace) {
@@ -318,16 +323,10 @@ func (s *Server) createWorkspaceUnder(w http.ResponseWriter, r *http.Request, p 
 		s.writeError(w, r, ErrDepartmentsUnavailable)
 		return
 	}
-	// A member confined to a department is no tenant owner whatever its role. Its
-	// own role of admin or above is not the grant that delegates (where a department
-	// sits is the organization's decision, as before); an admin grant on the parent
-	// is, and it creates under the department it administers and nowhere else.
-	_, confined := p.ConfinedWorkspaceIn(tenant)
-	if role, _ := p.RoleIn(tenant); confined && auth.RoleGrants(role, auth.PermRBACAdmin) {
-		s.writeError(w, r, errForbidden)
-		return
-	}
-	if confined || !isOwner(p, tenant) {
+	// A member confined to a department is no tenant owner whatever its role, and that
+	// role is not the grant that delegates: an admin grant on the parent is, and it
+	// creates under the department it administers and nowhere else.
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined || !isOwner(p, tenant) {
 		admin := false
 		if s.workspaceAdmin != nil {
 			var err error
@@ -337,7 +336,7 @@ func (s *Server) createWorkspaceUnder(w http.ResponseWriter, r *http.Request, p 
 			}
 		}
 		if !admin {
-			s.writeError(w, r, errForbidden)
+			s.writeError(w, r, errDepartmentNotDelegated)
 			return
 		}
 	}

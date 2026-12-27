@@ -7,14 +7,18 @@ package sandboxrt
 import (
 	"bufio"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // fakeResolver pins hostname→IP resolution so the anti-rebind matching is testable
@@ -114,6 +118,26 @@ func TestEgressPortScope(t *testing.T) {
 	}
 }
 
+// In air-gap mode a job's tunnel is held to the fence, as its plain requests are: an outside
+// address the job's own allowlist names is refused before the dial, and this server is reached.
+func TestAirgapHoldsForASandboxTunnel(t *testing.T) {
+	t.Setenv(airgap.EnvAirgap, "1")
+	_, host, port := startTarget(t, "x")
+	p, err := startEgressProxy(EgressPolicy{Allow: []EgressRule{{Host: host, Ports: []int{port}}, {Host: "192.0.2.10"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	before := airgap.TotalEgressBlocked()
+	status := connectStatus(t, p.authority(), "192.0.2.10:443")
+	if refused := airgap.TotalEgressBlocked() - before; status != http.StatusBadGateway || refused != 1 {
+		t.Errorf("CONNECT to an outside address = %d, %d dials refused by the fence; want 502 and 1", status, refused)
+	}
+	if status := connectStatus(t, p.authority(), net.JoinHostPort(host, strconv.Itoa(port))); status != http.StatusOK {
+		t.Errorf("CONNECT to this server = %d, want 200", status)
+	}
+}
+
 // TestMatchesAntiRebind proves the rebind-safe CIDR rule: a hostname resolving to
 // ANY IP outside the allowed CIDR is denied; one fully inside is allowed.
 func TestMatchesAntiRebind(t *testing.T) {
@@ -184,6 +208,94 @@ func TestForwardDialsPinnedIPNoReResolve(t *testing.T) {
 	}
 	if res.n != 1 {
 		t.Fatalf("resolver consulted %d times, want exactly 1 (resolve-once + pinned dial)", res.n)
+	}
+}
+
+// A target may answer without reading its request. The answer arrives whole also when the
+// instance closes its own connection after it, as the runners' probes do: a target that is told to
+// close would reset the connection over the unread request, and its answer would be cut.
+func TestAForwardedAnswerIsWholeWhenItsRequestIsNotRead(t *testing.T) {
+	const size = 4 << 20
+	var connections atomic.Int64
+	target := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, size))
+	}))
+	target.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			connections.Add(1)
+		case http.StateClosed:
+			connections.Add(-1)
+		}
+	}
+	target.Start()
+	defer target.Close()
+	p, err := startEgressProxy(EgressPolicy{Allow: []EgressRule{{CIDR: "127.0.0.0/8"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	pu, err := url.Parse("http://" + p.authority())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu), DisableKeepAlives: true}}
+	for range 5 {
+		resp, err := client.Post(target.URL, "application/json", strings.NewReader(strings.Repeat("a", 64<<10)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if n != size || err != nil {
+			t.Fatalf("answer of %d bytes, error %v; want the %d bytes the target sent", n, err, size)
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); connections.Load() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the proxy keeps %d connections to the target open after its answers", connections.Load())
+		}
+	}
+}
+
+// A target may answer while its request is still on the way. The proxy carries both at once.
+func TestAForwardedAnswerMayStartBeforeItsRequestEnds(t *testing.T) {
+	// Both parts are larger than the buffers on the way, so that they arrive before the rest.
+	early, first, rest := strings.Repeat("a", 64<<10), strings.Repeat("b", 8<<10), "the rest"
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		duplex := http.NewResponseController(w)
+		_ = duplex.EnableFullDuplex()
+		_, _ = io.WriteString(w, early)
+		_ = duplex.Flush()
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer target.Close()
+	p, err := startEgressProxy(EgressPolicy{Allow: []EgressRule{{CIDR: "127.0.0.0/8"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	conn, err := net.Dial("tcp", p.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	_, _ = io.WriteString(conn, "POST "+target.URL+"/ HTTP/1.1\r\nHost: "+strings.TrimPrefix(target.URL, "http://")+
+		"\r\nContent-Length: "+strconv.Itoa(len(first)+len(rest))+"\r\n"+proxyCredential(p.authority())+"\r\n"+first)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodPost})
+	if err != nil {
+		t.Fatalf("no answer before the end of the request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	start := make([]byte, 1<<10)
+	if _, err := io.ReadFull(resp.Body, start); err != nil {
+		t.Fatalf("the start of the answer: %v", err)
+	}
+	_, _ = io.WriteString(conn, rest)
+	end, err := io.ReadAll(resp.Body)
+	if got := string(start) + string(end); err != nil || got != early+first+rest {
+		t.Fatalf("answer of %d bytes, error %v; want the %d bytes the target sent", len(got), err, len(early+first+rest))
 	}
 }
 

@@ -65,7 +65,9 @@ export function XScroll({
         aria-label={keyboardScrollable ? accessibleLabel : undefined}
         tabIndex={keyboardScrollable ? 0 : undefined}
         className={cn(
-          'overflow-x-auto',
+          // `relative`: a visually hidden heading is `absolute`, and a box that does not
+          // contain it does not clip it, so it widens the page.
+          'relative overflow-x-auto',
           keyboardScrollable && 'focus-ring',
           className,
         )}

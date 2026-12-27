@@ -197,10 +197,7 @@ MCP 内省源列出一个服务器的工具、资源和提示词，并从每个�
 
 ## 这在哪里运行
 
-数据平面——运行这些源的采集器——**始终运行在客户基础设施上**，无论服务器是单个 self-hosted
-二进制、分布式部署，还是 air-gapped。源在本地观测，引擎进行摄取。产品没有强制遥测，默认也不向厂商发起出站调用。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的
-SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。部署拓扑参见 [自托管](/zh/how-to/self-hosting/) 与
-[气隙安装](/zh/how-to/air-gap-install/)。
+运行这些源的采集器**始终运行在你自己的基础设施上**，无论服务器是单个二进制文件、分布式部署，还是隔离网络部署。没有强制遥测。Olivares AI Community 从不连接 Olivares AI。在线购买的 Olivares AI Engineer 和 Olivares AI Business 会通过 `licenses.olivares.ai` 续订许可证；Olivares AI Enterprise 合同可以包含无需任何连接的许可证。[哪些内容会离开你的网络](/zh/explanation/security/security-model/#自托管由客户决定什么会跨越其边界)列出了所有情况。部署拓扑参见[自托管](/zh/how-to/self-hosting/)与[气隙安装](/zh/how-to/air-gap-install/)。
 
 ## 相关
 

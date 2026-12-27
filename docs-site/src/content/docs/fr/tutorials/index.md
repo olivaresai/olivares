@@ -1,12 +1,14 @@
 ---
 title: "Tutoriels"
-description: "Parcours d’apprentissage étape par étape de l’installation initiale à votre première session gouvernée et carte d’accès."
+description: "Installez Olivares AI étape par étape et démarrez une première session."
 ---
 
-Les tutoriels sont orientés apprentissage : suivez-les de bout en bout pour déployer Olivares AI et voir votre premier graphe en direct.
+Suivez un tutoriel du début à la fin.
 
-- [De zéro à votre première session](/fr/tutorials/zero-to-graph/) - Parcourez une première session complète et inspectez le graphe d’accès obtenu.
-- [Installation sur un nœud unique](/fr/tutorials/getting-started/single-node/) - Déployez un serveur mono-nœud avec SQLite pour l’évaluation ou les petites équipes.
-- [Docker Compose](/fr/tutorials/getting-started/docker-compose/) - Exécutez Olivares AI et ses services associés avec Docker Compose.
-- [Kubernetes](/fr/tutorials/getting-started/kubernetes/) - Déployez Olivares AI dans un cluster Kubernetes.
-- [Installation hors ligne (air-gapped)](/fr/tutorials/getting-started/air-gapped/) - Installez et activez la licence d’Olivares AI dans un environnement déconnecté.
+- [De zéro à votre première session](/fr/tutorials/zero-to-graph/) : une machine Linux, du code source à une première session et à un registre vérifié.
+- [Un seul serveur](/fr/tutorials/getting-started/single-node/) : un serveur Linux, avec systemd et SQLite.
+- [Docker Compose](/fr/tutorials/getting-started/docker-compose/) : le serveur dans des conteneurs, avec SQLite ou PostgreSQL et des sauvegardes.
+- [Kubernetes](/fr/tutorials/getting-started/kubernetes/) : un cluster, avec Helm. Olivares AI Business.
+- [Site sans internet](/fr/tutorials/getting-started/air-gapped/) : un réseau sans accès à internet. Olivares AI Enterprise.
+
+Pour installer le serveur en quelques commandes, utilisez le [démarrage rapide](/fr/start/quickstart/).

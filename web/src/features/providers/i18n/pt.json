@@ -19,15 +19,16 @@
     "kind": "Tipo",
     "key": "Chave",
     "lastRotated": "Última rotação",
-    "usedBy": "Usada por",
-    "usedByUnread": "Não foi possível ler que perfis usam cada chave.",
-    "usedByPartial": "Alguns perfis não foram lidos: uma chave pode ser usada por mais perfis do que os mostrados.",
+    "usedBy": "Contas",
+    "usedByUnread": "Não foi possível ler que contas usam cada chave.",
+    "usedByPartial": "Algumas contas não foram lidas: uma chave pode ser usada por mais contas do que as mostradas.",
     "state": "Estado",
     "connection": "Ligação",
     "actions": "Ações",
     "spend": "Gasto, 30 dias",
     "spendUnread": "Não foi possível ler o que cada chave gastou.",
-    "spendOwn": "O seu gasto, 30 dias"
+    "spendOwn": "O seu gasto, 30 dias",
+    "usedByNone": "Nenhuma"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,20 @@
     "okHint": "O fornecedor respondeu e aceitou esta credencial.",
     "refusedHint": "O fornecedor respondeu e rejeitou esta credencial. Rode-a.",
     "unreachableHint": "O endpoint não respondeu. Isto não diz nada sobre a credencial.",
-    "models": "{{n}} modelos",
     "latency": "{{ms}} ms",
     "at": "Testado {{when}}",
     "cause": "Motivo: {{detail}}",
     "local": {
       "neverHint": "Este endpoint não foi testado. O registo não é evidência de que funciona.",
       "okHint": "O endpoint local respondeu e listou os seus modelos.",
+      "noModel": "Ainda sem modelos",
+      "noModelHint": "O Ollama respondeu, mas ainda não tem nenhum modelo. No computador onde está a correr, transfira um com «ollama pull» e o nome do modelo e depois teste a ligação.",
       "refusedHint": "O endpoint recusou o pedido de metadados. Verifique as suas definições de acesso.",
       "unreachableHint": "O endpoint local não respondeu. Verifique o seu endereço e a sua disponibilidade."
-    }
+    },
+    "models_one": "{{count}} modelo",
+    "models_many": "{{count}} modelos",
+    "models_other": "{{count}} modelos"
   },
   "actions": {
     "test": "Testar ligação",
@@ -220,13 +225,13 @@
     }
   },
   "spend": {
-    "notReported": "Não comunicado",
+    "notReported": "Custo não comunicado",
     "none": "Sem sessões",
     "ownNone": "Nenhuma sua"
   },
   "organization": {
     "choice": "Chave da organização",
-    "choiceHint": "Não é de ninguém: só os administradores a usam até que você a partilhe com todos ou a atribua. Sem marcar, a chave é só sua.",
+    "choiceHint": "Não é de ninguém: partilhada por predefinição com todas as pessoas deste servidor; pode deixar de a partilhar a qualquer momento. Sem marcar, a chave é só sua.",
     "share": "Partilhar com todos",
     "unshare": "Deixar de partilhar",
     "sharedDone": "Partilhada com todos no servidor",
@@ -235,7 +240,11 @@
     "departmentBadge": "Do departamento",
     "sharedBadge": "Partilhado",
     "departmentChoice": "Fornecedor do departamento",
-    "departmentChoiceHint": "Sem proprietário único: gerido pelos administradores e pelo helpdesk até ser partilhado ou atribuído a um departamento."
+    "departmentChoiceHint": "Sem proprietário único: partilhado por predefinição com todas as pessoas neste servidor até ser atribuído a um departamento ou deixar de ser partilhado. Desmarcado, o fornecedor é apenas seu.",
+    "unsharedNotice": "Estes fornecedores da organização permanecem apenas para administradores até serem partilhados uma vez: {{names}}.",
+    "sharedOpenNotice": "Estas chaves estão partilhadas com todas as pessoas no servidor: {{names}}; atribua uma a um departamento para a restringir.",
+    "sharedOpenNoticeEngineer": "Estas chaves estão partilhadas com todas as pessoas no servidor: {{names}}; deixe de partilhar uma chave para a limitar aos administradores.",
+    "dismissNotice": "Dispensar"
   },
   "ownerless": {
     "note": "No Olivares AI Community, uma chave de fornecedor sem proprietário é usada só pelos administradores; cada pessoa adiciona aqui o seu próprio fornecedor, e o Olivares AI Engineer partilha uma chave com todos.",

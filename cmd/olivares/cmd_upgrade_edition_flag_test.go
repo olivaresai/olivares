@@ -46,7 +46,7 @@ func TestUpgradeEditionBusinessMovesACommunityBuildToBusiness(t *testing.T) {
 			if err != nil {
 				t.Fatalf("upgrade --edition %s: %v", edition, err)
 			}
-			if !strings.Contains(out, "edition:   community -> enterprise") {
+			if !strings.Contains(out, "edition:   Community -> Enterprise") {
 				t.Errorf("the plan does not name the move:\n%s", out)
 			}
 			if got := runsVersion(t, target); !strings.Contains(got, "enterprise witness") {

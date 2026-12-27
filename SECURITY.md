@@ -36,8 +36,12 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| Latest published release (<!-- release -->`1.0.5`<!-- /release -->) | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.6`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
+
+**No release installs itself on a system as shipped, a security release included.**
+[Automatic updates](https://docs.olivares.ai/how-to/install-from-packages/#automatic-updates) says how to turn that on with each package
+manager, and at what hour the service then restarts.
 
 This table grows into a real support matrix as releases accumulate.
 
@@ -63,11 +67,20 @@ What the boundary enforces on every non-offline native session and folder termin
   resolved IP at dial time and refreshed every second, failing closed if the host's
   interfaces cannot be read) to: the server's own loopback (`127.0.0.0/8`, `::1`,
   unspecified addresses), cloud metadata services (`169.254.169.254`, `fd00:ec2::254`,
-  `100.100.100.200`), all other link-local addresses (`169.254.0.0/16`, `fe80::/10`),
-  every address on the server's own interfaces, and container bridge or Compose networks
-  attached to the engine. Only explicitly declared engine endpoints (hook/MCP relays, a
-  configured inference gateway or a local provider record) are reachable through the
-  session relay.
+  `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`,
+  `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), all other
+  link-local addresses (`169.254.0.0/16`, `fe80::/10`), every address on the server's own
+  interfaces, and container bridge or Compose networks attached to the engine. Where the
+  server's `/etc/resolv.conf` names one of these metadata addresses as its DNS resolver,
+  as some clouds do, port 53 of that address stays reachable, and nothing else of it.
+  Only explicitly declared engine endpoints (hook/MCP relays, a configured inference
+  gateway or a local provider record) are reachable through the session relay, and none
+  of them at a metadata address.
+- **A loopback of the session's own.** Inside the session's network namespace,
+  `127.0.0.1`, `localhost` and `::1` are the session's: a server that the agent starts
+  listens there, and the session's `NO_PROXY` names exactly these hosts, so its tools reach
+  that server without the proxy. The server's loopback is in another namespace and stays
+  refused, directly and through the proxy.
 - **No host Unix sockets or namespace escapes.** The tool and its descendants receive a
   seccomp filter (`modules/sessions/egress/seccomp_linux.go`) that denies `AF_UNIX`
   `socket` creation (ssh-agent, gpg-agent, Docker socket), non-IP socket families,
@@ -95,6 +108,13 @@ What the boundary enforces on every non-offline native session and folder termin
     its seccomp filter denies `unshare` and `setns`, and Landlock denies it `mount`,
     `umount2` and `pivot_root`. Without the device (a host without TUN, a container run
     without `--device /dev/net/tun`), sessions keep the HTTP and HTTPS route only.
+  - **`/dev` in a per-user install.** The unit that `install.sh --user` writes has no
+    `PrivateDevices=`. systemd's user manager may not create device nodes, so its private
+    `/dev` has a `/dev/ptmx` that no process can open, and no session terminal starts. Without
+    the line the engine sees the host's `/dev`, with the access that the account itself has
+    there. A session is still limited by its own Landlock rules: `/dev/null`, `/dev/zero`,
+    `/dev/full`, `/dev/random`, `/dev/urandom`, `/dev/tty`, `/dev/ptmx`, `/dev/pts` and
+    `/dev/shm`. The packages' unit and `install-service.sh --system` keep the line.
 - **Offline sessions.** Stopped-session Git commands and terminals of stopped sessions
   run with `Offline` policy inside the same namespace boundary and reach no external host.
 - **Server-held provider keys and granted secrets.** For sessions bound to a stored
@@ -123,9 +143,8 @@ What the boundary enforces on every non-offline native session and folder termin
   refused on those declared destinations.
 - **Tool-specific policy rules and `git_read`.** OpenCode on its own sign-in declares
   its sign-in hosts (`opencode.ai` and `models.opencode.ai` for Zen/Go; `chatgpt.com`,
-  `auth.openai.com` and `models.opencode.ai` for ChatGPT), exempts its pinned local ACP
-  port on `127.0.0.1` via `NO_PROXY`, and refuses launch when no supported provider can
-  be determined from the requested or configured model. Hook and session MCP endpoints
+  `auth.openai.com` and `models.opencode.ai` for ChatGPT) and refuses launch when no
+  supported provider can be determined from the requested or configured model. Hook and session MCP endpoints
   use an HTTP relay with exact path checks and no `CONNECT` access to the engine API.
   Managed stdio companions inherit the session's policy; operator-configured remote MCP
   services are engine operations outside it. A `git_read` binding mints a short-lived
@@ -136,11 +155,13 @@ What the boundary enforces on every non-offline native session and folder termin
   `--cap-drop=ALL`, `no-new-privileges`, the container runtime's own network (or
   `--network=none` when offline), the same engine-side proxy and key/secret substitution
   reached over a mounted keyed Unix socket, and the same socket seccomp filter. Unbound
-  container launches (`Policy.Open`) on non-SELinux hosts keep the runtime's own network
-  (never the host's loopback) and relay only engine loopback hook/MCP/gateway endpoints
-  over the mounted Unix socket without proxy environment variables or the socket filter;
-  on SELinux hosts, an unbound container launch that requires engine loopback endpoints
-  still uses `--network=host`.
+  container launches (`Policy.Open`) keep the runtime's own network too, and relay only
+  engine loopback hook/MCP/gateway endpoints over the mounted Unix socket, without proxy
+  environment variables or the socket filter. SELinux hosts are no exception: no container
+  session uses `--network=host`, so none reaches the server's loopback. The runtime's own
+  network does not refuse the cloud metadata services or the server's other addresses:
+  block both for containers in the server's firewall, and leave port 53 open at an address
+  that the server also uses as its DNS resolver.
 
 For firewall planning, [Network destinations per tool](https://docs.olivares.ai/reference/network-destinations/)
 lists each tool's endpoints and sources. An allowed upstream can itself forward data
@@ -199,10 +220,12 @@ namespaces.
   connection to a socket at a path, and a unit started through either socket would run
   outside the child's confinement); every confined child gets that, and a child that must
   be confined is not started on a host that cannot give it (`olivares doctor` reports it
-  under `session-confinement`). The engine itself holds no
-  capability, so a mount outside that namespace fails. The units set neither
-  `ProtectKernelTunables=` nor `ProtectKernelLogs=`, which cover entries of `/proc`: what that
-  gives up and what keeps the rest is measured in
+  under `session-confinement`). A mount outside that namespace fails, because it needs
+  `CAP_SYS_ADMIN` and the engine does not hold it. The system service holds one capability,
+  `CAP_NET_BIND_SERVICE`, so that the console can listen on a port below 1024 such as 443. The
+  engine passes it to no session, terminal or Git command, and a user service holds none. The
+  units set neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`, which cover entries of
+  `/proc`: what that gives up and what keeps the rest is measured in
   [the section below](#what-a-sessions-own-view-of-processes-changes-in-each-deployment).
 - On kernels with AppArmor's unprivileged user namespace restriction, the deb also
   installs and loads `/etc/apparmor.d/usr.bin.olivares` for `/usr/bin/olivares`.
@@ -227,10 +250,10 @@ namespaces.
   Compose and the documented `docker run` also set `--security-opt systempaths=unconfined`,
   without which no session starts on a server of two or more people; its measured cost is
   in the same section.
-  AppArmor hosts that mediate user namespace creation also need the shipped
-  `deploy/apparmor/olivares-sessions.conf` profile loaded and selected, as the
-  [README install](README.md#install) shows. It retains Docker default restrictions,
-  permits `userns` and `mount` for the engine container, and refuses the paths Docker masks.
+  Where Docker uses AppArmor, the shipped `deploy/apparmor/olivares-sessions.conf` profile
+  must also be loaded and selected, as the [Docker install](docs/INSTALL-OTHER-WAYS.md#docker) shows. It
+  retains Docker default restrictions, permits user namespaces and `mount` for the engine
+  container, and refuses the paths Docker masks.
 - Both settings apply to every process the engine starts, including sessions outside
   this boundary and stdio MCP servers, so those may also create user, network, mount, PID
   and IPC namespaces. Inside a bound session the seccomp filter denies it again.
@@ -295,8 +318,8 @@ What the two lines gave outside `/proc`, and what holds it now:
   read-only. `ReadOnlyPaths=` names the three, with the same result (measured as root in the
   unit: a new directory in each is refused with `EROFS`). `/sys` itself was writable in the
   unit with `ProtectKernelTunables=` too, so nothing changed there.
-- `ProtectKernelLogs=` hid `/dev/kmsg` and filtered `syslog(2)`. The unit has no `/dev/kmsg`
-  (`PrivateDevices=`), and its system call filter has no `syslog`: with
+- `ProtectKernelLogs=` hid `/dev/kmsg` and filtered `syslog(2)`. The system unit has no
+  `/dev/kmsg` (`PrivateDevices=`), and its system call filter has no `syslog`: with
   `kernel.dmesg_restrict=0`, `dmesg` from the engine's context and from inside a session is
   killed by the filter, with the line and without it.
 
@@ -310,10 +333,13 @@ What the engine's user gains, from the engine's context and from inside a sessio
 | a read of `/proc/acpi`, `/proc/interrupts`, `/proc/keys`, `/proc/scsi`, `/proc/bus`, `/proc/fs`, `/proc/irq`, `/proc/sys` | allowed | allowed, unchanged |
 
 The read-only mounts over `/proc/sys`, `/proc/irq`, `/proc/bus`, `/proc/fs` and
-`/proc/sysrq-trigger` are gone. For the engine's user, which holds no capability, the files'
-owner and mode refuse the same writes. A process that ran as root in the unit could write
-them (measured); the unit starts none (`User=olivares`, `NoNewPrivileges=true`, an empty
-capability bounding set).
+`/proc/sysrq-trigger` are gone. For the engine's user, the files' owner and mode refuse the same
+writes: its one capability, `CAP_NET_BIND_SERVICE`, gives no access to files. A process that ran
+as root in the unit could write them (measured). The engine and the programs that it starts run as
+`olivares` and cannot gain root from a set-user-ID program (`User=olivares`,
+`NoNewPrivileges=true`, and no other capability in the bounding set). Two short commands of the
+unit do run as root, and both end before the engine starts:
+[What the Linux packages run as root](#what-the-linux-packages-run-as-root) describes them.
 
 ### The container
 
@@ -353,16 +379,42 @@ host without AppArmor, or another profile), the engine logs a warning when it st
 `olivares doctor` warns under `session-confinement`, with the paths of the right-hand column
 and the profile to select.
 
-Docker's default AppArmor profile, which stays in force where the install block does not load
-the session profile, refuses every mount of the view: the session is not started, and the
-refusal names the session profile. The session profile uses an AppArmor 4 rule and was
-measured on AppArmor 4 only.
+Docker's default AppArmor profile, which stays in force where nobody loads the session profile,
+refuses every mount of the view: on a server of two or more people the session is not started, and
+the refusal names the session profile. It also refuses the mounts that make everything a session may
+not write read-only. On a server of one person, on a host that still allows user namespaces, the
+session then starts with Landlock alone, as in 1.0.5<!-- release-fixed -->, and the engine's log, the session's record,
+`olivares doctor` and the console's security page say so; `OLIVARES_SESSION_CONFINEMENT=required`
+refuses it instead. Docker before 29.5 refuses the user namespace too on a host such as Debian 13
+(measured with Docker 28.5.0): no session starts there without the session profile, on a server of
+one person either. The session profile loads with AppArmor 3 and 4: measured on Debian 12 (3.0.8),
+Ubuntu 24.04 (4.0.1) and Debian 13 (4.1.0).
 
-Not measured, and not supported for a server of two or more people: a Docker host
-with AppArmor 3 (Debian 12, Ubuntu 22.04), a Docker host that SELinux confines, Podman,
-rootless Docker, Docker Desktop and Kubernetes. On each of them a server with a single person
-runs its sessions, and a second person's session is refused with the reason where the view
-cannot be built.
+Measured with one person and with two, with the install steps of this version: Docker with AppArmor 3
+(Debian 12, Ubuntu 22.04) starts both persons' sessions. Rootless Podman (Debian 13, and AlmaLinux 9
+and 10 with SELinux) and Kubernetes (k3s on Debian 13, with the session seccomp profile) run the
+sessions of a server of one person and refuse a second person's with the reason: they are not
+supported for a server of two or more people. An unprivileged LXC container (Debian 13) is the same with
+`nesting` on. With `nesting` off, and on Kubernetes with the runtime's default seccomp profile, no
+session starts. On Kubernetes with the session seccomp profile and without the session AppArmor profile,
+a host with AppArmor refuses the read-only mounts too, and the session of a server of one person starts
+with Landlock alone; with both profiles it has its read-only mounts.
+
+A server of two or more people starts no session on a host that refuses those mounts, and the refusal
+names the setting that allows them.
+
+A network mount that does not answer when a session starts (measured with NFS 4.2 on Debian 12 and 13
+and Ubuntu 24.04) does not hold the session back: that mount stays as the server has it, Landlock alone
+keeps the session from what it may not write there, and the session's record names the mount. A session
+that must keep a path on that mount read-only is not started, and the next one tries again.
+
+SELinux also decides which mounts of a container may be made read-only. Podman started plainly, or with
+`--read-only` and the session seccomp profile, gives a session its read-only mounts. With that profile
+and no `--read-only`, or with `systempaths=unconfined`, it refuses one of them, and the session of a
+server of one person starts with Landlock alone, as with Docker's default AppArmor profile above.
+
+Not measured, and not supported for a server of two or more people: a Docker host that SELinux
+confines, rootless Docker and Docker Desktop.
 
 ### The Server appliance
 
@@ -381,6 +433,53 @@ refused at the first mount; with these rows it builds the view, and a session's 
 process of the engine. The enforcing run on the appliance image itself, with a second
 person's session and a terminal, is still to be made.
 
+## What the Linux packages run as root
+
+The server runs as the user `olivares`. Its systemd unit gives it one capability,
+`CAP_NET_BIND_SERVICE`. With the `.deb` and `.rpm` packages, two start commands of that unit and one
+more service run as root.
+
+### The two start commands of `olivares.service`
+
+systemd runs them with full privileges (the `+` prefix) at each start, and both end before the
+engine starts. Neither one opens a network connection.
+
+- `ExecCondition=+/usr/bin/test ! -e /var/lib/olivares-snapshots/rollback-in-progress` checks that a
+  file does not exist. That file marks a rollback that a power loss interrupted, and the engine does
+  not start while it exists. Only root can read that directory.
+- `ExecStartPre=+/usr/bin/env /usr/bin/olivares __repair-license-owner --data-dir=/var/lib/olivares`
+  gives the license and activation files back to the user `olivares` when a command that ran with
+  `sudo` left root as their owner. It works on a fixed list of files in the data directory. It skips
+  a symbolic link, a file with more than one link and a file whose content is not what it expects,
+  and it changes only the owner and the mode. Its code is `cmd/olivares/cmd_repair_license_owner.go`.
+
+### `olivares-edition-switch.service`
+
+This service replaces the Olivares AI Community package with the licensed package, so that an
+administrator can change the edition from the console. Its code is `core/license/editionswitch`.
+
+- **When it runs.** The package enables `olivares-edition-switch.path`, which starts the service when
+  `/var/lib/olivares/public/license.changed` changes. The server changes that file when someone
+  activates or removes a license, and when the license renews or ends. A server that never had a
+  license does not start the service.
+- **What it trusts.** The user `olivares` can write that file, so the service ignores its content. It
+  checks the signature of the license and of the package credential in
+  `/var/lib/olivares` with the key inside the program, and it follows no symbolic link. Only files
+  that root owns in `/etc/olivares` can add a key or change the address of the license service.
+- **What it changes.** With a valid license, it writes the package repository of Olivares AI and
+  installs `olivares-business` with `apt-get`, `dnf` or `zypper`, with fixed arguments and never an
+  older version than the one that runs. Without a valid license, it turns that repository off and
+  removes no package.
+- **SELinux.** It runs outside the policy that confines the server, because it installs packages.
+- **How to turn it off.** `sudo systemctl disable --now olivares-edition-switch.path`. An update keeps
+  this choice. To change the edition later, run `sudo olivares edition-switch`.
+
+The Arch Linux package has the same files and does not enable them. Olivares AI Server has its own
+service for this and does not use this one.
+
+On Alpine Linux there is no systemd. The OpenRC script prepares the data directory and the log file
+as root and starts the server as `olivares`.
+
 ## Scope
 
 In scope: the code in this repository, the `olivares` engine (`core/`), modules (`modules/`), the embedded web UI (`web/`), the SDK and first-party connectors (`sdk/`, `connectors/`). Issues in the security model itself are explicitly welcome: collector privilege/escape, mTLS handling, multi-tenant isolation, tamper-evidence of the audit ledger, license-key forgery, panel auth, and data-minimization / redaction failures (a persisted secret or payload that should have been dropped).
@@ -392,11 +491,11 @@ Out of scope: third-party dependencies (report upstream; tell us so we can pin/p
 Olivares AI runs on your hosts, so build integrity is part of the trust model, not an afterthought:
 
 - **Signed releases** with cosign / Sigstore, published **SBOMs** (syft), and checksums.
-  Verify every Olivares AI <!-- release -->1.0.5<!-- /release --> artifact with `scripts/verify-release.sh` before use.
+  Verify every Olivares AI <!-- release -->1.0.6<!-- /release --> artifact with `scripts/verify-release.sh` before use.
 - **Minimal, non-root** container images on a digest-pinned AlmaLinux 10 base (the STIG image on UBI 9 minimal), and a single static, memory-safe Go binary, which removes whole classes of C memory-corruption CVEs.
 - **Minimal, pinned dependencies**; no `curl | bash` without checksums.
-- **CI gates:** dependency scanning with `govulncheck` and secret scanning on every change.
-- **Code review:** the review policy for Olivares AI <!-- release -->1.0.5<!-- /release --> is one maintainer and an
+- **CI gates:** secret scanning on every change; dependency scanning with `govulncheck` and the npm registry's advisories on every change to a dependency, on everything every night, and on what ships before a release.
+- **Code review:** the review policy for Olivares AI <!-- release -->1.0.6<!-- /release --> is one maintainer and an
   independent automated review, recorded as `ACCEPT <commit>` at a pull request's exact head before it merges.
   On the public repository, which receives release exports, OpenSSF Scorecard's Code-Review check counts only
   human approvals and its Branch-Protection check reads that repository's settings, so both score low there.
@@ -440,7 +539,7 @@ Actively-exploited vulnerabilities (CISA KEV, or credible in-the-wild reports) a
 
 **How the clock is kept:**
 
-- **Reachability first.** We gate every change on `govulncheck`, whose Go call-graph analysis tells us whether a dependency CVE is actually reachable. Unreachable CVEs are documented in a signed **OpenVEX** statement (`not_affected`, justification `vulnerable_code_not_in_execute_path`) so your scanner isn't lit up by noise: they do not start a remediation clock; reachable ones do.
+- **Reachability first.** Every change to a dependency, every night and every release go through `govulncheck`, whose Go call-graph analysis tells us whether a dependency CVE is actually reachable. Unreachable CVEs are documented in a signed **OpenVEX** statement (`not_affected`, justification `vulnerable_code_not_in_execute_path`) so your scanner isn't lit up by noise: they do not start a remediation clock; reachable ones do.
 - **Scheduled rebuilds.** A weekly job rebuilds the image from the latest patched base, re-scans the result (grype + trivy, reporting the findings that have a fix available), refreshes the SBOM and VEX, and opens an internal tracking issue when remediation is due. The base image is pinned by digest and bumped by automation.
 - **Verifiable output.** Every release, including a patch release, ships signed (cosign), with an SBOM attestation, an OpenVEX document and SLSA Build L3 provenance (via the `slsa-github-generator` reusable workflows). `scripts/verify-release.sh` verifies the signature, the checksums and the provenance; the SBOM and OpenVEX attestations verify against the container image by digest.
 
@@ -481,7 +580,7 @@ out-of-band security release, advisory-feed publishing, and rule-pack rollout) i
 
 For EU Cyber Resilience Act readiness, Article 14 reporting for actively
 exploited vulnerabilities and severe incidents applies from 2026-09-11, and
-from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.5<!-- /release -->,
+from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.6<!-- /release -->,
 Article 14 reporting follows the active EU market-placement schedule documented in
 [`docs/CRA-READINESS.md`](docs/CRA-READINESS.md), with the operational
 authority-reporting procedure (clocks, channel, records, drill) in

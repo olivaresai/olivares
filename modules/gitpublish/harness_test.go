@@ -7,6 +7,7 @@ package gitpublish
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -282,7 +283,32 @@ type fakeGit struct {
 	// "from..to" it was asked.
 	changed      []string
 	changedErr   error
+	pathsErr     error
 	changedAsked []string
+	// each is the answer to ReplayedPaths, asked as "each from..to".
+	each    []string
+	eachErr error
+	// headsAsked records each remote whose branches and tags were asked.
+	headsAsked []gp.RemoteRef
+	headsErr   error
+}
+
+// RemoteHeads answers the fake host's branches.
+func (g *fakeGit) RemoteHeads(_ context.Context, r gp.RemoteRef) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.headsAsked = append(g.headsAsked, r)
+	if g.headsErr != nil {
+		return nil, g.headsErr
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	heads := []string{}
+	for _, sha := range g.host.refs {
+		heads = append(heads, sha)
+	}
+	slices.Sort(heads)
+	return heads, nil
 }
 
 func (g *fakeGit) Fetch(ctx context.Context, repo, source, commit string) error {
@@ -314,7 +340,7 @@ func (g *fakeGit) PathsChanged(_ context.Context, _, _, _ string, paths []string
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.checkedPaths = append(g.checkedPaths, paths...)
-	return g.workflows, nil
+	return g.workflows, g.pathsErr
 }
 
 func (g *fakeGit) ChangedPaths(_ context.Context, _, from, to string, sinceMergeBase bool) ([]string, error) {
@@ -329,6 +355,13 @@ func (g *fakeGit) ChangedPaths(_ context.Context, _, from, to string, sinceMerge
 		return nil, g.changedErr
 	}
 	return g.changed, nil
+}
+
+func (g *fakeGit) ReplayedPaths(_ context.Context, _, from, to string) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.changedAsked = append(g.changedAsked, "each "+from+".."+to)
+	return g.each, g.eachErr
 }
 
 func (g *fakeGit) apply(r gp.PushRequest) gp.Result {
@@ -621,4 +654,6 @@ func (h *harness) balanced() {
 	}
 }
 
-func cleanPublicationScan(context.Context, string, string) ([]string, error) { return nil, nil }
+func cleanPublicationScan(context.Context, string, string, []string) ([]FoundSecret, error) {
+	return nil, nil
+}

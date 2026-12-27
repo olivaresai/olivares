@@ -1,26 +1,264 @@
 ---
 title: "Kubernetes で始める (Helm)"
 description: >-
-  同梱の Helm チャートで Olivares AI を Kubernetes にデプロイする — 安全な
-  シングルノードのデフォルトから、Postgres、共有監査署名鍵を用いた
-  active-passive HA、CronJob による暗号化 DR バックアップ、そして
-  collectors DaemonSet まで。
+  Helm チャートで Olivares AI を Kubernetes にインストールします。組み込み
+  データベースのサーバー 1 台、ライセンス、最初の管理者、続いて PostgreSQL、
+  複数レプリカ、バックアップ、コレクター、モニタリングの設定を説明します。
 sidebar:
   order: 3
 ---
 
-This deployment capability is distributed with Olivares AI Business. See [editions](https://olivares.ai/pricing).
+import { Aside } from '@astrojs/starlight/components'
+
+Helm チャートは [Olivares AI Business](https://olivares.ai/pricing) に含まれます。このチュートリアルでは、組み込みの SQLite
+データベースを永続ボリュームに置いたサーバーを 1 台インストールし、アクティベートしてコンソールを開きます。2 つ目以降の
+セクションは任意です。必要なものだけを追加してください。
+
+必要なもの:
+
+- Kubernetes 1.25 以降のクラスター、`kubectl`、Helm 3
+- カスタマーポータルの **Downloads** ページにある `olivares-chart_<version>.tgz`
+- `activation-key.txt` ファイルに保存したアクティベーションキー
 
 ## 1. デフォルトのインストール (シングルノード、SQLite)
 
+namespace を作成し、アクティベーションキーを Secret に入れます:
+
+```sh
+kubectl create namespace olivares
+kubectl -n olivares create secret generic olivares-activation \
+  --from-file=activation-key=./activation-key.txt
+```
+
+設定をファイル `olivares-values.yaml` に書きます:
+
+```yaml
+license:
+  activationKeySecret: olivares-activation
+```
+
+このファイルを使ってチャートをインストールし、サーバーの起動を待ちます:
+
+```sh
+helm upgrade --install olivares ./olivares-chart_<version>.tgz -n olivares -f olivares-values.yaml
+kubectl -n olivares rollout status statefulset/olivares-core --timeout=10m
+```
+
+このファイルは保管してください。以後の変更も、新しいチャートへのアップグレードも、ファイル全体を渡す同じ `helm upgrade`
+コマンドで行います。ファイルにない設定は、チャートの既定値に戻ります。
+
+ログからワンタイムのセットアップトークンを読み取り、コンソールのポートを手元のコンピューターに転送します:
+
+```sh
+kubectl -n olivares logs statefulset/olivares-core | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+kubectl -n olivares port-forward svc/olivares-core 8443:8443
+```
+
+`https://localhost:8443` を開き、トークンを入力して最初の管理者を作成します。サーバーは、自社の証明書を渡すまで自身の
+認証局の証明書を使います。自社の証明書は `tls.crt` と `tls.key` を持つ Secret に入れ、`tls.existingSecret` に指定します。
+
+サーバーは 8 Gi のボリュームを持つ 1 つの Pod で、クラスター内からだけ接続できます。ポート 8443 がコンソールと API、
+ポート 8444 が gRPC です。Pod は CPU 250m とメモリ 512Mi を要求し、上限は 2 CPU と 4Gi です（`core.resources`）。
+namespace のクォータがこれより少ない場合、Kubernetes は Pod を作成しません。
+
+本番環境ではイメージを `image.digest` で固定し、アップグレードのたびに変更してください。イメージの検証と digest の
+確認方法は [Docker でデプロイする](/ja/how-to/docker-deployment/) にあります。
+
+<Aside type="danger" title="ボリュームを残してください">
+ボリュームには、データベースと、監査ログに署名する鍵があります。`core.persistence.enabled` を `false` にするのは、
+使い捨てのテストのときだけにしてください。
+</Aside>
+
 ## 2. Postgres (マルチテナント)
+
+サーバーは、自社の PostgreSQL（バージョン 15 から 18）にデータを保存できます。初回起動の前に決めてください。チャートは
+SQLite から PostgreSQL へデータを移しません。
+
+`olivares` プログラムがあり PostgreSQL に接続できるマシンで、データベースと 2 つのロールを作成します:
+
+```sh
+olivares db init --superuser-dsn file:./superuser.dsn \
+  --app-password-file ./app-password \
+  --admin-role olivares_admin --admin-password-file ./admin-password
+```
+
+3 つのファイルには、このコマンドだけが使う PostgreSQL スーパーユーザーの接続先と、各ロールの新しいパスワードを入れます。
+サーバーは `olivares_app` として動作し、行レベルセキュリティが組織ごとのデータを分離します。このロールがスーパーユーザーで
+ある場合や、行レベルセキュリティを回避できる場合、サーバーは起動しません。`olivares_admin` は、バックアップのように
+すべての組織を対象とする処理のために、組織をまたいで読み取ります。
+
+2 つの接続先を `olivares-pg.env` ファイルに書きます。パスワードの特殊文字はパーセントエンコードします:
+
+```text
+dsn=postgres://olivares_app:<password>@db.example:5432/olivares?sslmode=verify-full
+admin-dsn=postgres://olivares_admin:<password>@db.example:5432/olivares?sslmode=verify-full
+```
+
+```sh
+kubectl -n olivares create secret generic olivares-pg --from-env-file=olivares-pg.env
+```
+
+次の内容を `olivares-values.yaml` に追加し、セクション 1 の `helm upgrade` コマンドを実行します:
+
+```yaml
+core:
+  engine: postgres
+postgres:
+  dsnSecret: olivares-pg
+  adminDsnKey: admin-dsn
+```
 
 ## 3. Active-passive HA
 
+<Aside type="caution" title="当面はサーバーを 1 台で運用してください">
+複数のサーバーで運用すると、ファイル、会話、ツールのサインインは書き込んだサーバーに残り、アップグレードで削除されることが
+あります。現在、修正に取り組んでいます。それまでは `core.replicaCount` を `1` のままにしてください。
+</Aside>
+
+この構成では、複数のレプリカが 1 つの PostgreSQL データベースを共有します。1 つのレプリカが処理を行い、停止すると別の
+レプリカが引き継ぎます。チャートには次の設定が必要です:
+
+| 設定 | 内容 |
+|---|---|
+| `core.engine: postgres` | [セクション 2](#2-postgres-マルチテナント) の共有データベース |
+| `core.replicaCount` | レプリカの数。通常は 3 |
+| `core.auditSigningKeySecret` | 項目 `audit-signing.key` を持つ Secret。すべてのレプリカが同じ鍵で監査ログに署名します |
+| `core.secretStoreKey.existingSecret` | 項目 `secret-store.key` を持つ Secret。すべてのレプリカが、保存された認証情報を開けます。バックアップにこの鍵は含まれないため、控えを保管してください |
+
 ## 4. スケジュールされた暗号化バックアップ
+
+SQLite では、サーバーが毎日、自身のボリュームにバックアップを作成しています
+（[バックアップとリストア](/ja/how-to/backup-and-restore/)）。チャートでは、暗号化したバックアップを別のボリュームに書き出す
+ジョブも実行できます。強力なパスフレーズを Secret に入れます:
+
+```sh
+kubectl -n olivares create secret generic olivares-backup \
+  --from-file=passphrase=./backup-passphrase.txt
+```
+
+次の内容を `olivares-values.yaml` に追加し、セクション 1 の `helm upgrade` コマンドを実行します:
+
+```yaml
+backup:
+  enabled: true
+  kekSecret: olivares-backup
+  destination:
+    existingClaim: olivares-backups
+```
+
+`olivares-backups` は自分で作成する PersistentVolumeClaim です。`existingClaim` を指定しないとチャートが作成し、
+`helm uninstall` がバックアップごと削除します。ジョブは 6 時間ごとに実行され（`backup.schedule`）、14 日分のバックアップを
+保持します（`backup.retentionDays`）。
+
+今すぐ 1 回実行し、結果を確認します:
+
+```sh
+kubectl -n olivares create job --from=cronjob/olivares-core-backup backup-now
+kubectl -n olivares wait --for=condition=complete job/backup-now --timeout=10m
+kubectl -n olivares logs job/backup-now
+```
+
+バックアップはクラスターの外にコピーし、パスフレーズは別の場所に保管してください。パスフレーズがなければ、誰も
+リストアできません。
+
+<Aside type="caution" title="PostgreSQL では、このジョブはまだバックアップを作成しません">
+エラーで終了し、何も書き出しません。現在、修正に取り組んでいます。それまでは、PostgreSQL のツールでデータベースを
+バックアップし、鍵とファイルが入っているサーバーのボリュームのスナップショットを取得してください。
+</Aside>
 
 ## 5. Collectors DaemonSet (分散取り込み)
 
+各ノードのコレクターが、指定したソースを読み取り、観測した内容をサーバーに送信します。ポートは開きません。公開イメージは
+コレクターを実行しません。先に、[セクション 6](#6-olivares-ai-engineer-と-business) の最後にある手順でライセンス版イメージを
+設定してください。
+
+サーバーとコレクターは、互いの証明書を確認します。次の Secret を作成します:
+
+| Secret | 項目 | 内容 |
+|---|---|---|
+| `olivares-tls` | `tls.crt`、`tls.key` | サーバーの証明書。`olivares-core` という名前に対して有効なもの |
+| `olivares-core-ca` | `ca.crt` | サーバーの証明書に署名した認証局 |
+| `olivares-collector-tls` | `tls.crt`、`tls.key` | コレクターが提示する証明書 |
+| `olivares-collector-ca` | `ca.crt` | コレクターの証明書に署名した認証局 |
+| `olivares-ingest` | `token` | `admin` ロールの API トークン。`olivares tokens issue --name collectors --role admin` で発行します |
+
+次の内容を `olivares-values.yaml` に追加し、セクション 1 の `helm upgrade` コマンドを実行します:
+
+```yaml
+tls:
+  existingSecret: olivares-tls
+  grpcClientCaSecret: olivares-collector-ca
+collectors:
+  enabled: true
+  ingestTokenSecret: olivares-ingest
+  clientTlsSecret: olivares-collector-tls
+  coreCaSecret: olivares-core-ca
+  sourcesConfig: |
+    {"sources": [], "identity": []}
+```
+
+`collectors.sourcesConfig` には、[ソースを接続する](/ja/how-to/connect-a-source/) と同じ JSON を書きます。認証情報を含む
+場合は、項目 `sources.json` を持つ Secret に入れ、代わりにその Secret を `collectors.sourcesConfigSecret` に指定します。
+
+## 6. Olivares AI Engineer と Business
+
+エディションはイメージでは決まりません。公開イメージは、サーバーをアクティベートするまで Olivares AI Community を実行します。
+セクション 1 のように `license.activationKeySecret` を設定すると、サーバーは初回起動時にキーでアクティベートし、イメージの
+バージョンに対応するライセンス版ビルドをデータボリュームにダウンロードし、検証して実行します。数分かかることがあります。
+キーは保存されません。
+
+インストール済みのリリースをアクティベートするには、セクション 1 の Secret を作成し、設定をファイルに追加して
+`helm upgrade` コマンドをもう一度実行します。次のコマンドでエディションとライセンスを確認できます:
+
+```sh
+kubectl -n olivares exec statefulset/olivares-core -- \
+  olivares license status --data-dir /var/lib/olivares
+```
+
+コンソールの **設定 › エディション** にも同じ内容が表示されます。ライセンスはサーバーの稼働中に自動で更新され、Pod を
+再起動しても保持されます。`helm upgrade` で新しいバージョンに上げると、サーバーはそのバージョンのライセンス版ビルドを
+ダウンロードしてからサービスを開始します。そのビルドが公開されるまでは、手元のライセンス版ビルドを実行します。
+
+ライセンスは同時に 1 台のサーバーでだけ有効です。リリースのすべてのレプリカがその 1 台とみなされ、Secret
+`<release>-instance-id` にある 1 つの識別子を共有します。チャートはこれをインストール時に作成し、アップグレード後も
+保持します。同じキーを使う別のリリースは拒否されます。
+
+`helm template` と GitOps コントローラーは、クラスターにアクセスせずにチャートをレンダリングします。その場合は識別子を
+自分で作成し、`license.instanceIdSecret` に指定します:
+
+```sh
+kubectl -n olivares create secret generic olivares-instance-id \
+  --from-literal=instance-id="$(openssl rand -hex 32)"
+```
+
+サーバーは非 root ユーザーで、ルートファイルシステムを読み取り専用にして動作し、ライセンス版ビルドをデータボリュームから
+実行します。自社レジストリのイメージに含まれる実行ファイルだけを許可するポリシーの場合や、コレクターを使う場合は、同じ
+バージョンのライセンス版イメージアーカイブを **Downloads** ページからダウンロードし、`docker load -i` で読み込んで
+自社レジストリにプッシュし、`image.repository` と `image.digest` に指定します。アクティベーションと更新は同じで、
+サーバーは何もダウンロードしません。
+
+Kubernetes オペレーターでは、`ControlPlane` の `spec.activation.keySecret` を設定します。オペレーターが識別子
+`<name>-instance-id` を作成します。`core.licenseSecret`、または `ControlPlane` の `spec.configRef` を通じて
+`OLIVARES_LICENSE` に渡したライセンスファイルは引き続き使え、アクティベーションキーがあれば同じように更新されます。
+
 ## モニタリング
 
+サーバーはポート 8443 の `/metrics` で Prometheus メトリクスを公開します。クラスターに Prometheus Operator がある場合は、
+チャートに `ServiceMonitor` を作成させます:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true
+```
+
+メトリクスをトークンで保護するには、`OLIVARES_METRICS_TOKEN` を Secret に入れて `core.envFromSecret` に指定し、同じ
+トークンを `metrics.serviceMonitor.bearerTokenSecret` で Prometheus に渡します。メトリクスとアラートの一覧は
+[Prometheus で監視する](/ja/how-to/monitor-with-prometheus/) にあります。
+
 ## 次のステップ
+
+- [ライセンスをインストールする](/ja/how-to/install-a-license/): 更新、別のサーバーへのライセンスの移動、Business モジュール
+- [アップグレードとロールバック](/ja/how-to/upgrade-and-rollback/)
+- [バックアップとリストア](/ja/how-to/backup-and-restore/)
+- [ソースを接続する](/ja/how-to/connect-a-source/)

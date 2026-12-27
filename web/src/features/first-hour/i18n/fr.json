@@ -81,21 +81,32 @@
   },
   "steps": {
     "install": {
-      "title": "Installer un outil d’agent",
-      "body": "Olivares exécute la version officielle de Claude Code ou de Codex sur ce serveur. Un seul suffit.",
+      "title": "Installer un outil d’IA",
+      "body": "Olivares exécute la version officielle de {{tools}} sur ce serveur. Un seul outil suffit.",
+      "bodyOne": "Olivares exécute la version officielle de {{tool}} sur ce serveur.",
       "orUse": "Ou utilisez plutôt une clé d’API ou un modèle local :",
       "addKey": "Ajouter une clé d’API",
       "addLocal": "Ajouter un modèle local"
     },
     "signIn": {
-      "title": "Le connecter",
-      "body": "Utilisez votre abonnement Claude ou ChatGPT. La connexion reste sur ce serveur, là où l’outil la conserve."
+      "title": "Se connecter à l’outil",
+      "body": "Utilisez le compte ou l’abonnement que vous avez déjà. La connexion reste sur ce serveur, là où l’outil la conserve."
     },
     "start": {
       "title": "Démarrer une session",
       "body": "Choisissez un outil et, si vous le souhaitez, dites quoi faire en premier."
     },
     "progress": "{{done}} sur 3 terminés"
+  },
+  "setup": {
+    "label": "Avant la première session",
+    "done": "Terminé",
+    "tool": "Installer un outil",
+    "toolBody": "Claude Code, Codex ou un autre outil officiel, dans Outils d’IA.",
+    "model": "Le connecter à un modèle",
+    "modelBody": "Ajoutez une clé d’API ou un modèle local dans Fournisseurs, ou connectez-vous avec le compte propre à l’outil dans Outils d’IA.",
+    "folder": "Ajouter un dossier (facultatif)",
+    "folderBody": "Pour travailler dans un projet déjà présent sur ce serveur, donnez-y l’accès en écriture à l’utilisateur sous lequel Olivares AI s’exécute (olivares pour une installation par paquet), puis ajoutez-le dans Fichiers. Sur un serveur avec SELinux, Ajouter un dossier affiche la commande qui l’étiquette."
   },
   "workStart": {
     "title": "Sur quoi travaillons-nous ?",

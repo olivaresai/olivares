@@ -211,6 +211,7 @@ func TestEgressAllowlistCIDRValidateAndSSRFCoverage(t *testing.T) {
 			{name: "port range low zero rejected", policy: Policy{InForce: true, Allow: []Rule{{Host: "example.com", Ports: []PortRange{{Low: 0, High: 443}}}}}, wantErr: "invalid port range"},
 			{name: "port range high above 65535 rejected", policy: Policy{InForce: true, Allow: []Rule{{Host: "example.com", Ports: []PortRange{{Low: 443, High: 65536}}}}}, wantErr: "invalid port range"},
 			{name: "port range inverted rejected", policy: Policy{InForce: true, Allow: []Rule{{Host: "example.com", Ports: []PortRange{{Low: 443, High: 80}}}}}, wantErr: "invalid port range"},
+			{name: "an empty port range says how to write one", policy: Policy{InForce: true, Allow: []Rule{{Host: "example.com", Ports: []PortRange{{}}}}}, wantErr: `write one as {"low": 443, "high": 443}`},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -397,6 +398,7 @@ func TestEgressAllowlistCIDRValidateAndSSRFCoverage(t *testing.T) {
 			CodeAddressNotAllowlisted: false,
 			CodePolicyRequired:        false,
 			CodeLegacyException:       false,
+			CodeReservedAddress:       false,
 			CodeUnresolvable:          true,
 			CodePolicyUnavailable:     true,
 			CodeRolloutUnavailable:    true,

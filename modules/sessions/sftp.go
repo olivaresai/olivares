@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -25,7 +26,9 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/sdk/netbind"
@@ -113,6 +116,15 @@ type sftpChild struct {
 	confinement confine.State
 }
 
+// end kills a child no session carries, waits for it and gives up what it held.
+func (c *sftpChild) end() {
+	c.cancel()
+	_ = c.stdin.Close()
+	_ = c.stdout.Close()
+	_ = c.cmd.Wait()
+	c.release()
+}
+
 // sftpService is the listener and what it holds: the live credentials and the open sessions.
 type sftpService struct {
 	m       *Module
@@ -135,10 +147,32 @@ func (m *Module) startSFTP() {
 	}
 	s, err := newSFTPService(m, cfg)
 	if err != nil {
-		m.warnf("sessions: SFTP is not available on this server; the Connect card stays hidden", "addr", cfg.addr, "err", redactErr(err))
+		args := []any{"addr", cfg.addr, "err", redactErr(err)}
+		if fix := sftpPortLabelFix(err, cfg.addr, confine.SELinuxEnforcingConfined()); fix != "" {
+			args = append(args, "fix", fix)
+		}
+		m.warnf("sessions: SFTP is not available on this server; the Connect card stays hidden", args...)
 		return
 	}
 	m.sftp.Store(s)
+}
+
+// sftpPortLabelFix says how to let the engine listen on addr's port when SELinux refuses it, and
+// is empty for any other failure. The policy lets the engine bind only the ports it labels, and
+// the administrator chooses this one, so no package can label it. Of the engine's own port types
+// olivares_node_port_t is the one no session or terminal may connect to. The command
+// stops at a port that another service has.
+func sftpPortLabelFix(err error, addr string, enforcing bool) string {
+	var op *net.OpError
+	if !enforcing || !errors.As(err, &op) || op.Op != "listen" || !errors.Is(err, fs.ErrPermission) {
+		return ""
+	}
+	_, port, splitErr := net.SplitHostPort(addr)
+	if _, numErr := strconv.ParseUint(port, 10, 16); splitErr != nil || numErr != nil {
+		return ""
+	}
+	return "SELinux lets the engine listen only on the ports labeled for it. Run: " + hostcmd.LabelPort("olivares_node_port_t", port) +
+		" && sudo systemctl restart olivares (if it prints a line and stops, the port belongs to another service: choose another port)"
 }
 
 func (m *Module) stopSFTP() {
@@ -186,14 +220,20 @@ func findSFTPServer() (string, error) {
 }
 
 // loadOrCreateHostKey reads the Ed25519 host key, or makes it on first use. It is kept in the
-// data directory, which no confined child reaches.
+// data directory, which no confined child reaches, and is on the disk before anyone is given its
+// fingerprint. A key file with nothing in it is what a power cut left of a key written before
+// that (through 1.0.5): nobody can prove the lost key any more, so a new one takes its place.
 func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("the SFTP host key needs an absolute path")
 	}
-	if b, err := os.ReadFile(path); err == nil {
-		return ssh.ParsePrivateKey(b)
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	b, err := os.ReadFile(path)
+	if err == nil && len(b) == 0 {
+		err = os.Remove(path)
+	} else if err == nil {
+		return parseHostKey(path, b)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -207,19 +247,26 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := f.Write(pem.EncodeToMemory(block)); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
+	switch err := secure.CreateSecretFile(path, pem.EncodeToMemory(block)); {
+	case errors.Is(err, fs.ErrExist):
+		// Another process made it at the same moment.
+		if b, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+		return parseHostKey(path, b)
+	case err != nil:
 		return nil, err
 	}
 	return ssh.NewSignerFromKey(priv)
+}
+
+// parseHostKey is the host key in b, the contents of path, which its error names.
+func parseHostKey(path string, b []byte) (ssh.Signer, error) {
+	signer, err := ssh.ParsePrivateKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("the SFTP host key in %s: %w", path, err)
+	}
+	return signer, nil
 }
 
 func (s *sftpService) port() int {
@@ -479,24 +526,51 @@ func (s *sftpService) stop() {
 
 // closeFolder ends the sessions in a folder that was removed and forgets its credentials.
 func (s *sftpService) closeFolder(tenant model.TenantID, ref, reason string) {
+	s.closeIn(tenant, ref, reason, false)
+}
+
+// closeWriters does so for the sessions that can write to a folder whose files must now be kept.
+func (s *sftpService) closeWriters(tenant model.TenantID, ref, reason string) {
+	s.closeIn(tenant, ref, reason, true)
+}
+
+func (s *sftpService) closeIn(tenant model.TenantID, ref, reason string, writersOnly bool) {
 	if s == nil {
 		return
+	}
+	ends := func(c *sftpCredential) bool {
+		return c.mc.Tenant == tenant && c.folderRef == ref && (!writersOnly || !c.readOnly)
 	}
 	s.mu.Lock()
 	var open []*sftpSession
 	for ss := range s.open {
-		if ss.cred.mc.Tenant == tenant && ss.cred.folderRef == ref {
+		if ends(ss.cred) {
 			open = append(open, ss)
 		}
 	}
 	for k, c := range s.creds {
-		if c.mc.Tenant == tenant && c.folderRef == ref {
+		if ends(c) {
 			delete(s.creds, k)
 		}
 	}
 	s.mu.Unlock()
 	for _, ss := range open {
 		ss.close(reason)
+	}
+}
+
+// recheck has every SFTP session open in tenant ask its person's rights now, not at its next
+// tick.
+func (s *sftpService) recheck(tenant model.TenantID) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ss := range s.open {
+		if ss.cred.mc.Tenant == tenant {
+			askNow(ss.askNow)
+		}
 	}
 }
 
@@ -524,6 +598,123 @@ func (s *sftpService) closePerson(tenant model.TenantID, actor, reason string) {
 	}
 }
 
+// closeForLegalHold closes every open writable SFTP session in tenant whose folder, user or
+// Git directories outside the folder (gitHeld, but for those its start bound read-only)
+// are covered by an active legal hold, and revokes the unused writable credentials whose folder
+// or user is. It returns the closed sessions so the caller can wait on their done channels.
+func (s *sftpService) closeForLegalHold(
+	tenant model.TenantID,
+	folderHeld func(ref, root string) (bool, error),
+	userHeld func(uid model.ID) (bool, error),
+	gitHeld func(dirs, bound []string) (bool, error),
+) ([]*sftpSession, []error) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	var candidates []*sftpSession
+	for ss := range s.open {
+		if ss.cred.mc.Tenant == tenant && !ss.readOnly {
+			candidates = append(candidates, ss)
+		}
+	}
+	var credKeys []string
+	var creds []*sftpCredential
+	for k, c := range s.creds {
+		if c.mc.Tenant == tenant && !c.readOnly && !c.revoked {
+			credKeys = append(credKeys, k)
+			creds = append(creds, c)
+		}
+	}
+	s.mu.Unlock()
+
+	var errs []error
+	covered := func(c *sftpCredential) bool {
+		if h, err := folderHeld(c.folderRef, c.folder); err != nil {
+			errs = append(errs, err)
+			return false
+		} else if h {
+			return true
+		}
+		if h, err := userHeld(c.mc.Principal.UserID); err != nil {
+			errs = append(errs, err)
+			return false
+		} else if h {
+			return true
+		}
+		return false
+	}
+
+	var revoke []string
+	for i, c := range creds {
+		if covered(c) {
+			revoke = append(revoke, credKeys[i])
+		}
+	}
+	if len(revoke) > 0 {
+		s.mu.Lock()
+		for _, k := range revoke {
+			if c := s.creds[k]; c != nil {
+				c.revoked = true
+			}
+		}
+		s.mu.Unlock()
+	}
+
+	var closed []*sftpSession
+	for _, ss := range candidates {
+		if covered(ss.cred) {
+			ss.closeSaying("legal_hold", "this folder is under a legal hold; writable SFTP sessions are closed")
+			closed = append(closed, ss)
+		} else if held, err := gitHeld(ss.gitDirs, ss.heldFolders); err != nil {
+			errs = append(errs, err)
+		} else if held {
+			ss.closeSaying("legal_hold", heldGitErr("connect again to work with the repository read-only").Error())
+			closed = append(closed, ss)
+		}
+	}
+	return closed, errs
+}
+
+func (s *sftpService) hasWritable(tenant model.TenantID) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ss := range s.open {
+		if ss.cred.mc.Tenant == tenant && !ss.readOnly {
+			return true
+		}
+	}
+	for _, c := range s.creds {
+		if c.mc.Tenant == tenant && !c.readOnly && !c.revoked {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *sftpService) writableTenants() []model.TenantID {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []model.TenantID
+	for ss := range s.open {
+		if !ss.readOnly {
+			out = append(out, ss.cred.mc.Tenant)
+		}
+	}
+	for _, c := range s.creds {
+		if !c.readOnly && !c.revoked {
+			out = append(out, c.mc.Tenant)
+		}
+	}
+	return out
+}
+
 // sftpRights asks, for a credential, what Connect asked of the same person: the folder is still
 // there and the person can still read its files and hold the rights a terminal needs in it, whether or not
 // the folder is mounted read-only. The person is read again from the credential they signed in with,
@@ -536,10 +727,11 @@ func (m *Module) sftpRights(cred *sftpCredential) error {
 	return err
 }
 
-// sftpHoldRefused checks whether an active legal hold (or an unavailable hold check)
-// forbids writable SFTP access to cred's folder. Read-only credentials destroy nothing.
+// sftpHoldRefused checks whether an active legal hold, active retention period, or an
+// unavailable preservation check forbids writable SFTP access to cred's folder. Read-only
+// credentials destroy nothing.
 func (m *Module) sftpHoldRefused(cred *sftpCredential) error {
-	if cred.readOnly || m.holdGate == nil {
+	if cred.readOnly {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -555,24 +747,42 @@ func (m *Module) sftpHoldRefused(cred *sftpCredential) error {
 	}
 	ws, err := m.resolveLaunchWorkspace(ctx, cred.mc.Tenant, cred.folderRef)
 	if err != nil {
+		if isLegalHoldErr(err) {
+			return err
+		}
+		if m.holdGate == nil {
+			return nil
+		}
 		m.warnf("sessions: could not resolve folder for SFTP legal-hold check; refusing writable access (fail closed)", "workspace_ref", cred.folderRef, "err", redactErr(err))
 		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; writable SFTP access is refused"}, "legal_hold_unavailable"}
 	}
 	if ws == nil {
+		if m.holdGate == nil {
+			return nil
+		}
 		m.warnf("sessions: folder unresolved for SFTP legal-hold check; refusing writable access (fail closed)", "workspace_ref", cred.folderRef)
 		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; writable SFTP access is refused"}, "legal_hold_unavailable"}
 	}
 	defer ws.close()
+	if ws.underHold {
+		return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; writable SFTP access is refused until the hold is released"}, "legal_hold"}
+	}
 	return m.guardFolderTreeHold(ctx, cred.mc.Tenant, ws)
 }
 
 // sftpSession is one open sftp-server for one person in one folder.
 type sftpSession struct {
-	s     *sftpService
-	cred  *sftpCredential
-	ch    ssh.Channel
-	child *sftpChild
-	begun time.Time
+	s        *sftpService
+	cred     *sftpCredential
+	ch       ssh.Channel
+	child    *sftpChild
+	begun    time.Time
+	readOnly bool
+	// gitDirs are the Git directories the session is granted outside its folder
+	// (LaunchSpec.gitDirs), and heldFolders the folders bound read-only for a legal hold at its
+	// start: a hold placed later on any other of gitDirs ends it (closeForLegalHold).
+	gitDirs     []string
+	heldFolders []string
 	// activity is the source of the session's row in the folder's activity; "" for a
 	// session that only reads.
 	activity string
@@ -584,7 +794,18 @@ type sftpSession struct {
 	reason         string
 	done           chan struct{}
 	watchStop      chan struct{}
+	askNow         chan struct{} // wakes watch: who reaches a folder changed
 	releaseHandles func()
+}
+
+// sftpStartErr is the refusal for an sftp-server that did not start: whole where this host cannot
+// confine it (confine.HostLimitError, which says what the host is missing), and cut short otherwise.
+func sftpStartErr(err error) error {
+	var host *confine.HostLimitError
+	if errors.As(err, &host) {
+		return &runErr{http.StatusBadGateway, "the session could not start: " + host.Error()}
+	}
+	return &runErr{http.StatusBadGateway, "the session could not start: " + redactErr(err)}
 }
 
 func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession, error) {
@@ -594,14 +815,24 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 		return nil, &runErr{403, "you no longer have access to this folder"}
 	}
 	ws, err := s.m.resolveLaunchWorkspace(ctx, cred.mc.Tenant, cred.folderRef)
-	if err != nil || ws == nil {
+	if err != nil {
+		if isLegalHoldErr(err) || isLegalHoldUnavailableErr(err) {
+			return nil, err
+		}
 		return nil, &runErr{404, "the folder is not available on this server"}
 	}
+	if ws == nil {
+		return nil, &runErr{404, "the folder is not available on this server"}
+	}
+	if !cred.readOnly && ws.underHold {
+		ws.close()
+		return nil, &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; writable SFTP access is refused until the hold is released"}, "legal_hold"}
+	}
 	readOnly := cred.readOnly || ws.mountMode == mountRO
-	var child *sftpChild
+	var ss *sftpSession
 	if !readOnly {
-		// Re-check legal holds under the store's disposition barrier before starting a
-		// writable sftp-server child, closing the window between credential issue and connect.
+		// Re-check legal holds and register the writable sftp-server under the store's
+		// disposition barrier so neither order with POST /holds can leave an untracked writer.
 		err = s.m.underLegalHolds(ctx, cred.mc.Tenant, "sftp-start", func(ctx context.Context) error {
 			if err := s.m.guardFolderTreeHold(ctx, cred.mc.Tenant, ws); err != nil {
 				return err
@@ -612,28 +843,41 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 					return err
 				}
 			}
+			if err := s.m.refuseHeldGit(ctx, cred.mc.Tenant, s.m.gitDirsOfFolder(ws), ws.heldFolders(), "connect again to work with the repository read-only"); err != nil {
+				return err
+			}
 			holdWindow("sftp-start", "destroy")
 			var serr error
-			child, serr = s.m.startSFTPChild(ctx, ws, s.program, false)
-			if serr != nil {
-				return &runErr{502, "the session could not start: " + redactErr(serr)}
-			}
-			return nil
+			ss, serr = s.register(ctx, cred, ch, ws, false)
+			return serr
 		})
-		if err != nil {
-			ws.close()
+	} else {
+		ss, err = s.register(ctx, cred, ch, ws, true)
+	}
+	if err == nil {
+		err = s.begin(ctx, ss)
+	}
+	if err != nil {
+		ws.close()
+		return nil, err
+	}
+	return ss, nil
+}
+
+// register starts the sftp-server of a session and enters the session among the open ones, where
+// a hold placed from then on finds it. A session refused here leaves no program behind.
+func (s *sftpService) register(ctx context.Context, cred *sftpCredential, ch ssh.Channel, ws *resolvedWorkspace, readOnly bool) (*sftpSession, error) {
+	child, err := s.m.startSFTPChild(ctx, ws, s.program, readOnly)
+	if err != nil {
+		if err = heldHostLimit(ws.heldFolders(), err); isLegalHoldErr(err) {
 			return nil, err
 		}
-	} else {
-		child, err = s.m.startSFTPChild(ctx, ws, s.program, true)
-		if err != nil {
-			ws.close()
-			return nil, &runErr{502, "the session could not start: " + redactErr(err)}
-		}
+		return nil, sftpStartErr(err)
 	}
 	ss := &sftpSession{s: s, cred: cred, ch: ch, child: child, begun: time.Now(),
-		done: make(chan struct{}), watchStop: make(chan struct{}), releaseHandles: ws.close}
+		done: make(chan struct{}), watchStop: make(chan struct{}), askNow: make(chan struct{}, 1), releaseHandles: ws.close}
 	ss.last.Store(time.Now().UnixNano())
+	ss.readOnly, ss.gitDirs, ss.heldFolders = readOnly, s.m.gitDirsOfFolder(ws), ws.heldFolders()
 
 	s.mu.Lock()
 	open := 0
@@ -651,7 +895,18 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 		s.open[ss] = struct{}{}
 	}
 	s.mu.Unlock()
-	if err == nil && !cred.readOnly {
+	if err != nil {
+		child.end()
+		return nil, err
+	}
+	return ss, nil
+}
+
+// begin records a registered session before its first byte moves, and watches it from then on. A
+// session that cannot be recorded ends here.
+func (s *sftpService) begin(ctx context.Context, ss *sftpSession) (err error) {
+	cred, child := ss.cred, ss.child
+	if !cred.readOnly {
 		// A session that may write is the folder's activity from its start (folder_activity.go):
 		// what it writes is not seen, so a ship leaves what changed meanwhile out.
 		ss.activity = "sftp:" + newEngineBoot()
@@ -671,19 +926,15 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 		}
 	}
 	if err != nil {
-		child.cancel()
-		_ = child.stdin.Close()
-		_ = child.stdout.Close()
-		_ = child.cmd.Wait()
-		child.release()
-		ws.close()
-		return nil, err
+		child.end()
+		close(ss.done) // it never runs, and a hold placed meanwhile waits for its end
+		return err
 	}
 	go ss.watch()
 	if hostProcessView(child.confinement) {
 		s.m.watchHostProcessViews()
 	}
-	return ss, nil
+	return nil
 }
 
 func (s *sftpService) forget(ss *sftpSession) {
@@ -735,6 +986,7 @@ func (ss *sftpSession) watch() {
 		case <-ss.watchStop:
 			return
 		case <-t.C:
+		case <-ss.askNow:
 		}
 		switch {
 		case time.Since(ss.begun) > sftpMaxLifetime:
@@ -743,8 +995,14 @@ func (ss *sftpSession) watch() {
 			ss.close("idle")
 		case ss.s.m.sftpRights(ss.cred) != nil:
 			ss.close("access_revoked")
-		case ss.s.m.sftpHoldRefused(ss.cred) != nil:
-			ss.closeSaying("legal_hold", "this folder is under a legal hold; writable SFTP sessions are closed")
+		default:
+			if herr := ss.s.m.sftpHoldRefused(ss.cred); herr != nil {
+				if isRetentionErr(herr) {
+					ss.closeSaying("retention_period", "this folder has an active retention period; writable SFTP sessions are closed")
+				} else {
+					ss.closeSaying("legal_hold", "this folder is under a legal hold; writable SFTP sessions are closed")
+				}
+			}
 		}
 	}
 }

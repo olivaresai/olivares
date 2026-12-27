@@ -8,15 +8,11 @@ package confine
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"debug/elf"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/runtime/plugjail"
@@ -24,12 +20,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// A session reads the system's files by default; a server plugin reads only the files it is granted.
+// The same program asks for the same file as each of them, started on the host as they are. The first
+// run, with no policy, shows that nothing else keeps it from the file.
 func TestSessionAndSDKChildrenHaveDifferentDefaultReadPolicy(t *testing.T) {
 	requireLandlock(t)
 	if os.Geteuid() == 0 {
-		t.Skip("fixture requires an unprivileged namespace-mapped engine")
+		t.Skip("fixture requires an unprivileged engine")
 	}
-	fixture, scratch := t.TempDir(), t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -38,83 +36,32 @@ func TestSessionAndSDKChildrenHaveDifferentDefaultReadPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The owned rootfs holds only this test binary. A dynamically linked build
-	// (-race links libc) cannot exec there: its ELF interpreter is absent (ENOENT).
-	// The static build runs this proof.
-	if bin, err := elf.Open(self); err != nil {
-		t.Fatal(err)
-	} else {
-		dynamic := false
-		for _, prog := range bin.Progs {
-			dynamic = dynamic || prog.Type == elf.PT_INTERP
-		}
-		bin.Close()
-		if dynamic {
-			t.Skip("fixture rootfs carries no ELF interpreter for a dynamically linked test binary")
-		}
-	}
+	scratch := t.TempDir()
 	program := filepath.Join(scratch, "probe")
 	if err := os.WriteFile(program, image, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Recreate the same absolute executable paths inside an owned rootfs. The
-	// /opt marker never exists on the host; all parents and marker are DAC-readable.
-	paths := []string{self, program}
-	if helper, err := helperExecutable(); err == nil && helper != "" && helper != self {
-		paths = append(paths, helper)
-	}
-	for _, path := range paths {
-		dest := filepath.Join(fixture, path)
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dest, image, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	marker := "/opt/olivares-policy-proof/ungranted"
-	if err := os.MkdirAll(filepath.Join(fixture, filepath.Dir(marker)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fixture, marker), []byte("synthetic"), 0o444); err != nil {
-		t.Fatal(err)
-	}
-	runIsolated := func(cmd *exec.Cmd) string {
+	// Every host has it, every account may read it, and neither policy below names it.
+	const marker = "/etc/passwd"
+	answer := func(cmd *exec.Cmd) string {
 		t.Helper()
-		if cmd.SysProcAttr == nil {
-			cmd.SysProcAttr = &syscall.SysProcAttr{}
-		}
-		cmd.SysProcAttr.Cloneflags |= syscall.CLONE_NEWUSER
-		cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}}
-		cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}}
-		cmd.SysProcAttr.GidMappingsEnableSetgroups = false
-		cmd.SysProcAttr.Chroot = fixture
-		cmd.Dir = "/"
 		out, err := cmd.CombinedOutput()
-		if errors.Is(err, syscall.EPERM) {
-			RequireConfined(t, err)
-		}
-		// A live user manager adds a mount layer to hide its bus. This owned
-		// chroot is a directory, not a mount point on which the helper can
-		// change propagation; an ordinary session has the host's mounted root.
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 126 &&
-			strings.Contains(string(out), "mount layer: make the mount namespace private: invalid argument") {
-			t.Skipf("owned rootfs cannot provide a private mount root for user-manager isolation: %s", strings.TrimSpace(string(out)))
-		}
 		if err != nil {
-			t.Fatalf("isolated child: %v: %s", err, out)
+			t.Fatalf("child: %v: %s", err, out)
 		}
 		return strings.TrimSpace(string(out))
 	}
-	if got := runIsolated(exec.CommandContext(t.Context(), program, "__owned_policy_probe", marker)); got != "read-ok" {
+	if got := answer(exec.CommandContext(t.Context(), program, "__owned_policy_probe", marker)); got != "read-ok" {
 		t.Fatalf("unrestricted same-child DAC control = %q", got)
 	}
-	session, _, err := Command(t.Context(), Policy{ReadWrite: []string{scratch}}, program, "__owned_policy_probe", marker)
+	session, state, err := Command(t.Context(), Policy{ReadWrite: []string{scratch}}, program, "__owned_policy_probe", marker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := runIsolated(session); got != "read-ok" {
+	if state.Mode != ModeLandlock {
+		t.Fatalf("SESSION state = %v, want it confined", state)
+	}
+	if got := answer(session); got != "read-ok" {
 		t.Fatalf("SESSION marker = %q, want read-ok", got)
 	}
 	sdk := exec.CommandContext(t.Context(), program, "__owned_policy_probe", marker)
@@ -126,14 +73,12 @@ func TestSessionAndSDKChildrenHaveDifferentDefaultReadPolicy(t *testing.T) {
 	}
 	defer cleanup()
 	defer plugjail.CloseSpawnFD(sdk)
-	if got := runIsolated(sdk); got != "read-denied" {
+	if got := answer(sdk); got != "read-denied" {
 		t.Fatalf("SDK marker = %q, want read-denied", got)
 	}
-	t.Logf("owned SESSION/SDK child binary_sha256=%x; unrestricted=read-ok SESSION=read-ok SDK=read-denied for %s", sha256.Sum256(image), marker)
 }
 
-// The owned-rootfs fixture may be unavailable, but ordinary confinement must
-// still start a session with the host's root and user-manager isolation.
+// Ordinary confinement starts a session with the host's root and user-manager isolation.
 func TestSessionStartsWithTheHostRoot(t *testing.T) {
 	requireLandlock(t)
 	cmd, state, err := Command(t.Context(), Policy{ReadWrite: []string{t.TempDir()}},

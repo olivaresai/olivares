@@ -3,11 +3,11 @@
 Thanks for using Olivares AI. This page explains **where to get help**, and,
 just as importantly, **where not to report security problems**.
 
-> Olivares AI is **beta** and in active development (see [`SECURITY.md`](../SECURITY.md)
-> for the supported-versions statement). Olivares AI Community and Olivares AI Engineer support is public and best effort.
-> Olivares AI Business includes business-hours email support, best effort; Olivares AI Enterprise adds
-> first-response targets. None of it is an SLA. Set your expectations accordingly:
-> this is a beta.
+> **A question, or an install that got stuck?** Write in
+> [Discussions](https://github.com/olivaresai/olivares/discussions). Support for Olivares AI Community and Olivares AI
+> Engineer is public and best effort. Olivares AI Business includes email support in business hours, best effort, and
+> Olivares AI Enterprise adds first-response targets. None of it is an SLA. [`SECURITY.md`](../SECURITY.md) says which
+> versions get fixes.
 
 ## Do NOT use these channels for security issues
 
@@ -22,10 +22,10 @@ a vulnerability)). Public disclosure before a fix puts users at risk.
 
 | You want to… | Use |
 |---|---|
-| **Report a bug** | Open a **Bug report** issue (use the template). Include the `olivares version`, your platform, and steps to reproduce. |
-| **Request a feature or change** | Open a **Feature request** issue (use the template). For anything non-trivial, please open it as a discussion first so the approach can be agreed before code is written: see [`CONTRIBUTING.md`](CONTRIBUTING.md). |
-| **Ask a question / discuss usage** | Use GitHub Discussions on this repository (when enabled). Questions are not bugs: please don't open issues for them. |
-| **Read the documentation** | Start with [`README.md`](../README.md) and [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md). The full product documentation site is published at [docs.olivares.ai](https://docs.olivares.ai); its source lives in [`docs-site/`](../docs-site/). |
+| **Report a bug** | [Open an issue](https://github.com/olivaresai/olivares/issues/new/choose). Three answers are enough: what happened, which version, and where it runs. |
+| **Request a feature or change** | Write in [Ideas](https://github.com/olivaresai/olivares/discussions/categories/ideas) or open an issue. Before you write a large change, ask first: see [`CONTRIBUTING.md`](CONTRIBUTING.md). |
+| **Ask a question / discuss usage** | Use [Discussions](https://github.com/olivaresai/olivares/discussions/categories/q-a). |
+| **Read the documentation** | [docs.olivares.ai](https://docs.olivares.ai). Its source is in [`docs-site/`](../docs-site/). |
 | **Contribute** | See [`CONTRIBUTING.md`](CONTRIBUTING.md) (setup, DCO/CLA, SPDX, the connector boundary) and [`GOVERNANCE.md`](GOVERNANCE.md) (how decisions are made). |
 | **Report conduct concerns** | Email the dedicated conduct alias in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) (`conduct@olivares.ai`). |
 
@@ -129,17 +129,19 @@ KEV/Critical practice in `SECURITY.md`).
 
 These are commercial/legal facets of the **Olivares AI Enterprise** relationship: the deployment
 review, the dedicated deployment and the indemnity are engagements and terms, not features
-of the binary and not gated by the license key. They monetize the *operated and contractual*
-layer, which a public clone cannot replicate. The per-tenant residency pin named below is a capability of Olivares AI Business,
-listed in [`docs/editions.md`](../docs/editions.md).
+of the binary and not gated by the license key. The per-tenant residency pin named below is a capability of
+Olivares AI Business, listed in [`docs/editions.md`](../docs/editions.md).
 
 
-- **Data residency.** Olivares AI is self-hosted: there is no vendor-side service in the
-  request path, **no mandatory telemetry and no outbound calls to the vendor by default**, and no
-  remote kill ([`docs/trust/vendor-viability.md`](../docs/trust/vendor-viability.md) §4).
-  What crosses your perimeter is what **you** configure to cross it: calls to your model
-  APIs, the SIEM/webhook outputs you wire, an external embedding provider if you provision
-  one ([`README.md`](../README.md)). That is a property of the architecture and of your
+- **Data residency.** You run the server and its stores: no request of yours passes through Olivares AI, and there is
+  **no mandatory telemetry**. Olivares AI Community makes no call to Olivares AI and has no remote kill switch. Olivares AI
+  Engineer and Olivares AI Business bought online call `licenses.olivares.ai` to activate the license and to renew its
+  72-hour lease; if they cannot renew it, the paid capabilities stop when the lease ends, and the server and your data
+  keep working ([`docs/trust/vendor-viability.md`](../docs/trust/vendor-viability.md) §1 and §4). An Olivares AI
+  Enterprise contract can include a license that your server verifies without that call.
+  Everything else that leaves your network is what **you** configure: calls to your model
+  APIs, the SIEM and webhook outputs that you set, and an external embedding provider if you add
+  one. That is a property of the architecture and of your
   configuration; it is a description, **not a guarantee**. Olivares AI does not operate
   your deployment and warrants no outcome for it. For a multinational
   splitting EU/US data, the product also pins residency **per tenant**: a first-class
@@ -157,29 +159,17 @@ listed in [`docs/editions.md`](../docs/editions.md).
   tenant out of. The Olivares AI Enterprise "dedicated deployment" lever is therefore an **operational
   engagement** (dedicated-deployment review, a pinned region, upgrade planning) over that
   reality, not new code and not a license gate.
-- **Indemnification** *(pending, not offered today)*. An IP / AGPL-compliance indemnity is
-  a purely **legal/contractual** term attached to the Olivares AI Enterprise agreement; it touches no
-  code and does not depend on the license key. Its terms, and the related verified
-  source/SaaS escrow and the ISO 27001 (EU) → SOC 2 path, are a pending business/legal
-  decision (see below); **none is in place yet.** Until they land, the continuity
-  answer procurement gets is the one already in
-  [`docs/trust/vendor-viability.md`](../docs/trust/vendor-viability.md): **AGPL source on day
-  one**, **verified escrow of the `enterprise/` source offered on request**, and the planned
-  written discontinuation / relicense pledge: **not** an indemnity.
+- **Indemnification, escrow agreement and certifications** *(not offered today)*. An Olivares AI Enterprise contract
+  does not include an IP or AGPL-compliance indemnity today. No escrow agreement is signed, and Olivares AI holds no
+  ISO 27001 certification and no SOC 2 report. What you can count on is in
+  [`docs/trust/vendor-viability.md`](../docs/trust/vendor-viability.md): you have the AGPL source from day one, and
+  escrow of the source of the commercial modules is offered on request.
 
 ### What is not offered
 
 A 24×7 SLA or any out-of-hours commitment is **not** offered while the team is
 one person (see `docs/trust/vendor-viability.md` §6; saying otherwise would be
 fiction). Any commitment beyond this page is only what a signed Olivares AI Enterprise contract states.
-
-### Still pending
-
-These are **owned by the founder** (legal/business, not buildable in software):
-the **indemnification terms**, the **verified escrow** agent and contract (e.g. NCC Group
-/ Escode), and the **ISO 27001 (EU) → SOC 2** certification path. These back the Olivares AI Enterprise
-commercial terms above; none is in place yet, so that copy is a description of the intended
-relationship, **not an offer**, until they are signed.
 
 ## Before you open an issue
 

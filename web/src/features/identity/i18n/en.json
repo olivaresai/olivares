@@ -7,8 +7,8 @@
     "federation": "Single sign-on"
   },
   "seam": {
-    "badge": "Backend pending",
-    "body": "{{what}} is a declared contract — the backend endpoint is not live yet, so there is nothing to show. This panel will populate the moment it lands; it never fabricates data."
+    "badge": "Not available yet",
+    "body": "{{what}} is not available on this server yet."
   },
   "assurance": {
     "address": {

@@ -5,6 +5,7 @@
 package confine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,6 +137,49 @@ func TestTheSweepRemovesThePersonTempDirsOfBothNames(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(root, kept)); err != nil {
 			t.Errorf("the sweep removed %s, which PersonTempDir never makes: %v", kept, err)
 		}
+	}
+}
+
+// An engine resumes sessions while it starts, so its sweep removes what dead engines left and none of
+// the folders its own children use.
+func TestTheSweepLeavesTheFoldersThisEngineMade(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tool-tmp")
+	UseChildTempRoot(root)
+	t.Cleanup(func() { UseChildTempRoot("") })
+	mine, err := ChildTempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, release, err := PersonTempDir("somebody")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(root, "s-1234567")
+	if err := os.Mkdir(theirs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepChildTemp(); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{mine, person} {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("the sweep removed a folder of this engine: %v", err)
+		}
+	}
+	if _, err := os.Stat(theirs); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the sweep left the dead engine's folder: %v", err)
+	}
+
+	RemoveChildTemp(mine)
+	release()
+	if err := os.Mkdir(mine, 0o700); err != nil { // the same name again, now a dead engine's
+		t.Fatal(err)
+	}
+	if err := SweepChildTemp(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mine); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a folder this engine had removed was still taken for its own: %v", err)
 	}
 }
 

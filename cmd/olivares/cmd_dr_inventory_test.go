@@ -20,8 +20,8 @@ import (
 // class of signing key) fails the build. The rule (docs/DR-RUNBOOK.md §2, "minimal
 // data"): the bundle carries EVERY *-signing.key and memory-portability.key plus local communication custody, the four
 // sealer keys (secret store, TOTP seed, SSO, eventing: what they sealed opens under
-// no other key) and the store snapshot, and NOTHING else from the data dir (no TLS
-// material, setup token or license — those come from the deployment).
+// no other key) and the store snapshot, and never the setup token, which only a
+// server not set up yet reads.
 func TestDRBackupInventory(t *testing.T) {
 	src := t.TempDir()
 	seedDataDir(t, src) // olivares.db + audit-signing.key + catalog-signing.key
@@ -32,7 +32,7 @@ func TestDRBackupInventory(t *testing.T) {
 	writeSigningKey(t, filepath.Join(src, "custom-signing.key"))
 
 	// Non-DR material that must NEVER be escrowed in a bundle (minimal data).
-	for _, f := range []string{"setup-token", "license.jwt"} {
+	for _, f := range []string{"setup.token"} {
 		if err := os.WriteFile(filepath.Join(src, f), []byte("SECRET-not-for-DR"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestDRBackupInventory(t *testing.T) {
 	}
 
 	// 3) Non-DR material is NEVER escrowed (minimal data).
-	for _, forbidden := range []string{"setup-token", "license.jwt"} {
+	for _, forbidden := range []string{"setup.token"} {
 		if captured[forbidden] {
 			t.Fatalf("backup escrowed non-DR material %q — bundles must carry only installation custody + the store", forbidden)
 		}

@@ -72,10 +72,17 @@ func (m *Module) RecordSessionObservation(ctx context.Context, principal auth.Pr
 		if v.SubjectKind != "session" || !belongs(v.SubjectRef) {
 			return auth.ErrUnauthenticated
 		}
+		// Whom the finding counts for is this session and its agent, or nobody.
+		if v.SessionRef != "" && v.SessionRef != sid || v.AgentRef != "" && v.AgentRef != principal.AgentIdentity {
+			return auth.ErrUnauthenticated
+		}
 		v.SubjectRef = sid
 		obs = v
 	default:
 		return errors.New("sessions: observation is not a session tool, cost or finding")
+	}
+	if v, ok := obs.(sdkmodel.EdgeObservation); ok {
+		obs = m.attributeSessionEdge(ctx, lr, v)
 	}
 	e := event.FromObservation(tenant.String(), Name, obs)
 	at := nonZeroTime(e.Time, m.clock)
@@ -110,9 +117,11 @@ func (m *Module) RecordSessionObservation(ctx context.Context, principal auth.Pr
 				return auth.ErrUnauthenticated
 			}
 			var kind, tool, resource, mode, source, title string
+			var labels timelineLabels
 			switch v := e.Payload.(type) {
 			case sdkmodel.EdgeObservation:
-				applyLiveEdge(live, scope, v, at)
+				v.Labels[event.SessionCoreIDLabel] = run.String(colRunCoreSessionID) // our own map (attributeSessionEdge)
+				labels = applyLiveEdge(live, scope, v, at)
 				kind, tool, resource, mode, source, title = tlTool, v.ToolRef, v.ResourceRef, string(v.Mode), string(v.Source), edgeTitle(v)
 				if v.ResourceKind == "mcp.server" {
 					kind = tlMCP
@@ -124,7 +133,7 @@ func (m *Module) RecordSessionObservation(ctx context.Context, principal auth.Pr
 				}
 				v.Labels[event.SessionCoreIDLabel] = run.String(colRunCoreSessionID)
 				e.Payload = v
-				applyLiveCost(live, v, at)
+				labels = applyLiveCost(live, v, at)
 				kind, source, title = tlCost, "cost", fmt.Sprintf("%d in / %d out tokens", v.InputTokens, v.OutputTokens)
 			case sdkmodel.FindingReport:
 				applyLiveFinding(live, v, at)
@@ -138,7 +147,7 @@ func (m *Module) RecordSessionObservation(ctx context.Context, principal auth.Pr
 			if err != nil {
 				return err
 			}
-			if err := m.appendTimelineScoped(ctx, sc, live.String(colSessionRef), live, scope, at, kind, tool, resource, mode, source, title); err != nil {
+			if err := m.appendTimelineScopedWithLabels(ctx, sc, live.String(colSessionRef), live, scope, at, kind, tool, resource, mode, source, title, labels); err != nil {
 				return err
 			}
 			runs, err := sc.Ext(runKind)

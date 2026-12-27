@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 
@@ -92,11 +93,14 @@ type approvalMatch struct {
 // floors the threshold at two distinct human
 // approvers regardless of RequiredApprovals.
 type approvalSpec struct {
-	RequiredApprovals int           `json:"required_approvals,omitempty"`
-	ExpiresInSeconds  int64         `json:"expires_in_seconds,omitempty"`
-	EscalateInSeconds int64         `json:"escalate_in_seconds,omitempty"`
-	RiskTier          string        `json:"risk_tier,omitempty"`
-	Match             approvalMatch `json:"match,omitempty"`
+	RequiredApprovals int   `json:"required_approvals,omitempty"`
+	ExpiresInSeconds  int64 `json:"expires_in_seconds,omitempty"`
+	EscalateInSeconds int64 `json:"escalate_in_seconds,omitempty"`
+	// FallbackGroup is the directory group, by its ID or its name, asked to decide a
+	// request nobody has decided once EscalateInSeconds have passed. Business.
+	FallbackGroup string        `json:"fallback_group,omitempty"`
+	RiskTier      string        `json:"risk_tier,omitempty"`
+	Match         approvalMatch `json:"match,omitempty"`
 	// SensitivePaths are the globs that make a change sensitive for the actions
 	// this policy governs (changeclass.go); no policy lists any, the defaults
 	// apply. Business.
@@ -115,6 +119,10 @@ type approvalSpec struct {
 func (s approvalSpec) usesChangeClass() bool {
 	return s.Match.ChangeClass != "" || len(s.SensitivePaths) > 0 || s.RequireOtherThanLauncher
 }
+
+// usesFallbackGroup reports whether the spec sends an unanswered request to a group, which
+// only Business offers: groups exist only there.
+func (s approvalSpec) usesFallbackGroup() bool { return s.FallbackGroup != "" }
 
 // usesChangeRecord reports whether the spec binds approvals to a change record,
 // which only Business offers.
@@ -257,6 +265,10 @@ func canonicalizeApproval(raw json.RawMessage) (map[string]any, string) {
 		sentence, _ := numericFieldSentence("escalate_in_seconds")
 		return nil, sentence
 	}
+	spec.FallbackGroup = strings.TrimSpace(spec.FallbackGroup)
+	if msg := checkFallbackGroup(spec.FallbackGroup, spec.EscalateInSeconds); msg != "" {
+		return nil, msg
+	}
 	spec.Match.Action = strings.TrimSpace(spec.Match.Action)
 	spec.Match.SubjectKind = strings.TrimSpace(spec.Match.SubjectKind)
 	if len(spec.Match.Action) > maxMatchLen || len(spec.Match.SubjectKind) > maxMatchLen {
@@ -293,6 +305,22 @@ func canonicalizeApproval(raw json.RawMessage) (map[string]any, string) {
 		return nil, "a critical action requires at least 2 approvals (NIST AC-3(2) dual authorization); leave required_approvals unset or set it >= 2"
 	}
 	return toMap(spec)
+}
+
+// checkFallbackGroup is why a fallback group and the time it is asked after cannot be
+// authored, or "". A group is asked only once a time has passed.
+func checkFallbackGroup(group string, escalateIn int64) string {
+	switch {
+	case group == "":
+		return ""
+	case escalateIn <= 0:
+		return "fallback_group needs escalate_in_seconds, the time after which that group is asked"
+	case len(group) > maxMatchLen || strings.ContainsFunc(group, unicode.IsControl):
+		return "fallback_group must be the ID or the name of a group, up to 128 characters on one line"
+	case containsInlineCredential(group):
+		return "fallback_group must not contain a credential"
+	}
+	return ""
 }
 
 // strictUnmarshalABAC / strictUnmarshalApproval decode a spec rejecting unknown
@@ -475,7 +503,7 @@ func (m *Module) handleCreatePolicy(w http.ResponseWriter, r *http.Request, mc a
 		writePolicyError(w, err)
 		return
 	}
-	if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) {
+	if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) || !m.fallbackGroupExists(w, r, mc.Tenant, &in, canon) {
 		return
 	}
 	var (
@@ -538,7 +566,7 @@ func (m *Module) handleUpdatePolicy(w http.ResponseWriter, r *http.Request, mc a
 			writePolicyError(w, err)
 			return
 		}
-		if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) {
+		if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) || !m.fallbackGroupExists(w, r, mc.Tenant, &in, canon) {
 			return
 		}
 	}
@@ -738,6 +766,9 @@ func (m *Module) policyAuthoringError(kind string, canon map[string]any) error {
 		if spec.usesChangeRecord() {
 			msg = "Approval policies bound to a change record require Olivares AI Business."
 		}
+		if spec.usesFallbackGroup() {
+			msg = "Approval policies that send an unanswered request to a fallback group require Olivares AI Business."
+		}
 		return unavailablePolicyShape(msg)
 	}
 	if m.businessApprovals != nil {
@@ -753,29 +784,29 @@ const assignmentApprovalAction = "sourcescope.assignment"
 
 // assignmentApproversReachable refuses to save an enabled approval policy that governs the
 // assignments of providers and tools (its action, or every action) and asks more distinct
-// approvers than the organization has administrators besides the requester: such a policy would
+// approvers than there are people who can approve one besides the requester: such a policy would
 // hold every assignment for approvals that can never come. The answer names how many there are.
-// A deployment that does not count its administrators (no approval capacity wired) saves it.
+// A deployment that does not count them (UseAssignmentApprovers) saves it.
 func (m *Module) assignmentApproversReachable(w http.ResponseWriter, r *http.Request, tenant model.TenantID, in *policyRequest, canon map[string]any) bool {
-	if in.Kind != policyKindApproval || !in.Enabled || m.approvalCapacity == nil {
+	if in.Kind != policyKindApproval || !in.Enabled || m.assignmentApprovers == nil {
 		return true
 	}
 	spec, err := parseApprovalSpec(canon)
 	if err != nil || spec.RequiredApprovals < 2 || !spec.appliesToAction(assignmentApprovalAction) {
 		return true
 	}
-	capacity, err := m.approvalCapacity(r.Context(), tenant)
+	approvers, err := m.assignmentApprovers(api.EngineAuthority(r.Context()), tenant)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, errorBody("the organization's administrators could not be counted, so this approval policy is not saved"))
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("the people who can approve an assignment could not be counted, so this approval policy is not saved"))
 		return false
 	}
-	if available := capacity - 1; int64(spec.RequiredApprovals) > available {
+	if available := approvers - 1; int64(spec.RequiredApprovals) > available {
 		if available < 0 {
 			available = 0
 		}
 		writeJSON(w, http.StatusConflict, errorBodyCode("approvers_unavailable", fmt.Sprintf(
-			"This policy asks %d administrators other than the requester to approve an assignment of a provider or a tool, and this organization has %d administrators who can approve, so at most %d besides the requester. Ask for %d or fewer, or add administrators first.",
-			spec.RequiredApprovals, capacity, available, available)))
+			"This policy asks %d people other than the requester to approve an assignment of a provider or a tool, and this organization has %d people who can approve one, so at most %d besides the requester. Ask for %d or fewer, or give more people that permission first.",
+			spec.RequiredApprovals, approvers, available, available)))
 		return false
 	}
 	return true
@@ -784,11 +815,12 @@ func (m *Module) assignmentApproversReachable(w http.ResponseWriter, r *http.Req
 // withinCommunityApprovalLine is the Community line: a policy that asks for one review
 // of the matched action. Changing the risk tier or the approval count from the
 // action's default, in either direction, or deciding by what a change touches,
-// is Business, and so is binding approvals to a change record. An explicit tier or
-// quorum equal to the default changes nothing. Every edition reads it: Community refuses
-// what is beyond it, and the Business build asks its license gate for that.
+// is Business, and so are binding approvals to a change record and sending an
+// unanswered request to a fallback group. An explicit tier or quorum equal to the
+// default changes nothing. Every edition reads it: Community refuses what is beyond
+// it, and the Business build asks its license gate for that.
 func withinCommunityApprovalLine(spec approvalSpec) bool {
-	if spec.usesChangeClass() || spec.usesChangeRecord() {
+	if spec.usesChangeClass() || spec.usesChangeRecord() || spec.usesFallbackGroup() {
 		return false
 	}
 	def := defaultActionRiskTier(spec.Match.Action)

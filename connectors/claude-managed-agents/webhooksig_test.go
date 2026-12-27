@@ -96,3 +96,33 @@ func TestDeriveWebhookKeyRequiresPrefix(t *testing.T) {
 		t.Error("a non-base64 secret body should fall back to raw bytes, not an empty key")
 	}
 }
+
+// TestVerifyStandardWebhookKnownAnswer pins the documented signed content with a signature
+// computed outside this package: HMAC-SHA256 over "{webhook-id}.{webhook-timestamp}.{body}".
+func TestVerifyStandardWebhookKnownAnswer(t *testing.T) {
+	const (
+		id    = "whe_1"
+		stamp = "1770000000"
+		sig   = "v1,k/1dBYKgeNjUCV56HrifjOcjU0Ft63vLNsoZzzH7mcs="
+	)
+	key := deriveWebhookKey(testSecret)
+	body := []byte(`{"type":"event","id":"whe_1"}`)
+	if !verifyStandardWebhook(key, id, stamp, body, "v1,AAAA v1a,AAAA "+sig) {
+		t.Fatal("the documented signature must verify, also inside a list")
+	}
+	for name, ok := range map[string]bool{
+		"another id":            verifyStandardWebhook(key, "whe_2", stamp, body, sig),
+		"another timestamp":     verifyStandardWebhook(key, id, "1770000001", body, sig),
+		"another body":          verifyStandardWebhook(key, id, stamp, []byte(`{}`), sig),
+		"no id":                 verifyStandardWebhook(key, "", stamp, body, sig),
+		"no timestamp":          verifyStandardWebhook(key, id, "", body, sig),
+		"no signature":          verifyStandardWebhook(key, id, stamp, body, ""),
+		"no key":                verifyStandardWebhook(nil, id, stamp, body, sig),
+		"no version":            verifyStandardWebhook(key, id, stamp, body, sig[len("v1,"):]),
+		"a body-only signature": verifyStandardWebhook(key, id, stamp, body, signWebhookBody(testSecret, body)),
+	} {
+		if ok {
+			t.Errorf("%s: must not verify", name)
+		}
+	}
+}

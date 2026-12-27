@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The packages that scripts/test-rpm-repository.sh adds to its pinned Fedora 44 base image to sign and index the rpm
+# repository: rpm-sign, createrepo_c and python3 at the builds of its TOOL_NEVRAS, and what they need. One file per
+# line: SHA256 SIZE URL. The address is Fedora's build archive, which keeps every released build; the repositories
+# keep only the newest one. The archive's copy has no signature: its header and payload digests are those of the copy
+# that Fedora signed and dnf installed.
+# Written by: bash scripts/test-rpm-repository.sh --pin-tools
+071a09a596a4ff2b6e2fbb7afb190ee9c27e1be9c240f690be81465d1b99d315 77569 https://kojipkgs.fedoraproject.org/packages/createrepo_c/1.2.1/5.fc44/x86_64/createrepo_c-1.2.1-5.fc44.x86_64.rpm
+cb3e83c3510168ceddf6a52dcee8e3b6e285f013728ec723abd0a7db855a8254 116350 https://kojipkgs.fedoraproject.org/packages/createrepo_c/1.2.1/5.fc44/x86_64/createrepo_c-libs-1.2.1-5.fc44.x86_64.rpm
+64722a9f7c0998c5bee67020ef1e709fee7f5fec9631ea1707bd82c92eed9dfc 66906 https://kojipkgs.fedoraproject.org/packages/drpm/0.5.3/2.fc44/x86_64/drpm-0.5.3-2.fc44.x86_64.rpm
+a41d83b314084c87dd7042a6b49bea40c7b3d2bb3877679437243f5fd629fc54 149489 https://kojipkgs.fedoraproject.org/packages/expat/2.11.0/1.fc44/x86_64/expat-2.11.0-1.fc44.x86_64.rpm
+1fcf66cbbc437eab47d00a1bb4b152710d51425f9b2ab0de993862b6fa531a6f 101509 https://kojipkgs.fedoraproject.org/packages/mpdecimal/4.0.1/3.fc44/x86_64/mpdecimal-4.0.1-3.fc44.x86_64.rpm
+1d41b1f3ab00e70c2230a15258c0387f6125a031cef8256a05543199e7004f51 1205378 https://kojipkgs.fedoraproject.org/packages/python-pip/26.0.1/3.fc44/noarch/python-pip-wheel-26.0.1-3.fc44.noarch.rpm
+6d4483639b2aa36edb0e84f71e5bbc658df1012ecc65be73c7737aebb0e1661c 28934 https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.3/2.fc44/x86_64/python3-3.14.3-2.fc44.x86_64.rpm
+11408c23b3747e78f9b450b085dc6d38b0c165dfe4397ef5a8d410b5e76bfbd1 10250452 https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.3/2.fc44/x86_64/python3-libs-3.14.3-2.fc44.x86_64.rpm
+06d35d6fa3502a610a279ccd18722788d9fa0588977f7518bd100fbd99df42ea 20272 https://kojipkgs.fedoraproject.org/packages/rpm/6.0.2/1.fc44/x86_64/rpm-sign-6.0.2-1.fc44.x86_64.rpm

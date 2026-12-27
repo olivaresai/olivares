@@ -320,19 +320,24 @@ func TestRejectReplayedSETWithoutExp(t *testing.T) {
 		t.Fatalf("build SET: %v", err)
 	}
 
-	if _, err := s.verifySET(context.Background(), token); err != nil {
-		t.Fatalf("first verifySET failed: %v", err)
+	sink := &scriptedSink{}
+	h := s.handle(context.Background(), sink)
+	if code := deliver(h, token); code != http.StatusAccepted {
+		t.Fatalf("first delivery = %d, want 202", code)
 	}
-	if _, err := s.verifySET(context.Background(), token); err == nil || !strings.Contains(err.Error(), "replayed") {
-		t.Fatalf("expected immediate replay rejection, got %v", err)
+	if code := deliver(h, token); code != http.StatusBadRequest {
+		t.Fatalf("immediate replay = %d, want 400", code)
 	}
 
 	// Even 48 hours later, a SET without exp must still be rejected while in the bounded cache.
 	nowMu.Lock()
 	curNow = curNow.Add(48 * time.Hour)
 	nowMu.Unlock()
-	if _, err := s.verifySET(context.Background(), token); err == nil || !strings.Contains(err.Error(), "replayed") {
-		t.Fatalf("expected delayed replay rejection without exp, got %v", err)
+	if code := deliver(h, token); code != http.StatusBadRequest {
+		t.Fatalf("delayed replay without exp = %d, want 400", code)
+	}
+	if got := sink.kinds(); len(got) != 1 {
+		t.Fatalf("delivered %v, want one finding", got)
 	}
 }
 
@@ -355,14 +360,15 @@ func TestRejectMissingJTIAndBoundedReplayCache(t *testing.T) {
 		t.Fatal("expected SET without jti to be rejected")
 	}
 
+	h := s.handle(context.Background(), &scriptedSink{})
 	tx := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: signJWK}
 	for i := 1; i <= 4; i++ {
 		tok, err := tx.RevokeSession(subjectID{ID: testAgentSub}, fixedNow(), fmt.Sprintf("jti-cap-%d", i))
 		if err != nil {
 			t.Fatalf("build SET %d: %v", i, err)
 		}
-		if _, err := s.verifySET(context.Background(), tok); err != nil {
-			t.Fatalf("verifySET %d: %v", i, err)
+		if code := deliver(h, tok); code != http.StatusAccepted {
+			t.Fatalf("delivery %d = %d, want 202", i, code)
 		}
 	}
 	s.mu.Lock()

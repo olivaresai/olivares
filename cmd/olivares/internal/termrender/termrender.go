@@ -759,12 +759,50 @@ func StripANSI(s string) string {
 	return b.String()
 }
 
+// actsOn reports whether a terminal acts on r instead of printing it, or lays out the text
+// around it in another order or on another line: a C0/C1 control except newline and tab, a
+// bidirectional control, or a Unicode line or paragraph separator. It is the one list Safe
+// and Visible share; a byte that is not UTF-8 is the other thing neither lets through.
+func actsOn(r rune) bool {
+	switch {
+	case r == '\n' || r == '\t':
+		return false
+	case unicode.IsControl(r):
+		return true
+	}
+	return unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
+}
+
+// Visible returns s with what a terminal would act on (actsOn), and every byte that is not
+// UTF-8, written as its Go escape: \x1b, \r, \u202e, \x9b. Nothing is removed, so a path or
+// a name in a message can still be recognized. An error is printed through it.
+func Visible(s string) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, actsOn) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		switch {
+		case r == utf8.RuneError && n == 1:
+			fmt.Fprintf(&b, `\x%02x`, s[0])
+		case actsOn(r):
+			b.WriteString(strings.Trim(strconv.QuoteRuneToASCII(r), "'"))
+		default:
+			b.WriteString(s[:n])
+		}
+		s = s[n:]
+	}
+	return b.String()
+}
+
 // Safe removes what a terminal would act on instead of print: escape sequences
 // (CSI, and OSC/DCS/SOS/PM/APC up to their terminator — an OSC 52 would write
-// the clipboard) and every other C0/C1 control except newline and tab. Text that
-// comes from the engine or an agent goes through it before it reaches a terminal.
+// the clipboard) and everything else actsOn names. A byte that is not UTF-8 becomes
+// U+FFFD. Text that comes from the engine or an agent goes through it before it reaches a
+// terminal.
 func Safe(s string) string {
-	if !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }) {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, actsOn) {
 		return s
 	}
 	rs := []rune(s)
@@ -773,9 +811,7 @@ func Safe(s string) string {
 		switch r := rs[i]; {
 		case r == 0x1b:
 			i = escapeEnd(rs, i)
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
+		case actsOn(r):
 		default:
 			b.WriteRune(r)
 		}

@@ -1180,14 +1180,17 @@ func (m *Module) runDriverHandshake(ctx context.Context, lr *liveRun) error {
 // wall-clock budget. A silent app-server therefore bounds the launch instead of
 // holding the create/resume request open forever.
 //
-// It is a no-op on the Claude path: there is no handshake to run, and inventing
-// one would change a shipped launch.
+// On the Claude path the handshake is the registration of the tool-call hooks, for a
+// launch that carries them; any other has none to run.
 func (m *Module) finishDriverLaunch(ctx context.Context, lr *liveRun) error {
-	if lr.session == nil {
+	if lr.session == nil && !lr.toolHooks.installed {
 		return nil
 	}
 	hctx, cancel := context.WithTimeout(ctx, driverHandshakeBudget)
 	defer cancel()
+	if lr.session == nil {
+		return m.registerClaudeToolHooks(hctx, lr)
+	}
 	return m.runDriverHandshake(hctx, lr)
 }
 
@@ -1354,6 +1357,7 @@ func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, tex
 	lr.mu.Lock()
 	inputStarted := lr.driverInputStarted
 	lr.driverInputStarted = true
+	lr.inputAcceptedLocked()
 	lr.sentMessage = text
 	lr.mu.Unlock()
 	waiting := lr.setDriverTurnEnded(false)

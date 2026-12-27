@@ -32,8 +32,15 @@ type heldPeer struct {
 
 func (p heldPeer) alive() bool {
 	fds := []unix.PollFd{{Fd: int32(p.pidfd), Events: unix.POLLIN}}
-	n, err := unix.Poll(fds, 0)
-	return err == nil && n == 0 && fds[0].Revents == 0
+	for {
+		n, err := unix.Poll(fds, 0)
+		if err == unix.EINTR {
+			// A signal arrived during the ppoll(2) this makes, such as the SIGURG the Go runtime sends its own threads
+			// to preempt them. The kernel leaves the retry to the caller, and it says nothing about the peer: ask again.
+			continue
+		}
+		return err == nil && n == 0 && fds[0].Revents == 0
+	}
 }
 
 func (p heldPeer) finished(ctx context.Context, until time.Time) bool {

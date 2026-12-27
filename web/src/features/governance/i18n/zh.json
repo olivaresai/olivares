@@ -127,6 +127,7 @@
     "rejectedCount": "{{count}} 次拒绝",
     "rejectedCount_other": "{{count}} 次拒绝",
     "escalatedBadge": "已升级",
+    "escalatedTo": "已升级至 {{group}}",
     "escalatedHint": "此请求已超过升级窗口并被升级。",
     "filterStatus": "状态",
     "statusAll": "全部状态",
@@ -158,6 +159,7 @@
     "rejected": "已拒绝",
     "canceled": "已取消",
     "expired": "已过期",
+    "closedByRestart": "因重启而关闭",
     "approvedNotUsed": "已批准，未使用",
     "approvedUsed": "已批准，已使用"
   },
@@ -231,6 +233,7 @@
     "decisionReject": "已拒绝",
     "reenableNeedsAdmins": "需要另外两个管理员账户批准。请在“身份与访问”中创建，或使用 `olivares users create`。",
     "openPeople": "打开“人员”",
+    "closedByRestart": "此请求等待期间服务器重启，因此请求已关闭，调用未运行。如果会话仍需要它，会再次请求。",
     "cannotDecideOwn": "您不能审批自己的请求。必须由另一位管理员决定。",
     "ownRequest": "您不能审批自己的请求。",
     "launchedBy": "启动者",
@@ -317,7 +320,10 @@
     "updated": "策略已更新",
     "credentialWarning": "这看起来像是一个凭据值。策略规则只承载引用和选择器 —— 绝不承载密钥。",
     "expiresIn": "到期时间",
-    "escalateIn": "升级时间"
+    "escalateIn": "升级时间",
+    "fallbackGroup": "然后询问该组",
+    "fallbackGroupHint": "超过该时间后，该组的成员会收到通知，并可以作出决定。",
+    "fallbackGroupNone": "不再询问其他人"
   },
   "policyRemove": {
     "title": "删除此策略？",

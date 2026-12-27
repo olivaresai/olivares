@@ -460,6 +460,7 @@ func sessionsMessageViewSchema() map[string]any {
 		"expires_at", sessionsClosureNullable(sessionsTimestampSchema()),
 		"published_at", sessionsClosureNullable(sessionsTimestampSchema()),
 		"terminal_at", sessionsClosureNullable(sessionsTimestampSchema()), "terminal_code", oas.Obj("type", "string"),
+		"sender_name", sessionsPartyNameSchema("sender"), "sender_person", sessionsPartyPersonSchema("sender"),
 	), "id", "version", "channel_id", "thread_id", "state", "sender", "content", "urgency", "ack_policy", "available_at")
 }
 
@@ -473,7 +474,20 @@ func sessionsDeliveryViewSchema() map[string]any {
 		"ack_due_at", sessionsClosureNullable(sessionsTimestampSchema()),
 		"expires_at", sessionsClosureNullable(sessionsTimestampSchema()),
 		"acknowledged_at", sessionsClosureNullable(sessionsTimestampSchema()),
+		"recipient_name", sessionsPartyNameSchema("recipient"), "recipient_person", sessionsPartyPersonSchema("recipient"),
 	), "id", "version", "message_id", "recipient", "delivery_seq", "required", "state", "available_at")
+}
+
+// sessionsPartyNameSchema and sessionsPartyPersonSchema describe the names beside a reference
+// to a person, an agent or a session.
+func sessionsPartyNameSchema(party string) map[string]any {
+	return oas.Obj("type", "string", "description",
+		"What people call "+party+": the person's name, the agent's, or the session's for the person who started it. Omitted when it is not known.")
+}
+
+func sessionsPartyPersonSchema(party string) map[string]any {
+	return oas.Obj("type", "string", "description",
+		"When "+party+" is a session, the name of the person who started it. Omitted otherwise.")
 }
 
 func sessionsDirectNoticeReadResultSchema() map[string]any {
@@ -574,6 +588,8 @@ func sessionsIncomingHandoffOfferSchema() map[string]any {
 		"ack_deadline", sessionsTimestampSchema(), "created_at", sessionsTimestampSchema(),
 		"terminal_at", sessionsClosureNullable(sessionsTimestampSchema()),
 		"terminal_code", oas.Obj("type", "string"),
+		"from_name", sessionsPartyNameSchema("from"), "from_person", sessionsPartyPersonSchema("from"),
+		"to_name", sessionsPartyNameSchema("to"), "to_person", sessionsPartyPersonSchema("to"),
 	), "id", "version", "etag", "state", "from", "to", "ack_deadline", "created_at")
 }
 
@@ -586,11 +602,13 @@ func sessionsIncomingHandoffCarrierSchema() map[string]any {
 
 // sessionsIncomingHandoffWorkItemSchema is a REFERENCE, not a work projection.
 // The presentation marker states that this surface never carries the WorkItem
-// record; reading the work itself needs sessions:work:read on its own route.
+// record; reading the work itself needs sessions:work:read on its own route, and the
+// title is here only for a recipient who has it.
 func sessionsIncomingHandoffWorkItemSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"id", sessionsUUIDSchema(),
 		"presentation", oas.Obj("type", "string", "enum", oas.Enum("handoff_context")),
+		"title", oas.Obj("type", "string", "description", "The work item's title, when the caller may read the work item itself."),
 	), "id", "presentation")
 }
 

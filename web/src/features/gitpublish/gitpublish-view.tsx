@@ -108,7 +108,7 @@ export function GitPublicationView() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full text-left text-body">
                   <caption className="sr-only">{t('targets.title')}</caption>
                   <thead className="border-b border-border text-caption text-muted-foreground">

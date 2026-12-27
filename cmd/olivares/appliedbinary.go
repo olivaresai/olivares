@@ -47,8 +47,9 @@ import (
 // floor kept where the volume's writer cannot reach, and only the signature and the version are
 // decided from the manifest. A writer of the volume can therefore replace the release with any
 // other validly signed one at the image's version or above (an older release, an expired one, the
-// other edition's build). The hand-over runs the open file it hashed (leaseSlot), but what the
-// applied binary starts for itself (the confinement helper) runs its path unchecked. That writer is
+// other edition's build). The hand-over runs the open file it hashed (leaseSlot), the applied binary
+// starts itself again from the image it runs (coreconfine.SelfImage) or through the image's own
+// binary (reexecBinary), and an upgrade runs the open files it proved (probeOpenFile). That writer is
 // the engine's own account: another one that may write in the volume is kept out by ota, which is
 // the engine's own directory or the release in it is ignored (pinAppliedDir). It can also make every command unpack the artifact, by keeping the
 // proof from forming. The data directory is read from the arguments, as the commands read it, not
@@ -215,38 +216,41 @@ func slotProof(slot, want string) (identity string, ok bool) {
 // appliedProbeTarget is the file a container upgrade decides its ordering guards about: the
 // applied binary when its evidence verifies, the file is exactly the verified binary and the
 // release is at least as new as the image's, else the image's own file. The slot is never run
-// before that: it sits in a volume the engine can write, so only a verified file is executed.
-func appliedProbeTarget(dataDir string, pub ed25519.PublicKey, image string) string {
+// before that: it sits in a volume the engine can write, so only a verified file is executed, and
+// held is that very file, open, for the probes to run whatever the path names by then (nil for the
+// image's, which nobody writes). The caller closes it.
+func appliedProbeTarget(dataDir string, pub ed25519.PublicKey, image string) (target string, held *os.File) {
 	return appliedProbeTargetWithVerify(dataDir, func(d string) (release.Manifest, string, error) {
 		return verifyAppliedRelease(d, pub)
 	}, image)
 }
 
-func appliedProbeTargetWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey, image string) string {
+func appliedProbeTargetWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey, image string) (target string, held *os.File) {
 	return appliedProbeTargetWithVerify(dataDir, func(d string) (release.Manifest, string, error) {
 		return verifyAppliedReleaseWithKeys(d, stablePub, nightlyPub)
 	}, image)
 }
 
-func appliedProbeTargetWithVerify(dataDir string, verifyFn func(string) (release.Manifest, string, error), image string) string {
+func appliedProbeTargetWithVerify(dataDir string, verifyFn func(string) (release.Manifest, string, error), image string) (target string, held *os.File) {
 	m, binSHA, err := verifyFn(dataDir)
 	if err != nil {
-		return image
-	}
-	slot := appliedBinaryPath(dataDir)
-	if _, ok := slotProof(slot, binSHA); !ok {
-		return image
+		return image, nil
 	}
 	// The hand-over ignores the volume in an image that carries no version; so does this.
 	applied, err := release.ParseBuildVersion(m.Version)
 	if err != nil || release.IsUnstamped(m.Version) || release.IsUnstamped(version) {
-		return image
+		return image, nil
 	}
 	self, err := release.ParseBuildVersion(version)
 	if err != nil || release.Compare(applied, self) < 0 {
-		return image
+		return image, nil
 	}
-	return slot
+	slot := appliedBinaryPath(dataDir)
+	f, _, ok := openProvedSlot(slot, binSHA)
+	if !ok {
+		return image, nil
+	}
+	return slot, f
 }
 
 // seedAppliedSlot makes the applied binary a copy of the image's, so the one upgrade flow

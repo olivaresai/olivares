@@ -313,6 +313,7 @@ func (m *Module) engineStoppedRuns(ctx context.Context, tenant model.TenantID) (
 	var errs []error
 	for _, reason := range []model.Filter{
 		eq(colReason, engineStoppedReason),
+		eq(colReason, engineStoppedApprovalCutReason),
 		{Column: colReason, Op: model.OpLike, Value: engineDiedReason + "%"},
 	} {
 		rows, err := m.stoppedRunsWhere(ctx, tenant, reason)

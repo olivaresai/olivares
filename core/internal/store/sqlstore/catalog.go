@@ -593,8 +593,9 @@ var identityDescriptor = model.EntityDescriptor{
 			model.Ref(model.EncodeExternalID, model.ClassEvidence)),
 		pdecl(field("provider", model.KindText, true),
 			model.None("the identity provider label: core/model/entities.go:244")),
-		pdecl(field("metadata", model.KindJSON, true),
-			model.None("closed governance keys and allow-listed, non-identifying directory attributes: modules/governance/roster.go:45, modules/governance/roster.go:277")),
+		// metadata carries attr_account_refs, the external ids of the person's account,
+		// next to closed governance keys and allow-listed directory attributes.
+		pdecl(field("metadata", model.KindJSON, true), model.Scan(model.ClassEvidence)),
 	},
 }
 

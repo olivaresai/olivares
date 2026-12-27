@@ -35,7 +35,7 @@
     "hint": "この起動では読み込み済みのテンプレートだけを選択できます。表示されないテンプレートが次のページに存在する可能性があります。"
   },
   "title": "Claude Code",
-  "subtitle": "Claude Code セッションを作成・アタッチ・ガバナンスします（SSH 不要）。すべての起動は統制され、すべてのセッションは可観測です。",
+  "subtitle": "Claude Code のセッションを開始し、参加して、何をしているかを確認できます。SSH は不要です。",
   "untitled": "無題のセッション",
   "refresh": "更新",
   "search": "セッションを検索…",
@@ -109,10 +109,10 @@
     "lastActivity": "最終アクティビティ"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "ツール呼び出しは、ガバナンス対象の PEP によってインラインで統制されます。",
-    "denyClosed": "PEP なし",
-    "denyClosedHint": "PEP がプロビジョニングされていません。すべてのツール呼び出しが拒否されます（セッションは思考できますが、実行はできません）。",
+    "governed": "確認あり",
+    "governedHint": "ツールの呼び出しは、実行前に毎回確認されます。",
+    "denyClosed": "ツール不可",
+    "denyClosedHint": "このセッションにはツールの呼び出しを確認する仕組みがないため、すべて拒否されます。",
     "recording": "REC",
     "recordingHint": "ブリッジされた I/O は、署名済み台帳の証拠として固定されます。",
     "critical": "重大",
@@ -232,7 +232,7 @@
     "governance": "ガバナンス",
     "events": "ライフサイクル",
     "info": "詳細",
-    "minimalData": "最小データ: シークレット、トークン、環境変数の値、プロンプト、トランスクリプトは保存されません。参照とフラグのみが保存されます。"
+    "minimalData": "シークレット、環境変数の値、プロンプト、会話記録は、この記録には保存されません。"
   },
   "info": {
     "runRef": "実行参照",
@@ -252,6 +252,7 @@
     "workspaceDirectoryOwn": "このセッション専用のディレクトリ",
     "worktreeBranch": "worktree のブランチ",
     "sourceItem": "開始元",
+    "startedBySchedule": "開始したスケジュール",
     "created": "作成日時",
     "started": "開始日時",
     "lastActivity": "最終アクティビティ",
@@ -299,18 +300,17 @@
     }
   },
   "gov": {
-    "title": "ガバナンス態勢",
-    "subtitle": "このセッションを現在ガバナンスしているもの。",
-    "pep": "インライン PEP（ツール呼び出し）",
-    "pepProvisioned": "ガバナンス対象 — すべてのツール呼び出しがインラインで統制されます",
-    "pepDenyClosed": "拒否クローズド — PEP がプロビジョニングされていないため、すべてのツール呼び出しが拒否されます",
-    "pepRemote": "ブリッジされていません — remote-control の I/O は Anthropic によってガバナンスされます",
+    "title": "このセッションに適用される内容",
+    "pep": "ツールの呼び出し",
+    "pepProvisioned": "実行前に毎回確認されます",
+    "pepDenyClosed": "すべて拒否：このセッションには確認する仕組みがありません",
+    "pepRemote": "ここでは確認されません：このセッションは claude.ai から操作され、Anthropic のルールが適用されます",
     "budget": "予算",
     "budgetOk": "起動時点で予算内",
     "budgetHint": "推論ごとの予算はゲートウェイで強制されます。",
     "killSwitch": "キルスイッチ",
     "killClear": "クリア — アクティブな停止なし",
-    "killUnreadable": "読み取り不能 — クリアでないものとして扱います（拒否クローズド）",
+    "killUnreadable": "読み取れませんでした。オンになっている可能性があります",
     "killEngaged": "作動中 — このセッションは凍結されています",
     "killScopeEstate": "エステート全体",
     "killScopeAgent": "エージェント {{ref}}",
@@ -491,6 +491,9 @@
     "deleteRecursive": "フォルダーとそのすべての内容を削除（再帰的）",
     "created": "作成済み",
     "saved": "保存済み",
+    "keptEdit": "このファイルには保存されていない変更があります。",
+    "keptContinue": "編集を続ける",
+    "keptDiscard": "変更を破棄",
     "stale": "このファイルは開いた後にサーバー上で変更されました。入力した文章はそのまま残っています。コピーするか、サーバーの版を読み込み直してください。",
     "staleReopen": "このファイルは開き直すまで保存できません。入力した文章はそのまま残っています。コピーするか、サーバーの版を読み込み直してください。",
     "staleGone": "このファイルはもうサーバー上にありません。入力した文章はそのまま残っています。コピーしてください。",
@@ -534,7 +537,7 @@
   },
   "empty": {
     "title": "Claude Code セッションはありません",
-    "description": "ガバナンス対象のセッションを作成して、コンソールから Claude Code を実行します（SSH 不要）。Olivares がプロセスを起動し、すべてのツール呼び出しを統制します。"
+    "description": "セッションを開始すると、コンソールから Claude Code を実行できます。ツールの呼び出しは実行前に毎回確認されます。"
   },
   "forbidden": {
     "title": "アクセスなし",
@@ -618,7 +621,9 @@
       "homesOptionalManaged": "プロバイダーの APIキーを使う場合は、両方のフォルダーを空のままにしてください。このサーバーがプロファイル専用のフォルダーを作成します。",
       "missingProvider": "このプロファイルで使う APIキーを選んでください。",
       "missingHomesOrNone": "両方のフォルダーを指定するか、両方とも空にしてください。",
-      "missingHomes": "両方のフォルダーを指定してください。このサーバー上に既に存在している必要があります。"
+      "missingHomes": "両方のフォルダーを指定してください。このサーバー上に既に存在している必要があります。",
+      "homesMade": "このサーバーがプロファイルのフォルダーを作成します。別のフォルダーを選べるのは組織の管理者だけです。",
+      "missingSource": "ツールのサインイン方法を選んでください。"
     },
     "rename": {
       "title": "プロファイル名を変更",
@@ -1140,7 +1145,10 @@
     "open": "{{name}} を原寸で開く",
     "fullSize": "添付した画像の原寸表示",
     "unavailable": "画像を表示できません",
-    "movedOn": "保存の前に別のセッションへ移動しました"
+    "movedOn": "保存の前に別のセッションへ移動しました",
+    "addImagesOnly": "画像を添付（ドキュメント変換は利用不可）",
+    "documentsUnavailable": "このホストではドキュメント（PDF、Office、CSV）の添付は利用できません。画像は引き続き添付できます。管理者に olivares-documents のインストール、またはコンテナイメージや Olivares AI Server の利用を依頼してください。",
+    "documentsUnavailableConfinement": "カーネルで Landlock の隔離機能が利用できないため、このホストではドキュメント（PDF、Office、CSV）の添付は利用できません。画像は引き続き添付できます。管理者に Landlock の有効化またはサポート対象の Linux カーネルの利用を依頼してください。"
   },
   "usage": {
     "fiveHour": "5時間",

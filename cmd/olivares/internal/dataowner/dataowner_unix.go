@@ -274,19 +274,28 @@ func Refuse(dataDir, command string) error {
 
 // RefuseRead checks whether dataDir belongs to another account that this non-root process
 // cannot read as, and returns a usage error naming the sudo commands that work without
-// creating files, taking locks, or changing ownership.
+// creating files, taking locks, or changing ownership. A directory opened to this account
+// through its group (openedByGroup) is read as it is.
 func RefuseRead(dataDir, command string) error {
 	uid, _, err := host.DirOwner(dataDir)
 	if err != nil {
 		return nil
 	}
 	me := os.Geteuid()
-	if uid == me || host.AsRoot() {
+	if uid == me || host.AsRoot() || openedByGroup(dataDir, uid) {
 		return nil
 	}
 	return exitcode.New(exitcode.Usage, fmt.Errorf(
 		"%s belongs to uid %d, and uid %d cannot read it. Run it as that account (sudo -u '#%d' %s), or as root (sudo %s); nothing was changed",
 		dataDir, uid, me, uid, command, command))
+}
+
+// openedByGroup reports whether dataDir, which uid owns, is root's and this account may
+// write in it: it was given to the engine's account through its group or mode, not its
+// owner. A Kubernetes persistent volume is root's, and fsGroup gives the pod's group the
+// right to write in it.
+func openedByGroup(dataDir string, uid int) bool {
+	return uid == 0 && !host.AsRoot() && unix.Access(dataDir, unix.W_OK|unix.X_OK) == nil
 }
 
 // decide reads the account that owns dataDir and whether this run gives what it writes to
@@ -303,12 +312,10 @@ func decide(dataDir, command string) (uid, gid int, give bool, err error) {
 	if uid == me {
 		return 0, 0, false, nil
 	}
-	// A directory root owns and this account may write in was given to the engine's account
-	// through its group or mode, not its owner: a Kubernetes persistent volume is root's, and
-	// fsGroup gives the pod's group the right to write in it. Root reads what this account
-	// writes, and the account that may write there reads its own files: nothing to give. Where
-	// it may not write, the refusal below names the commands that work.
-	if uid == 0 && !host.AsRoot() && unix.Access(dataDir, unix.W_OK|unix.X_OK) == nil {
+	// Root reads what this account writes, and the account that may write there reads its own
+	// files: nothing to give. Where it may not write, the refusal below names the commands
+	// that work.
+	if openedByGroup(dataDir, uid) {
 		return 0, 0, false, nil
 	}
 	if !host.AsRoot() {

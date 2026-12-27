@@ -17,6 +17,7 @@ description: "面向任务的安装、运维、AI 工具接入与智能体会话
 - [离线隔离安装](/zh/how-to/air-gap-install/)
 - [加固部署安全](/zh/how-to/security-hardening/)
 - [备份与恢复](/zh/how-to/backup-and-restore/)
+- [高可用](/zh/how-to/high-availability/)
 - [升级与回滚](/zh/how-to/upgrade-and-rollback/)
 - [使用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)
 - [故障排查](/zh/how-to/troubleshooting/)

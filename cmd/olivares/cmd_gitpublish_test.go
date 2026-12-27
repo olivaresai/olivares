@@ -119,7 +119,7 @@ func TestGitpublishPushSendsOnlyTheCallerNamedFields(t *testing.T) {
 			t.Errorf("body[%q] = %v, want %v", key, got, want)
 		}
 	}
-	for _, absent := range []string{"expected_old", "acknowledge_intent"} {
+	for _, absent := range []string{"expected_old", "acknowledge_intent", "session_run"} {
 		if _, present := body[absent]; present {
 			t.Errorf("body carries %q the caller did not name: %v", absent, body[absent])
 		}
@@ -437,13 +437,15 @@ func TestGitpublishOptionalGuardsPropagate(t *testing.T) {
 	if _, _, err := execDatalane(t, "", datalaneArgs(rec,
 		"gitpublish", "push", "gpt_1", "--operation-id", "op-9",
 		"--ref", "refs/heads/agent/run-9", "--commit", strings.Repeat("c", 40), "--tree", strings.Repeat("d", 40),
-		"--expected-old", strings.Repeat("3", 40), "--acknowledge-intent", "gpi_0")...); err != nil {
+		"--expected-old", strings.Repeat("3", 40), "--acknowledge-intent", "gpi_0",
+		"--session-run", "0190f2a0-0000-7000-8000-000000000001")...); err != nil {
 		t.Fatalf("push: %v", err)
 	}
 	body := rec.jsonBody(t)
-	if body["expected_old"] != strings.Repeat("3", 40) || body["acknowledge_intent"] != "gpi_0" {
-		t.Errorf("push optional guards = %v %v, want the lease and the acknowledged intent",
-			body["expected_old"], body["acknowledge_intent"])
+	if body["expected_old"] != strings.Repeat("3", 40) || body["acknowledge_intent"] != "gpi_0" ||
+		body["session_run"] != "0190f2a0-0000-7000-8000-000000000001" {
+		t.Errorf("push optional guards = %v %v %v, want the lease, the acknowledged intent and the session run",
+			body["expected_old"], body["acknowledge_intent"], body["session_run"])
 	}
 
 	if _, _, err := execDatalane(t, "", datalaneArgs(rec,

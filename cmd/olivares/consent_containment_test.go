@@ -8,7 +8,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -25,7 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// erasureStoreOn opens a core-only store on engineName for the erasure adapter.
+// erasureStoreOn opens a store on engineName with what the erasure adapter reads.
 func erasureStoreOn(t *testing.T, engineName string) store.Store {
 	t.Helper()
 	if engineName != "postgres" {
@@ -36,7 +35,7 @@ func erasureStoreOn(t *testing.T, engineName string) store.Store {
 	defer cancel()
 	st, err := coreengine.Open(ctx, store.Config{
 		Engine: store.EnginePostgres, DSN: pg.App, OwnerDSN: pg.Owner, AdminDSN: pg.Admin, MaxConns: 8,
-	}, nil)
+	}, erasureSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,29 +49,31 @@ func erasureStoreOn(t *testing.T, engineName string) store.Store {
 	return st
 }
 
-// TestTenantErasureAnonymizesNoAccountWithoutCustodyEvidence: a tenant's erasure
-// request always removes the tenant's own hold on the account, and never
-// anonymizes a global account the tenant holds no custody evidence for. Until
-// the deployment can prove that nothing outside the tenant relies on an account,
-// not even custody evidence is enough: an account the tenant created keeps its
-// global record too.
-func TestTenantErasureAnonymizesNoAccountWithoutCustodyEvidence(t *testing.T) {
+// TestTenantErasureAnonymizesAnAccountNoOtherOrganizationHolds: a tenant's erasure
+// request always removes the tenant's own hold on the account, and anonymizes the
+// global account when no other organization holds it, whoever created it. An account
+// another organization created is that organization's too, member or not: it keeps its
+// global record.
+func TestTenantErasureAnonymizesAnAccountNoOtherOrganizationHolds(t *testing.T) {
 	for _, engineName := range consentEngines {
 		t.Run(engineName, func(t *testing.T) {
 			ctx := context.Background()
 			st := erasureStoreOn(t, engineName)
 			tenant := mkTenant(t, st, "erasure-t")
-			a := &accountEraserAdapter{log: slog.Default()}
-			a.use(st, auth.NewAuthenticator(st, nil))
+			other := mkTenant(t, st, "erasure-b")
+			a := erasureAdapter(st)
 
 			for _, tc := range []struct {
-				name    string
-				email   string
-				custody model.CredentialCustody
+				name      string
+				email     string
+				custody   model.CredentialCustody
+				custodian model.TenantID
+				kept      bool
 			}{
-				{"an account of unknown origin", "legacy@erasure.example", model.CustodyLegacy},
-				{"an account the deployment created", "deployment@erasure.example", model.CustodyDeployment},
-				{"an account the tenant created", "custodied@erasure.example", model.CustodyTenant},
+				{name: "an account of unknown origin", email: "legacy@erasure.example", custody: model.CustodyLegacy},
+				{name: "an account the deployment created", email: "deployment@erasure.example", custody: model.CustodyDeployment},
+				{name: "an account the tenant created", email: "custodied@erasure.example", custody: model.CustodyTenant, custodian: tenant},
+				{name: "an account another organization created", email: "theirs@erasure.example", custody: model.CustodyTenant, custodian: other, kept: true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					user := seedUser(t, st, tc.email, false, tenant)
@@ -82,10 +83,7 @@ func TestTenantErasureAnonymizesNoAccountWithoutCustodyEvidence(t *testing.T) {
 							if err != nil {
 								return err
 							}
-							u.CredentialCustody = tc.custody
-							if tc.custody == model.CustodyTenant {
-								u.CustodyTenantID = tenant
-							}
+							u.CredentialCustody, u.CustodyTenantID = tc.custody, tc.custodian
 							_, err = as.Users().Update(ctx, u)
 							return err
 						}); err != nil {
@@ -96,37 +94,97 @@ func TestTenantErasureAnonymizesNoAccountWithoutCustodyEvidence(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if out.Erased != 0 {
-						t.Errorf("the tenant's erasure anonymized %s: %+v", tc.name, out)
-					}
-					if !strings.Contains(out.Detail, "deployment's erasure ceremony") {
-						t.Errorf("the receipt does not say the global record waits for the deployment: %q", out.Detail)
-					}
-					if err := st.AuthView(ctx, func(as store.AuthScope) error {
-						u, err := as.Users().Get(ctx, user.ID)
-						if err != nil {
-							return err
+					u := storedUser(t, st, user.ID)
+					if tc.kept {
+						if out.Erased != 0 || !strings.Contains(out.Detail, accountContainmentNote) {
+							t.Errorf("the receipt does not say the global record stays: %+v", out)
 						}
 						if u.Email != tc.email || u.Status != model.StatusActive {
 							t.Errorf("the global account was changed: %q %q", u.Email, u.Status)
 						}
-						ms, _, err := as.Memberships().List(ctx, model.Query{Filters: []model.Filter{
-							eqFilter("user_id", user.ID.String()), eqFilter("target_tenant_id", tenant.String()),
-						}})
-						if err != nil {
-							return err
+					} else {
+						if out.Erased != 1 || !strings.Contains(out.Detail, accountAnonymizedNote) {
+							t.Errorf("the receipt does not say the account was anonymized: %+v", out)
 						}
-						if len(ms) != 0 {
-							t.Errorf("the tenant's own membership survived its erasure")
+						if !auth.AccountErased(u) {
+							t.Errorf("%s still names the person: %q %q", tc.name, u.Email, u.DisplayName)
 						}
-						return nil
-					}); err != nil {
-						t.Fatal(err)
+					}
+					if orgs := organizationsOf(t, st, user.ID); len(orgs) != 0 {
+						t.Errorf("the tenant's own membership survived its erasure: %v", orgs)
 					}
 				})
 			}
 		})
 	}
+}
+
+// TestAnErasedPersonLeavesTheDeploymentsUserList: on the composed engine, over the route the
+// console reads. A person two organizations hold stays in the list while one of them does, and
+// leaves it with the last one's erasure. The receipt counts what of the organization's own still
+// names the person, because no erasure edits a policy or an agent's sponsor.
+func TestAnErasedPersonLeavesTheDeploymentsUserList(t *testing.T) {
+	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
+		ctx := context.Background()
+		const email, directoryID = "maria.vega@erasure.test", "directory-maria"
+		user := model.ID(e.provisionExternal(e.tT, email, directoryID))
+		e.seedMembership(user, e.tB, auth.RoleViewer)
+		e.publishCedar(e.tT, `permit(principal in User::"`+email+`", action, resource);`)
+		e.seedFenced(e.tT, "governance.nhi_lifecycle", nhiRecord("agent-sponsored", "sponsor_ref", directoryID), user)
+
+		a := &accountEraserAdapter{log: discardLogger()}
+		a.use(e.eng.store, e.eng.authr)
+		erase := func(tenant model.TenantID) string {
+			t.Helper()
+			out, err := a.EraseAccount(ctx, tenant, []string{user.String()}, e.super.Actor(), model.ActorUser)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out.Detail
+		}
+		listed := func() map[string]any {
+			t.Helper()
+			r := e.do("GET", "/v1/users?limit=200", e.admin, "", nil)
+			if r.code != http.StatusOK {
+				t.Fatalf("list the deployment's users = %d %s", r.code, r.raw)
+			}
+			items, _ := r.body["items"].([]any)
+			for _, item := range items {
+				if row, _ := item.(map[string]any); row["id"] == user.String() {
+					return row
+				}
+			}
+			t.Fatalf("the account's id left the list: the ledger still names it: %s", r.raw)
+			return nil
+		}
+
+		detail := erase(e.tT)
+		if !strings.Contains(detail, accountContainmentNote) || !strings.Contains(detail, "1 policy revision(s) in force and 1 agent identity record(s)") {
+			t.Errorf("the receipt = %q, want the account kept for the other organization and what still names the person here", detail)
+		}
+		if row := listed(); row["email"] != email || row["status"] != string(model.StatusActive) {
+			t.Errorf("the person the other organization still holds is listed as %v", row)
+		}
+		if !e.memberOf(user, e.tB) || e.memberOf(user, e.tT) {
+			t.Errorf("one organization's erasure did not remove its own membership and no other")
+		}
+
+		if detail := erase(e.tB); !strings.Contains(detail, accountAnonymizedNote) || strings.Contains(detail, "policy revision(s)") {
+			t.Errorf("the receipt = %q, want the account anonymized, and nothing of the other organization's", detail)
+		}
+		if row := listed(); row["status"] != string(model.StatusInactive) {
+			t.Errorf("the erased account is listed as %v, want it inactive", row)
+		}
+		all := e.do("GET", "/v1/users?limit=200", e.admin, "", nil).raw
+		for _, word := range []string{"maria", "vega", directoryID} {
+			if strings.Contains(strings.ToLower(all), word) {
+				t.Errorf("the deployment's user list still says %q of the erased person: %s", word, all)
+			}
+		}
+		if _, code := e.tryLogin(email, consentMemberPassword); code != http.StatusUnauthorized {
+			t.Errorf("the erased person signs in: %d, want 401", code)
+		}
+	})
 }
 
 // TestAnOffboardedUsersNamedGrantsStopMatchingInTheTenant: the exclusion an

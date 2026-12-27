@@ -6,10 +6,12 @@ package sessions
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // attachHistory attaches to the fixture's run as the console does on a fresh view
@@ -70,5 +72,60 @@ func TestAttachHTTPOpenCodeSessionShowsItsStoredConversationAfterARestart(t *tes
 	}
 	if spec := runner.specs[0]; !slices.Equal(spec.Args, []string{"--pure", "export", openCodeTestSID}) || spec.NetworkPolicy == nil || !spec.NetworkPolicy.Offline {
 		t.Fatalf("export launch = %+v", spec)
+	}
+}
+
+// OpenCode sends nothing of a conversation it goes on with, so a session that the engine
+// resumed, after a restart or on the server that took over, shows what was said before from
+// OpenCode's own record, and what its stream sends itself only once.
+func TestAttachHTTPAResumedOpenCodeSessionShowsWhatWasSaidBefore(t *testing.T) {
+	f, runner := openCodeExportFixture(t, 0)
+	lr, ok := f.m.rt.getLive(f.tenant, f.runRef)
+	if !ok {
+		t.Fatal("the session is not live")
+	}
+	lr.hasStoredConversation = true // as a resume makes it
+	resumed := time.Now()
+	for i, line := range []string{
+		`{"jsonrpc":"2.0","id":2,"result":{"configOptions":[]}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + openCodeTestSID + `","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_since","title":"since","status":"completed"}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + openCodeTestSID + `","update":{"sessionUpdate":"agent_message_chunk","messageId":"msg_since","content":{"type":"text","text":"answered since"}}}}`,
+	} {
+		lr.ring.append(streamStdout, []byte(line), resumed.Add(time.Duration(i)*time.Second))
+	}
+	lr.ring.close()
+	// The record holds what was said since, too. The clock of the server before was a little ahead:
+	// the frames name their messages whatever the time says.
+	var export map[string]any
+	if err := json.Unmarshal([]byte(runner.export), &export); err != nil {
+		t.Fatal(err)
+	}
+	message := func(id, role string, at time.Time, part map[string]any) map[string]any {
+		return map[string]any{"info": map[string]any{"id": id, "role": role, "time": map[string]any{"created": at.UnixMilli()}}, "parts": []any{part}}
+	}
+	export["messages"] = append(export["messages"].([]any),
+		message("msg_asked", "user", resumed.Add(time.Second), map[string]any{"type": "text", "text": "asked since"}),
+		message("msg_tool", "assistant", resumed.Add(-time.Second), map[string]any{"type": "tool", "tool": "bash", "callID": "call_since", "state": map[string]any{"status": "completed", "title": "since"}}),
+		message("msg_since", "assistant", resumed.Add(-time.Second), map[string]any{"type": "text", "text": "answered since"}))
+	raw, err := json.MarshalIndent(export, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.export = string(raw)
+
+	for _, tail := range []int{0, 1, 500} {
+		lines, earlier, raw := attachLines(t, f, fmt.Sprintf("from=0&history=1&tail=%d", tail))
+		view := strings.Join(lines, "\n")
+		for text, want := range map[string]int{"please list the directory": 1, "call_1": 1, "ok, done": 1, "answered since": 1, "call_since": 1, "asked since": 0} {
+			if tail == 1 && text == "asked since" {
+				want = 1 // said before the frame that the view opens on
+			}
+			if got := strings.Count(view, text); got != want {
+				t.Errorf("tail=%d: %q is in the view %d times, want %d:\n%s", tail, text, got, want, raw)
+			}
+		}
+		if earlier {
+			t.Errorf("tail=%d: the view offers earlier frames that the record already showed", tail)
+		}
 	}
 }

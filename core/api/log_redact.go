@@ -291,12 +291,16 @@ func renderAny(a any) (out string) {
 // clampRedacted redacts and THEN bounds the length. The order is the point:
 // clamping first can cut a secret in half and leave the head of it in the ring.
 func (b *LogBroker) clampRedacted(s string) string {
-	out := b.redactLogText(s)
-	if len(out) <= maxLogValueLen {
-		return out
+	return clampLogText(b.redactLogText(s))
+}
+
+// clampLogText bounds a redacted text at maxLogValueLen and says how much it left out.
+func clampLogText(s string) string {
+	if len(s) <= maxLogValueLen {
+		return s
 	}
-	dropped := len(out) - maxLogValueLen
-	return out[:maxLogValueLen] + "…[truncated " + strconv.Itoa(dropped) + " bytes]"
+	dropped := len(s) - maxLogValueLen
+	return s[:maxLogValueLen] + "…[truncated " + strconv.Itoa(dropped) + " bytes]"
 }
 
 // redactLogMessage scrubs the record's message. A message is usually a literal,

@@ -100,14 +100,13 @@ func TestRejectsThinkingBudgetAndAlwaysOnThinkingP47(t *testing.T) {
 }
 
 func TestCentsMicroUSDAndTimeHelpersP47(t *testing.T) {
-	if got := centsIntToMicroUSD(-5); got != 0 {
-		t.Fatalf("centsIntToMicroUSD(-5) = %d, want 0", got)
-	}
-	if got := centsIntToMicroUSD(0); got != 0 {
-		t.Fatalf("centsIntToMicroUSD(0) = %d, want 0", got)
-	}
-	if got := centsIntToMicroUSD(125); got != 1_250_000 {
-		t.Fatalf("centsIntToMicroUSD(125) = %d, want 1250000", got)
+	for _, tc := range []struct {
+		in   float64
+		want int64
+	}{{-5, 0}, {0, 0}, {125, 1_250_000}, {12.5, 125_000}} {
+		if got := centsNumberToMicroUSD(tc.in); got != tc.want {
+			t.Fatalf("centsNumberToMicroUSD(%v) = %d, want %d", tc.in, got, tc.want)
+		}
 	}
 
 	for _, tc := range []struct {

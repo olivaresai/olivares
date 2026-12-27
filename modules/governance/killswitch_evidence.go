@@ -368,6 +368,7 @@ func (m *Module) handleKillSwitchEvidence(w http.ResponseWriter, r *http.Request
 	pack.PackSHA256 = ""
 	canonical, err := json.Marshal(pack)
 	if err != nil {
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))
 		return
 	}

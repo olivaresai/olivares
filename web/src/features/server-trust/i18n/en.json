@@ -1,7 +1,7 @@
 {
   "trust": {
     "title": "Trust this server",
-    "expected": "Compare these fingerprints with the ones your IT team gave you before you trust this server.",
+    "expected": "Before you trust this server, compare these fingerprints with the ones it printed with its setup token. If someone else installed it, ask them for those.",
     "what": "A certificate authority is the organization a computer trusts to vouch for a website. Here it is this server itself, so each computer has to be told once to trust it.",
     "download": "Download the certificate",
     "system": "Your system",
@@ -28,8 +28,8 @@
         "s4": "Close the window and enter your password."
       },
       "linux": {
-        "s1": "Ask your IT team to add the downloaded file to the system's trusted certificates.",
-        "s2": "They can use the commands under For IT.",
+        "s1": "Add the downloaded file to the system's trusted certificates. If someone else manages this computer, ask them.",
+        "s2": "The commands are under For IT.",
         "s3": "Chrome and Chromium also keep a list in your own account: run the Chrome and Chromium command under For IT as yourself, then restart the browser."
       },
       "firefox": {
@@ -52,7 +52,7 @@
         "s4": "Turn on full trust for the certificate."
       }
     },
-    "compare": "These are this server's fingerprints. IT reads the same ones in the server's startup panel; compare with the ones IT gave you, never with this page alone.",
+    "compare": "These are this server's fingerprints. Compare them with the ones the server printed on its own terminal, never with this page alone.",
     "limited": "Only this server: {{names}}",
     "unlimited": "Issued before this version and not limited to this server's name.",
     "reload": "Then close the browser and open the address again. Not secure is gone from the address bar. A warning you clicked through is remembered until the browser closes.",
@@ -70,9 +70,9 @@
     "noneBody": "This server uses a certificate from another authority, such as your company's. Computers that trust that authority already trust this server.",
     "noneHttp": "This server runs without HTTPS, so it has no certificate to install.",
     "signIn": "Go to sign-in",
-    "check": "Your system shows the certificate's SHA-256 fingerprint here. It must match the SHA-256 one IT gave you. If it does not, stop and tell IT.",
-    "checkSha1": "Windows shows only the SHA-1 fingerprint here. It must match the SHA-1 one IT gave you. If it does not, stop and tell IT.",
-    "checkAndroid": "Open the installed certificate under Trusted credentials, then User. Its SHA-256 fingerprint must match the one IT gave you. If it does not, remove the certificate and tell IT."
+    "check": "Your system shows the certificate's SHA-256 fingerprint here. It must match the SHA-256 one the server printed. If it does not, stop and tell whoever installed the server.",
+    "checkSha1": "Windows shows only the SHA-1 fingerprint here. It must match the SHA-1 one the server printed. If it does not, stop and tell whoever installed the server.",
+    "checkAndroid": "Open the installed certificate under Trusted credentials, then User. Its SHA-256 fingerprint must match the one the server printed. If it does not, remove the certificate and tell whoever installed the server."
   },
   "address": {
     "description": "The address people type to open this server.",
@@ -164,7 +164,7 @@
     "whereIntro": "On the server. It is shown once, and the server keeps only a hash of it. Use the line for how you installed it:",
     "wherePackage": "A .deb or .rpm package: the journal never shows the token, so this command mints one, as root, and prints it once on your terminal. It mints a new one again while no administrator exists.",
     "whereOpenrc": "An OpenRC package (Alpine): the first start wrote it to the server's log, which only root reads.",
-    "whereContainer": "A container: the log of its first start holds it. With Compose, use docker compose logs olivares in place of docker logs olivares.",
+    "whereContainer": "A container: the log of its first start holds it. With Compose, use docker compose logs olivares in place of docker logs olivares. If the token was chosen at installation, the log names its setting: OLIVARES_SETUP_TOKEN or OLIVARES_SETUP_TOKEN_FILE.",
     "lost": "Lost a container's token? While no administrator exists, this command prints another:",
     "whereServer": "Olivares AI Server: as the host administrator, at the machine's console or over SSH. With no host administrator, the login screen shows the token.",
     "emailPlaceholder": "you@example.com",

@@ -9,13 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -25,6 +23,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sys/unix"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
@@ -234,16 +233,17 @@ func checkpointTurnsKey(tenant model.TenantID, runRef string) string {
 // checkpointGit marks ctx so that every git it starts on a checkpoint repository runs in the
 // checkpoint git's own SELinux domain on the Olivares Server (withGitDomain): an MCP stdio
 // server or any other program the engine runs never shares a domain that writes these
-// repositories, so none can rewrite a session's rewind history. Each function here that
+// repositories, so none can rewrite a session's rewind history. Everywhere else it is confined
+// to the directory that holds repo, and to more where a caller names it. Each function here that
 // runs git on a checkpoint repository marks its own context.
-func checkpointGit(ctx context.Context) context.Context {
-	return withGitDomain(ctx, confine.CheckpointGitDomain)
+func checkpointGit(ctx context.Context, repo string, more ...string) context.Context {
+	return withGitDomain(ctx, confine.CheckpointGitDomain, append([]string{filepath.Dir(repo)}, more...)...)
 }
 
 // shadowGit runs git on the checkpoint repository with folder, a directory of the engine's
 // own, as its work tree. A session's folder is never named here: the engine reads it.
 func shadowGit(ctx context.Context, repo, folder string, args ...string) (string, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo, folder)
 	return gitOK(ctx, repo, append([]string{
 		"--git-dir=" + repo, "--work-tree=" + folder,
 		"-c", "core.bare=false", "-c", "core.autocrlf=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
@@ -259,10 +259,13 @@ func checkpointDefaultExclude() string {
 	return skip.String()
 }
 
+// checkpointRepoConfig is added to the configuration git gives a new checkpoint repository.
+const checkpointRepoConfig = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+
 // ensureCheckpointRepo makes the run's repository the first time and says where it is.
 func ensureCheckpointRepo(ctx context.Context, dir string) (string, error) {
-	ctx = checkpointGit(ctx)
 	repo := filepath.Join(dir, checkpointRepoDir)
+	ctx = checkpointGit(ctx, repo)
 	if _, err := os.Stat(filepath.Join(repo, "HEAD")); err == nil {
 		return repo, nil
 	}
@@ -273,11 +276,15 @@ func ensureCheckpointRepo(ctx context.Context, dir string) (string, error) {
 		return "", err
 	}
 	// Its objects stay loose whoever runs git on it: a backup reads each one decompressed,
-	// and leaves a pack out, since it cannot look inside one to mask it.
-	for _, kv := range [][2]string{{"gc.auto", "0"}, {"maintenance.auto", "false"}} {
-		if _, err := gitOK(ctx, dir, "--git-dir="+repo, "config", kv[0], kv[1]); err != nil {
-			return "", err
-		}
+	// and leaves a pack out, since it cannot look inside one to mask it. The engine writes the
+	// two settings itself: a message may wait for this repository, and each git is a process.
+	config, err := os.OpenFile(filepath.Join(repo, "config"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return "", err
+	}
+	_, err = config.WriteString(checkpointRepoConfig)
+	if err := errors.Join(err, config.Close()); err != nil {
+		return "", err
 	}
 	// The folders run_changes.go does not call the session's work are not snapshotted.
 	if err := os.MkdirAll(filepath.Join(repo, "info"), 0o700); err != nil {
@@ -291,7 +298,7 @@ func ensureCheckpointRepo(ctx context.Context, dir string) (string, error) {
 
 // checkpointDiff lists what differs between two snapshots, as the folder at b is to a.
 func checkpointDiff(ctx context.Context, repo, a, b string) ([]worktreeDiffFile, bool, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	if a == b {
 		return []worktreeDiffFile{}, false, nil
 	}
@@ -863,8 +870,9 @@ func (w *checkpointWork) ended() int {
 // so the message's own snapshot re-reads only stat and what changed since. It takes the
 // checkpoint repository's lock only, never the run's: a message whose snapshot comes
 // meanwhile waits for it within its own bound. It reads through the held folder like every
-// snapshot, keeps no turn, and ends when the session ends (the run's context). One pass
-// runs at a time; a turn that ends during one asks for one more after it.
+// snapshot, keeps no turn, and ends when the session ends (the run's context); an engine stop
+// waits for that end. One pass runs at a time; a turn that ends during one asks for one more
+// after it.
 func (m *Module) warmCheckpoint(lr *liveRun) {
 	if lr == nil || lr.context == nil {
 		return
@@ -881,7 +889,7 @@ func (m *Module) warmCheckpoint(lr *liveRun) {
 	}
 	w.warming = true
 	w.mu.Unlock()
-	go func() {
+	m.startRunFollowUp(func() {
 		for {
 			m.warmCheckpointOnce(lr)
 			w.mu.Lock()
@@ -893,7 +901,7 @@ func (m *Module) warmCheckpoint(lr *liveRun) {
 			w.again = false
 			w.mu.Unlock()
 		}
-	}()
+	})
 }
 
 // warmCheckpointOnce is one background pass. A pass that fails is said in the debug log
@@ -1153,6 +1161,10 @@ func (m *Module) handleRunCheckpoints(w http.ResponseWriter, r *http.Request, mc
 		return
 	}
 	defer ws.close()
+	if err := m.listsRunFolder(r.Context(), mc, ws); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	out.Available = true
 	dir, _ := m.checkpointRunDir(mc.Tenant, ref)
 	// A message's snapshot that goes on after its message holds the repository: the turns
@@ -1169,6 +1181,7 @@ func (m *Module) handleRunCheckpoints(w http.ResponseWriter, r *http.Request, mc
 	turns, err := m.readCheckpointIndex(r.Context(), mc.Tenant, ref, dir)
 	if err != nil {
 		if errors.Is(err, errReadingTurns) {
+			api.LogRequestFailed(r.Context(), err)
 			writeJSON(w, http.StatusInternalServerError, errorBody("could not read the session's turns"))
 			return
 		}
@@ -1396,40 +1409,36 @@ func (m *Module) rewind(ctx context.Context, mc api.ModuleContext, rec model.Rec
 	if truncated {
 		return runRewindDTO{}, &runErr{http.StatusUnprocessableEntity, "too many files differ to rewind here"}
 	}
+	// Rewinding overwrites or removes files changed after the target turn. What git has to
+	// do, and finding each file once (workspace_entry.go), comes before anything is locked.
 	restored := make([]string, 0, len(files))
-	absTargets := make([]string, 0, len(files))
 	for _, f := range files {
 		restored = append(restored, f.Path)
-		absTargets = append(absTargets, filepath.Join(g.dir, filepath.FromSlash(f.Path)))
 	}
-	// Rewinding overwrites or removes files changed after the target turn. Ask the legal
-	// holds and folder retention policies under the store's disposition barrier before
-	// sealing the write or touching any file.
-	if err := m.underLegalHolds(ctx, mc.Tenant, "checkpoint-rewind", func(ctx context.Context) error {
+	restore, err := prepareRestore(ctx, dir, repo, held, target, files)
+	if err != nil {
+		return runRewindDTO{}, err
+	}
+	defer restore.close()
+	session := func(ctx context.Context) error {
 		if err := m.guardRunDestructionHold(ctx, mc.Tenant, ref, "the session's checkpoints and files",
 			"this session or its folder is under a legal hold; checkpoints cannot be rewound until the hold is released"); err != nil {
 			return err
 		}
-		if g.workspace != nil {
-			if err := m.guardFolderHold(ctx, mc.Tenant, g.workspace.ref); err != nil {
-				return err
-			}
-			if err := m.guardRecords(ctx, mc.Tenant, g.workspace, absTargets...); err != nil {
-				return err
-			}
-		} else {
-			for _, abs := range absTargets {
-				if err := m.guardPathRecordsHold(ctx, mc.Tenant, nil, abs); err != nil {
-					return err
-				}
-			}
+		if g.workspace == nil {
+			return nil
 		}
-		holdWindow("checkpoint-rewind", "destroy")
+		return m.guardFolderHold(ctx, mc.Tenant, g.workspace.ref)
+	}
+	// A rewind writes the folder's own files and nothing in its Git directories: a hold on the
+	// repository the folder is a linked worktree of does not refuse it.
+	g.gitUnderHold = nil
+	if err := m.onEntries(ctx, mc.Tenant, "checkpoint-rewind", g.workspace, session, restore.entries, func(ctx context.Context) error {
 		if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "rewind", map[string]any{"seq": seq, "to": to}, nil, restored...); err != nil {
 			return err
 		}
-		if err := restoreCheckpoint(ctx, dir, repo, held.root, target, files); err != nil {
-			return &runErr{http.StatusInternalServerError, "the rewind did not finish: " + gitMessage(err.Error())}
+		if err := restore.run(); err != nil {
+			return refusalWithCause(&runErr{http.StatusInternalServerError, "the rewind did not finish: " + gitMessage(err.Error())}, err)
 		}
 		return nil
 	}); err != nil {
@@ -1447,99 +1456,174 @@ func (m *Module) rewind(ctx context.Context, mc api.ModuleContext, rec model.Rec
 	return out, nil
 }
 
-// restoreCheckpoint makes the held folder root hold what the tree target holds at each of
-// files (the diff from the folder now to target): a path only the folder has is removed, any
-// other is placed from a copy git materializes in a directory of the engine's own. Git never
-// sees the folder here: its work tree is that directory.
-func restoreCheckpoint(ctx context.Context, dir, repo string, root *os.Root, target string, files []worktreeDiffFile) error {
-	ctx = checkpointGit(ctx)
+// checkpointRestore is what makes a held folder hold what a checkpoint's tree holds at each
+// of files (the diff from the folder now to that tree): a path only the folder has is
+// removed, any other is placed from the copy git materialized in staging, a directory of the
+// engine's own. Git never sees the folder here: its work tree is that directory. Each entry
+// is where files names it, and is to be judged before run.
+type checkpointRestore struct {
+	root    *os.Root
+	staging string
+	files   []worktreeDiffFile
+	entries []*namedEntry
+}
+
+func prepareRestore(ctx context.Context, dir, repo string, held *resolvedWorkspace, target string, files []worktreeDiffFile) (r *checkpointRestore, err error) {
+	ctx = checkpointGit(ctx, repo)
+	r = &checkpointRestore{root: held.root, files: files}
+	defer func() {
+		if err != nil {
+			r.close()
+		}
+	}()
 	var place []string
-	var failed []error
 	for _, f := range files {
 		if !isRepoRelativePath(f.Path) {
-			failed = append(failed, fmt.Errorf("%q is not a path of the folder", f.Path))
-			continue
+			return nil, badRequest("checkpoint path is outside the folder")
 		}
-		if f.Status == "deleted" { // in the folder now, not in target
-			failed = append(failed, removeCheckpointPath(root, f.Path))
-		} else {
+		// A file or a link may stand where the checkpoint has the file's folder: it is one of
+		// files too, and goes first.
+		entry, err := held.entryBelow(filepath.FromSlash(f.Path))
+		if err != nil && !errors.Is(err, errTraversal) {
+			return nil, mapFSErr(err)
+		}
+		r.entries = append(r.entries, entry)
+		if f.Status != "deleted" { // in the folder now, not in target
 			place = append(place, f.Path)
 		}
 	}
-	if len(place) > 0 {
-		staging, err := os.MkdirTemp(dir, "restore-")
-		if err != nil {
-			return err
+	if len(place) == 0 {
+		return r, nil
+	}
+	if r.staging, err = os.MkdirTemp(dir, "restore-"); err != nil {
+		return nil, err
+	}
+	if _, err := gitOK(ctx, repo, "read-tree", target); err != nil {
+		return nil, err
+	}
+	for batch := range slices.Chunk(place, checkpointBatch) {
+		args := append([]string{"checkout-index", "-f", "--prefix=" + r.staging + "/", "--"}, batch...)
+		if _, err := shadowGit(ctx, repo, r.staging, args...); err != nil {
+			return nil, err
 		}
-		defer os.RemoveAll(staging)
-		if _, err := gitOK(ctx, repo, "read-tree", target); err != nil {
-			return err
+	}
+	return r, nil
+}
+
+// restoreCheckpoint restores into a folder where the organization keeps nothing: the new one of
+// a fork.
+func restoreCheckpoint(ctx context.Context, dir, repo string, held *resolvedWorkspace, target string, files []worktreeDiffFile) error {
+	restore, err := prepareRestore(ctx, dir, repo, held, target, files)
+	if err != nil {
+		return err
+	}
+	defer restore.close()
+	for _, e := range restore.entries {
+		e.rule = recordsRule{judged: true}
+	}
+	return restore.run()
+}
+
+func (r *checkpointRestore) close() {
+	for _, e := range r.entries {
+		e.close()
+	}
+	_ = os.RemoveAll(r.staging)
+}
+
+// run changes the folder: what goes first, since a file may take the place of a folder.
+func (r *checkpointRestore) run() error {
+	var failed []error
+	for i, f := range r.files {
+		if f.Status == "deleted" {
+			failed = append(failed, r.remove(r.entries[i]))
 		}
-		for batch := range slices.Chunk(place, checkpointBatch) {
-			args := append([]string{"checkout-index", "-f", "--prefix=" + staging + "/", "--"}, batch...)
-			if _, err := shadowGit(ctx, repo, staging, args...); err != nil {
-				return err
-			}
-			for _, p := range batch {
-				failed = append(failed, placeCheckpointFile(root, filepath.Join(staging, filepath.FromSlash(p)), p))
-			}
+	}
+	for i, f := range r.files {
+		if f.Status != "deleted" {
+			failed = append(failed, r.place(filepath.Join(r.staging, filepath.FromSlash(f.Path)), r.entries[i]))
 		}
 	}
 	return errors.Join(failed...)
 }
 
-// removeCheckpointPath removes a file the turns added, and the folders it leaves empty.
-func removeCheckpointPath(root *os.Root, rel string) error {
-	if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+// remove removes a file the turns added, and the folders it leaves empty.
+func (r *checkpointRestore) remove(e *namedEntry) error {
+	if err := e.remove(false); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errFileNotExist) {
 		return err
 	}
-	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
-		if root.Remove(dir) != nil {
+	if e.rule.keeps() {
+		return nil // a kept folder keeps its folders too
+	}
+	for name := filepath.Dir(e.name); name != "."; name = filepath.Dir(name) {
+		parent, _, err := openDirBelow(r.root, filepath.Dir(name), false)
+		if err != nil {
+			break
+		}
+		if dir, st, derr := openDirAt(parent, filepath.Base(name)); derr != nil {
+			err = derr
+		} else {
+			_ = dir.Close()
+			if rule, kept := e.kept[statID(st)]; !kept || !rule.keeps() {
+				err = removeName(parent, filepath.Base(name), true)
+			} else {
+				err = errEntryChanged
+			}
+		}
+		_ = parent.Close()
+		if err != nil {
 			break // not empty, or not ours to remove
 		}
 	}
 	return nil
 }
 
-// placeCheckpointFile puts the file git materialized at staged into the folder at rel,
-// replacing what is there.
-func placeCheckpointFile(root *os.Root, staged, rel string) error {
+// place puts the file git materialized at staged at the entry, replacing what is there.
+func (r *checkpointRestore) place(staged string, e *namedEntry) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() { // a nested repository: only its place
-		return root.MkdirAll(rel, 0o755)
-	}
-	if dir := path.Dir(rel); dir != "." {
-		if err := root.MkdirAll(dir, 0o755); err != nil {
+	if e.dir == nil {
+		// Its folder was not there to judge it in: the file is only added.
+		if e.dir, _, err = openDirBelow(r.root, filepath.Dir(e.name), true); err != nil {
 			return err
 		}
 	}
-	if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if _, err := e.again(); err != nil {
 		return err
 	}
+	if info.IsDir() { // a nested repository: only its place
+		if e.isDir() {
+			return nil
+		}
+		return unix.Mkdirat(int(e.dir.Fd()), e.base, 0o755)
+	}
+	if e.isDir() { // an empty one, or the file has no place
+		if err := errors.Join(e.remove(false), e.look()); err != nil {
+			return err
+		}
+	}
+	tmp := asideName()
 	if info.Mode()&fs.ModeSymlink != 0 {
 		to, err := os.Readlink(staged)
 		if err != nil {
 			return err
 		}
-		return root.Symlink(to, rel)
+		if err := unix.Symlinkat(to, int(e.dir.Fd()), tmp); err != nil {
+			return err
+		}
+		return e.putStaged(tmp, false)
 	}
 	src, err := os.Open(staged)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	dst, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
-	if err != nil {
+	if err := e.stage(tmp, src, info.Mode().Perm(), false); err != nil {
 		return err
 	}
-	if _, err := io.Copy(dst, src); err != nil {
-		_ = dst.Close()
-		return err
-	}
-	return dst.Close()
+	return e.putStaged(tmp, false)
 }
 
 // readTurnFile reads stored snapshots through the bounded blob reader and the current
@@ -1580,6 +1664,7 @@ func (m *Module) readTurnFile(w http.ResponseWriter, r *http.Request, mc api.Mod
 	turns, err := m.readCheckpointIndex(r.Context(), mc.Tenant, ref, dir)
 	if err != nil {
 		if errors.Is(err, errReadingTurns) {
+			api.LogRequestFailed(r.Context(), err)
 			writeJSON(w, http.StatusInternalServerError, errorBody("could not read the session's turns"))
 			return
 		}
@@ -1622,6 +1707,7 @@ func (m *Module) readTurnFile(w http.ResponseWriter, r *http.Request, mc api.Mod
 				// holds: git reads no path of the folder.
 				kept, err := folderKeeps(r.Context(), repo, ws, file)
 				if err != nil {
+					api.LogRequestFailed(r.Context(), err)
 					writeJSON(w, http.StatusInternalServerError, errorBody("could not read the session's folder"))
 					return
 				}
@@ -1727,7 +1813,8 @@ func (m *Module) forkCheckpoint(ctx context.Context, tenant model.TenantID, p Cr
 		return forkSource{}, &codedRunErr{&runErr{http.StatusNotFound, "this session has no such turn"}, "checkpoint_not_found"}
 	}
 	// The turn is listed but its files must still be in the engine's repository.
-	if _, err := gitOK(checkpointGit(ctx), dir, "--git-dir="+filepath.Join(dir, checkpointRepoDir), "cat-file", "-e", turns[i].Start+"^{tree}"); err != nil {
+	repo := filepath.Join(dir, checkpointRepoDir)
+	if _, err := gitOK(checkpointGit(ctx, repo), dir, "--git-dir="+repo, "cat-file", "-e", turns[i].Start+"^{tree}"); err != nil {
 		return forkSource{}, &codedRunErr{&runErr{http.StatusInternalServerError, "the files of that message are no longer kept"}, "checkpoint_files_gone"}
 	}
 	return forkSource{tenant: tenant, run: from.Run, dir: dir, tree: turns[i].Start}, nil
@@ -1758,11 +1845,11 @@ func (m *Module) placeForkCheckpoint(ctx context.Context, tenant model.TenantID,
 		case truncated:
 			return &runErr{http.StatusUnprocessableEntity, "too many files differ to start a fork from this message"}
 		default:
-			err = restoreCheckpoint(ctx, src.dir, repo, held.root, src.tree, files)
+			err = restoreCheckpoint(ctx, src.dir, repo, held, src.tree, files)
 		}
 	}
 	if err != nil {
-		return &runErr{http.StatusInternalServerError, "the fork could not take the files of that message: " + gitMessage(err.Error())}
+		return refusalWithCause(&runErr{http.StatusInternalServerError, "the fork could not take the files of that message: " + gitMessage(err.Error())}, err)
 	}
 	return nil
 }

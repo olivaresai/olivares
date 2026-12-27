@@ -81,6 +81,7 @@ var retirementByNamespace = map[string]Retirement{
 	"finops":        {Step: finops.RetirementStep, Covers: finops.RetirementCovers},
 	"models":        {Step: models.RetirementStep, Covers: models.RetirementCovers},
 	"orchestration": {Step: orchestration.RetirementStep, Covers: orchestration.RetirementCovers},
+	"skills":        {Step: skills.RetirementStep, Covers: skills.RetirementCovers},
 	"sourcescope":   {Step: sourcescope.RetirementStep, Covers: sourcescope.RetirementCovers},
 }
 

@@ -53,7 +53,8 @@ type licenseService struct {
 	// follow a license applied to an installation still on its default selection.
 	afterApply func(ctx context.Context, licensed string)
 	// lastLicensed is the edition the license entitled at the last swap; afterApply is told
-	// only when it changes, so an administrator's later choice is not undone by a renewal.
+	// only when it changes. What was already in effect at a start is the start's to follow
+	// (moduleReconcile.licensed).
 	lastLicensed string
 	// restart asks a serving engine to drain and re-exec itself after a binary/container OTA switch.
 	restart func(reason string) error
@@ -295,7 +296,9 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 		}
 		out.Renewal, out.RenewalWarning, out.InstanceLeaseUntil = licenseRenewal(d.lic, d.status, s.dataDir)
 		if out.RenewedBy = licenseRenewedBy(d.lic, d.status, d.source, s.dataDir); out.RenewedBy != "" {
-			out.RenewalNote = license.RenewedByNote(out.RenewedBy, d.lic.Term())
+			if out.Renewal != license.RenewalRefused { // «nothing to do» is not true of a refused renewal
+				out.RenewalNote = license.RenewedByNote(out.RenewedBy, d.lic.Term())
+			}
 		}
 		if out.Renewal != license.RenewalRefused || out.InstanceLeaseUntil != nil {
 			out.ActiveOnThisServer = licenseActiveHere(d.lic, d.status, out.Renewal, s.dataDir)

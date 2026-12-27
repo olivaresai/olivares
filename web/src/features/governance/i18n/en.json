@@ -128,6 +128,7 @@
     "rejectedCount_one": "{{count}} rejection",
     "rejectedCount_other": "{{count}} rejections",
     "escalatedBadge": "Escalated",
+    "escalatedTo": "Escalated to {{group}}",
     "escalatedHint": "This request passed its escalation window and was escalated.",
     "filterStatus": "Status",
     "statusAll": "All statuses",
@@ -159,6 +160,7 @@
     "rejected": "Rejected",
     "canceled": "Canceled",
     "expired": "Expired",
+    "closedByRestart": "Closed by a restart",
     "approvedNotUsed": "Approved, not used",
     "approvedUsed": "Approved, used"
   },
@@ -232,6 +234,7 @@
     "decisionReject": "Denied",
     "reenableNeedsAdmins": "Two other admin accounts must approve this. Create them in Identity & access, or with `olivares users create`.",
     "openPeople": "Open People",
+    "closedByRestart": "The server restarted while this request waited, so it was closed and the call did not run. The session asks again if it still needs it.",
     "cannotDecideOwn": "You cannot approve your own request. Another administrator must decide.",
     "ownRequest": "You cannot approve your own request.",
     "launchedBy": "Launched by",
@@ -319,7 +322,10 @@
     "updated": "Policy updated",
     "credentialWarning": "That looks like a credential value. Policy rules carry references and selectors only — never a secret.",
     "expiresIn": "Expires in",
-    "escalateIn": "Escalates in"
+    "escalateIn": "Escalates in",
+    "fallbackGroup": "Then ask this group",
+    "fallbackGroupHint": "Once that time has passed, the people of this group are told and may decide.",
+    "fallbackGroupNone": "Nobody else"
   },
   "policyRemove": {
     "title": "Delete this policy?",

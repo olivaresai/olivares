@@ -29,9 +29,9 @@ func TestProviderApprovalRechecksLivePolicyAfterHumanWait(t *testing.T) {
 			entered, approved := make(chan struct{}, 1), make(chan struct{})
 			var changed atomic.Bool
 			var policyCalls, queueCalls, resolverCalls atomic.Int32
-			m := New(WithProviderApprovalPrincipalResolver(func(context.Context, model.TenantID, string) (auth.Principal, string, error) {
+			m := New(WithProviderApprovalPrincipalResolver(func(context.Context, model.TenantID, string) (auth.Principal, auth.SessionScope, error) {
 				resolverCalls.Add(1)
-				return auth.Principal{SessionIdentity: "owned-session"}, "owned-session", nil
+				return auth.Principal{SessionIdentity: "owned-session"}, auth.SessionScope{SessionRef: "owned-session", HostFolderPath: "/srv/work"}, nil
 			}), WithProviderApprovalPolicy(func(context.Context, model.TenantID, ProviderApprovalRequest) (ProviderApprovalPolicyDecision, error) {
 				policyCalls.Add(1)
 				if !changed.Load() {
@@ -117,22 +117,25 @@ func TestProviderApprovalUsesResolvedSessionPrincipalBeforePolicy(t *testing.T) 
 	for _, revoked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "current", true: "revoked"}[revoked], func(t *testing.T) {
 			called := false
-			m := New(WithProviderApprovalPrincipalResolver(func(ctx context.Context, got model.TenantID, run string) (auth.Principal, string, error) {
+			m := New(WithProviderApprovalPrincipalResolver(func(ctx context.Context, got model.TenantID, run string) (auth.Principal, auth.SessionScope, error) {
 				if got != tenant || run != "owned-run" {
 					t.Fatal("resolver received another run")
 				}
 				if revoked {
-					return auth.Principal{}, "", errors.New("revoked")
+					return auth.Principal{}, auth.SessionScope{}, errors.New("revoked")
 				}
-				return auth.Principal{SessionIdentity: "owned-session"}, "owned-session", nil
+				return auth.Principal{SessionIdentity: "owned-session"}, auth.SessionScope{SessionRef: "owned-session", HostFolderPath: "/srv/work"}, nil
 			}), WithProviderApprovalPolicy(func(ctx context.Context, got model.TenantID, req ProviderApprovalRequest) (ProviderApprovalPolicyDecision, error) {
 				called = true
 				if req.SessionRef != "owned-session" || req.Principal.SessionIdentity != req.SessionRef {
 					t.Fatal("policy did not receive resolved authority")
 				}
+				if req.WorkspaceDir != "/srv/work" {
+					t.Fatalf("folder = %q, want the session's, never the driver's", req.WorkspaceDir)
+				}
 				return ProviderApprovalPolicyDecision{Disposition: ProviderApprovalAllow}, nil
 			}))
-			decision, err := m.authorizeProviderApproval(context.Background(), tenant, ProviderApprovalRequest{RunRef: "owned-run", SessionRef: "owned-session"})
+			decision, err := m.authorizeProviderApproval(context.Background(), tenant, ProviderApprovalRequest{RunRef: "owned-run", SessionRef: "owned-session", WorkspaceDir: "/tmp/other"})
 			if revoked {
 				if err == nil || called || decision.Allow {
 					t.Fatal("revoked run reached policy or approval")
@@ -141,5 +144,28 @@ func TestProviderApprovalUsesResolvedSessionPrincipalBeforePolicy(t *testing.T) 
 				t.Fatalf("decision=%+v err=%v", decision, err)
 			}
 		})
+	}
+}
+
+// The engine reads a session's folder where its own host has it: a container's by the mounted path, a
+// run's on another node not at all.
+func TestTheLaunchNamesTheFolderOnThisHost(t *testing.T) {
+	ws := &resolvedWorkspace{rootReal: "/srv/work", containerTgt: "/workspace"}
+	for name, tc := range map[string]struct {
+		p           CreateRunParams
+		ws          *resolvedWorkspace
+		child, host string
+	}{
+		"native":     {CreateRunParams{}, ws, "/srv/work", "/srv/work"},
+		"worktree":   {CreateRunParams{WorktreeBranch: "olivares/x", WorkspaceDir: "/data/wt"}, ws, "/data/wt", "/data/wt"},
+		"container":  {CreateRunParams{Isolation: IsolationContainer}, ws, "/workspace", "/srv/work"},
+		"sandbox":    {CreateRunParams{Isolation: IsolationSandbox}, ws, "/workspace", "/srv/work"},
+		"own folder": {CreateRunParams{WorkspaceDir: "/data/run"}, nil, "/data/run", "/data/run"},
+		"other node": {CreateRunParams{RunOn: "node-b"}, ws, "/srv/work", ""},
+	} {
+		got := launchIntentFor(t.Context(), LaunchActionCreate, "run", tc.p, tc.ws, Lease{})
+		if got.FolderPath != tc.child || got.HostFolderPath != tc.host {
+			t.Errorf("%s: child %q, host %q, want %q and %q", name, got.FolderPath, got.HostFolderPath, tc.child, tc.host)
+		}
 	}
 }

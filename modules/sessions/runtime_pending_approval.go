@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -59,6 +60,12 @@ func (m *Module) BeginApprovalWait(ctx context.Context, principal auth.Principal
 		lr.mu.Unlock()
 		return nil, auth.ErrUnauthenticated
 	}
+	if m.engineStopping() {
+		// Nobody can answer it before the engine is gone: the caller withdraws it.
+		lr.mu.Unlock()
+		m.cutApproval(context.WithoutCancel(ctx), lr, ref)
+		return nil, errEngineStopping
+	}
 	lr.pendingApprovals = append(lr.pendingApprovals, wait)
 	lr.mu.Unlock()
 	m.pushAttention(tenant, rec, pushApproval)
@@ -69,6 +76,12 @@ func (m *Module) BeginApprovalWait(ctx context.Context, principal auth.Principal
 		once.Do(func() {
 			lr.mu.Lock()
 			lr.pendingApprovals = slices.DeleteFunc(lr.pendingApprovals, func(candidate *runApprovalWait) bool { return candidate == wait })
+			if errors.Is(ctx.Err(), context.Canceled) {
+				at := m.now()
+				lr.droppedApprovals = append(slices.DeleteFunc(lr.droppedApprovals, func(d droppedApproval) bool {
+					return at.Sub(d.at) > droppedApprovalWindow
+				}), droppedApproval{ref: ref, at: at})
+			}
 			lr.mu.Unlock()
 			// The wait may end after its request's context was canceled.
 			m.publishRunChanged(context.WithoutCancel(ctx), tenant, lr.runRef)

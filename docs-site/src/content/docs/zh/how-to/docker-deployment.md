@@ -91,7 +91,7 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -129,11 +129,11 @@ docker run -d --restart unless-stopped --name olivares \
 | `--tmpfs /tmp` | 一个可写的临时 tmpfs，因 rootfs 只读而必需 |
 | `--cap-drop ALL` | 引擎不需要任何 Linux capabilities |
 | `--security-opt no-new-privileges` | 阻止通过 setuid 二进制提权 |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | 会话 seccomp 配置文件，由第一条命令从镜像读取：Docker 默认配置文件，加上会话用来隔离其工具的用户、网络、挂载、PID 和 IPC 命名空间（在 AppArmor 限制用户命名空间的主机上，如 Debian 13 和 Ubuntu 24.04 及更高版本，`$apparmor` 还会选择代码块加载的会话 AppArmor 配置文件） |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | 会话 seccomp 配置文件，由第一条命令从镜像读取：Docker 默认配置文件，加上会话用来隔离其工具的用户、网络、挂载、PID 和 IPC 命名空间（在 Docker 使用 AppArmor 的主机上，如 Debian 和 Ubuntu，`$apparmor` 还会选择代码块加载的会话 AppArmor 配置文件） |
 | `--security-opt systempaths=unconfined` | 在有两人或更多人的服务器上，会话会挂载它自己的 `/proc`；只要 Docker 覆盖着容器 `/proc` 中的条目，内核就会拒绝该挂载。没有此选项，这样的会话不会启动，拒绝信息会指出该选项。Docker 不再覆盖的路径由会话 AppArmor 配置文件拒绝（[测量结果](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)） |
 | `--device /dev/net/tun` | 会话通往你网络的路由所需的 TUN 设备（镜像中的 pasta 为每个会话提供独立网络）；没有它，会话只能通过其代理访问 HTTP 和 HTTPS，经 SSH 的 Git 或你网络中的数据库无法连通 |
 | `-v olivares-data:/var/lib/olivares` | 持久化数据目录（参见 [§5](#5-运维须知)） |
-| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` 是从其他机器打开的地址。在容器内，服务器只能看到容器自身的名称和地址，因此它的证书、它显示的地址和它的通行密钥都以此设置为准：`hostname -f` 给出本主机的完整名称，与软件包显示的名称相同。如果通过其他名称访问服务器，请填写该名称，以及第一个 `-p` 发布的端口。 |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` 是从其他机器打开的地址。在容器内，服务器只能看到容器自身的名称和地址，因此它的证书、它显示的地址和它的通行密钥都以此设置为准：`hostname -f` 给出本主机的完整名称。如果通过其他名称访问服务器，请填写该名称，以及第一个 `-p` 发布的端口。 |
 | `-p 8443:8443` | 向**所有主机接口**发布 HTTPS（REST + web UI） |
 | `-p 8444:8444` | 向所有主机接口发布 gRPC（摄取与 gRPC API） |
 
@@ -176,12 +176,39 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
+`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
 基础文件将镜像默认设为该版本在 `docker.io/olivaresai/olivares`（Docker Hub）上的 tag；
 若要进行可验证的生产部署，请在 `deploy/compose/.env` 中将 `OLIVARES_IMAGE`
 设为一个 digest 固定的引用（参见 [§8](#8-生产环境按-digest-固定)）。
 数据持久化在 `olivares-data` 卷中。
+
+### 自行设定 setup token
+
+服务器会生成一次性 token 并打印在日志中。你也可以自行设定，例如在会生成值并在表单中显示的平台上。
+请在以下任一设置中填入至少 32 个随机字符（`openssl rand -hex 32` 打印 64 个）：
+
+| 设置 | 用途 |
+|---|---|
+| `OLIVARES_SETUP_TOKEN` | token 本身。使用 Compose 时，在 `deploy/compose/.env` 中设置。管理 Docker 的人可以用 `docker inspect` 读取它。 |
+| `OLIVARES_SETUP_TOKEN_FILE` | 存放 token 的文件在容器内的路径，例如 Compose 或 Kubernetes secret。UID `65532` 必须能读取它。 |
+
+此时服务器不打印 token，日志会给出设置的名称。token 过短或容易被猜到时，服务器拒绝启动；第一个账户存在后，
+服务器不再读取该设置。
+
+### 终端和工具会话无法启动时
+
+缺少会话配置文件的容器可以提供控制台，但会拒绝终端和工具会话。拒绝信息、控制台的入门步骤和**人员**页面都会
+指出缺少的选项。
+
+| 缺少什么 | 你会看到什么 |
+|---|---|
+| 会话 seccomp 配置文件 | 任何会话都无法启动：`operation not permitted`。 |
+| 会话 AppArmor 配置文件（在 Docker 使用 AppArmor 的主机上） | 服务器只有一人时会话可以启动；有第二个人后，任何会话都无法启动。在 Debian 13 上使用 29.5 之前的 Docker 时，任何会话都无法启动。 |
+| `systempaths=unconfined` | 服务器有第二个人后，任何会话都无法启动。 |
+
+请用上面的代码块重新创建容器；数据卷会保留服务器的数据。用模板创建容器的平台无法加载 AppArmor 配置文件：请用
+代码块中的命令在主机上加载一次。
 
 ## 3. 多租户 Postgres
 
@@ -252,9 +279,8 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 
 ## 5. 运维须知
 
-**从主机而非容器探测健康状态。** 该镜像
-有意不在容器内设 `HEALTHCHECK`。引擎在 HTTPS 端口上暴露
-`/livez` 和 `/readyz`；请从主机（或你的编排器）探测它们：
+**健康检查。** 镜像的健康检查运行 `olivares readyz`，因此引擎就绪后，`docker ps` 和你的平台会显示
+`healthy`。引擎还在 HTTPS 端口上响应 `/livez` 和 `/readyz`，供主机或你的编排器探测：
 
 ```bash
 # liveness — process is up; no dependency checks, so a store outage never restart-loops:
@@ -267,7 +293,7 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 `/readyz` 的可达性就是可用性信号——把它接入你的外部监控
 （参见 [用 Prometheus 监控](/how-to/monitor-with-prometheus/)）。
 
-**setup token 只在日志中出现一次。** 首次启动会在容器输出中打印一个一次性的
+**setup token 只在日志中出现一次**，除非你自行设定了它（[§2](#自行设定-setup-token)）。首次启动会在容器输出中打印一个一次性的
 `olst_…` token。请在缓冲区轮转之前用
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`（或 Compose 等效命令）
 将其捕获；它在你创建第一位管理员时被消耗。
@@ -321,21 +347,57 @@ olivares.example.com {
 gRPC 摄取端口（`8444`）用于 collector；只有在你运行分布式拓扑时，才有意地、
 用其自己的 TLS 路径暴露它。
 
+### 代理在容器中运行
+
+在独立容器中运行的 Traefik、nginx 或 Caddy，或者 Dokploy、Coolify、Easypanel 等平台的代理，可以在与引擎共享的
+Docker 网络上通过未加密的 HTTP 连接引擎。请用 `docker-compose.proxy.yml` 代替 `docker-compose.yml`：
+
+```bash
+OLIVARES_PUBLIC_URL=https://olivares.example.com \
+  docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+docker network connect olivares_default <proxy container>
+```
+
+将域名转发到 `http://olivares:8443`。在平台上，从仓库中选择此文件，通过 HTTP 将你的域名转发到服务 `olivares`
+的 8443 端口，并将 `OLIVARES_PUBLIC_URL` 设为该域名的 `https://` 地址。
+
+如果用户从公司网络或 VPN 等私有地址打开控制台，请将 `OLIVARES_LOGIN_TRUSTED_PROXIES` 只设为代理所在的网络。
+此文件的默认值信任所有私有网段，因此其中的浏览器可以自行选择其失败的登录计入哪个地址。还要让代理替换
+`X-Forwarded-For`；在 nginx 中：`proxy_set_header X-Forwarded-For $remote_addr;`。
+
+使用 `docker run` 时，以 [§2](#使用-docker-run加固) 的代码块为基础，做以下更改：
+
+- 去掉两个 `-p` 选项。
+- 添加 `--network <network>`，即代理所在的网络。
+- 添加 `-e OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true`。
+- 将 `OLIVARES_PUBLIC_URL` 设为代理的 `https://` 地址。没有它，服务器拒绝启动。
+- 添加 `-e OLIVARES_LOGIN_TRUSTED_PROXIES=<range>`，即该网络的网段：
+  `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` 会打印它。
+
+:::caution[切勿发布这些端口]
+在这种部署中，密码和 token 以未加密的方式经过 8443 和 8444。只有代理网络中的容器可以访问这些端口。
+:::
+
+如果登录时提示服务器不信任该反向代理，请把代理的地址加入 `OLIVARES_LOGIN_TRUSTED_PROXIES`，然后重新创建容器。
+服务器日志会给出该地址。
+
 ## 7. 升级
 
 数据卷在容器替换间保持持久，所以一次升级即为：备份、拉取新的固定 tag、
 重新创建容器。
 
 ```bash
-# 1. Back up first (see §4).
-# 2. Pull the new release and re-verify it (see §1):
+# docker run: back up first (see §4), then run the whole §2 block again with this line added right
+# before its "docker run -d". The old container is removed only once the new image is verified and
+# its session profiles are ready, and the olivares-data volume is reused. If a step fails, correct
+# what it names and run the whole block again.
+if docker container inspect olivares >/dev/null 2>&1; then docker stop olivares && docker rm olivares; fi &&
+```
+
+```bash
+# Compose: back up first (see §4), pull the new release and re-verify it (see §1):
 docker pull docker.io/olivaresai/olivares:<new-version>
-
-# docker run:
-docker stop olivares && docker rm olivares
-# re-run the §2 command with the new tag — the olivares-data volume is reused.
-
-# Compose: set OLIVARES_IMAGE to the new digest in .env, then:
+# then set OLIVARES_IMAGE to the new digest in .env, and:
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
 

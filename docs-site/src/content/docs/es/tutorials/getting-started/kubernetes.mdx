@@ -1,26 +1,268 @@
 ---
 title: "Primeros pasos en Kubernetes (Helm)"
 description: >-
-  Despliega Olivares AI en Kubernetes con el chart de Helm incluido — desde
-  el valor por defecto seguro de un solo nodo hasta Postgres, HA activo-pasivo con
-  una clave de firma de auditoría compartida, copias de seguridad de DR cifradas en
-  un CronJob y el DaemonSet de colectores.
+  Instala Olivares AI en Kubernetes con el chart de Helm: un servidor con su
+  base de datos integrada, tu licencia y el primer administrador, y después los
+  ajustes de PostgreSQL, varias réplicas, copias de seguridad, colectores y
+  monitorización.
 sidebar:
   order: 3
 ---
 
-This deployment capability is distributed with Olivares AI Business. See [editions](https://olivares.ai/pricing).
+import { Aside } from '@astrojs/starlight/components'
+
+El chart de Helm forma parte de [Olivares AI Business](https://olivares.ai/pricing). Este tutorial instala un servidor
+con su base de datos SQLite integrada en un volumen persistente, lo activa y abre la consola. Las secciones que siguen
+a la primera son opcionales: añade solo lo que necesites.
+
+Necesitas:
+
+- un clúster con Kubernetes 1.25 o posterior, `kubectl` y Helm 3;
+- `olivares-chart_<version>.tgz`, de la página **Downloads** de tu portal de cliente;
+- tu clave de activación, guardada en el archivo `activation-key.txt`.
 
 ## 1. La instalación por defecto (un solo nodo, SQLite)
 
+Crea el namespace y pon la clave de activación en un Secret:
+
+```sh
+kubectl create namespace olivares
+kubectl -n olivares create secret generic olivares-activation \
+  --from-file=activation-key=./activation-key.txt
+```
+
+Escribe tus ajustes en un archivo, `olivares-values.yaml`:
+
+```yaml
+license:
+  activationKeySecret: olivares-activation
+```
+
+Instala el chart con ese archivo y espera al servidor:
+
+```sh
+helm upgrade --install olivares ./olivares-chart_<version>.tgz -n olivares -f olivares-values.yaml
+kubectl -n olivares rollout status statefulset/olivares-core --timeout=10m
+```
+
+Conserva el archivo. Cada cambio posterior, y cada actualización a un chart nuevo, es este mismo comando `helm upgrade`
+con el archivo completo. Un ajuste que no está en el archivo vuelve al valor por defecto del chart.
+
+Lee en el registro el token de configuración de un solo uso y redirige el puerto de la consola a tu equipo:
+
+```sh
+kubectl -n olivares logs statefulset/olivares-core | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+kubectl -n olivares port-forward svc/olivares-core 8443:8443
+```
+
+Abre `https://localhost:8443`, introduce el token y crea el primer administrador. El servidor usa un certificado de su
+propia autoridad hasta que le des el tuyo, en un Secret con `tls.crt` y `tls.key` que indicas en `tls.existingSecret`.
+
+El servidor es un pod con un volumen de 8 Gi, y solo se llega a él desde el clúster: puerto 8443 para la consola y la
+API, puerto 8444 para gRPC. El pod pide 250m de CPU y 512Mi de memoria, con límites de 2 CPU y 4Gi (`core.resources`).
+Si una cuota del namespace permite menos, Kubernetes no crea el pod.
+
+En producción, fija la imagen con `image.digest` y cámbialo en cada actualización.
+[Despliega con Docker](/es/how-to/docker-deployment/) muestra cómo verificar la imagen y leer su digest.
+
+<Aside type="danger" title="Conserva el volumen">
+El volumen guarda la base de datos y las claves que firman el registro de auditoría. Pon `core.persistence.enabled` en
+`false` solo para una prueba que vayas a desechar.
+</Aside>
+
 ## 2. Postgres (multi-tenant)
+
+El servidor puede guardar sus datos en tu propio PostgreSQL, versiones 15 a 18. Elígelo antes del primer arranque: el
+chart no traslada datos de SQLite a PostgreSQL.
+
+Crea la base de datos y sus dos roles desde una máquina que tenga el programa `olivares` y llegue a PostgreSQL:
+
+```sh
+olivares db init --superuser-dsn file:./superuser.dsn \
+  --app-password-file ./app-password \
+  --admin-role olivares_admin --admin-password-file ./admin-password
+```
+
+Los tres archivos contienen la dirección de un superusuario de PostgreSQL, que solo usa este comando, y una contraseña
+nueva para cada rol. El servidor trabaja como `olivares_app`, y la seguridad a nivel de fila mantiene separados los
+datos de cada organización. No arranca si ese rol es superusuario o puede saltarse la seguridad a nivel de fila.
+`olivares_admin` lee los datos de todas las organizaciones, para las tareas que las abarcan todas, como las copias de
+seguridad.
+
+Escribe las dos direcciones en el archivo `olivares-pg.env`, con los caracteres especiales de las contraseñas
+codificados con porcentaje:
+
+```text
+dsn=postgres://olivares_app:<password>@db.example:5432/olivares?sslmode=verify-full
+admin-dsn=postgres://olivares_admin:<password>@db.example:5432/olivares?sslmode=verify-full
+```
+
+```sh
+kubectl -n olivares create secret generic olivares-pg --from-env-file=olivares-pg.env
+```
+
+Añade esto a `olivares-values.yaml` y ejecuta el comando `helm upgrade` de la sección 1:
+
+```yaml
+core:
+  engine: postgres
+postgres:
+  dsnSecret: olivares-pg
+  adminDsnKey: admin-dsn
+```
 
 ## 3. HA activo-pasivo
 
+<Aside type="caution" title="Usa un solo servidor por ahora">
+Con varios servidores, los archivos, las conversaciones y los inicios de sesión de las herramientas se quedan en el
+servidor que los escribió, y una actualización puede borrarlos. Estamos trabajando en la corrección. Hasta entonces,
+deja `core.replicaCount` en `1`.
+</Aside>
+
+En este diseño varias réplicas comparten una base de datos PostgreSQL. Una hace el trabajo y otra la releva cuando se
+detiene. El chart necesita estos ajustes:
+
+| Ajuste | Qué es |
+|---|---|
+| `core.engine: postgres` | La base de datos compartida de la [sección 2](#2-postgres-multi-tenant) |
+| `core.replicaCount` | El número de réplicas, normalmente 3 |
+| `core.auditSigningKeySecret` | Un Secret con el elemento `audit-signing.key`, para que todas las réplicas firmen el registro de auditoría con la misma clave |
+| `core.secretStoreKey.existingSecret` | Un Secret con el elemento `secret-store.key`, para que todas las réplicas puedan abrir las credenciales guardadas. Las copias de seguridad no llevan esta clave: guarda una copia |
+
 ## 4. Copias de seguridad cifradas programadas
+
+Con SQLite, el servidor ya hace cada día una copia de seguridad en su propio volumen
+([Copia de seguridad y restauración](/es/how-to/backup-and-restore/)). El chart también puede ejecutar una tarea que
+escribe copias cifradas en otro volumen. Pon una frase de contraseña fuerte en un Secret:
+
+```sh
+kubectl -n olivares create secret generic olivares-backup \
+  --from-file=passphrase=./backup-passphrase.txt
+```
+
+Añade esto a `olivares-values.yaml` y ejecuta el comando `helm upgrade` de la sección 1:
+
+```yaml
+backup:
+  enabled: true
+  kekSecret: olivares-backup
+  destination:
+    existingClaim: olivares-backups
+```
+
+`olivares-backups` es una reclamación de volumen (PersistentVolumeClaim) que creas tú. Sin `existingClaim` la crea el
+chart, y `helm uninstall` la borra junto con las copias. La tarea se ejecuta cada 6 horas (`backup.schedule`) y conserva
+las copias de 14 días (`backup.retentionDays`).
+
+Ejecútala una vez ahora y lee cómo ha terminado:
+
+```sh
+kubectl -n olivares create job --from=cronjob/olivares-core-backup backup-now
+kubectl -n olivares wait --for=condition=complete job/backup-now --timeout=10m
+kubectl -n olivares logs job/backup-now
+```
+
+Lleva las copias fuera del clúster y guarda la frase de contraseña en otro lugar. Sin ella, nadie puede restaurarlas.
+
+<Aside type="caution" title="Con PostgreSQL, esta tarea aún no hace copias">
+Termina con un error y no escribe nada. Estamos trabajando en la corrección. Hasta entonces, haz la copia de la base de
+datos con las herramientas de tu PostgreSQL y toma una instantánea del volumen del servidor, que guarda sus claves y
+archivos.
+</Aside>
 
 ## 5. DaemonSet de colectores (ingesta distribuida)
 
+Un colector en cada nodo lee las fuentes que indiques y envía al servidor lo que ve. No abre ningún puerto. La imagen
+pública no ejecuta colectores: configura antes la imagen con licencia, como explica el final de la
+[sección 6](#6-olivares-ai-engineer-y-business).
+
+El servidor y los colectores comprueban los certificados el uno del otro. Crea estos Secrets:
+
+| Secret | Elementos | Qué contiene |
+|---|---|---|
+| `olivares-tls` | `tls.crt`, `tls.key` | El certificado del servidor, válido para el nombre `olivares-core` |
+| `olivares-core-ca` | `ca.crt` | La autoridad que firmó el certificado del servidor |
+| `olivares-collector-tls` | `tls.crt`, `tls.key` | El certificado que presentan los colectores |
+| `olivares-collector-ca` | `ca.crt` | La autoridad que firmó el certificado de los colectores |
+| `olivares-ingest` | `token` | Un token de API con el rol `admin`, de `olivares tokens issue --name collectors --role admin` |
+
+Añade esto a `olivares-values.yaml` y ejecuta el comando `helm upgrade` de la sección 1:
+
+```yaml
+tls:
+  existingSecret: olivares-tls
+  grpcClientCaSecret: olivares-collector-ca
+collectors:
+  enabled: true
+  ingestTokenSecret: olivares-ingest
+  clientTlsSecret: olivares-collector-tls
+  coreCaSecret: olivares-core-ca
+  sourcesConfig: |
+    {"sources": [], "identity": []}
+```
+
+`collectors.sourcesConfig` usa el mismo JSON que [Conectar una fuente](/es/how-to/connect-a-source/). Si el tuyo contiene
+credenciales, ponlo en un Secret con el elemento `sources.json` e indica ese Secret en `collectors.sourcesConfigSecret`.
+
+## 6. Olivares AI Engineer y Business
+
+La imagen no elige la edición: la imagen pública ejecuta Olivares AI Community hasta que se activa el servidor. Con
+`license.activationKeySecret` definido, como en la sección 1, el servidor se activa con la clave en su primer arranque,
+descarga en su volumen de datos el build con licencia de la versión de la imagen, lo verifica y lo ejecuta. Puede tardar
+unos minutos. La clave nunca se guarda.
+
+Para activar una release ya instalada, crea el Secret de la sección 1, añade el ajuste a tu archivo y vuelve a ejecutar
+el comando `helm upgrade`. Esto muestra la edición y la licencia:
+
+```sh
+kubectl -n olivares exec statefulset/olivares-core -- \
+  olivares license status --data-dir /var/lib/olivares
+```
+
+**Ajustes › Edición** muestra lo mismo en la consola. La licencia se renueva sola mientras el servidor funciona, y se
+conserva al reiniciar el pod. Tras un `helm upgrade` a una versión nueva, el servidor descarga el build con licencia de
+esa versión antes de dar servicio. Hasta que esté disponible, ejecuta el build con licencia que ya tiene.
+
+Una licencia está activa en un servidor a la vez. Todas las réplicas de una release son ese servidor: comparten una
+identidad, en el Secret `<release>-instance-id`, que el chart crea al instalar y conserva en las actualizaciones. Otra
+release con la misma clave se rechaza.
+
+`helm template` y los controladores GitOps generan los manifiestos sin acceso al clúster. Para ellos, crea tú la
+identidad e indícala en `license.instanceIdSecret`:
+
+```sh
+kubectl -n olivares create secret generic olivares-instance-id \
+  --from-literal=instance-id="$(openssl rand -hex 32)"
+```
+
+El servidor se ejecuta como usuario sin privilegios con el sistema de archivos raíz de solo lectura, y ejecuta el build
+con licencia desde su volumen de datos. Si tu política solo permite ejecutables de imágenes de tu propio registro, o si
+usas colectores, descarga el archivo de la imagen con licencia de la misma versión en la página **Downloads**, cárgalo
+con `docker load -i`, súbelo a tu registro y apunta a él con `image.repository` e `image.digest`. La activación y la
+renovación no cambian, y el servidor no descarga nada.
+
+Con el operador de Kubernetes, define `spec.activation.keySecret` en el `ControlPlane`. El operador crea la identidad
+`<name>-instance-id`. Un archivo de licencia en `core.licenseSecret`, o en `OLIVARES_LICENSE` a través del
+`spec.configRef` de un `ControlPlane`, sigue funcionando, y con una clave de activación también se renueva.
+
 ## Monitorización
 
+El servidor publica métricas de Prometheus en `/metrics`, en el puerto 8443. Si tu clúster tiene Prometheus Operator,
+deja que el chart cree el `ServiceMonitor`:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true
+```
+
+Para proteger las métricas con un token, pon `OLIVARES_METRICS_TOKEN` en un Secret que indicas en `core.envFromSecret`
+y da a Prometheus el mismo token en `metrics.serviceMonitor.bearerTokenSecret`.
+[Monitorizar con Prometheus](/es/how-to/monitor-with-prometheus/) enumera las métricas y las alertas.
+
 ## Siguientes pasos
+
+- [Instalar una licencia](/es/how-to/install-a-license/): renovación, traslado de una licencia a otro servidor y módulos de Business
+- [Actualizar y revertir](/es/how-to/upgrade-and-rollback/)
+- [Copia de seguridad y restauración](/es/how-to/backup-and-restore/)
+- [Conectar una fuente](/es/how-to/connect-a-source/)

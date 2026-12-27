@@ -15,7 +15,7 @@ and a reconstructable timeline. Where module I (inventory) materializes the dura
 estate, module II keeps a **live operational overlay** per session over the same
 observation stream, and shows only what that stream carries.
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> also **launches** official provider CLIs as owned children under a
+Olivares AI <!-- release -->1.0.6<!-- /release --> also **launches** official provider CLIs as owned children under a
 [provider profile](/how-to/operate-provider-sessions/). That managed path is
 the same module. It does not replace the overlay, and it does not merge two
 homes that announce the same provider session id.
@@ -64,9 +64,18 @@ resolves the homes and persists a non-secret snapshot on the run before spawn
 
 Under the SELinux policy (`olivares-selinux`, enforcing), a `user_home` an administrator names needs a type, set
 once as root. The HOME of a profile the organization shares takes the labels of a folder under the data directory:
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 The HOME of a person's own profile takes an account home's type:
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+If the command prints a label, the folder belongs to another service or to the system, and nothing changes: use another folder. Changing that label would take the folder from its service.
 A folder made with `mkdir` keeps its path's type, and SELinux refuses every session on the profile. Under
 `/var/lib/olivares` a profile the organization shares needs no step. `olivares doctor` names each such HOME with
 its command (check `selinux-named-homes`).
@@ -262,6 +271,7 @@ Network folder management (`olivares netfolder`) requires **Olivares AI Engineer
 Community it exits `9`). Run it as root on the engine host:
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -309,7 +319,9 @@ For NFS it writes `Type=nfs4`, `What=fileserver:/export` and
 `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`, and no credential file. On a host that enforces
 SELinux with the appliance's policy it adds `context=system_u:object_r:olivares_workspace_t:s0` to the options,
 the label the engine and its session tools already use for a folder. To remove a folder, run
-`systemctl disable --now` on its two units, delete them and its credential file, and deregister the folder.
+`sudo olivares netfolder rm <name>`: it deregisters the folder, so it leaves everyone's list, unmounts it and
+deletes its two units and its credential file. While a session works in the folder it refuses, unless you add
+`--force`.
 
 - **Everyone who has the folder acts as one account.** Files are read and written as the account the
   mount presents: `uid=` and `gid=` for SMB, the export's user mapping for NFS. The share does not tell

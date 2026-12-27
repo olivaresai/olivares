@@ -75,8 +75,13 @@ func registerLocalModelServer(rt *sessions.Module, st store.Store) func(context.
 			break
 		}
 		if ref == "" {
+			var shared *bool
+			if organizationKeysEdition() == nil {
+				yes := true
+				shared = &yes
+			}
 			rec, err := rt.CreateProviderRecord(ctx, tenant, sessions.CreateProviderRecordInput{
-				Kind: sessions.ProviderKindOpenAICompatible, DisplayName: name, BaseURL: endpoint, APIKey: key, Actor: actor,
+				Kind: sessions.ProviderKindOpenAICompatible, DisplayName: name, BaseURL: endpoint, APIKey: key, Actor: actor, Shared: shared,
 			})
 			if err != nil {
 				return err

@@ -213,6 +213,22 @@ func TestOverlayLaysAnyOfAlternativeByAlternative(t *testing.T) {
 	}
 }
 
+// A hand-written type list with null in it describes the same nullable object with its
+// properties on it, where a reader of the document finds them as if it could not be null.
+func TestOverlayKeepsANullableTypeList(t *testing.T) {
+	derived := Obj("type", "object", "properties", Obj("p", Obj("anyOf", []any{
+		Obj("type", "object", "required", []string{"a", "b"}, "properties", Obj("a", Obj("type", "string"), "b", Obj("type", "string"))),
+		Obj("type", "null"),
+	})))
+	handwritten := Obj("properties", Obj("p", Obj("type", Enum("object", "null"), "description", "why",
+		"properties", Obj("a", Obj("type", "string", "enum", Enum("x"))))))
+	want := Obj("type", Enum("object", "null"), "description", "why", "required", []string{"a", "b"},
+		"properties", Obj("a", Obj("type", "string", "enum", Enum("x")), "b", Obj("type", "string")))
+	if got := Overlay(derived, handwritten)["properties"].(map[string]any)["p"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("p = %v, want %v", got, want)
+	}
+}
+
 // A hand-written schema that contradicts the derived type fails: one that forbids the null a
 // field the handler always writes may hold, or one of another type. It fails when the document
 // is built, so every test that builds one, and the snapshot check, stops on it.

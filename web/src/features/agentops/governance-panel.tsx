@@ -111,14 +111,9 @@ export function GovernancePanel({
 
   return (
     <div className="flex flex-col gap-2">
-      <div>
-        <h3 className="text-body font-semibold text-foreground">
-          {t('gov.title')}
-        </h3>
-        <p className="text-caption text-muted-foreground">
-          {t('gov.subtitle')}
-        </p>
-      </div>
+      <h3 className="text-body font-semibold text-foreground">
+        {t('gov.title')}
+      </h3>
 
       <div className="divide-y divide-border rounded-md border border-border">
         <GovRow

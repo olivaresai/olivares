@@ -827,8 +827,13 @@ func (m *Module) eachStoredProfile(ctx context.Context, what string, visit func(
 }
 
 // launch starts spec on runner with the engine's persons roots. Every runner launch of the
-// engine goes through it.
+// engine goes through it, so that no tool starts in a home another server's sessions use
+// (leaderGate): not for a list of models or to read a stored conversation either. Those two enter
+// the gate first, so that the end of this server's turn waits for them too.
 func (m *Module) launch(ctx context.Context, runner Runner, spec LaunchSpec) (Process, error) {
+	if err := m.rt.leads.refusal(); err != nil {
+		return nil, err
+	}
 	spec.PersonsRoots = m.persons
 	return runner.Launch(ctx, spec)
 }

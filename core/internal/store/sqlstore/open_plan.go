@@ -30,6 +30,7 @@ type storePreparation struct {
 	clock                model.Clock
 	localFence           *restorePublicationFence
 	db, ownerDB, adminDB *sql.DB
+	sqliteFile           string
 	adminOpened          bool
 	posture              dialect.RolePosture
 
@@ -417,7 +418,8 @@ func (b *storePreparation) publishStore(ctx context.Context) error {
 	built := &sqlStore{
 		engine: b.cfg.Engine, db: b.db, adminDB: b.adminDB, dia: b.dia, clock: b.clock,
 		debug: b.cfg.Debug, reg: b.reg, signEvent: b.cfg.SignEvent,
-		spoolMaxBytes: b.cfg.AuditSpoolMaxBytes, spoolOnFull: b.cfg.AuditSpoolOnFull,
+		directoryChanged: b.cfg.DirectoryChanged,
+		spoolMaxBytes:    b.cfg.AuditSpoolMaxBytes, spoolOnFull: b.cfg.AuditSpoolOnFull,
 		blindMeta:           blindMeta,
 		directoryStatus:     b.directoryStatus,
 		directoryGuardRoles: b.roles,
@@ -430,6 +432,7 @@ func (b *storePreparation) publishStore(ctx context.Context) error {
 		evidenceRefusedSupported: b.evidenceRefusedSupported,
 		readiness:                b.readiness,
 		requestMaxConns:          b.cfg.MaxConns,
+		sqliteFile:               b.sqliteFile,
 	}
 	if b.cfg.Engine == store.EnginePostgres {
 		built.dispositionDSN = b.cfg.DirectControlDSN()

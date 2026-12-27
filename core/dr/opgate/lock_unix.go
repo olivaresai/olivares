@@ -30,7 +30,7 @@ func flockTry(f *os.File, exclusive bool) (bool, error) {
 	if exclusive {
 		how = syscall.LOCK_EX
 	}
-	err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+	err := flock(int(f.Fd()), how|syscall.LOCK_NB)
 	switch {
 	case err == nil:
 		return true, nil
@@ -40,6 +40,13 @@ func flockTry(f *os.File, exclusive bool) (bool, error) {
 		return false, fmt.Errorf("opgate: take the restore control lock %s: %w", f.Name(), err)
 	}
 }
+
+// flock is flock(2). A test puts one in its place that answers as NFS does.
+var flock = syscall.Flock
+
+// needsWriting says that flockTry was refused because its descriptor is not open for
+// writing: NFS gives an exclusive flock to no other (EBADF, flock(2)).
+func needsWriting(err error) bool { return errors.Is(err, syscall.EBADF) }
 
 // openNoFollow makes the lock open refuse a symbolic link in the kernel rather than
 // in the check above it. The Lstat check is still there and still runs first: it

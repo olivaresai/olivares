@@ -181,7 +181,8 @@ func TestTracingSettingsRequirePersistedAudit(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "" {
-				if saveErr != nil || after.Tracing == nil || *after.Tracing != choice || p.Enabled() != (thisEdition.name == "enterprise") {
+				// The licensed build has the exporter; with no license open it withholds it.
+				if saveErr != nil || after.Tracing == nil || *after.Tracing != choice || (p.Enabled() || p.Withheld()) != (thisEdition.name == "enterprise") {
 					t.Fatalf("audited mutation did not apply: %v", saveErr)
 				}
 			} else {

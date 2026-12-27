@@ -123,6 +123,7 @@ function titlesOf(rail: SessionRailData) {
 }
 
 beforeEach(() => {
+  licence.edition = 'engineer'
   requests = []
   auth.permissions = new Set()
   auth.search = {}
@@ -202,6 +203,25 @@ describe('session rail retrieval state', () => {
       expect(requests.filter((p) => p.startsWith('/v1/m/sessions/'))).toEqual([
         HANDOFFS,
       ])
+    },
+  )
+
+  // Under a lapsed licence the handoffs page still opens, for the stored offers it shows; none
+  // can be answered there, so none waits for the person here and the rail never asks for them.
+  it.skipIf(!offeredHandoffsReader)(
+    'asks for no handoff where the licence no longer holds them',
+    async () => {
+      licence.edition = 'community'
+      auth.permissions = new Set([
+        'sessions:live:read',
+        'sessions:delivery:read',
+      ])
+      useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+      const { result } = mount()
+      await waitFor(() =>
+        expect(titlesOf(result.current)).toEqual(['Observed rail session']),
+      )
+      expect(requests).not.toContain(HANDOFFS)
     },
   )
 
@@ -590,6 +610,7 @@ describe('session rail read authority', () => {
 
 // Keep the real left navigation + query hook + HTTP client together for the count oracle.
 vi.mock('./scope-switcher', () => ({ ScopeSwitcher: () => null }))
+const licence = vi.hoisted(() => ({ edition: 'engineer' }))
 vi.mock('@/lib/hooks/use-server-info', () => ({
   useServerInfo: () => ({
     isSuccess: true,
@@ -598,7 +619,7 @@ vi.mock('@/lib/hooks/use-server-info', () => ({
       engine: 'sqlite',
       setup_required: false,
       edition: 'enterprise',
-      licensed_edition: 'engineer',
+      licensed_edition: licence.edition,
       license: { status: 'valid', licensee: 'Test organization' },
     },
   }),

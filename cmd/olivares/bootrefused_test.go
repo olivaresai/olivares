@@ -9,16 +9,19 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	coreengine "github.com/olivaresai/olivares/core/engine"
 )
 
 // A boot that only an operator can fix exits Refused, which the service units name in
@@ -85,7 +88,8 @@ func schemaRefusedBoot(t *testing.T, quiet *slog.Logger, insert string, newer bo
 	// switch to WAL: the refusal must come before that write too. Leaving WAL needs the store to
 	// itself, so a busy store here is a Close that reported clean with a writer alive.
 	if err := execOnClosedStore(dsn, insert, "PRAGMA journal_mode=DELETE"); err != nil {
-		t.Fatalf("the store is not free right after a Close that returned nil: %v", err)
+		stacks := make([]byte, 1<<20)
+		t.Fatalf("the store is not free right after a Close that returned nil: %v\nwho is still running:\n%s", err, stacks[:runtime.Stack(stacks, true)])
 	}
 	before, err := os.ReadFile(dsn)
 	if err != nil {
@@ -129,13 +133,15 @@ func schemaRefusedBoot(t *testing.T, quiet *slog.Logger, insert string, newer bo
 }
 
 // The packaged unit and the installer template must stop restarting on Refused, end
-// a crash loop of any other code, and let SIGTERM reach only the engine so it stops
-// its sessions itself (with the engine-stopped reason the next start resumes).
+// a crash loop of any other code, let SIGTERM reach only the engine so it stops its
+// sessions itself (with the engine-stopped reason the next start resumes), and keep the
+// engine running when the kernel ends one of the service's programs for lack of memory.
 func TestSystemdUnitsModelTheEngine(t *testing.T) {
 	want := map[string]string{
 		"Unit/StartLimitIntervalSec":       "120",
 		"Unit/StartLimitBurst":             "5",
 		"Service/KillMode":                 "mixed",
+		"Service/OOMPolicy":                "continue",
 		"Service/RestartPreventExitStatus": strconv.Itoa(exitcode.Refused),
 	}
 	for _, unit := range []string{"packaging/service/systemd.service", "packaging/systemd/olivares.service"} {
@@ -172,6 +178,188 @@ func execOnClosedStore(dsn string, statements ...string) error {
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {
 			return fmt.Errorf("%.40s: %w", statement, err)
+		}
+	}
+	return nil
+}
+
+// TestServeBootGuardRefusalExitCode verifies that permanent store-guard boot
+// refusals exit exitcode.Refused (15) so systemd does not restart-loop them.
+func TestServeBootGuardRefusalExitCode(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	t.Run("ErrGuardControlPlaneBootstrapInconsistent exits Refused", func(t *testing.T) {
+		dir := t.TempDir()
+		dsn := filepath.Join(dir, "olivares.db")
+		// A partial guard control plane triggers ErrGuardControlPlaneBootstrapInconsistent.
+		if err := execOnClosedStore(dsn, `CREATE TABLE olivares_guard_gate_events (id INTEGER PRIMARY KEY)`); err != nil {
+			t.Fatal(err)
+		}
+		eng, err := boot(context.Background(), bootConfig{
+			DataDir: dir, Engine: "sqlite", DSN: dsn, Version: "test", ServeMode: true, Logger: quiet,
+		})
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if err == nil {
+			t.Fatal("boot accepted a store with a partial guard control plane")
+		}
+		if !strings.Contains(err.Error(), "bootstrap state is inconsistent") {
+			t.Fatalf("boot error = %v, want ErrGuardControlPlaneBootstrapInconsistent", err)
+		}
+		if got := exitcode.From(err); got != exitcode.Refused {
+			t.Fatalf("ErrGuardControlPlaneBootstrapInconsistent boot exits %d, want Refused (%d): %v", got, exitcode.Refused, err)
+		}
+	})
+
+	t.Run("ErrGuardBootstrapReceiptsInvalid exits Refused", func(t *testing.T) {
+		dir := t.TempDir()
+		dsn := filepath.Join(dir, "olivares.db")
+		cfg := bootConfig{DataDir: dir, Engine: "sqlite", DSN: dsn, Version: "test", ServeMode: true, Logger: quiet}
+		eng, err := boot(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.Close(); err != nil {
+			t.Fatal(err)
+		}
+		// Drop the append-only triggers on olivares_guard_receipts, delete all
+		// bootstrap receipts, and restore the exact triggers so control-plane shape
+		// passes and bootstrap receipt verification refuses.
+		if err := deleteBootstrapReceiptsPreservingTriggers(dsn); err != nil {
+			t.Fatal(err)
+		}
+		eng, err = boot(context.Background(), cfg)
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if err == nil {
+			t.Fatal("boot accepted a store with missing bootstrap receipts")
+		}
+		if !errors.Is(err, coreengine.ErrGuardBootstrapReceiptsInvalid) {
+			t.Fatalf("boot error = %v, want ErrGuardBootstrapReceiptsInvalid", err)
+		}
+		if got := exitcode.From(err); got != exitcode.Refused {
+			t.Fatalf("ErrGuardBootstrapReceiptsInvalid boot exits %d, want Refused (%d): %v", got, exitcode.Refused, err)
+		}
+	})
+
+	t.Run("ErrGuardManifestNoEdge exits Refused", func(t *testing.T) {
+		dir := t.TempDir()
+		dsn := filepath.Join(dir, "olivares.db")
+		cfg := bootConfig{DataDir: dir, Engine: "sqlite", DSN: dsn, Version: "test", ServeMode: true, Logger: quiet}
+		eng, err := boot(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := execOnClosedStore(dsn, `DROP INDEX olivares_guard_receipts_target_idx`); err != nil {
+			t.Fatal(err)
+		}
+		eng, err = boot(context.Background(), cfg)
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if err == nil {
+			t.Fatal("boot accepted a store with a missing guard control-plane index")
+		}
+		if !errors.Is(err, coreengine.ErrGuardManifestNoEdge) {
+			t.Fatalf("boot error = %v, want ErrGuardManifestNoEdge", err)
+		}
+		if got := exitcode.From(err); got != exitcode.Refused {
+			t.Fatalf("ErrGuardManifestNoEdge boot exits %d, want Refused (%d): %v", got, exitcode.Refused, err)
+		}
+	})
+
+	t.Run("ErrGuardControlPlaneShapeDivergent exits Refused", func(t *testing.T) {
+		dir := t.TempDir()
+		dsn := filepath.Join(dir, "olivares.db")
+		cfg := bootConfig{DataDir: dir, Engine: "sqlite", DSN: dsn, Version: "test", ServeMode: true, Logger: quiet}
+		eng, err := boot(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := execOnClosedStore(dsn, `DROP TRIGGER olivares_guard_receipts_no_delete`); err != nil {
+			t.Fatal(err)
+		}
+		eng, err = boot(context.Background(), cfg)
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if err == nil {
+			t.Fatal("boot accepted a store with a dropped guard control-plane trigger")
+		}
+		if got := exitcode.From(err); got != exitcode.Refused {
+			t.Fatalf("ErrGuardControlPlaneShapeDivergent boot exits %d, want Refused (%d): %v", got, exitcode.Refused, err)
+		}
+	})
+
+	t.Run("classifyStoreOpenError keeps transient errors restartable", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+			want int
+		}{
+			{"ErrGuardManifestNoEdge", coreengine.ErrGuardManifestNoEdge, exitcode.Refused},
+			{"ErrGuardBootstrapReceiptsInvalid", coreengine.ErrGuardBootstrapReceiptsInvalid, exitcode.Refused},
+			{"ErrGuardManifestNoEdge joined with sql.ErrConnDone", errors.Join(coreengine.ErrGuardManifestNoEdge, sql.ErrConnDone), exitcode.Err},
+			{"ErrGuardManifestNoEdge joined with context.Canceled", errors.Join(coreengine.ErrGuardManifestNoEdge, context.Canceled), exitcode.Err},
+			{"transient db error", errors.New("database is locked"), exitcode.Err},
+		} {
+			got := exitcode.From(classifyStoreOpenError(tc.err))
+			if got != tc.want {
+				t.Errorf("classifyStoreOpenError(%s) exit = %d, want %d", tc.name, got, tc.want)
+			}
+		}
+	})
+}
+
+func deleteBootstrapReceiptsPreservingTriggers(dsn string) error {
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'olivares_guard_receipts' ORDER BY name`)
+	if err != nil {
+		return err
+	}
+	type trg struct{ name, ddl string }
+	var trgs []trg
+	for rows.Next() {
+		var item trg
+		if err := rows.Scan(&item.name, &item.ddl); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		trgs = append(trgs, item)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(trgs) == 0 {
+		return errors.New("expected append-only triggers on olivares_guard_receipts")
+	}
+	for _, item := range trgs {
+		if _, err := db.Exec(`DROP TRIGGER ` + item.name); err != nil {
+			return err
+		}
+	}
+	res, err := db.Exec(`DELETE FROM olivares_guard_receipts WHERE receipt_kind = 'bootstrap'`)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("deleted 0 bootstrap receipt rows, want >= 1")
+	}
+	for _, item := range trgs {
+		if _, err := db.Exec(item.ddl); err != nil {
+			return err
 		}
 	}
 	return nil

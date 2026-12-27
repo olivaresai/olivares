@@ -144,7 +144,7 @@ var DataClassRegistry = []DataClass{
 	},
 	{
 		ID:           ClassKnowledgeContent,
-		ExtKinds:     []model.Kind{"knowledge.base", "knowledge.document", "knowledge.chunk"},
+		ExtKinds:     []model.Kind{"knowledge.base", "knowledge.document", "knowledge.chunk", "knowledge.access_history"},
 		Purgeable:    false,
 		SubjectKinds: []string{SubjectKindKB, SubjectKindDocument},
 		Note:         "KBs/documents/chunks. Not age-purgeable in v1: deletion goes through KB delete / erasure, where the hold-gate is enforced in the knowledge module (§5). A policy here documents the schedule (evidence).",

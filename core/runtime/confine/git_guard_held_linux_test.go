@@ -530,7 +530,10 @@ func TestAJudgedGitDirectoryWithoutItsGuardIsNotStarted(t *testing.T) {
 // Only the pin was placed elsewhere: the judged Git directory is not the root of a mount of
 // its own, and the program is not started.
 func TestAJudgedGitDirectoryThatIsNotPinnedIsNotStarted(t *testing.T) {
-	said, _, err := judgedLaunch(t, theRepository, func(m *Mounts, repo, other string) { m.Pin = elsewhere(m.Pin, repo, other) })
+	said, _, err := judgedLaunch(t, theRepository, func(m *Mounts, repo, other string) {
+		m.Pin = elsewhere(m.Pin, repo, other)
+		m.Rest = nil // it makes the granted Git directory a mount of its own too
+	})
 	if err == nil || strings.Contains(said, "ran=yes") {
 		t.Errorf("the program ran with a judged Git directory that is not pinned (%v):\n%s", err, said)
 	}

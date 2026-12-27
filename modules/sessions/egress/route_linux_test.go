@@ -292,6 +292,7 @@ func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 		{"online, resolver on the host's loopback", Policy{Providers: []string{"https://198.51.100.1"}}, "nameserver 127.0.0.53\n", true, true},
 		{"online, resolver on the network", Policy{Providers: []string{"https://198.51.100.1"}}, "nameserver 192.0.2.53\n", true, false},
 		{"offline", Policy{Offline: true}, "nameserver 127.0.0.53\n", false, false},
+		{"held to its listed hosts", Policy{Providers: []string{"https://198.51.100.1"}, ListedOnly: true}, "nameserver 127.0.0.53\n", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(conf, []byte(tc.resolver), 0o600); err != nil {
@@ -324,6 +325,43 @@ func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A session that ends while its stack is still starting ends the stack too, instead of waiting for
+// the stack's own deadline.
+func TestReleaseEndsAStackThatIsStillStarting(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	path := filepath.Join(dir, "pasta")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n: > '"+started+"'\nexec sleep 300\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := lookRouters
+	t.Cleanup(func() { lookRouters = saved })
+	lookRouters = func() []router { return []router{{kind: "pasta", path: path}} }
+	cmd := exec.Command("/bin/true", "__olivares_confine", "--")
+	_, release, preview, err := Wrap(t.Context(), cmd, Policy{Providers: []string{"https://198.51.100.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, ok := previewKeys.Load(preview)
+	if !ok {
+		t.Fatal("Wrap kept no session key")
+	}
+	go func() { _, _, _ = askRoute(filepath.Join(filepath.Dir(preview), routeSocketName), key.(string)) }()
+	for end := time.Now().Add(testHangBound); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the stack never started")
+		}
+	}
+	began := time.Now()
+	release()
+	if took := time.Since(began); took > 10*time.Second {
+		t.Fatalf("the release waited %s for a stack that was still starting", took)
 	}
 }
 
@@ -445,8 +483,10 @@ func TestTheRouteIsRefusedTheServersOwnNetworks(t *testing.T) {
 	for _, p := range g.routePrefixes() {
 		got = append(got, p.String())
 	}
-	want := []string{"169.254.0.0/16", "fe80::/10", "169.254.169.254/32", "fd00:ec2::254/128", "100.100.100.200/32", "192.0.2.7/32", "2001:db8::7/128",
-		"fe80::7/128", "169.254.1.7/32", "172.18.0.0/16"}
+	want := []string{"169.254.0.0/16", "fe80::/10",
+		"169.254.169.254/32", "fd00:ec2::254/128", "fd00:ec2::23/128", "fd20:ce::254/128",
+		"fd00:c1::a9fe:a9fe/128", "fd00:a9fe:a9fe::1/128", "fd00:42::42/128", "100.100.100.200/32", "168.63.129.16/32", "192.0.0.192/32",
+		"192.0.2.7/32", "2001:db8::7/128", "fe80::7/128", "169.254.1.7/32", "172.18.0.0/16"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("refused networks %q, want %q", got, want)
 	}

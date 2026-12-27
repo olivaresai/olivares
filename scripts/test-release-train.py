@@ -717,6 +717,7 @@ class KeySignedDraftAssets(Base):
     native packages, which the installer matrix installs there in place of install.sh's keyless check."""
     NAMES = ["olivares_1.0.1_linux_amd64.tar.gz"]
     PACKAGES = ["olivares_1.0.1_linux_amd64.deb", "olivares_1.0.1_linux_amd64.rpm", "olivares_1.0.1_linux_amd64.apk",
+                "olivares-documents_1.0.1_linux_amd64.deb", "olivares-documents_1.0.1_linux_amd64.rpm",
                 "olivares-selinux_1.0.1_linux_noarch.rpm"]
     OTHERS = ["olivares_1.0.1_linux_arm64.deb", "olivares_1.0.1_linux_arm64.rpm", "olivares_1.0.1_linux_arm64.apk"]
 

@@ -1,67 +1,61 @@
 ---
 title: Trust & procurement
 description: >-
-  What a buyer's security team can verify today: certification readiness (not
-  claims), the pen-test program, support response-target model, accessibility conformance,
-  and machine-readable compliance evidence, and what is not there yet.
+  What a buyer's security team can check today: certification readiness (no claims), the
+  scope of a penetration test, support, accessibility and machine-readable compliance
+  evidence, and what does not exist yet.
 ---
 
 This page is the entry point for security, compliance and procurement teams
-evaluating Olivares AI. The product's compliance posture follows one rule,
-enforced in code as much as in prose: **state what is built and verifiable; never
-claim an attestation that does not exist.** The compliance module reports a
-control backed only by design evidence as `by_design`, never `satisfied`, and
-every framework entry in the catalog carries its own "not a certification"
-disclaimer.
+evaluating Olivares AI. One rule applies, in the code and in the text: **state what is
+built and verifiable; never claim an attestation that does not exist.** In Olivares AI
+Business, the compliance module reports a requirement that only design evidence supports
+as `by_design`, never `satisfied`, and each framework in its catalog carries a disclaimer
+that says what the mapping does not prove.
 
 :::note[Current status, no surprises]
 Olivares AI holds **no SOC 2 report, no ISO/IEC 27001 or 42001 certificate**, has
 **not yet undergone a third-party penetration test**, and is **not** listed in the
-CSA STAR Registry. What exists instead, and is arguably more useful pre-contract,
-is a verifiable readiness package: control-by-control mappings to evidence you can
-pull from a running deployment yourself, plus the explicit list of decisions
-(certification engagements, pen-test contracting)
-that remain open. FedRAMP/ATO is explicitly out of scope for the self-hosted
-product.
+CSA STAR Registry. There is no date for any of them. What exists is a readiness package
+that you can check: it maps requirements to capabilities of the product and to evidence.
+FedRAMP/ATO is explicitly out of scope for the self-hosted product.
 :::
 
 ## The trust package
 
 The full buyer-facing package lives in the repository under `docs/trust/`:
 
-- **Certification readiness**: SOC 2 Type II, ISO/IEC 27001:2022 and ISO/IEC
-  42001:2023 mappings from each control to the product capability and the live
-  evidence endpoint that backs it, including the AI-specific evidence a 2026
-  auditor asks about (prompt/interaction logging, model versioning, lineage,
-  LLM sub-processor inventory).
-- **Questionnaire answer bank**: pre-verified vendor answers aligned to the
-  Shared Assessments SIG 2026 domains and ready to transcribe into a CSA AI-CAIQ
-  for STAR for AI Level 1.
-- **Penetration-testing program**: committed cadence (scoped third-party test at
-  first commercial GA, annual thereafter, event-driven re-tests), scope, and a
-  remediation workflow wired to the published CVE remediation targets in `SECURITY.md`.
+- **Certification readiness**: requirements of SOC 2 Type II, ISO/IEC 27001:2022 and
+  ISO/IEC 42001:2023, each with the capability of the product and the evidence that
+  supports it. It includes what an auditor asks about AI: logs of prompts and
+  interactions, model versions, lineage and the list of LLM providers. The documents say
+  which evidence needs a paid edition.
+- **Questionnaire answer bank**: vendor answers for the domains of the Shared Assessments
+  SIG 2026, with the date of their last review. The package also has self-assessments on
+  the CSA CAIQ v4 and AI-CAIQ questionnaires.
+- **Penetration testing**: no third-party test has been performed and none is contracted,
+  so there is no date. The document says what a test will cover and what customers will
+  receive. Findings will follow the CVE remediation targets published in `SECURITY.md`.
 - **Reference architecture**: deployment topologies (single-node, HA
   active-passive, multi-region, air-gapped), trust zones, dated sizing measurements
   with workload limits, planning estimates, RPO/RTO targets, and the
   IdP/SIEM/ITSM/KMS integration surface.
-- **EU procurement artifacts**: an EU AI Act Annex IV technical-documentation
-  template populated from live evidence, and a clause-by-clause crosswalk to the
-  Commission's MCC-AI model contractual clauses (High-Risk and Light variants).
+- **EU procurement artifacts**: a template for the technical documentation of Annex IV of
+  the EU AI Act, which says what evidence the server gives and what you write yourself,
+  and a clause-by-clause crosswalk to the Commission's MCC-AI model contractual clauses
+  (High-Risk and Light variants).
 - **Agent safety case**: a forward-looking, CAE-style structured argument
   template with residual-risk columns.
-- **Single-vendor risk** (the viability objection answered structurally):
-  Olivares AI Community, the AGPL build, is the basic edition and runs on its own.
-  Olivares AI Engineer and Olivares AI Business are built separately and
-  distributed privately, absent from the open binary, which answers what they
-  hold with one line naming the edition. In that open binary the
-  license key is attestation-only and offline (it enables nothing), and builds
-  are reproducible and provenance-attested, so continuity does not depend on the
-  vendor's existence.
+- **Single-vendor risk**: what happens if the vendor disappears. Olivares AI Community,
+  the AGPL build, keeps running: it needs no license key and never calls the vendor, and
+  you can rebuild it from the public source. Olivares AI Engineer and Olivares AI Business
+  are built separately and distributed privately. A license bought online renews a
+  72-hour lease with our license service. Without that service, the paid capabilities stop
+  when the lease ends; the server, the Community capabilities and your data stay.
 
 ## What you can verify without trusting us
 
-Self-hosting inverts the usual attestation relationship: most controls a SOC 2
-report would attest, you can verify directly in your own deployment.
+You run the server, so you can check these points yourself:
 
 - **Releases:** cosign signatures, SBOM, SLSA Build L3 (SLSA v1.2) provenance, OpenVEX, see
   [Verify a release](/how-to/verify-a-release/).
@@ -71,10 +65,11 @@ report would attest, you can verify directly in your own deployment.
   (RFC 9116), so a scanner or researcher discovers the channel without asking.
 - **Tamper-evidence:** the append-only, hash-chained, per-event-signed audit
   ledger verifies offline: see the [security model](/explanation/security/security-model/).
-- **Live compliance evidence:** framework status, gap analysis, sealed evidence
-  packages (JSON/CSV/OSCAL), model AIBOMs (CycloneDX 1.6 / SPDX 3.0.1 AI
-  profile), model cards, and the regulatory calendar are all API responses, not
-  PDFs: the product treats compliance dates and mappings as version-pinned data.
+- **Live compliance evidence (Olivares AI Business):** framework status, gap analysis,
+  sealed evidence packages (JSON/CSV/OSCAL), model AIBOMs
+  (CycloneDX 1.6 / SPDX 3.0.1 AI profile) and the regulatory calendar are API responses
+  that a script can read. The product keeps compliance dates and mappings as
+  version-pinned data. Model cards are in Olivares AI Engineer.
 - **Operational claims:** distinguish operating targets, scoped historical
   measurements and customer commitments. SLO and RPO/RTO targets are not measured
   baselines; sizing observations apply only to their recorded workload and platform.
@@ -90,21 +85,21 @@ report would attest, you can verify directly in your own deployment.
   The support model and escalation path are published in `SUPPORT.md` and the
   [current offer](https://olivares.ai/pricing); the escalation chain is one person
   deep today.
-- The accessibility conformance report is a completed **VPAT 2.5Rev INT** edition
-  ACR (WCAG 2.1/2.2 AA + Revised Section 508 + EN 301 549 V3.2.1) at
-  `docs/accessibility/VPAT-olivares-admin.md`, with the formal
-  assistive-technology pass still pending and disclosed as such. The console ships
-  in English and Spanish; the i18n roadmap beyond EN/ES is demand-gated and
-  documented in the trust package.
+- The accessibility conformance report is a self-assessment on **VPAT 2.5Rev INT**
+  (WCAG 2.1/2.2 AA + Revised Section 508 + EN 301 549 V3.2.1) at
+  `docs/accessibility/VPAT-olivares-admin.md`. No person has tested the console with a
+  screen reader yet, and the report says so.
+- The console is available in 11 languages: English, Spanish, German, French, Italian,
+  Japanese, Korean, Russian, Chinese, Ukrainian and Portuguese. The language document of
+  the trust package says which translations still wait for a review by a native speaker.
 
 ## Public Trust Center
 
-The [Trust Center](https://olivares.ai/trust) on the product website surfaces
-the same supply-chain artifacts described above in a public, standalone page:
-SLSA Build L3 attestations, cosign signatures, SBOM downloads, OpenVEX
-advisories, and the verification script. Commercial license holders can access
-per-version compliance artifacts through the
-[customer portal](https://licenses.olivares.ai/portal).
+The [Trust Center](https://olivares.ai/trust) on the product website explains the same
+release evidence on one public page: SLSA Build L3 provenance, cosign signatures, the
+SBOM, OpenVEX advisories and the verification script. If you hold a commercial license,
+the [customer portal](https://licenses.olivares.ai/portal) also shows the verification
+steps for the current release.
 
 ## Where to go next
 

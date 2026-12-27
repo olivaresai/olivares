@@ -38,7 +38,7 @@ const SYSTEMS = Object.keys(STEPS) as System[]
 // The systems whose steps have a command a technician types.
 const COMMANDS: readonly System[] = ['windows', 'macos', 'linux']
 // The step after which the system itself shows the certificate's fingerprint, so the
-// comparison with the one IT gave sits where the person sees it. Linux is done by IT.
+// comparison with the one the server printed sits where the person sees it. Linux shows none.
 // Android shows it only once the certificate is installed, under Trusted credentials.
 // Windows shows the SHA-1 fingerprint alone; Android's step also says to remove a
 // certificate that differs. Firefox's import dialog shows no fingerprint: its View button

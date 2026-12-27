@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -255,6 +256,9 @@ type Options struct {
 	// kind and whether retrieval is semantic) to /status and the console summary.
 	// nil reports an unwired local-hash posture so the degraded state stays visible.
 	KnowledgeStatus KnowledgeStatusProvider
+	// StatusComponents adds to GET /status the components of the modules this edition
+	// serves. It answers an unauthenticated read, so it bounds its own work. nil adds none.
+	StatusComponents func(ctx context.Context) []StatusComponent
 	// License is the live edition/license surface: install/observe/HOT-APPLY a
 	// commercial license without a restart, backing /v1/console/license and the live
 	// server-info status. Superadmin-gated; writes need AAL3. nil leaves those console
@@ -295,6 +299,14 @@ type Options struct {
 	// JobsNotRunning lists the background jobs this node does not run and why;
 	// server-info carries them so the console can say so. nil omits the fact.
 	JobsNotRunning func() []JobNotRunning
+	// DataDirectory is what this server has to say about the data directory that the servers
+	// of one database share; GET /status carries it. nil: nothing.
+	DataDirectory func() DataDirectoryNotice
+	// DocumentConversionUnavailable returns a machine-readable code
+	// ("converter_missing" or "confinement_unavailable") when local document
+	// conversion cannot run on this host, or "" when available. Returned on the
+	// unauthenticated /v1/server-info surface: must never contain paths or layout hints.
+	DocumentConversionUnavailable func() string
 	// UpdateStatus is the OTA update-availability probe: a nil-safe accessor
 	// returning the latest cached update check for the console indicator. nil (or an
 	// air-gapped deployment with no update endpoint) leaves the health summary's
@@ -573,7 +585,8 @@ type Server struct {
 	mcpGatewayRuntime  MCPGatewayRuntime
 	sessionPreview     http.Handler
 	// knowledgeStatus is the no-secret, process-level knowledge-plane posture.
-	knowledgeStatus KnowledgeStatusProvider
+	knowledgeStatus  KnowledgeStatusProvider
+	statusComponents func(ctx context.Context) []StatusComponent
 	// updateStatus returns the latest cached OTA update check; nil when
 	// update checking is not configured (air-gap) — the console shows no indicator.
 	updateStatus func() updatecheck.Status
@@ -622,6 +635,10 @@ type Server struct {
 	hostMetrics         HostMetricsService
 	// jobsNotRunning is Options.JobsNotRunning.
 	jobsNotRunning func() []JobNotRunning
+	// dataDirectory is Options.DataDirectory.
+	dataDirectory func() DataDirectoryNotice
+	// documentConversionUnavailable is Options.DocumentConversionUnavailable.
+	documentConversionUnavailable func() string
 	// emaGrant: the EMA jwt-bearer grant handler; nil = EMA not configured
 	// (deny-closed: the token endpoint refuses jwt-bearer requests).
 	emaGrant *auth.EMAGrant //nolint:staticcheck // SA1019: the server keeps serving the deprecated EMA grant while this release series supports it
@@ -759,6 +776,7 @@ func New(opts Options) (*Server, error) {
 		mcpGateway:         opts.MCPGateway, mcpGatewayRuntime: opts.MCPGatewayRuntime,
 		sessionPreview:                 opts.SessionPreview,
 		knowledgeStatus:                opts.KnowledgeStatus,
+		statusComponents:               opts.StatusComponents,
 		updateStatus:                   opts.UpdateStatus,
 		updateRefresh:                  opts.UpdateRefresh,
 		effectiveConfig:                opts.EffectiveConfig,
@@ -769,23 +787,25 @@ func New(opts Options) (*Server, error) {
 		supportBundleRedact:            opts.SupportBundleRedact,
 		supportBundleContainsSensitive: opts.SupportBundleContainsSensitive,
 		license:                        opts.License, emaGrant: opts.EMAGrant,
-		activation:          opts.Activation,
-		departments:         opts.Departments,
-		placement:           opts.DepartmentPlacement,
-		reach:               opts.Reach,
-		reachBusiness:       opts.ReachBusiness,
-		moduleSelection:     opts.ModuleSelection,
-		updates:             opts.Updates,
-		tracingSettings:     opts.TracingSettings,
-		sessionIdleSettings: opts.SessionIdleSettings,
-		sessionIdleStats:    opts.SessionIdleStats,
-		hostMetrics:         opts.HostMetrics,
-		jobsNotRunning:      opts.JobsNotRunning,
-		logBroker:           opts.LogBroker,
-		leaderRouteGate:     opts.LeaderRouteGate,
-		editionRouteGate:    opts.EditionRouteGate,
-		registeredRouteGate: opts.RegisteredRouteGate,
-		grantEdition:        opts.GrantEdition,
+		activation:                    opts.Activation,
+		departments:                   opts.Departments,
+		placement:                     opts.DepartmentPlacement,
+		reach:                         opts.Reach,
+		reachBusiness:                 opts.ReachBusiness,
+		moduleSelection:               opts.ModuleSelection,
+		updates:                       opts.Updates,
+		tracingSettings:               opts.TracingSettings,
+		sessionIdleSettings:           opts.SessionIdleSettings,
+		sessionIdleStats:              opts.SessionIdleStats,
+		hostMetrics:                   opts.HostMetrics,
+		jobsNotRunning:                opts.JobsNotRunning,
+		dataDirectory:                 opts.DataDirectory,
+		documentConversionUnavailable: opts.DocumentConversionUnavailable,
+		logBroker:                     opts.LogBroker,
+		leaderRouteGate:               opts.LeaderRouteGate,
+		editionRouteGate:              opts.EditionRouteGate,
+		registeredRouteGate:           opts.RegisteredRouteGate,
+		grantEdition:                  opts.GrantEdition,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -1483,8 +1503,8 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		// S256: nest a group under another (the group hierarchy). Owner/superadmin
 		// authority, acyclic, operator-only — the IdP pushes membership, never shape.
 		coreRoute(r, "PUT", "/{id}/parent", s.tenantRoute("membership:write"), s.handleSetGroupParent)
-		// C4.3: file a group in a workspace of its tenant (organization only: the
-		// workspace's contents list it; membership and authorization ignore it).
+		// C4.3: file a group in a workspace of its tenant: the workspace's contents list
+		// it, and its people are in that department (no membership changes).
 		coreRoute(r, "PUT", "/{id}/workspace", s.tenantRoute("membership:write"), s.handleSetGroupWorkspace)
 	})
 
@@ -1514,18 +1534,18 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// (handlers_scim_noenterprise.go); the implementation is in the private overlay.
 	v1.Route("/scim/v2", func(r chi.Router) {
 		coreRoute(r, "GET", "/Users", s.scimRoute("user:read"), s.scimListUsers)
-		coreRoute(r, "POST", "/Users", s.scimRoute("user:write"), s.scimCreateUser)
+		coreRoute(r, "POST", "/Users", s.scimRosterRoute, s.scimCreateUser)
 		coreRoute(r, "GET", "/Users/{id}", s.scimRoute("user:read"), s.scimGetUser)
-		coreRoute(r, "PUT", "/Users/{id}", s.scimRoute("user:write"), s.scimReplaceUser)
-		coreRoute(r, "PATCH", "/Users/{id}", s.scimRoute("user:write"), s.scimPatchUser)
-		coreRoute(r, "DELETE", "/Users/{id}", s.scimRoute("user:write"), s.scimDeleteUser)
+		coreRoute(r, "PUT", "/Users/{id}", s.scimRosterRoute, s.scimReplaceUser)
+		coreRoute(r, "PATCH", "/Users/{id}", s.scimRosterRoute, s.scimPatchUser)
+		coreRoute(r, "DELETE", "/Users/{id}", s.scimRosterRoute, s.scimDeleteUser)
 		// Groups inbound is REAL since (was honest-501): provisioning +
 		// memberships, with the group→role mapping kept operator-only (/v1/groups).
 		coreRoute(r, "GET", "/Groups", s.scimRoute("user:read"), s.scimListGroups)
 		coreRoute(r, "POST", "/Groups", s.scimRoute("user:write"), s.scimCreateGroup)
 		coreRoute(r, "GET", "/Groups/{id}", s.scimRoute("user:read"), s.scimGetGroup)
-		coreRoute(r, "PUT", "/Groups/{id}", s.scimRoute("user:write"), s.scimReplaceGroup)
-		coreRoute(r, "PATCH", "/Groups/{id}", s.scimRoute("user:write"), s.scimPatchGroup)
+		coreRoute(r, "PUT", "/Groups/{id}", s.scimRosterRoute, s.scimReplaceGroup)
+		coreRoute(r, "PATCH", "/Groups/{id}", s.scimRosterRoute, s.scimPatchGroup)
 		coreRoute(r, "DELETE", "/Groups/{id}", s.scimRoute("user:write"), s.scimDeleteGroup)
 		coreRoute(r, "GET", "/ServiceProviderConfig", s.scimRoute("user:read"), s.scimSPConfig)
 		coreRoute(r, "GET", "/ResourceTypes", s.scimRoute("user:read"), s.scimResourceTypes)
@@ -1608,9 +1628,8 @@ func (s *Server) mountModules(r chi.Router, modules []Module) error {
 		if err := checkRoutePermsDeclared(m); err != nil {
 			return err
 		}
-		// ⛔ REGISTRAR ANTES DE COMPROBAR, Y COMPROBAR ANTES DE MONTAR. Si el registro fuera
-		// despues, la primera ruta gobernada quedaria rechazada por el ORDEN y no por la regla —
-		// la confusion que este catalogo existe para cerrar.
+		// Register, then check, then mount: a governed route checked before its module's
+		// actions are registered would be refused for the order, not for the rule.
 		if d, ok := m.(ActionDeclarer); ok {
 			if err := auth.RegisterModuleActions(ns, d.Actions()); err != nil {
 				return fmt.Errorf("api: module %s: %w", ns, err)
@@ -2097,10 +2116,8 @@ func (cr chiRegistrar) HandlePolicy(method, pattern string, perm auth.Permission
 		// every other route while this one waited to be discovered.
 		panic(fmt.Sprintf("%v (namespace %q, %s %s)", err, cr.ns, method, pattern))
 	}
-	// La accion NO se valida aqui: vive en checkGovernedRoutes, que corre ANTES de montar y
-	// devuelve error en vez de panic. Dos sitios comprobando lo mismo son dos productores, y el
-	// que hace panic es el que convierte una afirmacion sobre `api.New` en algo que un test tiene
-	// que `recover` para leer.
+	// The action is not checked here: checkGovernedRoutes does it before the mount and returns
+	// an error, which a test of api.New can read without recovering from a panic.
 	ref := entityRefFor(meta)
 
 	// ⛔ AND THE REF IS VALIDATED TOO, WHICH THIS DOOR DID NOT DO. meta.Validate answers
@@ -2471,10 +2488,10 @@ func (cr chiRegistrar) authzEntityResourcePolicy(
 	return cr.s.authzTenantResourcePolicy(w, r, perm, res, meta, denial, governed)
 }
 
-// ⛔ handle SIRVE A LAS TRES GRAMATICAS DE REGISTRO, asi que la gobernanza tiene que ENTRAR:
-// deducirla aqui es imposible sin volver a mirar la metadata, que es justo lo que no vale
-// (una ruta gobernada con metadata vacia se degradaria sola). Handle y HandleEntity pasan
-// ungovernedRoute; HandlePolicy —y por tanto HandleSealed— pasa governedRoute.
+// handle serves the three ways to register a route, so the caller says whether the route is
+// governed: read from the metadata, a governed route with empty metadata would lose its
+// governance. Handle and HandleEntity pass ungovernedRoute; HandlePolicy, and so
+// HandleSealed, passes governedRoute.
 func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref *EntityRef, meta auth.RouteMetadata, governed routeGovernance, h ModuleHandler) {
 	if ref != nil && ref.HiddenFrom != nil && !strings.Contains(pattern, "{"+ref.IDParam+"}") {
 		// At mount, as validateCoreEntityRef: a hiding rule on a route whose pattern does not
@@ -2763,13 +2780,27 @@ func (s *Server) NewHTTPServer(addr string) *http.Server {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
-		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelError),
+		ErrorLog:          log.New(httpErrorLog{s.log}, "", 0),
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
 	// The cause tells this end from a caller's: a request Shutdown ended was not
 	// abandoned by its caller, and its decisions keep their closed answers (auth.CallerLeft).
 	srv.RegisterOnShutdown(func() { stop(errServerShutdown) })
 	return srv
+}
+
+// httpErrorLog writes what net/http reports of its connections. A TLS handshake that did not
+// finish is the client's doing (a browser that does not trust this server's certificate yet, a
+// port scan, a closed connection) and no request failed, so it is INFO; anything else is ERROR.
+type httpErrorLog struct{ log *slog.Logger }
+
+func (l httpErrorLog) Write(line []byte) (int, error) {
+	level := slog.LevelError
+	if bytes.HasPrefix(line, []byte("http: TLS handshake error from ")) {
+		level = slog.LevelInfo
+	}
+	l.log.Log(context.Background(), level, strings.TrimSuffix(string(line), "\n"))
+	return len(line), nil
 }
 
 // licenseStatus returns the informational license status, licensee and the attested

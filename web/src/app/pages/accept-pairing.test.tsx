@@ -6,6 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { authApi } from '@/lib/api/endpoints'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
 import { AcceptPairingPage } from './accept-pairing'
 
 const state = vi.hoisted(() => ({ adopt: vi.fn(), navigate: vi.fn() }))
@@ -63,6 +64,18 @@ it('keeps refusals coarse and never adopts a failed pairing', async () => {
     'This link is missing, expired, or already used.',
   )
   expect(screen.queryByText(/private-one-time-token/)).not.toBeInTheDocument()
+  expect(state.adopt).not.toHaveBeenCalled()
+})
+
+it('says the reverse proxy, not the link, when the server does not trust it', async () => {
+  vi.mocked(authApi.acceptPairing).mockRejectedValue(proxyRefusal())
+  show()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Pair this device' }),
+  )
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(PROXY_REFUSED)
+  expect(alert).not.toHaveTextContent('already used')
   expect(state.adopt).not.toHaveBeenCalled()
 })
 

@@ -6,6 +6,7 @@ package snowflake
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -243,7 +245,7 @@ func TestSnowflakeLiveDefaultsFallbacksAndErrorsCoverage(t *testing.T) {
 	if _, err := errSrv.Fetch(context.Background(), "id"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Errorf("Fetch HTTP 500 err = %v", err)
 	}
-	if _, err := errSrv.FetchACL(context.Background(), "id"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
+	if _, err := errSrv.FetchACL(context.Background(), "id"); !errors.As(err, new(contentsource.ReadersUnknown)) || !strings.Contains(err.Error(), "HTTP 500") || contentsource.Refused(err) {
 		t.Errorf("FetchACL HTTP 500 err = %v", err)
 	}
 

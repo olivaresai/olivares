@@ -9,6 +9,7 @@ package sessions
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -160,6 +161,9 @@ func (g *e2eShipGit) ChangedPaths(_ context.Context, repo, from, to string, _ bo
 	}
 	return strings.Split(strings.TrimSpace(out), "\n"), nil
 }
+func (g *e2eShipGit) ReplayedPaths(context.Context, string, string, string) ([]string, error) {
+	return nil, errors.New("a ship rebases nothing")
+}
 func (g *e2eShipGit) Push(_ context.Context, r gp.PushRequest) (gp.Result, error) {
 	branch := strings.TrimPrefix(r.Ref, "refs/heads/")
 	tree := worktreeGitOut(g.t, r.RepoPath, "rev-parse", r.Commit+"^{tree}")
@@ -168,6 +172,16 @@ func (g *e2eShipGit) Push(_ context.Context, r gp.PushRequest) (gp.Result, error
 	g.host.trees[r.Commit] = tree
 	g.host.mu.Unlock()
 	return gp.Result{Class: gp.Applied}, nil
+}
+
+func (g *e2eShipGit) RemoteHeads(context.Context, gp.RemoteRef) ([]string, error) {
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	heads := []string{}
+	for _, sha := range g.host.refs {
+		heads = append(heads, sha)
+	}
+	return heads, nil
 }
 
 type e2eShipGate struct{}
@@ -179,6 +193,7 @@ func (e2eShipGate) Authorize(context.Context, model.TenantID, gpmod.GateRequest)
 func runShipEndToEndTwoPeople(t *testing.T, cfg store.Config) {
 	t.Helper()
 	confine.RequireLandlock(t, 0)
+	checkpointEveryTurn(t) // the test writes as soon as the message is taken
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("SKIPPED, not passed: git is not installed")
 	}
@@ -210,7 +225,7 @@ func runShipEndToEndTwoPeople(t *testing.T, cfg store.Config) {
 		WithConfinement([]string{data}, false))
 	host := &e2eShipHost{refs: map[string]string{"main": baseCommit}, trees: map[string]string{baseCommit: baseTree}}
 	gpm := gpmod.New(gpmod.Options{
-		ScanSecrets: func(context.Context, string, string) ([]string, error) { return nil, nil },
+		ScanSecrets: func(context.Context, string, string, []string) ([]gpmod.FoundSecret, error) { return nil, nil },
 		Custody:     &e2eShipCustody{host: host, repo: managed},
 		Git:         &e2eShipGit{t: t, host: host},
 	})

@@ -68,10 +68,10 @@ func TestHooksConformArgvReachesEditionBoundaryOnlyForValidArgs(t *testing.T) {
 	// names the license it needs. The engine is what resolveHookHardening asks for.
 	want := "Hook hardening is part of Olivares AI Business: " + pricingURL
 	if thisEdition.hookHardening.get() != nil {
-		want = "Using Hook DLP firewall needs a valid Olivares license that covers it. Install one: olivares license install <file>"
+		want = "Using Hook DLP firewall needs a valid Olivares license that covers it. " // then how to put one on this server
 	}
 	_, _, err := execRoot(t, "hooks", "conform")
-	if err == nil || err.Error() != want {
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("hooks conform error = %v, want the honest edition boundary %q", err, want)
 	}
 

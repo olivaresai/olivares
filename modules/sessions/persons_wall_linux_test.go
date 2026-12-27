@@ -159,9 +159,9 @@ func TestAnEditorDoesNotNameAnotherPersonsHomeAsTheirOwn(t *testing.T) {
 		{"the shared profile's HOME", w.named, other, "holds"},
 		{"Luis's own-key home", luisOwnProf.UserHome, luisOwnProf.ConfigHome, "lies inside"},
 	} {
-		made := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.ivan, map[string]any{
+		made := createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": "codex", "display_name": "Ivan's on " + c.name, "auth_source": AuthSourceManagedInjection,
-			"provider_record_ref": ivanKey, "user_home": c.userHome, "config_home": c.configHome}, w.hdr)
+			"provider_record_ref": ivanKey, "user_home": c.userHome, "config_home": c.configHome})
 		if made.code != http.StatusUnprocessableEntity {
 			t.Errorf("THE WALL IS BROKEN: Ivan (editor) saves a profile of his own on %s = %d %s, want 422", c.name, made.code, made.raw)
 			continue
@@ -214,9 +214,9 @@ func TestAPersonsOwnNamedHomeThatGoesAwayStopsNoOtherChild(t *testing.T) {
 		t.Fatalf("control: a child given nothing there does not start: %v", err)
 	}
 	ivanKey := w.ownKey(t, w.ivan, "openai")
-	made := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.ivan, map[string]any{
+	made := createNamingHomes(t, w.m, w.tenant, map[string]any{
 		"driver": "codex", "display_name": "Ivan's", "auth_source": AuthSourceManagedInjection,
-		"provider_record_ref": ivanKey, "user_home": mine, "config_home": filepath.Join(mine, ".codex")}, w.hdr)
+		"provider_record_ref": ivanKey, "user_home": mine, "config_home": filepath.Join(mine, ".codex")})
 	if made.code != http.StatusCreated {
 		t.Fatalf("Ivan (editor) names a directory of his own = %d %s", made.code, made.raw)
 	}

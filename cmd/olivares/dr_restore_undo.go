@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/secure"
 )
 
 // A restore that cannot finish changes nothing. Its checks settle, before it writes, the room and the
@@ -56,6 +57,35 @@ type keptFile struct {
 	uid, gid int
 }
 
+// keepFile reads the file at path, which info describes. The data directory is the engine's account's and the
+// restore may run as root, so neither this nor writeBack follows a link there.
+func keepFile(path string, info fs.FileInfo) (keptFile, error) {
+	body, err := readRegularNoFollow(path)
+	kf := keptFile{body: body, mode: info.Mode().Perm(), uid: -1, gid: -1}
+	if uid, gid, known := infoOwnerGroup(info); known {
+		kf.uid, kf.gid = uid, gid
+	}
+	return kf, err
+}
+
+// writeBack writes the file at path as it was, in place: its own blocks are freed before it is written again,
+// so this needs no room on a disk another program filled.
+func (kf keptFile) writeBack(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, kf.mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(kf.body)
+	_ = f.Chmod(kf.mode)
+	if kf.uid >= 0 {
+		_ = f.Chown(kf.uid, kf.gid)
+	}
+	if err == nil {
+		err = secure.SyncFile(f)
+	}
+	return errors.Join(err, f.Close())
+}
+
 // keptFileMax bounds the files restoreBefore keeps: the data directory's records and keys are
 // kilobytes; the store, set aside by the restore, is not kept.
 const keptFileMax = 1 << 20
@@ -78,13 +108,9 @@ func takeRestoreBefore(dataDir, storeFile string) (restoreBefore, error) {
 			if err != nil || info.Size() > keptFileMax {
 				continue
 			}
-			body, err := os.ReadFile(filepath.Join(dataDir, e.Name()))
+			kf, err := keepFile(filepath.Join(dataDir, e.Name()), info)
 			if err != nil {
 				return b, err
-			}
-			kf := keptFile{body: body, mode: info.Mode().Perm(), uid: -1, gid: -1}
-			if uid, gid, known := infoOwnerGroup(info); known {
-				kf.uid, kf.gid = uid, gid
 			}
 			b.files[e.Name()] = kf
 		}
@@ -102,7 +128,8 @@ func takeRestoreBefore(dataDir, storeFile string) (restoreBefore, error) {
 // copy of this run returns to its name, every entry the data directory did not hold is removed, and a
 // file of its top that the restore rewrote or removed (the setup token) is written back as it was. A
 // *.pre-restore-* copy is never removed. It goes on past a step that fails and returns every failure,
-// and whether it found anything to put back.
+// and whether it found anything to put back. The marker of the restore in progress goes last, and only
+// when every step worked: until then the directory is neither estate, and no server may start on it.
 func (b restoreBefore) putBack(ts string, trees dr.TreeRestoreReport) (changed bool, _ error) {
 	suffix := ".pre-restore-" + ts
 	var errs []error
@@ -139,6 +166,9 @@ func (b restoreBefore) putBack(ts string, trees dr.TreeRestoreReport) (changed b
 			continue
 		}
 		changed = true
+		if e.Name() == dr.RestoreInProgressMarker {
+			continue
+		}
 		if err := os.RemoveAll(filepath.Join(b.dataDir, e.Name())); err != nil {
 			errs = append(errs, fmt.Errorf("remove %s, which the restore wrote: %w", filepath.Join(b.dataDir, e.Name()), err))
 		}
@@ -161,23 +191,26 @@ func (b restoreBefore) putBack(ts string, trees dr.TreeRestoreReport) (changed b
 	}
 	for name, kf := range b.files {
 		path := filepath.Join(b.dataDir, name)
-		if now, err := os.ReadFile(path); err == nil && bytes.Equal(now, kf.body) {
+		if now, err := readRegularNoFollow(path); err == nil && bytes.Equal(now, kf.body) {
 			continue
 		}
 		changed = true
-		// In place: the file's own blocks are freed before it is written again, so this needs no
-		// room on a disk another program filled.
-		if err := os.WriteFile(path, kf.body, kf.mode); err != nil {
+		if err := kf.writeBack(path); err != nil {
 			errs = append(errs, fmt.Errorf("put back %s: %w", path, err))
-			continue
 		}
-		_ = os.Chmod(path, kf.mode)
-		if kf.uid >= 0 {
-			_ = os.Lchown(path, kf.uid, kf.gid)
+	}
+	if len(errs) == 0 && !b.names[dr.RestoreInProgressMarker] {
+		if err := dr.ClearRestoreInProgress(b.dataDir); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if !b.existed {
 		_ = os.Remove(b.dataDir)
+	} else if changed {
+		// The keys and the store that are back keep their names through a power cut.
+		if err := secure.SyncDir(b.dataDir); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return changed, errors.Join(errs...)
 }
@@ -196,14 +229,14 @@ func restoreUndone(cause, undoErr error, dataDir, ts string) error {
 // pending markers and the store file. A restore that stops before the store is in place takes back
 // what it wrote (takeBack), so the target is left as it was found, on a full disk too.
 type restoreWrites struct {
-	paths    []string          // files the restore may write, each absent when noted
-	dirs     []string          // directories the restore may make, each absent when noted, deepest first
-	contents map[string][]byte // small files the restore may change in place, as they were
+	paths    []string            // files the restore may write, each absent when noted
+	dirs     []string            // directories the restore may make, each absent when noted, deepest first
+	contents map[string]keptFile // small files the restore may change in place, as they were
 }
 
 // noteRestoreWrites notes what of the data directory the restore of m into it may write.
 func noteRestoreWrites(dataDir string, m *dr.Manifest, storeFile string) *restoreWrites {
-	w := &restoreWrites{contents: map[string][]byte{}}
+	w := &restoreWrites{contents: map[string]keptFile{}}
 	files := []string{
 		filepath.Join(dataDir, dr.ErasureReplayMarker),
 		filepath.Join(dataDir, dr.RestoredSessionsMarker),
@@ -214,6 +247,8 @@ func noteRestoreWrites(dataDir string, m *dr.Manifest, storeFile string) *restor
 	if storeFile != "" {
 		files = append(files, storeFile)
 	}
+	// Last, as it is taken back: until then no server starts on what is left.
+	files = append(files, filepath.Join(dataDir, dr.RestoreInProgressMarker))
 	dirs := map[string]bool{}
 	for _, f := range files {
 		if _, err := os.Lstat(f); errors.Is(err, os.ErrNotExist) {
@@ -236,10 +271,12 @@ func noteRestoreWrites(dataDir string, m *dr.Manifest, storeFile string) *restor
 	sort.Slice(w.dirs, func(i, j int) bool { return len(w.dirs[i]) > len(w.dirs[j]) })
 	// The VCS exclusion the restore makes or completes before it writes a key (secure.EnsureDataDir).
 	marker := filepath.Join(dataDir, ".gitignore")
-	if b, err := os.ReadFile(marker); err == nil {
-		w.contents[marker] = b
-	} else if errors.Is(err, os.ErrNotExist) {
-		w.paths = append(w.paths, marker)
+	if info, err := os.Lstat(marker); errors.Is(err, os.ErrNotExist) {
+		w.paths = append([]string{marker}, w.paths...)
+	} else if err == nil {
+		if kf, err := keepFile(marker, info); err == nil {
+			w.contents[marker] = kf
+		}
 	}
 	return w
 }
@@ -248,16 +285,14 @@ func noteRestoreWrites(dataDir string, m *dr.Manifest, storeFile string) *restor
 // It reports whether it took anything back.
 func (w *restoreWrites) takeBack() bool {
 	took := false
+	for p, was := range w.contents {
+		if now, err := readRegularNoFollow(p); err == nil && !bytes.Equal(now, was.body) {
+			took = was.writeBack(p) == nil || took
+		}
+	}
 	for _, p := range w.paths {
 		if err := os.Remove(p); err == nil {
 			took = true
-		}
-	}
-	for p, was := range w.contents {
-		if now, err := os.ReadFile(p); err == nil && !bytes.Equal(now, was) {
-			if os.WriteFile(p, was, 0o600) == nil {
-				took = true
-			}
 		}
 	}
 	for _, d := range w.dirs {

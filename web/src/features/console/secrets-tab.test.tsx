@@ -198,6 +198,22 @@ describe('SecretsTab', () => {
     await waitFor(() => expect(remove).toHaveFocus())
   })
 
+  it('says why no secret can be stored when the server lost the key they are sealed under', async () => {
+    const remedy =
+      'The key the stored secrets are sealed under is lost on the server: its file is empty or missing, as a power cut leaves it. Stored secrets cannot be opened and none can be saved. An administrator runs olivares doctor on the server: it names the file, what is lost and the one command that starts over.'
+    api.listSecrets.mockResolvedValue({
+      ...oneSecret,
+      sealer_available: false,
+      sealer_remedy: remedy,
+      sealer_remedy_key: 'secret_store_key_lost',
+    })
+    wrap(<SecretsTab />)
+    expect(await screen.findByText(remedy)).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Configure a sealer backend/),
+    ).not.toBeInTheDocument()
+  })
+
   it('does not call missing last-use metadata never used', async () => {
     api.listSecrets.mockResolvedValue(oneSecret)
     wrap(<SecretsTab />)

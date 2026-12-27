@@ -7,8 +7,10 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -236,6 +239,36 @@ func TestConfinedMemberReadsOwnConversationAndRefusesOthers(t *testing.T) {
 	}
 }
 
+// policyFacts reads the organization's policies for every answer, as FinOps does for the
+// budgets: they carry no department.
+type policyFacts struct{ data api.ModuleData }
+
+func (f policyFacts) read(ctx context.Context, tenant model.TenantID) error {
+	return f.data.View(ctx, tenant, func(sc store.Scope) error {
+		_, _, err := sc.Policies().List(ctx, model.Query{Limit: 1})
+		return err
+	})
+}
+
+func (policyFacts) UserNames(context.Context, model.TenantID, []string) (map[string]string, error) {
+	return nil, nil
+}
+
+func (f policyFacts) ApprovedActions(ctx context.Context, tenant model.TenantID, _ []string) (map[string]int64, error) {
+	return nil, f.read(ctx, tenant)
+}
+
+func (f policyFacts) BudgetLimits(ctx context.Context, tenant model.TenantID, subjects []SessionBudgetSubject) (map[string]SessionBudgetLimit, error) {
+	if err := f.read(ctx, tenant); err != nil {
+		return nil, err
+	}
+	out := map[string]SessionBudgetLimit{}
+	for _, s := range subjects {
+		out[s.Key] = SessionBudgetLimit{LimitMicroUSD: 7_000_000, Period: "month"}
+	}
+	return out, nil
+}
+
 // Regression test: a workspace-confined editor on Business reads their own
 // live run across GET /runs/{ref}, /activity, /messages, /queue, /changes, and /git even
 // when Claude's on-disk <sid>.jsonl transcript has not yet flushed (falling back to the
@@ -249,6 +282,9 @@ func TestConfinedEditorReadsAllFiveRunEndpointsAndLiveRing(t *testing.T) {
 	f.gov.UseStanding(f.authr)
 	f.m.UseExecutionEnvironmentRef("confined-live-env")
 	f.m.rt.SteerOthers = func() error { return nil }
+	f.m.rt.SessionFacts = policyFacts{f.m.Data}
+	var log bytes.Buffer
+	f.m.log = slog.New(slog.NewTextHandler(&log, nil))
 
 	admin := f.adminLogin()
 	tenant := f.createOrg(admin, "confined-live-org")
@@ -363,6 +399,13 @@ func TestConfinedEditorReadsAllFiveRunEndpointsAndLiveRing(t *testing.T) {
 	}
 	if strings.Contains(detail.raw, "the provider profile no longer exists") || strings.Contains(detail.raw, "the ledger could not be read") {
 		t.Fatalf("confined editor GET /runs/%s carried spurious confinement fact errors: %s", liveRef, detail.raw)
+	}
+	// Nor is the budget that applies to the run missing, or the log told of a read that was answered.
+	if cost, _ := detail.body["cost"].(map[string]any); cost["limit_micro_usd"] != float64(7_000_000) {
+		t.Errorf("confined editor's cost = %v, want the budget that applies", cost)
+	}
+	if strings.Contains(log.String(), "could not be read") {
+		t.Errorf("an answered read warned: %s", &log)
 	}
 
 	// GET /activity falls back to lr.ring and reports transcript=read + model + context tokens.

@@ -82,7 +82,7 @@ func (f *guardianFixture) createRule(name, kinds, minSev, action, mode string) m
 
 func (f *guardianFixture) fire(kind string, sev sdkmodel.Severity, subjectKind, subjectRef, detailHash string) { //nolint:unused // used by enterprise overlay module-overlay/governance/approval_change_record_guardian_transaction_enterprise_test.go
 	f.t.Helper()
-	f.m.onGuardianFinding(context.Background(), event.FromObservation(f.tenant.String(), "olivares.security", sdkmodel.FindingReport{
+	_ = f.m.onGuardianFinding(context.Background(), event.FromObservation(f.tenant.String(), "olivares.security", sdkmodel.FindingReport{
 		Kind: kind, Severity: sev, SubjectKind: subjectKind, SubjectRef: subjectRef,
 		Title: "test finding", DetailHash: detailHash, OccurredAt: intBase,
 	}))

@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 Audit SIEM export, ledger verification (`olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Olivares AI Business. Olivares AI Community retains the signed ledger and its reads; `olivares dr backup` remains available. See [edition placement](editions.md).
 
-**Date:** 2026-06-04 · **Status:** pentest-ready (beta)
+**Date:** 2026-06-04
 
 > **Completion pass (2026-06-04).** After the initial pass an adversarial
 > re-audit (multi-agent, refute-by-default) drove a follow-up that **closed five of
@@ -130,7 +130,7 @@ Legend: ✅ verified · 🛡️ fixed/hardened · ⚠️ partial → tracked fin
 
 | Mitigation claimed | Status | Evidence |
 |---|---|---|
-| Viewing the graph is privileged (editor+), tenant-scoped and fully self-audited | ✅ / 🛡️ | `handlers_core.go` `accessgraph:read` is tenant-bound + audited; granted from editor up, never `viewer` (`permission.go` `accessGraphReadPerms`) |
+| Viewing the graph is privileged (the map admin+, its drift editor+), tenant-scoped and fully self-audited | ✅ / 🛡️ | `handlers_core.go` `accessgraph:read` is tenant-bound + audited; granted from editor up, and the access map itself from admin up, never `viewer` (`permission.go` `privilegedReadPerms`, `adminReadPerms`) |
 | No offensive capability (no C2, no third-party credential scanning) | ✅ | Red-team module defaults to an **offline** sandbox that reaches no network (`modules/redteam/redteam.go`, `wire.go` wires no live sandbox); no scanner of others' credentials in the tree |
 | Red-team target ownership is enforced | 🛡️ | (was a residual) `modules/redteam/ownership.go` `resolveOwnedAgent` resolves `agent_ref` against the tenant's own agent inventory at registration (rejects a target not owned) and re-checks at launch; cross-tenant refs do not resolve (tenant-pinned scope). The live offensive sandbox itself is a separate, deferred capability |
 
@@ -142,7 +142,7 @@ Legend: ✅ verified · 🛡️ fixed/hardened · ⚠️ partial → tracked fin
 
 | Port | Proto | Bind (default) | Auth | Notes |
 |---|---|---|---|---|
-| 8443 | HTTPS (REST + web UI) | every interface (`:8443`) | bearer token (session `olvs_…` / API key `olvk_…`); setup token first-boot only | TLS on; `--insecure` (dev only) disables it, and is **refused on a non-loopback bind** unless `--insecure-allow-public-bind` is also given |
+| 8443 | HTTPS (REST + web UI) | every interface (`:8443`) | bearer token (session `olvs_…` / API key `olvk_…`); setup token first-boot only | TLS on; `--insecure` (dev only) disables it, and is **refused on a non-loopback bind** unless `--insecure-allow-public-bind` is also given. `OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true` gives both to a container behind a proxy that terminates TLS, and is refused without that proxy's `https://` address |
 | 8444 | gRPC (ControlPlane API) | every interface (`:8444`) | bearer token; **opt-in mTLS** via `--grpc-client-ca` | fail-closed (no plaintext unless `--insecure`) |
 
 Both listeners bind every interface by default (`:8443` is the dual-stack wildcard). To keep them on the host, run `olivares serve --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` (a service install takes the same flags through `OLIVARES_EXTRA_ARGS` in its environment file).
@@ -195,9 +195,14 @@ what that delegates to the deployment edge:
   share a bucket. Account throttling and ingress controls remain necessary.
 
   Failures are audited (`auth.login.failed`, with the peer IP in Meta) and counted
-  (`olivares_auth_login_attempts_total{outcome}`: `success|failed|locked_out|abandoned`, the last
-  for an attempt the caller drops while the throttle is holding it; see
+  (`olivares_auth_login_attempts_total{outcome}`: `success|failed|locked_out|busy|abandoned`, the
+  last for an attempt the caller drops while the throttle is holding it; see
   [`docs/17-PRODUCTION-READINESS-SLO.md`](17-PRODUCTION-READINESS-SLO.md) §5).
+- **At most four passwords are checked at once, in the whole server** (two or three with fewer
+  CPUs), because each check holds 64 MiB while it runs. A sign-in that finds no free place waits up
+  to three seconds, then answers `503` with the code `auth_busy` and a `Retry-After` header. The
+  answer is the same whether or not the account exists, does not count as a failed attempt, and is
+  counted as `busy` in the metric above.
 - **The login address key uses the transport peer unless trusted proxies are declared.** Set
   `OLIVARES_LOGIN_TRUSTED_PROXIES=10.0.0.0/8,2001:db8:2::/64`, or pass
   `--login-trusted-proxies` to `serve`, `quickstart` or `quickstart governed-rag`. Declare only
@@ -257,7 +262,7 @@ what that delegates to the deployment edge:
 
 ## 3. Secure-defaults audit (factory posture)
 
-Boot the product with no flags and you get: **no credentials** (setup token printed once to stdout), **TLS on**, **no telemetry-home**, **binds on every interface** (`--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` keeps the engine on its host), **append-only audit + per-event signatures + scheduled signed checkpoints**, **Docker discovery OFF** (root-equivalent socket), and, on Postgres, a **hard refusal to start against an RLS-bypassing role**. Each dangerous departure is an explicit, named opt-in: `--insecure` (loopback-gated, a non-loopback bind is refused unless the operator ALSO passes `--insecure-allow-public-bind`, because plaintext off-host puts the console, every bearer token and the first-boot setup token on the wire in clear), `--allow-privileged-db-role`, `allow_public_bind`, `--seed-demo` (loopback-gated), `enable_docker`. Tests blind these defaults (`serve_guard_test.go`, `serve_insecure_bind_test.go`, `roleposture_test.go`, `claude_test.go`, `mtls_test.go`, `docker_test.go`).
+Boot the product with no flags and you get: **no credentials** (setup token printed once to stdout, or chosen by the deployment in `OLIVARES_SETUP_TOKEN` or `OLIVARES_SETUP_TOKEN_FILE`, which must be long and random and is never printed), **TLS on**, **no telemetry-home**, **binds on every interface** (`--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` keeps the engine on its host), **append-only audit + per-event signatures + scheduled signed checkpoints**, **Docker discovery OFF** (root-equivalent socket), and, on Postgres, a **hard refusal to start against an RLS-bypassing role**. Each dangerous departure is an explicit, named opt-in: `--insecure` (loopback-gated, a non-loopback bind is refused unless the operator ALSO passes `--insecure-allow-public-bind`, because plaintext off-host puts the console, every bearer token and the first-boot setup token on the wire in clear), `OLIVARES_PLAIN_HTTP_BEHIND_PROXY` (both of those for a container whose ports stay unpublished behind a proxy that terminates TLS; refused without an `https://` public address), `--allow-privileged-db-role`, `allow_public_bind`, `--seed-demo` (loopback-gated), `enable_docker`. Tests blind these defaults (`serve_guard_test.go`, `serve_insecure_bind_test.go`, `roleposture_test.go`, `claude_test.go`, `mtls_test.go`, `docker_test.go`).
 
 ---
 
@@ -271,7 +276,7 @@ Boot the product with no flags and you get: **no credentials** (setup token prin
 | **Signed releases** | cosign: keyless/Sigstore by default (GitHub OIDC → Fulcio/Rekor); key-based verification of operator-signed files (public releases publish no cosign public key) | `.goreleaser.yaml` `signs`/`docker_signs`; user verifies with `scripts/verify-release.sh` |
 | **Minimal non-root images** | Engine: AlmaLinux 10 (`quay.io/almalinuxorg/almalinux:10`, its x86_64_v2 build on amd64) pinned by digest, with Node.js 24, git, python3 and CA certificates from AlmaLinux's repositories, non-root 65532. eBPF backstop: `gcr.io/distroless/static-debian12:nonroot` | `Dockerfile`, `Dockerfile.release`, `Dockerfile.fips`; `Dockerfile.ebpf-source` |
 | **Dependency CVE gate** | `govulncheck` per module, blocking | CI `govulncheck` job |
-| **Secret scanning gate** | gitleaks (pinned v8.30.1) over the selected history (full HEAD by default; CI pushes scan since the last successful main push, with full history weekly and when scanner rules change), blocking; whole-repository audit is explicit `OLIVARES_SECRETS_SCOPE=all` | CI `secrets` job; `task lint:secrets`; config `.gitleaks.toml` |
+| **Secret scanning gate** | gitleaks (pinned v8.30.1) over the selected history (full HEAD by default; CI pushes scan since the last successful main push, with full history weekly and when scanner rules change), blocking; whole-repository audit is explicit `OLIVARES_SECRETS_SCOPE=all`. Every file, package and program to be published is scanned whole, whatever its name and size | CI `secrets` job; `task lint:secrets`; `scripts/scan-secrets.py`; config `.github/linters/gitleaks.toml` |
 | **No `curl\|bash` without checksum** | dev tools installed via `go install @version` (go.sum-checksummed) | `Taskfile.yml` `tools`; CI lint/secrets jobs |
 | **Minimal pinned deps** | the Go release `go.work` pins (`toolchain`), every other Go pin held to it by `scripts/check-go-toolchain.sh`; small direct dep set (chi, pgx, cobra, grpc, modernc/sqlite, go-plugin) | `core/go.mod` |
 
@@ -297,23 +302,22 @@ artifact's SHA-256: refusing if either step fails.
 
 ## 5. Compliance control mapping (light: design-to-audit)
 
-The server is itself a compliance-evidence engine (module XIII, `modules/compliance`).
-This maps the guardrails above to the controls auditors check. **No certification is claimed**
-(SOC2 Type 2 is a later step); the design is built to *pass* the review.
+This maps the guardrails above to the criteria that auditors check. **Olivares AI holds no
+certification, and no audit has started.**
 
 | Guardrail (this doc) | SOC 2 (TSC) | ISO/IEC 27001:2022 Annex A | EU AI Act |
 |---|---|---|---|
-| Append-only + hash-chained audit, signed checkpoints, WORM export | CC7.2/CC7.3 (monitoring), CC4.1 | A.8.15 (logging), A.8.16 (monitoring) | Art. 12 (record-keeping / logs) |
+| Append-only + hash-chained audit, signed checkpoints; WORM archive (Olivares AI Business) | CC7.2/CC7.3 (monitoring), CC4.1 | A.8.15 (logging), A.8.16 (monitoring) | Art. 12 (record-keeping / logs) |
 | RBAC, no default creds, setup token, self-audit | CC6.1/CC6.2/CC6.3 (logical access) | A.5.15/A.5.16/A.5.18 (access, identity) | Art. 14 (human oversight) |
 | TLS by default, opt-in mTLS, AutoMTLS on the plugin channel | CC6.7 (transmission) | A.8.20/A.8.21 (network, transit) | Art. 15 (accuracy, robustness, cybersecurity) |
 | Multi-tenant FORCE-RLS + boot guard against bypass | CC6.1 (logical access) | A.8.3 (information access restriction) | Art. 10 (data governance) |
 | Data minimization (edges only; redaction; engine-enforced Redact) | C1.1 (confidentiality) / P-series | A.8.10/A.8.11 (deletion, masking) | Art. 10 (data governance, minimization) |
 | Signed releases + SBOM + checksums + pinned deps + CVE/secret gates | CC8.1 (change mgmt) | A.8.25–A.8.30 (secure development), A.5.23 | Art. 15 (cybersecurity by design) |
-| Self-hosted: no mandatory telemetry, no outbound calls to the vendor by default (what crosses the perimeter is what the operator configures, model API calls, the SIEM/webhook outputs they wire, an external embedding provider if provisioned, the AI tools' release check only with `OLIVARES_TOOL_RELEASE_CHECK` on) | C1.1 / privacy | A.5.34 (privacy/PII) | Art. 10 + GDPR data residency |
+| Self-hosted, no mandatory telemetry. Olivares AI Community makes no call to Olivares AI. Olivares AI Engineer and Olivares AI Business bought online activate their license and renew a 72-hour lease with `licenses.olivares.ai`; an Olivares AI Enterprise contract can include a license that needs no call. Everything else that leaves the network is what the operator sets up or runs: model API calls, SIEM and webhook outputs, an external embedding provider, `olivares upgrade`, and the AI tools' release check with `OLIVARES_TOOL_RELEASE_CHECK` on | C1.1 / privacy | A.5.34 (privacy/PII) | Art. 10 + GDPR data residency |
 | Coordinated disclosure, CVE/patch process (`SECURITY.md`) | CC7.4/CC7.5 (incident) | A.5.24–A.5.28 (incident mgmt) | Art. 15 / post-market monitoring |
 
-Live, per-tenant evidence for these is produced by `modules/compliance` (`frameworks.go`,
-`capabilities.go`) and reports *absent* where no evidence exists.
+On Olivares AI Business, `GET /v1/m/compliance/frameworks/{id}/status` reports the state of these
+requirements on your own server, and says *absent* where there is no evidence.
 
 ---
 
@@ -322,11 +326,11 @@ Live, per-tenant evidence for these is produced by `modules/compliance` (`framew
 - [x] Threat model verified point-by-point against code with `file:line` evidence (§1).
 - [x] Adversarial security tests (real, not smoke): ledger tamper / checkpoint anchor, cross-tenant RLS deny + privileged-role refusal, insecure-default refusal, forged license rejected, mTLS no-cleartext + client-cert required, secret-in-path / Redact-field not persisted, telemetry-gap alerted.
 - [x] Secure defaults blinded by tests; every dangerous mode is an explicit named opt-in.
-- [x] Supply chain: reproducible build (demonstrated), SBOM, checksums, cosign signing, digest-pinned non-root images, blocking `govulncheck` + gitleaks, no `curl|bash`, pinned deps.
+- [x] Supply chain: reproducible build (demonstrated), SBOM, checksums, cosign signing, digest-pinned non-root images, blocking `govulncheck` + gitleaks, no unverified `curl|bash` in the build, pinned deps.
 - [x] Attack surface documented (ports, processes, privileges, on-disk secrets).
 - [x] `SECURITY.md` + coordinated-disclosure policy (channel, timelines, safe harbor) published.
 - [x] Compliance control mapping (SOC2 / ISO 27001 / EU AI Act).
-- [ ] **External pentest** (the maintainer contracts it): this document is the package the auditor starts from.
+- [ ] **External pentest**: none has been performed and none is contracted. A tester can start from this document.
 - [x] Residual findings (§7): R1–R4 and R6 **fixed** in the completion pass; R5 (encryption at rest) is open by design (deployment-provided).
 
 ---
@@ -343,7 +347,7 @@ architecture decision, not an unfixed guardrail. Each ✅ row carries the new
 |---|---|---|---|---|
 | R1 | `audit_heads` is a mutable tip; a raw-DB attacker who also deletes the signed checkpoints could rewrite the tail | medium | ✅ fixed | **Sign-every-append**: the engine signs each event over its chain hash at write time (`core/store` `AuditEventSigner`, `core/internal/store/sqlstore/audit.go` `Append`, signer `core/audit/eventsig.go` `SignEvent`/`VerifyEvents`), threaded through every audit chain (`scope.go`, `system.go`). Verified off-box via `olivares audit verify --pubkey` (now checks `event_sigs` too). The mutable head is no longer load-bearing. Append-only-head was evaluated and rejected (conflicts with the upsert tip and adds no cryptographic resistance: a raw-DB attacker truncates an append-only head identically). Limit: an on-box key (full data-dir compromise) can re-sign; per-event signatures defend DB-only compromise + checkpoint deletion, off-box/HSM key defends the host-compromise case |
 | R2 | Postgres `System`/`ListOrgs` cross-tenant reads need a separate BYPASSRLS admin pool (`AdminDSN` declared, unwired); with a correct app role they returned empty | medium | ✅ fixed | Dedicated admin pool wired: `core/internal/store/sqlstore/store.go` `openAdminPool` (opened from `--admin-dsn`, validated BYPASSRLS-non-superuser, **exempt** from the app-pool RLS guard which is unchanged); `ListOrgs` runs there (`system.go`); `cmd_serve.go --admin-dsn`; role in `deploy/postgres/01-app-role.sql`; boot **warns** when Postgres runs without it. Fixes transitively the silent `CheckpointAll`-only-system-tenant degradation. PG-gated tests `postgres_test.go` |
-| R3 | Access-graph read was granted to the lowest `viewer` role (the recon map must be privileged) | medium | ✅ fixed | Viewing the graph is now an **editor+** privileged read, never `viewer`, both the core surface (`accessgraph:read`) and the access-map module surface (`accessmap:graph:read`/`accessmap:drift:read`), via `core/auth/permission.go` `accessGraphReadPerms` + `RoleGrants`. Still tenant-scoped + every read self-audited (defense in depth). Tests `auth_test.go`, `modules/access-map/api_test.go` |
+| R3 | Access-graph read was granted to the lowest `viewer` role (the recon map must be privileged) | medium | ✅ fixed | Viewing the graph is a privileged read, never `viewer`: **admin+** for the access map (`accessmap:graph:read`), **editor+** for its drift (`accessmap:drift:read`) and the core surface (`accessgraph:read`), via `core/auth/permission.go` `adminReadPerms`, `privilegedReadPerms` + `RoleGrants`. Still tenant-scoped + every read self-audited (defense in depth). Tests `auth_test.go`, `modules/access-map/api_test.go` |
 | R4 | Red-team `Target.AgentRef`/`Endpoint` ownership not enforced in code | medium | ✅ fixed (defense-in-depth) | `modules/redteam/ownership.go` `resolveOwnedAgent` resolves `agent_ref` against the tenant's own agent inventory (`sc.Agents()`) at registration (422 if not owned) and re-checks at launch (`consent.go`, `scorecard.go`); cross-tenant refs do not resolve (tenant-pinned scope). Tests `redteam_test.go`. *(The live offensive sandbox itself is a separate, deferred capability; this is the ownership half, correct to enforce now.)* |
 | R5 | Encryption at rest is not a product feature (pure-Go SQLite has no cipher) | medium | ⬜ open by design | Deployment-provided (LUKS / FS-level / Postgres cluster TDE) + 0600 key perms + 0700 data-dir. A CGO SQLCipher build target would **break** the pure-Go, fully-static, reproducible, memory-safe binary that §4 sells, so this is kept a deployment concern, not retrofitted. Owner: ops/deploy docs |
 | R6 | Docker discovery defaulted ON; `docker.sock` read is root-equivalent | low | ✅ fixed | Docker discovery is now **opt-in, default OFF** (`connectors/runtime/config.go` `enable_docker` default `false`); test `docker_test.go` `TestDockerDiscoveryOffByDefault`. Linux procfs (unprivileged) and the scoped-token K8s path stay on. Socket-proxy guidance in §2. Connector is GET-only |

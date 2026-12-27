@@ -117,9 +117,9 @@ const trippedPeerDelay = time.Second
 
 // reservationTTL is how long an admitted attempt may hold its account before the
 // throttle assumes the attempt is gone. It must outlast a delay plus a store read
-// plus an argon2id verification by a wide margin, because it is a backstop for a
-// process that died and never the control itself: record releases the reservation
-// on every ordinary return.
+// plus the wait for an argon2id slot (passwordWait) plus the verification by a wide
+// margin, because it is a backstop for a process that died and never the control
+// itself: record releases the reservation on every ordinary return.
 const reservationTTL = time.Minute
 
 // newThrottle returns a throttle that locks a key for window after max
@@ -267,12 +267,10 @@ var sleepLoginDelay func(ctx context.Context, d time.Duration) error
 // and the abandonment is returned so it can be counted rather than lost.
 //
 // What it holds meanwhile is one goroutine, its connection and a timer, for d,
-// with no transaction and no lock held. Nothing in the engine caps how many of
-// those there may be at once: /v1/auth/login is anonymous and unmetered, so the
-// count is whatever the deployment's edge admits. The bound worth naming is the
-// comparison — every attempt that waits here goes on to an argon2id verification
-// whose memory cost dwarfs a parked goroutine, so this adds no order of magnitude
-// to what an unmetered login endpoint already exposes.
+// with no transaction and no lock held. How many of those there are at once is
+// whatever the deployment's edge admits. What the engine does bound is the step
+// that costs memory: the argon2id verification each of them goes on to runs a few
+// at a time (package kdf).
 func (t *throttle) waitOut(ctx context.Context, d time.Duration) error {
 	if t.sleep != nil {
 		return t.sleep(ctx, d)

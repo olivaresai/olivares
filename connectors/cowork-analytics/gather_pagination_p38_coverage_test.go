@@ -275,6 +275,7 @@ func TestCoworkAnalyticsGatherErrorsAndSinkFailuresP38(t *testing.T) {
 		if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
 			"api_key":  "test-key",
 			"base_url": srv.URL,
+			"date":     "2026-07-19",
 		}}); err != nil {
 			t.Fatalf("Open: %v", err)
 		}

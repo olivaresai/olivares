@@ -6,6 +6,7 @@ package governance
 
 import (
 	"context"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -48,6 +49,33 @@ func SeedStoredAuthorizationForTest(ctx context.Context, st store.Store, tenant 
 			return err
 		}
 		_, _, err = appendRevision(ctx, sc, surfaceCedarManaged, withoutGrantIDAnnotations(projectManagedCedar(state.grants, state.roles, state.groups)), "upgrade-fixture", true, true, "stored before upgrade")
+		return err
+	})
+}
+
+// StoreEarlierProjectionForTest stores the projection an earlier release made of the stored
+// grants. A share of a vault was a grant like any other, and only the first ids grants of the
+// text name theirs.
+func StoreEarlierProjectionForTest(ctx context.Context, st store.Store, tenant model.TenantID, ids int) error {
+	return st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if err := advancePolicyAuthorizationEpoch(ctx, sc); err != nil {
+			return err
+		}
+		grants, err := loadScopedGrants(ctx, sc)
+		if err != nil {
+			return err
+		}
+		var text strings.Builder
+		for _, line := range strings.SplitAfter(projectManagedCedar(grants, nil, nil), "\n") {
+			if strings.HasPrefix(line, "@"+grantIDAnnotation+"(") {
+				if ids == 0 {
+					continue
+				}
+				ids--
+			}
+			text.WriteString(line)
+		}
+		_, _, err = appendRevision(ctx, sc, surfaceCedarManaged, text.String(), "upgrade-fixture", true, true, "stored before upgrade")
 		return err
 	})
 }

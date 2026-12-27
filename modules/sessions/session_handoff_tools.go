@@ -418,11 +418,11 @@ func geminiResultText(raw json.RawMessage) string {
 
 // ---------------------------------------------------------------------------
 // OpenCode keeps its conversations in a database whose layout changes between its
-// versions and is named by its channel, so the conversation is read the one stable
-// way the tool offers: `opencode --pure export <session>`, run offline under the
-// session's own profile, for this read only (withStoredReader). --pure is not
-// optional: without it the export loads the plugins the profile's configuration names
-// and runs their code (measured with OpenCode 1.19.2), outside any governed session.
+// versions and is named by its channel, so the conversation is read the way the tool
+// offers: its own export (exportOpenCode), run offline under the session's own profile,
+// for this read only. In OpenCode 1 the export's --pure is not optional: without it the
+// export loads the plugins the profile's configuration names and runs their code
+// (measured with OpenCode 1.19.2), outside any governed session.
 
 const (
 	openCodeExportTimeout = 30 * time.Second
@@ -433,7 +433,9 @@ const (
 
 var (
 	errOpenCodeExport = &runErr{http.StatusBadGateway,
-		"OpenCode did not export this session's conversation; it may have been deleted from its account home"}
+		"OpenCode did not export this session's conversation: its export command failed. The conversation in its account home was not changed; check that this server supports the installed OpenCode version"}
+	errOpenCodeNotFound = &runErr{http.StatusBadGateway,
+		"OpenCode did not export this session's conversation: it did not find it in its account home. It may have been deleted there; after an update to OpenCode 2, OpenCode may still be converting it: try again"}
 	errOpenCodeTimeout = &runErr{http.StatusGatewayTimeout,
 		"OpenCode did not export this session's conversation in time; try again"}
 	errOpenCodeUnavailable = &runErr{http.StatusBadGateway,
@@ -448,19 +450,16 @@ func (m *Module) readOpenCodeHandoff(ctx context.Context, tenant model.TenantID,
 	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return handoffConversation{}, err
 	}
-	var export []byte
-	err := m.withStoredReader(ctx, tenant, rec, src, []string{"--pure", "export", sid}, openCodeExportTimeout,
-		func(ctx context.Context, proc Process) (err error) {
-			export, err = collectStdout(ctx, proc, openCodeExportMax)
-			return err
-		})
+	export, err := m.exportOpenCode(ctx, tenant, rec, src, sid)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return handoffConversation{}, errOpenCodeTimeout
-	case errors.Is(err, errHandoffRecordTooLarge), errors.Is(err, errHandoffTooLarge), errors.Is(err, errOpenCodeExport):
+	case errors.Is(err, errHandoffRecordTooLarge), errors.Is(err, errHandoffTooLarge),
+		errors.Is(err, errOpenCodeExport), errors.Is(err, errOpenCodeNotFound):
 		return handoffConversation{}, err
-	case errors.Is(err, errToolHomeBusy):
-		// A session of OpenCode is starting in this home: the export waits for none of it.
+	case errors.Is(err, errToolHomeBusy), gateRefusal(err) != nil:
+		// A session of OpenCode is starting in this home: the export waits for none of it. Or this
+		// server does not lead, or has not taken over yet.
 		return handoffConversation{}, err
 	case errors.Is(err, errStoredReaderStart) && errors.As(err, new(*runErr)):
 		// A host that cannot confine the tool says so and names what it lacks.
@@ -479,25 +478,35 @@ func (m *Module) readOpenCodeHandoff(ctx context.Context, tenant model.TenantID,
 	return readOpenCodeExport(export)
 }
 
-// collectStdout reads the process's standard output to its end, at most limit bytes,
-// and answers with the process's own verdict: a non-zero exit is a refusal, not a
-// conversation. A line past the pump's bound is a record too large: the pump left it
+// openCodeNotFound is how both OpenCode 1 and 2 begin what they print for a session they
+// do not hold (measured on 1.19.4 and 2.6.7).
+const openCodeNotFound = "Session not found"
+
+// collectStdout reads the standard output of an OpenCode export to its end, at most limit
+// bytes and without its images, and answers with the process's own verdict: a non-zero exit
+// is a refusal, not a conversation. A line past the pump's bound is a record too large: the pump left it
 // out (oversize_frame.go), so what was read is not the whole conversation.
 func collectStdout(ctx context.Context, proc Process, limit int) ([]byte, error) {
 	var out bytes.Buffer
+	missing := false
 	for out.Len() <= limit {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case frame, ok := <-proc.Output():
 			if !ok {
-				return out.Bytes(), waitExit(ctx, proc)
+				err := waitExit(ctx, proc)
+				if missing && errors.Is(err, errOpenCodeExport) {
+					err = errOpenCodeNotFound
+				}
+				return out.Bytes(), err
 			}
+			missing = missing || frame.Stream == streamStderr && bytes.Contains(frame.Data, []byte(openCodeNotFound))
 			if frame.Stream == streamStdout && bytes.Contains(frame.Data, []byte(oversizeMarker)) {
 				return nil, errHandoffRecordTooLarge
 			}
 			if frame.Stream == streamStdout {
-				out.Write(frame.Data)
+				out.Write(withoutOpenCodeImage(frame.Data))
 				out.WriteByte('\n')
 			}
 		}
@@ -521,34 +530,6 @@ func waitExit(ctx context.Context, proc Process) error {
 		return errOpenCodeExport
 	}
 	return nil
-}
-
-// openCodeExport is the part of `opencode export` a handoff and the session view
-// (openCodeHistory) read.
-type openCodeExport struct {
-	Messages []struct {
-		Info struct {
-			ID   string `json:"id"`
-			Role string `json:"role"`
-		} `json:"info"`
-		Parts []openCodePart `json:"parts"`
-	} `json:"messages"`
-}
-
-type openCodePart struct {
-	Type      string `json:"type"`
-	Text      string `json:"text"`
-	Synthetic bool   `json:"synthetic"`
-	Ignored   bool   `json:"ignored"`
-	Tool      string `json:"tool"`
-	CallID    string `json:"callID"`
-	State     struct {
-		Status string          `json:"status"`
-		Title  string          `json:"title"`
-		Input  json.RawMessage `json:"input"`
-		Output string          `json:"output"`
-		Error  string          `json:"error"`
-	} `json:"state"`
 }
 
 func readOpenCodeExport(data []byte) (handoffConversation, error) {

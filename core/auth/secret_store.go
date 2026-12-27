@@ -98,8 +98,11 @@ const (
 // SecretStore owns the runtime secret store: sealed CRUD over the auth partition
 // plus the Resolve path the engine's reference resolver consumes.
 type SecretStore struct {
-	st         authStorage
-	sealer     SecretSealer
+	st     authStorage
+	sealer SecretSealer
+	// keyLost is why there is no sealer when the start found the store's key lost
+	// (UseLostKey); nil otherwise.
+	keyLost    error
 	fallbackFP fallbackFingerprint
 	// ledger writes the record of a tenant's secret in that tenant's own record.
 	ledger interface {
@@ -156,9 +159,46 @@ func NewSecretStore(st store.Store, sealer SecretSealer) *SecretStore {
 	return &SecretStore{st: st, ledger: st, sealer: sealer}
 }
 
+// SecretStoreKeyLost is the remedy case (RemedyCase) of a write or a read the store refuses
+// because the start found the key its secrets are sealed under lost: its file empty, cut
+// short or gone, as a power cut leaves it, with secrets sealed under it.
+const SecretStoreKeyLost = "secret_store_key_lost"
+
+// UseLostKey says why this store has no sealer: the start found its key lost (cause, the
+// sentence that names the file, what is lost and the command that starts over). Every
+// refusal for want of a sealer then carries it, and is still ErrNoSecretSealer.
+func (s *SecretStore) UseLostKey(cause error) { s.keyLost = cause }
+
+// noSealer is the refusal of an operation that needs the sealer this store lacks.
+func (s *SecretStore) noSealer() error {
+	if s.keyLost != nil {
+		return secretStoreKeyLostError{cause: s.keyLost}
+	}
+	return ErrNoSecretSealer
+}
+
+// secretStoreKeyLostError is ErrNoSecretSealer when the start found the store's key lost.
+type secretStoreKeyLostError struct{ cause error }
+
+func (e secretStoreKeyLostError) Error() string {
+	return ErrNoSecretSealer.Error() + ": " + e.cause.Error()
+}
+func (e secretStoreKeyLostError) Is(target error) bool { return target == ErrNoSecretSealer }
+func (e secretStoreKeyLostError) Unwrap() error        { return e.cause }
+func (e secretStoreKeyLostError) RemedyCase() string   { return SecretStoreKeyLost }
+
 // SealerWired reports whether a sealer is available (so the API/CLI can surface an
 // honest "secret writes disabled" posture rather than failing per request).
 func (s *SecretStore) SealerWired() bool { return s.sealer != nil }
+
+// SealerRemedyCase is the remedy case of the sealer this store lacks: SecretStoreKeyLost
+// when the start found the store's key lost, "" while the sealer is wired or no cause is known.
+func (s *SecretStore) SealerRemedyCase() string {
+	if s.sealer == nil && s.keyLost != nil {
+		return SecretStoreKeyLost
+	}
+	return ""
+}
 
 func (s *SecretStore) secretFingerprint(scope model.TenantID, name string, plaintext []byte) string {
 	return secretFingerprintWith(s.sealer, &s.fallbackFP, scope, name, plaintext)
@@ -265,7 +305,7 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 		return SecretView{}, err
 	}
 	if value != "" && s.sealer == nil {
-		return SecretView{}, ErrNoSecretSealer
+		return SecretView{}, s.noSealer()
 	}
 	if err := refuseShortSecret(scope, name, value); err != nil {
 		return SecretView{}, err
@@ -280,7 +320,7 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 	next.Description = description
 	if value != "" {
 		if s.sealer == nil {
-			return SecretView{}, ErrNoSecretSealer
+			return SecretView{}, s.noSealer()
 		}
 		sealed, serr := s.sealer.Seal(ctx, scope, []byte(value))
 		if serr != nil {
@@ -373,7 +413,7 @@ func (s *SecretStore) Create(ctx context.Context, actor Principal, scope model.T
 		return SecretView{}, ErrEmptySecretValue
 	}
 	if s.sealer == nil {
-		return SecretView{}, ErrNoSecretSealer
+		return SecretView{}, s.noSealer()
 	}
 	if err := refuseShortSecret(scope, name, value); err != nil {
 		return SecretView{}, err
@@ -554,7 +594,7 @@ func IsSessionSecretAnchor(kind, uri string) bool {
 // the caller owns.
 func (s *SecretStore) open(ctx context.Context, scope model.TenantID, name string) (model.SecretEntry, []byte, error) {
 	if s.sealer == nil {
-		return model.SecretEntry{}, nil, ErrNoSecretSealer
+		return model.SecretEntry{}, nil, s.noSealer()
 	}
 	name = strings.TrimSpace(name)
 	if msg := ValidateSecretName(name); msg != "" {

@@ -71,6 +71,18 @@ func TestMCPToolGateApprovalTakesEffect(t *testing.T) {
 	}
 }
 
+// An account that cannot be read refuses the call: a policy of its person could apply.
+func TestAGatewayCallIsRefusedWhileItsAccountCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	gate := mcpToolGate{bridge: localDefaultBridge(t, h, h.h), tenant: tenantAID(t, h), authr: h.authr}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	d, err := gate.Authorize(ctx, mcpc.ToolApprovalRequest{Tenant: h.tenantA, Issuer: "https://auth.review.example", Subject: "00u-person", Tool: "db_drop", PlanHash: "plan"})
+	if err == nil || d.Allowed() || !strings.Contains(err.Error(), "account is unreadable") {
+		t.Fatalf("authorize = %+v %v, want the refusal of an unreadable account", d, err)
+	}
+}
+
 func TestMCPToolGateNamesTheAskingCondition(t *testing.T) {
 	h := newHarness(t)
 	br := buildBridge(t, h, h.mintBoundToken(t, auth.RoleEditor))
@@ -78,8 +90,9 @@ func TestMCPToolGateNamesTheAskingCondition(t *testing.T) {
 	for rule, want := range map[string]string{
 		"tool:fs_write/condition:recursive": "MCP tools/call held by tool:fs_write/condition:recursive: fs_write",
 		"tool:fs_write":                     "MCP destructive tools/call: fs_write",
+		"content:held":                      "MCP content held by its policy on fs_write for ada",
 	} {
-		d, err := gate.Authorize(context.Background(), mcpc.ToolApprovalRequest{Tenant: h.tenantA, Tool: "fs_write", PlanHash: "plan-" + rule, RequestedBy: "agent", Rule: rule})
+		d, err := gate.Authorize(context.Background(), mcpc.ToolApprovalRequest{Tenant: h.tenantA, Subject: "ada", Tool: "fs_write", PlanHash: "plan-" + rule, RequestedBy: "agent", Rule: rule})
 		if err != nil || d.Status != mcpc.StatusPending {
 			t.Fatalf("%s: authorize = %v err=%v", rule, d.Status, err)
 		}

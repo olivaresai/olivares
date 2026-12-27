@@ -53,7 +53,7 @@ const WITHDRAWN = {
 const WITHHELD_FALLBACKS = [
   ['explanation/work-plane', 'explanation/architecture/overview'],
   ['how-to/build-a-workflow', 'reference/modules/overview'],
-  ['how-to/claude-code-enterprise-otel', 'how-to/connect-claude-code'],
+  ['how-to/claude-code-enterprise-otel', 'how-to/connectors/otel-genai'],
   ['how-to/connectors/sso-scim-identity', 'explanation/architecture/where-it-fits-with-your-idp'],
   ['how-to/cookbook/budgets-and-finops-guardrails', 'how-to/connectors/anthropic-admin-plane'],
   ['how-to/cookbook/drift-triage', 'how-to/govern-and-approve'],

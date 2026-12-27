@@ -12,6 +12,12 @@ import (
 	"unicode"
 )
 
+// openCodeProgramTool is OpenCode 2's tool that runs a program the agent wrote, from which it
+// calls every MCP tool (2.6.6). Its request has kind other and the program as input.code: that
+// is what the person who decides reads. It stays another tool to the live policy and the
+// preset, never a shell command.
+const openCodeProgramTool = "execute"
+
 // UnmarshalJSON reads only native command/path facts, never titles, descriptions,
 // file contents, patches or output. Unsupported metadata leaves the projection
 // incomplete; it must not change the existing permission request's validity.
@@ -31,6 +37,7 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 			CommandLineSnake *string `json:"command_line"`
 			CommandLineCamel *string `json:"commandLine"`
 			Cmd              *string `json:"cmd"`
+			Code             *string `json:"code"`
 			FilePath         string  `json:"filePath"`
 			Filepath         string  `json:"filepath"`
 			FilePathSnake    string  `json:"file_path"`
@@ -104,6 +111,9 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 			// read; for any other driver, which one runs is unknown (acpRefusesWithoutFacts).
 			call.commandsDisagree = true
 		}
+	}
+	if chosenCmd == nil && call.Kind == "other" && call.title == openCodeProgramTool {
+		chosenCmd = input.RawInput.Code
 	}
 	if chosenCmd != nil {
 		facts.CommandLine = *chosenCmd

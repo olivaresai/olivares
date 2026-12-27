@@ -1,108 +1,54 @@
 ---
 title: Dónde encaja Olivares AI con tu IdP
 description: >-
-  Olivares AI no es un proveedor de identidad. Federa la identidad de agentes
-  desde los registros que ya ejecutas — Entra Agent ID, AWS AgentCore Identity,
-  Google Agent Identity — en modo solo lectura, y la usa para atribuir el access
-  map. Cómo se compone con tu IdP, SSO/SCIM, SPIFFE/WIF y los estándares ID-JAG / XAA.
+  Olivares AI no es un proveedor de identidad. Cada edición tiene sus propias
+  cuentas. Olivares AI Business permite además iniciar sesión con tu proveedor de
+  identidad y lee las identidades de tus personas y agentes.
 sidebar:
   order: 3
 ---
 
-Una primera pregunta frecuente de un arquitecto de seguridad es: *"¿Es esto otro
-sistema de identidad que tengo que ejecutar?"* No. **Olivares AI no es un proveedor de identidad y
-no posee identidades.** **Consume** las identidades que ya emites — para
-humanos, desde tu IdP vía SSO/SCIM; para agentes, desde los registros de identidad de agentes
-que los hyperscalers han puesto en disponibilidad general — y las usa para atribuir *quién
-o qué* hay detrás de cada edge en el [access map](/es/explanation/). Esta nota
-explica exactamente dónde se sitúa la juntura.
+Olivares AI no es un proveedor de identidad (IdP) y no sustituye al tuyo. Esta página explica cómo
+inician sesión las personas en cada edición y qué lee el servidor de tu directorio.
 
-## La estratificación
+## Personas
 
-```
-   Your IdP (Entra ID / Okta / Google)         ← humans: SSO + SCIM (unchanged)
-   Agent-identity registries                    ← agents: Entra Agent ID,
-     (Entra Agent ID / AgentCore / Google)        AgentCore Identity, Google Agent Identity
-            │  read-only roster sync
-            ▼
-   Olivares AI  ── SPIFFE/WIF roster ──► R/RW access map (attributed edges)
-            │                            └─ Permitted-vs-Observed drift
-            └─ deny-closed gates (approvals, hooks PEP, MCP gating) — never an IdP
-```
+- **Cada edición tiene sus propias cuentas.** Una persona inicia sesión con una contraseña o una
+  passkey, y el servidor guarda la cuenta. El número de cuentas no tiene límite.
+- **Olivares AI Business conecta tu proveedor de identidad.** Las personas inician sesión con un
+  proveedor OIDC o SAML, por ejemplo Keycloak, Okta o Microsoft Entra ID.
+- **Identity & Scale, una familia de Olivares AI Business, conecta tu directorio.** Añade LDAP y
+  Active Directory, varios proveedores a la vez, grupos que dan un rol y SCIM: quien sale de tu
+  directorio también pierde el acceso a Olivares AI.
 
-- **Los humanos** se autentican a través de **tu** IdP. Olivares AI se integra con
-  **SSO y SCIM** estándar para las cuentas de operador y el mapeo de grupo a rol; no
-  almacena credenciales ni se convierte en un segundo directorio.
-  → Identidad SSO y SCIM (Olivares AI Business)
-- **Los agentes** obtienen su identidad de los registros que ya adoptaste. Olivares AI
-  AI federa esos rosters **en modo solo lectura** sobre un roster interno **SPIFFE/WIF**,
-  de modo que cada acceso observado pueda ligarse a una identidad gobernada y con nombre, en lugar de un
-  proceso anónimo.
+En Olivares AI Community y Olivares AI Engineer, las personas inician sesión con las cuentas del
+servidor. Si intentas añadir un proveedor de identidad, el servidor lo rechaza e indica la edición
+que lo incluye.
 
-## Qué hace en realidad la federación de identidad de agentes
+## Agentes
 
-El servidor incluye conectores de roster de solo lectura para los registros de identidad de agentes en
-disponibilidad general, cada uno verificado contra su fuente primaria y **deny-closed** (sin
-credencial → roster vacío, nunca un error fantasma):
+Las plataformas en la nube ya dan a cada agente su propia identidad. Con Identity & Scale, Olivares
+AI Business lee esas identidades:
 
-- **Microsoft Entra Agent ID** — importa identidades de agentes, blueprints y
-  relaciones de propietario/patrocinador vía Microsoft Graph; aflora los huérfanos
-  declarados por el registro. Los blueprints que llevan credenciales de contraseña de larga vida elevan un
-  finding de **long-lived-credential drift**.
-- **AWS AgentCore Identity** — importa el roster de agentes; los agentes con una identidad
-  de servicio se mapean a un tipo de identidad de cuenta de servicio.
-- **Google Agent Identity** — importa identidades de reasoning-engine; la referencia
-  es un **SPIFFE ID** completo, de modo que converge con el roster SPIFFE por external id.
+| Registro | Qué lee el servidor |
+|---|---|
+| Microsoft Entra Agent ID | Los agentes y sus blueprints, propietarios y patrocinadores. Un blueprint que inicia sesión con un secreto se registra como hallazgo |
+| AWS AgentCore Identity | Los agentes y sus identidades de carga de trabajo |
+| Google Agent Identity | Los agentes y su SPIFFE ID |
+| SPIRE | Las cargas de trabajo registradas en tu servidor SPIRE, a partir de una exportación que tú proporcionas |
 
-Estos mapeos alimentan el eje de [atribución del access map](/es/reference/glossary/#atribución-confianza)
-(`firm` / `approximate` / `unknown`) — no lo reimplementan. La federación
-es estrictamente de solo lectura: Olivares AI **nunca** muta un registro remoto. Las señales de propiedad
-y de huérfanos se reenvían al ciclo de vida de non-human-identity para que un
-huérfano declarado por el registro aparezca a través de la maquinaria de gobernanza existente.
+Esto no cambia nada en el registro. Sin una credencial, el servidor no lee nada.
 
-:::note[Experimental y orientado al diseño, etiquetado como tal]
-Los descriptores cross-ecosystem (**OASF**) y los **AGNTCY Agent Badges** se tratan como
-**experimentales** hasta que cumplan la conformidad de verifiable-credential. Los rosters que
-siguen en preview (p. ej. la Gemini Enterprise Agent Platform de Google) se cablean como
-**junturas**, no se declaran como activos. Marcamos qué está en disponibilidad general, qué está en preview y qué está
-orientado al diseño — no los difuminamos.
-:::
+El [mapa de acceso](/es/reference/glossary/#mapa-de-acceso), desde Olivares AI Engineer, muestra qué identidad hay detrás de cada
+acceso y [con qué seguridad lo sabe](/es/reference/glossary/#atribución) el servidor.
 
-## ID-JAG, XAA y autenticación de cliente basada en SPIFFE
+## Qué no cambia
 
-Los estándares enterprise para el acceso de agentes *delegado y atribuible* están
-convergiendo, y el servidor está construido para cabalgarlos en lugar de inventar el
-suyo propio:
+Conservas tu proveedor de identidad, tu directorio y tu registro de agentes. Nada sale de ellos: el
+servidor se ejecuta en tu propia infraestructura y los lee directamente.
 
-- **ID-JAG** (Identity Assertion JWT Authorization Grant) y **XAA** (Cross-App
-  Access) son el patrón emergente para que un IdP emita autorización **acotada y atribuible**
-  para un agente que actúa a través de aplicaciones — la extensión de autorización gestionada por la empresa
-  en el trabajo de autorización de MCP. A medida que aterricen, el
-  token atribuible se convierte en otra señal de alta fidelidad que el access map puede ligar
-  a una identidad gobernada.
-- **Autenticación de cliente OAuth basada en SPIFFE**
-  (`draft-ietf-oauth-spiffe-client-auth`) permite que los propios flujos OAuth del plano se
-  autentiquen con un **SVID** en el momento en que un servidor de autorización publique
-  soporte — sobre el mTLS deny-by-default existente. Esto está **orientado al diseño**, sin
-  reclamación de conformidad, hasta que el draft y el soporte del servidor se estabilicen.
-- **De vida corta por defecto.** Las credenciales estáticas de larga vida descubiertas en el
-  estate se marcan como una clase de drift, en línea con la guía de **Five Eyes** (2026)
-  de que las credenciales de agentes deberían ser de vida corta.
-
-## Qué significa esto para ti
-
-- Conservas tu IdP, tu SSO, tu SCIM y cualquiera que sea el registro de identidad de agentes en el que
-  te estandarizaste. Nada migra.
-- Olivares AI se convierte en el lugar donde **todas** esas identidades se encuentran con el
-  **comportamiento observado** de tu estate — la única capa que puede decir "este agente,
-  de este registro, propiedad de este humano, está usando un acceso que la política nunca
-  concedió."
-- Como la federación es de solo lectura y self-hosted, esa correlación no requiere una
-  transferencia impuesta: no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce:
-  llamadas a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor
-  externo de embeddings si aprovisionas uno.
-
-## Relacionado
-
-- [Agente / Identidad / NHI](/es/reference/glossary/#identidad--nhi) — las definiciones
-  del glosario.
+No hay telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI. Olivares AI Engineer
+y Olivares AI Business comprados en línea renuevan su licencia con `licenses.olivares.ai`, y un
+contrato de Olivares AI Enterprise puede incluir una licencia que no necesita ninguna llamada.
+[Qué sale de tu red](/es/explanation/security/security-model/#autoalojado-el-cliente-decide-qué-cruza-su-perímetro)
+recoge todos los casos.

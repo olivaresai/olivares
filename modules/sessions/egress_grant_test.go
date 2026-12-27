@@ -26,6 +26,12 @@ func TestEgressGrantsJoinTheNextLaunchAsGrants(t *testing.T) {
 	if !strings.Contains(p.egressDetail, "203.0.113.7:8443") || !strings.Contains(p.egressDetail, "git.example:22") {
 		t.Errorf("egress detail %q", p.egressDetail)
 	}
-	// An unconfined launch has no boundary to widen.
+	// An unconfined launch has no boundary to widen, and one held to no host already
+	// reaches what a grant names.
 	applyEgressGrants(p, &LaunchSpec{})
+	open := &LaunchSpec{NetworkPolicy: &egress.Policy{Open: true, Providers: []string{"http://127.0.0.1:7777/v1"}}}
+	applyEgressGrants(p, open)
+	if len(open.NetworkPolicy.Granted) != 0 {
+		t.Errorf("a session held to no host was given grants: %v", open.NetworkPolicy.Granted)
+	}
 }

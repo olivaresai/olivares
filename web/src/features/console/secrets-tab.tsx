@@ -57,6 +57,7 @@ import {
 } from './secret-references'
 import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
+import { useKeptForm } from '@/lib/kept-text'
 import './i18n'
 
 // The session list pages by recency only (modules/sessions runtime_api.go
@@ -281,7 +282,11 @@ function SecretsBody({
       {query.data && !sealerAvailable && (
         <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {t('console:secrets.sealerUnavailable')}
+          {query.data.sealer_remedy_key
+            ? t(`errors:remedy.${query.data.sealer_remedy_key}`, {
+                defaultValue: query.data.sealer_remedy ?? '',
+              })
+            : t('console:secrets.sealerUnavailable')}
         </p>
       )}
 
@@ -738,6 +743,9 @@ function SecretForm({
   onClose: () => void
 }) {
   const { t } = useTranslation(['console', 'common'])
+  const kept = useKeptForm(
+    `secret-description:${scope ?? 'server'}:${existing?.name ?? 'new'}`,
+  )
   const boundary = useAuthBoundary()
   const isEdit = !!existing
   const isSessionEnv = scope === 'tenant' && namespace === 'env/'
@@ -772,7 +780,10 @@ function SecretForm({
     successMessage: isEdit
       ? t('console:secrets.rotated')
       : t('console:secrets.created'),
-    onDone: onClose,
+    onDone: () => {
+      kept.forget()
+      onClose()
+    },
   })
 
   const trimmedName = name.trim()
@@ -872,6 +883,7 @@ function SecretForm({
         </Field>
         <Field label={t('console:secrets.description')} htmlFor="secret-desc">
           <Textarea
+            kept={kept.field('description')}
             id="secret-desc"
             value={description}
             onChange={(e) => setDescription(e.target.value)}

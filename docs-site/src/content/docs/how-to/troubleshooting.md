@@ -24,6 +24,8 @@ is not a takeover path. The engine prints a token only where its output is not a
 accounts read: on a terminal, or in the container log on Docker/Kubernetes. Under systemd its
 output is the journal, which the `adm` and `wheel` groups read, so there it prints none and its
 first-start panel names the command above.
+To choose the token yourself instead, see
+[Choose the setup token](/how-to/docker-deployment/#choose-the-setup-token).
 
 ### Setup answers `setup_token_unreadable` (HTTP 503)
 
@@ -44,6 +46,23 @@ sudo olivares first-boot --data-dir /var/lib/olivares --new-token
 Users already exist in that data directory, so you are not on first boot.
 Either log in with the existing administrator or, for a genuinely fresh
 start, use a fresh `--data-dir`.
+
+### Sign-in says that the server does not trust the reverse proxy
+
+The proxy connects from an address that the server does not know, so the server cannot confirm
+that the request comes from its own console. The server's log names the address on the line that
+starts with `refused a request of this server's console`. If that address is your proxy, add it to
+`OLIVARES_LOGIN_TRUSTED_PROXIES` (for example `127.0.0.1/32`) and restart the server.
+
+If the page says that the proxy did not pass on the address the browser opened, set the proxy to
+send that address in `X-Forwarded-Proto` and `X-Forwarded-Host`, as in
+[Behind a reverse proxy](/how-to/change-port-and-certificate/#behind-a-reverse-proxy).
+
+### In a container, a terminal or a tool session does not start
+
+The container was started without an option that a session needs. The refusal names it, and
+[If terminals and tool sessions do not start](/how-to/docker-deployment/#if-terminals-and-tool-sessions-do-not-start)
+says what to change.
 
 ### The engine warns about keys on first boot
 
@@ -74,6 +93,107 @@ with `TLS SPKI pin mismatch`, which reports the value you should have used.
 With `curl --pinnedpubkey sha256//…` add the trailing `=` padding: the engine
 prints unpadded base64 on purpose, so the value renders unquoted in the log and
 survives a copy-paste, but curl requires the padded form.
+
+### After a power cut, a sealer key file is empty
+
+The engine keeps four sealer keys in its data directory and makes them at its
+first start:
+
+| File | What is sealed under it |
+|---|---|
+| `secret-store.key` | the stored secrets: provider keys, connection and MCP credentials, vault items |
+| `totp-seed.key` | the authenticator app enrollments (two-step sign-in) |
+| `sso-secret.key` | the single sign-on client secrets and service provider keys |
+| `eventing-secret.key` | the event subscriptions' signing secrets and delivery credentials; the Web Push key is derived from it |
+
+Up to 1.0.5<!-- release-fixed --> the engine wrote them without flushing them
+to the disk. A power cut, or a virtual machine stopped hard, in the first
+seconds after the first start could leave all four at 0 bytes: up to 25 to 40
+seconds on ext4 and 3 to 22 seconds on XFS were measured. Anything stored in
+those seconds was sealed under a key that never reached the disk, so nothing
+can open it any more. Nothing else is lost: users, sessions, the audit ledger
+and the signing keys are whole. In the releases after 1.0.5<!-- release-fixed --> every key is
+on the disk before the engine uses it.
+
+On a release up to 1.0.5<!-- release-fixed -->, every start then logs:
+
+```text
+level=ERROR msg="secret-store: sealer unavailable; secret writes and store: references are disabled until fixed" err="eventing: \"/var/lib/olivares/secret-store.key\" is not a valid sealer key file"
+```
+
+and every new secret is refused with `503 secret_store_unavailable`.
+
+**What the releases after 1.0.5<!-- release-fixed --> do at the start.** For each sealer key file that is empty, cut
+short, or missing, the engine counts what the store keeps sealed under it,
+without opening anything:
+
+- **Nothing.** A new key takes its place, on the disk before it is used, and
+  the log says `sealer keys: … nothing was sealed under it: a new key took its
+  place`. A file that held anything is kept beside it as
+  `<name>.unusable-<time>`; an empty one is removed. A command that you run by
+  hand, such as `olivares secrets put`, does not replace the secret store's key
+  and says why: only the engine knows whether it has that key from its own
+  environment. Start the engine once first.
+- **Something, or it cannot be counted** (the store does not answer, or an
+  organization is suspended). No new key is made, since it would hide that those
+  values can never be opened. The file is left as it is, that feature stays off, and
+  the rest of the server starts. The log says what is lost and the one command
+  that starts over (`level=ERROR msg="sealer keys: /var/lib/olivares/secret-store.key
+  is empty, and 1 stored secret(s) sealed under it cannot be opened any more …"`),
+  `olivares doctor` fails its `sealer-keys` check with the same sentence, the
+  console's Secrets page says the key is lost and that an administrator runs
+  `olivares doctor`, the key list (`GET /v1/console/keys`) marks the sealer as
+  lost with the count and the command, and a refused secret write carries the
+  remedy key `secret_store_key_lost`.
+
+While a key is lost, backups are still made, and no earlier backup is deleted, since one
+of them may hold the only copy of the key. If the key file was deleted while the server
+runs, `olivares dr backup` can tell only from an earlier backup, in the same folder as the
+new one, that holds the key. If you run `olivares dr prune --offsite`, stop it until the
+key is back.
+
+**The way out.** If a backup taken with the key holds it, put the key back:
+restore the backup (`olivares dr restore`), or copy the file back with mode
+`0600`, owned by the engine's account. Otherwise start over, with the engine
+stopped:
+
+```sh
+sudo systemctl stop olivares
+sudo olivares doctor
+sudo olivares keys reset-store --data-dir /var/lib/olivares --confirm-lost-key --actor <you> --reason "secret-store.key empty after a power cut"
+sudo systemctl start olivares
+```
+
+`reset-store` sets the unusable file aside, writes a new key, removes the
+stored secrets nothing can open any more, and records `secret.store_key.reset`
+in the audit ledger. Enter those secrets again under the same names, then take
+a new backup. For the other three keys `olivares doctor` names
+`olivares keys reset-sealer --key totp|sso|eventing` with the same flags: it
+writes a new key and records `keys.sealer.reset`. For `totp` it also removes the
+enrollments nothing can verify any more, so those people sign in with their
+password and enroll their authenticator app again; for `sso`, enter the client
+secret or service provider key of each configuration again; for `eventing`,
+give each subscription a new signing secret and its delivery credential again.
+
+When several servers share one PostgreSQL store, do not start over first: a
+server without the key is most often one that was not given it. Give it the key
+the others use (the same `OLIVARES_SECRET_STORE_KEY` or its siblings, or a copy
+of the key file). Starting over removes what the other servers still open. On such a store a
+server whose `secret-store.key` is empty, cut short or missing makes no key of
+its own while the store records the key it works with.
+
+A backup taken before you recover is still made: it leaves out the key files that
+hold no key, names them, and carries the rest.
+
+**On a release up to 1.0.5<!-- release-fixed -->.** Upgrade to the release that follows it and follow the way out above. If
+you cannot upgrade yet: removing the empty files is not enough, because the next
+start makes new keys and then refuses with `secret store key does not match the
+key in effect for this store`. Stop the engine, remove only the empty key files
+(`sudo find /var/lib/olivares -maxdepth 1 -name '*.key' -size 0 -delete`), run
+the `olivares keys reset-store` command above, and give the key it wrote to the
+engine's account, which those releases leave to `root`
+(`sudo chown olivares:olivares /var/lib/olivares/secret-store.key`). Then
+`sudo systemctl reset-failed olivares` and start the engine.
 
 ## Host install diagnostic
 
@@ -148,6 +268,37 @@ does not open and the store's record of its lost key, and writes one entry in th
 audit ledger (`secret.store_key.reset`) with the actor, the reason and what it
 removed, by name and kind, never a value. Start the engine, which records the key in
 effect, and enter the removed secrets again under the same names. It cannot be undone.
+
+### `sealer-keys` check
+
+`olivares doctor` reports a check named `sealer-keys`. It looks at the four
+sealer key files in the data directory, reads the store without starting the
+engine, and changes nothing. A key that `OLIVARES_SECRET_STORE_KEY`,
+`OLIVARES_TOTP_SEED_KEY`, `OLIVARES_SSO_SECRET_KEY` or
+`OLIVARES_EVENTING_SECRET_KEY` supplies, in the service's configuration file or
+in the environment of the command, is not a file and is not looked at. When that
+configuration file names a PostgreSQL store, the check reads that store; pass
+`--engine` and `--dsn` for another one.
+
+| Status | When |
+|---|---|
+| `pass` | every key file holds a whole key, or the engine makes it at its first start |
+| `warn` | a key file is empty or cut short and nothing is sealed under it: the next start puts a new key in its place |
+| `fail` | a key file is empty or cut short, or a start of the engine recorded it as lost, and the store keeps values sealed under it or cannot be read to tell; or a key file is there and the engine refuses it, because other accounts can read it or it is not a regular file |
+| `unknown` | a key file is missing, the store keeps values sealed under it, and no start of the engine has recorded the key as lost; or this account cannot read a key file; or doctor cannot use the service's configuration file, which can supply the key that looks lost |
+
+The engine can have a key that doctor does not see, for example from a drop-in of its
+unit. Such a key is not lost, so doctor says `unknown` for a file that is missing until
+a start of the engine finds that it has no key either. That start records the loss
+beside the file, as `<name>.lost`. On its own, `unknown` for a missing file does not
+change doctor's exit code.
+
+A failing check names each file and what is off. For a lost key it says how many
+values are sealed under it and the command that starts over
+([after a power cut](#after-a-power-cut-a-sealer-key-file-is-empty)); for a file
+the engine refuses, the `chmod` that corrects it. While a
+store key file holds no whole key, the `secret-store-key` check reports
+`unknown` and this one says why.
 
 ## Sources and the access map
 

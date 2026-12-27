@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import { useAuth } from '@/lib/auth/context'
 import { useSessionStore } from '@/stores/session'
@@ -118,6 +118,29 @@ export function useAuthBoundary(): AuthBoundary {
   }, [boundary, queryClient])
 
   return boundary
+}
+
+/** The place of the epoch in every key under a boundary's scope (./keys). */
+const EPOCH_AT = agentOpsBoundaryScope(null, 0).length - 1
+
+/**
+ * placeholderData for a read a person works on top of (a folder whose file they are
+ * editing). A renewal is the same person in the same tenant: the read is made again under
+ * the new credential, and until it answers the previous answer stands in, so nothing they
+ * are doing is unmounted. Any other difference between the two keys shares nothing, and
+ * another principal mounts the routed tree again (app/providers, PrincipalScope).
+ */
+export function keepAcrossRenewal(queryKey: QueryKey) {
+  return <T>(
+    previous: T | undefined,
+    previousQuery?: { queryKey: QueryKey },
+  ): T | undefined =>
+    previousQuery?.queryKey.length === queryKey.length &&
+    queryKey.every(
+      (part, at) => at === EPOCH_AT || part === previousQuery.queryKey[at],
+    )
+      ? previous
+      : undefined
 }
 
 /**

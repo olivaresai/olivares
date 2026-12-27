@@ -19,14 +19,16 @@ import (
 // RestartOllama starts the service again at engine start when a person started it and
 // did not stop it: after a restart it stayed "Not running" until someone
 // pressed Start, and the tools it serves failed meanwhile. The engine starts it as
-// itself, for the tenant the person named; a failure is shown on the row.
+// itself, for the tenant the person named; a failure is shown on the row. One that runs
+// already stays as it is.
 func (m *Module) RestartOllama() {
 	m.ollama.lifecycle.Lock()
 	defer m.ollama.lifecycle.Unlock()
 	m.mu.Lock()
-	cfg := m.ollama.cfg
+	cfg, state := m.ollama.cfg, m.ollama.state
 	m.mu.Unlock()
-	if m.readOnly || cfg.StateFile == "" || cfg.ModelsDir == "" || cfg.HomeDir == "" || cfg.Audit == nil {
+	if m.readOnly || cfg.StateFile == "" || cfg.ModelsDir == "" || cfg.HomeDir == "" || cfg.Audit == nil ||
+		state == ollamaStarting || state == ollamaRunning {
 		return
 	}
 	was, ok, readErr := m.rememberedOllama()

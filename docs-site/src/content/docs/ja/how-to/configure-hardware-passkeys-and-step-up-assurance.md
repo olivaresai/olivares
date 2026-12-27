@@ -28,7 +28,7 @@ Olivares AI は NIST SP 800-63B-4 の AAL 語彙を設計目標として採用�
 
 | ポリシー値 | 特権操作の要件 | ロックアウト防止 |
 |---|---|---|
-| `none` | アクティブな人間セッション（`AAL1` 以上）。ステップアップ対象ルートでは API トークンを引き続き拒否 | ポリシー未保存時（`default: true`）でも、現在のコンソールアドレスで有効なパスキーを持つ管理者には `default_asks` がパスキー確認を求めます。 |
+| `none` | アクティブな人間セッション（`AAL1` 以上）。人だけを受け付けるルートは、どのポリシー値でも API トークンを拒否 | ポリシー未保存時（`default: true`）でも、現在のコンソールアドレスで有効なパスキーを持つ管理者には `default_asks` がパスキー確認を求めます。 |
 | `totp` | TOTP でサインイン済みのセッション、`POST /v1/auth/totp/step-up` によるその場昇格、検証済み `AAL2` SSO MFA、または有効な `AAL3` | `totp` を有効にするには、呼び出し元セッションが既に TOTP を証明している必要があります（未証明時は `409 totp_sign_in_required`）。 |
 | `passkey` | 15 分の `StepUpTTL` ウィンドウ内での有効な `AAL3` ハードウェアパスキーまたは PIV ステップアップ | `passkey` を有効にするには、パスキー登録済み（未登録時は `409 passkey_not_enrolled`）かつ現在のコンソールアドレスでの新規パスキー証明（`403 step_up_required`）が必要です。 |
 
@@ -120,7 +120,11 @@ WebAuthn セレモニーは、Relying Party ID（IP アドレスではなく裸�
 | Vault と封印済みシークレット | `PUT /v1/console/secrets`, `DELETE /v1/console/secrets` | 書き込みに `AAL3` が必須 |
 | ステップアップおよび TOTP ポリシー | `PUT /v1/auth/step-up-policy`, `DELETE /v1/auth/totp` | ステップアップ / `AAL3` が必須（`auth.stepup.policy` として監査） |
 | フェデレーション / SSO 構成 | `DELETE /v1/console/sso/require-sso` | スーパー管理者 + ステップアップ |
-| メンバー・ロール・招待 | `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | 管理ステップアップ |
+| メンバー・ロール・招待 | `POST /v1/memberships`, `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | サインイン中の人には管理ステップアップを要求。API トークンは自身のロールの範囲で動作 |
+| グループ・付与・カスタムロール・Cedar ポリシー（Olivares AI Business） | `PUT /v1/groups/{id}/role`, `PUT /v1/groups/{id}/members/{user_id}`, `PUT /v1/m/governance/rbac/roles/{name}`, Cedar ポリシーの公開・ロールバック・無効化 | サインイン中の人には管理ステップアップを要求。API トークンは自身のロールの範囲で動作。`POST /v1/m/governance/rbac/grants` は、付与が管理権限を含む場合にのみ要求 |
+| SCIM 経由のメンバーとグループ（Olivares AI Business） | `POST /v1/scim/v2/Users`, `PUT`・`PATCH`・`DELETE /v1/scim/v2/Users/{id}`, `PUT`・`PATCH /v1/scim/v2/Groups/{id}` | サインイン中の人には管理ステップアップを要求。ID プロバイダーの API トークンは自身のロールの範囲で動作 |
+| ボールトの共有（Olivares AI Business） | `PUT /v1/m/governance/vaults/{id}/shares` | 管理ステップアップを要求。API トークンは拒否 |
+| 管理権限を持つ API トークン（`admin`、`owner`、スーパー管理者） | `POST /v1/tokens`, `POST /v1/tokens/{id}/rotate`, `POST /v1/auth/token-exchange` | トークンを取得するサインイン中の人に管理ステップアップを要求 |
 | サーバーアドレス・TLS・ACME | `PUT /v1/server/address`, `PUT /v1/server/certificate`, `PUT /v1/server/acme` | システム管理権限 + 構成済み `totp`/`passkey` ステップアップ（`409 address_strands_passkeys` で孤立を防止） |
 | DR バックアップと認証器 | `DELETE /v1/console/dr/backups/{id}`, `DELETE /v1/auth/webauthn/credentials/{id}` | ステップアップ / `AAL3` が必須（監査記録） |
 
@@ -128,10 +132,10 @@ WebAuthn セレモニーは、Relying Party ID（IP アドレスではなく裸�
 
 `admin_step_up` が `passkey` の状態で管理者が唯一のハードウェアパスキーを紛失した場合、全体のポリシーを緩めるのではなく、エンジンホスト上でローカル復旧を行います。
 
-1. **SQLite の場合は先に `olivares` サービスを停止**します（PostgreSQL では稼働中のまま安全に実行できます）。
+1. **先に `olivares` サービスを停止**します。SQLite でも PostgreSQL でもストアのライターは 1 つだけです。
 
    ```bash
-   sudo systemctl stop olivares   # SQLite のみ
+   sudo systemctl stop olivares
    ```
 
 2. 操作者と理由を明示して**ホストローカルのパスキー復旧**を実行します。
@@ -146,7 +150,7 @@ WebAuthn セレモニーは、Relying Party ID（IP アドレスではなく裸�
 
    このコマンドは 1 つの監査付きトランザクション（`auth.webauthn.recover`）で対象ユーザーの全パスキーを削除し、全アクティブセッションを失効させます。ステップアップポリシー、他ユーザー、パスワード、API トークンは変更せず、アクティブな API トークン ID を表示するため、侵害の疑いがある場合は即座に `olivares tokens revoke <token-id>` で失効できます。
 
-3. エンジンを起動します（SQLite で停止した場合）。復旧対象の管理者はパスワードでサインインし、新しいハードウェアパスキーを登録してステップアップを完了します。
+3. エンジンを起動します。復旧対象の管理者はパスワードでサインインし、新しいハードウェアパスキーを登録してステップアップを完了します。
 
 4. **改ざん検知可能な監査証跡を検証**します。
 
@@ -157,8 +161,13 @@ WebAuthn セレモニーは、Relying Party ID（IP アドレスではなく裸�
 
    `auth.webauthn.register`、`auth.stepup`、`auth.stepup.policy`、および（訓練後の）`auth.webauthn.recover` がシステム台帳に記録され、`olivares audit verify` が整合性を確認できることを確かめます。
 
-:::caution[API トークンでステップアップを回避しない]
-API トークンは `AAL 0` であり、`admin_step_up` が `none`・`totp`・`passkey` のいずれであってもステップアップ対象の管理ルートでは常に拒否されます。管理変更には必ずハードウェアパスキーを用いた対話的人間セッションを使用してください。
+:::caution[管理用 API トークンはステップアップ済みのセッションで取得する]
+API トークンは `AAL 0` であり、`admin_step_up` が `none`、`totp`、`passkey` のいずれでもステップアップを満たしません。トークンで何ができるかはルートによって異なります。
+
+- **人だけを受け付けるルート** は、すべての API トークンを `403 step_up_required` で拒否します。例: オンボーディングとパスワードのリセット、SSO 構成、コネクターとシークレット、ライセンスと更新、サーバーのアドレスと証明書、バックアップのダウンロード・復元・削除。
+- **自動化からも呼び出せるルート** は、発行時のロールの範囲で API トークンを受け付け、ステップアップは人にだけ求めます。例: ロールの変更、メンバーの削除、招待の取り消し。Olivares AI Business では、グループへのロールやメンバーの追加も該当します。
+
+そのため、後者のステップアップはトークンを取得する時点で行います。サインイン中の人が `admin` または `owner` ロールのトークンやスーパー管理者トークンを発行・ローテーションする場合、または自分のセッションをそのようなトークンと交換する場合は、先に管理ステップアップを満たす必要があります。より低いロールのトークンには求められませんが、付与によって管理している人（Olivares AI Business）のトークンは例外です。トークンは所有者への付与を引き継ぐためです。発行済みのトークンは引き続き動作します。`olivares tokens ls` で一覧を確認し、不要なものは `olivares tokens revoke <token-id>` で失効させてください。
 :::
 
 ## 運用トラブルシューティング
@@ -169,6 +178,7 @@ API トークンは `AAL 0` であり、`admin_step_up` が `none`・`totp`・`p
 | 登録やサインイン時に WebAuthn が HTTP `503` を返す | コンソールアドレスが IP アドレスまたは単一ラベルホスト名のため Relying Party になれない | DNS ドメイン名でアクセスし、`OLIVARES_PUBLIC_URL=https://<domain>` を設定する。 |
 | `PUT /v1/auth/step-up-policy` が `409 passkey_not_enrolled` または `403 step_up_required` を返す | ロックアウト防止ガードにより、登録済みパスキーと現在アドレスでの新規 `AAL3` 証明が必要 | ハードウェアパスキーを登録し、`POST /v1/auth/webauthn/authenticate` を完了してから 15 分以内に再実行する。 |
 | 先ほど成功した特権書き込みが `403 step_up_required` を返す | 15 分の `StepUpTTL` が失効して `AAL1` へ降格したか、API ベアラートークンを使用している | 対話的ブラウザーセッションからその場ステップアップを再実行する（再ログイン不要）。 |
+| トークンの発行・ローテーション・交換が `403 step_up_required` を返す | 対象が管理権限を持つトークン（`admin`、`owner`、スーパー管理者。付与によって管理している場合はすべてのロール）で、セッションが管理ステップアップを満たしていない | ステップアップを完了して再実行するか、より低いロールを要求する（交換では `scope=write` または `scope=read`）。 |
 | `PUT /v1/server/address` が `409 address_strands_passkeys` を返す | ホスト名変更により `passkey` ポリシー下の既存パスキーが無効化される | `OLIVARES_WEBAUTHN_RPID` を共通の親ドメインに固定するか、移行先ドメイン用のパスキーを事前に登録する。 |
 | ステップアップルートが `503 policy_unavailable` を返す | エンジンが 2 秒のタイムアウト内にポリシーストアを読み取れずフェイルクローズした | ストレージの健全性と遅延を確認し、回復後に再試行する（設定は変更されていない）。 |
 

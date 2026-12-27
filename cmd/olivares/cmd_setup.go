@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -569,7 +570,7 @@ func writePlan(out io.Writer, plan installPlan, envPath string, force bool) erro
 	if len(plan.Secrets) > 0 {
 		fmt.Fprintf(out, "Wrote %d secret file(s) under %s (0600).\n", len(plan.Secrets), filepath.Dir(plan.Secrets[0].Path))
 	}
-	fmt.Fprintf(out, "serve will run: olivares serve %s\n", strings.Join(plan.serveFlags(), " "))
+	fmt.Fprintf(out, "serve will run: olivares serve %s\n", hostcmd.Words(plan.serveFlags()...))
 	fmt.Fprintln(out, "Apply it: sudo systemctl restart olivares   (then `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` for the one-time token: the journal never shows it)")
 	return nil
 }

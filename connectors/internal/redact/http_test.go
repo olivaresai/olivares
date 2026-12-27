@@ -85,6 +85,59 @@ func TestHTTPErrorPreservesProtocolFieldNamesWithShortCredential(t *testing.T) {
 	}
 }
 
+// An object store refuses in XML, and its operator needs the reason: which right or which setting of
+// the bucket is missing.
+func TestHTTPErrorSaysWhyAnObjectStoreRefused(t *testing.T) {
+	const declaration = `<?xml version="1.0" encoding="UTF-8"?>` + "\n"
+	req, _ := http.NewRequest(http.MethodPut, "https://fixture.invalid/ledger/segment-1", nil)
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=fixture-id/20261223/eu-west-1/s3/aws4_request, SignedHeaders=host, Signature=fixture-signature")
+	req.Header.Set("X-Amz-Security-Token", `fixture<&>"token"`)
+	for _, tc := range []struct{ name, raw, want string }{
+		{
+			"Amazon S3",
+			declaration + `<Error><Code>AccessDenied</Code><Message>User: arn:aws:iam::111122223333:user/archive is not authorized to perform: s3:PutObject on resource: &quot;arn:aws:s3:::ledger/segment-1&quot; because no identity-based policy allows the s3:PutObject action</Message><RequestId>4442587FB7D0A2F9</RequestId><HostId>fixture</HostId></Error>`,
+			`User: arn:aws:iam::111122223333:user/archive is not authorized to perform: s3:PutObject on resource: "arn:aws:s3:::ledger/segment-1" because no identity-based policy allows the s3:PutObject action (AccessDenied)`,
+		},
+		{
+			"a store that speaks its API",
+			declaration + `<Error><Code>InvalidRequest</Code><Message>Bucket is missing ObjectLockConfiguration</Message><Key>segment-1</Key><BucketName>ledger</BucketName><Resource>/ledger/segment-1</Resource><RequestId>17A</RequestId><HostId>fixture</HostId></Error>`,
+			"Bucket is missing ObjectLockConfiguration (InvalidRequest)",
+		},
+		{
+			"Google Cloud Storage",
+			`<?xml version='1.0' encoding='UTF-8'?><Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist.</Message></Error>`,
+			"The specified bucket does not exist. (NoSuchBucket)",
+		},
+		{"a code alone", `<Error><Code>SlowDown</Code></Error>`, "SlowDown"},
+		{"a message that starts like JSON", `<Error><Code>InvalidArgument</Code><Message>"acl" is not supported</Message></Error>`, `"acl" is not supported (InvalidArgument)`},
+		{
+			"a longer document than the budget, with the signature after the reason",
+			declaration + `<Error><Code>SignatureDoesNotMatch</Code><Message>Check your key and signing method.</Message><SignatureProvided>fixture-signature</SignatureProvided><CanonicalRequest>` + strings.Repeat("host:fixture.invalid\n", 40),
+			"Check your key and signing method. (SignatureDoesNotMatch)",
+		},
+		{
+			"a credential in the message",
+			declaration + `<Error><Code>InvalidArgument</Code><Message>The value fixture&lt;&amp;&gt;&quot;token&quot; is malformed</Message></Error>`,
+			"The value " + Placeholder + " is malformed (InvalidArgument)",
+		},
+		{"cut inside the message", declaration + `<Error><Code>AccessDenied</Code><Message>fixture&lt;&am`, "AccessDenied"},
+		{"cut inside the code", declaration + `<Error><Code>Acc`, OmittedHTTPError},
+		{"after a byte order mark", "\xef\xbb\xbf" + declaration + `<Error><Code>SlowDown</Code></Error>`, "SlowDown"},
+		{
+			"JSON that quotes one",
+			`{"status":"failed","request_token":"opaque","message":"<Error><Code>AccessDenied</Code><Message>no</Message></Error>"}`,
+			`{"message":"<Error><Code>AccessDenied</Code><Message>no</Message></Error>","status":"failed"}`,
+		},
+		{"another document", declaration + `<Fault><Code>7</Code><Message>fixture</Message></Fault>`, OmittedHTTPError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := HTTPError([]byte(tc.raw), 512, req); got != tc.want {
+				t.Fatalf("the refusal reads %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 type interruptedDiagnostic struct{}
 
 func (interruptedDiagnostic) Read(p []byte) (int, error) {

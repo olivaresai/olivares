@@ -102,7 +102,7 @@ Olivares AI 以单一可信事实源构建（Claude Code、Antigravity、Codex �
 |---|---|---|
 | 质量、评估与测试 (Olivares AI Engineer) | — | 经校准的 LLM 裁判 + 一道阻塞式 CI 回归门控；离线裁判 → SKIPPED，绝不静默通过。 |
 | Agent 沙箱 (Olivares AI Engineer) | 按需 | 在投产前测试 agent 的安全环境；真正的操作系统隔离（gVisor/Firecracker）为按需。 |
-| 红队与对抗测试 (Olivares AI Business) | 按需 | 经同意门控的对抗测试集；在沙箱运行时被预置之前为 DEGRADED（降级）—— 绝不假通过。 |
+| 红队与对抗测试 (Olivares AI Business) | 实时 | 针对您自己的 agent、经同意门控的对抗测试集；未测试任何内容的运行为 DEGRADED（降级）—— 绝不假通过。 |
 
 ### 平台与集成（Platform & integrations）
 
@@ -116,7 +116,7 @@ Olivares AI 以单一可信事实源构建（Claude Code、Antigravity、Codex �
 （例如 FinOps 预算强制在上限处拒止、通知路由器进行调度）；`on-demand`（按需）/
 `on-demand (503)`（按需（503））= 后端已构建并接入到一个注入点，但在运营者通过环境配置
 **进行预置之前保持拒止关闭或降级**（部署是 Olivares AI Business 功能，在 Olivares AI Community 中应答 `501`，在执行器存在之前应答 `503`；编排/语音调度在配置
-之前拒止关闭；红队在沙箱运行时被预置之前以 DEGRADED 运行；模型执行与语义嵌入在凭据被预置
+之前拒止关闭；模型执行与语义嵌入在凭据被预置
 之前返回 `503`）；`PARTIAL`（部分）= 表面是真实的但受门控/可选启用，或不声称已校验的下游
 （推理代理监听器为可选启用、回环默认；实时摄取受环境门控；态势导出是一个中立的只读投影）；
 `—` = 该模块在本质上是治理/观察型的，没有执行表面。这一拆分就是诚实的契约：产品**今天广泛地

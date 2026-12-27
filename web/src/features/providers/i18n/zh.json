@@ -19,15 +19,16 @@
     "kind": "类型",
     "key": "密钥",
     "lastRotated": "上次轮换",
-    "usedBy": "使用者",
-    "usedByUnread": "无法读取使用各密钥的配置文件。",
-    "usedByPartial": "部分配置文件未读取：某个密钥的使用者可能多于所示。",
+    "usedBy": "账户",
+    "usedByUnread": "无法读取使用各密钥的账户。",
+    "usedByPartial": "部分账户未读取：某个密钥的使用者可能多于所示。",
     "state": "状态",
     "connection": "连接",
     "actions": "操作",
     "spend": "支出（30 天）",
     "spendUnread": "无法读取每个密钥的支出。",
-    "spendOwn": "您的支出（30 天）"
+    "spendOwn": "您的支出（30 天）",
+    "usedByNone": "无"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,18 @@
     "okHint": "提供商作出了响应并接受了这份凭据。",
     "refusedHint": "提供商作出了响应并拒绝了这份凭据。请更换密钥。",
     "unreachableHint": "端点没有响应。这并不能说明凭据本身有任何问题。",
-    "models": "{{n}} 个模型",
     "latency": "{{ms}} 毫秒",
     "at": "测试于 {{when}}",
     "cause": "原因：{{detail}}",
     "local": {
       "neverHint": "此端点尚未测试。注册并不能证明它可以正常工作。",
       "okHint": "本地端点已响应并列出了模型。",
+      "noModel": "还没有模型",
+      "noModelHint": "Ollama 已响应，但还没有模型。请在运行 Ollama 的计算机上使用“ollama pull”加模型名称下载一个，然后测试连接。",
       "refusedHint": "端点拒绝了元数据请求。请检查访问设置。",
       "unreachableHint": "本地端点未响应。请检查地址和可用状态。"
-    }
+    },
+    "models_other": "{{count}} 个模型"
   },
   "actions": {
     "test": "测试连接",
@@ -218,13 +221,13 @@
     }
   },
   "spend": {
-    "notReported": "未报告",
+    "notReported": "费用未报告",
     "none": "没有会话",
     "ownNone": "您没有会话"
   },
   "organization": {
     "choice": "组织密钥",
-    "choiceHint": "不属于任何个人：在你与所有人共享或分配之前，只有管理员可以使用。不勾选时，密钥仅归你所有。",
+    "choiceHint": "不属于任何个人：默认与该服务器上的所有人共享，你可以随时停止共享。不勾选时，密钥仅归你所有。",
     "share": "与所有人共享",
     "unshare": "停止共享",
     "sharedDone": "已与服务器上的所有人共享",
@@ -233,7 +236,11 @@
     "departmentBadge": "部门的",
     "sharedBadge": "已共享",
     "departmentChoice": "部门提供商",
-    "departmentChoiceHint": "无单一所有者：在向所有人共享或分配给部门之前，由管理员和服务台角色管理。"
+    "departmentChoiceHint": "无单一所有者：默认与此服务器上的所有人共享，直到您将其分配给部门或停止共享。取消勾选后，该提供商仅归您个人所有。",
+    "unsharedNotice": "这些组织提供商在首次共享之前仅管理员可用：{{names}}。",
+    "sharedOpenNotice": "这些密钥已与服务器上的所有人共享：{{names}}；将其分配给部门即可限制访问。",
+    "sharedOpenNoticeEngineer": "这些密钥已与服务器上的所有人共享：{{names}}；停止共享即可将其限制为仅管理员可用。",
+    "dismissNotice": "关闭"
   },
   "ownerless": {
     "note": "在 Olivares AI Community 中，没有所有者的提供商密钥仅供管理员使用；每个人在这里添加自己的提供商，Olivares AI Engineer 可与所有人共享一个密钥。",

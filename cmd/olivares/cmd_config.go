@@ -75,47 +75,54 @@ func configEffectiveCmd() *cobra.Command {
 	return cmd
 }
 
-// configValidateOKLine is the ONLY thing `config validate` prints, and it is a
+// configValidateOKLine is the ONLY thing `config validate` prints on stdout, and it is a
 // constant because it is a contract: the command carries its verdict in the exit
 // code, so this sentence is what an operator reads and what a test may pin
 // byte-for-byte.
 const configValidateOKLine = "configuration valid: all OLIVARES_* environment keys are recognized"
 
-// configValidateResult is what `config validate -o json` reports.
-//
-// THIS LEAF IS MARGINAL AND THAT IS WORTH SAYING OUT LOUD. It prints one constant
-// sentence with no data in it: the verdict already travels in the exit code, and a
-// script that wants the answer should test the exit code, not parse a document.
-// There is no unrecognized-key list to report either — a non-empty list is the
-// FAILURE path, which returns an error and prints nothing on stdout, so a
-// `keys: []` field here could never be anything but empty and would invite a
-// caller to believe it means "checked and clean" on a run that never got here.
-//
-// It gets -o json for UNIFORMITY, not for value: an operator scripting the
-// bootstrap sequence should not have to remember that eight of the nine commands
-// in it answer -o json and this one silently ignores it. Silently is the operative
-// word — that was the measured defect class VER-06 exists to close.
+// configValidateResult is what `config validate -o json` reports when the check passes.
+// A failure returns an error and prints nothing on stdout, so the names and files it
+// refuses are never in this document. The verdict travels in the exit code; a script
+// that wants the answer tests that.
 type configValidateResult struct {
 	Valid bool `json:"valid"`
+	// Unchecked lists the files this run could not look into (config_files.go). It is
+	// absent when there are none.
+	Unchecked []uncheckedFile `json:"unchecked,omitempty"`
 }
 
 func configValidateCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "validate",
-		Short:       "Validate configured OLIVARES_* environment keys",
-		Long: "Validate every configured OLIVARES_* environment key against the production config\n" +
-			"contract. Unknown keys are listed together and make the command exit non-zero.",
-		Example: "  olivares config validate",
-		Args:    cobra.NoArgs,
+		Short:       "Validate configured OLIVARES_* environment keys and the files they name",
+		Long: "Check the OLIVARES_* settings of this environment before a start. Every name must be\n" +
+			"one the server knows. Every file a setting names is read as the start reads it, so a\n" +
+			"policy the server would refuse is named here with its file and its rule. All problems\n" +
+			"are listed together and make the command exit non-zero.\n\n" +
+			"A file that is not on this host, that this account cannot read or that is sealed is\n" +
+			"not checked, and a note on standard error says so. Run the command as the account of\n" +
+			"the service, or as root, to check them all.",
+		Example: "  olivares config validate\n" +
+			"  sudo env OLIVARES_SOURCES_CONFIG=/etc/olivares/sources.json olivares config validate",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if unknown := unknownConfigEnvKeys(os.Environ()); len(unknown) > 0 {
-				return unrecognizedConfigEnvError(unknown)
+			var unknown error
+			if keys := unknownConfigEnvKeys(os.Environ()); len(keys) > 0 {
+				unknown = unrecognizedConfigEnvError(keys)
+			}
+			unchecked, refused := checkOperatorFiles()
+			for _, file := range unchecked {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s was not checked: %s\n", file.Setting, file.Reason)
+			}
+			if err := errors.Join(unknown, refused); err != nil {
+				return err
 			}
 			return renderOut(cmd, func(out io.Writer) error {
 				_, werr := fmt.Fprintln(out, configValidateOKLine)
 				return werr
-			}, configValidateResult{Valid: true})
+			}, configValidateResult{Valid: true, Unchecked: unchecked})
 		},
 	}
 }

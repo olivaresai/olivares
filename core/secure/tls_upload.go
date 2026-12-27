@@ -501,7 +501,7 @@ func finishTLSUpload(certPath, keyPath string) error {
 	if err := os.Rename(stageCert, certPath); err != nil {
 		return fmt.Errorf("secure: put the TLS certificate in place: %w", err)
 	}
-	return nil
+	return syncDirsOf(keyPath, certPath)
 }
 
 // recoverTLSUpload finishes a staged pair an earlier call or start did not put in place, or

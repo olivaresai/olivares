@@ -223,7 +223,7 @@ func serverAccountUID() (uint32, bool) {
 // uid, for a command running as euid; each refusal names its own remedy.
 func probeDirectoryRefusal(mode, uid, euid uint32, server func() (uint32, bool), shown string) error {
 	if mode&0o022 != 0 {
-		return otaVolumeRefusal{errOTAVolumeUnsafe, fmt.Sprintf("refusing %s: it is writable by its group or by others (mode %04o); run `chmod go-w %s` and run the command again", shown, mode&0o7777, shown)}
+		return otaVolumeRefusal{errOTAVolumeUnsafe, fmt.Sprintf("refusing %s: it is writable by its group or by others (mode %04o); run `chmod go-w %s` and run the command again", shown, mode&0o7777, shellQuote(shown))}
 	}
 	if uid == 0 || uid == euid {
 		return nil
@@ -231,5 +231,5 @@ func probeDirectoryRefusal(mode, uid, euid uint32, server func() (uint32, bool),
 	if id, ok := server(); ok && id == uid {
 		return nil
 	}
-	return otaVolumeRefusal{errOTAVolumeUnsafe, fmt.Sprintf("refusing %s: it belongs to user id %d, which is neither root, this account nor the server's account olivares; give it to the account that runs Olivares AI (`chown olivares %s`) and run the command again", shown, uid, shown)}
+	return otaVolumeRefusal{errOTAVolumeUnsafe, fmt.Sprintf("refusing %s: it belongs to user id %d, which is neither root, this account nor the server's account olivares; give it to the account that runs Olivares AI (`chown olivares %s`) and run the command again", shown, uid, shellQuote(shown))}
 }

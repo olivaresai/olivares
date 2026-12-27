@@ -36,6 +36,7 @@ func serve(config *goplugin.ServeConfig) {
 	if handled {
 		return
 	}
+	keepAirgap()
 	goplugin.Serve(config)
 }
 

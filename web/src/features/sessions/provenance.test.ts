@@ -779,7 +779,7 @@ describe('sessionNaming — what a ONE-LINE row is called', () => {
   // resource a connector reported — and its last rung is never the reference.
   it('prefers the name its operator typed at launch', () => {
     const rows = mergeSessions(
-      [live('sess-a', { summary: 'Filed PR #7723' })],
+      [live('sess-a', { summary: 'Filed PR #77' })],
       [run('run-1', { claude_session_id: 'sess-a', name: 'nightly-indexer' })],
     )
     expect(sessionNaming(rows[0]!, 'Untitled session')).toEqual({
@@ -791,12 +791,10 @@ describe('sessionNaming — what a ONE-LINE row is called', () => {
 
   it('degrades down the front door\u2019s ladder, and stops above the action', () => {
     const summary = mergeSessions(
-      [live('sess-s', { summary: 'Filed PR #7723' })],
+      [live('sess-s', { summary: 'Filed PR #77' })],
       [],
     )[0]!
-    expect(sessionNaming(summary, 'Untitled session').name).toBe(
-      'Filed PR #7723',
-    )
+    expect(sessionNaming(summary, 'Untitled session').name).toBe('Filed PR #77')
     const goal = mergeSessions(
       [live('sess-g', { goal: 'ship the release' })],
       [],
@@ -1043,10 +1041,10 @@ describe('sessionNaming — tool and place, not the last file', () => {
 
   it('keeps an engine-sent summary above the tool', () => {
     const s = mergeSessions(
-      [observed('sess-a', { summary: 'Filed PR #7723' })],
+      [observed('sess-a', { summary: 'Filed PR #77' })],
       [],
     )[0]!
-    expect(sessionNaming(s, untitled).name).toBe('Filed PR #7723')
+    expect(sessionNaming(s, untitled).name).toBe('Filed PR #77')
   })
 
   it('says untitled only when no tool and no project is known', () => {
@@ -1253,7 +1251,7 @@ describe('runAwaitedApproval — the approval a run waits on now', () => {
   })
 })
 
-describe('runHasOwnPendingApproval — member door eligibility for live tool approvals', () => {
+describe('runHasOwnPendingApproval — member door eligibility for a session’s own requests', () => {
   const me = { kind: 'user', user_id: 'u-sam' }
   const run = (patch: Partial<RunDTO>) =>
     ({
@@ -1291,6 +1289,40 @@ describe('runHasOwnPendingApproval — member door eligibility for live tool app
         state: 'waiting_approval',
         approval_ref: 'apr_launch',
         pending_approval_ref: undefined,
+      },
+      me,
+      false,
+    ],
+    [
+      'held critical launch approval stays gated on governance:approval:read',
+      {
+        state: 'waiting_approval',
+        approval_ref: 'apr_launch',
+        critical: true,
+        pending_approval_ref: undefined,
+      },
+      me,
+      false,
+    ],
+    [
+      'own session held because another one starts it in a different folder',
+      {
+        state: 'waiting_approval',
+        approval_ref: 'apr_start',
+        critical: false,
+        pending_approval_ref: undefined,
+      },
+      me,
+      true,
+    ],
+    [
+      'another person’s session held for its folder',
+      {
+        state: 'waiting_approval',
+        approval_ref: 'apr_start',
+        critical: false,
+        pending_approval_ref: undefined,
+        acts_for: { kind: 'user', user_id: 'u-noah' },
       },
       me,
       false,

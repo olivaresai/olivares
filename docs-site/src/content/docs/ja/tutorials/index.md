@@ -1,12 +1,14 @@
 ---
 title: "チュートリアル"
-description: "初期インストールから最初のガバナンス対象エージェントセッションとアクセスマップまでの手順。"
+description: "Olivares AI を手順どおりにインストールし、最初のセッションを開始します。"
 ---
 
-チュートリアルは学習指向です。最初から最後まで進めて Olivares AI を立ち上げ、最初のライブグラフを確認します。
+1 つのチュートリアルを最初から最後まで進めてください。
 
-- [ゼロから最初のセッションまで](/ja/tutorials/zero-to-graph/) - 最初のセッションを通して実行し、生成されたアクセスグラフを確認します。
-- [シングルノードインストール](/ja/tutorials/getting-started/single-node/) - 評価や小規模チーム向けに SQLite を使った単一ノードサーバーを構築します。
-- [Docker Compose](/ja/tutorials/getting-started/docker-compose/) - Docker Compose で Olivares AI と関連サービスを実行します。
-- [Kubernetes](/ja/tutorials/getting-started/kubernetes/) - Kubernetes クラスターに Olivares AI をデプロイします。
-- [エアギャップインストール](/ja/tutorials/getting-started/air-gapped/) - オフライン環境で Olivares AI をインストールしライセンスを適用します。
+- [ゼロから最初のセッションまで](/ja/tutorials/zero-to-graph/)：1 台の Linux マシンで、ソースコードから最初のセッションと記録の検証まで。
+- [単一サーバー](/ja/tutorials/getting-started/single-node/)：1 台の Linux サーバー。systemd と SQLite を使います。
+- [Docker Compose](/ja/tutorials/getting-started/docker-compose/)：コンテナで動くサーバー。SQLite または PostgreSQL と、バックアップ。
+- [Kubernetes](/ja/tutorials/getting-started/kubernetes/)：Helm を使ったクラスター。Olivares AI Business。
+- [インターネットに接続しない拠点](/ja/tutorials/getting-started/air-gapped/)：インターネットに接続しないネットワーク。Olivares AI Enterprise。
+
+少ないコマンドでサーバーをインストールするには、[クイックスタート](/ja/start/quickstart/) を使います。

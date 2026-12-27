@@ -79,10 +79,19 @@ func (s *Source) degrade(ctx context.Context, sink sdk.Sink, surface string, err
 	})
 }
 
+// failed reports a list that could not be read to its end and says whether the caller must
+// stop. A list cut by max_pages is reported too, and what was read is still observed.
+func (s *Source) failed(ctx context.Context, sink sdk.Sink, surface string, err error, at time.Time) bool {
+	if err == nil {
+		return false
+	}
+	s.degrade(ctx, sink, surface, err, at)
+	return !errors.Is(err, errListPageLimit)
+}
+
 func (s *Source) refreshVaults(ctx context.Context, sink sdk.Sink, at time.Time) {
 	vaults, err := s.cl.fetchVaults(ctx)
-	if err != nil {
-		s.degrade(ctx, sink, "vaults", err, at)
+	if s.failed(ctx, sink, "vaults", err, at) {
 		return
 	}
 	for _, v := range vaults {
@@ -96,8 +105,7 @@ func (s *Source) refreshVaults(ctx context.Context, sink sdk.Sink, at time.Time)
 			return
 		}
 		creds, err := s.cl.fetchCredentials(ctx, v.ID)
-		if err != nil {
-			s.degrade(ctx, sink, "vault_credentials", err, at)
+		if s.failed(ctx, sink, "vault_credentials", err, at) {
 			continue
 		}
 		for _, cred := range creds {
@@ -125,8 +133,7 @@ func (s *Source) refreshVaults(ctx context.Context, sink sdk.Sink, at time.Time)
 
 func (s *Source) refreshMemory(ctx context.Context, sink sdk.Sink, at time.Time) {
 	stores, err := s.cl.fetchMemoryStores(ctx)
-	if err != nil {
-		s.degrade(ctx, sink, "memory_stores", err, at)
+	if s.failed(ctx, sink, "memory_stores", err, at) {
 		return
 	}
 	for _, st := range stores {
@@ -137,8 +144,7 @@ func (s *Source) refreshMemory(ctx context.Context, sink sdk.Sink, at time.Time)
 			return
 		}
 		versions, err := s.cl.fetchMemoryVersions(ctx, st.ID)
-		if err != nil {
-			s.degrade(ctx, sink, "memory_versions", err, at)
+		if s.failed(ctx, sink, "memory_versions", err, at) {
 			continue
 		}
 		for _, v := range versions {
@@ -155,8 +161,7 @@ func (s *Source) refreshWorkQueue(ctx context.Context, sink sdk.Sink, at time.Ti
 	envIDs := s.cfg.environmentIDs
 	if len(envIDs) == 0 {
 		envs, err := s.cl.fetchEnvironments(ctx)
-		if err != nil {
-			s.degrade(ctx, sink, "environments", err, at)
+		if s.failed(ctx, sink, "environments", err, at) {
 			return
 		}
 		for _, e := range envs {
@@ -211,8 +216,7 @@ func (s *Source) refreshWorkQueue(ctx context.Context, sink sdk.Sink, at time.Ti
 // (agentToolEdges) and the multi-agent roster grants (rosterEdges).
 func (s *Source) refreshAgents(ctx context.Context, sink sdk.Sink, at time.Time) {
 	agents, err := s.cl.fetchAgents(ctx)
-	if err != nil {
-		s.degrade(ctx, sink, "agent_skills", err, at)
+	if s.failed(ctx, sink, "agent_skills", err, at) {
 		return
 	}
 	for _, a := range agents {
@@ -247,8 +251,7 @@ func (s *Source) refreshAgents(ctx context.Context, sink sdk.Sink, at time.Time)
 // Terminated sessions are enriched event-driven (webhook GET-back), not re-listed.
 func (s *Source) refreshSessions(ctx context.Context, sink sdk.Sink, at time.Time) {
 	sessions, err := s.cl.fetchActiveSessions(ctx)
-	if err != nil {
-		s.degrade(ctx, sink, "sessions", err, at)
+	if s.failed(ctx, sink, "sessions", err, at) {
 		return
 	}
 	for _, sess := range sessions {
@@ -287,19 +290,18 @@ func (s *Source) refreshDreams(ctx context.Context, sink sdk.Sink, at time.Time)
 		return
 	}
 	dreams, err := s.cl.fetchDreams(ctx)
-	if err != nil {
-		if dreamsGated(err) {
-			var se *httpx.StatusError
-			_ = errors.As(err, &se)
-			// Latch only once the declaration is DELIVERED: a failed Emit (canceled
-			// ctx, sink teardown) must not permanently swallow the one coverage-gap
-			// record the latch exists to guarantee.
-			if sink.Emit(ctx, dreamsGatedFinding(se.Status, at)) == nil {
-				s.dreamsGated = true
-			}
-			return
+	if dreamsGated(err) {
+		var se *httpx.StatusError
+		_ = errors.As(err, &se)
+		// Latch only once the declaration is DELIVERED: a failed Emit (canceled
+		// ctx, sink teardown) must not permanently swallow the one coverage-gap
+		// record the latch exists to guarantee.
+		if sink.Emit(ctx, dreamsGatedFinding(se.Status, at)) == nil {
+			s.dreamsGated = true
 		}
-		s.degrade(ctx, sink, "dreams", err, at)
+		return
+	}
+	if s.failed(ctx, sink, "dreams", err, at) {
 		return
 	}
 	for _, d := range dreams {

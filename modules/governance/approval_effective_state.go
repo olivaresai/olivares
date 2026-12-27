@@ -14,37 +14,66 @@ import (
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
+// approvalScanBatch is how many rows a page scans at once past the first: rows are skipped, so a
+// one-item page must not read one row at a time. A decided_since scan continues by time, and one
+// moment can hold a whole sweep's rows, so it takes the store's largest page.
+const (
+	approvalScanBatch        = 200
+	approvalScanBatchDecided = 1000
+)
+
 // The native cursor is retained after the last matching row. Filling the page
-// and looking ahead keep Limit/HasMore truthful even across skipped lazy expiry.
-// Both callers use the repository's default id ordering, within one View.
-func listEffectiveApprovals(ctx context.Context, repo store.GenericRepo, q model.Query, status string, now model.Timestamp, lookup func(model.Record) ([]model.Policy, error)) ([]model.Record, model.Page, error) {
+// and looking ahead keep Limit/HasMore truthful even across skipped lazy expiry and
+// across the requests keep refuses: what the caller may not read takes no place on the
+// page and is not counted as more. keep is nil for the engine, which reads every row.
+// Callers use the repository's default id ordering or decided_at, newest first, within
+// one View. The second has no native cursor, so the scan continues from the last
+// decision time read, and its page carries has_more without a cursor, as before.
+func listEffectiveApprovals(ctx context.Context, repo store.GenericRepo, q model.Query, status string, now model.Timestamp, lookup func(model.Record) ([]model.Policy, error), keep func(model.Record, []model.Policy) (bool, error)) ([]model.Record, model.Page, error) {
 	if status != "" && status != statusExpired {
 		q.Filters = append(q.Filters, eq(colStatus, status))
 	}
 	if status == statusPending {
 		q.Filters = append(q.Filters, model.Filter{Column: colExpiresAt, Op: model.OpUnsetOrGt, Value: now.String()})
 	}
+	derived := status == statusExpired || status == statusApproved
 	rows, page, err := repo.List(ctx, q)
-	if err != nil || (status != statusExpired && status != statusApproved) {
+	if err != nil || !derived && keep == nil {
 		return rows, page, err
 	}
+	byTime, filters := len(q.Sort) > 0, q.Filters
 	limit := len(rows) // The repository has normalized the requested/default/max limit.
 	out := make([]model.Record, 0, limit)
 	cursor := ""
+	seen := map[string]bool{} // rows already read (byTime): one decision time can span two batches
 	for {
+		fresh := false
 		for i, rec := range rows {
+			if byTime {
+				if seen[rec.String(model.ColID)] {
+					continue
+				}
+				seen[rec.String(model.ColID)], fresh = true, true
+			}
 			policies, err := lookup(rec)
 			if err != nil {
 				return nil, model.Page{}, err
 			}
-			if approvalGrantStatus(rec, now, liveRiskTier(policies, rec)) != status {
+			if derived && approvalGrantStatus(rec, now, liveRiskTier(policies, rec)) != status {
 				continue
+			}
+			if keep != nil {
+				if ok, err := keep(rec, policies); err != nil {
+					return nil, model.Page{}, err
+				} else if !ok {
+					continue
+				}
 			}
 			if len(out) == limit {
 				return out, model.Page{Cursor: cursor, HasMore: true}, nil
 			}
 			out = append(out, rec)
-			if len(out) == limit {
+			if len(out) == limit && !byTime {
 				if i == len(rows)-1 {
 					cursor = page.Cursor
 				} else {
@@ -63,11 +92,20 @@ func listEffectiveApprovals(ctx context.Context, repo store.GenericRepo, q model
 		if !page.HasMore {
 			return out, model.Page{}, nil
 		}
-		if page.Cursor == "" || limit == 0 {
-			return nil, model.Page{}, errors.New("approval list has no keyset continuation")
+		if byTime {
+			if !fresh || limit == 0 {
+				return nil, model.Page{}, errors.New("approval list has too many requests decided at one moment")
+			}
+			last := rows[len(rows)-1].String(colDecidedAt)
+			q.Filters = append(filters[:len(filters):len(filters)], model.Filter{Column: colDecidedAt, Op: model.OpLte, Value: last})
+			q.Limit = approvalScanBatchDecided
+		} else {
+			if page.Cursor == "" || limit == 0 {
+				return nil, model.Page{}, errors.New("approval list has no keyset continuation")
+			}
+			q.Cursor = page.Cursor
+			q.Limit = max(limit, approvalScanBatch) // Scan skipped rows in batches, even for a one-item page.
 		}
-		q.Cursor = page.Cursor
-		q.Limit = max(limit, 200) // Scan skipped rows in batches, even for a one-item page.
 		rows, page, err = repo.List(ctx, q)
 		if err != nil {
 			return nil, model.Page{}, err

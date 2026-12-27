@@ -134,7 +134,7 @@ func (a workspaceSnapshotAuthority) Check(ctx context.Context, tenant model.Tena
 	// Bind the current principal's effective values as well as policy versions:
 	// an authority change that still happens to permit this read is a new source.
 	role, _ := principal.RoleIn(tenant)
-	groups := principal.GroupsIn(tenant)
+	groups := principal.RestrictingGroupsIn(tenant)
 	sort.Strings(groups)
 	workspace, _ := principal.ConfinedWorkspaceIn(tenant)
 	permissions, _ := principal.PurposePermissionsIn(tenant)

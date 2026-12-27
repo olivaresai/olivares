@@ -39,7 +39,7 @@ type rosterMemberDTO struct {
 	Groups               []string   `json:"groups,omitempty"`
 }
 
-func toRosterMemberDTO(m auth.RosterMember, tenant model.TenantID, act auth.MemberActivity) rosterMemberDTO {
+func toRosterMemberDTO(p auth.Principal, m auth.RosterMember, tenant model.TenantID, act auth.MemberActivity) rosterMemberDTO {
 	d := rosterMemberDTO{
 		UserID:      m.User.ID.String(),
 		Email:       m.User.Email,
@@ -53,7 +53,7 @@ func toRosterMemberDTO(m auth.RosterMember, tenant model.TenantID, act auth.Memb
 		SSOOnly: m.User.PasswordHash == "" && (m.User.SsoSubject != "" || m.User.ExternalID != ""),
 		// Whether an administrator may reset the password (POST .../password), so the
 		// console offers the reset only where the engine accepts it.
-		PasswordResettable: auth.PasswordResettable(m.User, tenant),
+		PasswordResettable: auth.PasswordResettable(p, m.User, tenant),
 		Role:               m.Role,
 
 		ActiveSessions: act.ActiveSessions,
@@ -106,7 +106,7 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request, mc Mo
 		}
 		out := listResponse[rosterMemberDTO]{Items: make([]rosterMemberDTO, 0, len(roster))}
 		for _, m := range roster {
-			out.Items = append(out.Items, toRosterMemberDTO(m, tenant, activity[m.User.ID]))
+			out.Items = append(out.Items, toRosterMemberDTO(p, m, tenant, activity[m.User.ID]))
 		}
 		writeJSON(w, http.StatusOK, out)
 		return
@@ -137,7 +137,7 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request, mc Mo
 			s.writeError(w, r, err)
 			return
 		}
-		dto := toRosterMemberDTO(m, tenant, activity[m.User.ID])
+		dto := toRosterMemberDTO(p, m, tenant, activity[m.User.ID])
 		dto.SecondFactorEnrolled = &enrolled
 		out.Items = append(out.Items, dto)
 	}

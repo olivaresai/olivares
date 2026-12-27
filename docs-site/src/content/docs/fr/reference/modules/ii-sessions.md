@@ -16,7 +16,7 @@ en direct, un état Claude Code dérivé, et une chronologie reconstructible. L�
 opérationnelle en direct** par session au-dessus du même flux d'observations — et ne montre
 que ce que ce flux porte honnêtement.
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
+Olivares AI <!-- release -->1.0.6<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
 détenus sous un [profil fournisseur](/how-to/operate-provider-sessions/). Ce
 chemin géré est le même module. Il ne remplace pas la surcouche et ne fusionne
 pas deux homes qui annoncent le même id de session fournisseur.
@@ -69,9 +69,18 @@ le spawn (`web/src/features/agentops/types.ts`).
 Sous la politique SELinux (`olivares-selinux`, en mode enforcing), un `user_home` nommé par un administrateur
 doit avoir un type, posé une fois en root. Le HOME d’un profil partagé par l’organisation prend les étiquettes
 d’un dossier sous le répertoire de données :
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 Le HOME du profil propre d’une personne prend le type d’un home de compte :
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+Si la commande affiche une étiquette, le dossier appartient à un autre service ou au système et rien ne change : utilisez un autre dossier. Modifier cette étiquette retirerait le dossier à son service.
 Un dossier créé avec `mkdir` garde le type de son chemin, et SELinux refuse chaque session du profil. Sous
 `/var/lib/olivares`, un profil partagé par l’organisation ne demande aucune étape. `olivares doctor` nomme chaque
 HOME de ce genre avec sa commande (vérification `selinux-named-homes`).
@@ -275,6 +284,7 @@ défaillance, non une limite.
 Un dossier de session est un chemin sur l'hôte du moteur : un partage réseau devient donc un dossier une fois que l'hôte l'a monté. `olivares netfolder add` le fait avec les unités de montage systemd elles-mêmes ; le montage reste celui de systemd, et les unités sont des fichiers ordinaires que vous pouvez lire et modifier. La gestion des dossiers réseau (`olivares netfolder`) requiert **Olivares AI Engineer** (sur Olivares AI Community, la commande renvoie le code `9`). Exécutez-le en root sur l'hôte du moteur :
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -312,7 +322,7 @@ TimeoutIdleSec=0
 WantedBy=remote-fs.target
 ```
 
-Pour NFS, elle écrit `Type=nfs4`, `What=fileserver:/export` et `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`, et aucun fichier d'identifiants. Sur un hôte qui applique SELinux avec la politique de l'appliance, elle ajoute `context=system_u:object_r:olivares_workspace_t:s0` aux options, l'étiquette que le moteur et ses outils de session utilisent déjà pour un dossier. Pour retirer un dossier, exécutez `systemctl disable --now` sur ses deux unités, supprimez-les ainsi que son fichier d'identifiants, puis désenregistrez le dossier.
+Pour NFS, elle écrit `Type=nfs4`, `What=fileserver:/export` et `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`, et aucun fichier d'identifiants. Sur un hôte qui applique SELinux avec la politique de l'appliance, elle ajoute `context=system_u:object_r:olivares_workspace_t:s0` aux options, l'étiquette que le moteur et ses outils de session utilisent déjà pour un dossier. Pour retirer un dossier, exécutez `sudo olivares netfolder rm <name>` : la commande désenregistre le dossier, qui disparaît de la liste de tous, le démonte et supprime ses deux unités et son fichier d'identifiants. Tant qu'une session travaille dans le dossier, elle refuse, sauf si vous ajoutez `--force`.
 
 - **Toutes les personnes qui ont le dossier agissent comme un seul compte.** Les fichiers sont lus et écrits sous le compte que le montage présente : `uid=` et `gid=` pour SMB, la correspondance d'utilisateurs de l'export pour NFS. Le partage ne distingue pas les personnes. Olivares AI décide qui reçoit le dossier.
 - **Le dossier propre à une personne lit en tant que cette personne.** `--owner <id utilisateur>` enregistre un dossier SMB comme celui d'une personne, comme un dossier personnel : son contenu n'est qu'à elle, et les administrateurs retrouvent toujours le dossier pour le gérer. Donnez avec `--user` et le mot de passe l'identifiant SMB propre à cette personne et le serveur de fichiers applique ses droits : deux personnes qui montent le même partage voient chacune ce que leur propre compte peut ouvrir. Ajoutez un dossier par personne, chacun avec son nom. NFS ne distingue pas les personnes et n'accepte pas de propriétaire. L'administrateur saisit le mot de passe de la personne une seule fois ; il reste dans le fichier d'identifiants lisible par root seul, comme celui du compte partagé, et la session de la personne ne le détient jamais. Un ticket Kerberos par session, pour que la personne n'ait à confier son mot de passe à personne, n'est pas construit. Vérifié avec deux comptes d'un domaine Samba AD sur un même partage : le dossier de chaque personne listait son propre répertoire et le répertoire commun, lisait son propre fichier, et le serveur de fichiers refusait le fichier de l'autre personne.

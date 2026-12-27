@@ -39,7 +39,7 @@ func newSkewChannel(t *testing.T, dataDir string, now func() time.Time) *skewCha
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(f, []byte("channel\n"), 0o644); err != nil {
+		if err := os.WriteFile(f, []byte("[olivares-entitled-stable]\nenabled=1\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,9 +64,10 @@ func (c *skewChannel) run() activation.EditionSwitchStatus {
 	return res.Status
 }
 
+// present says that every channel file is there and on.
 func (c *skewChannel) present() bool {
 	for _, p := range entitledrepo.ChannelPaths(entitledrepo.ManagerDNF) {
-		if _, err := os.Stat(filepath.Join(c.root, strings.TrimPrefix(p, "/"))); err != nil {
+		if b, err := os.ReadFile(filepath.Join(c.root, strings.TrimPrefix(p, "/"))); err != nil || !strings.Contains(string(b), "enabled=1\n") {
 			return false
 		}
 	}

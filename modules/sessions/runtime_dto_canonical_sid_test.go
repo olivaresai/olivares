@@ -37,6 +37,16 @@ func TestRunDTOCarriesItsCanonicalSessionID(t *testing.T) {
 	if r := h.doJSON("PUT", "/v1/m/sessions/runs/"+runA+"/peers", admin, map[string]any{"peers": []string{sidB}}, tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("peers with the shown ID = %d %s", r.code, r.raw)
 	}
+	// The ledger names the run by neither of those: the run read says by which.
+	run := h.do("GET", "/v1/m/sessions/runs/"+runA, admin, tenantHdr(tenant))
+	target, _ := run.body["audit_target_id"].(string)
+	if target == "" || target == runA {
+		t.Fatalf("run %s audit_target_id = %q, want its row in the ledger", runA, target)
+	}
+	ledger := h.do("GET", "/v1/audit?target_kind=sessions.run&target_id="+target, admin, tenantHdr(tenant))
+	if items, _ := ledger.body["items"].([]any); ledger.code != http.StatusOK || len(items) == 0 {
+		t.Fatalf("ledger entries of %s = %d %s, want the start of the session", target, ledger.code, ledger.raw)
+	}
 	for _, ref := range []string{runA, runB} {
 		if r := h.doJSON("POST", "/v1/m/sessions/runs/"+ref+"/stop", admin, nil, tenantHdr(tenant)); r.code != http.StatusOK {
 			t.Fatalf("stop = %d %s", r.code, r.raw)

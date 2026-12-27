@@ -73,16 +73,22 @@ func TestInjectOperatorInstruction_ChannelSelection(t *testing.T) {
 	}
 }
 
-// TestSupportsMidConversationSystem proves the verified Opus-4.7+ floor.
+// TestSupportsMidConversationSystem pins the feature page's list of supported models.
 func TestSupportsMidConversationSystem(t *testing.T) {
-	for _, id := range []string{"claude-opus-4-7", "claude-opus-4-8", "claude-opus-5-0"} {
+	for _, id := range []string{
+		"claude-opus-4-8", "claude-opus-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5",
+		"claude-fable-5", "claude-fable-5-2", "claude-mythos-5",
+	} {
 		if !SupportsMidConversationSystem(id) {
-			t.Errorf("%s should support mid-conversation system (Opus 4.7+)", id)
+			t.Errorf("%s supports the mid-conversation system role, got false", id)
 		}
 	}
-	for _, id := range []string{"claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5", ""} {
+	for _, id := range []string{
+		"claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5",
+		"claude-mythos-preview", "claude-3-5-sonnet-20241022", "gpt-5-5", "",
+	} {
 		if SupportsMidConversationSystem(id) {
-			t.Errorf("%s should not be asserted as supporting (verified floor is Opus 4.7+)", id)
+			t.Errorf("%s is not on the page's list, got true", id)
 		}
 	}
 }

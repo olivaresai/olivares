@@ -1,0 +1,238 @@
+{
+  "info": {
+    "id": "ses_d61981154ffeQUSnbAims3RHga",
+    "projectID": "1ccea6ceec19381f67f0acd35c002cad0601963e",
+    "cost": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1797953941235,
+      "updated": 1797953951512,
+      "busy": 1797953951029,
+      "idle": 1797953951546
+    },
+    "title": "answer-from-double",
+    "location": {
+      "directory": "/srv/project"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_29e67ef20001kjPBDQ1puQBxwU",
+      "time": {
+        "created": 1797953945287
+      },
+      "text": "please say it",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_29e67ff34001egcqpVQnU1dKgm",
+      "time": {
+        "created": 1797953945459,
+        "firstToken": 1797953945551,
+        "streamed": 1797953945583,
+        "completed": 1797953945886
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "m1",
+        "providerID": "dbl"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_1",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "echo tool-out-77",
+              "description": "say"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "tool-out-77\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1797953945557,
+            "ran": 1797953945574,
+            "completed": 1797953945877
+          }
+        }
+      ],
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_29e68016b0014RzySeK4qx5F9d",
+      "time": {
+        "created": 1797953945976,
+        "firstToken": 1797953946007,
+        "streamed": 1797953946034,
+        "completed": 1797953946038
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "m1",
+        "providerID": "dbl"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "answer-from-double"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_29e6801ce001tX4BOxAwBJh7oR",
+      "time": {
+        "created": 1797953946062
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    },
+    {
+      "id": "msg_29e680e4c0012UZuOdNOlXXFfO",
+      "time": {
+        "created": 1797953951073
+      },
+      "text": "please fail",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_29e681583001iQ1f51LqfDTLDQ",
+      "time": {
+        "created": 1797953951125,
+        "firstToken": 1797953951177,
+        "streamed": 1797953951200,
+        "completed": 1797953951335
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "m1",
+        "providerID": "dbl"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_1",
+          "name": "read",
+          "executed": false,
+          "state": {
+            "status": "error",
+            "input": {
+              "path": "/nonexistent/x",
+              "filePath": "/nonexistent/x"
+            },
+            "error": {
+              "type": "tool.execution",
+              "message": "File not found: /nonexistent/x\n\nThe folder /nonexistent does not exist. The nearest folder that does is /."
+            }
+          },
+          "time": {
+            "created": 1797953951182,
+            "ran": 1797953951195,
+            "completed": 1797953951321
+          }
+        }
+      ],
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_29e68169d001iqDk0OVkFfbsgD",
+      "time": {
+        "created": 1797953951408,
+        "firstToken": 1797953951474,
+        "streamed": 1797953951504,
+        "completed": 1797953951512
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "m1",
+        "providerID": "dbl"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "answer-from-double"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_29e68173a001COdEUYpt5EkOGp",
+      "time": {
+        "created": 1797953951546
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

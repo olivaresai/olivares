@@ -126,7 +126,7 @@ Antes de despachar cualquier escritura remota, `gitpublish` evalúa la autoridad
 | **Confinamiento por prefijo de rama** | Los pushes solo pueden aterrizar bajo el `push_prefix` del objetivo (por ejemplo `olivares/`) y nunca sobre `merge_bases` configuradas. | `422 ref_not_allowed` |
 | **Lease anti-force-push** | Exige `--expected-old` coincidente con el SHA actual de la rama (vacío solo reserva una rama ausente), bloqueando reescrituras ciegas del historial. | `409 stale_lease` |
 | **Guardia de rutas de workflows CI** | Rechaza pushes o pull requests que modifiquen rutas de CI protegidas (como `.github/workflows/` o `.gitlab-ci.yml`). | `422 workflow_change_refused` |
-| **Escaneo de secretos en commits** | Escanea el commit exacto en busca de credenciales (`secret.credential`) antes de publicar. | `403 secret_detected` |
+| **Escaneo de secretos en commits** | Escanea todos los commits que el push enviaría, no solo el último, en busca de credenciales (`secret.credential`), antes de pedir la aprobación de nadie. El rechazo nombra cada archivo y cada commit. Corrige o reescribe ese commit: si quitas la credencial en uno posterior, se queda en el historial. Un commit que el remoto ya tiene, déjalo como está y pon la rama al día con el remoto. | `403 secret_detected` |
 | **Fijación de SHA en merge y SoD** | `olivares gitpublish merge` exige `--expected-head` igual al SHA revisado, `gitpublish:merge:admin` con AAL3 y rechaza fusionar un PR originado por la propia sesión del invocador. | `409 head_mismatch` |
 
 ### Publicar, abrir un pull request y fusionar mediante intents gobernados

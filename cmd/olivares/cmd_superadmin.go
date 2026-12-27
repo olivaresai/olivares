@@ -22,10 +22,9 @@ import (
 // regulations require that a standing built-in administrator be disable-able; this
 // is the offline / break-glass counterpart to the console surface (and the way to
 // revive a superadmin if the console path is itself locked out). It opens the same
-// store the running engine uses. On SQLite the engine is single-writer, so run these
-// against a STOPPED engine (or use the console while it runs); on Postgres they are
-// safe alongside a running engine. Disabling is deny-closed against total lockout:
-// the last ACTIVE superadmin cannot be disabled.
+// store the engine uses, which has one writer: run these against a STOPPED engine (or
+// use the console while it runs). Disabling is deny-closed against total lockout: the
+// last ACTIVE superadmin cannot be disabled.
 func newSuperadminCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
@@ -38,7 +37,9 @@ func newSuperadminCmd() *cobra.Command {
 			"or disable one. Disabling is non-destructive and reversible: the account is marked\n" +
 			"inactive and its live sessions and tokens are revoked, but it is never deleted — re-enable\n" +
 			"it later with `superadmin enable`. The last ACTIVE superadmin cannot be disabled\n" +
-			"(deny-closed against total lockout); provision another active superadmin first.",
+			"(deny-closed against total lockout); provision another active superadmin first.\n" +
+			"Stop the engine before enable or disable, or use the console while it runs: on PostgreSQL\n" +
+			"a change beside a running engine is refused with exit code 5.",
 	}
 	addTextJSONFormatFlag(root)
 	root.AddCommand(superadminStatusCmd(), superadminDisableCmd(), superadminEnableCmd())
@@ -89,7 +90,7 @@ func superadminStatusCmd() *cobra.Command {
 			}, result)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	return cmd
 }
 
@@ -177,7 +178,7 @@ func superadminSetActiveCmd(use string, active bool, short string) *cobra.Comman
 			}, superadminSetActiveResult{ID: u.ID.String(), Status: string(u.Status)})
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&id, "id", "", "superadmin user id (see 'superadmin status')")
 	cmd.Flags().StringVar(&email, "email", "", "superadmin email (alternative to --id)")

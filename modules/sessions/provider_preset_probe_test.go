@@ -43,35 +43,58 @@ func TestCodexNativeSandboxProbeKeepsOrRefusesBeforeFallback(t *testing.T) {
 		// probe's time limit.
 		{"fallback under the network boundary", codexFixture{SandboxExit: 1}, "default", true, false, true, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.confined {
-				confine.RequireLandlock(t, 0)
+		// A server with Podman or Docker installed routes its launches (containerRouter).
+		for _, containers := range []bool{false, true} {
+			name := tc.name
+			if containers {
+				name += ", with a container runtime installed"
 			}
-			if tc.network && os.Getenv("OLIVARES_TEST_EGRESS_ENFORCE") != "1" {
-				t.Skip("OLIVARES_TEST_EGRESS_ENFORCE=1 is not set: the host must allow user and network namespaces")
-			}
-			m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
-			setCodexFixture(t, profile, tc.fixture)
-			p := CreateRunParams{PermissionMode: tc.mode, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
-			spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
-			if tc.confined {
-				spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, profile.ConfigHome, profile.UserHome}, ReadOnly: []string{os.Args[0]}}
-			}
-			if tc.network {
-				spec.NetworkPolicy = &egress.Policy{Providers: []string{"https://127.0.0.1:44399/v1"}} // no DNS lookup, no privileged port
-			}
-			err := m.prepareCodexSandbox(t.Context(), &p, &spec)
-			if (err != nil) != tc.refuse || p.codexSandboxFallback != tc.fallback {
-				t.Fatalf("error=%v fallback=%v", err, p.codexSandboxFallback)
-			}
-			if tc.fallback && (!spec.ConfinementRequired || !strings.Contains(strings.Join(spec.Args, " "), "danger-full-access")) {
-				t.Fatal("fallback lost required confinement or native setting")
-			}
-			// The commands of a session the server confines may not read Codex's home, where its shell snapshot lives.
-			if snapshotOff := slices.Contains(spec.Args, "features.shell_snapshot=false"); snapshotOff != tc.fallback {
-				t.Fatalf("shell snapshot off = %v on a launch whose fallback = %v: %v", snapshotOff, tc.fallback, spec.Args)
-			}
-		})
+			t.Run(name, func(t *testing.T) {
+				if tc.confined {
+					confine.RequireLandlock(t, 0)
+				}
+				if tc.network && os.Getenv("OLIVARES_TEST_EGRESS_ENFORCE") != "1" {
+					t.Skip("OLIVARES_TEST_EGRESS_ENFORCE=1 is not set: the host must allow user and network namespaces")
+				}
+				m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
+				if containers {
+					m.rt.Runner = NewRunnerWithContainers(m.rt.Runner, ContainerRuntime{Path: "/usr/bin/podman"})
+				}
+				setCodexFixture(t, profile, tc.fixture)
+				p := CreateRunParams{PermissionMode: tc.mode, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
+				spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
+				if tc.confined {
+					spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, profile.ConfigHome, profile.UserHome}, ReadOnly: []string{os.Args[0]}}
+				}
+				if tc.network {
+					spec.NetworkPolicy = &egress.Policy{Providers: []string{"https://127.0.0.1:44399/v1"}} // no DNS lookup, no privileged port
+				}
+				err := m.prepareCodexSandbox(t.Context(), &p, &spec)
+				if (err != nil) != tc.refuse || p.codexSandboxFallback != tc.fallback {
+					t.Fatalf("error=%v fallback=%v", err, p.codexSandboxFallback)
+				}
+				if tc.fallback && (!spec.ConfinementRequired || !strings.Contains(strings.Join(spec.Args, " "), "danger-full-access")) {
+					t.Fatal("fallback lost required confinement or native setting")
+				}
+				// The commands of a session the server confines may not read Codex's home, where its shell snapshot lives.
+				if snapshotOff := slices.Contains(spec.Args, "features.shell_snapshot=false"); snapshotOff != tc.fallback {
+					t.Fatalf("shell snapshot off = %v on a launch whose fallback = %v: %v", snapshotOff, tc.fallback, spec.Args)
+				}
+			})
+		}
+	}
+}
+
+// A session in a container of its own is not started by the native runner, so nothing of it is
+// checked on the host.
+func TestCodexInAContainerIsNotCheckedOnTheHost(t *testing.T) {
+	m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
+	setCodexFixture(t, profile, codexFixture{SandboxExit: 1})
+	m.rt.Runner = NewRunnerWithContainers(m.rt.Runner, ContainerRuntime{Path: "/usr/bin/podman"})
+	p := CreateRunParams{PermissionMode: "default", ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
+	spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Isolation: IsolationContainer, Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
+	if err := m.prepareCodexSandbox(t.Context(), &p, &spec); err != nil || p.codexSandboxFallback {
+		t.Fatalf("error=%v fallback=%v", err, p.codexSandboxFallback)
 	}
 }
 
@@ -203,11 +226,10 @@ func TestCodexSandboxUnreapedProbeKeepsProcessForLaunchCustody(t *testing.T) {
 	}
 }
 
-// A credential broker binds its helpers to the first process OnStart reports. The
-// probe is a copy of the session's spec, but it is not the session: reporting it
-// would bind the helpers to a process that exits at once and leave the real child
-// refused by every one of them.
-func TestCredentials_TheCodexSandboxProbeDoesNotBindTheHelpers(t *testing.T) {
+// The run's origin is the first process OnStart reports. The probe is a copy of the
+// session's spec, but it is not the session: reporting it would bind the origin to a
+// process that exits at once, and refuse the real child at the engine's own endpoints.
+func TestTheCodexSandboxProbeIsNotToldAsTheRunsFirstProcess(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux native sandbox")
 	}
@@ -233,10 +255,10 @@ func TestCredentials_TheCodexSandboxProbeDoesNotBindTheHelpers(t *testing.T) {
 		t.Fatalf("the probe did not run, so the test proves nothing: %v", err)
 	}
 	if len(told) != 0 {
-		t.Fatalf("the Codex sandbox probe told the broker its own process %v before the run's child started", told)
+		t.Fatalf("the Codex sandbox probe told its own process %v as the run's before the run's child started", told)
 	}
 	if spec.OnStart == nil {
-		t.Fatal("the session's own launch lost its OnStart: the broker would never learn the child")
+		t.Fatal("the session's own launch lost its OnStart: the run's origin would never learn the child")
 	}
 }
 

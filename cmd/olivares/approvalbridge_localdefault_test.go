@@ -144,6 +144,10 @@ func TestConfiguredBridgeKeepsGovernedAPIEvidenceRead(t *testing.T) {
 	if err != nil || dec.Status != claudeapi.AdminPending {
 		t.Fatalf("authorize = %q err=%v, want pending", dec.Status, err)
 	}
+	// No person asks, so the request is the service token's.
+	if by, _ := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+dec.ApprovalRef)["requested_by"].(string); !strings.HasPrefix(by, "token:") {
+		t.Errorf("the request names %q, want the service token", by)
+	}
 	for _, token := range []string{approverB, approverC} {
 		if code, body := h.decide(t, token, dec.ApprovalRef, "approve"); code != http.StatusOK {
 			t.Fatalf("approve = %d: %s", code, body)
@@ -155,5 +159,38 @@ func TestConfiguredBridgeKeepsGovernedAPIEvidenceRead(t *testing.T) {
 	}
 	if loopbackReads.Load() == 0 {
 		t.Fatal("a configured bridge stopped reading the trail through the governed API")
+	}
+}
+
+// The approver read "governed actuation approval opened by the engine approval bridge.
+// action=… subject=… plan=… requested_by=…" before the words of every request the engine
+// opened. The request says what is asked; the rest are its fields, and only who asked is
+// added, where nothing else keeps it: an actuation no person's request opened, and one a
+// configured bridge files as its service.
+func TestEngineApprovalReadsAsItsWords(t *testing.T) {
+	h := newHarness(t)
+	tid := tenantAID(t, h)
+	configured := newApprovalBridge(approvalBridgeConfig{
+		Tenants: []approvalBridgeTenant{{Tenant: h.tenantA, Token: h.mintBoundToken(t, auth.RoleEditor)}},
+	}, discardLog())
+	configured.UseHandler(h.h)
+	configured.UseLocalProposer(h.set.gov.EngineApprovals())
+	for name, br := range map[string]*approvalBridge{"default": localDefaultBridge(t, h, h.h), "configured": configured} {
+		for _, tc := range []struct{ words, want string }{
+			{"Roll out version 2", "Roll out version 2\nAsked by agent:deployer"},
+			{"", "Asked by agent:deployer"},
+		} {
+			ref, status, _, err := br.GateOnce(t.Context(), tid, "deploy.apply", "service", name+"-"+tc.words, "deadbeef", tc.words, "agent:deployer")
+			if err != nil || status != nbPending {
+				t.Fatalf("%s: gate = %q %v, want pending", name, status, err)
+			}
+			got := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+ref)
+			if got["reason"] != tc.want || got["action"] != "deploy.apply" {
+				t.Fatalf("%s: the request for %v reads %q, want %q", name, got["action"], got["reason"], tc.want)
+			}
+			if subject, _ := got["subject_ref"].(string); !strings.HasSuffix(subject, "#plan=deadbeef") {
+				t.Fatalf("%s: subject_ref = %q, want it bound to the plan", name, subject)
+			}
+		}
 	}
 }

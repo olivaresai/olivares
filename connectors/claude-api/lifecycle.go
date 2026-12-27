@@ -4,22 +4,23 @@
 // This file models MODEL LIFECYCLE per deployment surface (ANT2-03): retirement is
 // PER-PLATFORM, not global. The Anthropic-operated surfaces (first-party API, Claude
 // Platform on AWS, Foundry) retire a model on a different date than Bedrock and
-// Vertex — verified: Sonnet 4 retires 2026-06-15 first-party vs 2026-09-14 on Vertex.
-// A single "retired" flag would give a false migration deadline on half the estate.
-// The registry now carries the full published schedule (deprecated-on date, per-
-// surface retirement dates, recommended replacement) and a state evaluator
-// (LifecycleStateFor) the gather uses to flag deprecated/retired models still IN USE
-// . It also models the param DEPRECATION (temperature/top_p/top_k → 400 on
-// Opus 4.7+ and on Fable 5 / Mythos 5): per this is Anthropic's
-// deprecation, NOT a product bug, so the connector PRE-ADVISES (an informational
-// finding + the inference client withholds the params), it does not "fix" anything.
-// All dates are DECLARED reference data, AsOf-stamped; no retirement date is
-// fabricated for a model/surface whose schedule the authority did not publish
+// Vertex: Sonnet 4 retired 2026-06-15 first-party, 2026-09-14 on Vertex and
+// 2026-10-14 on Bedrock. A single "retired" flag would give a false migration
+// deadline on half the estate. The registry carries the published schedule (per
+// surface: when the model was deprecated there and when it is retired there, and the
+// recommended replacement) and a state evaluator (LifecycleStateFor) the gather uses
+// to flag deprecated/retired models still IN USE. It also models the param
+// DEPRECATION (temperature/top_p/top_k → 400 on Claude 4.7 and later): per
+// this is Anthropic's deprecation, NOT a product bug, so the connector PRE-ADVISES (an
+// informational finding + the inference client withholds the params), it does not
+// "fix" anything. All dates are DECLARED reference data, AsOf-stamped; no retirement
+// date is fabricated for a model/surface whose schedule the authority did not publish
 // — absence is absence, and a registry hit with no date is "deprecated",
 // never a guessed "retired" (deny-closed).
 //
-// Authority (verbatim, fetched 2026-06-09): …/about-claude/model-deprecations
-// (ANT2-03) + the Claude Fable 5 / Mythos 5 launch notes (2026-06-09).
+// Authority (read 2026-12-22): Anthropic's model-deprecations page for the
+// Anthropic-operated surfaces, Amazon Bedrock's "Model lifecycle" page (Legacy and EOL
+// dates) for bedrock-runtime, and Google Cloud's partner-model deprecations page.
 package claudeapi
 
 import (
@@ -38,185 +39,174 @@ import (
 // subjectModelLifecycle is the FindingReport subject for lifecycle/param pre-advice.
 const subjectModelLifecycle = "anthropic.model_lifecycle"
 
-// lifecycleAsOf stamps the lifecycle schedule with the date it was recorded.
-// Source: model-deprecations.md fetched 2026-06-09 (+ the 2026-06-09 Fable 5 /
-// Mythos 5 launch page for the claude-mythos-preview note).
-const lifecycleAsOf = "2026-06-09"
+// lifecycleAsOf stamps the lifecycle schedule with the day it was last read against the
+// providers' pages named at the top of this file.
+const lifecycleAsOf = "2026-12-22"
 
 // retirementEntry is a declared lifecycle schedule for a model family, matched by id
-// prefix. Only surfaces with a VERIFIED date appear in perSurface; a surface absent
+// prefix. Only surfaces with a VERIFIED schedule appear in perSurface; a surface absent
 // from it has no published retirement date (NOT "never" — unknown, ARCHITECTURE.md).
 type retirementEntry struct {
 	prefix string
-	// deprecatedOn is the date the provider deprecated the family (ISO-8601) on the
-	// Anthropic-operated surfaces — model-deprecations.md publishes ONE deprecation
-	// date there (Bedrock/Vertex run their own schedules). Empty means "date not
-	// published in the verified capture", never a guess.
-	deprecatedOn string
-	// perSurface maps surface -> ISO-8601 retirement date. An empty date means
-	// "retirement announced, date not published" (e.g. claude-mythos-preview).
-	perSurface map[model.Gateway]string
-	// replacement is the recommended replacement model-deprecations.md PUBLISHES for
+	// perSurface maps surface -> its published dates.
+	perSurface surfaceSchedules
+	// replacement is the recommended replacement the deprecations page PUBLISHES for
 	// the family (carried onto ModelRetirement.ReplacementRef / LifecycleInfo). Empty
-	// when the verified capture names none.
+	// when it names none.
 	replacement string
-	// current is the current same-family model id. It is used ONLY to SUPPRESS a
-	// self-referential schedule (so the current model does not inherit its family's
-	// retirement via the prefix match).
-	current string
 	// toConfirm lists surfaces where the family is VERIFIED to be deprecated/served
 	// but whose retirement date the operating authority has NOT published. It is
 	// DESCRIPTIVE only — LifecycleReference materializes it as explicit
 	// "to-confirm" rows (empty date) so the matrix never renders absence as "never
 	// retires" — and it NEVER feeds the deny-closed evaluators (RetirementsFor /
 	// LifecycleStateFor stay date-driven: a surface absent from perSurface is an
-	// honest unknown, ARCHITECTURE.md). Provenance rule: each entry restates verified
-	// knowledge already recorded in this file's comments, and where the authority
-	// says only "Bedrock" it means BOTH modeled bedrock gateways (bedrock-legacy +
-	// bedrock-mantle) — the deprecations page does not distinguish the two surfaces
-	// we model.
+	// honest unknown, ARCHITECTURE.md).
 	toConfirm []model.Gateway
 	// exempt marks a carve-out entry: a LONGER prefix that wins the longest-prefix
 	// match purely to shield a still-active id from a broader family entry (e.g.
-	// claude-sonnet-4-5 inside the claude-sonnet-4 family). An exempt hit means "no
+	// claude-sonnet-4-6 inside the claude-sonnet-4 family). An exempt hit means "no
 	// lifecycle schedule", never a date.
 	exempt bool
 }
 
-// anthropicOperated builds the per-surface map for a retirement date published for
-// the Anthropic-operated surfaces (direct Claude API, Claude Platform on AWS,
-// Foundry) — model-deprecations.md dates apply to exactly those three. Bedrock and
-// Vertex set their own schedules and are listed only when verified.
-func anthropicOperated(date string) map[model.Gateway]string {
-	return map[model.Gateway]string{
-		model.GatewayDirect:            date,
-		model.GatewayClaudePlatformAWS: date,
-		model.GatewayFoundry:           date,
+// schedule is what one operator published for a family on its surface. An empty date
+// means "not published": a retirement can be announced with no date yet
+// (claude-mythos-preview), and a partner's retirement date can be known without the day
+// it announced it (Sonnet 4 on Vertex).
+type schedule struct {
+	deprecatedOn string // ISO-8601
+	retiresOn    string // ISO-8601
+}
+
+// surfaceSchedules maps a surface to its operator's schedule.
+type surfaceSchedules map[model.Gateway]schedule
+
+// anthropicOperated builds the schedule of the Anthropic-operated surfaces (direct
+// Claude API, Claude Platform on AWS, Foundry): the deprecations page applies to exactly
+// those three. Bedrock and Vertex set their own dates and are added with bedrock/vertex.
+func anthropicOperated(deprecatedOn, retiresOn string) surfaceSchedules {
+	d := schedule{deprecatedOn: deprecatedOn, retiresOn: retiresOn}
+	return surfaceSchedules{
+		model.GatewayDirect:            d,
+		model.GatewayClaudePlatformAWS: d,
+		model.GatewayFoundry:           d,
 	}
 }
 
-// retirementSchedule is the declared, verified-only lifecycle reference
-// (model-deprecations.md fetched 2026-06-09). Dates apply to the Anthropic-operated
-// surfaces unless a surface-specific date is verified (Sonnet 4 on Vertex); a date
-// the authority did not publish is ABSENT (to-confirm), never fabricated.
+// bedrock adds AWS's dates, "Legacy" and "EOL", for the bedrock-runtime endpoint. AWS
+// publishes them per region: the EOL recorded here is the LAST commercial region's, so a
+// model reads "retired" only once no commercial region serves it. AWS GovCloud (US) can
+// differ by a few weeks. bedrock-mantle has served none of the models listed below, so it
+// has no dates.
+func (s surfaceSchedules) bedrock(legacyOn, eolOn string) surfaceSchedules {
+	s[model.GatewayBedrockLegacy] = schedule{deprecatedOn: legacyOn, retiresOn: eolOn}
+	return s
+}
+
+// vertex adds Google Cloud's dates.
+func (s surfaceSchedules) vertex(deprecatedOn, shutDownOn string) surfaceSchedules {
+	s[model.GatewayVertex] = schedule{deprecatedOn: deprecatedOn, retiresOn: shutDownOn}
+	return s
+}
+
+// retirementSchedule is the declared, verified-only lifecycle reference. A date an
+// authority did not publish is ABSENT (to-confirm), never fabricated.
 var retirementSchedule = []retirementEntry{
-	// --- Deprecated, retirement scheduled ---
+	{
+		prefix:      "claude-opus-4-5",
+		perSurface:  anthropicOperated("2026-11-23", "2027-01-22").bedrock("2026-11-23", "2027-05-23").vertex("2026-11-23", "2027-01-22"),
+		replacement: "claude-opus-5-6",
+	},
+	{
+		prefix:      "claude-sonnet-4-5",
+		perSurface:  anthropicOperated("2026-09-30", "2026-11-30").bedrock("2026-10-08", "2027-04-08").vertex("2026-09-29", "2026-12-08"),
+		replacement: "claude-sonnet-5-6",
+	},
 	{
 		// Covers the alias claude-opus-4-1 and the dated claude-opus-4-1-20250805.
-		// Vertex lists claude-opus-4-1@20250805 as deprecated with NO published date
-		// → vertex omitted (absence, not "never").
-		prefix:       "claude-opus-4-1",
-		deprecatedOn: "2026-06-05",
-		perSurface:   anthropicOperated("2026-08-05"),
-		replacement:  "claude-opus-4-8",
-		toConfirm:    []model.Gateway{model.GatewayVertex},
+		// Vertex lists claude-opus-4-1@20250805 as deprecated; no date was found
+		// → to-confirm (absence, not "never").
+		prefix:      "claude-opus-4-1",
+		perSurface:  anthropicOperated("2026-06-05", "2026-08-05").bedrock("2026-07-08", "2027-01-08"),
+		replacement: "claude-opus-4-8",
+		toConfirm:   []model.Gateway{model.GatewayVertex},
 	},
 	{
 		// The dated claude-opus-4-20250514. The "-2025" tail keeps the prefix from
 		// catching claude-opus-4-8/4-7/4-6/4-5 (they share "claude-opus-4-", so
-		// longest-prefix alone cannot separate them). Vertex claude-opus-4@20250514
-		// is deprecated with no published date → omitted.
-		prefix:       "claude-opus-4-2025",
-		deprecatedOn: "2026-04-14",
-		perSurface:   anthropicOperated("2026-06-15"),
-		replacement:  "claude-opus-4-8",
-		toConfirm:    []model.Gateway{model.GatewayVertex},
+		// longest-prefix alone cannot separate them). Vertex lists
+		// claude-opus-4@20250514 as deprecated; no date was found → to-confirm.
+		prefix:      "claude-opus-4-2025",
+		perSurface:  anthropicOperated("2026-04-14", "2026-06-15"),
+		replacement: "claude-opus-4-8",
+		toConfirm:   []model.Gateway{model.GatewayVertex},
 	},
 	{
 		// The alias claude-opus-4-0 (same model as claude-opus-4-20250514).
-		prefix:       "claude-opus-4-0",
-		deprecatedOn: "2026-04-14",
-		perSurface:   anthropicOperated("2026-06-15"),
-		replacement:  "claude-opus-4-8",
-		toConfirm:    []model.Gateway{model.GatewayVertex},
+		prefix:      "claude-opus-4-0",
+		perSurface:  anthropicOperated("2026-04-14", "2026-06-15"),
+		replacement: "claude-opus-4-8",
+		toConfirm:   []model.Gateway{model.GatewayVertex},
 	},
 	{
-		// Sonnet 4 (claude-sonnet-4-20250514 / alias claude-sonnet-4-0): the ONE
-		// entry whose per-surface divergence is verified (first-party 2026-06-15 vs
-		// Vertex 2026-09-14). The Bedrock date the authority did not publish is left
-		// ABSENT (to-confirm), never fabricated. The still-active 4.5/4.6 ids are
-		// shielded by the exempt carve-outs below + the current suppression.
-		prefix:       "claude-sonnet-4",
-		deprecatedOn: "2026-04-14",
-		perSurface: map[model.Gateway]string{
-			model.GatewayDirect:            "2026-06-15",
-			model.GatewayClaudePlatformAWS: "2026-06-15",
-			model.GatewayFoundry:           "2026-06-15",
-			model.GatewayVertex:            "2026-09-14",
-		},
-		replacement: "claude-sonnet-4-6",
-		current:     "claude-sonnet-4-6", // suppression only (exact id)
-		// "Bedrock" per the authority (no published date) ⇒ both modeled gateways.
-		toConfirm: []model.Gateway{model.GatewayBedrockLegacy, model.GatewayBedrockMantle},
+		// Sonnet 4 (claude-sonnet-4-20250514 / alias claude-sonnet-4-0): three
+		// operators, three dates. 4.5 has its own entry and 4.6 is shielded below.
+		prefix:      "claude-sonnet-4",
+		perSurface:  anthropicOperated("2026-04-14", "2026-06-15").bedrock("2026-04-14", "2026-10-14").vertex("", "2026-09-14"),
+		replacement: "claude-sonnet-5-5",
 	},
-	// Carve-outs: claude-sonnet-4-5 / claude-sonnet-4-6 (and their dated forms) are
-	// NOT on the deprecations page — these longer prefixes win the longest-prefix
-	// match so the claude-sonnet-4 family entry never marks an active id deprecated.
-	{prefix: "claude-sonnet-4-5", exempt: true},
+	// Carve-out: claude-sonnet-4-6 is active. This longer prefix wins the longest-prefix
+	// match so the claude-sonnet-4 family entry never marks it deprecated.
 	{prefix: "claude-sonnet-4-6", exempt: true},
 	{
-		// Deprecated 2026-06-09 per the model-deprecations.md note: "will be retired
-		// after claude-mythos-5 becomes available" (Mythos 5 GA'd 2026-06-09). The
-		// retirement date is unpublished → empty dates (announced, not scheduled).
-		prefix:       "claude-mythos-preview",
-		deprecatedOn: "2026-06-09",
-		perSurface:   anthropicOperated(""),
-		replacement:  "claude-mythos-5",
-	},
-
-	// --- Retired on the Anthropic-operated surfaces (requests FAIL there) ---
-	{
-		prefix:       "claude-3-7-sonnet",
-		deprecatedOn: "2025-10-28",
-		perSurface:   anthropicOperated("2026-02-19"),
-		replacement:  "claude-sonnet-4-6",
+		// Deprecated 2026-06-09; its retirement date is "to be announced".
+		prefix:      "claude-mythos-preview",
+		perSurface:  anthropicOperated("2026-06-09", ""),
+		replacement: "claude-mythos-5",
 	},
 	{
-		// Still served on Bedrock/Vertex (their dates unpublished → omitted).
-		prefix:       "claude-3-5-haiku",
-		deprecatedOn: "2025-12-19",
-		perSurface:   anthropicOperated("2026-02-19"),
-		replacement:  "claude-haiku-4-5-20251001",
-		toConfirm:    []model.Gateway{model.GatewayBedrockLegacy, model.GatewayBedrockMantle, model.GatewayVertex},
+		prefix:      "claude-3-7-sonnet",
+		perSurface:  anthropicOperated("2025-10-28", "2026-02-19").bedrock("2026-10-10", "2026-11-13").vertex("2025-11-11", "2026-05-11"),
+		replacement: "claude-sonnet-5-5",
 	},
 	{
-		prefix:       "claude-3-haiku",
-		deprecatedOn: "2026-02-19",
-		perSurface:   anthropicOperated("2026-04-20"),
-		replacement:  "claude-haiku-4-5-20251001",
+		// AWS's lifecycle page no longer lists it, so its date there is to-confirm.
+		prefix:      "claude-3-5-haiku",
+		perSurface:  anthropicOperated("2025-12-19", "2026-02-19").vertex("2026-01-05", "2026-07-05"),
+		replacement: "claude-haiku-4-5-20251001",
+		toConfirm:   []model.Gateway{model.GatewayBedrockLegacy},
 	},
 	{
-		prefix:       "claude-3-opus",
-		deprecatedOn: "2025-06-30",
-		perSurface:   anthropicOperated("2026-01-05"),
-		replacement:  "claude-opus-4-8",
+		prefix:      "claude-3-haiku",
+		perSurface:  anthropicOperated("2026-02-19", "2026-04-20").bedrock("2026-03-10", "2026-11-27").vertex("2026-02-23", "2026-08-23"),
+		replacement: "claude-haiku-4-5-20251001",
+	},
+	{
+		prefix:      "claude-3-opus",
+		perSurface:  anthropicOperated("2025-06-30", "2026-01-05").vertex("2025-06-30", "2025-08-01"),
+		replacement: "claude-opus-4-8",
 	},
 	{
 		// Covers both dated ids (20241022 and 20240620) — same schedule.
-		prefix:       "claude-3-5-sonnet",
-		deprecatedOn: "2025-08-13",
-		perSurface:   anthropicOperated("2025-10-28"),
-		replacement:  "claude-sonnet-4-6",
+		prefix:      "claude-3-5-sonnet",
+		perSurface:  anthropicOperated("2025-08-13", "2025-10-28").bedrock("2026-10-10", "2026-11-13").vertex("2025-08-20", "2026-02-19"),
+		replacement: "claude-sonnet-5-5",
 	},
 	{
-		prefix:       "claude-3-sonnet",
-		deprecatedOn: "2025-01-21",
-		perSurface:   anthropicOperated("2025-07-21"),
-		replacement:  "claude-sonnet-4-6",
+		prefix:      "claude-3-sonnet",
+		perSurface:  anthropicOperated("2025-01-21", "2025-07-21").bedrock("2026-10-10", "2026-11-27"),
+		replacement: "claude-sonnet-5-5",
 	},
 	{
-		// claude-2.0 / claude-2.1: retired per the deprecations page, but the
-		// deprecation/retirement dates and replacement were NOT in the verified
-		// capture (to-confirm) — modeled as a dateless registry hit, which the
-		// deny-closed evaluator reports as "deprecated", never a guessed "retired".
-		prefix:     "claude-2.",
-		perSurface: anthropicOperated(""),
+		// claude-2.0 / claude-2.1.
+		prefix:      "claude-2.",
+		perSurface:  anthropicOperated("2025-01-21", "2025-07-21"),
+		replacement: "claude-opus-4-8",
 	},
 }
 
 // lifecycleEntryFor resolves a model id to its lifecycle schedule entry by the
-// LONGEST matching prefix, applying the current-id and exempt suppressions. ok is
-// false when the model has no (effective) schedule — the common case.
+// LONGEST matching prefix. ok is false when the model has no schedule — the common case.
 func lifecycleEntryFor(modelID string) (retirementEntry, bool) {
 	id := strings.TrimSpace(modelID)
 	best := -1
@@ -231,9 +221,9 @@ func lifecycleEntryFor(modelID string) (retirementEntry, bool) {
 		return retirementEntry{}, false
 	}
 	e := retirementSchedule[best]
-	// An exempt carve-out, or the current same-family model, is not retiring: no
-	// schedule (so claude-sonnet-4-6 never reports its predecessor's sunset).
-	if e.exempt || (e.current != "" && id == e.current) {
+	// An exempt carve-out is not retiring: no schedule (so claude-sonnet-4-6 never
+	// reports its predecessor's sunset).
+	if e.exempt {
 		return retirementEntry{}, false
 	}
 	return e, true
@@ -242,20 +232,19 @@ func lifecycleEntryFor(modelID string) (retirementEntry, bool) {
 // RetirementsFor returns the per-surface lifecycle schedule for a model id, matched
 // by the longest family prefix. Empty when no schedule is known (the common case: a
 // model with no published sunset). Each entry is AsOf-stamped so a migration plan
-// can weigh staleness, and carries the deprecation date and the replacement
-// model-deprecations.md PUBLISHES as the recommended successor (no longer an
-// unmarked inference — the page names one per deprecated family).
+// can weigh staleness, and carries the deprecation date of THAT surface and the
+// published replacement.
 func RetirementsFor(modelID string) []modelprovider.ModelRetirement {
 	e, ok := lifecycleEntryFor(modelID)
 	if !ok {
 		return nil
 	}
 	out := make([]modelprovider.ModelRetirement, 0, len(e.perSurface))
-	for surface, date := range e.perSurface {
+	for surface, d := range e.perSurface {
 		out = append(out, modelprovider.ModelRetirement{
 			Surface:        surface,
-			DeprecatedOn:   e.deprecatedOn,
-			RetiresOn:      date,
+			DeprecatedOn:   d.deprecatedOn,
+			RetiresOn:      d.retiresOn,
 			ReplacementRef: e.replacement,
 			AsOf:           lifecycleAsOf,
 		})
@@ -293,7 +282,7 @@ const (
 // queried surface. Empty fields mean "not published" (ARCHITECTURE.md), never zero-values
 // invented by the evaluator.
 type LifecycleInfo struct {
-	// DeprecatedOn is the published deprecation date ("" = not published).
+	// DeprecatedOn is the queried surface's deprecation date ("" = not published for it).
 	DeprecatedOn string
 	// RetiresOn is the queried surface's retirement date ("" = not published for it).
 	RetiresOn string
@@ -314,8 +303,8 @@ func LifecycleStateFor(modelID string, surface model.Gateway, now time.Time) (Li
 		return LifecycleActive, LifecycleInfo{}
 	}
 	info := LifecycleInfo{
-		DeprecatedOn:   e.deprecatedOn,
-		RetiresOn:      e.perSurface[surface],
+		DeprecatedOn:   e.perSurface[surface].deprecatedOn,
+		RetiresOn:      e.perSurface[surface].retiresOn,
 		ReplacementRef: e.replacement,
 		AsOf:           lifecycleAsOf,
 	}
@@ -424,45 +413,53 @@ func (s *Source) emitLifecycleFindings(ctx context.Context, sink sdk.Sink, model
 	return nil
 }
 
-// RejectsSamplingParams reports whether a model rejects non-default temperature/
-// top_p/top_k with a 400 (ANT2-03 param-deprecation): Opus 4.7 and later, plus
-// Fable 5 and Mythos 5 (their 2026-06-09 launch page states sampling params are
-// rejected exactly like Opus 4.7+; claude-mythos-preview is NOT listed there and
-// stays false — fail-closed, only verified ids opt in). For Opus it parses the
-// minor version; a non-Opus or pre-4.7 id returns false. This is the signal the
-// inference client uses to WITHHOLD those params (pre-advice), and the catalog
-// uses to emit the informational deprecation finding — it is Anthropic's
-// deprecation, not a product bug, so it is surfaced, never silently
-// worked around.
+// RejectsSamplingParams reports whether a model rejects a non-default temperature/
+// top_p/top_k with a 400 (ANT2-03 param-deprecation): "Claude 4.7 and later models and
+// Claude Mythos Preview", in the words of the deprecations page. It is the signal the
+// inference client uses to WITHHOLD those params (pre-advice), and the catalog uses to
+// emit the informational deprecation finding — it is Anthropic's deprecation, not a
+// product bug, so it is surfaced, never silently worked around. An id that
+// names no version returns false.
 func RejectsSamplingParams(modelID string) bool {
 	id := strings.TrimSpace(modelID)
-	if strings.HasPrefix(id, "claude-fable-5") || strings.HasPrefix(id, "claude-mythos-5") {
+	if strings.HasPrefix(id, "claude-mythos-preview") {
 		return true
 	}
-	const p = "claude-opus-"
-	rest, ok := strings.CutPrefix(id, p)
-	if !ok {
-		return false
-	}
-	// rest looks like "4-7", "4-8", "5-0", possibly with a trailing date suffix.
-	parts := strings.SplitN(rest, "-", 3)
-	if len(parts) < 2 {
-		return false
-	}
-	major, err1 := strconv.Atoi(parts[0])
-	minor, err2 := strconv.Atoi(parts[1])
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	if major > 4 {
-		return true // Opus 5+
-	}
-	return major == 4 && minor >= 7 // Opus 4.7+
+	major, minor, ok := claudeVersion(id)
+	return ok && (major > 4 || major == 4 && minor >= 7)
 }
+
+// claudeVersion reads the version from "claude-<family>-<major>[-<minor>][-<date>]", the
+// form of every Claude id since Claude 4 (claude-opus-4-8, claude-sonnet-5,
+// claude-haiku-5-5-20261001). A snapshot date is not a minor version: claude-sonnet-5
+// and claude-sonnet-5-20260630 are both 5.0. ok is false for any other form, which
+// includes the older claude-3-5-sonnet.
+func claudeVersion(id string) (major, minor int, ok bool) {
+	rest, ok := strings.CutPrefix(id, "claude-")
+	if !ok {
+		return 0, 0, false
+	}
+	rest, _, _ = strings.Cut(rest, "@") // Google's form puts the date after an "@"
+	parts := strings.Split(rest, "-")
+	if len(parts) < 2 || isDigits(parts[0]) || !isVersionPart(parts[1]) {
+		return 0, 0, false
+	}
+	major, _ = strconv.Atoi(parts[1])
+	if len(parts) > 2 && isVersionPart(parts[2]) {
+		minor, _ = strconv.Atoi(parts[2])
+	}
+	return major, minor, true
+}
+
+// isVersionPart reports whether s is a major or minor version and not a snapshot date.
+func isVersionPart(s string) bool { return isDigits(s) && len(s) <= 2 }
+
+// samplingRejectors names, for people, the models RejectsSamplingParams answers true for.
+const samplingRejectors = "Claude 4.7 and later, Claude Mythos Preview"
 
 // samplingDeprecationFinding emits an informational PRE-ADVICE finding when the
 // declared catalog contains models that reject non-default temperature/top_p/top_k
-// (Opus 4.7+, Fable 5, Mythos 5) — so an operator migrating a model id is warned
+// (samplingRejectors) — so an operator migrating a model id is warned
 // BEFORE the 400, not after (ANT2-03). It is Anthropic's deprecation, not a product
 // bug: the finding informs, it does not claim a fix. It is independent
 // of any credential (declared knowledge), so it is emitted even in offline mode. ok
@@ -482,8 +479,8 @@ func samplingDeprecationFinding(at time.Time) (model.FindingReport, bool) {
 		Severity:    model.SeverityInfo,
 		SubjectKind: subjectModelLifecycle,
 		SubjectRef:  "sampling_params",
-		Title:       "Models reject non-default temperature/top_p/top_k (Opus 4.7+, Fable/Mythos 5) — withhold these params",
-		DetailHash:  redact.Hash("opus-4.7+/fable-5/mythos-5 reject temperature/top_p/top_k with 400; affected=" + strings.Join(affected, ",") + " (ANT2-03; Anthropic deprecation, not a product bug)"),
+		Title:       "Models reject non-default temperature/top_p/top_k (" + samplingRejectors + ") — withhold these params",
+		DetailHash:  redact.Hash("claude-4.7+/mythos-preview reject temperature/top_p/top_k with 400; affected=" + strings.Join(affected, ",") + " (ANT2-03; Anthropic deprecation, not a product bug)"),
 		OccurredAt:  at,
 	}, true
 }

@@ -23,17 +23,18 @@ AI Community。随后介绍许可证文件方式，适用于 Olivares AI Enterpr
 | 你购买的套餐 | 收到的内容 | 如何处理 |
 |---|---|---|
 | Olivares AI Community | 无需安装任何内容 | 已在运行——本页内容均不适用 |
-| Olivares AI Engineer 或 Olivares AI Business，自托管 | 单独一封邮件中的**激活密钥**（`OAI-…`），以及第二封包含许可证文件 `olivares-license.key` 和客户门户链接的邮件 | [用激活密钥激活](#用激活密钥激活)；许可证文件用于[许可证文件方式](#许可证文件方式) |
+| Olivares AI Engineer 或 Olivares AI Business，自托管 | 一封邮件，其中有你的**激活密钥**（`OAI-…`）、作为附件的许可证文件 `olivares-license.key` 和客户门户链接 | [用激活密钥激活](#用激活密钥激活)；许可证文件用于[许可证文件方式](#许可证文件方式) |
 | 按 Olivares AI Enterprise 合同使用的 Olivares AI Business | 按合同条款提供的**许可证文件**（`olivares-license.key`） | [许可证文件方式](#许可证文件方式) |
 
-激活密钥只显示一次。如果丢失，请在客户门户中打开 **Licenses** 并选择 **Rotate activation key**：门户会显示一次新
+激活密钥只在这封邮件中，我们无法再次发送。如果丢失，请在客户门户中打开 **Licenses** 并选择 **Rotate activation key**：门户会显示一次新
 密钥，旧密钥随即失效。除非你同时选择 **Also release active server**，否则许可证所在的服务器会继续持有它。切勿在
 命令行中传递密钥，也不要把它保存在不需要的文件里：下面的命令会以不回显的方式询问密钥。
 
 ## 用激活密钥激活
 
-`olivares activate` 随 Olivares AI Community 1.0.2<!-- release-fixed --> 提供。在更旧的服务器上，请先更新 Olivares AI Community
-（[从软件包安装](/zh/how-to/install-from-packages/#6-升级)），或使用[许可证文件方式](#许可证文件方式)。服务器需要能够
+`olivares activate` 随 Olivares AI Community 1.0.2<!-- release-fixed --> 提供。更旧版本的服务器（包括 1.0.0<!-- release-fixed -->）使用
+[许可证文件方式](#许可证文件方式)。如果你的软件包仓库已经提供 1.0.2<!-- release-fixed --> 或更高版本，可以先更新 Olivares AI Community
+（[从软件包安装](/zh/how-to/install-from-packages/#6-升级)），再用密钥激活。服务器需要能够
 通过出站 HTTPS 访问 `licenses.olivares.ai`，已授权软件包渠道也由它提供。
 
 在服务器上：
@@ -160,6 +161,15 @@ sudo olivares activate
   `docker exec -it olivares olivares activate`）。无需重启容器：该命令会自动在容器内将服务器重启到已授权构建
   （如果没有运行中的服务器进程，则在下一次启动时使用已授权构建）。该版本保存在数据卷中，详见 [Docker 与
   Compose](#docker-与-compose)。
+- **Kubernetes**（使用 Olivares AI Business 的 Helm chart）：无需运行 `olivares activate`。把密钥放入 Secret，并在
+  `license.activationKeySecret` 中指定。服务器会在首次启动时激活，步骤见
+  [在 Kubernetes 上快速上手](/zh/tutorials/getting-started/kubernetes/)。
+- **Olivares AI Server**：刷新许可软件包通道并启动 `olivares-edition.service`，由它安装 `olivares-business`。命令以
+  `Olivares AI Business is active on this Olivares AI Server.`（或 Engineer）结束。如果通道尚未提供该软件包，命令会说明
+  服务器仍在运行 Olivares AI Community、原因以及下一条命令；许可证已就位，服务器每六小时重试一次。
+
+退出码 `0` 表示许可证已在此服务器上就位。如果还需要切换到已授权构建，输出会给出下一步。切换失败时，命令以其他退出码结束
+并说明原因；许可证仍然就位，下次运行 `sudo olivares activate` 时无需密钥。
 
 也可以在控制台中操作：以系统管理员身份登录，打开 **设置 › 版本**，在 **使用许可证密钥激活** 下粘贴密钥并选择
 **激活并切换**（如果你的组织要求，还需进行二次验证）。在 deb 或 rpm 安装上，由 `olivares-edition-switch` 服务切换
@@ -178,14 +188,16 @@ sudo olivares license status --data-dir /var/lib/olivares
 如果许可证已在另一台服务器上激活，`activate` 不做任何更改并给出说明：请在那台服务器上释放它，或使用 `--transfer`
 将它迁移到这里（[将许可证迁移到另一台服务器](#将许可证迁移到另一台服务器)）。
 
-如果您转换了最初在 Olivares AI Community 上创建的 SQLite 存储，请参阅[从 Community 转换后启用 Channels、Inbox 和 Handoffs](#从-community-转换后启用-channelsinbox-和-handoffs)以创建两个本地密钥文件。
+如果您转换了最初在 Olivares AI Community 上创建的 SQLite 存储，请参阅[从 Community 转换后启用 Channels、Inbox 和 Handoffs](#从-community-转换后启用-channelsinbox-和-handoffs)，其中介绍了两个本地密钥文件。
 
 ## 后来添加许可证时需要开启的模块
 
-首次启动时已有 Olivares AI Engineer 或 Olivares AI Business 许可证的服务器会自动选择其版本的模块。最初在没有许可证的情况下
-安装的服务器（例如您后来激活的 Olivares AI Community 服务器）会保留原有的模块，因此新版本的模块可能仍处于关闭状态，其中包括
-`capabilities`、`skills`、`claude-policy`（托管策略文件）和 `eventing`（Webhook；Channels、Inbox 和 Handoffs 也需要它）。
-模块关闭时，控制台不显示其页面。
+服务器会自行开启其版本的模块：如果首次启动时已有许可证，就在首次启动时开启；如果最初在没有许可证的情况下安装（例如您后来激活的
+Olivares AI Community 服务器），则在通过 `olivares activate`、重新加载或重启获得许可证时开启。每个版本只执行一次，并且只会增加
+模块。您之后关闭的模块，在重启和续期后仍保持关闭。
+
+个别模块可能仍处于关闭状态：如果服务器在 1.0.5<!-- release-fixed --> 或更早版本时已有许可证，它会保留管理员改动过的选择；如果有会话正在运行，`eventing`
+（Webhook；Channels、Inbox 和 Handoffs 也需要它）会等到下次启动。模块关闭时，控制台不显示其页面。
 
 以管理员身份用 CLI 登录服务器并列出模块；`RUNNING` 列为 `off` 的就是已关闭的模块：
 
@@ -246,6 +258,27 @@ sudo zypper --non-interactive update olivares-business
 会显示这次重启。`olivares upgrade` 在软件包安装上会被拒绝（退出码 2）：`/usr/bin/olivares` 归软件包管理器管理。
 在二进制文件或容器安装上，`olivares upgrade --edition business` 使用激活自身的凭据获取更新，无需下载令牌。
 
+在出厂设置的系统上，任何更新都不会自行安装，安全版本也不例外。启用方法请参阅[自动更新](/zh/how-to/install-from-packages/#自动更新)。
+
+已授权软件包渠道保留当前版本和上一版本。如果上一版本不应再提供，则不会保留它。如需回退，请使用适用于你的系统的
+那一行，顺序与上文相同：
+
+```sh
+sudo apt-get install --allow-downgrades olivares-business=<previous-version>
+```
+
+```sh
+sudo dnf downgrade olivares-business-<previous-version>
+```
+
+```sh
+sudo zypper install --oldpackage olivares-business=<previous-version>
+```
+
+较旧的版本无法在已被较新版本迁移的数据库上启动。安装旧版本后，请按照[回滚](/zh/how-to/upgrade-and-rollback/#回滚)
+恢复升级前的备份。这些步骤不适用于 Olivares AI Server，
+它有自己的恢复流程。
+
 ## 将许可证迁移到另一台服务器
 
 同一时间许可证只在一台服务器上有效。
@@ -279,17 +312,20 @@ sudo olivares activate --transfer
 ## 返回 Olivares AI Community
 
 上文的 `sudo olivares deactivate`（许可证文件方式下为 `sudo olivares license uninstall --data-dir /var/lib/olivares --yes`）
-就是返回的方式：服务器继续以 Olivares AI Community 的功能运行，付费页面和路由返回 `403 edition_required`，你的数据保持
+就是返回的方式：服务器继续以 Olivares AI Community 的功能运行，付费路由对新建和修改返回 `403 edition_required`，你的数据保持
 原位。这两条命令都会自动关闭由许可证开启的附加模块（`licensed-defaults`），并在下次启动时将释放记录写入审计账本。如果
 `/etc/olivares/olivares.env` 中设置了 `OLIVARES_LICENSE` 或 `OLIVARES_LICENSE_PATH`，`olivares license uninstall`
 会拒绝执行，直到你删除该行。
+
+只要服务器仍在运行许可版构建，会存储数据的付费版本页面就仍可通过其自身地址打开：页面会标明所属版本、显示已存储的内容，
+并允许你删除它。只计算结果的页面（例如访问映射）只显示其版本名称。
 
 你手动启用、提升或配置的任何附加模块都会保持开启；只要其中任何一个仍有配置，Olivares AI Community 软件包就拒绝启动，以
 免有人误以为某项并未生效的保护正在生效。拒绝信息会列出每个附加模块、其配置位置（环境变量、`/etc/olivares/olivares.env`
 或激活清单），以及关闭它所需的准确命令 `sudo olivares enterprise disable <add-on> --data-dir /var/lib/olivares --yes`
 （或使用 `sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes` 关闭全部五个自助包，包含手动启用的
 自助附加模块，但不含 Enterprise 包附加模块）。该命令不需要许可证，保留已准备的配置，无需停止服务或启动引擎即可在数秒内完
-成；即使在写入中途被打断，清单仍可被服务正常读取。
+成；即使在写入中途被打断，清单仍可被服务正常读取。Olivares AI Community 二进制文件也有 `olivares enterprise disable`，因此在切换软件包后仍处于开启状态的附加组件，可以用服务器当时拥有的二进制文件关闭。在那里，它接受拒绝信息中列出的附加组件键，或 `full`（关闭激活清单中的所有附加组件，包括 Enterprise 包的附加组件）；它不接受预设名或包名（未开启的名称会报告为 `not on`），也从不开启任何内容。
 
 在 Olivares AI Server 上，移除许可证后运行 `sudo systemctl start olivares-edition.service` 即可完成切换；如果
 `/etc/olivares/olivares.env` 中仍有许可证变量、仍有手动启用的附加模块处于开启状态，或公共仓库只提供更旧的 Community
@@ -300,14 +336,15 @@ sudo olivares activate --transfer
 ```sh
 sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
 sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
 ```
 
-第一行适用于 Debian 和 Ubuntu，第二行适用于 AlmaLinux、Rocky Linux、RHEL 和 Fedora。在 openSUSE Leap 上，Olivares AI
-Community 是从经过验证的发布 `.rpm` 文件而非公共 `zypper` 仓库安装的，请先运行 `sudo zypper remove olivares-business`
-删除付费软件包，再安装相同版本经过验证的 `olivares` 发布 `.rpm`（[从软件包安装](/zh/how-to/install-from-packages/)）。数
-据目录和配置保持不变（在 openSUSE Leap 上，修改过的 `/etc/olivares/olivares.env` 会保存为
-`/etc/olivares/olivares.env.rpmsave`）；以后如需再次激活，运行 `sudo olivares activate`，许可证的默认附加模块也会重新
-开启。
+第一行适用于 Debian 和 Ubuntu，第二行适用于 AlmaLinux、Rocky Linux、RHEL 和 Fedora，第三行适用于 openSUSE Leap。
+如果 openSUSE Leap 服务器是从发布文件安装的，没有配置公共仓库，请先运行 `sudo zypper remove olivares-business`
+删除付费软件包，再安装相同版本经过验证的 `olivares` 发布 `.rpm`（[从软件包安装](/zh/how-to/install-from-packages/)）。
+数据目录和配置保持不变。在 openSUSE Leap 上，`zypper` 会先把你修改过的 `/etc/olivares/olivares.env` 保存为
+`/etc/olivares/olivares.env.rpmsave`，再由 `olivares` 软件包放回原处；如果之后该文件仍然存在，请从中复制你的设置。
+以后如需再次激活，运行 `sudo olivares activate`，许可证的默认附加模块也会重新开启。
 
 ## 卸载
 
@@ -320,9 +357,9 @@ Olivares AI Community 软件包时，它能基于保留的数据启动。然后�
 `sudo dnf remove olivares-business`，openSUSE Leap 上运行 `sudo zypper remove olivares-business`。与 Olivares AI Community
 一样，删除软件包会保留 `/var/lib/olivares`、其配置、审计账本和密钥，并停止和禁用服务；如果确实要删除它们，请参阅[卸载
 或迁移，不要猜测路径](/zh/how-to/install-from-packages/#7-卸载或迁移不要猜测路径)。在 rpm 系统（包括 openSUSE Leap）上，
-你修改过的配置文件会保留为 `/etc/olivares/olivares.env.rpmsave`，请从中把设置复制回去。以后在 Debian 和 Ubuntu 上重新安
-装软件包时，服务保持停止状态，`sudo systemctl enable --now olivares` 会基于保留的数据启动它；在 rpm 系统（包括 openSUSE
-Leap）上，软件包会像首次安装一样，基于这些数据启用并启动服务。
+你修改过的配置文件会保留为 `/etc/olivares/olivares.env.rpmsave`。以后重新安装软件包时，软件包会把该文件放回原处，
+并像首次安装一样，基于保留的数据启用并启动服务。在 Debian 和 Ubuntu 上，你禁用过的服务会保持禁用；如果当时没有运行，也会保持停止，直到你清除
+（purge）软件包。在 rpm 系统上，与其他软件包一样，删除软件包后这一选择不再保留。
 
 ## 许可证文件方式
 
@@ -379,19 +416,23 @@ curl -X POST .../v1/console/runtime/reload
 
 ……也可以使用控制台自身的重新加载控件。Alpine 命令会重启服务；其他命令会原地重新加载许可证。
 
-如果服务器已在运行许可版构建，并且仍使用默认的模块选择，重新加载还会选择您版本的模块。如果因此开启了 `eventing`，服务器会在没有
-会话运行时自行重启一次；如果有会话正在运行，则不会停止任何内容，新增的模块会在服务器下次启动时启动。重启服务同样会应用许可证，
-但不会选择这些模块：参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
+如果服务器已在运行许可版构建，重新加载还会开启您版本的模块。为了 `eventing`，服务器会在没有会话运行时自行重启一次；如果有会话正在
+运行，则不会停止任何内容：其他模块立即开启，`eventing` 会在服务器下次启动时启动。重启服务同样会开启这些模块：
+参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
 
 ### 引擎按什么顺序查找
 
-如果你已通过其他方式注入许可证，请注意，数据目录文件在四种来源中优先级**最低**。
-引擎按以下顺序解析，优先级从高到低：
+如果你已通过其他方式注入许可证，请注意哪个来源优先。引擎按以下顺序解析，优先级从高到低：
 
-1. `--license <path>`（或配置文件中的 `LicenseFile`）
-2. `OLIVARES_LICENSE_PATH=<path>`
-3. `OLIVARES_LICENSE=<blob>`——直接放在环境中的许可证
-4. `<data-dir>/license.key`——`license install` 写入的内容
+1. 启动引擎的命令中的 `--license <path>`
+2. 用密钥激活的服务器（`olivares activate`）上的 `<data-dir>/license.key`，由服务器自行续期该文件
+3. `OLIVARES_LICENSE_PATH=<path>`
+4. `OLIVARES_LICENSE=<blob>`——直接放在环境中的许可证
+5. 其他服务器上的 `<data-dir>/license.key`——`license install` 写入的内容
+
+只有 `--license` 优先于激活。`olivares activate` 会询问正在运行的服务器使用哪个许可证。如果其服务以
+`--license` 启动，激活会被保存但不会被使用：命令会说明这一点，指出该许可证文件，并以退出码 7 结束。
+请从启动服务器的命令中移除 `--license`，然后重启服务器。无需再次输入密钥。
 
 当 `license install` 能够发现某个 override 的优先级高于其即将写入的文件时，它就会**拒绝执行**：
 在这种 override 之下安装会留下一个引擎永远不会读取的文件，你会看到 exit 0，却没有任何变化。
@@ -399,7 +440,7 @@ curl -X POST .../v1/console/runtime/reload
 
 :::caution[此项拒绝能够看到和看不到的内容]
 该命令从**自身的进程环境**中读取 `OLIVARES_LICENSE_PATH` 和 `OLIVARES_LICENSE`。如果引擎已作为独立进程运行，
-传给该引擎的 `--license` flag（或配置中的 `LicenseFile` 条目）对它不可见——`install` 和 `uninstall`
+传给该引擎的 `--license` flag 对它不可见——`install` 和 `uninstall`
 本身根本不接受 `--license` flag。因此，在使用显式路径启动服务的主机上，这两个命令都可能
 成功退出，却没有改变引擎读取的任何内容。
 
@@ -435,7 +476,7 @@ sudo olivares license status --data-dir /var/lib/olivares
 `status` 还会在 `renewed_by` 字段和 `renewal_note` 句子中说明下一个付费周期如何送达此服务器。**设置 › 版本** 也会以 **Renewal** 显示相同信息。
 
 - `service`：此服务器自行向许可服务续期许可证。续订后的订阅无需新文件、无需重装也无需重启即可送达，无需任何操作。
-- `file`：此服务器上没有任何机制续期许可证。它未连接许可服务，或许可证来自数据目录外的 override。已安装文件在其 **Expires** 日期到期，每个新周期都会通过续期邮件发送新的许可证文件。请在该日期前安装。到期前 30 天起，所有管理员都会看到相应提醒。
+- `file`：此服务器上没有任何机制续期许可证。它未连接许可服务，或许可证来自数据目录外的 override。已安装文件在其 **Expires** 日期到期。在线购买的许可证，其续期邮件不附带文件：请在该日期前[用激活密钥激活此服务器](#用激活密钥激活)，之后它会自行续期许可证。合同许可证的每个新周期都是一个新的许可证文件；请在该日期前安装。到期前 30 天起，所有管理员都会看到相应提醒。
 
 ## 3 · Community → Business，原地切换
 
@@ -577,13 +618,13 @@ sudo olivares activate
 该命令会获取适用于你所在平台的已签名 Olivares AI Business 构建，并**离线验证签名**——遭篡改的制品会
 中止升级，正在运行的二进制文件保持原样——然后以原子方式完成替换，并保留上一个文件的
 备份。已授权构建与 Olivares AI Community 的版本号相同，因此即使你已在运行该版本，此命令同样有效。如果希望先查看
-计划而不执行，请先使用 `--check`，它会将此变更显示为 `edition: community -> enterprise`：
+计划而不执行，请先使用 `--check`，它会将此变更显示为 `edition: Community -> Business`：
 
 ```sh
 olivares upgrade --edition business --check
 ```
 
-重启服务。然后开启仍处于关闭状态的模块：参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
+重启服务。服务会在这次启动时开启您版本的模块。如果仍有模块处于关闭状态，请参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
 
 ### 开启 Business 模块
 
@@ -598,8 +639,9 @@ olivares enterprise enable <preset>
 该命令和预设名称是 Olivares AI Business 二进制文件所接受的写法。预设不是版本，也不与 Olivares AI Business 的四个能力系列一一对应。
 启用过程受到治理并会被审计：它会先显示 diff；任何需要机密或审查的模块都会进入
 暂存状态，而不是只启用一部分。`olivares enterprise status` 会报告哪些内容处于活动状态；在引擎所在主机上未登录时，请像许可证命令一样指定服务的数据目录：deb 或 rpm 安装上运行 `sudo olivares enterprise status --data-dir /var/lib/olivares`。
-这些命令**仅存在于 Olivares AI Business 二进制文件中**——如果 `olivares enterprise` 不是一个命令，
-说明你仍在运行 Olivares AI Community 构建，上述切换尚未发生。
+`olivares enterprise enable` 和 `olivares enterprise status` **仅存在于 Olivares AI Business 二进制文件中**——如果
+`olivares enterprise status` 不是一个命令，说明你仍在运行 Olivares AI Community 构建，上述切换尚未发生（Community
+二进制文件只有用于关闭附加组件的 `olivares enterprise disable`）。
 
 控制台也可以按系列执行同样的操作：**设置 › 版本** 视图列出每个系列及其已开启的模块数量。
 **开启** 会在应用前显示同样的 diff，**关闭** 会列出将要停止的模块。许可证不包含的系列，其
@@ -640,7 +682,7 @@ docker exec -it olivares olivares activate
 
 如果激活被拒绝，不会有任何改变：数据卷和运行中的服务器保持原样，命令会说明原因：
 
-- **密钥未被识别。** 请在许可证邮件或客户门户中核对密钥。
+- **密钥未被识别。** 请在许可证邮件中核对密钥。如果密钥已丢失或已被替换，请在客户门户的 **Licenses** 中选择 **Rotate activation key** 创建新密钥。
 - **许可证已在另一台服务器上激活。** 请在另一台服务器上运行 `olivares deactivate`，或在此处运行 `olivares activate --transfer`（30 天内最多转移 3 次）。
 - **无法连接许可证服务。** 容器需要能够访问 `https://licenses.olivares.ai`。网络可用后请重新运行命令。
 - **此版本的已授权构建不可用。** 许可证服务还没有与镜像版本对应的已授权构建。请稍后重新运行命令，或使用最新版本的镜像。
@@ -649,7 +691,7 @@ docker exec -it olivares olivares activate
 
 如需在此服务器上释放许可证，请运行 `docker exec -it olivares olivares deactivate`。之后服务器提供 Olivares AI Community 的功能，您的数据仍可读取。如需再次运行镜像自带的构建，请从数据卷中删除 `ota/` 并重启容器。
 
-如果您转换了最初在 Olivares AI Community 上创建的 SQLite 存储，请参阅[从 Community 转换后启用 Channels、Inbox 和 Handoffs](#从-community-转换后启用-channelsinbox-和-handoffs)以创建两个本地密钥文件。
+如果您转换了最初在 Olivares AI Community 上创建的 SQLite 存储，请参阅[从 Community 转换后启用 Channels、Inbox 和 Handoffs](#从-community-转换后启用-channelsinbox-和-handoffs)，其中介绍了两个本地密钥文件。
 
 ## 移除许可证
 
@@ -662,8 +704,11 @@ sudo olivares license uninstall --data-dir /var/lib/olivares --yes
 并且它也有相同的盲区：传给另一个进程中运行的引擎的 `--license` flag 对它不可见。这是控制台自身
 `DELETE /v1/console/license` 的离线一侧。
 
-移除许可证**不会禁用**你正在运行的任何内容。它只是撤回存证；在切换回原版本之前，
-Olivares AI Business 二进制文件仍会按 Olivares AI Business 二进制文件的方式运行。
+在通过密钥激活的服务器上，请改用 `sudo olivares deactivate`：执行 `license uninstall` 后，服务器会在约一小时内从许可证服务
+重新获得许可证。如果许可证已移除，但它启用的某个附加组件未能关闭，`license uninstall` 会以退出码 `7` 结束。
+
+没有许可证时，服务器继续以 Olivares AI Community 的功能运行：付费页面和路由返回 `403 edition_required`，
+你的数据保持原位。许可版构建会一直保留安装，直到你[把它换回去](#返回-olivares-ai-community)。
 
 ### 组织保存的限制继续有效
 
@@ -688,96 +733,25 @@ olivares governance restrictions lift folders --yes
 
 ## 从 Community 转换后启用 Channels、Inbox 和 Handoffs
 
-在新建的 SQLite 存储上，Engineer 和 Business 许可版构建会为 Channels、Inbox 和 Handoffs 创建两个密钥文件。最初在 Olivares AI Community 上创建的 SQLite 存储没有这两个文件，且引擎永远不会向已有存储添加它们：这三个模块保持关闭而会话仍可正常启动。在 `eventing` 模块开启期间，每次启动时日志都会提示，并且 `sudo olivares doctor` 会显示 `communication-keyrings` 警告。本节用于一次性创建这两个文件。以下命令适用于 deb 或 rpm 软件包安装。
+Channels、Inbox 和 Handoffs 需要数据目录（软件包安装为 `/var/lib/olivares`）中的两个密钥文件：`communication-content-keyring.json` 和 `communication-cursor-keyring.json`。最初作为 Olivares AI Community 安装的服务器没有这两个文件。Olivares AI Engineer 和 Olivares AI Business 会在 SQLite 上，于 `eventing` 模块开启后的首次启动时创建这两个文件。无需手动创建任何内容。较旧的版本不会创建它们：请[先更新](#更新到更高版本)。
 
-**请先开启 `eventing` 模块**：在 **设置 › 模块** 中开启，或以管理员身份登录后运行 `olivares modules on eventing`。这三个模块都需要它；在它关闭期间，日志和 `olivares doctor` 都不会提示缺少这些文件。它何时启动，参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
+**1. 开启 `eventing` 模块**：在 **设置 › 模块** 中开启，或以管理员身份登录后运行 `olivares modules on eventing`。这三个模块都需要它。它何时启动，参见[后来添加许可证时需要开启的模块](#后来添加许可证时需要开启的模块)。
 
-**仅当以下全部条件均满足时才创建新密钥：**
-
-- 存储为 SQLite，且最初在 Olivares AI Community 上创建；
-- Channels 从未在此服务器上正常工作过（无论任何版本或发行版）；
-- 数据目录（软件包安装为 `/var/lib/olivares`）中同时缺少 `communication-content-keyring.json` 和 `communication-cursor-keyring.json`；
-- `/etc/olivares/olivares.env` 未设置任何 `OLIVARES_COMMUNICATION_...` 变量，也未设置 `OLIVARES_KEY_WRAP`：只要设置了其中任意一项，引擎就不会使用数据目录中的文件。
-
-在任何其他情况下，或者如果您不确定，请不要创建密钥。使用旧密钥封装的消息无法用新密钥读取。请改为从备份恢复缺失的文件（参见本节末尾）。
-
-然后运行 `sudo journalctl -u olivares | grep 'staged and not activated'`。如果输出了任何内容，请不要创建密钥：此存储需要先进行激活，一旦放入密钥，服务器将拒绝所有会话。请联系 Olivares AI 支持。
-
-**1. 停止服务并创建备份。** 请将备份密码短语保存在仅 `root` 可读的文件中，并与备份包分开存放。
+**2. 检查服务器。**
 
 ```bash
-sudo systemctl stop olivares
-sudo install -d -m 0700 /var/backups/olivares
-sudo olivares dr backup \
-  --data-dir /var/lib/olivares \
-  --out /var/backups/olivares/before-channel-keys.drbundle \
-  --passphrase-file <passphrase-file>
-```
-
-**2. 以 `olivares` 账户创建这两个文件。** 该脚本仅需要 coreutils。如果任一文件已存在，它会停止而不做任何更改，且永远不会打印密钥。脚本会将每个密钥环写入其自身的 `mktemp` 临时暂存文件（`.communication-content-keyring.XXXXXX` 和 `.communication-cursor-keyring.XXXXXX`），权限设为 `0600`，分别硬链接到最终文件名，并在脚本的 `EXIT` trap 中删除这两个临时文件。
-
-```bash
-sudo -u olivares bash -euo pipefail <<'EOF'
-umask 077
-cd /var/lib/olivares
-if [ -e communication-content-keyring.json ] || [ -e communication-cursor-keyring.json ]; then
-  echo "ERROR: a communication keyring file already exists in /var/lib/olivares" >&2
-  exit 1
-fi
-ver="manual-$(date -u +%Y%m%d)-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
-tmp_content="$(mktemp ./.communication-content-keyring.XXXXXX)"
-tmp_cursor="$(mktemp ./.communication-cursor-keyring.XXXXXX)"
-cleanup_tmp() { rm -f "$tmp_content" "$tmp_cursor"; }
-trap cleanup_tmp EXIT
-{
-  printf '{\n  "format": "olivares.communication-content-keyring.v1",\n'
-  printf '  "current_seal_version": "%s-seal",\n' "$ver"
-  printf '  "current_digest_version": "%s-digest",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "version": "%s-seal", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" },\n'
-  printf '    { "version": "%s-digest", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_content"
-{
-  printf '{\n  "format": "olivares.communication-cursor-keyring.v1",\n'
-  printf '  "current_kid": "%s-cursor",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "kid": "%s-cursor", "key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_cursor"
-chmod 0600 "$tmp_content" "$tmp_cursor"
-ln "$tmp_content" communication-content-keyring.json
-if ! ln "$tmp_cursor" communication-cursor-keyring.json; then
-  rm -f communication-content-keyring.json
-  exit 1
-fi
-EOF
-sudo stat -c '%n mode=%a owner=%U:%G' \
-  /var/lib/olivares/communication-content-keyring.json \
-  /var/lib/olivares/communication-cursor-keyring.json
-```
-
-两行输出都必须以 `mode=600 owner=olivares:olivares` 结尾。
-
-**3. 启动服务并检查。**
-
-```bash
-sudo systemctl start olivares
 sudo olivares doctor
 ```
 
 引擎需要片刻才能响应。如果 `livez`、`readyz` 或 `store` 失败，请稍候并再次运行 `sudo olivares doctor`；只有当这三项均通过时，它关于 `communication-keyrings` 的结果才算数。
 
-`olivares doctor` 必须不再显示 `communication-keyrings`。然后打开 Channels，发送一条消息并读回，再启动一个会话。请务必启动一个会话：如果文件存在但引擎无法使用它们，引擎会拒绝所有会话。
+`olivares doctor` 不应显示 `communication-keyrings`。然后打开 Channels，发送一条消息并读回，再启动一个会话。
 
-**4. 创建并验证新的备份。** 新备份现在包含这两个密钥文件。请妥善保管：如果丢失文件且没有备份，它们封装的消息将无法再次读取。
+**3. 创建并验证新的备份。** 新备份现在包含这两个密钥文件。请妥善保管：如果丢失文件且没有备份，它们封装的消息将无法再次读取。请将备份密码短语保存在仅 `root` 可读的文件中，并与备份包分开存放。
 
 ```bash
 sudo systemctl stop olivares
+sudo install -d -m 0700 /var/backups/olivares
 sudo olivares dr backup \
   --data-dir /var/lib/olivares \
   --out /var/backups/olivares/after-channel-keys.drbundle \
@@ -788,9 +762,19 @@ sudo olivares dr verify \
 sudo systemctl start olivares
 ```
 
+**服务器何时不创建密钥。** 用一组密钥封装的消息无法用另一组密钥读取。因此服务器要么同时创建两个文件，要么都不创建，并且从不替换已有文件。在以下情况下不会创建：
+
+- 两个文件之一已经存在：请从备份恢复另一个文件；
+- 此服务器上已经有频道，包括已删除组织的频道：请从备份恢复这两个文件；
+- `/etc/olivares/olivares.env` 设置了 `OLIVARES_COMMUNICATION_...` 变量或 `OLIVARES_KEY_WRAP`：此时引擎不使用数据目录中的密钥文件；
+- 存储为 PostgreSQL，或者服务器只服务一个数据区域；
+- 存储尚未准备好使用频道：一旦有了密钥，服务器将拒绝所有会话。请联系 Olivares AI 支持。
+
+如果两个文件都不存在，且未设置上述变量，日志会说明原因：`sudo journalctl -u olivares -b | grep 'were not created'`。此时 `sudo olivares doctor` 会显示 `communication-keyrings` 警告。
+
 **如果此后会话被拒绝。** 引擎会启动，但 Channels、Inbox 和 Handoffs 保持关闭，且每个新会话都会以 HTTP `503` 和 `session communication readiness is not effective; launch denied` 失败。当仅存在两个文件之一、`olivares` 账户无法读取其中一个、其权限不是 `0400`、`0440`、`0600` 或 `0640`，或者文件为空或不是有效密钥环时，就会发生这种情况。此时 `sudo olivares doctor` 会以退出码 1 失败，并指出文件名和原因。日志中也会记录原因：`sudo journalctl -u olivares -b | grep 'custody is unavailable'`。如果 `olivares doctor` 仅警告文件有效但未就绪，且日志显示 `staged and not activated`，请按下方说明撤销更改并联系 Olivares AI 支持。
 
-**撤销（仅在尚未创建任何频道时）：** 停止服务，将两个文件移出 `/var/lib/olivares`，然后启动服务。会话将恢复启动，Channels 保持关闭。
+**撤销（仅在尚未创建任何频道时）：** 停止服务，将两个文件移出 `/var/lib/olivares`，然后启动服务。会话将恢复启动，Channels 保持关闭。如果存储已准备好使用频道，这次启动会重新创建这两个文件。
 
 **要从备份恢复缺失的密钥文件，** 请使用包含该文件的最新备份。以下命令会将备份解包到单独的目录，并仅复制回缺失的文件；它们不会覆盖已存在的密钥文件。如果文件存在但已损坏，请先将其移出 `/var/lib/olivares`。磁盘需要有足够空间存放存储和已注册文件夹的第二份副本。
 

@@ -44,6 +44,15 @@ CANDIDATE_ASSET_NAME = re.compile(
 POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_noarch\.rpm$")
 CANDIDATE_POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?)_linux_noarch\.rpm$")
 POLICY_PACKAGE = "olivares-selinux"
+DOCUMENTS_PACKAGE = "olivares-documents"
+DOCUMENTS_ASSET_NAME = re.compile(
+    r"^olivares-documents_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_"
+    r"(?P<asset_arch>amd64|arm64)\.(?P<format>deb|rpm)$"
+)
+CANDIDATE_DOCUMENTS_ASSET_NAME = re.compile(
+    r"^olivares-documents_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?)_linux_"
+    r"(?P<asset_arch>amd64|arm64)\.(?P<format>deb|rpm)$"
+)
 APPLIANCE_BASE_PACKAGE = "olivares-appliance-base"
 APPLIANCE_POLICY_PACKAGE = "olivares-appliance-selinux"
 APPLIANCE_BASE_ASSET_NAME = re.compile(
@@ -98,29 +107,68 @@ SERVER_ONLY_PACKAGES = frozenset({APPLIANCE_BASE_PACKAGE, APPLIANCE_POLICY_PACKA
 INVENTORIES = {
     "release": (
         *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        *((DOCUMENTS_PACKAGE, arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm")),
         (POLICY_PACKAGE, "noarch", "rpm"),
         (APPLIANCE_BASE_PACKAGE, "amd64", "rpm"),
         (APPLIANCE_POLICY_PACKAGE, "noarch", "rpm"),
     ),
     "community-release": (
         *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        *((DOCUMENTS_PACKAGE, arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm")),
         (POLICY_PACKAGE, "noarch", "rpm"),
     ),
     "community-paired": (
         *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        *((DOCUMENTS_PACKAGE, arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm")),
         (POLICY_PACKAGE, "noarch", "rpm"),
         (APPLIANCE_POLICY_PACKAGE, "noarch", "rpm"),
     ),
     "candidate": (
         ("olivares", "amd64", "deb"),
         ("olivares", "amd64", "rpm"),
+        (DOCUMENTS_PACKAGE, "amd64", "deb"),
+        (DOCUMENTS_PACKAGE, "amd64", "rpm"),
         (POLICY_PACKAGE, "noarch", "rpm"),
     ),
 }
+# The first release with olivares-documents. An older release (1.0.0 is in the channel, 1.0.5 is published) has none and
+# its published shapes name none, so the channel still reads, verifies and publishes it. From this release on, one that
+# lacks any of its documents packages is refused.
+DOCUMENTS_SINCE = (1, 0, 6)
+# What each index keeps of the release before the one it publishes, so that a host can go back to it by version
+# (apt-get install olivares=VERSION, dnf downgrade olivares, apk add olivares=VERSION). Neither the SELinux policies nor
+# the Server's packages are kept: olivares accepts any policy as new as its own or newer, and the policies of an
+# installed Server move together to the one version the index names.
+PREVIOUS_RELEASE_PACKAGES = ("olivares", DOCUMENTS_PACKAGE)
+PREVIOUS_RELEASE_FILE = "previous-release.json"
+RECORD_FIELDS = frozenset(
+    {"format", "asset", "asset_arch", "internal_arch", "repo_path", "sha256", "size", "version"}
+)
 COMMUNITY_BUILD_INVENTORY = (
     *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+    *((DOCUMENTS_PACKAGE, arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm")),
     (POLICY_PACKAGE, "noarch", "rpm"),
 )
+
+
+def release_key(version: str) -> tuple[int, ...]:
+    """The published version MAJOR.MINOR.PATCH as numbers, in release order."""
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+        raise ContractError(f"published version is not MAJOR.MINOR.PATCH: {version!r}")
+    return tuple(int(part) for part in version.split("."))
+
+
+def has_documents(version: str) -> bool:
+    """Whether the published release VERSION carries olivares-documents."""
+    return release_key(version) >= DOCUMENTS_SINCE
+
+
+def inventory_entries(version: str, inventory: str) -> tuple[tuple[str, str, str], ...]:
+    """INVENTORIES[inventory] as the release VERSION has it. A candidate is what the current tree builds."""
+    entries = INVENTORIES[inventory]
+    if inventory in PUBLISHED_CHANNEL_INVENTORIES and not has_documents(version):
+        return tuple(entry for entry in entries if entry[0] != DOCUMENTS_PACKAGE)
+    return entries
 
 
 def inventory_asset_name(
@@ -150,7 +198,7 @@ def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecor
     """Single source of truth for the published channel manifest matrix of INVENTORY."""
     if inventory not in PUBLISHED_CHANNEL_INVENTORIES:
         raise UnmeasurableError(f"not a published channel inventory: {inventory!r}")
-    entries = INVENTORIES[inventory]
+    entries = inventory_entries(version, inventory)
     rpm_arches = sorted(
         {INTERNAL_ARCHES["rpm"][arch] for _, arch, fmt in entries if fmt == "rpm" and arch != "noarch"}
     )
@@ -192,19 +240,20 @@ def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecor
     return tuple(sorted(rows, key=lambda row: (row.format, row.asset_arch, row.tree_arch, row.asset)))
 
 
-PUBLISHED_CHANNEL_RECORD_COUNTS: dict[str, int] = {
-    inv: len(published_record_specs("1.0.0", inv)) for inv in PUBLISHED_CHANNEL_INVENTORIES
-}
+def published_record_counts(version: str) -> dict[str, int]:
+    """The number of manifest rows of each published shape of VERSION."""
+    return {inv: len(published_record_specs(version, inv)) for inv in PUBLISHED_CHANNEL_INVENTORIES}
 
 
-def infer_published_inventory(record_count: int) -> str:
-    """Map a published manifest's package-row count to its exact inventory name, or fail closed."""
-    for inv, count in PUBLISHED_CHANNEL_RECORD_COUNTS.items():
+def infer_published_inventory(record_count: int, version: str) -> str:
+    """Map the package-row count of VERSION's published manifest to its exact inventory name, or fail closed."""
+    counts = published_record_counts(version)
+    for inv, count in counts.items():
         if count == record_count:
             return inv
-    allowed = ", ".join(f"{count} ({inv})" for inv, count in PUBLISHED_CHANNEL_RECORD_COUNTS.items())
+    allowed = ", ".join(f"{count} ({inv})" for inv, count in counts.items())
     raise ContractError(
-        f"published manifest has {record_count} package record(s); expected one of: {allowed}"
+        f"published manifest of {version} has {record_count} package record(s); expected one of: {allowed}"
     )
 
 
@@ -229,6 +278,48 @@ def manifest_record_tree_arch(channel: str, item: dict[str, object]) -> str:
             raise ContractError(f"unsafe APT repository package path: {repo_path!r}")
         return str(item.get("internal_arch", ""))
     raise ContractError(f"unknown manifest record format: {fmt!r}")
+
+
+def previous_record_specs(version: str) -> tuple[PublishedRecordSpec, ...]:
+    """The manifest rows a channel keeps of the release VERSION once a newer one is published."""
+    return tuple(
+        spec
+        for spec in published_record_specs(version, "community-release")
+        if spec.package_name in PREVIOUS_RELEASE_PACKAGES
+    )
+
+
+def check_previous_release(current: str, channel: str, value: object) -> tuple[str, list[dict[str, object]]]:
+    """VALUE, the ``previous`` field of CHANNEL's manifest of the release CURRENT, as its version and rows.
+
+    It is an older release, and exactly the rows previous_record_specs names, each at a path of this channel.
+    """
+    if not isinstance(value, dict) or set(value) != {"version", "packages"} or not isinstance(value["packages"], list):
+        raise ContractError("the previous release of a repository manifest is not a version and its packages")
+    version = str(value["version"])
+    if release_key(version) >= release_key(current):
+        raise ContractError(f"the previous release {version} is not older than {current}")
+    specs = {(spec.format, spec.asset, spec.tree_arch): spec for spec in previous_record_specs(version)}
+    seen: set[tuple[str, str, str]] = set()
+    for row in value["packages"]:
+        if not isinstance(row, dict) or set(row) != RECORD_FIELDS:
+            raise ContractError(f"a package row of the previous release {version} does not have the exact fields")
+        key = (str(row["format"]), str(row["asset"]), manifest_record_tree_arch(channel, row))
+        spec = specs.get(key)
+        if spec is None or key in seen:
+            raise ContractError(f"the previous release {version} has an unexpected or repeated package: {key[1]}")
+        seen.add(key)
+        if (
+            (row["asset_arch"], row["internal_arch"]) != (spec.asset_arch, spec.internal_arch)
+            or not SHA256.fullmatch(str(row["sha256"]))
+            or type(row["size"]) is not int
+            or row["size"] <= 0
+        ):
+            raise ContractError(f"the row of {key[1]} in the previous release {version} is malformed")
+    if seen != set(specs):
+        missing = sorted(asset for _, asset, _ in set(specs) - seen)
+        raise ContractError(f"the previous release {version} lacks {', '.join(missing)}")
+    return version, value["packages"]
 
 
 @dataclass(frozen=True)
@@ -262,6 +353,15 @@ class Package:
     obsoletes: tuple[str, ...] = field(default_factory=tuple)
 
 
+def apt_by_hash_path(index: str, sha256: str) -> str:
+    """The second name of an APT index, after its digest, which `Acquire-By-Hash: yes` tells apt to read.
+
+    The plain name is overwritten by every release, so a host can read the InRelease of one release and the index of
+    another. This name never changes: whichever InRelease a host has read, the index it names is there.
+    """
+    return f"{index.rpartition('/')[0]}/by-hash/SHA256/{sha256}"
+
+
 def regular_file(path: Path, label: str) -> None:
     if not path.is_file() or path.is_symlink():
         raise UnmeasurableError(f"{label} is missing, not regular, or is a symlink: {path}")
@@ -273,6 +373,36 @@ def digest_file(path: Path, algorithm: str = "sha256") -> str:
         while chunk := stream.read(1024 * 1024):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def read_documents_public_files(path: Path, arch: str) -> dict[str, str]:
+    """{SHA-256: path in the converter's tree} of the upstream files a release check admits in the olivares-documents
+    package of one architecture. The list is written from the pinned upstream archives, never by hand."""
+    regular_file(path, "list of public files")
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"{path.name}: expected a list of rows")
+    listed: dict[str, str] = {}
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"package", "arch", "origin", "files"}
+            or row["package"] != DOCUMENTS_PACKAGE
+            or row["arch"] not in ("amd64", "arm64")
+            or not isinstance(row["origin"], str)
+            or not re.search(r", sha256 [0-9a-f]{64}$", row["origin"])
+            or not isinstance(row["files"], dict)
+            or not row["files"]
+        ):
+            raise ValueError(f"{path.name}: malformed row")
+        for name, digest in row["files"].items():
+            if not name or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"{path.name}: malformed file entry")
+            if row["arch"] == arch:
+                listed[digest] = name
+    if not listed:
+        raise ValueError(f"{path.name}: no row for {arch}")
+    return listed
 
 
 def read_checksum_rows(path: Path) -> dict[str, str]:
@@ -478,7 +608,8 @@ def parse_apk(path: Path, common: dict[str, object]) -> Package:
     )
 
 
-def _parse_rpm_header(data: bytes, offset: int) -> tuple[dict[int, object], int]:
+def _rpm_header_entries(data: bytes, offset: int) -> tuple[list[tuple[int, int, object]], int]:
+    """Each (tag, type, value) of the header section at OFFSET in its order, and where the section ends."""
     if offset + 16 > len(data) or data[offset : offset + 4] != b"\x8e\xad\xe8\x01":
         raise ContractError(f"RPM header magic is absent at byte {offset}")
     count, store_size = struct.unpack_from(">II", data, offset + 8)
@@ -489,7 +620,7 @@ def _parse_rpm_header(data: bytes, offset: int) -> tuple[dict[int, object], int]
     end = store_start + store_size
     if end > len(data):
         raise ContractError("RPM header index/store is truncated")
-    values: dict[int, object] = {}
+    entries: list[tuple[int, int, object]] = []
     for number in range(count):
         tag, kind, relative, items = struct.unpack_from(">IIII", data, index_start + number * 16)
         position = store_start + relative
@@ -518,9 +649,43 @@ def _parse_rpm_header(data: bytes, offset: int) -> tuple[dict[int, object], int]
             value = data[position : position + items]
         else:
             raise UnmeasurableError(f"unsupported RPM tag type {kind} for tag {tag}")
-        if tag not in values:
-            values[tag] = value
+        entries.append((tag, kind, value))
+    return entries, end
+
+
+def _parse_rpm_header(data: bytes, offset: int) -> tuple[dict[int, object], int]:
+    entries, end = _rpm_header_entries(data, offset)
+    values: dict[int, object] = {}
+    for tag, _, value in entries:
+        values.setdefault(tag, value)
     return values, end
+
+
+# What an rpm header says of one build and not of the package: its own region, the build's time, host, rpm version,
+# changelog and cookie, the times of the files, and the digests of the payload, which those times change.
+RPM_BUILD_TAGS = frozenset({63, 1006, 1007, 1034, 1064, 1080, 1081, 1082, 1094, 5092, 5097})
+
+
+def is_policy_built_again(served: bytes, built: bytes) -> bool:
+    """Whether two rpms are one SELinux policy package built twice.
+
+    A policy keeps its version and release while it does not change, and every release builds it. The header names each
+    file by its digest and holds every dependency and script, so two builds of one package differ in RPM_BUILD_TAGS alone.
+    Each must carry the payload its own header names. The lead, which no signature covers, must be the same.
+    """
+    if served[:96] != built[:96]:
+        return False
+    packages = []
+    for data in (served, built):
+        if data[:4] != b"\xed\xab\xee\xdb":
+            raise ContractError("RPM package has no lead magic")
+        _, signature_end = _rpm_header_entries(data, 96)
+        entries, payload = _rpm_header_entries(data, (signature_end + 7) & ~7)
+        if [value for tag, _, value in entries if tag == 5092] != [[hashlib.sha256(data[payload:]).hexdigest()]]:
+            return False
+        packages.append([entry for entry in entries if entry[0] not in RPM_BUILD_TAGS])
+    names = [value for tag, _, value in packages[0] if tag == 1000]
+    return packages[0] == packages[1] and names in ([POLICY_PACKAGE], [APPLIANCE_POLICY_PACKAGE])
 
 
 def parse_rpm(path: Path, common: dict[str, object]) -> Package:
@@ -799,7 +964,7 @@ def load_release_packages(
     if inventory == "community-build":
         spec = COMMUNITY_BUILD_INVENTORY
     elif inventory in INVENTORIES:
-        spec = INVENTORIES[inventory]
+        spec = ()  # by version, once it is checked below
     else:
         raise UnmeasurableError(f"unknown package inventory: {inventory}")
     version_re = (
@@ -809,6 +974,7 @@ def load_release_packages(
     )
     if not re.fullmatch(version_re, version):
         raise UnmeasurableError("version must be MAJOR.MINOR.PATCH")
+    spec = spec or inventory_entries(version, inventory)
     if not artifact_dir.is_dir():
         raise UnmeasurableError(f"artifact directory is missing: {artifact_dir}")
     if (server_checksums is None) != (server_artifact_dir is None):
@@ -820,6 +986,7 @@ def load_release_packages(
     server_rows = read_checksum_rows(server_checksums) if server_checksums is not None else {}
 
     asset_re = CANDIDATE_ASSET_NAME if inventory == "candidate" else ASSET_NAME
+    documents_re = CANDIDATE_DOCUMENTS_ASSET_NAME if inventory == "candidate" else DOCUMENTS_ASSET_NAME
     policy_re = CANDIDATE_POLICY_ASSET_NAME if inventory == "candidate" else POLICY_ASSET_NAME
 
     # (filename, expected_pkg_name, asset_arch, fmt, source_rows, source_dir)
@@ -835,6 +1002,22 @@ def load_release_packages(
                         raise ContractError(f"duplicate native asset across checksum tables: {name}")
                     seen_names.add(name)
                     selected.append((name, "olivares", match.group("asset_arch"), match.group("format"), table, directory))
+                    continue
+                doc_match = documents_re.fullmatch(name)
+                if doc_match and doc_match.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate documents asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append(
+                        (
+                            name,
+                            DOCUMENTS_PACKAGE,
+                            doc_match.group("asset_arch"),
+                            doc_match.group("format"),
+                            table,
+                            directory,
+                        )
+                    )
                     continue
                 policy = policy_re.fullmatch(name)
                 if policy and policy.group("version") == version:
@@ -929,6 +1112,60 @@ def load_release_packages(
         max_unpaired_policy_evr=(max_unpaired_policy_evr if inventory == "community-release" else None),
     )
     return packages
+
+
+def package_record_version(package: Package) -> str:
+    """The version a manifest row records for PACKAGE."""
+    return f"{package.version}-{package.release}" if package.format == "rpm" else package.version
+
+
+def parse_previous_package(path: Path, row: dict[str, object], version: str) -> Package:
+    """The package file PATH as ROW of the previous release VERSION describes it, or refuse."""
+    asset = str(row["asset"])
+    regular_file(path, f"previous release package {asset}")
+    digest = digest_file(path)
+    if (digest, path.stat().st_size) != (row["sha256"], row["size"]):
+        raise ContractError(f"{asset} is not the file the signed manifest records for the previous release")
+    fmt = {"apt": "deb"}.get(str(row["format"]), str(row["format"]))
+    spec = next(spec for spec in previous_record_specs(version) if spec.asset == asset)
+    package = {"deb": parse_deb, "rpm": parse_rpm, "apk": parse_apk}[fmt](
+        path,
+        {
+            "source_name": asset,
+            "source_path": path,
+            "format": fmt,
+            "asset_arch": spec.asset_arch,
+            "sha256": digest,
+            "size": path.stat().st_size,
+        },
+    )
+    if (package.name, package.arch, _base_version(package), package_record_version(package)) != (
+        spec.package_name, spec.internal_arch, version, row["version"]
+    ):
+        raise ContractError(f"{asset} is {package.name} {package.version} {package.arch}, not what its row records")
+    return package
+
+
+def load_previous_release(directory: Path, current: str) -> tuple[str, list[Package]]:
+    """The previous release inspect-package-channel.py took from the live channel for the release CURRENT.
+
+    DIRECTORY holds PREVIOUS_RELEASE_FILE (the version and its rows of the signed stable manifest) and each file under
+    its asset name, as the channel serves it: an rpm keeps its published header signature.
+    """
+    source = directory / PREVIOUS_RELEASE_FILE
+    if not directory.is_dir() or directory.is_symlink():
+        raise UnmeasurableError(f"previous release directory is missing: {directory}")
+    regular_file(source, "previous release record")
+    try:
+        value = json.loads(source.read_text(encoding="utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ContractError(f"{PREVIOUS_RELEASE_FILE} is not readable JSON") from exc
+    version, rows = check_previous_release(current, "stable", value)
+    present = {path.name for path in directory.iterdir()}
+    wanted = {PREVIOUS_RELEASE_FILE, *(str(row["asset"]) for row in rows)}
+    if present != wanted:
+        raise ContractError(f"previous release directory is not exact: {sorted(present ^ wanted)}")
+    return version, [parse_previous_package(directory / str(row["asset"]), row, version) for row in rows]
 
 
 def rpm_tree_arches(packages: list[Package]) -> list[str]:

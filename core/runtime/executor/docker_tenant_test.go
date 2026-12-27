@@ -75,8 +75,8 @@ func TestDockerSavedTenantOwnership(t *testing.T) {
 		}
 	}
 	legacy := backend("")
-	daemon.seed("legacy-agent", "agent:1", true)
-	lp, err := legacy.Plan(ctx, Desired{SubjectRef: "legacy-agent", Image: "agent:1"}, cred)
+	daemon.seedForeign("legacy-agent", "agent:1", true)
+	lp, err := legacy.Plan(ctx, Desired{SubjectRef: "legacy-agent", Image: "agent:1", AppliedBefore: true}, cred)
 	if err != nil || !lp.Diff.Empty() {
 		t.Fatalf("legacy operator naming changed: %v %v", lp, err)
 	}

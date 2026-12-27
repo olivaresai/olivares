@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -285,7 +286,7 @@ func ssrfSafeClient() *http.Client {
 	}
 	return &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext}),
+		Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext})),
 	}
 }
 

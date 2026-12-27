@@ -63,7 +63,7 @@ func adminAddressCmd() *cobra.Command {
 			if changing && !yes {
 				return sessionCLIUsage("this changes the address the server serves at its next start: pass --yes")
 			}
-			eng, err := auditBoot(cmd, dataDir, engine, dsn)
+			eng, err := storeBoot(cmd, dataDir, engine, dsn)
 			if err != nil {
 				return err
 			}
@@ -71,6 +71,9 @@ func adminAddressCmd() *cobra.Command {
 			ctx := cmd.Context()
 			var op auth.Principal
 			if changing {
+				if err := requireStoreWriter(eng); err != nil {
+					return err
+				}
 				if op, err = requireLocalActor(viaCLIAdminAddress, actorFlag, reasonFlag); err != nil {
 					return err
 				}
@@ -157,7 +160,7 @@ func adminAddressCmd() *cobra.Command {
 			}, result)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().IntVar(&port, "port", 0, "save this console port; 0 goes back to the deployment's (8443 by default)")
 	cmd.Flags().BoolVar(&revert, "revert-certificate", false, "set an uploaded certificate aside and serve the server's own authority again")

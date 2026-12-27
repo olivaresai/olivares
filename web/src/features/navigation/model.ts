@@ -107,8 +107,9 @@ let navViewList: readonly FeatureView[] | undefined
 /**
  * The views navigation may list: the registry's, each followed by the page that yields its
  * address to it (registry YIELDED_VIEWS), which takes its place where it does not open at the
- * edition held here (useStandIn, places.ts). One address is one entry: isListed lists the page
- * that yields only where the view it yields to is not listed.
+ * edition held here (useStandIn, places.ts). A page that yields from an address of its own is
+ * already one of the registry's. One subject is one entry: isListed lists the page that yields
+ * only where the view it yields to is not listed.
  *
  * Read on first use, never while this module loads. The registry gathers every views.tsx, and
  * a view's preload imports its page, which reaches this module (an internal design note (not shipped) → the
@@ -119,7 +120,7 @@ let navViewList: readonly FeatureView[] | undefined
 export function navViews(): readonly FeatureView[] {
   navViewList ??= FEATURE_VIEWS.flatMap((v) => {
     const standIn = YIELDED_VIEWS.get(v.id)
-    return standIn ? [v, standIn] : [v]
+    return standIn && !viewById(standIn.id) ? [v, standIn] : [v]
   })
   return navViewList
 }
@@ -145,8 +146,8 @@ export function isAuthorized(view: FeatureView, gate: ViewGate): boolean {
  * A view navigation OFFERS: one the principal may open, except a second door into a
  * screen whose own entry it can already open (`doorTo`). The 26.10.1 review found
  * Sessions, Observe sessions and Operate sessions for one screen. A page that yields its
- * address (`yieldsTo`) is listed only where the view it yields to is not: one entry per
- * address.
+ * place (`yieldsTo`) is listed only where the view it yields to is not: one entry per
+ * subject.
  */
 export function isListed(view: FeatureView, gate: ViewGate): boolean {
   if (!isAuthorized(view, gate)) return false

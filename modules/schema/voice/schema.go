@@ -70,12 +70,12 @@ const (
 	ColReqModelRef   = "requested_model_ref"
 	ColReqProviRef   = "requested_provider_ref"
 	ColDecPolicyRef  = "policy_ref"
-	ColOp            = "op"             // "open_request" | "open" | "close"
+	ColOp            = "op"             // "open_request" | "open" | "close" | "observed"
 	ColPolicyVerdict = "policy_verdict" // "allowed" | "denied" | "no_policy"
 	ColPlanHash      = "plan_hash"
 	ColApprovalRef   = "approval_ref"
 	ColGateStatus    = "gate_status"
-	ColOpStatus      = "op_status" // requested | blocked | dispatched | declared_not_opened | failed
+	ColOpStatus      = "op_status" // requested | blocked | dispatched | declared_not_opened | failed | recorded
 	ColDispatchRef   = "dispatch_ref"
 	ColActor         = "actor" // REAL principal — never the system actor
 	ColActorKind     = "actor_kind"
@@ -139,26 +139,26 @@ func Register(reg store.ExtensionRegistry) error {
 		Fields: []model.FieldSpec{
 			{Name: ColSessionRef, Kind: model.KindText, Principal: pdeclNoneSessionRef},
 			{Name: ColAgentRef, Kind: model.KindText, Indexed: true, Principal: pdeclNoneAgentRef},
-			{Name: ColModelRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneModelRef},
-			{Name: ColProviderRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneProviderRef},
-			{Name: ColPrincipalRef, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
-			{Name: ColPolicyRef, Kind: model.KindText, Nullable: true, Principal: pdeclNonePolicyRef},
-			{Name: ColLanguageCode, Kind: model.KindText, Nullable: true, Principal: model.None("a BCP-47 language tag reported by telemetry, only rendered: events.go:33, sessions.go:126, dto.go:61")},
-			{Name: ColUserTurns, Kind: model.KindInt},
-			{Name: ColAgentTurns, Kind: model.KindInt},
-			{Name: ColDurationMS, Kind: model.KindInt},
-			{Name: ColLatencyCount, Kind: model.KindInt},
-			{Name: ColLatencySumMS, Kind: model.KindInt},
-			{Name: ColLatencyMaxMS, Kind: model.KindInt},
-			{Name: ColGoverned, Kind: model.KindBool},
+			{Name: ColModelRef, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneModelRef},
+			{Name: ColProviderRef, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneProviderRef},
+			{Name: ColPrincipalRef, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclActorRef},
+			{Name: ColPolicyRef, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNonePolicyRef},
+			{Name: ColLanguageCode, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: model.None("a BCP-47 language tag reported by telemetry, only rendered: events.go:33, sessions.go:126, dto.go:61")},
+			{Name: ColUserTurns, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColAgentTurns, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColDurationMS, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColLatencyCount, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColLatencySumMS, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColLatencyMaxMS, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColGoverned, Kind: model.KindBool, Held: model.HeldFills},
 			{Name: ColFirstEventAt, Kind: model.KindTimestamp},
-			{Name: ColLastEventAt, Kind: model.KindTimestamp, Indexed: true},
-			{Name: ColClosedReason, Kind: model.KindText, Nullable: true, Principal: model.None("a close-reason label reported by telemetry, only rendered: sessions.go:127, dto.go:72")},
-			{Name: ColTranscriptRef, Kind: model.KindText, Nullable: true, Principal: model.None("a SHA-256 digest of an external transcript locator: sessions.go:129, helpers.go:182")},
-			{Name: ColTransport, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("a transport label, only ever the constant \"sip\": calls.go:23, calls.go:386")},
-			{Name: ColCallRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("a provider call id, only rendered: calls.go:387, dto.go:75")},
-			{Name: ColFromRedacted, Kind: model.KindText, Nullable: true, Principal: pdeclNoneSIPMasked},
-			{Name: ColToRedacted, Kind: model.KindText, Nullable: true, Principal: pdeclNoneSIPMasked},
+			{Name: ColLastEventAt, Kind: model.KindTimestamp, Indexed: true, Held: model.HeldGrows},
+			{Name: ColClosedReason, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: model.None("a close-reason label reported by telemetry, only rendered: sessions.go:127, dto.go:72")},
+			{Name: ColTranscriptRef, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: model.None("a SHA-256 digest of an external transcript locator: sessions.go:129, helpers.go:182")},
+			{Name: ColTransport, Kind: model.KindText, Nullable: true, Indexed: true, Held: model.HeldFills, Principal: model.None("a transport label, only ever the constant \"sip\": calls.go:23, calls.go:386")},
+			{Name: ColCallRef, Kind: model.KindText, Nullable: true, Indexed: true, Held: model.HeldFills, Principal: model.None("a provider call id, only rendered: calls.go:387, dto.go:75")},
+			{Name: ColFromRedacted, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneSIPMasked},
+			{Name: ColToRedacted, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneSIPMasked},
 		},
 		Indexes: []model.IndexSpec{{
 			Name:    "voice_session_uniq",
@@ -200,17 +200,17 @@ func Register(reg store.ExtensionRegistry) error {
 			{Name: ColReqModelRef, Kind: model.KindText, Principal: pdeclNoneModelRef},
 			{Name: ColReqProviRef, Kind: model.KindText, Principal: pdeclNoneProviderRef},
 			{Name: ColDecPolicyRef, Kind: model.KindText, Nullable: true, Principal: pdeclNonePolicyRef},
-			{Name: ColOp, Kind: model.KindText, Indexed: true, Principal: model.None("a ledger operation, a closed set: policies.go:22-26")},
+			{Name: ColOp, Kind: model.KindText, Indexed: true, Principal: model.None("a ledger operation, a closed set: policies.go:23-29")},
 			{Name: ColPolicyVerdict, Kind: model.KindText, Principal: model.None("a policy verdict, a closed set: policies.go:43-46")},
 			{Name: ColPlanHash, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("a SHA-256 plan digest: policies.go:310, helpers.go:182")},
 			{Name: ColApprovalRef, Kind: model.KindText, Nullable: true, Principal: model.None("an approval id issued by the approval gate and echoed back to it: policies.go:334, policies.go:354")},
 			{Name: ColGateStatus, Kind: model.KindText, Principal: model.None("an approval-gate status, a closed set: ports.go:26-34")},
-			{Name: ColOpStatus, Kind: model.KindText, Indexed: true, Principal: model.None("an operation status, a closed set: policies.go:28-40")},
+			{Name: ColOpStatus, Kind: model.KindText, Indexed: true, Principal: model.None("an operation status, a closed set: policies.go:32-45")},
 			{Name: ColDispatchRef, Kind: model.KindText, Nullable: true, Principal: model.None("the dispatcher's handle for the opened session or the provider call id: policies.go:394, calls.go:353")},
 			{Name: ColActor, Kind: model.KindText, Principal: pdeclActorRef},
 			{Name: ColActorKind, Kind: model.KindText, Principal: pdeclNoneActorKind},
 			{Name: ColDetailHash, Kind: model.KindText, Nullable: true, Principal: model.None("a SHA-256 digest of the outcome detail: policies.go:578, helpers.go:182")},
-			{Name: ColResult, Kind: model.KindText, Nullable: true, Principal: model.None("a short outcome summary written by the open and call paths, only rendered: policies.go:581, dto.go:167")},
+			{Name: ColResult, Kind: model.KindText, Nullable: true, Principal: model.None("a short outcome summary written by the open and call paths, or the label telemetry reported over a held one, only rendered: policies.go:581, dto.go:167")},
 			{Name: ColOccurredAt, Kind: model.KindTimestamp, Indexed: true},
 		},
 	})

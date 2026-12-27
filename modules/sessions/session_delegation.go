@@ -231,9 +231,21 @@ type AgentStartGrant struct {
 	Branch          string
 	RunOn           string
 	Release         func()
+	// Ask is what a person asked to approve the start reads of it: it names the starting
+	// session, and the caller adds the tool called and the prompt (AgentStartAsked).
+	Ask AgentStartAsk
 	// secretEnv are the vault secrets the starting session holds, the most the started
 	// session may receive (agentBound).
 	secretEnv []SecretEnvRef
+}
+
+// AgentStartAsk is a start as the person who approves it reads it: the session that starts
+// another, the tool it called and the prompt it gives. It is shown, never judged or run.
+type AgentStartAsk struct{ RunRef, Title, Tool, Prompt string }
+
+// agentStartAskOf names the starting session rec.
+func agentStartAskOf(rec model.Record) AgentStartAsk {
+	return AgentStartAsk{RunRef: rec.String(colRunRef), Title: firstSet(rec.String(colRunName), rec.String(colRunTitle))}
 }
 
 // StartTerms are the permission mode and template of a start that asks for the mode asked ("" for
@@ -457,15 +469,21 @@ type agentLaunch struct {
 	templateID      string
 	templateVersion int64
 	own             bool
+	// starts marks a start; folder is then the registered folder the starting session works
+	// in, "" when it has none (startsElsewhere).
+	starts bool
+	folder string
+	ask    AgentStartAsk
 }
 
 // WithAgentStart holds the server's own launch request for an admitted agent start to its
 // grant: the launch refuses settled terms wider than the starting session holds (agentBound),
 // whatever gave them (a department's default template, a grant), and a template edited between
 // the admission and the launch (409), as it refuses one edited after a governed approval
-// (ExpectedTemplateVersion). Only the server sets it; no request on the wire can.
+// (ExpectedTemplateVersion). A start in a registered folder other than the starting session's
+// waits for a person (startsElsewhere). Only the server sets it; no request on the wire can.
 func WithAgentStart(ctx context.Context, grant AgentStartGrant) context.Context {
-	launch := agentLaunch{bound: agentBound{mode: grant.PermissionMode, secretEnv: grant.secretEnv}}
+	launch := agentLaunch{bound: agentBound{mode: grant.PermissionMode, secretEnv: grant.secretEnv}, starts: true, folder: grant.WorkspaceRef, ask: grant.Ask}
 	if grant.TemplateID != "" && grant.TemplateVersion > 0 {
 		launch.templateID, launch.templateVersion = grant.TemplateID, grant.TemplateVersion
 	}
@@ -504,6 +522,33 @@ func AgentStartTemplateVersion(ctx context.Context, id string) int64 {
 	return 0
 }
 
+// AgentStartAsked is what the agent's start ctx carries says of itself to the person who
+// approves it; false when ctx carries none, or one whose caller did not say.
+func AgentStartAsked(ctx context.Context) (AgentStartAsk, bool) {
+	launch, ok := agentLaunchOf(ctx)
+	return launch.ask, ok && launch.ask.Tool != ""
+}
+
+// startsElsewhere reports whether ctx carries an agent's start in the registered folder
+// workspaceRef that is not the starting session's own. A session works in the folder its
+// person started it in: whatever it read there may ask for a session anywhere its launcher
+// may start one, so a person approves that start first (LaunchIntent.StartedOutside).
+func startsElsewhere(ctx context.Context, workspaceRef string) bool {
+	launch, ok := agentLaunchOf(ctx)
+	return ok && launch.starts && workspaceRef != "" && workspaceRef != launch.folder
+}
+
+// startsElsewhereQueued is the folder a start that waited for its approval was asked about
+// (LaunchIntent.StartedOutside), read from the question its row kept: the request that asked
+// it is gone. One that cannot be read refuses the start.
+func startsElsewhereQueued(rec model.Record) (string, error) {
+	var asked struct{ StartedOutside string }
+	if err := json.Unmarshal([]byte(rec.String(colRunQueuedIntent)), &asked); err != nil {
+		return "", conflictErr("what this start waited for can no longer be read; start the session again")
+	}
+	return asked.StartedOutside, nil
+}
+
 // refuseBeyondAgentStart refuses a session an agent starts whose settled terms (the template
 // and the department's default, the profile, the grants on the launcher) exceed what the
 // starting session holds. A launch no agent asked for is not judged here.
@@ -522,11 +567,16 @@ func refuseBeyondAgentStart(ctx context.Context, p *CreateRunParams) error {
 // session's message, or its own wake) on terms it did not run under: a template edited since it
 // last ran (or whose revision it never recorded), a mode wider than it ran or than the sending
 // session's, a secret the sending session does not hold. A built-in template's terms are the product's and no person edits them: they are not
-// pinned. A resume no agent asked for is not judged here.
+// pinned. A session whose start waited for a person and that never ran is started by its
+// person, not by a message: stopped before the answer, it would run unapproved. A resume no
+// agent asked for is not judged here.
 func refuseBeyondAgentResume(ctx context.Context, rec model.Record, tpl templateDTO, p *CreateRunParams) error {
 	launch, ok := agentLaunchOf(ctx)
 	if !ok {
 		return nil
+	}
+	if rec.String(colApprovalRef) != "" && rec.String(colStartedAt) == "" {
+		return conflictErr("that session waited for a person's approval to start and never ran: ask its person to start it, or start a new one")
 	}
 	bound := launch.bound
 	if launch.own {
@@ -568,7 +618,7 @@ func (m *Module) AdmitAgentStart(ctx context.Context, tenant model.TenantID, ses
 		WorkspaceRef: sender.String(colWorkspaceRef), ProfileRef: sender.String(colRunProfileID),
 		PermissionMode: sender.String(colPermissionMode), Isolation: sender.String(colIsolation),
 		Transport: sender.String(colTransport), Branch: sender.String(colRunWorktreeBranch), RunOn: sender.String(colRunOn),
-		Depth: 1, Release: release,
+		Depth: 1, Release: release, Ask: agentStartAskOf(sender),
 	}
 	if grant.secretEnv, err = decodeSecretEnv(sender.String(colRunSecretEnv)); err != nil {
 		release()
@@ -924,9 +974,10 @@ func (m *Module) agentAwaitsApproval(tenant model.TenantID, rec model.Record) {
 // the engine's own shutdown and the idle policy tell nobody (the session is resumable and
 // its last turn was already told). A requested stop also stops the sessions agents started
 // below it, whoever asked (its launcher, an administrator, a policy, an emergency stop): they
-// acted for a session that no longer runs.
-func (m *Module) agentRunSettled(tenant model.TenantID, rec model.Record, requested bool, reason string) {
-	if m.Data == nil || rec == nil || reason == engineStoppedReason || reason == idlePolicyReason {
+// acted for a session that no longer runs. revoked goes with that stop: what took this session
+// from its launcher takes those.
+func (m *Module) agentRunSettled(tenant model.TenantID, rec model.Record, requested bool, reason string, revoked SessionRevocationCause) {
+	if m.Data == nil || rec == nil || stoppedByTheEngine(reason) || reason == idlePolicyReason {
 		return
 	}
 	event := agentEventCompleted
@@ -943,7 +994,7 @@ func (m *Module) agentRunSettled(tenant model.TenantID, rec model.Record, reques
 		if !requested {
 			return
 		}
-		if _, err := m.CancelAgentTree(ctx, tenant, runRef, model.ActorSystem, model.ActorSystem); err != nil {
+		if _, err := m.CancelAgentTree(withRevocation(ctx, revoked), tenant, runRef, model.ActorSystem, model.ActorSystem); err != nil {
 			m.warnf("sessions: a session's agent-started sessions were not all stopped", "run_ref", runRef, "err", redactErr(err))
 		}
 	})

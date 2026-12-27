@@ -83,6 +83,8 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
       'agentops',
       // The cockpit: a person's own sessions at work at once.
       'sessionsInWork',
+      // Recurring session schedules: the sessions a person has started on a cadence.
+      'sessionSchedules',
       'workspace-templates',
       // AI tools: the tools a session runs (install, sign in), beside Providers.
       'agent-tools',
@@ -445,10 +447,11 @@ export interface FeatureView {
   /**
    * How wide the document is when the view is framed as one: `doc` is the 920 px column
    * of a page that reads as a list (AI tools), `form` the 760 px column of a page that is
-   * one form (the first run), absent is the 1240 px page. Read by the shell
-   * (components/layout/page-frames.tsx) and nowhere else.
+   * one form (the first run), `full` the width there is, for a board of cards (the cockpit);
+   * absent is the 1240 px page. Read by the shell (components/layout/page-frames.tsx) and
+   * nowhere else.
    */
-  readonly column?: 'doc' | 'form'
+  readonly column?: 'doc' | 'form' | 'full'
   /** Hide from the sidebar while staying routable and RBAC-guarded — for a view
    * reached only by deep link (session-viewer sets it: its path is parameterized,
    * so navigating to the literal path would 404). Honoured by `viewsByGroup` AND
@@ -456,16 +459,18 @@ export interface FeatureView {
    * filter it. */
   hideInNav?: boolean
   /**
-   * GIVING WAY ON ONE ADDRESS (CONCEPT.md §1.3: Seguridad › Postura is `/security`, C).
-   * The id of a view of a higher edition that takes this view's path when the build holds
-   * it: a Community page answers an address in the Community console, while a tree that
-   * holds the placed folder answers it with the placed page. The registry drops the view
-   * that yields (BUILTIN_VIEWS), the guide's console dump does the same
-   * (scripts/guide-docs/console-dump.mjs), and two views on one path without it are a red
-   * census (registry.yields.test.ts). Where the placed page does not open at the edition
-   * held here, the view that yields stands in for it, at the address and in the navigation
-   * (YIELDED_VIEWS): a Community page is never refused by edition. A plain literal, so the
-   * VIEWS list stays plain.
+   * GIVING WAY TO A FULLER PAGE (CONCEPT.md §1.3: Seguridad › Postura is `/security`, C).
+   * The id of a view of a higher edition that takes this view's place in the navigation when
+   * the build holds it, in this tree or among the pages the paid build adds (./extensions).
+   * Where that view does not open at the edition held here, the view that yields stands in
+   * for it, at its address and in the navigation (YIELDED_VIEWS).
+   *
+   * On one path (the posture page on `/security`) the two are never mounted at once: the
+   * registry drops the view that yields (yieldWhereHeld), the guide's console dump does the
+   * same (scripts/guide-docs/console-dump.mjs), and two views on one path without it are a
+   * red census (registry.yields.test.ts). A view with a path of its own (the stored budgets,
+   * which yield to Cost & FinOps) stays mounted there, for its links and for a person who may
+   * open only it. A plain literal, so the VIEWS list stays plain.
    */
   yieldsTo?: string
   /** The registry id of the view whose screen this one mounts under its own permission
@@ -668,35 +673,30 @@ export const BUSINESS_ONLY_VIEW_IDS: readonly string[] = Object.values(
   .flat()
   .map((view) => view.id)
 
-/** Modules above Community that omit a `title` in core/modulespec/modules.json (keeping
- * their own refusal handlers) so module-spec.gen.ts leaves them out of PLACED_MODULES,
- * yet whose console entries still take their edition placement. */
-const OWN_PLACED_MODULES: Readonly<
-  Record<string, { edition: PaidEdition; readsBelow: boolean }>
-> = {
-  finops: { edition: 'business', readsBelow: true },
-}
-
 /** The placement of each built-in view's module in the module spec (core/modulespec
  * `edition`, `reads_below`): the route gate's own, so a view never copies it. */
 const SPEC_PLACEMENT = new Map(
   Object.entries(CONSOLE_ENTRIES).flatMap(([module, views]) => {
     const placement = Object.hasOwn(PLACED_MODULES, module)
       ? PLACED_MODULES[module]
-      : Object.hasOwn(OWN_PLACED_MODULES, module)
-        ? OWN_PLACED_MODULES[module]
-        : undefined
+      : undefined
     return placement ? views.map((id) => [id, placement] as const) : []
   }),
 )
 
-/** The views of this build, without each one that yields its path (`yieldsTo`) to a view
- * the build holds. Exported for the census (registry.yields.test.ts). */
-export function yieldWhereHeld<T extends { id: string; yieldsTo?: string }>(
+type YieldingView = { id: string; path: string; yieldsTo?: string }
+
+/** `views`, without each one that yields its own path (`yieldsTo`) to a view the build
+ * holds: one of them, or one the paid build adds. Exported for the census
+ * (registry.yields.test.ts). */
+export function yieldWhereHeld<T extends YieldingView>(
   views: readonly T[],
+  added: readonly YieldingView[] = [],
 ): T[] {
-  const held = new Set(views.map((view) => view.id))
-  return views.filter((view) => !(view.yieldsTo && held.has(view.yieldsTo)))
+  const held = new Map([...views, ...added].map((view) => [view.id, view.path]))
+  return views.filter(
+    (view) => !view.yieldsTo || held.get(view.yieldsTo) !== view.path,
+  )
 }
 
 /** Every `features/<dir>/views.tsx`, so a new view is registered by its own directory
@@ -726,6 +726,7 @@ const BUILTIN_VIEWS = yieldWhereHeld(
       }),
     ),
   ].flat(),
+  FEATURE_EXTENSIONS,
 )
   .sort((a, b) => a.order - b.order)
   .map((view) => {
@@ -735,32 +736,6 @@ const BUILTIN_VIEWS = yieldWhereHeld(
       : view
   })
 
-/** The Community views this tree declares but does not mount, each keyed by the placed view
- * the tree holds and it yields its path to (`yieldsTo`). Where that view does not open at the
- * edition held here, this one stands in for it, at its address and in its place in the
- * navigation (useStandIn, navigation/places.ts). The Community console, which withholds the
- * placed folder, mounts it as its own. */
-export const YIELDED_VIEWS: ReadonlyMap<string, FeatureView> = new Map(
-  Object.values(
-    import.meta.glob<readonly ViewEntry[]>('./*/views.tsx', {
-      eager: true,
-      import: 'VIEWS',
-    }),
-  )
-    .flat()
-    .filter(
-      (view) =>
-        view.yieldsTo !== undefined &&
-        BUILTIN_VIEWS.some((held) => held.id === view.yieldsTo),
-    )
-    .map((view) => [view.yieldsTo!, Object.freeze(view)] as const),
-)
-
-/** Their ids. Their labels still ship: the Community console mounts them. */
-export const YIELDED_VIEW_IDS: readonly string[] = [
-  ...YIELDED_VIEWS.values(),
-].map((view) => view.id)
-
 // Consumers share these permission-bearing records. Seal both the registry and
 // each record before export so an alias cannot replace an authority declaration.
 // Edition views (./extensions) follow every built-in view, in the order the extension
@@ -768,6 +743,32 @@ export const YIELDED_VIEW_IDS: readonly string[] = [
 export const FEATURE_VIEWS: readonly FeatureView[] = Object.freeze(
   [...BUILTIN_VIEWS, ...FEATURE_EXTENSIONS].map((view) => Object.freeze(view)),
 )
+
+/** Each view that yields its place (`yieldsTo`) to a view this build holds, keyed by that
+ * view. Where that view does not open at the edition held here, this one stands in for it, at
+ * its address and in its place in the navigation (useStandIn, navigation/places.ts). A
+ * Community view that yields its own path is not mounted beside it (yieldWhereHeld), so it is
+ * read from its folder; the Community console, which withholds the placed one, mounts it. */
+export const YIELDED_VIEWS: ReadonlyMap<string, FeatureView> = new Map(
+  [
+    ...Object.values(
+      import.meta.glob<readonly ViewEntry[]>('./*/views.tsx', {
+        eager: true,
+        import: 'VIEWS',
+      }),
+    ).flat(),
+    ...FEATURE_VIEWS,
+  ].flatMap((view) =>
+    view.yieldsTo && FEATURE_VIEWS.some((held) => held.id === view.yieldsTo)
+      ? [[view.yieldsTo, Object.freeze(view)] as const]
+      : [],
+  ),
+)
+
+/** Their ids. Their labels still ship: the Community console mounts them. */
+export const YIELDED_VIEW_IDS: readonly string[] = [
+  ...YIELDED_VIEWS.values(),
+].map((view) => view.id)
 
 /** Cost navigation uses the installed edition's path and permission together. Cost is
  * Business's (features/finops): a console without that folder has no cost view,

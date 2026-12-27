@@ -417,6 +417,13 @@ func checkSourceKind(def model.SourceDef) []string {
 		}
 		return problems
 	}
+	if isDocumentKind(def.Kind) {
+		// Same refusal the reconciler gives when it wires a document source.
+		if err := checkDocumentSettings(def.Config); err != nil {
+			problems = append(problems, err.Error())
+		}
+		return problems
+	}
 	if _, ok := buildInProcSource(def.Kind); !ok {
 		return append(problems, unsupportedSourceKindReason(def.Kind))
 	}
@@ -740,13 +747,18 @@ func sourcesValidateCmd() *cobra.Command {
 
 // --- test --------------------------------------------------------------------
 
-// sourceTestReport is the answer to "does this source actually answer?".
+// sourceTestReport is the answer to "is this source set up, and does it answer?".
+// Answered keeps its published meaning, the test found no fault; Contacted says what that is
+// worth: true, the source itself answered; false, only its settings were tried and nothing was
+// contacted. It is absent when the test failed and when it cannot know (a third party's plugin).
+// Reason says why the test failed, or what a document source that has nothing to read lacks.
 // Persisted is serialized for the same reason as in the plan: a probe that also
 // wrote would be a very expensive surprise, so the report states it.
 type sourceTestReport struct {
 	Name      string      `json:"name"`
 	Kind      string      `json:"kind"`
 	Answered  bool        `json:"answered"`
+	Contacted *bool       `json:"contacted,omitempty"`
 	Reason    string      `json:"reason,omitempty"`
 	Detail    string      `json:"detail,omitempty"`
 	Check     sourceCheck `json:"check"`
@@ -761,22 +773,31 @@ func sourcesTestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "test",
-		Short:       "Open the source for real to prove it answers, then close it; nothing is wired or written",
-		Long: "test is the verb that goes to the network. It resolves the source's secret references,\n" +
-			"builds the connector exactly as the engine would, and calls Open — which the SDK defines as\n" +
-			"the configuration-validation point, so a missing setting, a bad credential and an\n" +
-			"unreachable target all surface here. Then it closes it again. Nothing is wired into a\n" +
-			"running engine and nothing is persisted.\n\n" +
+		Short:       "Open the source with its settings, then close it, and say whether it was contacted; nothing is wired or written",
+		Long: "test resolves the source's secret references, builds the connector exactly as the engine\n" +
+			"would and opens it with its settings, so a missing or malformed setting surfaces here. Then\n" +
+			"it closes it again. Nothing is wired into a running engine and nothing is persisted.\n\n" +
+			"Whether the source itself is contacted depends on the connector, and the answer says it:\n" +
+			"  ANSWERED           the source was contacted and answered. A document source is: test\n" +
+			"                     reads its first documents, and says what the vendor answered when it\n" +
+			"                     refused the sign-in. So is one whose connector has a check of its own.\n" +
+			"  SETTINGS COMPLETE  the connector took its settings and nothing was contacted: a wrong\n" +
+			"                     address or a refused credential shows only at the engine's first read.\n" +
+			"  NOTHING TO READ    no setting of a document source says what to read, so nothing was\n" +
+			"                     contacted. The answer names the setting that is missing.\n" +
+			"  OPENED             a third party's plugin opened; test cannot tell what it contacted.\n" +
+			"With -o json, \"contacted\" is true for the first, false for the next two and absent for\n" +
+			"the last.\n\n" +
 			"The offline checks run FIRST: a definition the store would refuse is never dialed.\n\n" +
 			"By default the connector's own error is REPLACED by a generic reason, because that message\n" +
 			"was produced against the RESOLVED configuration and can carry credential material into a\n" +
 			"terminal, a ticket or a CI log. Pass --show-connector-error when you need it and accept that.\n\n" +
-			"Exit code 5 (conflict) if the definition would be refused before dialing; 6 (server) if the\n" +
-			"source did not answer.",
-		Example: `  # Does the persisted source still answer?
+			"Exit code 5 (conflict) if the definition would be refused before it is opened; 6 (server) if\n" +
+			"the connector could not be opened or the source did not answer.",
+		Example: `  # Are the persisted source's settings complete, and does it answer?
   olivares sources test --name vault-prod --data-dir /var/lib/olivares
 
-  # Would it answer with the address I am about to set? (nothing is written)
+  # And with the address I am about to set? (nothing is written)
   olivares sources test --name vault-prod --config addr=https://vault.internal:8200`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -811,7 +832,7 @@ func sourcesTestCmd() *cobra.Command {
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
-			rep.Answered, rep.Reason, rep.Detail = probeSource(ctx, eng.sourceReconciler, def, showConnectorError)
+			rep.Answered, rep.Contacted, rep.Reason, rep.Detail = probeSource(ctx, eng.sourceReconciler, def, showConnectorError)
 			if rerr := renderOut(cmd, func(out io.Writer) error { return writeSourceTest(out, rep) }, rep); rerr != nil {
 				return rerr
 			}
@@ -821,7 +842,7 @@ func sourcesTestCmd() *cobra.Command {
 			return nil
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addSourceEditFlags(cmd, &e)
 	_ = cmd.MarkFlagRequired("name")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Second,
@@ -835,16 +856,26 @@ func sourcesTestCmd() *cobra.Command {
 // prepared source is ALWAYS discarded: for a plugin kind, preparing it launched a
 // subprocess, and a probe that leaked one per invocation would be worse than the
 // missing verb it replaces.
-func probeSource(ctx context.Context, sr *sourceReconciler, def model.SourceDef, showDetail bool) (answered bool, reason, detail string) {
+func probeSource(ctx context.Context, sr *sourceReconciler, def model.SourceDef, showDetail bool) (answered bool, contacted *bool, reason, detail string) {
+	if isDocumentRow(def) {
+		// The test reads the source's own documents, so an answer is the source's, unless its
+		// settings name nothing to read.
+		if answered, reason, detail = probeDocumentSource(ctx, sr, def, showDetail); answered {
+			reason = nothingToRead(def)
+			reached := reason == ""
+			contacted = &reached
+		}
+		return answered, contacted, reason, detail
+	}
 	ps, cfg, rejection := sr.prepare(ctx, def)
 	if rejection != "" {
-		return false, rejection, ""
+		return false, nil, rejection, ""
 	}
 	if ps == nil {
 		// Every production branch of defaultPrepare returns either a prepared source
 		// or a reason, never neither — but prepare is a field a test can replace, and
 		// a nil dereference here would report a crash where the answer is "no answer".
-		return false, "the connector could not be prepared, and no reason was given", ""
+		return false, nil, "the connector could not be prepared, and no reason was given", ""
 	}
 
 	// The probe runs on its own goroutine and the deadline is enforced HERE, not
@@ -873,7 +904,7 @@ func probeSource(ctx context.Context, sr *sourceReconciler, def model.SourceDef,
 		defer ps.Discard()
 	case <-ctx.Done():
 		ps.Discard()
-		return false, "the connector did not answer within --timeout (it was not wired, and any subprocess it started was killed)", ""
+		return false, nil, "the connector did not answer within --timeout (it was not wired, and any subprocess it started was killed)", ""
 	}
 	if err != nil {
 		// Same genericization the live apply path uses (applyErrReason): the message
@@ -882,25 +913,60 @@ func probeSource(ctx context.Context, sr *sourceReconciler, def model.SourceDef,
 			detail = err.Error()
 		}
 		if errors.Is(err, runtime.ErrSourceOpenFailed) {
-			return false, "the connector could not be opened with the supplied configuration", detail
+			return false, nil, "the connector could not be opened with the supplied configuration", detail
 		}
 		if errors.Is(err, runtime.ErrSourceDidNotAnswer) {
-			return false, "the source did not answer with the supplied configuration (it opened, and the call that contacts it failed)", detail
+			return false, nil, "the source did not answer with the supplied configuration (it opened, and the call that contacts it failed)", detail
 		}
-		// NOT the same fact as "it did not answer": the source DID open. Reported
+		// NOT the same fact as "it did not answer": the connector DID open. Reported
 		// separately so an operator does not go hunting a connectivity problem.
-		return false, "the connector opened but did not shut down cleanly (the source answered)", detail
+		return false, nil, "the connector opened but did not shut down cleanly", detail
 	}
-	return true, "", ""
+	// What the host launches from a third party's plugin row does not say whether its Open
+	// reached anything; the connectors this product ships reach nothing there.
+	if reached := ps.ProbeContacts(); reached || def.Plugin == nil {
+		contacted = &reached
+	}
+	return true, contacted, "", ""
+}
+
+// probeDocumentSource is probeSource for a knowledge document source. As there, the deadline
+// is enforced here, not inside the connector.
+func probeDocumentSource(ctx context.Context, sr *sourceReconciler, def model.SourceDef, showDetail bool) (answered bool, reason, detail string) {
+	type result struct {
+		reason string
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		reason, err := sr.probeDocument(ctx, def)
+		done <- result{reason, err}
+	}()
+	select {
+	case r := <-done:
+		if showDetail && r.err != nil {
+			detail = r.err.Error()
+		}
+		return r.reason == "", r.reason, detail
+	case <-ctx.Done():
+		return false, "the connector did not answer within --timeout (it was not wired)", ""
+	}
 }
 
 func writeSourceTest(out io.Writer, rep sourceTestReport) error {
 	writeSourceCheck(out, rep.Check)
-	if rep.Answered {
-		fmt.Fprintf(out, "source %q (%s): ANSWERED — the connector opened with this configuration and was closed again\n", rep.Name, rep.Kind)
-	} else {
-		fmt.Fprintf(out, "source %q (%s): DID NOT ANSWER — %s\n", rep.Name, rep.Kind, rep.Reason)
+	said := "DID NOT ANSWER — " + rep.Reason
+	switch {
+	case rep.Answered && rep.Contacted == nil:
+		said = "OPENED — the plugin opened with this configuration and was closed again; this test cannot tell whether it contacted its source"
+	case rep.Answered && *rep.Contacted:
+		said = "ANSWERED — the source was contacted with this configuration, and closed again"
+	case rep.Answered && rep.Reason != "":
+		said = "NOTHING TO READ — " + rep.Reason + "; the connector opened with this configuration and was closed again, and nothing was contacted"
+	case rep.Answered:
+		said = "SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted"
 	}
+	fmt.Fprintf(out, "source %q (%s): %s\n", rep.Name, rep.Kind, said)
 	if rep.Detail != "" {
 		fmt.Fprintf(out, "  connector detail (--show-connector-error): %s\n", rep.Detail)
 	}

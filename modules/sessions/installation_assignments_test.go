@@ -71,6 +71,10 @@ func (a fixtureToolAssignment) reaches(tenant model.TenantID, person auth.Princi
 		(!a.credential.IsZero() && person.Kind == auth.KindToken && a.credential == person.CredID)
 }
 
+func (fixtureToolAssignment) Forbidden(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return false, nil
+}
+
 func (a fixtureToolAssignment) Assigned(_ context.Context, tenant model.TenantID, person auth.Principal, profile string) (bool, error) {
 	for grant := &a; grant != nil; grant = grant.prior {
 		if slices.Contains(grant.profiles, profile) && grant.reaches(tenant, person) {

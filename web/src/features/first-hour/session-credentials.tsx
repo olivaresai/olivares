@@ -5,7 +5,7 @@
 // MANAGED CREDENTIALS FOR A SESSION. A tenant administrator picks the
 // managed credentials (credential/…) the session may use, by name. The value is
 // sealed for the tenant: the engine's broker hands the session a helper that
-// uses it (an SSH agent, a database proxy), and no read ever returns one.
+// uses it (an SSH gateway, a database proxy), and no read ever returns one.
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'

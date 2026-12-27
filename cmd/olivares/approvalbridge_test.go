@@ -6,13 +6,19 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
@@ -363,6 +369,158 @@ func TestConfiguredApprovalBridgeSessionLaunchBindsSession(t *testing.T) {
 	}
 }
 
+// A change an approval policy classified is recorded by the engine's own proposer even where a
+// service credential is configured: the class decides which policy governs the request, so no
+// credential may say it. With no proposer to record it the request is refused, not opened as a
+// change of no class.
+func TestConfiguredApprovalBridgeRecordsAClassifiedChangeThroughTheEngine(t *testing.T) {
+	h := newHarness(t)
+	b := buildBridge(t, h, h.mintBoundToken(t, "editor"))
+	h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
+	service, tenant := h.set.gov.EngineApprovals(), model.TenantID(h.tenantA)
+	ask := func(change approvalcore.Change) (string, string, error) {
+		ref, status, _, err := b.GateUnspentForChange(t.Context(), tenant, "gitpublish.push", "gitpublish.target", "target", "plan-"+change.Class, "Push a commit.", "user:asks", change)
+		return ref, status, err
+	}
+	billing := approvalcore.Change{LaunchedBy: "user:launcher", Class: governance.ChangeClassSensitive, Paths: []string{"billing/charge.go"}}
+	if ref, status, err := ask(billing); err == nil || ref != "" || status != "" {
+		t.Fatalf("a classified change nothing can record = %q %q %v, want it refused", ref, status, err)
+	}
+	if waiting, _, err := service.List(t.Context(), tenant, "gitpublish.push", nbPending, ""); err != nil || len(waiting) != 0 {
+		t.Fatalf("a refused request was opened all the same: %+v %v", waiting, err)
+	}
+
+	b.UseLocalProposer(service)
+	ref, status, err := ask(billing)
+	if err != nil || status != nbPending {
+		t.Fatalf("a classified change = %q %q %v, want it waiting", ref, status, err)
+	}
+	got, err := service.Read(t.Context(), tenant, ref)
+	if err != nil || got.ChangeClass != billing.Class || !slices.Equal(got.ChangePaths, billing.Paths) || got.LaunchedBy != billing.LaunchedBy || got.SessionRef != "" {
+		t.Fatalf("the request = %+v %v, want the class, the paths and the launcher, and no session", got, err)
+	}
+	if again, _, err := ask(billing); err != nil || again != ref {
+		t.Fatalf("the same change asked again = %q %v, want the request that waits, %q", again, err, ref)
+	}
+	// A change of no class is asked as before, by the credential.
+	plain, status, err := ask(approvalcore.Change{})
+	if err != nil || status != nbPending || plain == ref {
+		t.Fatalf("a change of no class = %q %q %v, want a request of its own", plain, status, err)
+	}
+	if got, err := service.Read(t.Context(), tenant, plain); err != nil || got.ChangeClass != "" || got.LaunchedBy != "" {
+		t.Fatalf("its request = %+v %v, want no class and no launcher", got, err)
+	}
+}
+
+// An approval is reused only for what it was opened for. Beside its subject that is the session,
+// who launched it, the class and the paths: one that differs in any of them is another request's,
+// which is neither answered with it nor kept from its own by it. It holds from the memo, from the
+// stored approvals and after a restart, for the engine's own proposer and a service credential.
+func TestApprovalBridgeReusesOnlyTheApprovalOfTheSameChange(t *testing.T) {
+	for _, configured := range []bool{false, true} {
+		t.Run(map[bool]string{false: "in process", true: "with a service credential"}[configured], func(t *testing.T) {
+			h := newHarness(t)
+			h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
+			token := h.mintBoundToken(t, auth.RoleEditor)
+			_, approver := h.createApprover(t, "approver-same@bridge.test") // the credential is the administrator's
+			start := func() *approvalBridge {
+				if !configured {
+					return localDefaultBridge(t, h, h.h)
+				}
+				b := buildBridge(t, h, token)
+				b.UseLocalProposer(h.set.gov.EngineApprovals())
+				return b
+			}
+			tenant := model.TenantID(h.tenantA)
+			session, other := "osn_"+model.NewID().String(), "osn_"+model.NewID().String()
+			charge, refund := []string{"billing/charge.go"}, []string{"billing/refund.go"}
+			requests := []struct {
+				name   string
+				change approvalcore.Change
+			}{
+				{"names nothing", approvalcore.Change{}},
+				{"a class", approvalcore.Change{LaunchedBy: "user:ana", Class: governance.ChangeClassSensitive, Paths: charge}},
+				{"other paths", approvalcore.Change{LaunchedBy: "user:ana", Class: governance.ChangeClassSensitive, Paths: refund}},
+				{"another class", approvalcore.Change{LaunchedBy: "user:ana", Class: governance.ChangeClassCode, Paths: charge}},
+				{"another launcher", approvalcore.Change{LaunchedBy: "user:bea", Class: governance.ChangeClassSensitive, Paths: charge}},
+				{"no launcher", approvalcore.Change{Class: governance.ChangeClassSensitive, Paths: charge}},
+				{"a session", approvalcore.Change{SessionRef: session, LaunchedBy: "user:ana"}},
+				{"another session", approvalcore.Change{SessionRef: other, LaunchedBy: "user:ana"}},
+				{"a session another person launched", approvalcore.Change{SessionRef: session, LaunchedBy: "user:bea"}},
+				{"a session with a class", approvalcore.Change{SessionRef: session, LaunchedBy: "user:ana", Class: governance.ChangeClassSensitive, Paths: charge}},
+			}
+			b := start()
+			ask := func(change approvalcore.Change) (string, string) {
+				t.Helper()
+				ref, status, _, err := b.GateUnspentForChange(t.Context(), tenant, "gitpublish.push", "gitpublish.target", "target", "plan", "Push a commit.", "user:asks", change)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ref, status
+			}
+			own, opened := map[string]string{}, map[string]string{}
+			for _, r := range requests {
+				ref, status := ask(r.change)
+				if status != nbPending || opened[ref] != "" {
+					t.Fatalf("%s = %q %q, which %q opened: want a request of its own", r.name, ref, status, opened[ref])
+				}
+				own[r.name], opened[ref] = ref, r.name
+			}
+			for _, when := range []string{"asked again", "asked again after a restart"} {
+				for _, r := range requests {
+					if ref, status := ask(r.change); ref != own[r.name] || status != nbPending {
+						t.Fatalf("%s, %s = %q %q, want the request it opened, %q", r.name, when, ref, status, own[r.name])
+					}
+				}
+				b = start()
+			}
+			// One that is approved answers its own request and no other.
+			if code, body := h.decide(t, approver, own["names nothing"], "approve"); code != http.StatusOK {
+				t.Fatalf("approve = %d %s", code, body)
+			}
+			for _, r := range requests {
+				want := nbPending
+				if r.name == "names nothing" {
+					want = nbApproved
+				}
+				if ref, status := ask(r.change); ref != own[r.name] || status != want {
+					t.Fatalf("%s, with the first approved = %q %q, want %q %s", r.name, ref, status, own[r.name], want)
+				}
+			}
+		})
+	}
+}
+
+// A privileged launch waits on the request the engine opens for its session, which names who
+// launched it. One somebody filed over the API with the same subject names nobody, and starts
+// nothing once approved.
+func TestSessionLaunchTakesNoApprovalFiledOverTheAPI(t *testing.T) {
+	h := newHarness(t)
+	h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
+	gate := &sessionLaunchGate{bridge: localDefaultBridge(t, h, h.h), log: discardLog()}
+	intent := sessions.LaunchIntent{Action: sessions.LaunchActionCreate, Transport: sessions.TransportStreamJSON, PermissionMode: "default", WorkspaceClassified: true, WorkspaceReadWrite: true, WorkspaceRef: "test-folder", Actor: "user:initiator", ClaimSID: "osn_" + model.NewID().String()}
+	var filed struct {
+		ID string `json:"id"`
+	}
+	if code := h.reqInto("POST", "/v1/m/governance/approvals", h.mintBoundToken(t, auth.RoleEditor), h.tenantA, map[string]any{
+		"action": sessionLaunchAction, "subject_kind": sessionLaunchSubjectKind,
+		"subject_ref": approvalcore.EncodeSubjectRef(launchSubjectRef(intent), sessionLaunchPlanHash(intent)),
+	}, &filed); code != http.StatusCreated || filed.ID == "" {
+		t.Fatalf("file the request = %d", code)
+	}
+	_, approver := h.createApprover(t, "approver-launch@bridge.test") // whoever filed it cannot
+	if code, body := h.decide(t, approver, filed.ID, "approve"); code != http.StatusOK {
+		t.Fatalf("approve it = %d %s", code, body)
+	}
+	if got := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+filed.ID); got["status"] != nbApproved {
+		t.Fatalf("what was filed is %v, want it approved", got["status"])
+	}
+	decision, err := gate.Authorize(t.Context(), model.TenantID(h.tenantA), intent)
+	if err != nil || decision.Allowed || decision.DeniedStatus != http.StatusAccepted || decision.ApprovalRef == "" || decision.ApprovalRef == filed.ID {
+		t.Fatalf("the launch = %+v %v, want it waiting on a request of its own and not on %s", decision, err, filed.ID)
+	}
+}
+
 // The approver read "governed actuation approval opened by the engine
 // approval bridge. action=… plan=<64 hex> requested_by=…" and then "mode=default
 // transport=stream-json workspace=<uuid>". A session launch's reason is now one sentence
@@ -388,6 +546,85 @@ func TestSessionLaunchApprovalReadsAsOneSentence(t *testing.T) {
 	}
 }
 
+// A session another one starts outside its own folder waits for the person that session runs
+// for, whatever credential launched it, and is recorded no more than any other. One that is a
+// privileged launch besides stays that, to its approver, its record and its reason, which says
+// both. Either approval starts that session once.
+func TestAStartElsewhereAsksTheLaunchingPersonAndAPrivilegedOneTheApprover(t *testing.T) {
+	h := newHarness(t)
+	b := newApprovalBridge(approvalBridgeConfig{}, discardLog())
+	b.LocalProposer = h.set.gov.EngineApprovals()
+	h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
+	gate := &sessionLaunchGate{bridge: b, log: discardLog()}
+	launcher, launching := h.person("launcher@elsewhere.example", auth.RoleEditor)
+	tenant, person, actor := model.TenantID(h.tenantA), model.ID(launcher), "token:"+model.NewID().String()
+	start := sessions.WithAgentStart(t.Context(), sessions.AgentStartGrant{Ask: sessions.AgentStartAsk{
+		RunRef: "run-1", Title: "Fix\nthe build", Tool: "olivares_session_launch", Prompt: "Read it\nand sum it up",
+	}})
+	shows := governance.ApprovalReview{Tool: "olivares_session_launch", Text: "requested by session: Fix the build (run-1)\nfolder: /srv/reports\nprompt: Read it\nand sum it up"}
+	for _, tc := range []struct {
+		action, kind, launchedBy, reason string
+		privileged                       bool
+	}{
+		{"session.start_elsewhere", "session.start", "user:" + person.String(), "A new session that another session starts in /srv/reports, outside its own folder: it edits files and asks before commands.", false},
+		{"sessions.run.launch", "sessions.run", "user:" + person.String(), "A new session that writes to a classified folder, and that another session starts in /srv/reports, outside its own folder: it edits files and asks before commands.", true},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			intent := sessions.LaunchIntent{
+				Action: sessions.LaunchActionCreate, RunRef: model.NewID().String(), Transport: sessions.TransportStreamJSON, PermissionMode: "acceptEdits",
+				WorkspaceRef: model.NewID().String(), WorkspaceReadWrite: true, WorkspaceClassified: tc.privileged, StartedOutside: "/srv/reports",
+				Actor: actor, LauncherPrincipal: auth.Principal{UserID: person}, ClaimSID: "osn_" + model.NewID().String(),
+			}
+			waiting, err := gate.Authorize(start, tenant, intent)
+			if err != nil || waiting.Allowed || waiting.DeniedStatus != http.StatusAccepted || waiting.ApprovalRef == "" || waiting.Critical != tc.privileged || waiting.RecordIO != tc.privileged {
+				t.Fatalf("waiting = %+v, %v; want it held for an approval, privileged %t", waiting, err, tc.privileged)
+			}
+			approval, err := b.LocalProposer.Read(t.Context(), tenant, waiting.ApprovalRef)
+			if err != nil || approval.Action != tc.action || approval.SubjectKind != tc.kind || approval.LaunchedBy != tc.launchedBy || approval.SessionRef != intent.ClaimSID || approval.Reason != tc.reason || !reflect.DeepEqual(approval.Review, &shows) {
+				t.Fatalf("the approval = %+v showing %+v, %v; want %+v showing %+v", approval, approval.Review, err, tc, shows)
+			}
+			if status, err := gate.ApprovalStatus(t.Context(), tenant, intent, waiting.ApprovalRef); err != nil || status != nbPending {
+				t.Fatalf("its status = %q, %v; want pending", status, err)
+			}
+			decider := launching
+			if tc.privileged {
+				decider = h.adminToken
+			}
+			if code, body := h.decide(t, decider, waiting.ApprovalRef, "approve"); code != http.StatusOK {
+				t.Fatalf("approve = %d %s", code, body)
+			}
+			if status, err := gate.ApprovalStatus(t.Context(), tenant, intent, waiting.ApprovalRef); err != nil || status != nbApproved {
+				t.Fatalf("its status = %q, %v; want approved", status, err)
+			}
+			intent.ApprovalRef = waiting.ApprovalRef
+			approved, err := gate.Authorize(t.Context(), tenant, intent)
+			if err != nil || !approved.Allowed || approved.ApprovalRef != waiting.ApprovalRef || approved.Critical != tc.privileged || approved.RecordIO != tc.privileged {
+				t.Fatalf("approved = %+v, %v; want it allowed on that approval, privileged %t", approved, err, tc.privileged)
+			}
+			if again, err := gate.Authorize(t.Context(), tenant, intent); err != nil || again.Allowed || !strings.Contains(again.Reason, "already consumed") {
+				t.Fatalf("the same approval a second time = %+v, %v; want it refused as spent", again, err)
+			}
+		})
+	}
+}
+
+// The approval shows the same on a server that opens it over the governance API.
+func TestAnApprovalOpenedOverTheAPIShowsItsReview(t *testing.T) {
+	h := newHarness(t)
+	b := buildBridge(t, h, h.mintBoundToken(t, auth.RoleEditor))
+	shows := governance.ApprovalReview{Tool: "olivares_session_launch", Text: "prompt: Read it\nand sum it up"}
+	a, err := gateEffect(t.Context(), b, gatedEffect{
+		Tenant: model.TenantID(h.tenantA), Action: governance.ActionSessionStartElsewhere, SubjectKind: governance.SubjectKindSessionStart, SubjectRef: "session:no-workspace",
+		PlanHash: "plan", Reason: "A new session", RequestedBy: "user:initiator", Review: &shows,
+	})
+	if err != nil || a.Outcome != effectPending {
+		t.Fatalf("the approval = %+v, %v; want it pending", a, err)
+	}
+	if approval, err := h.set.gov.EngineApprovals().Read(t.Context(), model.TenantID(h.tenantA), a.Ref); err != nil || !reflect.DeepEqual(approval.Review, &shows) {
+		t.Fatalf("it shows %+v, %v; want %+v", approval.Review, err, shows)
+	}
+}
+
 func TestProviderApprovalWaitsInExistingQueue(t *testing.T) {
 	h := newHarness(t)
 	b := newApprovalBridge(approvalBridgeConfig{}, discardLog())
@@ -398,6 +635,7 @@ func TestProviderApprovalWaitsInExistingQueue(t *testing.T) {
 	result := make(chan sessions.ProviderApprovalDecision, 1)
 	errs := make(chan error, 1)
 	request := sessions.ProviderApprovalRequest{Driver: "codex", RunRef: "osn_test", SessionRef: "osn_session_test", Principal: auth.Principal{SessionIdentity: "osn_session_test"}, TurnID: "turn-one", Method: "item/permissions/requestApproval", Kind: "permissions", Requested: []string{"fs:write:/project", "network:enabled"}}
+	runHoldsSession(t, h.st, tenant, request.RunRef, request.SessionRef)
 	go func() {
 		decision, err := (providerApprovalAdapter{bridge: b}).Approve(ctx, tenant, request)
 		result <- decision
@@ -442,6 +680,71 @@ func TestProviderApprovalWaitsInExistingQueue(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("approved provider permission was not answered")
+	}
+}
+
+// The answer to a provider's question holds for the folder as it was when the question was asked.
+func TestProviderApprovalHoldsForTheFolderItWasAskedIn(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%t", change), func(t *testing.T) {
+			h := newHarness(t)
+			b := newApprovalBridge(approvalBridgeConfig{}, discardLog())
+			b.LocalProposer = h.set.gov.EngineApprovals()
+			tenant := model.TenantID(h.tenantA)
+			folder := t.TempDir()
+			script := filepath.Join(folder, "build.sh")
+			if err := os.WriteFile(script, []byte("echo one\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runHoldsSession(t, h.st, tenant, "osn_folder", "osn_session_folder")
+			ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
+			defer cancel()
+			type outcome struct {
+				decision sessions.ProviderApprovalDecision
+				err      error
+			}
+			answered := make(chan outcome, 1)
+			go func() {
+				decision, err := (providerApprovalAdapter{bridge: b}).Approve(ctx, tenant, sessions.ProviderApprovalRequest{
+					Driver: "codex", RunRef: "osn_folder", SessionRef: "osn_session_folder",
+					Principal: auth.Principal{SessionIdentity: "osn_session_folder"}, TurnID: "turn-one",
+					Method: "item/commandExecution/requestApproval", Kind: "command_execution",
+					CommandLine: "./build.sh", FactsComplete: true, WorkspaceDir: folder,
+				})
+				answered <- outcome{decision, err}
+			}()
+			var ref string
+			for ref == "" {
+				items, _, err := b.LocalProposer.List(ctx, tenant, "sessions.provider.approval", nbPending, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(items) > 0 {
+					ref = items[0].ID
+					break
+				}
+				select {
+				case got := <-answered:
+					t.Fatalf("answered before a person decided: %+v", got)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			if change {
+				if err := os.WriteFile(script, []byte("echo another\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code, body := h.decide(t, h.adminToken, ref, "approve"); code != http.StatusOK {
+				t.Fatalf("approve=%d %s", code, body)
+			}
+			got := <-answered
+			if got.err != nil || got.decision.Allow == change {
+				t.Fatalf("decision = %+v, error = %v", got.decision, got.err)
+			}
+			if change && !strings.Contains(got.decision.Reason, "Nothing ran; ask again.") {
+				t.Fatalf("the refusal does not say what to do: %q", got.decision.Reason)
+			}
+		})
 	}
 }
 

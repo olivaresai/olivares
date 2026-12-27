@@ -83,11 +83,12 @@ func (m *Module) terminalTools(ctx context.Context, tenant model.TenantID, folde
 }
 
 // terminalToolProgram is the executable a person's session of the tool key would run in the
-// folder folderRef (resolveRunProgram, with no agent): the operator's pin, else the release the
-// folder's version selection names, else the installed program the resolver finds
-// (driverProgram, without the bare-name fallback, which names no file). So `claude` typed in a
-// terminal is the version a session beside it runs. A selection that cannot be read, or that
-// names a release not installed here, offers no release of that tool rather than another one.
+// folder folderRef (resolveRunProgram, with no agent): the operator's pin, else the release that
+// the folder's version selection names, or the organization's, else the installed program the
+// resolver finds (driverProgram, without the bare-name fallback, which names no file). So
+// `claude` typed in a terminal is the version a session beside it runs. A selection that cannot
+// be read, or that names a release not installed here, offers no release of that tool rather
+// than another one.
 func (m *Module) terminalToolProgram(ctx context.Context, tenant model.TenantID, folderRef, key string) string {
 	if p := m.explicitToolProgram(key); p != "" {
 		return p

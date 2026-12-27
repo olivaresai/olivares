@@ -256,7 +256,7 @@ var principalBuilders = map[string]string{
 	"authenticator.go:authToken":                            "account token: exclusion of its bound tenant",
 	"principal_lookup.go:standingPrincipal":                 "account standing entitlement: exclusion, floor; principalForUserInScope and the effective-rights read build through it",
 	"principal_lookup.go:TenantPrincipals":                  "account standing entitlement: exclusion, floor",
-	"principal_lookup.go:principalFromToken":                "account token: exclusion of its bound tenant",
+	"principal_lookup.go:principalFromTokenRow":             "account token: exclusion of its bound tenant",
 	"principal_evidence.go:resolveSessionEvidenceMaterial":  "strict session path: exclusion, floor, session scope",
 	"principal_evidence.go:resolveTokenEvidenceMaterial":    "strict token path: exclusion of its bound tenant",
 	"delegation.go:PrincipalForDelegation":                  "delegation subject: membership, exclusion of the account and its source session, scope and floor re-read at verify",
@@ -265,7 +265,9 @@ var principalBuilders = map[string]string{
 	"communicationsession.go:communicationSessionPrincipal": "runtime credential: no account subject",
 	"orchestrationsession.go:orchestrationSessionPrincipal": "runtime credential: no account subject; exact tenant/workspace and restricted orchestration capabilities",
 	"agentlaunch.go:agentLaunchPrincipal":                   "agent launch credential: no account subject; one bound tenant at the editor ceiling, never an HTTP bearer, narrowed to one session",
+	"schedulelaunch.go:scheduleLaunchPrincipal":             "schedule owner's account standing in one bound tenant, rebuilt at every read: exclusion and suspension refuse, floor; never an HTTP bearer, narrowed to one run",
 	"scoped.go:ScopedPrincipal":                             "in-process subject: no account",
+	"stepup_default.go:GrantsAdminister":                    "a token its owner does not have yet: no credential, one bound tenant; asked about and never returned, so what it carries only adds a step-up",
 	"ema.go:PrincipalForExternalID":                         "account standing entitlement by IdP external id (AuthZEN mcp_client): exclusion, suspension, floor",
 	"ema.go:PrincipalForSSOSubject":                         "account standing entitlement by SSO subject (EMA grant): exclusion, suspension, floor",
 }

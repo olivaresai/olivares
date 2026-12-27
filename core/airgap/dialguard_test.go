@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -197,4 +198,57 @@ func TestGuardTransportBlocksCustomTransportWhenAirgapActive(t *testing.T) {
 	if guard.BlockedCount() != 1 {
 		t.Fatalf("guard.BlockedCount() = %d, want 1", guard.BlockedCount())
 	}
+}
+
+// A client made before the server installs its guard is behind the fence too: the fence at the
+// start of the process holds by itself, and the server's guard decides and reports the dials of
+// that client once it is there.
+func TestFenceDefaultTransportHoldsBeforeTheServersGuard(t *testing.T) {
+	before := http.DefaultTransport
+	t.Cleanup(func() {
+		http.DefaultTransport = before
+		SetActive(false)
+	})
+	FenceDefaultTransport()
+	if http.DefaultTransport != before {
+		t.Fatal("without air-gap mode the default transport stays as it is")
+	}
+
+	t.Setenv(EnvAirgap, "1")
+	FenceDefaultTransport()
+	early := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	if _, err := early.Get("https://192.0.2.10/"); !errors.Is(err, ErrAirgapEgressBlocked) {
+		t.Fatalf("a client made before the server's guard: %v, want ErrAirgapEgressBlocked", err)
+	}
+	var reported []string
+	GuardDefaultTransport(DialGuardConfig{OnBlocked: func(ev BlockedEvent) { reported = append(reported, ev.Address) }})
+	if _, err := early.Get("https://192.0.2.10/"); !errors.Is(err, ErrAirgapEgressBlocked) || !slices.Equal(reported, []string{"192.0.2.10:443"}) {
+		t.Fatalf("the same client once the guard is there: %v, reported %v", err, reported)
+	}
+}
+
+// A plugin is another process: it gets the two settings, with the list in force here in the one
+// form sdk/netbind reads, and nothing outside air-gap mode.
+func TestPluginEnvHandsOverTheFenceInForce(t *testing.T) {
+	before := http.DefaultTransport
+	t.Cleanup(func() {
+		http.DefaultTransport = before
+		SetActive(false)
+	})
+	SetActive(false)
+	check := func(when string, want ...string) {
+		t.Helper()
+		if got := PluginEnv(); !slices.Equal(got, want) {
+			t.Errorf("%s: PluginEnv() = %q, want %q", when, got, want)
+		}
+	}
+	t.Setenv(EnvAirgap, "")
+	t.Setenv(EnvAirgapAllowCIDRs, "10.99.0.7/24; 192.168.1.50 fd00::1")
+	check("outside air-gap mode")
+	t.Setenv(EnvAirgap, "true")
+	check("before the server's guard", "OLIVARES_AIRGAP=1", "OLIVARES_AIRGAP_ALLOW_CIDRS=10.99.0.0/24,192.168.1.50/32,fd00::1/128")
+	t.Setenv(EnvAirgapAllowCIDRs, "10.99.0.0/24,nonsense")
+	check("with a list that is not valid", "OLIVARES_AIRGAP=1", "OLIVARES_AIRGAP_ALLOW_CIDRS=")
+	GuardDefaultTransport(DialGuardConfig{AllowCIDRs: []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")}})
+	check("once the server's guard is there", "OLIVARES_AIRGAP=1", "OLIVARES_AIRGAP_ALLOW_CIDRS=10.20.0.0/16")
 }

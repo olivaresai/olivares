@@ -139,11 +139,11 @@ jobs:
         if: github.event.repository.private && github.event_name == 'push'
         run: echo "SLSA provenance is not started in a private repository (the official generator runs on a GitHub-hosted runner, and a private repository spends no hosted minutes)." >> "$GITHUB_STEP_SUMMARY"
 
-  # THE VULNERABILITY GATE ON THE RELEASE COMMIT (owner's decision, 2026-11-15): scripts/govulncheck-gate.sh, the
-  # gate of `task vuln:gate`, on the tagged commit. It refuses the release on a called vulnerability outside
-  # .govulncheck-allow.yaml, on an allowlist entry without a reason or an expiry, and on an expired entry; goreleaser
-  # needs it. Until now govulncheck ran here only to write the OpenVEX (gen-vex.sh, unchanged), which grades nothing.
-  # The same gate runs in every development batch (the development suite's vulnerability gate), so a finding here is new since the batch.
+  # THE VULNERABILITY GATE ON THE RELEASE COMMIT (owner's decision, 2026-11-15): scripts/govulncheck-gate.sh
+  # and scripts/npm-vuln-gate.sh on the tagged commit. They refuse the release on a vulnerability that the dated allowlists
+  # do not accept: a called one in a Go module, a high one in a JavaScript package that ships. One in a package that only
+  # builds or tests the product is a warning; the nightly census (patch-velocity.yml) keeps the date to fix it by.
+  # goreleaser needs this job. govulncheck also writes the OpenVEX (gen-vex.sh), which grades nothing.
   vulnerability-gate:
     if: github.event_name == 'push'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
@@ -168,6 +168,18 @@ jobs:
       - name: govulncheck over every module, against the dated allowlist (refuses the release on a finding)
         timeout-minutes: 35
         run: bash scripts/govulncheck-gate.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 5
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - name: the JavaScript packages that ship, against the dated allowlist (refuses the release on a high advisory)
+        timeout-minutes: 5
+        run: bash scripts/npm-vuln-gate.sh --release
 
   release-environment-policy:
     # Read-only (contents, actions): our pool where vars.CI_RUNNER is set, hosted fallback otherwise.
@@ -1090,11 +1102,19 @@ jobs:
       # Require one bare versioned image manifest, resolve its registry digest,
       # and compare it with the digest recorded by GoReleaser.
       - name: resolve the exact versioned bare-manifest digest
-        id: image
+        id: built
         env:
           # Image coordinates and version come from the validated job environment.
           ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
         run: bash scripts/resolve-bare-manifest-digest.sh
+
+      # GitHub's package page reads the description from the index, where GoReleaser cannot write it. The index
+      # written here holds the same images and is signed; everything after this step names its digest.
+      - name: describe the image index and sign it
+        id: image
+        env:
+          SRC_DIGEST: ${{ steps.built.outputs.digest }}
+        run: bash scripts/describe-image-index.sh
 
       # The release SBOM: ONE SPDX document, generated from the shipped image (its binary carries
       # the Go module set every archive ships), attested to the image by digest and attached to
@@ -1704,7 +1724,7 @@ jobs:
             -d "{\"username\":\"${DH_USER}\",\"password\":\"${DH_TOKEN}\"}" \
             https://hub.docker.com/v2/users/login/ | jq -r .token)"
           full="$(jq -Rs . < packaging/docker/dockerhub-overview.md)"
-          short="Ground truth for enterprise AI — self-hosted, one static binary."
+          short="One AI server for several people: Claude Code, Antigravity, OpenCode, Codex and local models."
           curl -fsS -X PATCH \
             -H "Authorization: JWT ${jwt}" -H 'Content-Type: application/json' \
             -d "{\"full_description\": ${full}, \"description\": \"${short}\"}" \

@@ -25,6 +25,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/accounthome"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
@@ -205,7 +206,10 @@ func (m *Module) gitTrustInspect(w http.ResponseWriter, r *http.Request, mc api.
 	if parent := filepath.Dir(root); parent != root {
 		env = append(env, "GIT_CEILING_DIRECTORIES="+parent)
 	}
-	repo, found, err := gitguard.Locate(r.Context(), git, resolved, nil, env)
+	// Git reads the folder, and a linked worktree's own Git directories outside it, and nothing else.
+	policy := confine.Policy{ReadOnly: append([]string{root}, linkedGitDirs(root)...), Protect: m.rt.confineProtect}
+	ctx := gitguard.Confined(r.Context(), func(cmd *exec.Cmd) error { return confine.EngineCommand(cmd, policy, false) })
+	repo, found, err := gitguard.Locate(ctx, git, resolved, nil, env)
 	switch {
 	case err != nil:
 		return nil, "", badRequest("this Git repository's configuration cannot be read")
@@ -214,7 +218,7 @@ func (m *Module) gitTrustInspect(w http.ResponseWriter, r *http.Request, mc api.
 	case !gitRepoWithinFolder(repo, root):
 		return nil, "", badRequest("this Git repository points outside the folder")
 	}
-	rep := gitguard.Inspect(r.Context(), git, repo, gitguard.Where{Folder: root})
+	rep := gitguard.Inspect(ctx, git, repo, gitguard.Where{Folder: root})
 	dto := &gitTrustDTO{Repository: repo.CommonDir, Digest: rep.Digest, Reasons: rep.Unaccepted, Blocked: rep.Blocked}
 	if dto.Reasons == nil {
 		dto.Reasons = []string{}

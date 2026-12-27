@@ -6,6 +6,8 @@ package governance
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -44,6 +46,7 @@ func newTierFloorFixture(t *testing.T) *tierFloorFixture {
 	ctx := context.Background()
 	clk := &intClock{t: intBase}
 	m := New(WithClock(clk))
+	m.reactionWaits = []time.Duration{0, 0, 0} // the same number of attempts, without the pauses
 	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, m.RegisterSchema)
 	if err != nil {
 		t.Fatal(err)
@@ -112,10 +115,16 @@ func (f *tierFloorFixture) createAgent(tenant model.TenantID, name, ext, tier st
 // only the built-in tier floor can act.
 func (f *tierFloorFixture) fire(tenant model.TenantID, sev sdkmodel.Severity, subjectRef, detailHash string) {
 	f.t.Helper()
-	f.m.onGuardianFinding(context.Background(), event.FromObservation(tenant.String(), "olivares.security", sdkmodel.FindingReport{
+	if err := f.m.onGuardianFinding(context.Background(), f.finding(tenant, sev, subjectRef, detailHash)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *tierFloorFixture) finding(tenant model.TenantID, sev sdkmodel.Severity, subjectRef, detailHash string) event.Event {
+	return event.FromObservation(tenant.String(), "olivares.security", sdkmodel.FindingReport{
 		Kind: "guardrail_violation", Severity: sev, SubjectKind: "agent", SubjectRef: subjectRef,
 		Title: "test finding", DetailHash: detailHash, OccurredAt: f.clk.Now().Time(),
-	}))
+	})
 }
 
 func (f *tierFloorFixture) stops(tenant model.TenantID) []model.Record {
@@ -254,5 +263,166 @@ func TestTierFloorReDeliveredFindingIdempotent(t *testing.T) {
 	f.fire(f.tenant, sdkmodel.SeverityHigh, "idem-agent", "d-other")
 	if got := f.stops(f.tenant); len(got) != 1 {
 		t.Fatalf("two distinct findings within the window must stop: %d stops", len(got))
+	}
+}
+
+// useFailingWrites puts s between the module and the fixture's store.
+func (f *tierFloorFixture) useFailingWrites(s *failingWrites) *failingWrites {
+	s.Store = f.st
+	f.m.UseData(api.NewModuleData(s))
+	return s
+}
+
+// openApproval files one pending approval of the agent, which a stop cancels.
+func (f *tierFloorFixture) openApproval(agentRef string) model.ID {
+	f.t.Helper()
+	var id model.ID
+	if err := f.st.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
+		dto, err := f.m.openApprovalRecord(context.Background(), sc, "operator", "human", "", createApprovalRequest{
+			Action: "mcp.tool.call", SubjectKind: "agent", SubjectRef: agentRef,
+		}, 1, f.m.clock.Now())
+		id = model.ID(dto.ID)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+// Nothing sends a finding again, so a write that fails once must not lose the stop.
+func TestTierFloorStopSurvivesAFailedWrite(t *testing.T) {
+	const agent = "crit-agent"
+	first := func(err error) func(int) error {
+		return func(attempt int) error {
+			if attempt == 1 {
+				return err
+			}
+			return nil
+		}
+	}
+	// Every update of the pending approval fails in the first attempt: more often than the
+	// stop itself tries again.
+	approval := func(err error) func(int, model.Kind, model.Record) error {
+		return func(attempt int, kind model.Kind, _ model.Record) error {
+			if attempt == 1 && kind == approvalKind {
+				return err
+			}
+			return nil
+		}
+	}
+	for name, failing := range map[string]*failingWrites{
+		"the database was unreachable":         {before: first(fmt.Errorf("begin: %w", store.ErrStoreUnavailable))},
+		"the database was busy":                {before: first(errors.New("database is locked (5) (SQLITE_BUSY)"))},
+		"a pending approval kept changing":     {update: approval(store.ErrConflict)},
+		"a pending approval was being removed": {update: approval(store.ErrNotFound)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTierFloorFixture(t)
+			f.createAgent(f.tenant, "crit-bot", agent, string(RiskTierCritical))
+			pending := f.openApproval(agent)
+			f.useFailingWrites(failing)
+
+			f.fire(f.tenant, sdkmodel.SeverityHigh, agent, "d-1")
+			stops := f.stops(f.tenant)
+			if len(stops) != 1 {
+				t.Fatalf("the agent must be stopped once, got %d stops", len(stops))
+			}
+			if n := evidenceFindings(f.host, findingKillSwitchEngaged, stops[0].String(model.ColID)); n != 1 {
+				t.Fatalf("one stop must give one finding, got %d", n)
+			}
+			if failing.attempts != 2 {
+				t.Fatalf("want 2 attempts, got %d", failing.attempts)
+			}
+			if err := f.st.View(context.Background(), f.tenant, func(sc store.Scope) error {
+				repo, err := sc.Ext(approvalKind)
+				if err != nil {
+					return err
+				}
+				rec, err := repo.Get(context.Background(), pending)
+				if err == nil && rec.String(colStatus) != statusCanceled {
+					t.Errorf("the stopped agent's pending approval is %s, want %s", rec.String(colStatus), statusCanceled)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A high-tier agent stops at the second finding, so the first one must not be lost either.
+func TestTierFloorCountsAFindingWhoseFirstWriteFailed(t *testing.T) {
+	f := newTierFloorFixture(t)
+	f.createAgent(f.tenant, "high-bot", "high-agent", string(RiskTierHigh))
+	f.useFailingWrites(&failingWrites{before: func(attempt int) error {
+		if attempt == 1 {
+			return store.ErrStoreUnavailable
+		}
+		return nil
+	}})
+
+	f.fire(f.tenant, sdkmodel.SeverityHigh, "high-agent", "d-1")
+	if got := f.stops(f.tenant); len(got) != 0 {
+		t.Fatalf("one finding, stored at the second attempt, must count once: %d stops", len(got))
+	}
+	f.fire(f.tenant, sdkmodel.SeverityHigh, "high-agent", "d-2")
+	if got := f.stops(f.tenant); len(got) != 1 {
+		t.Fatalf("the second finding must stop the agent, got %d stops", len(got))
+	}
+}
+
+// The finding of a stop goes to the queue the module itself empties: a reaction that waited for
+// room in it would never end, and no later agent would be stopped.
+func TestTierFloorAfterAnOutageFilledTheQueue(t *testing.T) {
+	f := newTierFloorFixture(t)
+	f.createAgent(f.tenant, "first-bot", "first-agent", string(RiskTierCritical))
+	f.createAgent(f.tenant, "later-bot", "later-agent", string(RiskTierCritical))
+	host := reactDuringOutage(t, f.m, f.st,
+		f.finding(f.tenant, sdkmodel.SeverityHigh, "first-agent", "d-1"),
+		f.finding(f.tenant, sdkmodel.SeverityHigh, "later-agent", "d-2"))
+	stops := f.stops(f.tenant)
+	if len(stops) != 2 {
+		t.Fatalf("both agents must be stopped, got %d stops", len(stops))
+	}
+	for _, stop := range stops {
+		if n := evidenceFindings(&host.capturingHost, findingKillSwitchEngaged, stop.String(model.ColID)); n != 1 {
+			t.Errorf("one stop must give one finding, got %d", n)
+		}
+	}
+}
+
+// A stop that cannot be stored ends in an error the bus logs and counts, never in silence.
+func TestTierFloorThatCannotBeStoredReachesTheBus(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err      error
+		attempts int
+	}{
+		"the store stays down":              {store.ErrStoreUnavailable, 4},
+		"the conflict stays":                {store.ErrConflict, 4},
+		"a standby leaves it to the leader": {store.ErrNotLeader, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTierFloorFixture(t)
+			f.createAgent(f.tenant, "crit-bot", "crit-agent", string(RiskTierCritical))
+			host := &subscribedHost{}
+			if err := f.m.Init(context.Background(), host); err != nil {
+				t.Fatal(err)
+			}
+			st := f.useFailingWrites(&failingWrites{before: func(int) error { return tc.err }})
+
+			err := host.handler(context.Background(), f.finding(f.tenant, sdkmodel.SeverityHigh, "crit-agent", "d-1"))
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("the subscriber must return the store's error, got %v", err)
+			}
+			if st.attempts != tc.attempts {
+				t.Fatalf("want %d attempts, got %d", tc.attempts, st.attempts)
+			}
+			if err := f.m.Stop(context.Background()); err != nil { // every publish has ended
+				t.Fatal(err)
+			}
+			if evidenceHostHasFinding(&host.capturingHost, findingKillSwitchEngaged) {
+				t.Fatal("a stop that was not stored is reported")
+			}
+		})
 	}
 }

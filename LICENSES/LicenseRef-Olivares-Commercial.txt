@@ -48,17 +48,18 @@ identification that binds is the one stated in the Agreement at the time it is
 executed; this notice states the position as at its date and is not a
 representation about any registration, past or future.
 
-Merchant of Record. Payment runs through Dodo Payments as Merchant of Record and
-authorized reseller. There are two planes and two contracts: the
-SALE-AND-PAYMENT plane (checkout, invoicing, taxes, payment processing and
-refund execution) is a contract between you and Dodo Payments under Dodo's own
-buyer terms; the LICENSE-AND-SERVICE plane — the software, the entitlements, the
-service and the voluntary guarantee — is the Agreement, between you and Olivares
-AI. Nothing in this notice or in the Agreement amends Dodo's terms, and nothing
-in Dodo's terms grants a broader license to the software than the Agreement
-grants. Nothing in this file is stated on behalf of Dodo Payments. Read Dodo's
-buyer terms: they carry their own procedures, restrictions and governing law for
-the purchase plane, and this notice does not restate them.
+Merchant of Record. Payment for a plan bought online runs through a Merchant of
+Record: Stripe, through its Link service, or the one that your checkout and your
+receipt name. There are two planes and two contracts: the SALE-AND-PAYMENT plane
+(checkout, invoicing, taxes, payment processing and refund execution) is a
+contract between you and the Merchant of Record under its own buyer terms; the
+LICENSE-AND-SERVICE plane — the software, the entitlements, the service and the
+voluntary guarantee — is the Agreement, between you and Olivares AI. Nothing in
+this notice or in the Agreement amends the terms of the Merchant of Record, and
+nothing in those terms grants a broader license to the software than the
+Agreement grants. Nothing in this file is stated on behalf of the Merchant of
+Record. Read its buyer terms: they carry their own procedures, restrictions and
+governing law for the purchase plane, and this notice does not restate them.
 
 Business customers only. Commercial offerings are sold to verified legal
 entities acting for the purposes of their trade, business, craft or profession,
@@ -130,7 +131,7 @@ Cancelling, refunding, breaching or terminating a commercial agreement has NO
 effect on open-source rights.
 
 No purchase-plane restriction is adopted against the open grants. The purchase
-runs through a Merchant of Record whose own buyer terms contain general
+runs through a Merchant of Record whose own buyer terms may contain general
 restrictions on resale, copying and modification of "the products". As between
 you and Olivares AI: Olivares AI does not adopt, will not invoke and will not
 enforce any purchase-plane term as a restriction on open-source components, and
@@ -223,11 +224,11 @@ SINGLE LIABILITY AND NOT AN ADDITIONAL ONE), ARISING OUT OF OR RELATING TO THE
 COMMERCIAL OFFERINGS AND EVERY DOCUMENT OF THE AGREEMENT, ACROSS ALL CLAIMS AND
 CAUSES OF ACTION, WHETHER IN CONTRACT, TORT, STATUTE OR OTHERWISE, SHALL NOT
 EXCEED THE TOTAL FEES ACTUALLY PAID FOR THE AFFECTED SUBSCRIPTION(S) UNDER THE
-CORRESPONDING ORDER RECORD(S) — WHETHER PAID TO OLIVARES AI DIRECTLY OR TO DODO
-PAYMENTS AS MERCHANT OF RECORD, EXCLUDING TAXES COLLECTED AND NET OF AMOUNTS
-REFUNDED OR FINALLY REVERSED — IN THE TWELVE (12) MONTHS IMMEDIATELY PRECEDING
-THE FIRST EVENT GIVING RISE TO LIABILITY. The cap is aggregate: it is not a cap
-per claim, per document or per product line.
+CORRESPONDING ORDER RECORD(S) — WHETHER PAID TO OLIVARES AI DIRECTLY OR TO THE
+MERCHANT OF RECORD, EXCLUDING TAXES COLLECTED AND NET OF AMOUNTS REFUNDED OR
+FINALLY REVERSED — IN THE TWELVE (12) MONTHS IMMEDIATELY PRECEDING THE FIRST
+EVENT GIVING RISE TO LIABILITY. The cap is aggregate: it is not a cap per claim,
+per document or per product line.
 
 7.7 EXCLUDED DAMAGES.
 TO THE MAXIMUM EXTENT PERMITTED BY LAW, NEITHER PARTY IS LIABLE FOR INDIRECT,

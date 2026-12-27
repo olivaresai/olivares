@@ -290,6 +290,10 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("modelprovider: %s %s: status %d: %s", e.Method, e.Path, e.Status, e.Body)
 }
 
+// UpstreamStatus is the HTTP status the provider answered, for a caller that says why a source
+// did not answer without the error's text.
+func (e *APIError) UpstreamStatus() int { return e.Status }
+
 // redactURL keeps only the public URL location in an error. Signed queries,
 // userinfo and fragments are confidential even when the request never succeeds.
 func redactURL(raw string) string {

@@ -65,8 +65,10 @@ rpm -q olivares-selinux
 - Local model runtimes on loopback are permitted on ports `11434` (Ollama), `1234` (LM Studio), `8000` (vLLM), and `8080` (`llama-server`). If you run a local model runtime on another port, label it once as root:
 
   ```sh
-  sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
+  sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
   ```
+
+  If the command prints a line, the port already has a label and nothing changes. If that label belongs to another service, use another port: taking the label could cost that service its port.
 
 Run `olivares doctor` as root to confirm SELinux, Landlock session confinement, secret-store key custody, and host firewall rules:
 
@@ -103,6 +105,8 @@ On Olivares AI Server, activating a license upgrades the appliance from **Olivar
 ```sh
 sudo olivares activate
 ```
+
+Exit code `0` means that the license is in place on this server. While the package channel does not give the licensed package yet, the server keeps running **Olivares AI Community**: the output says so, why, and the next command, and `olivares-edition.service` tries again every six hours. A switch that fails ends with another exit code and the reason; the license stays in place.
 
 To return to **Olivares AI Community** later, release the license (`sudo olivares deactivate`) and run the appliance edition service:
 

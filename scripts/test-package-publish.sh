@@ -88,6 +88,8 @@ esac
 FAKE
 chmod +x "$scratch/bin/wrangler"
 
+# apt's index at the name of its digest: what the signed InRelease leads a host to.
+by_hash_index="stable/apt/dists/stable/main/binary-amd64/by-hash/SHA256/$(printf '5%.0s' {1..64})"
 make_file() {
 	local rel="$1"
 	mkdir -p "$scratch/tree/$(dirname "$rel")"
@@ -107,6 +109,7 @@ for rel in \
 	security/apk/x86_64/APKINDEX.tar.gz security/apk/aarch64/APKINDEX.tar.gz \
 	security/repository-manifest.json security/repository-manifest.json.asc \
 	stable/apt/dists/stable/main/binary-amd64/Packages.gz \
+	"$by_hash_index" \
 	stable/apt/pool/main/o/olivares/olivares.deb \
 	stable/apt/pool/main/o/olivares/olivares_1.0.10007_amd64.deb; do
 	make_file "$rel"
@@ -320,6 +323,20 @@ unexpected="$(find "$scratch/store/olivares-packages" -type f \
 ok 'mutant immutable package collision is red and preserves the prior canonical byte'
 rm -f -- "$immutable"
 
+# An index at the name of its digest never changes: a host may read it for as long as it holds the InRelease that names it.
+immutable="$scratch/store/olivares-packages/$by_hash_index"
+mkdir -p "$(dirname "$immutable")"
+printf '%s\n' 'other bytes at the name of a digest' >"$immutable"
+set +e
+run_publish --mode promote --apply --evidence-dir "$scratch/evidence" >"$scratch/out" 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]]
+grep -F "immutable canonical object differs; refusing overwrite: $by_hash_index" "$scratch/out" >/dev/null
+grep -Fx 'other bytes at the name of a digest' "$immutable" >/dev/null
+ok 'mutant by-hash index with other bytes is red and is not overwritten'
+rm -f -- "$immutable"
+
 set +e
 run_publish --mode promote --apply --evidence-dir "$scratch/evidence" >"$scratch/out" 2>&1
 rc=$?
@@ -335,6 +352,11 @@ content_line="$(awk -F '\t' '$2 ~ /stable\/apt\/pool/{print NR; exit}' "$scratch
 root_line="$(awk -F '\t' '$2 ~ /stable\/apt\/dists\/stable\/InRelease$/{line=NR} END{print line+0}' "$scratch/wrangler.log")"
 [[ "$content_line" -gt 0 && "$root_line" -gt "$content_line" ]]
 ok 'positive promotion writes content before signed discovery roots'
+by_hash_line="$(awk -F '\t' -v key="olivares-packages/$by_hash_index" '$1 == "put" && $2 == key {line=NR} END{print line+0}' "$scratch/wrangler.log")"
+first_root_line="$(awk -F '\t' -v after="$by_hash_line" '$1 == "put" && NR > after && $2 ~ /^olivares-packages\/(stable|security)\/apt\/dists\/(stable|security)\/InRelease$/{print NR; exit}' "$scratch/wrangler.log")"
+[[ "$by_hash_line" -gt 0 && "$first_root_line" -gt "$by_hash_line" ]]
+[[ -f "$scratch/store/olivares-packages/$by_hash_index" ]]
+ok 'positive promotion writes the by-hash indexes before the InRelease that names them'
 
 pacman_log="$scratch/pacman.log"
 if ! bash "$root/scripts/test-package-publish-pacman.sh" >"$pacman_log" 2>&1; then

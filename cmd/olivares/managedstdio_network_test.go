@@ -29,7 +29,8 @@ func (idleRunner) Launch(context.Context, sessions.LaunchSpec) (sessions.Process
 }
 
 // The tools list reports the network the runner was given: a server confined
-// to its egress hosts must not be shown to the agent as unrestricted.
+// to its egress hosts must not be shown to the agent as unrestricted, nor one
+// that has the network of its session as confined to that session's provider.
 func TestManagedStdioReportsItsLaunchNetwork(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -38,7 +39,8 @@ func TestManagedStdioReportsItsLaunchNetwork(t *testing.T) {
 		hosts  []string
 	}{
 		{"no policy", nil, "unrestricted", nil},
-		{"egress hosts", &sessionegress.Policy{Providers: []string{"https://registry.npmjs.org", "https://mirror.test:8443"}, PublicOnly: true}, "confined", []string{"registry.npmjs.org", "mirror.test:8443"}},
+		{"its session's network", &sessionegress.Policy{Providers: []string{"https://provider.test"}}, "unrestricted", nil},
+		{"egress hosts", &sessionegress.Policy{Providers: []string{"https://registry.npmjs.org", "https://mirror.test:8443"}, PublicOnly: true, ListedOnly: true}, "confined", []string{"registry.npmjs.org", "mirror.test:8443"}},
 		{"offline", &sessionegress.Policy{Offline: true}, "none", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

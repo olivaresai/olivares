@@ -34,7 +34,10 @@ import { DenyDialog, useDecision } from '@/features/governance/decision-dialog'
 import '@/features/governance/i18n'
 import '@/features/saved-views/i18n'
 import type { ApprovalDTO } from '@/features/governance/types'
-import { usePendingApprovals } from '@/features/governance/use-pending-approvals'
+import {
+  useMemberApprovals,
+  usePendingApprovals,
+} from '@/features/governance/use-pending-approvals'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { viewById } from '@/features/navigation/model'
 import { auditApi } from '@/lib/api/endpoints'
@@ -194,7 +197,8 @@ export function NotificationBell() {
   const pending = usePendingApprovals().query.data
   const approvals = (pending?.items ?? []).filter((a) => a.may_decide === true)
   // Its details open where the approvals page does: the rail's and Now's rule.
-  const details = useCanOpenApprovals()
+  const opensApprovals = useCanOpenApprovals()
+  const details = useMemberApprovals() || opensApprovals
   const offered = new Set(approvals.map((a) => a.id))
   // A session waiting on a request listed above is that request: it is not listed twice.
   const questions = (

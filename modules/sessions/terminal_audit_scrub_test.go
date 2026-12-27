@@ -145,10 +145,109 @@ func TestScrubTerminalCommandLinePreservesBenignCommands(t *testing.T) {
 		"TLS_KEY_PATH=/etc/ssl/tls.key AUTH_MODE=oidc ./server --token-url https://idp.example.com/token",
 		"gh auth login --with-token < /run/secrets/gh.token",
 		"echo one-$((1+1))",
+		// A one-letter flag of a program where it is not a secret.
+		"sudo mkdir -p /srv/data && cd /srv/data",
+		"ssh login -p 2222",
+		"scp -P 2222 out.tar deploy@10.0.0.10:/srv",
+		"rsync -a -p src/ dst/",
+		"psql -h db.internal -p 5432 -U app",
+		"docker run -d --name mongo -p 27017:27017 mongo",
+		"docker exec -it db ls -p",
+		"iptables -A INPUT -p tcp --dport 22 -j ACCEPT",
+		"claude -p 'say hello'",
+		"gh auth login -p https",
+		"mysql -u root -p shop",
+		"redis-cli -h 10.0.0.5 -p 6379 ping",
+		"redis-benchmark -p 6379 -P 16",
+		"mytool -parallel=4 -print -port 80",
+		"smbclient -U alice //nas/share",
+		"find . -name '*.go' -print | xargs grep -p x",
 	}
 	for _, cmd := range benign {
 		if got := scrubTerminalCommandLine(cmd); got != cmd {
 			t.Errorf("benign command changed:\n in:  %q\n out: %q", cmd, got)
+		}
+	}
+}
+
+// A password in a one-letter flag stays out of the ledger, by what the program says of the flag.
+func TestScrubTerminalCommandLineHidesOneLetterFlagSecrets(t *testing.T) {
+	const pw = "hunter2"
+	const mark = "[REDACTED:cli-secret]"
+	for in, want := range map[string]string{
+		"sshpass -p hunter2 ssh -p 2222 ana@10.0.0.10":           "sshpass -p " + mark + " ssh -p 2222 ana@10.0.0.10",
+		"sshpass -phunter2 scp -P 22 a b:":                       "sshpass -p" + mark + " scp -P 22 a b:",
+		"mysql -u root -phunter2 shop":                           "mysql -u root -p" + mark + " shop",
+		"mysql -h test -u git -p'hunter2 x' shop":                "mysql -h test -u git -p" + mark + " shop",
+		`mysql "-phunter2" shop`:                                 "mysql -p" + mark + " shop",
+		"mysql shop < dump.sql -phunter2":                        "mysql shop < dump.sql -p" + mark,
+		"mysqldump shop 2>&1 -phunter2 | gzip > a.gz":            "mysqldump shop 2>&1 -p" + mark + " | gzip > a.gz",
+		"MYSQL_HOME=/opt/x sudo -u ana /usr/bin/mysql -phunter2": "MYSQL_HOME=/opt/x sudo -u ana /usr/bin/mysql -p" + mark,
+		"mkdir -p a; mysql -phunter2":                            "mkdir -p a; mysql -p" + mark,
+		"docker exec -it db mongosh -u root -p hunter2":          "docker exec -it db mongosh -u root -p " + mark,
+		"docker login -u ana -p hunter2 registry.local":          "docker login -u ana -p " + mark + " registry.local",
+		"redis-cli -h test -a hunter2 ping":                      "redis-cli -h test -a " + mark + " ping",
+		"redis-cli -a 'hunter2 x' ping":                          "redis-cli -a " + mark + " ping",
+		"curl -sSu ana:hunter2 https://service.local":            "curl -sSu " + mark + " https://service.local",
+		"curl -U ana:hunter2 -x proxy:3128 https://a.local":      "curl -U " + mark + " -x proxy:3128 https://a.local",
+		"lftp -u ana,hunter2 sftp://files.local":                 "lftp -u " + mark + " sftp://files.local",
+		"smbclient -U ana%hunter2 //nas/share":                   "smbclient -U " + mark + " //nas/share",
+		"ldapsearch -x -D cn=admin -w hunter2 -b dc=x":           "ldapsearch -x -D cn=admin -w " + mark + " -b dc=x",
+		"zip -P hunter2 -r a.zip dir":                            "zip -P " + mark + " -r a.zip dir",
+		"7z x -phunter2 a.7z":                                    "7z x -p" + mark + " a.7z",
+		"ssh-keygen -t ed25519 -N hunter2 -f key":                "ssh-keygen -t ed25519 -N " + mark + " -f key",
+		"openssl enc -aes-256-cbc -k hunter2 -in a":              "openssl enc -aes-256-cbc -k " + mark + " -in a",
+		"openssl rsa -in a.pem -passin pass:hunter2":             "openssl rsa -in a.pem -passin pass:" + mark,
+		`ssh -p 22 db "mysql -phunter2 -e 'select 1'"`:           `ssh -p 22 db "mysql -p` + mark + ` -e 'select 1'"`,
+		"docker exec db sh -c 'redis-cli -a hunter2 ping'":       "docker exec db sh -c 'redis-cli -a " + mark + " ping'",
+		// A program that is not known: hidden rather than guessed.
+		"./tool -p hunter2 run":           "./tool -p " + mark + " run",
+		"./tool -phunter2 run":            "./tool -p" + mark + " run",
+		"./tool -p=hunter2 run":           "./tool -p=" + mark + " run",
+		"sshpass -p hunter2 ./tool -P 22": "sshpass -p " + mark + " ./tool -P " + mark,
+		// A long flag with one dash that starts as -p, -a or -P does.
+		"./tool -private-key hunter2 run":           "./tool -p" + mark + " " + mark + " run",
+		"./tool -private-token hunter2 run":         "./tool -p" + mark + " " + mark + " run",
+		"./tool -personal-access-token hunter2 run": "./tool -p" + mark + " " + mark + " run",
+		"./tool -pwd hunter2 run":                   "./tool -p" + mark + " " + mark + " run",
+		"./tool -Password hunter2 run":              "./tool -P" + mark + " " + mark + " run",
+		"./tool -password hunter2 run":              "./tool -password " + mark + " run",
+		"mysql -password hunter2 shop":              "mysql -p" + mark + " " + mark + " shop",
+		"docker login -password hunter2 r.local":    "docker login -p" + mark + " " + mark + " r.local",
+		"mongosh -password hunter2 shop":            "mongosh -p" + mark + " " + mark + " shop",
+		"twine upload -password hunter2 dist/a":     "twine upload -p" + mark + " " + mark + " dist/a",
+		"useradd -password hunter2 ana":             "useradd -p" + mark + " " + mark + " ana",
+		"sshpass -password hunter2 ssh ana@db":      "sshpass -p" + mark + " " + mark + " ssh ana@db",
+		"redis-cli -auth hunter2 ping":              "redis-cli -a" + mark + " " + mark + " ping",
+		"sqlcmd -Password hunter2 -S db":            "sqlcmd -P" + mark + " " + mark + " -S db",
+		// A quoted value that starts with a dash is a value.
+		`./tool -private-key "-hunter2" run`:        "./tool -p" + mark + " " + mark + " run",
+		"./tool -private-token '-hunter2' run":      "./tool -p" + mark + " " + mark + " run",
+		`./tool -pwd "-hunter2" run`:                "./tool -p" + mark + " " + mark + " run",
+		`./tool -p "-hunter2" run`:                  "./tool -p " + mark + " run",
+		"mysql -password '-hunter2' shop":           "mysql -p" + mark + " " + mark + " shop",
+		`docker login -password "-hunter2" r.local`: "docker login -p" + mark + " " + mark + " r.local",
+		`redis-cli -auth "-hunter2" ping`:           "redis-cli -a" + mark + " " + mark + " ping",
+		// A flag right after a password flag that got no value: both readings are hidden.
+		"mongosh -u root -p --password hunter2":             "mongosh -u root -p " + mark + " " + mark,
+		"mongosh -u root -p --user ana:hunter2":             "mongosh -u root -p " + mark + " " + mark,
+		"redis-cli -a --pass hunter2 ping":                  "redis-cli -a " + mark + " " + mark + " ping",
+		"docker login -u ana -p --password hunter2 r.local": "docker login -u ana -p " + mark + " " + mark + " r.local",
+		// A user and its password with another separator than the program's own.
+		"lftp -u ana:hunter2 sftp://files.local": "lftp -u " + mark + " sftp://files.local",
+		// A header inside a quoted command, and what follows it.
+		`ssh db "curl -H \"Authorization: Token hunter2\" http://a.local/api"`:              `ssh db "curl -H \"Authorization: Token [REDACTED:authorization]\" http://a.local/api"`,
+		`bash -c "curl -H \"Authorization: Basic hunter2\" http://a.local"`:                 `bash -c "curl -H \"Authorization: Basic [REDACTED:authorization]\" http://a.local"`,
+		`su -c "curl -H \"Authorization: ApiKey hunter2\" http://a.local" ana`:              `su -c "curl -H \"Authorization: ApiKey [REDACTED:authorization]\" http://a.local" ana`,
+		`watch "curl -H 'Authorization: Bearer hunter2' http://a.local"`:                    `watch "curl -H 'Authorization: Bearer [REDACTED:bearer-token]' http://a.local"`,
+		`ssh db "curl -H \"Authorization: Token hunter2\" http://a.local; mysql -phunter2"`: `ssh db "curl -H \"Authorization: Token [REDACTED:authorization]\" http://a.local; mysql -p` + mark + `"`,
+	} {
+		got := scrubTerminalCommandLine(in)
+		if got != want || strings.Contains(got, pw) {
+			t.Errorf("scrubTerminalCommandLine(%q)\n got:  %q\n want: %q", in, got, want)
+		}
+		if twice := scrubTerminalCommandLine(got); twice != got {
+			t.Errorf("not idempotent:\n once:  %q\n twice: %q", got, twice)
 		}
 	}
 }

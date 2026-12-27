@@ -575,7 +575,7 @@ function requiredPairs(theme: string, t: Record<string, string>): Pair[] {
   add('inverse-accent', 'inverse', c('inverse'), 4.5)
   // Three more of SELF-REVIEW-A2.md: a field's boundary on the frame, the split diff's line
   // numbers (tertiary text on the well under a 4 % tint of the text), and the toast's dismiss
-  // (its text at 80 %).
+  // (its text at 80 %; a toast's second line is the same).
   add('ctl-border', 'frame', bases.frame, 3)
   const [tr, tg, tb] = c('text')
   add('text-3', 'well+tint4', over([tr, tg, tb, 0.04], well), 4.5)

@@ -26,8 +26,9 @@ class ReleaseGate(unittest.TestCase):
         ci = '\n'.join(step.get('run', '') for job in self.ci['jobs'].values() for step in job.get('steps', []))
         self.assertNotIn('task openapi:check', release)
         self.assertIn('task openapi:check', ci)
-        self.assertIn('--task lint:public', ci)
-        common = yaml.safe_load((ROOT / 'Taskfile.yml').read_text())['tasks']['lint:public']['cmds']
+        self.assertIn('--task lint:public --task lint:public:selftest', ci)
+        tasks = yaml.safe_load((ROOT / 'Taskfile.yml').read_text())['tasks']
+        common = tasks['lint:public']['cmds'] + tasks['lint:public:selftest']['cmds']
         ci += '\n' + '\n'.join(c for c in common if isinstance(c, str))
         for battery in BATTERIES:
             self.assertNotIn(battery, release)
@@ -45,6 +46,7 @@ class ReleaseGate(unittest.TestCase):
         self.assertTrue({'preflight', 'release-environment-policy', 'vulnerability-gate'}
                         <= set(self.release['jobs']['goreleaser']['needs']))
         self.assertIn('bash scripts/govulncheck-gate.sh', release)
+        self.assertIn('bash scripts/npm-vuln-gate.sh --release', release)
         self.assertIn('scripts/check-release-environment-tag-policy.sh', release)
         steps = self.release['jobs']['goreleaser']['steps']
         self.assertEqual(steps[0]['with']['fetch-depth'], 0)
@@ -74,18 +76,19 @@ class ReleaseGate(unittest.TestCase):
                 changed['jobs']['goreleaser']['needs'].remove(job)
                 self.assertTrue(guard.check(changed, ci))
         gate_steps = self.release['jobs']['vulnerability-gate']['steps']
-        gate = next(step for step in gate_steps if step.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh')
-        for modified in (dict(gate, run='bash scripts/govulncheck-gate.sh || true'), dict(gate, **{'continue-on-error': True}),
-                         dict(gate, **{'if': False}), None):
-            with self.subTest(vulnerability=modified):
-                changed = yaml.safe_load(yaml.safe_dump(self.release))
-                steps = changed['jobs']['vulnerability-gate']['steps']
-                index = next(i for i, step in enumerate(steps) if step.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh')
-                if modified is None:
-                    del steps[index]
-                else:
-                    steps[index] = modified
-                self.assertTrue(guard.check(changed, ci))
+        for command in ('bash scripts/govulncheck-gate.sh', 'bash scripts/npm-vuln-gate.sh --release'):
+            index = next(i for i, step in enumerate(gate_steps) if step.get('run', '').strip() == command)
+            gate = gate_steps[index]
+            for modified in (dict(gate, run=command + ' || true'), dict(gate, run=command.split(' --')[0] + ' --since HEAD^'),
+                             dict(gate, **{'continue-on-error': True}), dict(gate, **{'if': False}), None):
+                with self.subTest(command=command, vulnerability=modified):
+                    changed = yaml.safe_load(yaml.safe_dump(self.release))
+                    steps = changed['jobs']['vulnerability-gate']['steps']
+                    if modified is None:
+                        del steps[index]
+                    else:
+                        steps[index] = modified
+                    self.assertTrue(guard.check(changed, ci))
         changed = yaml.safe_load(yaml.safe_dump(self.release))
         changed['jobs']['release-environment-policy']['steps'] = [
             s for s in changed['jobs']['release-environment-policy']['steps']

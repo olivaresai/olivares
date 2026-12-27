@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,7 +66,7 @@ for line in sys.stdin:
 		t.Fatal(err)
 	}
 	m := &mcpManagement{eng: &engine{dataDir: data, sessionsMod: sessions.New(sessions.WithConfinement([]string{protected}, false))}}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
 	defer cancel()
 	check := func(toolsJSON string) {
 		t.Helper()
@@ -423,7 +424,7 @@ func TestLocalStdioMCPServersCannotBypassWallOrCrossTenantIsolation(t *testing.T
 		t.Fatalf("create org login profile: %v", err)
 	}
 
-	// 4. Luis's own named profile HOME (created through the API as Luis).
+	// 4. Luis's own named profile HOME (on his own key).
 	luisOwnHome := filepath.Join(base, "luis-own-home")
 	luisOwnFile := filepath.Join(luisOwnHome, ".codex", "auth.json")
 	writeSecret(t, luisOwnFile, "SECRET_LUIS_OWN")
@@ -457,11 +458,19 @@ func TestLocalStdioMCPServersCannotBypassWallOrCrossTenantIsolation(t *testing.T
 	luisProv := postAsLuis(t, "/v1/m/sessions/providers", map[string]any{
 		"kind": "openai", "display_name": "Luis Own Key", "api_key": "sk-luis-own-mcp-wall-key-1234567890",
 	})
-	postAsLuis(t, "/v1/m/sessions/provider-profiles", map[string]any{
-		"driver": "codex", "display_name": "Luis Own MCP",
-		"auth_source": sessions.AuthSourceManagedInjection, "provider_record_ref": luisProv["provider_ref"],
-		"user_home": luisOwnHome, "config_home": filepath.Join(luisOwnHome, ".codex"),
-	})
+	// Stored on Luis's own key with the homes named: the route takes named homes from an
+	// administrator alone, and a profile stored so before that rule keeps working.
+	luisNamed := func(ctx context.Context, name, home string) string {
+		prof, err := eng.sessionsMod.CreateProfile(ctx, orgA.TenantID, sessions.CreateProfileInput{
+			Driver: "codex", DisplayName: name, AuthSource: sessions.AuthSourceManagedInjection,
+			ProviderRecordRef: luisProv["provider_ref"].(string), UserHome: home, ConfigHome: filepath.Join(home, ".codex"),
+		})
+		if err != nil {
+			t.Fatalf("store %s: %v", name, err)
+		}
+		return prof.Ref
+	}
+	luisNamed(setupCtx, "Luis Own MCP", luisOwnHome)
 	envRef := eng.sessionsMod.ExecutionEnvironmentRef()
 
 	// 5. Foreign Org B custom config HOME.
@@ -809,6 +818,26 @@ for line in sys.stdin:
 		}
 	})
 
+	t.Run("probe_npx_package_in_shared_workspace", func(t *testing.T) {
+		requireNpx(t)
+		subCtx, subCancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer subCancel()
+		pkg := filepath.Join(orgASharedWsDir, "npx-package")
+		writeNpxPackage(t, pkg)
+		t.Cleanup(func() { _ = os.RemoveAll(pkg) })
+		before := packageFiles(t, pkg)
+		tools, err := mgmt.probeLocalServer(subCtx, orgA.TenantID, auth.MCPGatewayServer{
+			MCPGatewayServerInput: auth.MCPGatewayServerInput{Command: "npx", Args: []string{"--offline", "--yes", "--package", pkg, "mc-installed"}},
+		})
+		if err != nil {
+			t.Fatalf("probe of a package in the shared workspace: %v", err)
+		}
+		checkNpxReport(t, tools)
+		if after := packageFiles(t, pkg); !maps.Equal(before, after) {
+			t.Errorf("the package changed: %v, want %v", after, before)
+		}
+	})
+
 	t.Run("toctou_symlink_swap_on_file_and_dir_grants", func(t *testing.T) {
 		swapTargets := []struct {
 			name   string
@@ -918,12 +947,8 @@ for line in sys.stdin:
 		luisRetHome := filepath.Join(base, "luis-retired-own")
 		luisRetFile := filepath.Join(luisRetHome, ".codex", "auth.json")
 		writeSecret(t, luisRetFile, "SECRET_LUIS_RETIRED")
-		luisRetCreated := postAsLuis(t, "/v1/m/sessions/provider-profiles", map[string]any{
-			"driver": "codex", "display_name": "Luis Retired Own",
-			"auth_source": sessions.AuthSourceManagedInjection, "provider_record_ref": luisProv["provider_ref"],
-			"user_home": luisRetHome, "config_home": filepath.Join(luisRetHome, ".codex"),
-		})
-		if _, err := eng.sessionsMod.PatchProfile(subCtx, orgA.TenantID, luisRetCreated["profile_ref"].(string), sessions.ProfilePatch{State: &retired}); err != nil {
+		luisRetRef := luisNamed(subCtx, "Luis Retired Own", luisRetHome)
+		if _, err := eng.sessionsMod.PatchProfile(subCtx, orgA.TenantID, luisRetRef, sessions.ProfilePatch{State: &retired}); err != nil {
 			t.Fatalf("retire Luis own profile: %v", err)
 		}
 

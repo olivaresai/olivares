@@ -150,6 +150,9 @@ func guardAdmissionDelta(from, to int64) (guardEditionDelta, error) {
 	return guardEditionEdgeDelta(guardNodeEpoch(from), guardNodeEpoch(to))
 }
 
+// KEEP IN SYNC with guardBootVariants.matchActualAsRoot (guardbootvariants.go):
+// TestGuardMatchActualAsRootEqualsClassifyActualWithAITerms enforces parity across
+// all profiles of the 255-node Business+AI-terms census.
 func guardAdmissionParentEpochs(g guardEditionGraph, epoch int64) []int64 {
 	original := g.parentEpochs(guardNodeEpoch(epoch))
 	out := make([]int64, 0, len(original)+1)

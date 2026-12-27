@@ -63,6 +63,42 @@ func TestPullRequestChangesReadsTheCommitAgainstTheBaseHead(t *testing.T) {
 	h.balanced()
 }
 
+// What a session proposes is scanned before a person is asked, as the publication itself will be:
+// a push for every commit the remote does not have, a pull request for its own commit.
+func TestCheckScansWhatAProposalWouldSend(t *testing.T) {
+	h := newHarness(t)
+	var scanned [][]string
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, published []string) ([]FoundSecret, error) {
+		if commit != shaCommit {
+			t.Errorf("scanned %s, want the proposal's commit", commit)
+		}
+		scanned = append(scanned, published)
+		return nil, nil
+	}
+	push := PushInput{Target: h.target.ID, Ref: "refs/heads/olivares/run-1", Commit: shaCommit, Tree: shaTree}
+	if err := h.m.CheckPush(t.Context(), h.user(), h.ws, push); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.CheckPullRequest(t.Context(), h.user(), h.ws, PullRequestInput{Target: h.target.ID, HeadRef: "olivares/run-1", Base: "main", Commit: shaCommit, Title: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{shaBase}, nil}; !reflect.DeepEqual(scanned, want) {
+		t.Fatalf("scanned beside %q, want %q", scanned, want)
+	}
+	if h.git.count() != 0 || !reflect.DeepEqual(h.host.mintEffects, []gp.Effect{gp.EffectObserve}) {
+		t.Fatalf("pushes %d, credential opened for %v, want one that only observes", h.git.count(), h.host.mintEffects)
+	}
+	if err := h.m.CheckPush(t.Context(), h.user(), model.NewID(), push); codeOf(err) != "not_found" {
+		t.Fatalf("err = %v, want not_found for another workspace's target", err)
+	}
+	// A scan that could not run is no clean one.
+	h.m.opts.ScanSecrets = nil
+	if err := h.m.CheckPush(t.Context(), h.user(), h.ws, push); codeOf(err) != "secret_scan_unavailable" {
+		t.Fatalf("err = %v, want secret_scan_unavailable", err)
+	}
+	h.balanced()
+}
+
 // Every refusal is the publish's own, comes before any host read where the
 // publish's would, and leaves no capability behind.
 func TestPushChangesRefusals(t *testing.T) {

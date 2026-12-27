@@ -434,7 +434,8 @@ func TestAFillerWritesOnlyOnTheTmpfsItsTestMounted(t *testing.T) {
 	}
 }
 
-// folderState is every entry under dir, a file with the digest of its bytes, sorted.
+// folderState is every entry under dir, a file with the digest of its bytes and a link with what it
+// points to, sorted.
 func folderState(t *testing.T, dir string) string {
 	t.Helper()
 	var lines []string
@@ -449,6 +450,10 @@ func folderState(t *testing.T, dir string) string {
 				return err
 			}
 			lines = append(lines, fmt.Sprintf("%s %x", rel, sha256.Sum256(b)))
+			return nil
+		}
+		if link, err := os.Readlink(p); err == nil {
+			lines = append(lines, rel+" -> "+link)
 			return nil
 		}
 		lines = append(lines, rel+"/")

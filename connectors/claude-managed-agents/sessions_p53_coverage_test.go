@@ -5,6 +5,7 @@ package claudemanagedagents
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -142,8 +143,8 @@ func TestClientFetchSessionAndActiveSessionsPaginationP53(t *testing.T) {
 	}
 
 	active, err := c.fetchActiveSessions(context.Background())
-	if err != nil {
-		t.Fatalf("fetchActiveSessions unexpected error: %v", err)
+	if !errors.Is(err, errListPageLimit) {
+		t.Fatalf("fetchActiveSessions at maxPages=2 error = %v, want errListPageLimit", err)
 	}
 	if len(active) != 2 || active[0].ID != "s1" || active[1].ID != "s2" {
 		t.Fatalf("fetchActiveSessions capped at maxPages=2 got %+v, want [s1 s2]", active)

@@ -88,6 +88,29 @@ func TestOpenCodeApprovalNativeMetadataPathsReachAuthority(t *testing.T) {
 	}
 }
 
+// OpenCode 2 calls an MCP tool from a program the agent wrote, and its request names the
+// program alone (2.6.6): whoever decides reads it. It proves no tool of the session MCP
+// server, whatever the program says, and the kind stays other, so it is never a command.
+func TestOpenCode2ProgramReachesTheAuthority(t *testing.T) {
+	const program = "return await tools.olivares.connection_request({connection:'billing'})"
+	req := openCodeApprovalForFacts(t, map[string]any{
+		"toolCallId": "call-program", "name": "execute", "title": "execute", "kind": "other", "status": "pending",
+		"locations": []any{}, "rawInput": map[string]any{"code": program},
+	})
+	if req.CommandLine != program || req.EffectiveCommandLine != program || !req.FactsComplete {
+		t.Fatalf("the program is missing: command=%q effective=%q complete=%v", req.CommandLine, req.EffectiveCommandLine, req.FactsComplete)
+	}
+	if req.ToolKind != "other" || req.SessionTool != "" {
+		t.Fatalf("the program was read as more than a program: kind=%q session tool=%q", req.ToolKind, req.SessionTool)
+	}
+	other := openCodeApprovalForFacts(t, map[string]any{
+		"toolCallId": "call-other", "title": "another tool", "kind": "other", "rawInput": map[string]any{"code": program},
+	})
+	if other.CommandLine != "" || other.FactsComplete {
+		t.Fatalf("another tool's code was read as a program: %q", other.CommandLine)
+	}
+}
+
 func TestOpenCodeApprovalUnknownMetadataStaysIncomplete(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

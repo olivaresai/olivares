@@ -198,29 +198,31 @@ var guardianRuleLoop func(m *Module, ctx context.Context, tenant model.TenantID,
 
 // onGuardianFinding reacts to a reported finding: never to the control plane's own
 // (guardianSelfPrefixes), the built-in tier floors first, so a floor stop applies even with no
-// rule, and then the operator-authored rules where the build carries them.
-func (m *Module) onGuardianFinding(ctx context.Context, e event.Event) {
+// rule, and then the operator-authored rules where the build carries them. It returns the error
+// of a tier floor that could not be stored.
+func (m *Module) onGuardianFinding(ctx context.Context, e event.Event) error {
 	if m.data == nil {
-		return
+		return nil
 	}
 	f, ok := event.FindingOf(e)
 	if !ok {
-		return
+		return nil
 	}
 	kind := strings.ToLower(strings.TrimSpace(f.Kind))
 	for _, p := range guardianSelfPrefixes {
 		if strings.HasPrefix(kind, p) {
-			return // never react to our own containment's findings
+			return nil // never react to our own containment's findings
 		}
 	}
 	tenant, ok := tenantOf(e.Tenant)
 	if !ok {
-		return
+		return nil
 	}
 	// built-in tier floor check — fires BEFORE any operator-authored guardian rule, so a
 	// floor stop applies even with no matching rules.
-	m.checkTierFloor(ctx, tenant, f)
+	err := m.checkTierFloor(ctx, tenant, f)
 	if guardianRuleLoop != nil {
 		guardianRuleLoop(m, ctx, tenant, kind, f)
 	}
+	return err
 }

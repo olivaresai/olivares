@@ -39,6 +39,12 @@ vi.mock('@/features/sessions/api', async (importOriginal) => {
   return { ...actual, sessionsApi: { ...actual.sessionsApi, ...sessions } }
 })
 
+const runs = vi.hoisted(() => ({ listRuns: vi.fn() }))
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
+  return { ...actual, agentOpsApi: { ...actual.agentOpsApi, ...runs } }
+})
+
 import type { LiveDTO } from '@/features/sessions/types'
 import { NamedRef } from './named-ref'
 import {
@@ -93,6 +99,7 @@ const live = (over: Partial<LiveDTO>): LiveDTO => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  runs.listRuns.mockResolvedValue({ items: [], has_more: false })
   auth.activeTenant = 'demo'
   auth.denied = new Set()
 })
@@ -351,13 +358,57 @@ describe('useSessionNames', () => {
     await screen.findByText('ready:null')
   })
 
-  it('makes no read without `sessions:live:read`', async () => {
-    auth.denied = new Set(['sessions:live:read'])
+  // Its run, its live row, the id its tool calls are written under, its core Session and
+  // the row the ledger names: five references of one session.
+  it.each(['run-1', 'live-1', 'osn_1', 'core-1', 'row-1', 'claude-1'])(
+    'answers the name a person gave the session for %s, over what it is doing',
+    async (reference) => {
+      sessions.live.mockResolvedValue({
+        items: [
+          live({
+            session_ref: 'claude-1',
+            live_ref: 'live-1',
+            canonical_sid: 'osn_1',
+            run_ref: 'run-1',
+            current_action: 'Edit',
+          }),
+          // A launch can write a second live row, under the run's own id.
+          live({
+            session_ref: 'osn_1',
+            live_ref: 'live-9',
+            current_action: 'Bash',
+          }),
+        ],
+        has_more: false,
+      })
+      runs.listRuns.mockResolvedValue({
+        items: [
+          {
+            run_ref: 'run-1',
+            live_ref: 'live-1',
+            canonical_sid: 'osn_1',
+            core_session_id: 'core-1',
+            audit_target_id: 'row-1',
+            name: 'deploy-api',
+          },
+        ],
+        has_more: false,
+      })
+      render(<Probe use={useSessionNames} reference={reference} />, {
+        wrapper,
+      })
+      await screen.findByText('ready:deploy-api')
+    },
+  )
+
+  it('makes no read without `sessions:live:read` or `sessions:run:read`', async () => {
+    auth.denied = new Set(['sessions:live:read', 'sessions:run:read'])
     render(<Probe use={useSessionNames} reference="sess-coder-7a3f" />, {
       wrapper,
     })
     await screen.findByText('waiting:null')
     expect(sessions.live).not.toHaveBeenCalled()
+    expect(runs.listRuns).not.toHaveBeenCalled()
   })
 })
 

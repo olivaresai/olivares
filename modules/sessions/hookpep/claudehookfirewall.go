@@ -79,7 +79,7 @@ func (d *Decider) runHookFirewall(ctx context.Context, tenant model.TenantID, ac
 		Unscanned:       collected.Unscanned,
 		SessionRef:      scope.RunRef,
 	})
-	d.publishHookInspectionFindings(ctx, tenant, in.Tool, dec.Findings)
+	d.publishHookInspectionFindings(ctx, tenant, scope.SessionRef, agent.proven, in.Tool, dec.Findings)
 	d.emitHookInspectionMeter(ctx, tenant, in.Tool, dec.Meter)
 	if !dec.Forward {
 		d.openHookInspectionApproval(ctx, tenant, actor, dec.ApprovalIntent)
@@ -87,10 +87,11 @@ func (d *Decider) runHookFirewall(ctx context.Context, tenant model.TenantID, ac
 	return dec
 }
 
-// publishHookInspectionFindings turns the firewall's posture findings into bus FindingReports.
+// publishHookInspectionFindings turns the firewall's posture findings into bus FindingReports,
+// each naming the session and the agent the credential proved ("" when it proved none).
 // Minimal data: the decider hashes Detail into DetailHash; no argument value is stored. nil bus
 // ⇒ no-op.
-func (d *Decider) publishHookInspectionFindings(ctx context.Context, tenant model.TenantID, tool string, fs []claudeapi.ContentInspectionFinding) {
+func (d *Decider) publishHookInspectionFindings(ctx context.Context, tenant model.TenantID, sessionRef, agentRef, tool string, fs []claudeapi.ContentInspectionFinding) {
 	for _, f := range fs {
 		d.publishHookObs(ctx, tenant, sdkmodel.FindingReport{
 			Kind:        firstNonEmpty(f.Kind, "hook_firewall"),
@@ -100,6 +101,8 @@ func (d *Decider) publishHookInspectionFindings(ctx context.Context, tenant mode
 			Title:       d.retainedHookText(ctx, f.Title),
 			DetailHash:  hexSHA(tool + "|" + f.Channel + "|" + f.Detail),
 			OccurredAt:  d.Clock().UTC(),
+			SessionRef:  sessionRef,
+			AgentRef:    agentRef,
 			OWASPLLM:    f.OWASPLLM,
 			OWASPASI:    f.OWASPASI,
 		})

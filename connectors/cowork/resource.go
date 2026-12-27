@@ -4,7 +4,6 @@
 package cowork
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/internal/redact"
@@ -116,28 +115,13 @@ func mcpResourceRef(toolName string) string {
 	return rest
 }
 
-// envAssignRe matches a leading shell env-assignment token (FOO=...), identified
-// by the NAME shape alone so the value never defeats the skip.
-var envAssignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-
-// shellProgram extracts the program name from a shell command (the first bare
-// token after any env-assignments), discarding all arguments — which can carry
-// secrets. The chosen token is run through SanitizeURL so even a credential-bearing
-// token is stripped of its userinfo/query before becoming a resource ref.
+// shellProgram names the program a shell command starts, never its arguments, which can
+// carry secrets; a command that names no single program is the shell itself.
 func shellProgram(command string) string {
-	command = strings.TrimSpace(command)
-	if command == "" {
-		return resShell
+	if program := redact.ShellProgram(command); program != "" {
+		return program
 	}
-	prog := resShell
-	for _, f := range strings.Fields(command) {
-		if envAssignRe.MatchString(f) {
-			continue
-		}
-		prog = f
-		break
-	}
-	return redact.SanitizeURL(prog)
+	return resShell
 }
 
 // inputString returns input[key] as a string when it is a string-shaped value,

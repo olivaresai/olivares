@@ -199,7 +199,7 @@ func WithClaudeHookPEP(dataDir, olivaresBinary string) Option {
 // the official program name, which the runner's own inspection reports as
 // missing with the action that installs it; a tool whose facts say NoPATHFallback
 // has no such name and its launch is refused instead. The optional exact-version resolver
-// serves persisted workspace and agent pins; its errors refuse launch.
+// serves the stored version selections; its errors refuse launch.
 func WithProgramResolver(resolve func(driver string) string, version ...func(context.Context, string, string) (string, error)) Option {
 	return func(m *Module) {
 		m.rt.ProgramResolver = resolve
@@ -207,6 +207,13 @@ func WithProgramResolver(resolve func(driver string) string, version ...func(con
 			m.rt.VersionProgramResolver = version[0]
 		}
 	}
+}
+
+// WithInstalledVersions lists a tool's installed releases, the last installed first: the
+// first is what a session no version selection covers starts. A Business version ring reads
+// it to find the release everyone outside the ring keeps.
+func WithInstalledVersions(list func(ctx context.Context, driver string) ([]string, error)) Option {
+	return func(m *Module) { m.rt.InstalledVersions = list }
 }
 
 // WithToolBinaries gives the engine's own detection of a tool's executables (no execution)

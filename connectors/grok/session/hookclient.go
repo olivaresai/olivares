@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // hookclient.go is the PROCESS side: it reads the payload that Grok sends on stdin, forwards it to the
@@ -91,7 +93,7 @@ func RunClient(ctx context.Context, in io.Reader, cfg ClientConfig) ClientResult
 		if t <= 0 {
 			t = 5 * time.Second
 		}
-		cli = &http.Client{Timeout: t}
+		cli = &http.Client{Timeout: t, Transport: keyguard.Transport(nil)}
 	}
 	resp, err := cli.Do(req)
 	if err != nil {

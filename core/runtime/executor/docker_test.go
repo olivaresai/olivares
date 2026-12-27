@@ -35,6 +35,8 @@ type dockerFakeDaemon struct {
 	authHeaders []string
 	// bodies records every request body (to assert no secret value is ever sent).
 	bodies []string
+	// noImages are the image refs the host does not hold; every other one is there.
+	noImages []string
 	// fail, when set, makes every handler return 500 (simulate a sick daemon).
 	fail bool
 	// down, when set after construction, closes the server so calls fail at the
@@ -48,6 +50,18 @@ type dockerFakeRec struct {
 	env     []string
 	labels  map[string]string
 	running bool
+	paused  bool
+}
+
+// state is the daemon's word for the record.
+func (r dockerFakeRec) state() string {
+	switch {
+	case r.paused:
+		return "paused"
+	case r.running:
+		return "running"
+	}
+	return "exited"
 }
 
 func newDockerFakeDaemon(t *testing.T) *dockerFakeDaemon {
@@ -58,8 +72,16 @@ func newDockerFakeDaemon(t *testing.T) *dockerFakeDaemon {
 	return d
 }
 
-// seed adds a container as if it already existed on the daemon.
+// seed adds a container this backend created earlier for the tenant of desired().
 func (d *dockerFakeDaemon) seed(name, image string, running bool) {
+	d.seedForeign(name, image, running)
+	rec := d.containers["/"+name]
+	rec.labels = map[string]string{dockerSpecHashLabel: dockerSpecHash(dockerApply{image: image}), dockerTenantLabel: "t1"}
+	d.containers["/"+name] = rec
+}
+
+// seedForeign adds a container somebody else created: it has no Olivares AI label.
+func (d *dockerFakeDaemon) seedForeign(name, image string, running bool) {
 	d.nextID++
 	id := strings.Repeat("a", 8) + strconv.Itoa(d.nextID)
 	d.containers["/"+name] = dockerFakeRec{id: id, image: image, running: running}
@@ -83,6 +105,20 @@ func (d *dockerFakeDaemon) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/containers/json":
 		d.handleList(w, r)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/images/"):
+		ref := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/json")
+		if slices.Contains(d.noImages, ref) {
+			dockerWriteJSON(w, http.StatusNotFound, map[string]string{"message": "No such image: " + ref})
+			return
+		}
+		dockerWriteJSON(w, http.StatusOK, map[string]any{"Id": "sha256:" + ref})
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/unpause"):
+		ref := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/unpause")
+		if rec, ok := d.lookup(ref); ok {
+			rec.paused = false
+			d.store(ref, rec)
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/json"):
 		d.handleInspect(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/containers/create":
@@ -108,11 +144,7 @@ func (d *dockerFakeDaemon) handleList(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := []item{}
 	for name, rec := range d.containers {
-		state := "exited"
-		if rec.running {
-			state = "running"
-		}
-		out = append(out, item{ID: rec.id, Names: []string{name}, Image: rec.image, State: state, Labels: rec.labels})
+		out = append(out, item{ID: rec.id, Names: []string{name}, Image: rec.image, State: rec.state(), Labels: rec.labels})
 	}
 	dockerWriteJSON(w, http.StatusOK, out)
 }
@@ -125,14 +157,10 @@ func (d *dockerFakeDaemon) handleInspect(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	status := "exited"
-	if rec.running {
-		status = "running"
-	}
 	resp := map[string]any{
 		"Id":     rec.id,
 		"Config": map[string]any{"Image": rec.image, "Cmd": rec.cmd, "Env": rec.env, "Labels": rec.labels},
-		"State":  map[string]any{"Status": status},
+		"State":  map[string]any{"Status": rec.state()},
 	}
 	dockerWriteJSON(w, http.StatusOK, resp)
 }
@@ -141,6 +169,10 @@ func (d *dockerFakeDaemon) handleCreate(w http.ResponseWriter, r *http.Request) 
 	name := r.URL.Query().Get("name")
 	var body dockerCreateBody
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if slices.Contains(d.noImages, body.Image) {
+		dockerWriteJSON(w, http.StatusNotFound, map[string]string{"message": "No such image: " + body.Image})
+		return
+	}
 	d.nextID++
 	id := "newid" + strconv.Itoa(d.nextID)
 	d.containers["/"+name] = dockerFakeRec{id: id, image: body.Image, cmd: body.Cmd, env: body.Env, labels: body.Labels, running: false}
@@ -151,6 +183,10 @@ func (d *dockerFakeDaemon) handleStart(w http.ResponseWriter, r *http.Request) {
 	// path: /containers/<idOrName>/start
 	ref := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/start")
 	if rec, ok := d.lookup(ref); ok {
+		if rec.paused {
+			dockerWriteJSON(w, http.StatusConflict, map[string]string{"message": "cannot start a paused container, try unpause instead"})
+			return
+		}
 		rec.running = true
 		d.store(ref, rec)
 		w.WriteHeader(http.StatusNoContent)
@@ -303,6 +339,7 @@ func TestDockerPlanReplaceOnImageDrift(t *testing.T) {
 func TestDockerPlanImplicitLatestIsNoop(t *testing.T) {
 	d := newDockerFakeDaemon(t)
 	d.seed("acme-bot", "nginx:latest", true)
+	d.containers["/acme-bot"].labels[dockerSpecHashLabel] = dockerSpecHash(dockerApply{image: "nginx"})
 	b := dockerTestBackend(d)
 	p, err := b.Plan(context.Background(), dockerDesired("acme-bot", "nginx"), mockCred())
 	if err != nil {
@@ -386,6 +423,99 @@ func TestDockerApplyReplaceStopsRemovesRecreates(t *testing.T) {
 	}
 	if !dockerSawSeq(d.reqs, "POST /containers/"+oldID+"/stop", "DELETE /containers/"+oldID, "POST /containers/create") {
 		t.Fatalf("replace must stop+remove old then create, got %v", d.reqs)
+	}
+}
+
+// A replace whose image the host does not hold must leave the running workload alone.
+func TestDockerApplyReplaceKeepsTheContainerWhenTheImageIsMissing(t *testing.T) {
+	d := newDockerFakeDaemon(t)
+	d.seed("acme-bot", "nginx:1.26", true)
+	d.noImages = []string{"nginx:1.27"}
+	old := d.containers["/acme-bot"]
+	b := dockerTestBackend(d)
+	p, err := b.Plan(context.Background(), dockerDesired("acme-bot", "nginx:1.27"), mockCred())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.Apply(context.Background(), p, mockCred())
+	if err == nil || !strings.Contains(err.Error(), `image "nginx:1.27" is not on the Docker host`) {
+		t.Fatalf("apply err = %v, want the missing image named", err)
+	}
+	if rec := d.containers["/acme-bot"]; rec.id != old.id || !rec.running {
+		t.Fatalf("the running container was touched: %+v, was %+v", rec, old)
+	}
+	for _, req := range d.reqs {
+		if !strings.HasPrefix(req, "GET ") {
+			t.Fatalf("a refused replace changed the daemon: %s", req)
+		}
+	}
+}
+
+// The daemon's own sentence reaches the person who applies.
+func TestDockerApplyCreateSaysWhyTheDaemonRefused(t *testing.T) {
+	d := newDockerFakeDaemon(t)
+	d.noImages = []string{"nginx:1.27"}
+	b := dockerTestBackend(d)
+	p, err := b.Plan(context.Background(), dockerDesired("acme-bot", "nginx:1.27"), mockCred())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.Apply(context.Background(), p, mockCred())
+	if err == nil || !strings.Contains(err.Error(), "status 404: No such image: nginx:1.27") {
+		t.Fatalf("apply err = %v, want the daemon's sentence", err)
+	}
+}
+
+func TestDockerReason(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"message":"port is\n already allocated"}`: ": port is already allocated",
+		`{"message":""}`:                                 "",
+		`<html>bad gateway</html>`:                       "",
+		`{"message":"` + strings.Repeat("a", 400) + `"}`: ": " + strings.Repeat("a", 300) + "…",
+	} {
+		if got := dockerReason([]byte(body)); got != want {
+			t.Errorf("dockerReason(%.40q) = %q, want %q", body, got, want)
+		}
+	}
+}
+
+// A container that stopped is not a deployment that runs: Observe reports it, and Apply
+// starts that same container through the default blast-radius gate.
+func TestDockerStoppedContainerIsDriftAndApplyStartsIt(t *testing.T) {
+	for _, state := range []string{"exited", "paused"} {
+		t.Run(state, func(t *testing.T) {
+			d := newDockerFakeDaemon(t)
+			d.seed("acme-bot", "nginx:1.27", false)
+			if state == "paused" {
+				rec := d.containers["/acme-bot"]
+				rec.running, rec.paused = true, true
+				d.containers["/acme-bot"] = rec
+			}
+			id := d.containers["/acme-bot"].id
+			b := dockerTestBackend(d)
+			want := dockerDesired("acme-bot", "nginx:1.27")
+			rs, err := b.Observe(context.Background(), want, mockCred())
+			if err != nil || !rs.Exists || !rs.Observable || rs.InSync || len(rs.Drift) != 1 ||
+				rs.Drift[0].Action != "update" || rs.Drift[0].Destructive || !strings.Contains(rs.Detail, state) {
+				t.Fatalf("a %s container must be drift that names its state, got %+v err %v", state, rs, err)
+			}
+			e := New(WithBackend(b), WithCredentialSource(mockCredSource(time.Hour)))
+			res, err := e.Apply(context.Background(), want)
+			if err != nil || len(res.Applied) != 1 {
+				t.Fatalf("apply = %+v, err %v", res, err)
+			}
+			if rec := d.containers["/acme-bot"]; rec.id != id || rec.state() != "running" {
+				t.Fatalf("apply must start the same container, got %+v", rec)
+			}
+			if rs, err = b.Observe(context.Background(), want, mockCred()); err != nil || !rs.InSync {
+				t.Fatalf("a started container must be in sync, got %+v err %v", rs, err)
+			}
+			for _, req := range d.reqs {
+				if strings.HasPrefix(req, "DELETE") || req == "POST /containers/create" {
+					t.Fatalf("starting must not recreate: %s", req)
+				}
+			}
+		})
 	}
 }
 

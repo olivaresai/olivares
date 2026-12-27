@@ -6,6 +6,7 @@ package redact
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,6 +40,10 @@ func ReadHTTPError(body io.Reader, limit int, req *http.Request, credentials ...
 // Complete JSON stays JSON, including numeric protocol status codes. Successful
 // response payloads must not be passed here.
 func HTTPError(raw []byte, limit int, req *http.Request, credentials ...string) string {
+	reason, refusedByStore := storeReason(raw)
+	if refusedByStore {
+		raw = []byte(reason)
+	}
 	if len(raw) > limit {
 		return OmittedHTTPError
 	}
@@ -131,7 +136,9 @@ func HTTPError(raw []byte, limit int, req *http.Request, credentials ...string) 
 	decoder := json.NewDecoder(bytes.NewReader(normalized))
 	decoder.UseNumber()
 	var value any
-	if decoder.Decode(&value) == nil {
+	if refusedByStore {
+		out = cleanText(out)
+	} else if decoder.Decode(&value) == nil {
 		var trailing any
 		if decoder.Decode(&trailing) == io.EOF {
 			var cleanValue func(any, string, bool) any
@@ -196,6 +203,27 @@ func HTTPError(raw []byte, limit int, req *http.Request, credentials ...string) 
 		return OmittedHTTPError
 	}
 	return out
+}
+
+// storeReason is why an object store that speaks the S3 API refused a request: the message and the
+// code of its XML answer. The escapes of both are decoded, so that a credential in them compares as
+// it was sent. The rest of the answer stays out. Amazon S3 repeats the signed request there, often
+// beyond the budget; an answer cut there still gives its reason, because only an element that was
+// read to its end counts. A document of another kind that quotes such an answer is not one.
+func storeReason(raw []byte) (string, bool) {
+	if !bytes.HasPrefix(bytes.TrimPrefix(bytes.TrimSpace(raw), []byte("\xef\xbb\xbf")), []byte("<")) {
+		return "", false
+	}
+	var refusal struct {
+		XMLName xml.Name `xml:"Error"`
+		Code    string
+		Message string
+	}
+	_ = xml.Unmarshal(raw, &refusal)
+	if refusal.Code == "" || refusal.Message == "" {
+		return refusal.Code, refusal.Code != ""
+	}
+	return strings.TrimSpace(refusal.Message) + " (" + refusal.Code + ")", true
 }
 
 // Public protocol names are structure, even when a short credential happens to

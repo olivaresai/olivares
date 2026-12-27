@@ -161,17 +161,18 @@ func TestDoctorWithoutSudoOnAPackageHostMeasuresTheSystemService(t *testing.T) {
 	t.Run("a named path as one shell word", func(t *testing.T) { checkDoctorShellWord(t) })
 }
 
-// checkDoctorShellWord holds where doctorShellWord quotes: a word of ASCII letters, digits
-// and /._-+,=@% stays as it is; anything else, and the empty word, is single-quoted.
+// checkDoctorShellWord holds where shellQuote quotes: a word of ASCII letters, digits
+// and /._-+,=@%: that does not start with = stays as it is; anything else, and the empty
+// word, is single-quoted.
 func checkDoctorShellWord(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"/", "/"}, {".", "."}, {"_", "_"}, {"-", "-"}, {"+", "+"}, {",", ","}, {"=", "="}, {"@", "@"}, {"%", "%"},
+		{"/", "/"}, {".", "."}, {"_", "_"}, {"-", "-"}, {"+", "+"}, {",", ","}, {"=", "'='"}, {"a=b", "a=b"}, {"@", "@"}, {"%", "%"}, {":", ":"},
 		{"a", "a"}, {"Z", "Z"}, {"7", "7"}, {"/var/lib/olivares", "/var/lib/olivares"},
 		{"", "''"}, {" ", "' '"}, {"'", `''\'''`}, {`"`, `'"'`}, {"\u00e9", "'\u00e9'"},
 		{"/srv/olivares data", "'/srv/olivares data'"}, {"/srv/it's", `'/srv/it'\''s'`},
 	} {
-		if got := doctorShellWord(tc.in); got != tc.want {
-			t.Errorf("doctorShellWord(%q) = %s, want %s", tc.in, got, tc.want)
+		if got := shellQuote(tc.in); got != tc.want {
+			t.Errorf("shellQuote(%q) = %s, want %s", tc.in, got, tc.want)
 		}
 	}
 }

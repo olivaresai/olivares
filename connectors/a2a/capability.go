@@ -5,6 +5,7 @@ package a2a
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -127,9 +128,9 @@ func requireExtendedCard(card AgentCard, agent string) error { //nolint:unused /
 //     that exposes no auth surface is not safe to delegate to — deny-closed).
 //  2. Binding: when a credential kind is known (from the out-of-band headers used
 //     for the delegation), at least one declared scheme kind must be compatible
-//     with that credential (e.g. a bearer token matches oauth2/openIdConnect/http;
-//     an API key matches apiKey; mTLS matches mutualTLS). A mismatch is a
-//     capability-confusion gap and is refused.
+//     with that credential (e.g. a bearer token matches oauth2, openIdConnect and an
+//     http scheme that names Bearer; an API key matches apiKey; mTLS matches
+//     mutualTLS). A mismatch is a capability-confusion gap and is refused.
 //
 // An empty credentialKind skips the binding check (floor only). openIdConnect is
 // treated as compatible with "oauth2" credentials because it is OAuth2-based.
@@ -140,11 +141,25 @@ func requireSecurityScheme(card AgentCard, agent, credentialKind string) error {
 			Reason: "agent's signed card declares no security scheme (authentication surface not claimed)",
 		}
 	}
-	// Floor: at least one recognized scheme kind.
+	// Floor: at least one recognized scheme kind. named holds the same kinds as the
+	// refusal shows them, with the HTTP scheme the card names.
 	kinds := make(map[string]struct{})
+	named := make(map[string]struct{})
 	for _, sc := range card.SecuritySchemes {
-		if k := sc.kindLabel(); k != "" {
-			kinds[k] = struct{}{}
+		k := sc.kindLabel()
+		if k == "" {
+			continue
+		}
+		kinds[k] = struct{}{}
+		name := sc.httpSchemeName()
+		if name != "" {
+			k += " " + strconv.Quote(name)
+		}
+		named[k] = struct{}{}
+		// A bearer token is what an http scheme that names Bearer takes (RFC 6750), as
+		// an oauth2 one does; HTTP scheme names are case-insensitive (RFC 9110).
+		if strings.EqualFold(name, "bearer") {
+			kinds["oauth2"] = struct{}{}
 		}
 	}
 	if len(kinds) == 0 {
@@ -161,8 +176,8 @@ func requireSecurityScheme(card AgentCard, agent, credentialKind string) error {
 	if schemeKindCompatible(kinds, credentialKind) {
 		return nil
 	}
-	declared := make([]string, 0, len(kinds))
-	for k := range kinds {
+	declared := make([]string, 0, len(named))
+	for k := range named {
 		declared = append(declared, k)
 	}
 	sort.Strings(declared)
@@ -183,9 +198,10 @@ func requireSecurityScheme(card AgentCard, agent, credentialKind string) error {
 //	mutualTLS     ← client certificate                — exact match only
 //
 // openIdConnect is the only non-trivial cross-match: OIDC is OAuth2-based, so an
-// oauth2 (bearer) credential is valid for an openIdConnect scheme. `http` and
-// `oauth2` are NOT cross-compatible: http means basic/digest auth, oauth2 means
-// bearer — they are distinct credential kinds even if both travel in Authorization.
+// oauth2 (bearer) credential is valid for an openIdConnect scheme. The bare kind
+// `http` does not take a bearer token: it may mean Basic or Digest. An http scheme
+// that names Bearer does, and requireSecurityScheme, which reads the name, counts it
+// as oauth2 too.
 func schemeKindCompatible(declared map[string]struct{}, credKind string) bool { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	if _, ok := declared[credKind]; ok {
 		return true // exact match (apiKey/http/oauth2/openIdConnect/mutualTLS)

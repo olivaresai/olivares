@@ -43,6 +43,7 @@ const folderIndexReadTimeout = 10 * time.Second
 type registeredFolder struct {
 	tenant          model.TenantID
 	id              model.ID
+	ref             string
 	root, owner     string
 	personal        bool
 	state           string
@@ -136,7 +137,7 @@ func (m *Module) tenantRegisteredFolders(ctx context.Context, tenant model.Tenan
 				}
 				roFolders, _ := decodeWorkspaceReadOnlyFolders(row)
 				personal := owner != "" || row.String(colWsPersonalRoot) != ""
-				out = append(out, registeredFolder{tenant: tenant, id: id, root: root, owner: owner, personal: personal, state: row.String(colWsState), readOnlyFolders: roFolders})
+				out = append(out, registeredFolder{tenant: tenant, id: id, ref: row.String(colWsRef), root: root, owner: owner, personal: personal, state: row.String(colWsState), readOnlyFolders: roFolders})
 			}
 			if !page.HasMore || page.Cursor == "" {
 				return nil

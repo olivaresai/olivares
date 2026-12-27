@@ -78,7 +78,7 @@ func sessionsRestrictionsDocumentation(method, pattern string) (api.ModuleOperat
 	}
 	edition, permission, rule := "Olivares AI Engineer", "sessions:workspace:admin", "folders reached only through their grants"
 	if restriction == restrictionProviders {
-		edition, permission, rule = "Olivares AI Business", "sessions:profile:admin", "the organization's providers reached only by the people they were assigned to"
+		edition, permission, rule = "Olivares AI Business", "sessions:profile:admin", "the legacy tenant-wide provider assignment row (provider access is now decided per key, profile and tool from stored bindings, so this preview lists nothing to open and lifting clears any legacy row left from an earlier release)"
 	}
 	view := restrictionViewSchema(restrictionFolders, restrictionProviders)
 	responses := api.GenericModuleResponses()

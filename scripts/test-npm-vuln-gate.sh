@@ -127,10 +127,10 @@ REASON='    reason: fixture entry, justified at length to clear the twenty-chara
 HIGH='{"advisories":{"1":{"severity":"high","references":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}}}'
 MOD='{"advisories":{"1":{"severity":"moderate","references":"https://github.com/advisories/GHSA-dddd-eeee-ffff"}}}'
 CLEAN='{"advisories":{},"metadata":{"vulnerabilities":{"total":0}}}'
-NPMSHAPE='{"vulnerabilities":{"p":{"severity":"high","via":[{"url":"https://github.com/advisories/GHSA-9999-8888-7777","severity":"high"}]}},"metadata":{}}'
 NOCONTAINER='{"hello":"world"}'
 
 echo "test-npm-vuln-gate: the three answers"
+export NPM_VULN_AUDIT_RETRY_SLEEP_S=0   # the retries are counted here, not waited for
 
 # ---- REFUSALS (exit 2): the gate could not look, and says so ------------------------------
 R="$(repo tool "pnpm-lock.yaml")"
@@ -180,6 +180,11 @@ row "empty then JSON on retry is graded, not refused" 0 "census across" -- \
 	env NPM_VULN_NPM="${RETRY_BIN}" NPM_VULN_AUDIT_ATTEMPTS=3 NPM_VULN_AUDIT_RETRY_SLEEP_S=0 \
 	NPM_VULN_ALLOW=/nonexistent bash "${R}/scripts/npm-vuln-gate.sh"
 
+R="$(repo retryerror "package-lock.json")"; rm -f "${RETRY_STATE}"
+sed -i 's|^\texit 1$|\techo "{\\"error\\":{\\"code\\":\\"E503\\"}}"; exit 1|' "${RETRY_BIN}"
+row "an error document then JSON on retry is graded too" 0 "census across" -- \
+	env NPM_VULN_NPM="${RETRY_BIN}" NPM_VULN_ALLOW=/nonexistent bash "${R}/scripts/npm-vuln-gate.sh"
+
 R="$(repo badsleep "package-lock.json")"
 row "a non-numeric retry sleep REFUSES (named, not sleep's rc)" 2 "RETRY_SLEEP_S is not a non-negative integer" -- \
 	env NPM_VULN_NPM=/bin/true NPM_VULN_AUDIT_RETRY_SLEEP_S=nope \
@@ -214,10 +219,6 @@ printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    reason: >-\n      folded scalar
 row "a FOLDED reason is read from its continuation lines, not called empty" 0 "temporarily accepted" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/plegada.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
 
-R="$(repo npmshape "package-lock.json")"; B2="$(fixture npmshape "${NPMSHAPE}")"
-row "the npm 7+ shape is READ too (not silently clean)" 1 "GHSA-9999-8888-7777" -- \
-	env NPM_VULN_NPM="${B2}" NPM_VULN_ALLOW=/nonexistent bash "${R}/scripts/npm-vuln-gate.sh"
-
 # ---- CLEAN (exit 0) -----------------------------------------------------------------------
 printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n%b    expires: "2099-01-01"\n' \
 	"${REASON}" >"${WORK}/live.yaml"
@@ -237,6 +238,99 @@ row "a MODERATE advisory is reported, not blocked" 0 "moderate=1" -- \
 R="$(repo clean "pnpm-lock.yaml")"; B="$(fixture clean "${CLEAN}")"
 row "a genuinely clean workspace passes AND prints its census" 0 "census across" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW=/nonexistent bash "${R}/scripts/npm-vuln-gate.sh"
+
+# ---- A PULL REQUEST ANSWERS FOR WHAT IT ADDS (--since), A RELEASE FOR WHAT SHIPS (--release) -----
+# Here the lockfile is the answer: its first line for everything, its second for what ships; a package-lock.json whole.
+mkdir -p "${WORK}/bin"
+cat >"${WORK}/bin/lock" <<'EOF'
+#!/usr/bin/env bash
+[ ! -f package-lock.json ] || exec cat package-lock.json
+case " $* " in *" --prod "*) sed -n 2p pnpm-lock.yaml ;; *) sed -n 1p pnpm-lock.yaml ;; esac
+exit 1
+EOF
+chmod +x "${WORK}/bin/lock"
+commit() { ( cd "$1" && printf '%b' "$3" >"$2" && git add -A && git -c user.email=t@t -c user.name=t commit -qm "$2" --allow-empty ) >/dev/null 2>&1; }
+gate() { # gate <name> <args> <lockfile> <text...>: the texts are its commits, the last one is the change
+	local args="$2" lock="$3" dir
+	dir="$(repo "$1" README.md)"
+	shift 3
+	for text in "$@"; do commit "${dir}" "${lock}" "${text}"; done
+	( cd "${dir}" && env NPM_VULN_PNPM="${WORK}/bin/lock" NPM_VULN_NPM="${WORK}/bin/lock" NPM_VULN_ALLOW=/nonexistent \
+		bash scripts/npm-vuln-gate.sh ${args} )
+}
+parse5() { printf '{"advisories":{"1":{"github_advisory_id":"GHSA-aaaa-bbbb-cccc","severity":"%s","module_name":"@x/parse","cwe":["%s"],"findings":[{"version":"%s"}]}}}' "$2" "$3" "$1"; }
+DEV="$(parse5 8.0.1 high CWE-248)\n${CLEAN}"   # a test needs it
+PROD="$(parse5 8.0.1 high CWE-248)\n$(parse5 8.0.1 high CWE-248)"
+SINCE="--since HEAD^"
+
+R="$(repo sinceno pnpm-lock.yaml)"; commit "${R}" README.md text
+row "a change with no lockfile asks nobody and passes" 0 "this change adds no package" -- \
+	env -C "${R}" NPM_VULN_PNPM=/bin/false bash scripts/npm-vuln-gate.sh --since HEAD^
+for file in package.json pnpm-workspace.yaml; do
+	R="$(repo "hides${file%%.*}" pnpm-lock.yaml)"; commit "${R}" "${file}" '"auditConfig": {"ignoreGhsas": ["GHSA-aaaa-bbbb-cccc"]}'
+	row "a ${file} that hides advisories REFUSES" 2 "auditConfig" -- env -C "${R}" NPM_VULN_PNPM=/bin/false bash scripts/npm-vuln-gate.sh --since HEAD^
+done
+row "an advisory in a version the base already has is a warning" 0 "this change does not add it" -- \
+	gate sinceold "${SINCE}" pnpm-lock.yaml "${DEV}" "${DEV}\nother: 1.0.0"
+row "the same advisory in a package the change adds BLOCKS, by name" 1 "(.: @x/parse 8.0.1)" -- \
+	gate sincenew "${SINCE}" pnpm-lock.yaml "${CLEAN}\n${CLEAN}" "${DEV}"
+row "a bump to a version that is still vulnerable BLOCKS" 1 "BLOCKING" -- \
+	gate sincebump "${SINCE}" pnpm-lock.yaml "$(parse5 8.0.0 high CWE-248)\n${CLEAN}" "${DEV}"
+row "a package of the tests that starts to ship BLOCKS" 1 "BLOCKING" -- \
+	gate sinceships "${SINCE}" pnpm-lock.yaml "${DEV}" "${PROD}"
+row "every package of a new lockfile is an added one" 1 "BLOCKING" -- \
+	gate sincefirst "${SINCE}" pnpm-lock.yaml "${DEV}"
+row "a base that nobody can ask about REFUSES" 2 "certifies nothing" -- \
+	gate sincemute "${SINCE}" pnpm-lock.yaml "" "${DEV}"
+row "a base that is not a commit here REFUSES" 2 "certifies nothing" -- \
+	gate sincegone "--since 0000000000000000000000000000000000000000" pnpm-lock.yaml "${DEV}"
+row "a mode that does not exist REFUSES" 2 "usage" -- gate typo --relase pnpm-lock.yaml "${DEV}"
+
+npm_lock() { printf '{"vulnerabilities":{"p":{"severity":"high","nodes":["%s"],"via":["q",{"url":"https://github.com/advisories/GHSA-9999-8888-7777"}]}},"packages":{"%s":{"version":"%s"}}}' "$1" "$1" "$2"; }
+row "the npm 7+ shape is READ too (not silently clean)" 1 "p 2.0.0" -- gate npmshape "" package-lock.json "$(npm_lock node_modules/p 2.0.0)"
+row "npm: the same version in another place is a warning" 0 "this change does not add it" -- \
+	gate npmold "${SINCE}" package-lock.json "$(npm_lock node_modules/p 2.0.0)" "$(npm_lock node_modules/a/node_modules/p 2.0.0)"
+row "npm: a version the base does not have BLOCKS" 1 "BLOCKING" -- \
+	gate npmnew "${SINCE}" package-lock.json "$(npm_lock node_modules/p 1.0.0)" "$(npm_lock node_modules/p 2.0.0)"
+
+row "a release with an advisory in what ships BLOCKS" 1 "BLOCKING" -- gate ships --release pnpm-lock.yaml "${PROD}"
+row "in a package that only builds or tests it is a warning" 0 "does not ship" -- gate builds --release pnpm-lock.yaml "${DEV}"
+row "an advisory that only the second answer has BLOCKS" 1 "BLOCKING" -- \
+	gate race --release pnpm-lock.yaml "${CLEAN}\n$(parse5 8.0.1 high CWE-248)"
+NPM_VULN_BUILD_ONLY=. row "a workspace that ships nothing is a warning whole" 0 "does not ship" -- gate site --release pnpm-lock.yaml "${PROD}"
+row "malicious code in a build package BLOCKS" 1 "BLOCKING" -- \
+	gate malware --release pnpm-lock.yaml "$(parse5 8.0.1 critical CWE-506)\n${CLEAN}"
+row "a release whose second answer does not parse REFUSES" 2 "does not parse" -- \
+	gate silent --release pnpm-lock.yaml "${DEV%%\\n*}\n\n"
+row "a severity nobody knows REFUSES" 2 "known severity" -- gate severity --release pnpm-lock.yaml "$(parse5 8.0.1 terrible CWE-1)\n${CLEAN}"
+row "an advisory without a number REFUSES" 2 "without a number" -- \
+	gate number --release pnpm-lock.yaml '{"advisories":{"1":{"severity":"critical"}}}\n'"${CLEAN}"
+row "a summary without its advisories REFUSES" 2 "did not run" -- gate summary --release pnpm-lock.yaml '{"metadata":{}}\n{"metadata":{}}'
+
+# What ships is what package.json says ships, and Vite bundles whatever the source imports, so the two must agree: no source
+# file of the console imports a dev dependency, but for the stylesheet's compiler and three helpers that only tests import.
+dev_imports() {
+	python3 - "$1" <<'PY'
+import json, pathlib, re, sys
+web = pathlib.Path(sys.argv[1])
+dev = json.loads((web / 'package.json').read_text())['devDependencies']
+known = {('index.css', 'tailwindcss'), ('features/communications/test-harness.tsx', '@testing-library/react'),
+         ('features/console/step-up-ceremony-guard.ts', 'typescript'),
+         ('features/first-hour/readiness.fixture.ts', '@testing-library/react'),
+         ('features/first-hour/readiness.fixture.ts', '@testing-library/user-event')}
+imported = re.compile(r"""(?:\bfrom|\bimport|\bimport\(|\brequire\(|@import|@plugin)\s*['"]((?:@[^/'"]+/)?[^/'"?]+)""")
+files = [f for f in (web / 'src').rglob('*') if f.suffix in ('.ts', '.tsx', '.js', '.css')]
+used = {(f.relative_to(web / 'src').as_posix(), name) for f in files for name in imported.findall(f.read_text())}
+wrong = sorted((f, n) for f, n in used - known if n in dev and '.test.' not in f and not f.startswith('test/'))
+print(len(files), 'files read;', *(f'{f} imports {n}, a devDependency: move it to dependencies.' for f, n in wrong))
+sys.exit(1 if wrong or not files else 0)
+PY
+}
+row "the console's source imports no dev dependency" 0 "files read" -- dev_imports "${ROOT}/web"
+mkdir -p "${WORK}/web/src"
+echo '{"devDependencies":{"@x/dev":"1"}}' >"${WORK}/web/package.json"
+printf 'import {\n  a,\n} from "@x/dev/sub"\n' >"${WORK}/web/src/a.tsx"
+row "and one that does is named" 1 "a.tsx imports @x/dev" -- dev_imports "${WORK}/web"
 
 # ---- THE MUTATION THAT MATTERS -----------------------------------------------------------
 # Lowering the blocking set must NOT be able to hide a high advisory silently: the gate prints

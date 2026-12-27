@@ -18,6 +18,8 @@ import (
 
 	"github.com/go-acme/lego/v4/challenge"
 	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // startDNS01Helper starts the engine's binary as the DNS-01 helper with exactly env, hands it the
@@ -102,6 +104,7 @@ func RunDNS01Helper() int {
 		return 70
 	}
 	log.SetOutput(io.Discard)
+	airgap.FenceDefaultTransport() // the engine's guard is not in this process
 	def, ok := acmeHelperCatalog[os.Getenv(dns01HelperProviderEnv)]
 	n, err := strconv.Atoi(os.Getenv(dns01HelperFilesEnv))
 	if !ok || err != nil || n != len(def.files) || !dns01HelperDescriptors(n) {

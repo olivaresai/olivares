@@ -139,6 +139,22 @@ describe('RailGlyph', () => {
     expect(screen.getByRole('img', { name: word })).toBeInTheDocument()
   })
 
+  it.each([
+    ['ended', 'failed', 'Failed'],
+    ['ended', 'paused', 'Paused'],
+    ['ended', 'done', 'Done'],
+    // The process waits for input, but its provider refused the last turn.
+    ['idle', 'failed', 'Failed'],
+    ['idle', 'done', 'Idle'],
+    ['need', 'needs-you', 'Needs you'],
+  ] as const)(
+    'says how a session went by its own status: %s and %s is %s',
+    (state, status, word) => {
+      render(<RailGlyph state={state} status={status} />)
+      expect(screen.getByRole('img', { name: word })).toBeInTheDocument()
+    },
+  )
+
   it('draws a solid dot for the working state, never a spinner', () => {
     // A status is a solid dot plus a word (C2-DESIGN §3); the working glyph
     // must not reintroduce a spinning decoration under another name.

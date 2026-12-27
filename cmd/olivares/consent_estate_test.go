@@ -109,6 +109,30 @@ func consentBacking(t *testing.T, engineName string) communicationHTTPTestStore 
 	return communicationHTTPTestSQLiteStore(t)
 }
 
+// serveOn runs body on the server, started on backing and stopped afterwards.
+func serveOn(t *testing.T, engineName string, backing communicationHTTPTestStore, body func(e *consentEstate)) {
+	t.Helper()
+	eng := bootCommunicationHTTPTestEngine(t, backing)
+	defer func() { _ = eng.Close() }()
+	body(&consentEstate{t: t, engine: engineName, eng: eng, h: eng.api.Handler()})
+}
+
+// packageInstall makes backing a package install: the env file that `olivares setup` writes for the
+// service names its audit key, which is returned, and on PostgreSQL its store with the three roles.
+// The data directory keeps the key of the first start.
+func packageInstall(t *testing.T, engineName string, backing communicationHTTPTestStore) (operatorKey string) {
+	t.Helper()
+	t.Setenv(envKeyCustody, "") // the env file of a paid build sets it
+	operatorKey, setEnv := serverEnvEstate(t, backing.dataDir)
+	plan := installPlan{Profile: profileSingleNode, Engine: engineName, Listen: ":8443", GRPCListen: ":8444", AuditSigningKeyFile: operatorKey}
+	if engineName == "postgres" {
+		plan.Profile = profilePostgresPro
+		plan.DSNArg, plan.OwnerDSNArg, plan.AdminDSNArg = backing.dsnRef(backing.dsnFile), backing.dsnRef(backing.ownerDSNFile), backing.dsnRef(backing.adminDSNFile)
+	}
+	setEnv(plan.renderEnvFile())
+	return operatorKey
+}
+
 // setupRoot claims the fresh estate for the superadmin and signs it in. Every
 // estate signs its accounts in by password, so it first installs the test
 // argon2id parameters, as the module harnesses do, and restores the production

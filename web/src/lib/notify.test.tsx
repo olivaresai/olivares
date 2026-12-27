@@ -24,7 +24,16 @@ import {
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { compile } from 'tailwindcss'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { Toaster, toast } from '@/components/ui/toaster'
 import {
   dismissAllNotices,
@@ -36,9 +45,14 @@ import {
 } from '@/lib/notify'
 import { useConditionNotice } from '@/lib/use-condition-notice'
 import { preferenceStorage } from '@/lib/preference-storage'
+import { useThemeStore } from '@/stores/theme'
 import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 const REMOVAL_MS = 500 // sonner unmounts a closed toast after its exit animation
+const SONNER_CSS = readFileSync(
+  join(__dirname, '../../node_modules/sonner/dist/styles.css'),
+  'utf8',
+)
 
 async function elapse(ms: number) {
   await act(async () => {
@@ -91,6 +105,33 @@ describe('notify: the one toast', () => {
       'order-last',
     )
   })
+
+  it.each(['light', 'dark'] as const)(
+    'writes the second line in the ink of the first in the %s theme',
+    async (resolved) => {
+      act(() => {
+        useThemeStore.setState({ resolved })
+        toast.error('Could not save', { description: 'The disk is full' })
+      })
+      const why = await screen.findByText('The disk is full')
+      // sonner paints a second line light gray in its dark theme, in an `unstyled` toast too,
+      // and there the pill is almost white. So its own stylesheet is read here, together with
+      // the utilities of this line: a plain one loses to that rule.
+      const tailwind = await compile('@tailwind utilities;')
+      const sheet = document.createElement('style')
+      sheet.textContent = SONNER_CSS + tailwind.build([...why.classList])
+      document.head.append(sheet)
+      onTestFinished(() => {
+        sheet.remove()
+        useThemeStore.setState(useThemeStore.getInitialState())
+      })
+      expect(getComputedStyle(why).color).toBe(
+        getComputedStyle(screen.getByText('Could not save')).color,
+      )
+      // styles/tokens.test.ts holds this ink at 80 % to 4.5:1 in every theme.
+      expect(why).toHaveClass('opacity-80')
+    },
+  )
 
   it('keeps an error until it is dismissed', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -387,7 +428,6 @@ const CENSUS: Record<string, Where> = {
   PostureUnavailableNotice: 'inline',
   IngestUnavailableNotice: 'inline',
   InventoryUnavailableNotice: 'inline',
-  UnmodeledSurfaceNotice: 'inline',
   UnknownNotice: 'inline',
   BrokenNotice: 'inline',
   PasskeyAddressNotice: 'inline',
@@ -412,6 +452,7 @@ const CENSUS: Record<string, Where> = {
   LicenseActivationNotice: 'inline', // a valid licence not activated on this server, on the license tab beside the licence it qualifies
   LicenseChannelNotice: 'inline', // the Server's entitled package channel that cannot be read or renewed, on the license tab beside the licence
   StoredRestrictionNotice: 'inline', // stored folder/provider restriction holding below its edition, on the folders and providers panes
+  UnknownContentNotice: 'inline', // undeclared data-directory paths omitted from a backup, inside DR job progress and schedule status
   // exception: a condition that blocks use, once per page, one line, one action
   LicenseExpiryNotice: 'exception', // the licence is expiring, in grace or expired (app-layout)
   ForbiddenNotice: 'exception', // the engine refused this page to the person: their role, who grants access, «Request access»

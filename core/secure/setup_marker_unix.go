@@ -11,6 +11,9 @@ import (
 	"syscall"
 )
 
+// openNoFollow makes an open refuse a symbolic link at the end of its path.
+const openNoFollow = syscall.O_NOFOLLOW
+
 // markerOwner is the account that owns the directory the setup-complete marker goes in.
 func markerOwner(dir fs.FileInfo) (uid, gid int, ok bool) {
 	st, ok := dir.Sys().(*syscall.Stat_t)

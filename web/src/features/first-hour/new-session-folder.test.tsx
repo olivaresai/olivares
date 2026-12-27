@@ -54,6 +54,7 @@ vi.mock('@/lib/auth/context', () => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => link.navigate,
   useRouterState: () => link.search,
+  useRouter: () => undefined,
 }))
 const launch = vi.hoisted(() => ({ launchSession: vi.fn() }))
 vi.mock('@/features/agentops/session-launch', async (orig) => ({

@@ -225,7 +225,7 @@ func initPostgresConfig(ctx context.Context, dataDir, maintenance string, reques
 				credentials.Password = hex.EncodeToString(password[:])
 			}
 			roleURL.User = url.UserPassword(credentials.Name, credentials.Password)
-			if err := os.WriteFile(filepath.Join(staging, role+".dsn"), []byte(roleURL.String()+"\n"), 0o600); err != nil {
+			if err := secure.CreateSecretFile(filepath.Join(staging, role+".dsn"), []byte(roleURL.String()+"\n")); err != nil {
 				return init, err
 			}
 		}
@@ -234,13 +234,17 @@ func initPostgresConfig(ctx context.Context, dataDir, maintenance string, reques
 			if err != nil {
 				return init, err
 			}
-			if err := os.WriteFile(filepath.Join(staging, "owner.dsn"), data, 0o600); err != nil {
+			if err := secure.CreateSecretFile(filepath.Join(staging, "owner.dsn"), data); err != nil {
 				return init, err
 			}
 		}
 		// Persist credentials before provisioning, so an interrupted init can be
-		// retried with the same roles and passwords. Rename publishes both files.
+		// retried with the same roles and passwords. Rename publishes both files. They are
+		// on the disk, bytes and names, before a role has the password only they hold.
 		if err := os.Rename(staging, dir); err != nil {
+			return init, fmt.Errorf("save PostgreSQL credentials: %w", err)
+		}
+		if err := secure.SyncDir(dataDir); err != nil {
 			return init, fmt.Errorf("save PostgreSQL credentials: %w", err)
 		}
 	}
@@ -333,6 +337,9 @@ func initPostgresConfig(ctx context.Context, dataDir, maintenance string, reques
 			}
 			defer os.Remove(file.Name())
 			_, writeErr := file.WriteString(adminURL.String() + "\n")
+			if writeErr == nil {
+				writeErr = secure.SyncFile(file)
+			}
 			closeErr := file.Close()
 			if err := errors.Join(writeErr, closeErr); err != nil {
 				return init, err
@@ -370,6 +377,9 @@ func initPostgresConfig(ctx context.Context, dataDir, maintenance string, reques
 		// Optional provisioning must not activate a broken pool in a working
 		// installation. Publish only after the new role has been verified.
 		if err := os.Rename(adminStaging, filepath.Join(dir, "admin.dsn")); err != nil {
+			return init, err
+		}
+		if err := secure.SyncDir(dir); err != nil {
 			return init, err
 		}
 		init.config.AdminDSN = "file:" + filepath.Join(dir, "admin.dsn")

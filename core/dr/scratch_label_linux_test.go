@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // scratchSELinux stands for the host's SELinux: the engine's own context, the enforcing mode
@@ -60,7 +62,7 @@ func TestMakeEngineScratchRefusesAFolderTheRestoreChildCannotRead(t *testing.T) 
 	if !errors.As(err, &refused) || refused.Fix == "" {
 		t.Fatalf("a var_t backup directory = %v, want a refusal that says how to label it", err)
 	}
-	for _, want := range []string{"nothing was written", "var_t", "olivares_backups_t", "semanage fcontext -a -t olivares_backups_t '" + backups + "(/.*)?'", "restorecon -R " + backups} {
+	for _, want := range []string{"nothing was written", "var_t", "olivares_backups_t", "semanage fcontext -a -t olivares_backups_t " + hostcmd.Word(hostcmd.FileContextRule(backups)), "restorecon -R " + hostcmd.Word(backups)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not say %q", err, want)
 		}
@@ -70,6 +72,27 @@ func TestMakeEngineScratchRefusesAFolderTheRestoreChildCannotRead(t *testing.T) 
 	}
 	if entries, _ := os.ReadDir(backups); len(entries) != 0 {
 		t.Fatalf("the refused folder is still there: %v", entries)
+	}
+
+	// A folder of another service keeps its label: the refusal gives no command that takes the folder from it.
+	scratchSELinux(t, engine, "1", "system_u:object_r:httpd_sys_content_t:s0")
+	_, err = MakeEngineScratch("dr-restore-", 1, backups)
+	if !errors.As(err, &refused) {
+		t.Fatalf("a web server's folder = %v, want a refusal", err)
+	}
+	for _, want := range []string{"nothing was written", "httpd_sys_content_t", "do not change the label", "a folder of their own", "TMPDIR"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not say %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "semanage") || strings.Contains(err.Error(), "restorecon") {
+		t.Errorf("the refusal %q gives a command that takes the folder from its service", err)
+	}
+
+	// /srv has a free type, and the command would label everything in it.
+	scratchSELinux(t, engine, "1", "system_u:object_r:var_t:s0")
+	if why, fix := engineScratchLabelRefusal(backups, "/srv"); why == "" || strings.Contains(fix, "semanage") || !strings.Contains(fix, "a folder of their own") {
+		t.Errorf("a backup directory that is /srv itself = %q, %q, want no command", why, fix)
 	}
 
 	for name, self := range map[string][2]string{

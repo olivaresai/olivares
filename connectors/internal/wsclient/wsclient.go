@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 const (
@@ -132,30 +134,30 @@ func Dial(ctx context.Context, rawURL string, header http.Header, opts Options) 
 }
 
 func dialNet(ctx context.Context, u *url.URL, opts Options) (net.Conn, error) {
-	address := dialAddress(u)
-	if u.Scheme == "wss" {
-		cfg := opts.TLSConfig
-		if cfg == nil {
-			cfg = &tls.Config{}
-		} else {
-			cfg = cfg.Clone()
-		}
-		if cfg.ServerName == "" {
-			cfg.ServerName = u.Hostname()
-		}
-		d := tls.Dialer{NetDialer: &net.Dialer{}, Config: cfg}
-		c, err := d.DialContext(ctx, "tcp", address)
-		if err != nil {
-			return nil, fmt.Errorf("wsclient: dial wss: %w", err)
-		}
+	// The process's outbound guard (the air-gap fence) decides the address, as it does for the
+	// HTTP transports of the connectors.
+	c, err := netbind.GuardOutboundDialer((&net.Dialer{}).DialContext)(ctx, "tcp", dialAddress(u))
+	if err != nil {
+		return nil, fmt.Errorf("wsclient: dial %s: %w", u.Scheme, err)
+	}
+	if u.Scheme != "wss" {
 		return c, nil
 	}
-	d := net.Dialer{}
-	c, err := d.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return nil, fmt.Errorf("wsclient: dial ws: %w", err)
+	cfg := opts.TLSConfig
+	if cfg == nil {
+		cfg = &tls.Config{}
+	} else {
+		cfg = cfg.Clone()
 	}
-	return c, nil
+	if cfg.ServerName == "" {
+		cfg.ServerName = u.Hostname()
+	}
+	secured := tls.Client(c, cfg)
+	if err := secured.HandshakeContext(ctx); err != nil {
+		_ = c.Close()
+		return nil, fmt.Errorf("wsclient: dial wss: %w", err)
+	}
+	return secured, nil
 }
 
 func dialAddress(u *url.URL) string {

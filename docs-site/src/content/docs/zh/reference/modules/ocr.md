@@ -1,6 +1,6 @@
 ---
 title: Scanned documents (OCR)
-description: Optional local Unlimited-OCR 2 backend for the Documents module.
+description: "文档模块可选的本地引擎 Unlimited-OCR 2：在你自己的服务器上识别扫描文档。"
 ---
 
 **版本：** 所有版本，从 Olivares AI Community 起。

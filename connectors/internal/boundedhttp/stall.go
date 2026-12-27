@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // StallLimit is how long a call may go without a byte sent or received: before the first
@@ -21,7 +23,8 @@ import (
 const StallLimit = 10 * time.Minute
 
 // StallTransport returns base with StallLimit on every call. A nil base is
-// http.DefaultTransport, read at each call.
+// http.DefaultTransport, read at each call. A request that carries a private key is refused
+// (keyguard).
 func StallTransport(base http.RoundTripper) http.RoundTripper {
 	return stallTransport{base: base, limit: StallLimit}
 }
@@ -44,6 +47,12 @@ type stallTransport struct {
 }
 
 func (t stallTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := keyguard.Check(req); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport

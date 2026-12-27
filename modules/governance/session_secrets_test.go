@@ -45,7 +45,12 @@ type secretFixture struct {
 
 func newSecretFixture(t *testing.T, edition string) secretFixture {
 	t.Helper()
-	opts := harnessOpts{}
+	return newSecretFixtureWith(t, edition, harnessOpts{})
+}
+
+// newSecretFixtureWith is newSecretFixture on the store opts names.
+func newSecretFixtureWith(t *testing.T, edition string, opts harnessOpts) secretFixture {
+	t.Helper()
 	if edition != "" {
 		opts.grantEdition = func() string { return edition }
 	}
@@ -250,9 +255,31 @@ func TestSecretGrantedToAGroupReachesItsMembers(t *testing.T) {
 		t.Errorf("Luis, outside the department, is handed %+v, want nothing", got)
 	}
 
+	below := func(token string) string {
+		t.Helper()
+		got, err := h.gov.SessionSecretsBelowTheirEdition(context.Background(), tenant, h.principalOf(token))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := make([]string, 0, len(got))
+		for _, s := range got {
+			parts = append(parts, s.Secret+" from "+s.Edition)
+		}
+		return strings.Join(parts, ",")
+	}
+	if got := below(anaToken); got != "" {
+		t.Errorf("at Business Ana's session says %q is missing, and it is given", got)
+	}
+
 	edition = license.EditionEngineer
 	if got := f.grantedTo(anaToken); len(got) != 0 {
 		t.Errorf("on an Engineer server the department's grant hands Ana %+v, want nothing", got)
+	}
+	if got, want := below(anaToken), "env/facturas from "+license.EditionBusiness; got != want {
+		t.Errorf("on an Engineer server Ana's session can say %q, want %q", got, want)
+	}
+	if got := below(luisToken); got != "" {
+		t.Errorf("Luis, outside the department, is told %q", got)
 	}
 	if r := f.do("GET", secretsPath+"/"+id, f.admin, nil); r.code != http.StatusOK || len(r.body["grants"].([]any)) != 1 {
 		t.Errorf("on an Engineer server the stored grant is not listed: %d %s", r.code, r.raw)

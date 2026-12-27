@@ -300,7 +300,6 @@ export function HomeView() {
               <NowQueue
                 needs={needs}
                 runs={runsAnswer?.items}
-                approvals={approvals?.items}
                 flag={flag}
                 approvalsState={
                   pendingApprovals.permitted

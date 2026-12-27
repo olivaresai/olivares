@@ -550,16 +550,22 @@ func TestRunErasureTargets_ActiveHoldAbortsWithoutDestruction(t *testing.T) {
 	}
 }
 
-func TestRunErasureTargets_ScrubCostSampleAndLedgerActor(t *testing.T) {
-	ctx := context.Background()
-	st, tenantA, _ := openErasureTestStore(t, model.EntityDescriptor{
+// costSampleStandIn is the part of the FinOps cost row an erasure touches.
+func costSampleStandIn() model.EntityDescriptor {
+	return model.EntityDescriptor{
 		Kind:  "finops.cost_sample",
 		Table: "finops_cost_sample",
 		Fields: []model.FieldSpec{
 			{Name: "actor", Kind: model.KindText, Nullable: true, Indexed: true},
 			{Name: "cost_record_id", Kind: model.KindText, Nullable: true},
+			{Name: "person_ref", Kind: model.KindText, Nullable: true, Indexed: true},
 		},
-	})
+	}
+}
+
+func TestRunErasureTargets_ScrubCostSampleAndLedgerActor(t *testing.T) {
+	ctx := context.Background()
+	st, tenantA, _ := openErasureTestStore(t, costSampleStandIn())
 
 	now := model.SystemClock{}.Now()
 	var linkedCR, orphanCR, otherCR model.ID
@@ -695,6 +701,83 @@ func TestRunErasureTargets_ScrubCostSampleAndLedgerActor(t *testing.T) {
 	}
 }
 
+// What a person's API token spent names them beside the token. Erasing them takes their name off
+// that row and off no other, and leaves the token on it and on its ledger entry.
+func TestErasingAPersonTakesThemOffWhatTheirAPITokenSpent(t *testing.T) {
+	ctx := context.Background()
+	st, tenant, _ := openErasureTestStore(t, costSampleStandIn())
+	const person, other = "user:11111111-2222-3333-4444-555555555555", "user:99999999-2222-3333-4444-555555555555"
+
+	spent := func(sc store.Scope, token, holder string) (sample, ledger model.ID, err error) {
+		entry, err := sc.Costs().Create(ctx, model.CostRecord{
+			InputTokens: 10, CostMicroUSD: 100, Currency: "USD", OccurredAt: model.SystemClock{}.Now(),
+			Metadata: map[string]any{"actor": token},
+		})
+		if err != nil {
+			return "", "", err
+		}
+		samples, err := sc.Ext("finops.cost_sample")
+		if err != nil {
+			return "", "", err
+		}
+		row, err := samples.Create(ctx, model.Record{
+			"actor": token, "person_ref": holder, "cost_record_id": entry.ID.String(),
+		})
+		return model.ID(row.String(model.ColID)), entry.ID, err
+	}
+	var sample, ledger, otherSample model.ID
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
+		if sample, ledger, err = spent(sc, "token:t-1", person); err != nil {
+			return err
+		}
+		otherSample, _, err = spent(sc, "token:t-2", other)
+		return err
+	}); err != nil {
+		t.Fatalf("seed the spend of two tokens: %v", err)
+	}
+
+	recs := NewRecords(api.NewModuleData(st), nil, nil, nil)
+	key := SubjectKey{Kind: ErasureSubjectUser, Ref: "alice@example.com", Aliases: []string{person}}
+	outcomes, err := recs.RunErasureTargets(ctx, tenant, "user:dpo", model.ActorUser, key, []string{ClassCostSample})
+	if err != nil {
+		t.Fatalf("RunErasureTargets: %v", err)
+	}
+	if out, ok := outcomeByTarget(outcomes, "finops.cost_sample"); !ok || out.Status != "ok" || out.Examined != 1 || out.Scrubbed != 1 {
+		t.Errorf("finops.cost_sample outcome = %+v (found=%v), want ok examined=1 scrubbed=1", out, ok)
+	}
+	if err := st.View(ctx, tenant, func(sc store.Scope) error {
+		samples, err := sc.Ext("finops.cost_sample")
+		if err != nil {
+			return err
+		}
+		row, err := samples.Get(ctx, sample)
+		if err != nil {
+			return err
+		}
+		if row.String("person_ref") != "" || row.String("actor") != "token:t-1" {
+			t.Errorf("the token's row names person %q and actor %q, want nobody and the token",
+				row.String("person_ref"), row.String("actor"))
+		}
+		entry, err := sc.Costs().Get(ctx, ledger)
+		if err != nil {
+			return err
+		}
+		if entry.Metadata["actor"] != "token:t-1" {
+			t.Errorf("the ledger entry of the token names %v, want the token", entry.Metadata["actor"])
+		}
+		row, err = samples.Get(ctx, otherSample)
+		if err != nil {
+			return err
+		}
+		if row.String("person_ref") != other {
+			t.Errorf("the row of another person's token names %q, want %q", row.String("person_ref"), other)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("read the rows back: %v", err)
+	}
+}
+
 func TestRunErasureTargets_DocumentCascadeAndIdempotency(t *testing.T) {
 	ctx := context.Background()
 	st, tenantA, _ := openErasureTestStore(t,
@@ -729,9 +812,16 @@ func TestRunErasureTargets_DocumentCascadeAndIdempotency(t *testing.T) {
 				{Name: ColSubjectRef, Kind: model.KindText, Indexed: true},
 			},
 		},
+		model.EntityDescriptor{
+			Kind:  "knowledge.access_history",
+			Table: "knowledge_access_history",
+			Fields: []model.FieldSpec{
+				{Name: "doc_ref", Kind: model.KindText, Nullable: true, Indexed: true},
+			},
+		},
 	)
 
-	var kbID, targetDocID, siblingDocID, targetChunk1, targetChunk2, siblingChunk, targetLabel, siblingLabel model.ID
+	var kbID, targetDocID, siblingDocID, targetChunk1, targetChunk2, siblingChunk, targetLabel, siblingLabel, targetAccess, siblingAccess model.ID
 	if err := st.Mutate(ctx, tenantA, func(sc store.Scope) error {
 		kbs, err := sc.Ext("knowledge.base")
 		if err != nil {
@@ -793,6 +883,21 @@ func TestRunErasureTargets_DocumentCascadeAndIdempotency(t *testing.T) {
 			return err
 		}
 		siblingLabel = model.ID(l2.String(model.ColID))
+
+		history, err := sc.Ext("knowledge.access_history")
+		if err != nil {
+			return err
+		}
+		a1, err := history.Create(ctx, model.Record{"doc_ref": targetDocID.String()})
+		if err != nil {
+			return err
+		}
+		targetAccess = model.ID(a1.String(model.ColID))
+		a2, err := history.Create(ctx, model.Record{"doc_ref": siblingDocID.String()})
+		if err != nil {
+			return err
+		}
+		siblingAccess = model.ID(a2.String(model.ColID))
 		return nil
 	}); err != nil {
 		t.Fatalf("seed document cascade: %v", err)
@@ -844,6 +949,17 @@ func TestRunErasureTargets_DocumentCascadeAndIdempotency(t *testing.T) {
 		}
 		if _, err := labels.Get(ctx, siblingLabel); err != nil {
 			t.Errorf("sibling sensitivity label should remain: %v", err)
+		}
+
+		history, err := sc.Ext("knowledge.access_history")
+		if err != nil {
+			return err
+		}
+		if _, err := history.Get(ctx, targetAccess); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("target access history should be erased: %v", err)
+		}
+		if _, err := history.Get(ctx, siblingAccess); err != nil {
+			t.Errorf("sibling access history should remain: %v", err)
 		}
 
 		kbs, err := sc.Ext("knowledge.base")

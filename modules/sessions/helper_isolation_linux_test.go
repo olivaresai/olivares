@@ -36,9 +36,9 @@ import (
 // session's MCP bearer is in its environment and nowhere else (its MCP settings name only the
 // variable), so B must be refused every place it is.
 //
-// The Business credential broker's helpers (an ssh agent, a database proxy, an API proxy) are
-// not in this build: each serves only the processes under the one the engine binds for its run
-// (LaunchSpec.OnStart) and refuses any other, which the Business build's own tests hold.
+// The Business credential broker's helpers (an ssh gateway, a database proxy, an API proxy) are
+// not in this build. They have no socket and no port on this server: each listens inside its own
+// session's network alone (egress.Policy.Listen), which session_credentials_linux_test.go holds.
 // Community starts no broker.
 
 const (

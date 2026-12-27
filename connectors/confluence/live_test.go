@@ -19,7 +19,13 @@ import (
 // live mode pointed at the test server, and returns the source + a cleanup func.
 func openLiveSource(t *testing.T, handler http.Handler) (*Source, func()) {
 	t.Helper()
-	srv := httptest.NewServer(handler)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/restriction-state") && r.Header.Get("Authorization") != "" {
+			_, _ = w.Write([]byte(`{"state":"OPEN"}`))
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	s := New()
 	cfg := sdk.Config{Settings: map[string]string{
 		"mode":           "live",
@@ -31,6 +37,7 @@ func openLiveSource(t *testing.T, handler http.Handler) (*Source, func()) {
 		srv.Close()
 		t.Fatalf("Open: %v", err)
 	}
+	s.live.spaceID = "ENG" // asked once; TestSignIn has the question
 	return s, srv.Close
 }
 
@@ -148,21 +155,21 @@ func TestConfluenceLiveListPaginates(t *testing.T) {
 
 func TestConfluenceLiveFetchStorageBody(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/wiki/rest/api/content/page-1" {
+		if r.URL.Path != "/wiki/api/v2/pages/page-1" {
 			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
 			return
 		}
-		if !strings.Contains(r.URL.RawQuery, "body.storage") {
-			http.Error(w, "missing expand", http.StatusBadRequest)
+		if r.URL.RawQuery != "body-format=storage" {
+			http.Error(w, "missing body-format", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"id":"page-1",
 			"title":"Architecture",
-			"space":{"key":"ENG"},
+			"spaceId":"98306",
 			"body":{"storage":{"value":"<p>hello</p>"}},
-			"version":{"when":"2026-07-01T10:00:00Z"}
+			"version":{"createdAt":"2026-07-01T10:00:00Z"}
 		}`))
 	})
 	s, cleanup := openLiveSource(t, handler)
@@ -293,7 +300,7 @@ func TestConfluenceRejectsSSRFAndPathTraversal(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"x","spaceId":"sp-1"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":"x","title":"T","space":{"key":"ENG"},"body":{"storage":{"value":""}},"version":{"when":"2026-07-01T00:00:00Z"}}`))
+		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer cleanupEsc()
 
@@ -304,7 +311,7 @@ func TestConfluenceRejectsSSRFAndPathTraversal(t *testing.T) {
 		t.Fatalf("FetchACL escaped docID: %v", err)
 	}
 	if len(seenPaths) < 2 ||
-		!strings.Contains(seenPaths[0], "/content/..%2F..%2Fadmin%2Fsecret") ||
+		!strings.Contains(seenPaths[0], "/pages/..%2F..%2Fadmin%2Fsecret") ||
 		!strings.Contains(seenPaths[1], "/pages/..%2F..%2Fadmin%2Fsecret") {
 		t.Fatalf("unexpected escaped paths: %v", seenPaths)
 	}

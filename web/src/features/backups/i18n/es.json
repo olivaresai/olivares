@@ -55,7 +55,8 @@
     },
     "checked": "Comprobada {{time}}",
     "checkFailed": "La comprobación falló",
-    "checking": "Comprobando…"
+    "checking": "Comprobando…",
+    "checkIncomplete": "Comprobada {{time}}, incompleta"
   },
   "schedule": {
     "updated": "Programación de copias actualizada",
@@ -134,6 +135,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% completado",
+    "unknownContent": "La copia está escrita, pero no contiene este contenido del directorio de datos, que ninguna versión del servidor declara. Una restauración desde esta copia no lo recupera:",
+    "unknownContentRemedy": "Si es suyo, sáquelo del directorio de datos, o establezca `{{variable}}={{value}}` en el archivo de entorno del servidor (`{{file}}`) y reinicie el servidor: la siguiente copia lo registra como excluido. Si lo escribió el servidor, guarde una copia junto a esta copia de seguridad e infórmelo.",
     "phases": {
       "preparing": "Preparando",
       "snapshot": "Creando una instantánea",

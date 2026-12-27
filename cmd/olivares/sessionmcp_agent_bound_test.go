@@ -442,7 +442,9 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 		if state := r.run(own)["state"]; state != "stopped" {
 			t.Fatalf("the refused pull request wake left the session %v", state)
 		}
-		if status, _, raw := r.call(r.h, pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": bound}); status != http.StatusConflict || !strings.Contains(raw, "status 403") {
+		// Another session runs its schedule once the person approves, and it wakes on its terms still.
+		approve := map[string]any{"decision": "approve"}
+		if _, status, _, raw := r.asked(pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": bound}, approve); status != http.StatusConflict || !strings.Contains(raw, "status 403") {
 			t.Fatalf("the bound schedule's wake of a plan session under a dontAsk template = %d %s; want the resume refused 403", status, raw)
 		}
 		if state := r.run(own)["state"]; state != "stopped" {
@@ -454,7 +456,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 			t.Fatalf("the pull request wake of a session within its terms = %v, state %v; want it resumed", err, r.run(own)["state"])
 		}
 		r.stop(own)
-		if status, _, raw := r.call(r.h, pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": bound}); status != http.StatusOK || r.run(own)["state"] == "stopped" {
+		if _, status, _, raw := r.asked(pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": bound}, approve); status != http.StatusOK || r.run(own)["state"] == "stopped" {
 			t.Fatalf("the bound schedule's wake of a session within its terms = %d %s, state %v; want it resumed", status, raw, r.run(own)["state"])
 		}
 	})
@@ -473,7 +475,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 		fire := func(why, stored, want string) {
 			t.Helper()
 			r.setRun(origin, model.Record{"permission_mode": stored})
-			status, body, raw := r.call(r.h, pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": id})
+			_, status, body, raw := r.asked(pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": id}, map[string]any{"decision": "approve"})
 			fresh, _ := body["run_ref"].(string)
 			if status != http.StatusOK || fresh == "" {
 				t.Fatalf("%s: run now = %d %s", why, status, raw)

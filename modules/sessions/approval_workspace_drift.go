@@ -5,7 +5,6 @@
 package sessions
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -14,102 +13,49 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
-	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/connectors/redact"
 )
 
-// Workspace tree-state drift detection guards pending approvals against TOCTOU
-// modifications in shared-folder workspaces. When an approval opens, the engine
-// captures a deterministic, full-coverage WorkspaceTreeSnapshot of the working
-// tree (all files, including ignored files, directories, symlinks, and mode
-// bits) plus safe filter-free Git plumbing state and critical .git security
-// surfaces. Before executing after approval arrives, the engine re-snapshots
-// using the baseline's per-snapshot HMAC salt, verifies 100% unchanged state
-// fail-closed, and emits tamper-evident audit receipt metadata on both clean
-// passes and fail-closed blocks.
+// The state of a session's folder is recorded when an approval opens and compared before it is spent:
+// what a person approved runs in the folder they saw. The state (approval_workspace_drift_state.go) is
+// made of what the filesystem says of every entry (mode, size, inode and the times a process cannot set
+// back), of what Git would run or read (configuration, hooks, HEAD and the staged tree), and never of
+// file contents. A folder is never refused for what it holds: what is not covered is said in the receipt.
 
 const (
-	// workspaceDriftSnapshotVersion identifies the canonical hardened snapshot format.
-	workspaceDriftSnapshotVersion = 2
+	workspaceDriftSnapshotVersion = 3
 
-	// workspaceDriftGitTimeout bounds each git plumbing subprocess invoked during snapshotting.
-	workspaceDriftGitTimeout = 5 * time.Second
+	// The limits of the walk over the folder. A larger one keeps its Git state and says so.
+	workspaceDriftMaxEntries = 200_000
+	workspaceDriftWalkBudget = 8 * time.Second
 
-	// workspaceDriftMaxGitOutputBytes bounds stdout read from git plumbing commands.
-	workspaceDriftMaxGitOutputBytes = 8 << 20 // 8 MiB
+	// workspaceDriftMaxTopEntries bounds the top-level entries a snapshot names; the rest share one digest.
+	workspaceDriftMaxTopEntries = 256
 
-	// workspaceDriftMaxGitStderrBytes bounds stderr captured from git plumbing commands.
-	workspaceDriftMaxGitStderrBytes = 4 << 10 // 4 KiB
-
-	// workspaceDriftMaxFileBytes bounds the maximum size of any single regular file.
-	// Every regular file is stream-hashed in full; exceeding this limit fails closed.
-	workspaceDriftMaxFileBytes int64 = 16 << 20 // 16 MiB
-
-	// workspaceDriftMaxTotalBytes bounds total file bytes hashed across one snapshot.
-	// Exceeding this limit fails closed.
-	workspaceDriftMaxTotalBytes int64 = 64 << 20 // 64 MiB
-
-	// workspaceDriftMaxEntries bounds the maximum number of tree entries
-	// (files, directories, symlinks, deleted index entries) in one snapshot.
-	// Exceeding this limit fails closed.
-	workspaceDriftMaxEntries = 4096
-
-	// workspaceDriftMaxDirs bounds directories traversed in one snapshot.
-	// Exceeding this limit fails closed.
-	workspaceDriftMaxDirs = 1024
-
-	// workspaceDriftMaxDepth bounds directory recursion depth in one snapshot.
-	// Exceeding this limit fails closed.
-	workspaceDriftMaxDepth = 32
-
-	// workspaceDriftMaxPathLen bounds any single normalized relative path.
-	workspaceDriftMaxPathLen = 1024
-
-	// workspaceDriftMaxNoticeBytes bounds FormatDriftNotice output so it stays
-	// safely within ApprovalReview.SecurityWarning limits.
+	workspaceDriftMaxPathLen     = 1024
 	workspaceDriftMaxNoticeBytes = 2048
+	maxChangedPaths              = 20
+	workspaceDriftSaltBytes      = 32
 
-	// maxChangedPaths bounds the number of changed paths surfaced in
-	// WorkspaceTreeDrift, AuditMeta, and FormatDriftNotice.
-	maxChangedPaths = 20
-
-	// workspaceDriftSaltBytes is the size of the per-snapshot random HMAC key.
-	workspaceDriftSaltBytes = 32
-
-	// workspaceDriftModeMask captures permission bits plus setuid, setgid, and sticky bits.
-	workspaceDriftModeMask = fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
-
-	// DriftOutcomeVerifiedUnchanged records a clean pre-execution verification
-	// pass proving the workspace tree digest matched the approved baseline.
 	DriftOutcomeVerifiedUnchanged = "verified_unchanged"
+	DriftOutcomeBlockedDrifted    = "blocked_drifted"
 
-	// DriftOutcomeBlockedDrifted records a fail-closed verification block
-	// because the workspace tree drifted or could not be proven unchanged.
-	DriftOutcomeBlockedDrifted = "blocked_drifted"
-
-	// DriftCoverageFull indicates 100% of workspace entries and bytes were hashed
-	// without truncation. Only DriftCoverageFull may ever produce verified_unchanged.
-	DriftCoverageFull = "full"
-
-	// DriftCoverageNone indicates snapshot capture failed closed before full coverage.
+	// DriftCoverageTree: every entry of the folder outside the directories Git ignores and the
+	// dependency and cache directories (driftGeneratedDirs), and the Git state.
+	DriftCoverageTree = "tree"
+	// DriftCoverageGitOnly: the folder is too large to walk; its Git state is covered.
+	DriftCoverageGitOnly = "git_only"
+	// DriftCoverageNone: nothing was compared.
 	DriftCoverageNone = "none"
 
-	// Canonical error classes emitted in fail-closed audit receipts.
-	DriftErrorClassSymlinkEscape   = "symlink_escape"
-	DriftErrorClassGitFailure      = "git_failure"
 	DriftErrorClassTimeout         = "timeout"
 	DriftErrorClassCanceled        = "canceled"
 	DriftErrorClassLimitExceeded   = "limit_exceeded"
@@ -118,86 +64,37 @@ const (
 )
 
 var (
-	// ErrWorkspaceDrifted is returned when the workspace tree state changed
-	// between approval creation and review/execution, or when unchanged state
-	// cannot be proven fail-closed.
+	// ErrWorkspaceDrifted: the folder changed between the approval and its use, or that it did not
+	// change could not be shown.
 	ErrWorkspaceDrifted = errors.New("sessions: workspace tree drifted since approval opened")
 
-	// ErrWorkspaceSymlinkEscape is returned when a workspace contains a symbolic
-	// link or path component that escapes the workspace root directory.
-	ErrWorkspaceSymlinkEscape = errors.New("sessions: workspace path escapes root via symbolic link")
-
-	// ErrWorkspaceSnapshotInvalid is returned when a workspace directory or
-	// snapshot is missing, unreadable, corrupted, exceeds limits, times out, or
-	// otherwise cannot be verified with full coverage.
+	// ErrWorkspaceSnapshotInvalid: the folder or its recorded state is missing, unreadable or malformed.
 	ErrWorkspaceSnapshotInvalid = errors.New("sessions: workspace tree snapshot is invalid")
 
-	// ErrWorkspaceSnapshotLimitExceeded is returned (wrapped with ErrWorkspaceSnapshotInvalid)
-	// when a workspace exceeds file size, total byte, entry count, directory count,
-	// or directory depth limits. Snapshots always fail closed on any limit overflow.
+	// ErrWorkspaceSnapshotLimitExceeded: the folder, or its hooks, are larger than the walk covers.
 	ErrWorkspaceSnapshotLimitExceeded = errors.New("sessions: workspace tree snapshot limit exceeded")
 
-	// ErrWorkspaceSnapshotTimeout is returned (wrapped with ErrWorkspaceSnapshotInvalid
-	// and context.DeadlineExceeded) when snapshot capture exceeds its deadline.
+	// ErrWorkspaceSnapshotTimeout: the state was not read within its deadline.
 	ErrWorkspaceSnapshotTimeout = errors.New("sessions: workspace tree snapshot timed out")
-
-	// ErrWorkspaceGitFailed is returned (wrapped with ErrWorkspaceSnapshotInvalid)
-	// when safe git plumbing fails or a repository configures disallowed settings
-	// such as core.worktree.
-	ErrWorkspaceGitFailed = errors.New("sessions: workspace git inspection failed")
 )
 
-type workspaceDriftLimits struct {
-	maxFileBytes  int64
-	maxTotalBytes int64
-	maxEntries    int
-	maxDirs       int
-	maxDepth      int
-}
-
-func defaultWorkspaceDriftLimits() workspaceDriftLimits {
-	return workspaceDriftLimits{
-		maxFileBytes:  workspaceDriftMaxFileBytes,
-		maxTotalBytes: workspaceDriftMaxTotalBytes,
-		maxEntries:    workspaceDriftMaxEntries,
-		maxDirs:       workspaceDriftMaxDirs,
-		maxDepth:      workspaceDriftMaxDepth,
-	}
-}
-
-// WorkspaceTreeFileState records the bounded, minimal-data state of one
-// workspace-relative entry. File contents are never stored.
-type WorkspaceTreeFileState struct {
-	Path          string `json:"path"`
-	Status        string `json:"status,omitempty"`
-	OrigPath      string `json:"orig_path,omitempty"`
-	ContentSHA256 string `json:"content_sha256,omitempty"`
-	HeadOID       string `json:"head_oid,omitempty"`
-	IndexOID      string `json:"index_oid,omitempty"`
-	Size          int64  `json:"size,omitempty"`
-	Mode          uint32 `json:"mode,omitempty"`
-	Deleted       bool   `json:"deleted,omitempty"`
-	Kind          string `json:"kind,omitempty"`
-}
-
-// WorkspaceTreeSnapshot is a deterministic, full-coverage, minimal-data digest
-// of a workspace's tree state (all files including ignored files, directories,
-// symlinks, mode bits including setuid/setgid/sticky) plus Git HEAD, index, and
-// critical .git security surfaces for Git repositories.
+// WorkspaceTreeSnapshot is the recorded state of a folder. Digests are keyed by HashSalt, new in every
+// snapshot, so they say nothing about names or contents; only top-level names are kept, redacted.
 type WorkspaceTreeSnapshot struct {
-	Version           int                      `json:"version"`
-	Coverage          string                   `json:"coverage"`
-	HashSalt          string                   `json:"hash_salt"`
-	WorkspaceDir      string                   `json:"workspace_dir"`
-	WorkspaceDirHMAC  string                   `json:"workspace_dir_hmac"`
-	IsGitRepo         bool                     `json:"is_git_repo"`
-	HeadCommit        string                   `json:"head_commit,omitempty"`
-	HeadBranch        string                   `json:"head_branch,omitempty"`
-	HeadUnborn        bool                     `json:"head_unborn,omitempty"`
-	GitSecurityDigest string                   `json:"git_security_digest,omitempty"`
-	Files             []WorkspaceTreeFileState `json:"files,omitempty"`
-	TotalFilesCount   int                      `json:"total_files_count,omitempty"`
-	Digest            string                   `json:"digest"`
+	Version          int    `json:"version"`
+	Coverage         string `json:"coverage"`
+	HashSalt         string `json:"hash_salt"`
+	WorkspaceDir     string `json:"workspace_dir"`
+	WorkspaceDirHMAC string `json:"workspace_dir_hmac"`
+	IsGitRepo        bool   `json:"is_git_repo"`
+	HeadCommit       string `json:"head_commit,omitempty"`
+	// GitRunsDigest covers what decides which programs Git runs here: its configuration and hooks.
+	GitRunsDigest string `json:"git_runs_digest,omitempty"`
+	// GitStateDigest covers HEAD and the staged tree.
+	GitStateDigest string            `json:"git_state_digest,omitempty"`
+	Entries        map[string]string `json:"entries,omitempty"`
+	EntryCount     int               `json:"entry_count,omitempty"`
+	Digest         string            `json:"digest"`
 }
 
 // WorkspaceTreeDrift is the structured report comparing a baseline approval
@@ -248,9 +145,8 @@ func (e *WorkspaceDriftError) Error() string {
 }
 
 // Unwrap allows callers to match ErrWorkspaceDrifted (and the underlying cause
-// such as ErrWorkspaceSnapshotInvalid, ErrWorkspaceSymlinkEscape,
-// ErrWorkspaceSnapshotLimitExceeded, ErrWorkspaceSnapshotTimeout,
-// ErrWorkspaceGitFailed, or context.DeadlineExceeded) via errors.Is.
+// such as ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded,
+// ErrWorkspaceSnapshotTimeout, or context.DeadlineExceeded) via errors.Is.
 func (e *WorkspaceDriftError) Unwrap() []error {
 	if e == nil {
 		return nil
@@ -300,16 +196,12 @@ func ClassifyWorkspaceDriftError(err error) string {
 		return ""
 	}
 	switch {
-	case errors.Is(err, ErrWorkspaceSymlinkEscape):
-		return DriftErrorClassSymlinkEscape
 	case errors.Is(err, ErrWorkspaceSnapshotTimeout) || errors.Is(err, context.DeadlineExceeded):
 		return DriftErrorClassTimeout
 	case errors.Is(err, context.Canceled):
 		return DriftErrorClassCanceled
 	case errors.Is(err, ErrWorkspaceSnapshotLimitExceeded):
 		return DriftErrorClassLimitExceeded
-	case errors.Is(err, ErrWorkspaceGitFailed):
-		return DriftErrorClassGitFailure
 	case errors.Is(err, ErrWorkspaceSnapshotInvalid):
 		return DriftErrorClassSnapshotInvalid
 	case errors.Is(err, ErrWorkspaceDrifted):
@@ -341,11 +233,7 @@ func (d WorkspaceTreeDrift) AuditMeta() map[string]any {
 	}
 	coverage := d.Coverage
 	if coverage == "" {
-		if d.Drifted {
-			coverage = DriftCoverageNone
-		} else {
-			coverage = DriftCoverageFull
-		}
+		coverage = DriftCoverageNone
 	}
 	meta := map[string]any{
 		"drifted":          d.Drifted,
@@ -412,210 +300,170 @@ func (d WorkspaceTreeDrift) AuditMeta() map[string]any {
 	return meta
 }
 
-// SnapshotWorkspaceTree captures a full-coverage WorkspaceTreeSnapshot for
-// workspaceDir using a fresh per-snapshot cryptographic random HMAC key/salt.
-// Any limit overflow, timeout, symlink escape, or git inspection error fails
-// closed. To capture a comparison snapshot against an existing baseline, use
-// SnapshotWorkspaceTreeForBaseline.
+// SnapshotWorkspaceTree records the state of workspaceDir under a new salt.
 func SnapshotWorkspaceTree(ctx context.Context, workspaceDir string) (*WorkspaceTreeSnapshot, error) {
 	salt, err := generateDriftHashSalt()
 	if err != nil {
-		return nil, fmt.Errorf("%w: generate snapshot HMAC salt: %v", ErrWorkspaceSnapshotInvalid, err)
+		return nil, fmt.Errorf("%w: generate snapshot salt", ErrWorkspaceSnapshotInvalid)
 	}
-	return snapshotWorkspaceTreeWithOptions(ctx, workspaceDir, salt, defaultWorkspaceDriftLimits())
+	snap, err := driftFolderState(ctx, workspaceDir, salt, true)
+	if err == nil && snap.Coverage == DriftCoverageTree {
+		return snap, nil
+	}
+	if errors.Is(err, ErrWorkspaceSnapshotLimitExceeded) && ctx.Err() == nil {
+		return driftFolderState(ctx, workspaceDir, salt, false)
+	}
+	return snap, err
 }
 
-// SnapshotWorkspaceTreeForBaseline captures a full-coverage comparison snapshot
-// for workspaceDir keyed with baseline's per-snapshot HMAC salt so unchanged
-// files and trees produce identical digests. Fails closed if baseline is invalid.
+// SnapshotWorkspaceTreeForBaseline records the state of workspaceDir as baseline did, to compare them.
 func SnapshotWorkspaceTreeForBaseline(ctx context.Context, workspaceDir string, baseline *WorkspaceTreeSnapshot) (*WorkspaceTreeSnapshot, error) {
 	if !isValidDriftSnapshot(baseline) {
-		return nil, fmt.Errorf("%w: baseline snapshot is missing or invalid", ErrWorkspaceSnapshotInvalid)
+		return nil, fmt.Errorf("%w: invalid baseline snapshot", ErrWorkspaceSnapshotInvalid)
 	}
 	salt, err := hex.DecodeString(baseline.HashSalt)
-	if err != nil || len(salt) != workspaceDriftSaltBytes {
-		return nil, fmt.Errorf("%w: baseline snapshot HMAC salt is invalid", ErrWorkspaceSnapshotInvalid)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid baseline snapshot", ErrWorkspaceSnapshotInvalid)
 	}
-	return snapshotWorkspaceTreeWithOptions(ctx, workspaceDir, salt, defaultWorkspaceDriftLimits())
+	return driftFolderState(ctx, workspaceDir, salt, baseline.Coverage == DriftCoverageTree)
 }
 
-// CaptureWorkspaceDriftBaseline captures and serializes a baseline snapshot for
-// an opening approval. On any failure it returns a fail-closed WorkspaceTreeDrift
-// receipt carrying error_class and coverage metadata alongside the error.
-func CaptureWorkspaceDriftBaseline(ctx context.Context, workspaceDir string) ([]byte, WorkspaceTreeDrift, error) {
-	snap, err := SnapshotWorkspaceTree(ctx, workspaceDir)
-	if err != nil {
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true,
-			SnapshotVersion: workspaceDriftSnapshotVersion,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      ClassifyWorkspaceDriftError(err),
-			Reason:          "baseline workspace snapshot failed",
-		}
-		return nil, receipt, err
-	}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		wrapErr := fmt.Errorf("%w: marshal baseline snapshot", ErrWorkspaceSnapshotInvalid)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true,
-			SnapshotVersion: workspaceDriftSnapshotVersion,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			Reason:          "baseline workspace snapshot could not be serialized",
-		}
-		return nil, receipt, wrapErr
-	}
-	receipt := WorkspaceTreeDrift{
-		Drifted:         false,
-		SnapshotVersion: snap.Version,
-		Coverage:        snap.Coverage,
-		BaselineDigest:  snap.Digest,
-		OldHead:         safeSnapshotHead(snap),
-	}
-	return raw, receipt, nil
-}
-
-// VerifyWorkspaceDriftBeforeConsume unmarshals baselineJSON, re-snapshots
-// workspaceDir using baseline's HMAC salt, and verifies 100% unchanged state.
-// It ALWAYS returns a structured WorkspaceTreeDrift receipt populated with
-// approval_id, snapshot_version, coverage, and (on failure) error_class.
-// Any error—including context.DeadlineExceeded—fails closed.
-func VerifyWorkspaceDriftBeforeConsume(ctx context.Context, approvalID, workspaceDir string, baselineJSON []byte) (WorkspaceTreeDrift, error) {
-	if len(baselineJSON) == 0 {
-		err := fmt.Errorf("%w: stored baseline workspace snapshot is empty", ErrWorkspaceSnapshotInvalid)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when baseline snapshot is empty
-			ApprovalID:      approvalID,
-			SnapshotVersion: workspaceDriftSnapshotVersion,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			Reason:          "baseline workspace snapshot is missing or invalid",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: err}
-	}
+// VerifyWorkspaceGitRuns says whether what decides the programs Git runs in workspaceDir is still what
+// baselineJSON recorded. It is the check of a decision a person gave for the rest of the session: the
+// agent keeps editing the folder under it, but not its hooks.
+func VerifyWorkspaceGitRuns(ctx context.Context, workspaceDir string, baselineJSON []byte) error {
 	var baseline WorkspaceTreeSnapshot
-	if err := json.Unmarshal(baselineJSON, &baseline); err != nil {
-		wrapErr := fmt.Errorf("%w: stored baseline workspace snapshot is malformed", ErrWorkspaceSnapshotInvalid)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when baseline snapshot is malformed
-			ApprovalID:      approvalID,
-			SnapshotVersion: workspaceDriftSnapshotVersion,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			Reason:          "baseline workspace snapshot is malformed",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: wrapErr}
+	if err := json.Unmarshal(baselineJSON, &baseline); err != nil || !isValidDriftSnapshot(&baseline) {
+		return fmt.Errorf("%w: stored state is malformed or of another version", ErrWorkspaceSnapshotInvalid)
 	}
-	if !isValidDriftSnapshot(&baseline) {
-		err := fmt.Errorf("%w: stored baseline workspace snapshot failed validation", ErrWorkspaceSnapshotInvalid)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when baseline snapshot fails validation
-			ApprovalID:      approvalID,
-			SnapshotVersion: baseline.Version,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			BaselineDigest:  safeSnapshotDigest(&baseline),
-			OldHead:         safeSnapshotHead(&baseline),
-			Reason:          "baseline workspace snapshot is missing or invalid",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: err}
-	}
-
-	canonDir, err := canonicalizeWorkspaceDir(workspaceDir)
+	dir, err := canonicalizeWorkspaceDir(workspaceDir)
 	if err != nil {
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when workspace dir cannot be canonicalized
-			ApprovalID:      approvalID,
-			SnapshotVersion: baseline.Version,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      ClassifyWorkspaceDriftError(err),
-			BaselineDigest:  baseline.Digest,
-			OldHead:         safeSnapshotHead(&baseline),
-			Reason:          "workspace directory is missing or invalid for drift verification",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: err}
+		return err
 	}
-	if !baselineMatchesWorkspaceDir(&baseline, canonDir) {
-		err := fmt.Errorf("%w: workspace directory does not match approval baseline", ErrWorkspaceSnapshotInvalid)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when workspace dir mismatches baseline
-			ApprovalID:      approvalID,
-			SnapshotVersion: baseline.Version,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			BaselineDigest:  baseline.Digest,
-			OldHead:         safeSnapshotHead(&baseline),
-			Reason:          "workspace directory does not match approval baseline",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: err}
+	if !baselineMatchesWorkspaceDir(&baseline, dir) {
+		return fmt.Errorf("%w: workspace directory does not match approval baseline", ErrWorkspaceSnapshotInvalid)
 	}
-
-	current, err := SnapshotWorkspaceTreeForBaseline(ctx, canonDir, &baseline)
+	salt, err := hex.DecodeString(baseline.HashSalt)
 	if err != nil {
-		err = wrapDriftContextError(err)
-		receipt := WorkspaceTreeDrift{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when current workspace snapshot fails
-			ApprovalID:      approvalID,
-			SnapshotVersion: baseline.Version,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      ClassifyWorkspaceDriftError(err),
-			BaselineDigest:  baseline.Digest,
-			OldHead:         safeSnapshotHead(&baseline),
-			Reason:          "current workspace snapshot failed before execution",
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: err}
+		return ErrWorkspaceSnapshotInvalid
 	}
-
-	receipt, verr := VerifyWorkspaceTreeUnchanged(&baseline, current)
-	receipt.ApprovalID = approvalID
-	if verr != nil {
-		if receipt.ErrorClass == "" {
-			receipt.ErrorClass = ClassifyWorkspaceDriftError(verr)
-		}
-		var driftErr *WorkspaceDriftError
-		if errors.As(verr, &driftErr) {
-			driftErr.Drift = receipt
-			return receipt, driftErr
-		}
-		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason, cause: verr}
+	repo, isRepo := findDriftGitDir(dir)
+	if isRepo != baseline.IsGitRepo {
+		return ErrWorkspaceDrifted
 	}
-	return receipt, nil
+	if !isRepo {
+		return nil
+	}
+	digest, err := gitRunsDigest(ctx, dir, repo, salt)
+	if err != nil {
+		return wrapDriftContextError(err)
+	}
+	if digest != baseline.GitRunsDigest {
+		return ErrWorkspaceDrifted
+	}
+	return nil
 }
 
-func snapshotWorkspaceTreeWithOptions(ctx context.Context, workspaceDir string, salt []byte, limits workspaceDriftLimits) (*WorkspaceTreeSnapshot, error) {
-	if ctx == nil {
-		return nil, fmt.Errorf("%w: context is required", ErrWorkspaceSnapshotInvalid)
+// DiffWorkspaceTree compares two recorded states. A missing, malformed or unrelated one counts as a change.
+func DiffWorkspaceTree(baseline, current *WorkspaceTreeSnapshot) WorkspaceTreeDrift {
+	drift := WorkspaceTreeDrift{
+		SnapshotVersion: safeSnapshotVersion(baseline),
+		Coverage:        DriftCoverageNone,
+		BaselineDigest:  safeSnapshotDigest(baseline),
+		CurrentDigest:   safeSnapshotDigest(current),
+		OldHead:         safeSnapshotHead(baseline),
+		NewHead:         safeSnapshotHead(current),
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, wrapDriftContextError(err)
+	invalid := func(reason string) WorkspaceTreeDrift {
+		drift.Drifted, drift.ErrorClass, drift.Reason = true, DriftErrorClassSnapshotInvalid, reason
+		return drift
 	}
-	if len(salt) != workspaceDriftSaltBytes {
-		return nil, fmt.Errorf("%w: invalid snapshot HMAC salt", ErrWorkspaceSnapshotInvalid)
+	switch {
+	case !isValidDriftSnapshot(baseline):
+		return invalid("baseline workspace snapshot is missing or invalid")
+	case !isValidDriftSnapshot(current):
+		return invalid("current workspace snapshot is missing or invalid")
+	case baseline.HashSalt != current.HashSalt:
+		return invalid("workspace snapshot HMAC salt mismatch")
+	case baseline.WorkspaceDir != current.WorkspaceDir || baseline.WorkspaceDirHMAC != current.WorkspaceDirHMAC:
+		return invalid("workspace directory does not match approval baseline")
+	case baseline.Coverage != current.Coverage:
+		return invalid("the folder is no longer covered as when the approval opened")
 	}
-	absDir, err := canonicalizeWorkspaceDir(workspaceDir)
-	if err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(absDir)
-	if err != nil {
-		return nil, fmt.Errorf("%w: open workspace root", ErrWorkspaceSnapshotInvalid)
-	}
-	defer root.Close()
-
-	gitInfo, gitErr := root.Lstat(".git")
-	if gitErr != nil && !errors.Is(gitErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: inspect git metadata", ErrWorkspaceSnapshotInvalid)
-	}
-	if gitErr == nil {
-		if gitInfo.Mode()&os.ModeSymlink != 0 {
-			if _, err := verifyAndReadSymlinkWithinRoot(root, ".git"); err != nil {
-				return nil, err
-			}
+	drift.Coverage = baseline.Coverage
+	if baseline.IsGitRepo != current.IsGitRepo {
+		drift.Drifted, drift.GitStateChanged, drift.HeadChanged, drift.ErrorClass = true, true, true, DriftErrorClassDrifted
+		drift.Reason = "workspace changed from non-Git directory to Git repository"
+		if baseline.IsGitRepo {
+			drift.Reason = "workspace is no longer a valid Git repository"
 		}
-		return snapshotGitWorkspace(ctx, root, absDir, gitInfo, salt, limits)
+		return drift
 	}
-	return snapshotPlainWorkspace(ctx, root, absDir, salt, limits)
+	drift.HeadChanged = baseline.HeadCommit != current.HeadCommit
+	runs := baseline.GitRunsDigest != current.GitRunsDigest
+	drift.GitStateChanged = runs || baseline.GitStateDigest != current.GitStateDigest
+
+	added, modified, removed := map[string]struct{}{}, map[string]struct{}{}, map[string]struct{}{}
+	for name, digest := range current.Entries {
+		if was, ok := baseline.Entries[name]; !ok {
+			added[name] = struct{}{}
+		} else if was != digest {
+			modified[name] = struct{}{}
+		}
+	}
+	for name := range baseline.Entries {
+		if _, ok := current.Entries[name]; !ok {
+			removed[name] = struct{}{}
+		}
+	}
+	a, m, r := sortedSanitizedKeys(added), sortedSanitizedKeys(modified), sortedSanitizedKeys(removed)
+	drift.ChangedCount = len(a) + len(m) + len(r)
+	drift.Added, drift.Modified, drift.Removed, drift.Truncated = boundChangedPaths(a, m, r, maxChangedPaths)
+	if drift.ChangedCount == 0 && baseline.Digest == current.Digest {
+		return drift
+	}
+	drift.Drifted, drift.ErrorClass = true, DriftErrorClassDrifted
+	switch {
+	case runs:
+		drift.Reason = "Git repository configuration or hooks changed since approval opened"
+	case drift.HeadChanged && drift.ChangedCount > 0:
+		drift.Reason = "Git HEAD and workspace files changed since approval opened"
+	case drift.HeadChanged:
+		drift.Reason = "Git HEAD moved since approval opened"
+	case drift.GitStateChanged:
+		drift.Reason = "the Git index or branch changed since approval opened"
+	case drift.ChangedCount > 0:
+		drift.Reason = "workspace files changed since approval opened"
+	default:
+		drift.Reason = "workspace state digest changed since approval opened"
+	}
+	return drift
+}
+
+func isValidDriftSnapshot(s *WorkspaceTreeSnapshot) bool {
+	if s == nil || s.Version != workspaceDriftSnapshotVersion || !validDriftHexID(s.HashSalt, workspaceDriftSaltBytes*2) || !validDriftHexID(s.Digest, 64) {
+		return false
+	}
+	switch s.Coverage {
+	case DriftCoverageTree:
+	case DriftCoverageGitOnly:
+		if !s.IsGitRepo {
+			return false
+		}
+	case DriftCoverageNone:
+		if s.IsGitRepo {
+			return false
+		}
+	default:
+		return false
+	}
+	if s.WorkspaceDir == "" || !filepath.IsAbs(s.WorkspaceDir) || strings.ContainsRune(s.WorkspaceDir, 0) || !baselineMatchesWorkspaceDir(s, s.WorkspaceDir) {
+		return false
+	}
+	if !s.IsGitRepo {
+		return s.HeadCommit == "" && s.GitRunsDigest == "" && s.GitStateDigest == ""
+	}
+	return validDriftHexID(s.GitRunsDigest, 64) && validDriftHexID(s.GitStateDigest, 64) && (s.HeadCommit == "" || validDriftHexID(s.HeadCommit, 40, 64))
 }
 
 func canonicalizeWorkspaceDir(workspaceDir string) (string, error) {
@@ -664,7 +512,7 @@ func wrapDriftContextError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, ErrWorkspaceSnapshotTimeout) || errors.Is(err, ErrWorkspaceSnapshotInvalid) || errors.Is(err, ErrWorkspaceSymlinkEscape) {
+	if errors.Is(err, ErrWorkspaceSnapshotTimeout) || errors.Is(err, ErrWorkspaceSnapshotInvalid) {
 		return err
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -673,215 +521,6 @@ func wrapDriftContextError(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return fmt.Errorf("%w: %w", ErrWorkspaceSnapshotInvalid, err)
 	}
-	return err
-}
-
-// DiffWorkspaceTree computes a structured WorkspaceTreeDrift report comparing
-// baseline and current snapshots. Missing, invalid, partial, or salt-mismatched
-// snapshots fail closed with Drifted set to true.
-func DiffWorkspaceTree(baseline, current *WorkspaceTreeSnapshot) WorkspaceTreeDrift {
-	if !isValidDriftSnapshot(baseline) {
-		return WorkspaceTreeDrift{
-			Drifted:         true,
-			SnapshotVersion: safeSnapshotVersion(baseline),
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			BaselineDigest:  safeSnapshotDigest(baseline),
-			CurrentDigest:   safeSnapshotDigest(current),
-			OldHead:         safeSnapshotHead(baseline),
-			NewHead:         safeSnapshotHead(current),
-			Reason:          "baseline workspace snapshot is missing or invalid",
-		}
-	}
-	if !isValidDriftSnapshot(current) {
-		return WorkspaceTreeDrift{
-			Drifted:         true,
-			SnapshotVersion: baseline.Version,
-			Coverage:        DriftCoverageNone,
-			ErrorClass:      DriftErrorClassSnapshotInvalid,
-			BaselineDigest:  safeSnapshotDigest(baseline),
-			CurrentDigest:   safeSnapshotDigest(current),
-			OldHead:         safeSnapshotHead(baseline),
-			NewHead:         safeSnapshotHead(current),
-			Reason:          "current workspace snapshot is missing or invalid",
-		}
-	}
-
-	drift := WorkspaceTreeDrift{
-		SnapshotVersion: baseline.Version,
-		Coverage:        DriftCoverageFull,
-		BaselineDigest:  baseline.Digest,
-		CurrentDigest:   current.Digest,
-		OldHead:         safeSnapshotHead(baseline),
-		NewHead:         safeSnapshotHead(current),
-	}
-
-	if baseline.HashSalt != current.HashSalt {
-		drift.Drifted = true
-		drift.ErrorClass = DriftErrorClassSnapshotInvalid
-		drift.Reason = "workspace snapshot HMAC salt mismatch"
-		return drift
-	}
-	if baseline.WorkspaceDir != current.WorkspaceDir || baseline.WorkspaceDirHMAC != current.WorkspaceDirHMAC {
-		drift.Drifted = true
-		drift.ErrorClass = DriftErrorClassSnapshotInvalid
-		drift.Reason = "workspace directory does not match approval baseline"
-		return drift
-	}
-
-	if baseline.IsGitRepo != current.IsGitRepo {
-		drift.Drifted = true
-		drift.GitStateChanged = true
-		drift.HeadChanged = true
-		drift.ErrorClass = DriftErrorClassDrifted
-		if baseline.IsGitRepo {
-			drift.Reason = "workspace is no longer a valid Git repository"
-		} else {
-			drift.Reason = "workspace changed from non-Git directory to Git repository"
-		}
-		return drift
-	}
-
-	if baseline.IsGitRepo {
-		if baseline.HeadCommit != current.HeadCommit || baseline.HeadUnborn != current.HeadUnborn {
-			drift.HeadChanged = true
-			drift.Drifted = true
-		}
-		if baseline.GitSecurityDigest != current.GitSecurityDigest {
-			drift.GitStateChanged = true
-			drift.Drifted = true
-		}
-	}
-
-	baseMap := indexSnapshotFiles(baseline.Files)
-	currMap := indexSnapshotFiles(current.Files)
-
-	addedSet := make(map[string]struct{})
-	modifiedSet := make(map[string]struct{})
-	removedSet := make(map[string]struct{})
-
-	for p, curr := range currMap {
-		base, existed := baseMap[p]
-		if !existed {
-			if curr.Deleted {
-				removedSet[p] = struct{}{}
-			} else {
-				addedSet[p] = struct{}{}
-			}
-			continue
-		}
-		if fileStateEqual(base, curr) {
-			continue
-		}
-		if !base.Deleted && curr.Deleted {
-			removedSet[p] = struct{}{}
-		} else if base.Deleted && !curr.Deleted {
-			addedSet[p] = struct{}{}
-		} else {
-			modifiedSet[p] = struct{}{}
-		}
-	}
-
-	for p, base := range baseMap {
-		if _, exists := currMap[p]; exists {
-			continue
-		}
-		if base.Deleted {
-			addedSet[p] = struct{}{}
-		} else {
-			removedSet[p] = struct{}{}
-		}
-	}
-
-	// Ensure each path appears in at most one category (priority: removed, added, modified).
-	for p := range removedSet {
-		delete(addedSet, p)
-		delete(modifiedSet, p)
-	}
-	for p := range addedSet {
-		delete(modifiedSet, p)
-	}
-
-	added := sortedSanitizedKeys(addedSet)
-	modified := sortedSanitizedKeys(modifiedSet)
-	removed := sortedSanitizedKeys(removedSet)
-
-	drift.ChangedCount = len(added) + len(modified) + len(removed)
-	drift.Added, drift.Modified, drift.Removed, drift.Truncated = boundChangedPaths(added, modified, removed, maxChangedPaths)
-
-	if drift.ChangedCount > 0 || baseline.Digest != current.Digest {
-		drift.Drifted = true
-	}
-
-	if drift.Drifted {
-		if drift.ErrorClass == "" {
-			drift.ErrorClass = DriftErrorClassDrifted
-		}
-		if drift.Reason == "" {
-			switch {
-			case drift.HeadChanged && drift.ChangedCount > 0:
-				drift.Reason = "Git HEAD and workspace files changed since approval opened"
-			case drift.HeadChanged:
-				drift.Reason = "Git HEAD moved since approval opened"
-			case drift.GitStateChanged && drift.ChangedCount == 0:
-				drift.Reason = "Git repository configuration or hooks changed since approval opened"
-			case drift.ChangedCount > 0:
-				drift.Reason = "workspace files changed since approval opened"
-			default:
-				drift.Reason = "workspace state digest changed since approval opened"
-			}
-		}
-	}
-
-	return drift
-}
-
-// VerifyWorkspaceTreeUnchanged compares baseline and current snapshots,
-// always returning the structured WorkspaceTreeDrift receipt metadata for audit
-// logging—both on a clean verification pass (err == nil, drift.Drifted == false)
-// and on a fail-closed drift or invalid-snapshot block (err wraps
-// ErrWorkspaceDrifted, drift.Drifted == true).
-func VerifyWorkspaceTreeUnchanged(baseline, current *WorkspaceTreeSnapshot) (WorkspaceTreeDrift, error) {
-	drift := DiffWorkspaceTree(baseline, current)
-	if !isValidDriftSnapshot(baseline) {
-		return drift, &WorkspaceDriftError{
-			Drift:  drift,
-			Reason: "baseline workspace snapshot is missing or invalid",
-			cause:  ErrWorkspaceSnapshotInvalid,
-		}
-	}
-	if !isValidDriftSnapshot(current) {
-		return drift, &WorkspaceDriftError{
-			Drift:  drift,
-			Reason: "current workspace snapshot is missing or invalid",
-			cause:  ErrWorkspaceSnapshotInvalid,
-		}
-	}
-	if baseline.HashSalt != current.HashSalt {
-		return drift, &WorkspaceDriftError{
-			Drift:  drift,
-			Reason: "workspace snapshot HMAC salt mismatch",
-			cause:  ErrWorkspaceSnapshotInvalid,
-		}
-	}
-	if !drift.Drifted {
-		return drift, nil
-	}
-	reason := drift.Reason
-	if reason == "" {
-		reason = "workspace tree changed since approval opened"
-	}
-	return drift, &WorkspaceDriftError{
-		Drift:  drift,
-		Reason: reason,
-	}
-}
-
-// EnforceWorkspaceTreeUnchanged fails closed whenever baseline or current is
-// missing/invalid, a previously Git-backed workspace lost Git status, HEAD
-// moved, Git security surfaces mutated, or any workspace file or directory changed.
-func EnforceWorkspaceTreeUnchanged(baseline, current *WorkspaceTreeSnapshot) error {
-	_, err := VerifyWorkspaceTreeUnchanged(baseline, current)
 	return err
 }
 
@@ -956,1402 +595,6 @@ func FormatDriftNotice(drift WorkspaceTreeDrift) string {
 	return truncateDriftUTF8(notice, workspaceDriftMaxNoticeBytes)
 }
 
-type gitIndexEntry struct {
-	oid   string
-	mode  string
-	stage string
-}
-
-type collectedDriftEntry struct {
-	rawPath string
-	state   WorkspaceTreeFileState
-}
-
-func snapshotGitWorkspace(
-	ctx context.Context,
-	root *os.Root,
-	absDir string,
-	gitInfo os.FileInfo,
-	salt []byte,
-	limits workspaceDriftLimits,
-) (*WorkspaceTreeSnapshot, error) {
-	resolvedGitDir, gitFileTarget, err := resolveGitDirForWorkspace(root, absDir, gitInfo)
-	if err != nil {
-		return nil, err
-	}
-
-	// Fix 5: Reject any core.worktree configured in repo-local .git/config so a
-	// malicious repo cannot redirect git to a clean decoy working tree.
-	if err := rejectRepoCoreWorktree(ctx, resolvedGitDir, absDir); err != nil {
-		return nil, err
-	}
-
-	// Fix 6: Use ONLY safe, filter-free git plumbing (never git status/diff).
-	headBranch, hasSymRef, err := readGitSymbolicHead(ctx, resolvedGitDir, absDir)
-	if err != nil {
-		return nil, err
-	}
-	headCommit, headUnborn, err := readGitHeadCommit(ctx, resolvedGitDir, absDir, hasSymRef)
-	if err != nil {
-		return nil, err
-	}
-	indexEntries, err := readGitIndexEntries(ctx, resolvedGitDir, absDir)
-	if err != nil {
-		return nil, err
-	}
-
-	remainingBudget := limits.maxTotalBytes
-
-	// Fix 4: Hash critical .git security surfaces (.git/config, .git/config.worktree,
-	// .git/hooks/**, .git/info/**, .git/index, .git/modules/**, .gitmodules,
-	// in-repo include targets, and resolved .git file target).
-	gitSecDigest, err := computeGitSecuritySurfaceDigest(ctx, root, absDir, resolvedGitDir, gitFileTarget, salt, limits, &remainingBudget)
-	if err != nil {
-		return nil, err
-	}
-
-	// Fixes 2, 3, 4, 6, 8: Walk ALL working-tree entries (including ignored files,
-	// directories, symlinks, setuid/setgid/sticky mode bits) directly in Go via os.Root.
-	collected, err := walkWorkspaceTree(ctx, root, true, salt, limits, &remainingBudget, indexEntries)
-	if err != nil {
-		return nil, err
-	}
-
-	// Record any index-tracked paths that were deleted from the working tree.
-	seenPaths := make(map[string]struct{}, len(collected))
-	for _, c := range collected {
-		seenPaths[c.rawPath] = struct{}{}
-	}
-	for normPath, idx := range indexEntries {
-		if _, exists := seenPaths[normPath]; exists {
-			continue
-		}
-		if len(collected) >= limits.maxEntries {
-			return nil, fmt.Errorf("%w: %w: entry count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxEntries)
-		}
-		collected = append(collected, collectedDriftEntry{
-			rawPath: normPath,
-			state: WorkspaceTreeFileState{
-				Path:     redact.Clean(normPath),
-				Kind:     "deleted",
-				Deleted:  true,
-				IndexOID: idx.oid,
-			},
-		})
-	}
-
-	slices.SortFunc(collected, func(a, b collectedDriftEntry) int {
-		return strings.Compare(a.rawPath, b.rawPath)
-	})
-
-	files := make([]WorkspaceTreeFileState, len(collected))
-	rawPaths := make([]string, len(collected))
-	for i, item := range collected {
-		rawPaths[i] = item.rawPath
-		files[i] = item.state
-	}
-
-	snap := &WorkspaceTreeSnapshot{
-		Version:           workspaceDriftSnapshotVersion,
-		Coverage:          DriftCoverageFull,
-		HashSalt:          hex.EncodeToString(salt),
-		WorkspaceDir:      absDir,
-		WorkspaceDirHMAC:  workspaceDirBindingHMAC(salt, absDir),
-		IsGitRepo:         true,
-		HeadCommit:        headCommit,
-		HeadBranch:        headBranch,
-		HeadUnborn:        headUnborn,
-		GitSecurityDigest: gitSecDigest,
-		Files:             files,
-		TotalFilesCount:   len(files),
-	}
-	snap.Digest = computeSnapshotDigest(snap, rawPaths, salt)
-	return snap, nil
-}
-
-func snapshotPlainWorkspace(ctx context.Context, root *os.Root, absDir string, salt []byte, limits workspaceDriftLimits) (*WorkspaceTreeSnapshot, error) {
-	remainingBudget := limits.maxTotalBytes
-	collected, err := walkWorkspaceTree(ctx, root, false, salt, limits, &remainingBudget, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	slices.SortFunc(collected, func(a, b collectedDriftEntry) int {
-		return strings.Compare(a.rawPath, b.rawPath)
-	})
-	files := make([]WorkspaceTreeFileState, len(collected))
-	rawPaths := make([]string, len(collected))
-	for i, item := range collected {
-		rawPaths[i] = item.rawPath
-		files[i] = item.state
-	}
-
-	snap := &WorkspaceTreeSnapshot{
-		Version:          workspaceDriftSnapshotVersion,
-		Coverage:         DriftCoverageFull,
-		HashSalt:         hex.EncodeToString(salt),
-		WorkspaceDir:     absDir,
-		WorkspaceDirHMAC: workspaceDirBindingHMAC(salt, absDir),
-		IsGitRepo:        false,
-		Files:            files,
-		TotalFilesCount:  len(files),
-	}
-	snap.Digest = computeSnapshotDigest(snap, rawPaths, salt)
-	return snap, nil
-}
-
-// resolveGitDirForWorkspace resolves .git (directory or gitdir pointer file for
-// worktrees/submodules) to an absolute git directory path and returns the raw
-// gitdir file target (empty when .git is a directory).
-func resolveGitDirForWorkspace(root *os.Root, absDir string, gitInfo os.FileInfo) (string, string, error) {
-	info := gitInfo
-	if info.Mode()&os.ModeSymlink != 0 {
-		var err error
-		info, err = root.Stat(".git")
-		if err != nil {
-			return "", "", fmt.Errorf("%w: %w: cannot stat .git target", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-	}
-	if info.IsDir() {
-		return filepath.Join(absDir, ".git"), "", nil
-	}
-	if !info.Mode().IsRegular() {
-		return "", "", fmt.Errorf("%w: %w: .git is not a directory or regular file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	f, err := openDriftRegular(root, ".git")
-	if err != nil {
-		return "", "", fmt.Errorf("%w: %w: cannot open .git file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	defer f.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(f, 4096+1))
-	if err != nil || len(raw) > 4096 {
-		return "", "", fmt.Errorf("%w: %w: .git file unreadable or oversized", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	line := strings.TrimSpace(string(raw))
-	if strings.ContainsRune(line, 0) || !utf8.ValidString(line) {
-		return "", "", fmt.Errorf("%w: %w: .git file contains invalid bytes", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	target, ok := strings.CutPrefix(line, "gitdir:")
-	if !ok {
-		return "", "", fmt.Errorf("%w: %w: malformed .git file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	target = strings.TrimSpace(target)
-	if target == "" || strings.ContainsAny(target, "\r\n\x00") {
-		return "", "", fmt.Errorf("%w: %w: malformed gitdir target in .git file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	rawPath := filepath.FromSlash(target)
-	if !filepath.IsAbs(rawPath) {
-		rawPath = rawJoinPath(absDir, rawPath)
-	}
-	resolved, err := filepath.EvalSymlinks(rawPath)
-	if err != nil {
-		return "", "", fmt.Errorf("%w: %w: resolved gitdir does not exist or is not a directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	resolved = filepath.Clean(resolved)
-	st, err := os.Stat(resolved)
-	if err != nil || !st.IsDir() {
-		return "", "", fmt.Errorf("%w: %w: resolved gitdir does not exist or is not a directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	return resolved, target, nil
-}
-
-func runSafeGitPlumbing(ctx context.Context, resolvedGitDir, absDir string, subArgs ...string) ([]byte, int, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, -1, wrapDriftContextError(err)
-	}
-	cmdCtx, cancel := context.WithTimeout(ctx, workspaceDriftGitTimeout)
-	defer cancel()
-
-	args := make([]string, 0, 18+len(subArgs))
-	args = append(args,
-		"--no-replace-objects",
-		"-c", "core.fsmonitor=false",
-		"-c", "core.untrackedCache=false",
-		"-c", "core.quotePath=false",
-		"-c", "core.pager=cat",
-		"-c", "core.hooksPath=/dev/null",
-		"-c", "diff.external=",
-		"-c", "credential.helper=",
-		"-c", "protocol.allow=never",
-	)
-	args = append(args, subArgs...)
-
-	cmd := exec.CommandContext(cmdCtx, "git", args...) // #nosec G204 -- fixed git binary with hardened filter-free plumbing args and no shell
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"LC_ALL=C",
-		"GIT_DIR=" + resolvedGitDir,
-		"GIT_WORK_TREE=" + absDir,
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_OPTIONAL_LOCKS=0",
-		"GIT_NO_LAZY_FETCH=1",
-	}
-	if parent := filepath.Dir(absDir); parent != "" && parent != absDir {
-		env = append(env, "GIT_CEILING_DIRECTORIES="+parent)
-	}
-	cmd.Env = env
-
-	stdout := &driftLimitedBuffer{limit: workspaceDriftMaxGitOutputBytes}
-	stderr := &driftLimitedBuffer{limit: workspaceDriftMaxGitStderrBytes}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-
-	err := cmd.Run()
-	if stdout.overflow {
-		return nil, -1, fmt.Errorf("%w: %w: git plumbing output exceeded safety limit", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded)
-	}
-	if err != nil {
-		if cmdCtx.Err() != nil {
-			return nil, -1, wrapDriftContextError(cmdCtx.Err())
-		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return stdout.buf.Bytes(), exitErr.ExitCode(), err
-		}
-		return nil, -1, fmt.Errorf("%w: %w: git plumbing execution failed", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	return stdout.buf.Bytes(), 0, nil
-}
-
-func rejectRepoCoreWorktree(ctx context.Context, resolvedGitDir, absDir string) error {
-	out, code, err := runSafeGitPlumbing(ctx, resolvedGitDir, absDir, "config", "--local", "--includes", "--get-all", "core.worktree")
-	if err == nil {
-		// Exit code 0 means core.worktree is configured in repo-local config.
-		return fmt.Errorf("%w: %w: repository configures disallowed core.worktree", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	if code == 1 && len(bytes.TrimSpace(out)) == 0 {
-		// Exit code 1 with empty output means key not found: safe.
-		return nil
-	}
-	if errors.Is(err, ErrWorkspaceSnapshotInvalid) {
-		return err
-	}
-	return fmt.Errorf("%w: %w: unable to inspect repository config", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-}
-
-func readGitSymbolicHead(ctx context.Context, resolvedGitDir, absDir string) (branch string, hasSymRef bool, err error) {
-	out, code, runErr := runSafeGitPlumbing(ctx, resolvedGitDir, absDir, "symbolic-ref", "-q", "HEAD")
-	if runErr == nil {
-		ref := strings.TrimSpace(string(out))
-		ref = strings.TrimPrefix(ref, "refs/heads/")
-		return truncateDriftUTF8(strings.TrimSpace(redact.Clean(ref)), 256), true, nil
-	}
-	if code == 1 {
-		// Detached HEAD (exit code 1 is normal for detached HEAD).
-		return "", false, nil
-	}
-	if errors.Is(runErr, ErrWorkspaceSnapshotInvalid) {
-		return "", false, runErr
-	}
-	return "", false, fmt.Errorf("%w: %w: git symbolic-ref HEAD failed", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-}
-
-func readGitHeadCommit(ctx context.Context, resolvedGitDir, absDir string, hasSymRef bool) (headCommit string, headUnborn bool, err error) {
-	out, code, runErr := runSafeGitPlumbing(ctx, resolvedGitDir, absDir, "rev-parse", "--verify", "-q", "HEAD")
-	if runErr == nil {
-		oid := strings.TrimSpace(string(out))
-		if !validDriftHexID(oid, 40, 64) {
-			return "", false, fmt.Errorf("%w: %w: invalid git HEAD object id", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		return oid, false, nil
-	}
-	if code == 1 && hasSymRef {
-		// Valid symbolic ref pointing to an unborn branch (initial repo before first commit).
-		return "", true, nil
-	}
-	if errors.Is(runErr, ErrWorkspaceSnapshotInvalid) {
-		return "", false, runErr
-	}
-	return "", false, fmt.Errorf("%w: %w: git rev-parse HEAD failed", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-}
-
-func readGitIndexEntries(ctx context.Context, resolvedGitDir, absDir string) (map[string]gitIndexEntry, error) {
-	out, _, runErr := runSafeGitPlumbing(ctx, resolvedGitDir, absDir, "ls-files", "--stage", "-z")
-	if runErr != nil {
-		if errors.Is(runErr, ErrWorkspaceSnapshotInvalid) {
-			return nil, runErr
-		}
-		return nil, fmt.Errorf("%w: %w: git ls-files --stage failed", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	entries := make(map[string]gitIndexEntry)
-	if len(out) == 0 {
-		return entries, nil
-	}
-	records := bytes.Split(out, []byte{0})
-	if len(records) > 0 && len(records[len(records)-1]) == 0 {
-		records = records[:len(records)-1]
-	}
-	for _, rec := range records {
-		if len(rec) == 0 {
-			continue
-		}
-		line := string(rec)
-		metaPart, rawPath, ok := strings.Cut(line, "\t")
-		if !ok {
-			return nil, fmt.Errorf("%w: %w: malformed git ls-files record", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		fields := strings.Fields(metaPart)
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("%w: %w: malformed git ls-files metadata", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		oid := cleanGitOID(fields[1])
-		if oid == "" {
-			return nil, fmt.Errorf("%w: %w: invalid git index object id", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		norm, err := normalizeWorkspaceRelPath(rawPath)
-		if err != nil {
-			return nil, err
-		}
-		entries[norm] = gitIndexEntry{
-			mode:  fields[0],
-			oid:   oid,
-			stage: fields[2],
-		}
-	}
-	return entries, nil
-}
-
-// computeGitSecuritySurfaceDigest computes a deterministic HMAC-SHA256 digest
-// over critical Git security surfaces: .git/config, .git/config.worktree,
-// .git/hooks/**, .git/info/**, .git/index, .git/HEAD, .git/modules/**,
-// .gitmodules, in-repo include targets, and resolved .git file target
-// (including shared commondir surfaces for git worktrees).
-func computeGitSecuritySurfaceDigest(
-	ctx context.Context,
-	workspaceRoot *os.Root,
-	absWorkspaceDir string,
-	resolvedGitDir string,
-	gitFileTarget string,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-) (string, error) {
-	mac := hmac.New(sha256.New, salt)
-	writePart := func(s string) {
-		_, _ = mac.Write([]byte(strconv.Itoa(len(s))))
-		_, _ = mac.Write([]byte{':'})
-		_, _ = mac.Write([]byte(s))
-		_, _ = mac.Write([]byte{'\n'})
-	}
-
-	writePart("olivares.git_security_surface.v2")
-	writePart("gitfile_target")
-	writePart(gitFileTarget)
-
-	// Hash .gitmodules in workspace root if present.
-	if err := hashOptionalSecurityFile(ctx, workspaceRoot, ".gitmodules", "workspace:.gitmodules", salt, limits, remainingBudget, writePart); err != nil {
-		return "", err
-	}
-
-	gitRoot, err := os.OpenRoot(resolvedGitDir)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w: open git directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	defer gitRoot.Close()
-
-	canonGitDir, err := canonicalizeWorkspaceDir(resolvedGitDir)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w: canonicalize git directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-
-	allowedRoots := []gitAllowedRoot{
-		{label: "workspace", absPath: absWorkspaceDir, root: workspaceRoot},
-		{label: "gitdir", absPath: canonGitDir, root: gitRoot},
-	}
-
-	var commonRoot *os.Root
-	var canonCommonDir string
-	if commonDir, ok, err := resolveGitCommonDir(gitRoot, resolvedGitDir); err != nil {
-		return "", err
-	} else if ok && commonDir != resolvedGitDir {
-		commonRoot, err = os.OpenRoot(commonDir)
-		if err != nil {
-			return "", fmt.Errorf("%w: %w: open git common directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		defer commonRoot.Close()
-
-		canonCommonDir, err = canonicalizeWorkspaceDir(commonDir)
-		if err != nil {
-			return "", fmt.Errorf("%w: %w: canonicalize git common directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		allowedRoots = append(allowedRoots, gitAllowedRoot{
-			label:   "commondir",
-			absPath: canonCommonDir,
-			root:    commonRoot,
-		})
-	}
-
-	visitedIncludes := make(map[string]struct{})
-
-	for _, rel := range []string{"HEAD", "config", "config.worktree", "index", "commondir"} {
-		if err := hashOptionalSecurityFile(ctx, gitRoot, rel, "gitdir:"+rel, salt, limits, remainingBudget, writePart); err != nil {
-			return "", err
-		}
-	}
-	for _, cfgRel := range []string{"config", "config.worktree"} {
-		if err := inspectGitConfigFileIncludes(ctx, gitRoot, cfgRel, rawJoinPath(canonGitDir, cfgRel), "gitdir:"+cfgRel, allowedRoots, visitedIncludes, 0, salt, limits, remainingBudget, writePart); err != nil {
-			return "", err
-		}
-	}
-	for _, dirRel := range []string{"hooks", "info"} {
-		if err := hashOptionalSecurityTree(ctx, gitRoot, dirRel, "gitdir:"+dirRel, salt, limits, remainingBudget, writePart); err != nil {
-			return "", err
-		}
-	}
-	if err := hashOptionalGitModulesSecurity(ctx, gitRoot, canonGitDir, "gitdir:modules", allowedRoots, visitedIncludes, salt, limits, remainingBudget, writePart); err != nil {
-		return "", err
-	}
-
-	// For git worktrees, also hash the shared common gitdir's config,
-	// config.worktree, hooks/**, info/**, and modules/**.
-	if commonRoot != nil {
-		for _, rel := range []string{"config", "config.worktree"} {
-			if err := hashOptionalSecurityFile(ctx, commonRoot, rel, "commondir:"+rel, salt, limits, remainingBudget, writePart); err != nil {
-				return "", err
-			}
-			if err := inspectGitConfigFileIncludes(ctx, commonRoot, rel, rawJoinPath(canonCommonDir, rel), "commondir:"+rel, allowedRoots, visitedIncludes, 0, salt, limits, remainingBudget, writePart); err != nil {
-				return "", err
-			}
-		}
-		for _, dirRel := range []string{"hooks", "info"} {
-			if err := hashOptionalSecurityTree(ctx, commonRoot, dirRel, "commondir:"+dirRel, salt, limits, remainingBudget, writePart); err != nil {
-				return "", err
-			}
-		}
-		if err := hashOptionalGitModulesSecurity(ctx, commonRoot, canonCommonDir, "commondir:modules", allowedRoots, visitedIncludes, salt, limits, remainingBudget, writePart); err != nil {
-			return "", err
-		}
-	}
-
-	return hex.EncodeToString(mac.Sum(nil)), nil
-}
-
-const workspaceDriftMaxIncludeDepth = 8
-
-type gitAllowedRoot struct {
-	label   string
-	absPath string
-	root    *os.Root
-}
-
-// hashOptionalGitModulesSecurity walks modules/** inside a git directory via
-// os.Root (bounded by limits with no symlink escape) and hashes every
-// submodule's HEAD, config, config.worktree, index, hooks/**, and info/**,
-// as well as inspecting submodule config/config.worktree includes.
-func hashOptionalGitModulesSecurity(
-	ctx context.Context,
-	root *os.Root,
-	rootAbsDir string,
-	labelPrefix string,
-	allowedRoots []gitAllowedRoot,
-	visitedIncludes map[string]struct{},
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-	writePart func(string),
-) error {
-	if err := ctx.Err(); err != nil {
-		return wrapDriftContextError(err)
-	}
-	linfo, err := root.Lstat("modules")
-	if errors.Is(err, os.ErrNotExist) {
-		writePart(labelPrefix + ":absent")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, labelPrefix)
-	}
-	if !linfo.IsDir() {
-		return fmt.Errorf("%w: %w: %s is not a directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-	}
-
-	writePart(labelPrefix + ":dir")
-	writePart(strconv.FormatUint(uint64(driftModeBits(linfo.Mode())), 8))
-
-	dirsVisited := 0
-	var walk func(curRel string, depth int) error
-	walk = func(curRel string, depth int) error {
-		if err := ctx.Err(); err != nil {
-			return wrapDriftContextError(err)
-		}
-		if depth > limits.maxDepth {
-			return fmt.Errorf("%w: %w: git modules depth exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDepth)
-		}
-		if dirsVisited >= limits.maxDirs {
-			return fmt.Errorf("%w: %w: git modules directory count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDirs)
-		}
-		dirsVisited++
-
-		dirHandle, err := openDriftDir(root, curRel)
-		if err != nil {
-			return fmt.Errorf("%w: %w: cannot open %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-		}
-		var entries []os.DirEntry
-		for {
-			if err := ctx.Err(); err != nil {
-				_ = dirHandle.Close()
-				return wrapDriftContextError(err)
-			}
-			batch, readErr := dirHandle.ReadDir(128)
-			entries = append(entries, batch...)
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
-			if readErr != nil {
-				_ = dirHandle.Close()
-				return fmt.Errorf("%w: %w: cannot read %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-			}
-		}
-		if err := dirHandle.Close(); err != nil {
-			return fmt.Errorf("%w: %w: close %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-		}
-		slices.SortFunc(entries, func(a, b os.DirEntry) int {
-			return strings.Compare(a.Name(), b.Name())
-		})
-
-		isSubmoduleGitDir := false
-		if curRel != "modules" {
-			for _, e := range entries {
-				switch e.Name() {
-				case "HEAD", "config", "config.worktree", "index", "hooks", "info":
-					isSubmoduleGitDir = true
-				}
-			}
-		}
-
-		if isSubmoduleGitDir {
-			subAbsDir := filepath.Join(rootAbsDir, filepath.FromSlash(curRel))
-			for _, rel := range []string{"HEAD", "config", "config.worktree", "index"} {
-				fullRel := curRel + "/" + rel
-				if err := hashOptionalSecurityFile(ctx, root, fullRel, labelPrefix+":"+fullRel, salt, limits, remainingBudget, writePart); err != nil {
-					return err
-				}
-			}
-			for _, cfgRel := range []string{"config", "config.worktree"} {
-				fullRel := curRel + "/" + cfgRel
-				if err := inspectGitConfigFileIncludes(ctx, root, fullRel, rawJoinPath(subAbsDir, cfgRel), labelPrefix+":"+fullRel, allowedRoots, visitedIncludes, 0, salt, limits, remainingBudget, writePart); err != nil {
-					return err
-				}
-			}
-			for _, dirRel := range []string{"hooks", "info"} {
-				fullRel := curRel + "/" + dirRel
-				if err := hashOptionalSecurityTree(ctx, root, fullRel, labelPrefix+":"+fullRel, salt, limits, remainingBudget, writePart); err != nil {
-					return err
-				}
-			}
-		}
-
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return wrapDriftContextError(err)
-			}
-			name := entry.Name()
-			if isSubmoduleGitDir && name != "modules" && name != "worktrees" {
-				continue
-			}
-			childRel := curRel + "/" + name
-			norm, err := normalizeWorkspaceRelPath(childRel)
-			if err != nil {
-				return err
-			}
-			lstat, err := root.Lstat(filepath.FromSlash(norm))
-			if err != nil {
-				return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, redact.Clean(norm))
-			}
-			if lstat.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(norm))
-			}
-			if lstat.IsDir() {
-				writePart(labelPrefix + ":" + norm + ":dir")
-				writePart(strconv.FormatUint(uint64(driftModeBits(lstat.Mode())), 8))
-				if err := walk(norm, depth+1); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-
-	return walk("modules", 0)
-}
-
-func inspectGitConfigFileIncludes(
-	ctx context.Context,
-	root *os.Root,
-	configRel string,
-	includingFilePath string,
-	label string,
-	allowedRoots []gitAllowedRoot,
-	visitedIncludes map[string]struct{},
-	depth int,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-	writePart func(string),
-) error {
-	if err := ctx.Err(); err != nil {
-		return wrapDriftContextError(err)
-	}
-	if depth > workspaceDriftMaxIncludeDepth {
-		return fmt.Errorf("%w: %w: git config include depth exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, workspaceDriftMaxIncludeDepth)
-	}
-	linfo, err := root.Lstat(filepath.FromSlash(configRel))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		if _, serr := verifyAndReadSymlinkWithinRoot(root, configRel); serr != nil {
-			return fmt.Errorf("%w: %w: %w: %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, ErrWorkspaceSymlinkEscape, label)
-		}
-	}
-	if linfo.Size() > limits.maxFileBytes {
-		return fmt.Errorf("%w: %w: %s exceeds max file size", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, label)
-	}
-	f, err := openDriftRegular(root, configRel)
-	if err != nil {
-		return fmt.Errorf("%w: %w: open %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-	}
-	finfo, statErr := f.Stat()
-	_ = f.Close()
-	if statErr != nil {
-		return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-	}
-	if finfo.Size() > limits.maxFileBytes {
-		return fmt.Errorf("%w: %w: %s exceeds max file size", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, label)
-	}
-
-	includePaths, err := runSafeGitConfigIncludes(ctx, includingFilePath)
-	if err != nil {
-		return err
-	}
-	// Resolve relative include paths from the including file's own symlink/lexical
-	// directory (matching git's handle_path_include), never the resolved target dir.
-	configAbsDir := filepath.Dir(includingFilePath)
-	for _, incPath := range includePaths {
-		if err := ctx.Err(); err != nil {
-			return wrapDriftContextError(err)
-		}
-		if incPath == "" ||
-			strings.HasPrefix(incPath, "~") ||
-			strings.Contains(incPath, "%(") ||
-			strings.ContainsAny(incPath, "\x00\r\n") ||
-			!utf8.ValidString(incPath) ||
-			hasParentTraversalSegment(incPath) {
-			return fmt.Errorf("%w: %w: disallowed git config include target", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-
-		rawCandidate := incPath
-		if !filepath.IsAbs(rawCandidate) {
-			rawCandidate = rawJoinPath(configAbsDir, rawCandidate)
-		}
-
-		// Resolve physically via EvalSymlinks on the uncleaned raw joined path
-		// BEFORE any lexical Clean so symlink components match kernel resolution.
-		evalTarget, err := filepath.EvalSymlinks(rawCandidate)
-		if err != nil {
-			return fmt.Errorf("%w: %w: git config include target is missing or unreadable", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		evalTarget = filepath.Clean(evalTarget)
-
-		evalMatched, _ := matchGitAllowedRoot(allowedRoots, evalTarget)
-		if evalMatched == nil {
-			return fmt.Errorf("%w: %w: %w: git config include resolves outside workspace/gitdir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, ErrWorkspaceSymlinkEscape)
-		}
-
-		lexMatched, lexRel := matchGitAllowedRoot(allowedRoots, filepath.Clean(rawCandidate))
-		if lexMatched == nil {
-			return fmt.Errorf("%w: %w: git config include target points outside workspace/gitdir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		normRel, err := normalizeWorkspaceRelPath(lexRel)
-		if err != nil {
-			return fmt.Errorf("%w: %w: invalid git config include path", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		incLinfo, err := lexMatched.root.Lstat(filepath.FromSlash(normRel))
-		if err != nil {
-			return fmt.Errorf("%w: %w: git config include target is missing or unreadable", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		if incLinfo.Mode()&os.ModeSymlink != 0 {
-			if _, serr := verifyAndReadSymlinkWithinRoot(lexMatched.root, normRel); serr != nil {
-				return fmt.Errorf("%w: %w: %w: git config include symlink escapes root", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, ErrWorkspaceSymlinkEscape)
-			}
-		}
-		if pathEscapesViaParentSymlink(lexMatched.root, normRel) {
-			return fmt.Errorf("%w: %w: %w: git config include parent symlink escapes root", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, ErrWorkspaceSymlinkEscape)
-		}
-		incStat, err := lexMatched.root.Stat(filepath.FromSlash(normRel))
-		if err != nil || !incStat.Mode().IsRegular() {
-			return fmt.Errorf("%w: %w: git config include target is not a regular file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-
-		incLabel := "include:" + lexMatched.label + ":" + normRel
-		if err := hashOptionalSecurityFile(ctx, lexMatched.root, normRel, incLabel, salt, limits, remainingBudget, writePart); err != nil {
-			return err
-		}
-		nextIncludingPath := rawJoinPath(lexMatched.absPath, filepath.FromSlash(normRel))
-		visitKey := filepath.Dir(nextIncludingPath) + "\x00" + evalTarget
-		if _, seen := visitedIncludes[visitKey]; seen {
-			continue
-		}
-		visitedIncludes[visitKey] = struct{}{}
-		if err := inspectGitConfigFileIncludes(ctx, lexMatched.root, normRel, nextIncludingPath, incLabel, allowedRoots, visitedIncludes, depth+1, salt, limits, remainingBudget, writePart); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// runSafeGitConfigIncludes invokes scrubbed git config plumbing (--no-includes)
-// to extract every include.path and includeIf.*.path value from configAbsPath
-// using git's own parser, avoiding parser-differential bypasses.
-func runSafeGitConfigIncludes(ctx context.Context, configAbsPath string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, wrapDriftContextError(err)
-	}
-	cmdCtx, cancel := context.WithTimeout(ctx, workspaceDriftGitTimeout)
-	defer cancel()
-
-	args := []string{
-		"-c", "core.fsmonitor=false",
-		"-c", "core.hooksPath=/dev/null",
-		"-c", "protocol.allow=never",
-		"config",
-		"--file", configAbsPath,
-		"--no-includes",
-		"-z",
-		"--get-regexp", `^include(if)?(\..*)?\.path$`,
-	}
-
-	cmd := exec.CommandContext(cmdCtx, "git", args...) // #nosec G204 -- fixed git binary with hardened --no-includes config plumbing and no shell
-	cmd.Dir = "/"
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"LC_ALL=C",
-		"HOME=/nonexistent",
-		"XDG_CONFIG_HOME=/nonexistent",
-		"GIT_CEILING_DIRECTORIES=/",
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_OPTIONAL_LOCKS=0",
-		"GIT_NO_LAZY_FETCH=1",
-	}
-
-	stdout := &driftLimitedBuffer{limit: workspaceDriftMaxGitOutputBytes}
-	stderr := &driftLimitedBuffer{limit: workspaceDriftMaxGitStderrBytes}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-
-	err := cmd.Run()
-	if stdout.overflow {
-		return nil, fmt.Errorf("%w: %w: git config include output exceeded safety limit", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded)
-	}
-	if err != nil {
-		if cmdCtx.Err() != nil {
-			return nil, wrapDriftContextError(cmdCtx.Err())
-		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 &&
-			!stderr.overflow &&
-			len(bytes.TrimSpace(stderr.buf.Bytes())) == 0 &&
-			len(stdout.buf.Bytes()) == 0 {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("%w: %w: git config include inspection failed", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-
-	out := stdout.buf.Bytes()
-	if len(out) == 0 {
-		return nil, nil
-	}
-	records := bytes.Split(out, []byte{0})
-	if len(records) > 0 && len(records[len(records)-1]) == 0 {
-		records = records[:len(records)-1]
-	}
-	paths := make([]string, 0, len(records))
-	for _, rec := range records {
-		if len(rec) == 0 {
-			continue
-		}
-		_, val, ok := strings.Cut(string(rec), "\n")
-		if !ok || val == "" {
-			return nil, fmt.Errorf("%w: %w: empty or valueless include.path in git config", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-		}
-		paths = append(paths, val)
-	}
-	return paths, nil
-}
-
-// rawJoinPath concatenates base and rel with a path separator WITHOUT calling
-// filepath.Clean, preserving raw ".." components for physical EvalSymlinks.
-func rawJoinPath(base, rel string) string {
-	if base == "" {
-		return rel
-	}
-	if strings.HasSuffix(base, string(filepath.Separator)) {
-		return base + rel
-	}
-	return base + string(filepath.Separator) + rel
-}
-
-func hasParentTraversalSegment(p string) bool {
-	for _, seg := range strings.Split(strings.ReplaceAll(p, "\\", "/"), "/") {
-		if seg == ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func matchGitAllowedRoot(allowedRoots []gitAllowedRoot, absTarget string) (*gitAllowedRoot, string) {
-	var matched *gitAllowedRoot
-	var matchedRel string
-	for i := range allowedRoots {
-		ar := &allowedRoots[i]
-		rel, err := filepath.Rel(ar.absPath, absTarget)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			continue
-		}
-		if matched == nil || len(ar.absPath) > len(matched.absPath) {
-			matched = ar
-			matchedRel = filepath.ToSlash(rel)
-		}
-	}
-	return matched, matchedRel
-}
-
-func resolveGitCommonDir(gitRoot *os.Root, resolvedGitDir string) (string, bool, error) {
-	info, err := gitRoot.Lstat("commondir")
-	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("%w: %w: stat git commondir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		if _, serr := verifyAndReadSymlinkWithinRoot(gitRoot, "commondir"); serr != nil {
-			return "", false, serr
-		}
-	}
-	f, err := openDriftRegular(gitRoot, "commondir")
-	if err != nil {
-		return "", false, fmt.Errorf("%w: %w: open git commondir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 4096+1))
-	if err != nil || len(raw) > 4096 {
-		return "", false, fmt.Errorf("%w: %w: read git commondir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	target := strings.TrimSpace(string(raw))
-	if target == "" || strings.ContainsAny(target, "\r\n\x00") {
-		return "", false, fmt.Errorf("%w: %w: invalid git commondir", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	rawPath := filepath.FromSlash(target)
-	if !filepath.IsAbs(rawPath) {
-		rawPath = rawJoinPath(resolvedGitDir, rawPath)
-	}
-	resolved, err := filepath.EvalSymlinks(rawPath)
-	if err != nil {
-		return "", false, fmt.Errorf("%w: %w: git commondir target invalid", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	resolved = filepath.Clean(resolved)
-	st, err := os.Stat(resolved)
-	if err != nil || !st.IsDir() {
-		return "", false, fmt.Errorf("%w: %w: git commondir target invalid", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed)
-	}
-	return resolved, true, nil
-}
-
-func hashOptionalSecurityFile(
-	ctx context.Context,
-	root *os.Root,
-	rel string,
-	label string,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-	writePart func(string),
-) error {
-	if err := ctx.Err(); err != nil {
-		return wrapDriftContextError(err)
-	}
-	linfo, err := root.Lstat(filepath.FromSlash(rel))
-	if errors.Is(err, os.ErrNotExist) {
-		writePart(label + ":absent")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		target, err := verifyAndReadSymlinkWithinRoot(root, rel)
-		if err != nil {
-			return err
-		}
-		resolvedInfo, err := root.Stat(filepath.FromSlash(rel))
-		if err != nil || !resolvedInfo.Mode().IsRegular() {
-			return fmt.Errorf("%w: %w: %s symlink target is not a regular file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-		}
-		resolvedDigest, err := hashDriftRegularFile(ctx, root, rel, resolvedInfo, salt, limits, remainingBudget)
-		if err != nil {
-			return err
-		}
-		writePart(label + ":symlink")
-		writePart(strconv.FormatUint(uint64(driftModeBits(linfo.Mode())), 8))
-		writePart(driftHMACHex(salt, []byte("symlink:"+target)))
-		writePart(label + ":resolved_file")
-		writePart(strconv.FormatUint(uint64(driftModeBits(resolvedInfo.Mode())), 8))
-		writePart(strconv.FormatInt(resolvedInfo.Size(), 10))
-		writePart(resolvedDigest)
-		return nil
-	}
-	if !linfo.Mode().IsRegular() {
-		return fmt.Errorf("%w: %w: %s is not a regular file", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, label)
-	}
-	digest, err := hashDriftRegularFile(ctx, root, rel, linfo, salt, limits, remainingBudget)
-	if err != nil {
-		return err
-	}
-	writePart(label + ":file")
-	writePart(strconv.FormatUint(uint64(driftModeBits(linfo.Mode())), 8))
-	writePart(strconv.FormatInt(linfo.Size(), 10))
-	writePart(digest)
-	return nil
-}
-
-func hashOptionalSecurityTree(
-	ctx context.Context,
-	root *os.Root,
-	dirRel string,
-	labelPrefix string,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-	writePart func(string),
-) error {
-	if err := ctx.Err(); err != nil {
-		return wrapDriftContextError(err)
-	}
-	linfo, err := root.Lstat(filepath.FromSlash(dirRel))
-	if errors.Is(err, os.ErrNotExist) {
-		writePart(labelPrefix + ":absent")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, labelPrefix)
-	}
-	if !linfo.IsDir() {
-		return fmt.Errorf("%w: %w: %s is not a directory", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-	}
-
-	writePart(labelPrefix + ":dir")
-	writePart(strconv.FormatUint(uint64(driftModeBits(linfo.Mode())), 8))
-
-	entriesCount := 0
-	dirsVisited := 0
-	var walk func(curRel string, depth int) error
-	walk = func(curRel string, depth int) error {
-		if err := ctx.Err(); err != nil {
-			return wrapDriftContextError(err)
-		}
-		if depth > limits.maxDepth {
-			return fmt.Errorf("%w: %w: git security surface depth exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDepth)
-		}
-		if dirsVisited >= limits.maxDirs {
-			return fmt.Errorf("%w: %w: git security surface directory count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDirs)
-		}
-		dirsVisited++
-
-		dirHandle, err := openDriftDir(root, curRel)
-		if err != nil {
-			return fmt.Errorf("%w: %w: cannot open %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-		}
-		var entries []os.DirEntry
-		for {
-			if err := ctx.Err(); err != nil {
-				_ = dirHandle.Close()
-				return wrapDriftContextError(err)
-			}
-			batch, readErr := dirHandle.ReadDir(128)
-			entries = append(entries, batch...)
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
-			if readErr != nil {
-				_ = dirHandle.Close()
-				return fmt.Errorf("%w: %w: cannot read %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-			}
-		}
-		if err := dirHandle.Close(); err != nil {
-			return fmt.Errorf("%w: %w: close %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, labelPrefix)
-		}
-		slices.SortFunc(entries, func(a, b os.DirEntry) int {
-			return strings.Compare(a.Name(), b.Name())
-		})
-
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return wrapDriftContextError(err)
-			}
-			entriesCount++
-			if entriesCount > limits.maxEntries {
-				return fmt.Errorf("%w: %w: git security surface entry count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxEntries)
-			}
-			rel := curRel + "/" + entry.Name()
-			norm, err := normalizeWorkspaceRelPath(rel)
-			if err != nil {
-				return err
-			}
-			lstat, err := root.Lstat(filepath.FromSlash(norm))
-			if err != nil {
-				return fmt.Errorf("%w: %w: stat %s", ErrWorkspaceSnapshotInvalid, ErrWorkspaceGitFailed, redact.Clean(norm))
-			}
-			switch {
-			case lstat.Mode()&os.ModeSymlink != 0:
-				target, err := verifyAndReadSymlinkWithinRoot(root, norm)
-				if err != nil {
-					return err
-				}
-				writePart(labelPrefix + ":" + norm + ":symlink")
-				writePart(strconv.FormatUint(uint64(driftModeBits(lstat.Mode())), 8))
-				writePart(driftHMACHex(salt, []byte("symlink:"+target)))
-			case lstat.IsDir():
-				writePart(labelPrefix + ":" + norm + ":dir")
-				writePart(strconv.FormatUint(uint64(driftModeBits(lstat.Mode())), 8))
-				if err := walk(norm, depth+1); err != nil {
-					return err
-				}
-			case lstat.Mode().IsRegular():
-				digest, err := hashDriftRegularFile(ctx, root, norm, lstat, salt, limits, remainingBudget)
-				if err != nil {
-					return err
-				}
-				writePart(labelPrefix + ":" + norm + ":file")
-				writePart(strconv.FormatUint(uint64(driftModeBits(lstat.Mode())), 8))
-				writePart(strconv.FormatInt(lstat.Size(), 10))
-				writePart(digest)
-			default:
-				writePart(labelPrefix + ":" + norm + ":other")
-				writePart(strconv.FormatUint(uint64(lstat.Mode()), 8))
-			}
-		}
-		return nil
-	}
-
-	return walk(dirRel, 0)
-}
-
-func walkWorkspaceTree(
-	ctx context.Context,
-	root *os.Root,
-	skipTopGit bool,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-	indexEntries map[string]gitIndexEntry,
-) ([]collectedDriftEntry, error) {
-	type subdir struct {
-		rel   string
-		depth int
-	}
-
-	var collected []collectedDriftEntry
-	dirsVisited := 0
-
-	var walk func(dirRel string, depth int) error
-	walk = func(dirRel string, depth int) error {
-		if err := ctx.Err(); err != nil {
-			return wrapDriftContextError(err)
-		}
-		if depth > limits.maxDepth {
-			return fmt.Errorf("%w: %w: directory depth exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDepth)
-		}
-		if dirsVisited >= limits.maxDirs {
-			return fmt.Errorf("%w: %w: directory count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxDirs)
-		}
-		dirsVisited++
-
-		dirHandle, err := openDriftDir(root, dirRel)
-		if err != nil {
-			return fmt.Errorf("%w: cannot read workspace directory", ErrWorkspaceSnapshotInvalid)
-		}
-
-		var entries []os.DirEntry
-		for {
-			if err := ctx.Err(); err != nil {
-				_ = dirHandle.Close()
-				return wrapDriftContextError(err)
-			}
-			batch, readErr := dirHandle.ReadDir(128)
-			entries = append(entries, batch...)
-			if errors.Is(readErr, io.EOF) {
-				break
-			}
-			if readErr != nil {
-				_ = dirHandle.Close()
-				return fmt.Errorf("%w: cannot list workspace directory", ErrWorkspaceSnapshotInvalid)
-			}
-		}
-		if err := dirHandle.Close(); err != nil {
-			return fmt.Errorf("%w: close workspace directory", ErrWorkspaceSnapshotInvalid)
-		}
-
-		slices.SortFunc(entries, func(a, b os.DirEntry) int {
-			return strings.Compare(a.Name(), b.Name())
-		})
-
-		var subdirs []subdir
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return wrapDriftContextError(err)
-			}
-			name := entry.Name()
-			if skipTopGit && dirRel == "." && name == ".git" {
-				continue
-			}
-			rel := name
-			if dirRel != "." {
-				rel = dirRel + "/" + name
-			}
-			norm, err := normalizeWorkspaceRelPath(rel)
-			if err != nil {
-				return err
-			}
-
-			// Always check symlinks before counting entry limits so an escaping
-			// symlink can never be masked by a limit error.
-			if entry.Type()&fs.ModeSymlink != 0 {
-				target, err := verifyAndReadSymlinkWithinRoot(root, norm)
-				if err != nil {
-					return err
-				}
-				if len(collected) >= limits.maxEntries {
-					return fmt.Errorf("%w: %w: entry count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxEntries)
-				}
-				linfo, lerr := root.Lstat(filepath.FromSlash(norm))
-				if lerr != nil {
-					return fmt.Errorf("%w: stat %s", ErrWorkspaceSnapshotInvalid, redact.Clean(norm))
-				}
-				var indexOID string
-				if idx, ok := indexEntries[norm]; ok {
-					indexOID = idx.oid
-				}
-				collected = append(collected, collectedDriftEntry{
-					rawPath: norm,
-					state: WorkspaceTreeFileState{
-						Path:          redact.Clean(norm),
-						Kind:          "symlink",
-						Mode:          driftModeBits(linfo.Mode()),
-						IndexOID:      indexOID,
-						ContentSHA256: driftHMACHex(salt, []byte("symlink:"+target)),
-					},
-				})
-				continue
-			}
-
-			if len(collected) >= limits.maxEntries {
-				return fmt.Errorf("%w: %w: entry count exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxEntries)
-			}
-
-			if entry.IsDir() {
-				linfo, lerr := root.Lstat(filepath.FromSlash(norm))
-				if lerr != nil {
-					return fmt.Errorf("%w: stat %s", ErrWorkspaceSnapshotInvalid, redact.Clean(norm))
-				}
-				// Fix 8: Record directory entries + full mode bits (including setuid/setgid/sticky).
-				collected = append(collected, collectedDriftEntry{
-					rawPath: norm,
-					state: WorkspaceTreeFileState{
-						Path: redact.Clean(norm),
-						Kind: "dir",
-						Mode: driftModeBits(linfo.Mode()),
-					},
-				})
-				subdirs = append(subdirs, subdir{rel: norm, depth: depth + 1})
-				continue
-			}
-
-			var indexOID string
-			if idx, ok := indexEntries[norm]; ok {
-				indexOID = idx.oid
-			}
-			state, err := inspectDriftPath(ctx, root, norm, indexOID, salt, limits, remainingBudget)
-			if err != nil {
-				return err
-			}
-			collected = append(collected, collectedDriftEntry{
-				rawPath: norm,
-				state:   state,
-			})
-		}
-
-		for _, sub := range subdirs {
-			if err := walk(sub.rel, sub.depth); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	if err := walk(".", 0); err != nil {
-		return nil, err
-	}
-	return collected, nil
-}
-
-func inspectDriftPath(
-	ctx context.Context,
-	root *os.Root,
-	normPath, indexOID string,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-) (WorkspaceTreeFileState, error) {
-	if err := ctx.Err(); err != nil {
-		return WorkspaceTreeFileState{}, wrapDriftContextError(err)
-	}
-	state := WorkspaceTreeFileState{
-		Path:     redact.Clean(normPath),
-		IndexOID: indexOID,
-	}
-
-	nativeRel := filepath.FromSlash(normPath)
-	linfo, err := root.Lstat(nativeRel)
-	if errors.Is(err, os.ErrNotExist) {
-		state.Deleted = true
-		state.Kind = "deleted"
-		return state, nil
-	}
-	if err != nil {
-		if pathEscapesViaParentSymlink(root, normPath) {
-			return WorkspaceTreeFileState{}, fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-		}
-		return WorkspaceTreeFileState{}, fmt.Errorf("%w: stat %s", ErrWorkspaceSnapshotInvalid, redact.Clean(normPath))
-	}
-
-	switch {
-	case linfo.Mode()&os.ModeSymlink != 0:
-		target, err := verifyAndReadSymlinkWithinRoot(root, normPath)
-		if err != nil {
-			return WorkspaceTreeFileState{}, err
-		}
-		state.Kind = "symlink"
-		state.Mode = driftModeBits(linfo.Mode())
-		state.ContentSHA256 = driftHMACHex(salt, []byte("symlink:"+target))
-		return state, nil
-
-	case linfo.IsDir():
-		state.Kind = "dir"
-		state.Mode = driftModeBits(linfo.Mode())
-		return state, nil
-
-	case linfo.Mode().IsRegular():
-		state.Kind = "file"
-		state.Size = linfo.Size()
-		state.Mode = driftModeBits(linfo.Mode())
-		digest, err := hashDriftRegularFile(ctx, root, normPath, linfo, salt, limits, remainingBudget)
-		if err != nil {
-			return WorkspaceTreeFileState{}, err
-		}
-		state.ContentSHA256 = digest
-		return state, nil
-
-	default:
-		// Never open FIFOs, sockets, or device nodes.
-		state.Kind = "other"
-		state.Mode = uint32(linfo.Mode())
-		state.ContentSHA256 = driftHMACHex(salt, []byte("special:"+linfo.Mode().String()))
-		return state, nil
-	}
-}
-
-// hashDriftRegularFile stream-hashes the ENTIRE regular file with HMAC-SHA256
-// keyed by salt, bounded by limits.maxFileBytes, *remainingBudget, and ctx.
-// Exceeding any limit fails closed with ErrWorkspaceSnapshotLimitExceeded.
-func hashDriftRegularFile(
-	ctx context.Context,
-	root *os.Root,
-	normPath string,
-	linfo os.FileInfo,
-	salt []byte,
-	limits workspaceDriftLimits,
-	remainingBudget *int64,
-) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", wrapDriftContextError(err)
-	}
-	if linfo.Size() > limits.maxFileBytes {
-		return "", fmt.Errorf("%w: %w: file %s exceeds max file size %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, redact.Clean(normPath), limits.maxFileBytes)
-	}
-	if linfo.Size() > *remainingBudget {
-		return "", fmt.Errorf("%w: %w: workspace total hashed bytes exceeded %d", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, limits.maxTotalBytes)
-	}
-
-	capBytes := min(limits.maxFileBytes, *remainingBudget)
-	f, err := openDriftRegular(root, normPath)
-	if err != nil {
-		if pathEscapesViaParentSymlink(root, normPath) {
-			return "", fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-		}
-		return "", fmt.Errorf("%w: open %s", ErrWorkspaceSnapshotInvalid, redact.Clean(normPath))
-	}
-	defer f.Close()
-
-	mac := hmac.New(sha256.New, salt)
-	buf := make([]byte, 32*1024)
-	var totalRead int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", wrapDriftContextError(err)
-		}
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			totalRead += int64(n)
-			if totalRead > capBytes {
-				return "", fmt.Errorf("%w: %w: file %s exceeded hashing byte limit", ErrWorkspaceSnapshotInvalid, ErrWorkspaceSnapshotLimitExceeded, redact.Clean(normPath))
-			}
-			_, _ = mac.Write(buf[:n])
-		}
-		if errors.Is(rerr, io.EOF) {
-			break
-		}
-		if rerr != nil {
-			return "", fmt.Errorf("%w: read %s", ErrWorkspaceSnapshotInvalid, redact.Clean(normPath))
-		}
-	}
-
-	*remainingBudget -= totalRead
-	return hex.EncodeToString(mac.Sum(nil)), nil
-}
-
-func openDriftRegular(root *os.Root, normPath string) (*os.File, error) {
-	f, err := root.OpenFile(filepath.FromSlash(normPath), os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		_ = f.Close()
-		return nil, errors.New("not a regular file")
-	}
-	return f, nil
-}
-
 func openDriftDir(root *os.Root, dirRel string) (*os.File, error) {
 	target := "."
 	if dirRel != "." {
@@ -2373,215 +616,10 @@ func openDriftDir(root *os.Root, dirRel string) (*os.File, error) {
 	return f, nil
 }
 
-// verifyAndReadSymlinkWithinRoot reads the symlink target and fails closed with
-// ErrWorkspaceSymlinkEscape if the link target is absolute, traverses above the
-// workspace root, contains backslashes or NULs, loops, or resolves outside root.
-func verifyAndReadSymlinkWithinRoot(root *os.Root, normPath string) (string, error) {
-	nativeRel := filepath.FromSlash(normPath)
-	target, err := root.Readlink(nativeRel)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-	}
-	if target == "" || strings.ContainsAny(target, "\x00\\") || filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
-		return "", fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-	}
-	resolved := path.Join(path.Dir(normPath), filepath.ToSlash(target))
-	if resolved == ".." || strings.HasPrefix(resolved, "../") || strings.HasPrefix(resolved, "/") {
-		return "", fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-	}
-	if _, err := root.Stat(nativeRel); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("%w: %s", ErrWorkspaceSymlinkEscape, redact.Clean(normPath))
-	}
-	return target, nil
-}
-
-// pathEscapesViaParentSymlink checks whether any ancestor component of normPath
-// is a symlink pointing outside root.
-func pathEscapesViaParentSymlink(root *os.Root, normPath string) bool {
-	parts := strings.Split(normPath, "/")
-	cur := ""
-	for i := 0; i < len(parts)-1; i++ {
-		if cur == "" {
-			cur = parts[i]
-		} else {
-			cur += "/" + parts[i]
-		}
-		info, err := root.Lstat(filepath.FromSlash(cur))
-		if err != nil {
-			return true
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			if _, serr := verifyAndReadSymlinkWithinRoot(root, cur); serr != nil {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// normalizeWorkspaceRelPath validates and normalizes a workspace-relative POSIX
-// path. Traversal segments, absolute paths, backslashes, NUL bytes, and control
-// characters are refused.
-func normalizeWorkspaceRelPath(raw string) (string, error) {
-	p := strings.TrimSuffix(raw, "/")
-	if p == "" || !utf8.ValidString(p) || len(p) > workspaceDriftMaxPathLen || strings.ContainsAny(p, "\\\x00") {
-		return "", fmt.Errorf("%w: invalid workspace path", ErrWorkspaceSnapshotInvalid)
-	}
-	for _, r := range p {
-		if unicode.IsControl(r) {
-			return "", fmt.Errorf("%w: workspace path contains control character", ErrWorkspaceSnapshotInvalid)
-		}
-	}
-	if strings.HasPrefix(p, "/") || filepath.IsAbs(p) {
-		return "", fmt.Errorf("%w: absolute path outside workspace root", ErrWorkspaceSymlinkEscape)
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return "", fmt.Errorf("%w: parent traversal outside workspace root", ErrWorkspaceSymlinkEscape)
-		}
-		if seg == "" || seg == "." {
-			return "", fmt.Errorf("%w: non-canonical workspace path", ErrWorkspaceSnapshotInvalid)
-		}
-	}
-	clean := path.Clean(p)
-	if clean != p || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("%w: non-canonical workspace path", ErrWorkspaceSymlinkEscape)
-	}
-	return clean, nil
-}
-
-func computeSnapshotDigest(snap *WorkspaceTreeSnapshot, rawPaths []string, salt []byte) string {
-	mac := hmac.New(sha256.New, salt)
-	writePart := func(s string) {
-		_, _ = mac.Write([]byte(strconv.Itoa(len(s))))
-		_, _ = mac.Write([]byte{':'})
-		_, _ = mac.Write([]byte(s))
-		_, _ = mac.Write([]byte{'\n'})
-	}
-	writePart("olivares.workspace_tree_snapshot.v2")
-	writePart(strconv.Itoa(snap.Version))
-	writePart(snap.Coverage)
-	writePart(snap.HashSalt)
-	writePart(snap.WorkspaceDir)
-	writePart(snap.WorkspaceDirHMAC)
-	if snap.IsGitRepo {
-		writePart("git")
-	} else {
-		writePart("plain")
-	}
-	writePart(strconv.FormatBool(snap.HeadUnborn))
-	writePart(snap.HeadCommit)
-	writePart(snap.HeadBranch)
-	writePart(snap.GitSecurityDigest)
-	writePart(strconv.Itoa(snap.TotalFilesCount))
-
-	for i, f := range snap.Files {
-		rawPath := f.Path
-		if i < len(rawPaths) && rawPaths[i] != "" {
-			rawPath = rawPaths[i]
-		}
-		writePart("entry")
-		writePart(rawPath)
-		writePart(f.Status)
-		writePart(f.OrigPath)
-		writePart(f.Kind)
-		writePart(f.ContentSHA256)
-		writePart(f.HeadOID)
-		writePart(f.IndexOID)
-		writePart(strconv.FormatInt(f.Size, 10))
-		writePart(strconv.FormatUint(uint64(f.Mode), 8))
-		writePart(strconv.FormatBool(f.Deleted))
-	}
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func driftModeBits(m fs.FileMode) uint32 {
-	return uint32(m & workspaceDriftModeMask)
-}
-
-func generateDriftHashSalt() ([]byte, error) {
-	salt := make([]byte, workspaceDriftSaltBytes)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, err
-	}
-	return salt, nil
-}
-
 func driftHMACHex(salt, data []byte) string {
 	mac := hmac.New(sha256.New, salt)
 	_, _ = mac.Write(data)
 	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func indexSnapshotFiles(files []WorkspaceTreeFileState) map[string]WorkspaceTreeFileState {
-	out := make(map[string]WorkspaceTreeFileState, len(files))
-	for _, f := range files {
-		if f.Path == "" {
-			continue
-		}
-		out[f.Path] = f
-	}
-	return out
-}
-
-func fileStateEqual(a, b WorkspaceTreeFileState) bool {
-	return a.Path == b.Path &&
-		a.Status == b.Status &&
-		a.OrigPath == b.OrigPath &&
-		a.ContentSHA256 == b.ContentSHA256 &&
-		a.HeadOID == b.HeadOID &&
-		a.IndexOID == b.IndexOID &&
-		a.Size == b.Size &&
-		a.Mode == b.Mode &&
-		a.Deleted == b.Deleted &&
-		a.Kind == b.Kind
-}
-
-func isValidDriftSnapshot(s *WorkspaceTreeSnapshot) bool {
-	if s == nil {
-		return false
-	}
-	// Fix 7: Require explicit Version == workspaceDriftSnapshotVersion (reject Version == 0).
-	if s.Version != workspaceDriftSnapshotVersion {
-		return false
-	}
-	// Fix 3: Require strictly full coverage; partial/truncated snapshots never validate.
-	if s.Coverage != DriftCoverageFull {
-		return false
-	}
-	// Fix 8: Require valid 256-bit per-snapshot HMAC salt.
-	if !validDriftHexID(s.HashSalt, workspaceDriftSaltBytes*2) {
-		return false
-	}
-	if s.WorkspaceDir == "" || !filepath.IsAbs(s.WorkspaceDir) || strings.ContainsRune(s.WorkspaceDir, 0) || !utf8.ValidString(s.WorkspaceDir) {
-		return false
-	}
-	if !validDriftHexID(s.WorkspaceDirHMAC, 64) {
-		return false
-	}
-	salt, err := hex.DecodeString(s.HashSalt)
-	if err != nil || len(salt) != workspaceDriftSaltBytes {
-		return false
-	}
-	if !hmac.Equal([]byte(s.WorkspaceDirHMAC), []byte(workspaceDirBindingHMAC(salt, s.WorkspaceDir))) {
-		return false
-	}
-	if !validDriftHexID(s.Digest, 64) {
-		return false
-	}
-	if s.IsGitRepo {
-		if !validDriftHexID(s.GitSecurityDigest, 64) {
-			return false
-		}
-		if s.HeadUnborn {
-			if s.HeadCommit != "" {
-				return false
-			}
-		} else if !validDriftHexID(s.HeadCommit, 40, 64) {
-			return false
-		}
-	}
-	return true
 }
 
 func safeSnapshotVersion(s *WorkspaceTreeSnapshot) int {
@@ -2628,16 +666,6 @@ func validDriftHexID(id string, allowedLengths ...int) bool {
 		}
 	}
 	return true
-}
-
-func cleanGitOID(oid string) string {
-	if oid == "" || strings.Trim(oid, "0") == "" {
-		return ""
-	}
-	if !validDriftHexID(oid, 40, 64) {
-		return ""
-	}
-	return oid
 }
 
 func sortedSanitizedKeys(set map[string]struct{}) []string {
@@ -2740,21 +768,95 @@ func truncateDriftUTF8(s string, maxBytes int) string {
 	return s[:cut] + "..."
 }
 
-type driftLimitedBuffer struct {
-	buf      bytes.Buffer
-	limit    int
-	overflow bool
+// CaptureWorkspaceDriftBaseline captures and serializes a baseline snapshot for
+// an opening approval. On any failure it returns a fail-closed WorkspaceTreeDrift
+// receipt carrying error_class and coverage metadata alongside the error.
+func CaptureWorkspaceDriftBaseline(ctx context.Context, workspaceDir string) ([]byte, WorkspaceTreeDrift, error) {
+	snap, err := SnapshotWorkspaceTree(ctx, workspaceDir)
+	if err != nil {
+		receipt := WorkspaceTreeDrift{
+			Drifted:         true,
+			SnapshotVersion: workspaceDriftSnapshotVersion,
+			Coverage:        DriftCoverageNone,
+			ErrorClass:      ClassifyWorkspaceDriftError(err),
+			Reason:          "baseline workspace snapshot failed",
+		}
+		return nil, receipt, err
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		wrapErr := fmt.Errorf("%w: marshal baseline snapshot", ErrWorkspaceSnapshotInvalid)
+		receipt := WorkspaceTreeDrift{
+			Drifted:         true,
+			SnapshotVersion: workspaceDriftSnapshotVersion,
+			Coverage:        DriftCoverageNone,
+			ErrorClass:      DriftErrorClassSnapshotInvalid,
+			Reason:          "baseline workspace snapshot could not be serialized",
+		}
+		return nil, receipt, wrapErr
+	}
+	receipt := WorkspaceTreeDrift{
+		Drifted:         false,
+		SnapshotVersion: snap.Version,
+		Coverage:        snap.Coverage,
+		BaselineDigest:  snap.Digest,
+		OldHead:         safeSnapshotHead(snap),
+	}
+	return raw, receipt, nil
 }
 
-func (b *driftLimitedBuffer) Write(p []byte) (int, error) {
-	if b.buf.Len() < b.limit {
-		keep := min(len(p), b.limit-b.buf.Len())
-		_, _ = b.buf.Write(p[:keep])
-		if keep < len(p) {
-			b.overflow = true
+// VerifyWorkspaceDriftBeforeConsume compares workspaceDir with the state baselineJSON recorded when the
+// approval opened. It always answers with a receipt; any error, a deadline included, refuses.
+func VerifyWorkspaceDriftBeforeConsume(ctx context.Context, approvalID, workspaceDir string, baselineJSON []byte) (WorkspaceTreeDrift, error) {
+	var baseline WorkspaceTreeSnapshot
+	refuse := func(reason string, cause error) (WorkspaceTreeDrift, error) {
+		receipt := WorkspaceTreeDrift{
+			Drifted:         true, //verifier-truth:allow fail-closed refusal of a state that could not be compared
+			ApprovalID:      approvalID,
+			SnapshotVersion: safeSnapshotVersion(&baseline),
+			Coverage:        DriftCoverageNone,
+			ErrorClass:      ClassifyWorkspaceDriftError(cause),
+			BaselineDigest:  safeSnapshotDigest(&baseline),
+			OldHead:         safeSnapshotHead(&baseline),
+			Reason:          reason,
 		}
-	} else if len(p) > 0 {
-		b.overflow = true
+		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: reason, cause: cause}
 	}
-	return len(p), nil
+	if len(baselineJSON) == 0 {
+		return refuse("baseline workspace snapshot is missing or invalid", ErrWorkspaceSnapshotInvalid)
+	}
+	if err := json.Unmarshal(baselineJSON, &baseline); err != nil {
+		return refuse("baseline workspace snapshot is malformed", ErrWorkspaceSnapshotInvalid)
+	}
+	if baseline.Version > 0 && baseline.Version < workspaceDriftSnapshotVersion {
+		return refuse("the approval was opened by an older version; ask for it again", ErrWorkspaceSnapshotInvalid)
+	}
+	if !isValidDriftSnapshot(&baseline) {
+		return refuse("baseline workspace snapshot is missing or invalid", ErrWorkspaceSnapshotInvalid)
+	}
+	dir, err := canonicalizeWorkspaceDir(workspaceDir)
+	if err != nil {
+		return refuse("workspace directory is missing or invalid for drift verification", err)
+	}
+	if !baselineMatchesWorkspaceDir(&baseline, dir) {
+		return refuse("workspace directory does not match approval baseline", ErrWorkspaceSnapshotInvalid)
+	}
+	current, err := SnapshotWorkspaceTreeForBaseline(ctx, dir, &baseline)
+	if err != nil {
+		return refuse("current workspace snapshot failed before execution", wrapDriftContextError(err))
+	}
+	receipt := DiffWorkspaceTree(&baseline, current)
+	receipt.ApprovalID = approvalID
+	if receipt.Drifted {
+		return receipt, &WorkspaceDriftError{Drift: receipt, Reason: receipt.Reason}
+	}
+	return receipt, nil
+}
+
+func generateDriftHashSalt() ([]byte, error) {
+	salt := make([]byte, workspaceDriftSaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	return salt, nil
 }

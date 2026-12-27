@@ -401,6 +401,98 @@ describe('FileViewer move', () => {
   })
 })
 
+// THE ENTRY SHOWN IS THE ENTRY ACTED ON. A symbolic link opens under its own name and a
+// name may begin or end with a space: Delete and Move send that name untouched, so the
+// engine acts on that entry, never on what a link leads to or on the file beside it whose
+// name has no space.
+describe('FileViewer delete and move name the entry shown', () => {
+  it.each(['latest.log', 'a.txt ', ' b.txt', 'docs/current link'])(
+    'deletes %j by the name shown',
+    async (path) => {
+      vi.mocked(agentOpsApi.deleteFile).mockResolvedValue({ deleted: true })
+      const onDeleted = vi.fn()
+      const user = userEvent.setup()
+      show({ path, file: text(path, 'shown\n'), writable: true, onDeleted })
+      await user.click(screen.getByRole('button', { name: 'More actions' }))
+      await user.click(
+        within(await screen.findByRole('menu')).getByRole('menuitem', {
+          name: 'Delete',
+        }),
+      )
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Delete',
+        }),
+      )
+      await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
+      expect(agentOpsApi.deleteFile).toHaveBeenCalledExactlyOnceWith(
+        'ws_1',
+        path,
+        false,
+        { tenant: 't1' },
+      )
+    },
+  )
+
+  it.each(['latest.log', 'a.txt ', ' b.txt'])(
+    'moves %j by the name shown',
+    async (path) => {
+      vi.mocked(agentOpsApi.statFile).mockRejectedValue(
+        new ApiError(404, 'not_found', 'missing'),
+      )
+      vi.mocked(agentOpsApi.moveFile).mockResolvedValue({ moved: true })
+      const onMoved = vi.fn()
+      const user = userEvent.setup()
+      show({ path, file: text(path, 'shown\n'), writable: true, onMoved })
+      await user.click(screen.getByRole('button', { name: 'More actions' }))
+      await user.click(
+        within(await screen.findByRole('menu')).getByRole('menuitem', {
+          name: /Move/,
+        }),
+      )
+      const dialog = await screen.findByRole('dialog')
+      const to = within(dialog).getByRole('textbox')
+      await user.clear(to)
+      await user.type(to, 'renamed.log')
+      await user.click(within(dialog).getByRole('button', { name: /Move/ }))
+
+      await waitFor(() => expect(onMoved).toHaveBeenCalledWith('renamed.log'))
+      expect(agentOpsApi.moveFile).toHaveBeenCalledExactlyOnceWith(
+        'ws_1',
+        path,
+        'renamed.log',
+        { tenant: 't1' },
+      )
+    },
+  )
+
+  it('never moves a name that ends in a space onto the file beside it', async () => {
+    // The destination a person types is trimmed; the name shown is not. Left as it
+    // opens, the destination of "a.txt " is "a.txt", which exists: nothing is moved.
+    vi.mocked(agentOpsApi.statFile).mockResolvedValue({
+      name: 'a.txt',
+      path: 'a.txt',
+      type: 'file',
+      size: 1,
+      mode: '0644',
+      mtime: '2026-11-11T00:00:00Z',
+    })
+    vi.mocked(agentOpsApi.moveFile).mockResolvedValue({ moved: true })
+    const user = userEvent.setup()
+    show({ path: 'a.txt ', file: text('a.txt ', 'spaced\n'), writable: true })
+    await user.click(screen.getByRole('button', { name: /Move/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('textbox')).toHaveValue('a.txt ')
+    await user.click(within(dialog).getByRole('button', { name: /Move/ }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'a.txt already exists in this folder.',
+    )
+    expect(agentOpsApi.statFile).toHaveBeenCalledWith('ws_1', 'a.txt')
+    expect(agentOpsApi.moveFile).not.toHaveBeenCalled()
+  })
+})
+
 // A DELETE PAUSED OFFLINE DELETES IN THE TENANT IT WAS CONFIRMED IN, and a move moves
 // there. The tenant travels in the mutation's variables, not in the closure
 // react-query refreshes on a render, so a switch in between cannot move either.

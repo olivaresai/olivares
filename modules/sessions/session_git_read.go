@@ -143,7 +143,7 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 	// relays. One that has no room, or no provider to stand beside, could not use the
 	// token, so none is minted. A launch held to no host (egress.Policy.Open) reaches it on
 	// the organization's network as it is.
-	if pol := spec.NetworkPolicy; pol != nil && !pol.Open && (len(pol.Providers) == 0 ||
+	if pol := spec.NetworkPolicy; pol.Closed() && (len(pol.Providers) == 0 ||
 		len(pol.Providers)+len(pol.PublicProviders)+max(len(pol.Controls), sessionRelayEndpoints) >= egress.MaxEndpoints) {
 		return &runErr{http.StatusUnprocessableEntity,
 			"git_read: this session's network cannot reach its Git host; no credential was minted"}
@@ -202,7 +202,7 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 		release()
 		return unavailable("could not be prepared", errors.New("the custody returned a malformed credential"))
 	}
-	if spec.NetworkPolicy != nil && !spec.NetworkPolicy.Open {
+	if spec.NetworkPolicy.Closed() {
 		// A session held to no host reaches the repository on the organization's network.
 		port := u.Port()
 		if port == "" {

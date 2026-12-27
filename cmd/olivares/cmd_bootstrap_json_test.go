@@ -731,6 +731,25 @@ func l3Manifest(t *testing.T, bundle string) dr.Manifest {
 	return m
 }
 
+// l3BackupText is the text stdout of `dr backup` for the bundle with manifest m: the
+// published block, and the files line when the bundle carries files. In a build whose boot
+// makes a store in a carried folder, every bundle carries that store.
+func l3BackupText(bundle string, m dr.Manifest) string {
+	text := fmt.Sprintf("DR bundle written: %s\n  taken: %s (RPO basis)\n  engine: %s  tenants: %d  keys: %d\n",
+		bundle, m.CreatedAt, m.EngineKind, len(m.Tenants), len(m.Keys))
+	files, size := 0, int64(0)
+	for _, tree := range m.Trees {
+		files += len(tree.Files)
+		for _, f := range tree.Files {
+			size += f.SizeBytes
+		}
+	}
+	if files > 0 {
+		text += fmt.Sprintf("  files: %d in %d folders (%d bytes)  left out: %d\n", files, len(m.Trees), size, len(m.NotIncluded))
+	}
+	return text
+}
+
 // l3MoveSigningKeysOutOfTheDataDir puts a seeded data dir under EXTERNAL custody:
 // the *-signing.key files move to a separate directory (the customer's envelope),
 // leaving the data dir with none. It returns the moved audit key's path and fails
@@ -821,9 +840,7 @@ func TestDRBackupJSONFlagsABundleThatEscrowsNoKeyMaterial(t *testing.T) {
 	}
 	m := l3Manifest(t, bundle)
 	noSigningKey(m)
-	assertExactStdout(t, "dr backup BYOK", out, note+fmt.Sprintf(
-		"DR bundle written: %s\n  taken: %s (RPO basis)\n  engine: %s  tenants: %d  keys: %d\n",
-		bundle, m.CreatedAt, m.EngineKind, len(m.Tenants), len(m.Keys)))
+	assertExactStdout(t, "dr backup BYOK", out, note+l3BackupText(bundle, m))
 
 	jsonBundle := filepath.Join(t.TempDir(), "byok-json.drbundle")
 	out, errOut, err = execRootOwnProcess(t, "dr", "backup", "--data-dir", src, "--out", jsonBundle,
@@ -866,9 +883,7 @@ func TestDRBackupTextUnchangedAndJSONCarriesTheRPOBasis(t *testing.T) {
 		t.Fatalf("dr backup: %v\n%s", err, errOut)
 	}
 	m := l3Manifest(t, bundle)
-	assertExactStdout(t, "dr backup", out, fmt.Sprintf(
-		"DR bundle written: %s\n  taken: %s (RPO basis)\n  engine: %s  tenants: %d  keys: %d\n",
-		bundle, m.CreatedAt, m.EngineKind, len(m.Tenants), len(m.Keys)))
+	assertExactStdout(t, "dr backup", out, l3BackupText(bundle, m))
 
 	jsonBundle := filepath.Join(t.TempDir(), "json.drbundle")
 	out, errOut, err = execRootOwnProcess(t, "dr", "backup", "--data-dir", src, "--out", jsonBundle, "--passphrase-file", pf, "-o", "json")
@@ -1085,12 +1100,10 @@ func TestDRBackupRetentionIsOneShapePerTierWhicheverFlagAsksForIt(t *testing.T) 
 	m := l3Manifest(t, textBundle)
 	// The GFS lines print BARE NAMES and keep doing so. This is the pane that must
 	// not move.
-	assertExactStdout(t, "dr backup --gfs-keep-last", out, fmt.Sprintf(
-		"DR bundle written: %s\n  taken: %s (RPO basis)\n  engine: %s  tenants: %d  keys: %d\n"+
-			"replicated offsite: zz-kept.drbundle → bucket dr-bucket\n"+
-			"GFS pruned local bundle: aa-stale.drbundle\n"+
-			"GFS pruned offsite bundle: aa-old.drbundle\n",
-		textBundle, m.CreatedAt, m.EngineKind, len(m.Tenants), len(m.Keys)))
+	assertExactStdout(t, "dr backup --gfs-keep-last", out, l3BackupText(textBundle, m)+
+		"replicated offsite: zz-kept.drbundle → bucket dr-bucket\n"+
+		"GFS pruned local bundle: aa-stale.drbundle\n"+
+		"GFS pruned offsite bundle: aa-old.drbundle\n")
 
 	jsonDir := t.TempDir()
 	jsonStale := filepath.Join(jsonDir, "aa-stale.drbundle")

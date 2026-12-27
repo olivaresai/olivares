@@ -139,7 +139,7 @@ func (a providerApprovalAdapter) Approve(ctx context.Context, tenant model.Tenan
 		Tenant: tenant, Principal: req.Principal,
 		// These offsets belong to pre-pattern bytes. Request applies the same shared
 		// cleaner once; carrying offsets against display would be invalid provenance.
-		Request:  governance.ApprovalRequest{Action: action, SubjectKind: kind, SubjectRef: subject, Reason: reason, ReasonMasks: reasonMasks, Review: review, ReviewMasks: reviewMasks, SessionRef: req.SessionRef, ExpiresInSeconds: cred.ExpiresIn, EscalateInSeconds: cred.EscalateIn, SessionScopeAllowed: sessionScopeAllowed, SessionAllowanceKey: allowanceKey},
+		Request:  governance.ApprovalRequest{Action: action, SubjectKind: kind, SubjectRef: subject, Reason: reason, ReasonMasks: reasonMasks, Review: review, ReviewMasks: reviewMasks, SessionRef: req.SessionRef, ExpiresInSeconds: cred.ExpiresIn, EscalateInSeconds: cred.EscalateIn, SessionScopeAllowed: sessionScopeAllowed, SessionAllowanceKey: allowanceKey, WorkspaceDir: req.WorkspaceDir},
 		Consumer: consumer, Wait: a.approvalWait, Log: a.bridge.Log,
 		Shown: func(approval governance.Approval) bool {
 			return approval.Reason == display && (review == nil || approval.Review != nil &&
@@ -151,6 +151,9 @@ func (a providerApprovalAdapter) Approve(ctx context.Context, tenant model.Tenan
 	})
 	if effect.Failed == stepRegister {
 		return sessions.ProviderApprovalDecision{Reason: "session could not register its approval wait"}, err
+	}
+	if changed, ok := governance.WorkspaceChanged(err); ok {
+		return sessions.ProviderApprovalDecision{Reason: changed + " Nothing ran; ask again."}, nil
 	}
 	if err != nil {
 		return sessions.ProviderApprovalDecision{}, err

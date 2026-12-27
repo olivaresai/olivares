@@ -15,6 +15,7 @@ import { useClock } from '@/features/shared/clock'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { APPROVAL_READ } from '@/features/governance/use-pending-approvals'
 import { offeredHandoffsReader } from './offered-handoffs'
+import { useStoredOnlyView } from '@/features/console/commercial-edition'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { viewById } from '@/features/navigation/model'
 import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
@@ -232,6 +233,7 @@ export function useSessionRail(background = false): SessionRailData {
  */
 export function useOfferedHandoffs() {
   const { navigable } = useViewAccess()
+  const storedOnly = useStoredOnlyView()
   const { principal } = useAuth()
   const boundary = useAuthBoundary()
   const workspace = useWorkspaceStore((s) => s.activeWorkspace)
@@ -239,13 +241,16 @@ export function useOfferedHandoffs() {
   // A global administrator is never the recipient of a personal handoff, so the inbox
   // is not asked for that account (the handoffs page says the same). A superadmin with
   // a grant in this tenant is a member and is asked.
-  // Handoffs are Olivares AI Engineer: a build without the feature has no reader.
+  // Handoffs are Olivares AI Engineer: a build without the feature has no reader, and where
+  // the edition is not held a stored offer is read on its page but nobody can answer it, so
+  // it waits for nobody here.
   const reader = offeredHandoffsReader
   const readHandoffs =
     !!reader &&
     !!boundary.tenant &&
     !!handoffsView &&
     navigable(handoffsView) &&
+    !storedOnly(handoffsView) &&
     !!workspace &&
     !isGlobalAccount(principal, boundary.tenant)
   const handoffs = useQuery({

@@ -190,11 +190,43 @@ func TestRefreshWithoutCycleRefusesWhenNotRootBeforeAnyEffect(t *testing.T) {
 	}
 }
 
-func TestRefreshWithoutCycleRefusesWithoutTheKeyOrTheDataDirectory(t *testing.T) {
+// A server whose public channel carries its key inside its own source file has no key file: the run
+// installs the one this build embeds, and a key the administrator put there stays as it is.
+func TestRefreshWithoutCycleInstallsTheRepositoryKeyWhenThereIsNone(t *testing.T) {
+	for _, c := range repoCases() {
+		for _, own := range []bool{false, true} {
+			h := newRepoTestHost(t, c, 0, !own)
+			key := filepath.Join(h.root, c.key)
+			want := string(entitledrepo.PackageRepositoryKey())
+			if own {
+				raw, err := os.ReadFile(key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = string(raw)
+			}
+			if code, _, err := h.refresh(t, c); code != exitcode.OK || err != nil {
+				t.Fatalf("%s, own key %v = %d %v", c.verb, own, code, err)
+			}
+			got, err := os.ReadFile(key)
+			if err != nil || string(got) != want {
+				t.Errorf("%s, own key %v: the key file is not the one expected (%v)", c.verb, own, err)
+			}
+			if info, err := os.Stat(key); err != nil || info.Mode().Perm() != 0o644 {
+				t.Errorf("%s, own key %v: %v %v, want mode 0644", c.verb, own, info, err)
+			}
+		}
+	}
+}
+
+func TestRefreshWithoutCycleRefusesWithoutAUsableKeyOrTheDataDirectory(t *testing.T) {
 	for _, c := range repoCases() {
 		h := newRepoTestHost(t, c, 0, true)
+		if err := os.MkdirAll(filepath.Join(h.root, c.key), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if code, _, err := h.refresh(t, c); code != exitcode.Usage || err == nil || !strings.Contains(err.Error(), c.key) {
-			t.Errorf("%s with no key = %d %v, want exit 2 naming %s", c.verb, code, err, c.key)
+			t.Errorf("%s with a directory for its key = %d %v, want exit 2 naming %s", c.verb, code, err, c.key)
 		}
 		code, _, _, err := runCLIExit(t, "license", "connect", c.verb)
 		if code != exitcode.Usage || err == nil || !strings.Contains(err.Error(), "--data-dir") {

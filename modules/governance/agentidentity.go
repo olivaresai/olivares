@@ -8,8 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/olivaresai/olivares/connectors/identitysource"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -25,6 +28,10 @@ const (
 // the gap this product exists to close).
 var ErrAgentRequiresSponsor = errors.New("governance: agent identity requires a human sponsor (deny-closed)")
 
+// errAgentLifecycleUnavailable is the answer of a module that has no store to read: nothing
+// is known about the agent, so its callers refuse.
+var errAgentLifecycleUnavailable = errors.New("governance: agent lifecycle is unavailable")
+
 // AgentRegistration is the input for registering an agent identity.
 type AgentRegistration struct {
 	IdentityRef string `json:"identity_ref"`
@@ -37,32 +44,70 @@ type AgentRegistration struct {
 // token-exchange delegation (agent-OBO). It satisfies the auth.AgentLifecycleChecker
 // interface (defined in core/auth) and is wired by the composition root.
 //
-// Returns nil iff the agent:
-//   - exists in the NHI lifecycle store with kind=agent
-//   - is not orphaned (sponsor disabled or missing)
-//   - is not blocked by an enforcement policy
-//   - has a sponsor_ref that matches sponsorRef (the exchange subject's externalId)
-//
-// Deny-closed: a missing, orphaned, blocked, or sponsor-mismatched agent is refused.
+// Returns nil iff the agent is registered in the NHI lifecycle store with kind=agent, nothing
+// stops it (AgentStanding), and its sponsor_ref is sponsorRef (the exchange subject's
+// externalId): what a credential is refused for when it is used is refused when it is asked for.
 func (m *Module) CheckAgentForExchange(ctx context.Context, tenant model.TenantID, agentRef, sponsorRef string) error {
-	rec, found, err := m.AgentLifecycleRecord(ctx, tenant, agentRef)
-	if err != nil {
+	registered, stopped, err := m.AgentStanding(ctx, tenant, agentRef, []string{sponsorRef})
+	switch {
+	case err != nil:
 		return err
-	}
-	if !found {
+	case stopped != "":
+		return fmt.Errorf("agent %q %s", agentRef, stopped)
+	case !registered:
 		return fmt.Errorf("agent %q not found or not registered as an agent identity", agentRef)
 	}
-	if rec.Bool(colNHIOrphaned) {
-		return fmt.Errorf("agent %q is orphaned (sponsor disabled or missing)", agentRef)
-	}
-	if rec.String(colNHIEnforce) == enforceBlocked {
-		return fmt.Errorf("agent %q is blocked by enforcement policy", agentRef)
-	}
-	storedSponsor := rec.String(colNHISponsorRef)
-	if sponsorRef == "" || storedSponsor != sponsorRef {
-		return fmt.Errorf("sponsor mismatch: subject is not the registered sponsor of agent %q", agentRef)
-	}
 	return nil
+}
+
+// AgentStanding reads what the lifecycle says of agentRef now, for a credential that was
+// issued to it: registered, it is an agent identity; stopped, why it may no longer act. What
+// stops the agent for everybody stops it here (AgentStopped). So does a block of its own
+// lifecycle row, the loss of its sponsor, and a credential made for nobody of heldBy who is
+// that sponsor. It satisfies auth.AgentLifecycleChecker.
+func (m *Module) AgentStanding(ctx context.Context, tenant model.TenantID, agentRef string, heldBy []string) (registered bool, stopped string, err error) {
+	own, bound, err := m.agentLifecycle(ctx, tenant, agentRef)
+	if err != nil {
+		return false, "", err
+	}
+	registered = own != nil && own.String(colNHIKind) == NHIKindAgent
+	switch stopped = agentStop(own, bound); {
+	case stopped != "" || !registered:
+	case isBlocked(own):
+		stopped = "is blocked by enforcement policy"
+	case own.Bool(colNHIOrphaned):
+		stopped = "is orphaned (sponsor disabled or missing)"
+	case heldBy != nil:
+		theirs, err := m.sponsoredBy(ctx, tenant, own.String(colNHISponsorRef), heldBy)
+		if err != nil {
+			return false, "", err
+		}
+		if !theirs {
+			stopped = auth.AgentOfAnotherSponsor
+		}
+	}
+	return registered, stopped, nil
+}
+
+// sponsoredBy says whether one of people, named by the external_id of their account, is the
+// person the roster knows as sponsor.
+func (m *Module) sponsoredBy(ctx context.Context, tenant model.TenantID, sponsor string, people []string) (theirs bool, err error) {
+	if sponsor == "" || slices.Contains(people, sponsor) {
+		return sponsor != "", nil
+	}
+	err = engineAuthorityView{m.data}.View(ctx, tenant, func(sc store.Scope) error {
+		person, _, err := exactWorkSponsorIdentity(ctx, sc, sponsor)
+		theirs = slices.ContainsFunc(accountRefs(person), func(ref string) bool { return slices.Contains(people, ref) })
+		return err
+	})
+	return theirs, err
+}
+
+// accountRefs are the external ids that the account of a roster person may carry when the
+// directory names the person otherwise (identitysource.AttrAccountRefs).
+func accountRefs(person model.Identity) []string {
+	refs, _ := person.Metadata["attr_"+identitysource.AttrAccountRefs].(string)
+	return strings.Fields(refs)
 }
 
 // AgentEligibleForWork reports whether identityRef is an active first-class
@@ -77,7 +122,7 @@ func (m *Module) CheckAgentForExchange(ctx context.Context, tenant model.TenantI
 // closed without misreporting an outage as an ineligible participant.
 func (m *Module) AgentEligibleForWork(ctx context.Context, tenant model.TenantID, identityRef string) (eligible bool, err error) {
 	if m == nil || m.data == nil {
-		return false, errors.New("governance: agent lifecycle is unavailable")
+		return false, errAgentLifecycleUnavailable
 	}
 	identityRef = strings.TrimSpace(identityRef)
 	if identityRef == "" {
@@ -143,9 +188,7 @@ func agentWorkAuthorityFactsInScope(
 	if err != nil || !found {
 		return false, nil, err
 	}
-	if rec.String(colNHIKind) != NHIKindAgent || rec.Bool(colNHIOrphaned) ||
-		rec.String(colNHIEnforce) == enforceBlocked ||
-		rec.String(colNHIOffboard) != offboardNone {
+	if rec.String(colNHIKind) != NHIKindAgent || rec.Bool(colNHIOrphaned) || isBlocked(rec) || isRetired(rec) {
 		return false, nil, nil
 	}
 	if sponsor.ExternalID != sponsorRef {
@@ -181,32 +224,4 @@ func exactWorkSponsorIdentity(
 		return model.Identity{}, false, nil
 	}
 	return list[0], true, nil
-}
-
-// AgentLifecycleRecord returns the NHI lifecycle record for an agent identity.
-// Returns (record, true, nil) if found with kind=agent; (nil, false, nil) if not
-// found or not an agent. Downstream tasks use this to validate agent existence and
-// lifecycle status without going through HTTP.
-func (m *Module) AgentLifecycleRecord(ctx context.Context, tenant model.TenantID, identityRef string) (model.Record, bool, error) {
-	var (
-		rec   model.Record
-		found bool
-	)
-	if err := m.data.View(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(nhiLifecycleKind)
-		if err != nil {
-			return err
-		}
-		r, ok, err := findOne(ctx, repo, eq(colNHIIdentityRef, identityRef))
-		if err != nil {
-			return err
-		}
-		if ok && r.String(colNHIKind) == NHIKindAgent {
-			rec, found = r, true
-		}
-		return nil
-	}); err != nil {
-		return nil, false, err
-	}
-	return rec, found, nil
 }

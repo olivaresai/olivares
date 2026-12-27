@@ -74,6 +74,8 @@ statt anonym abzufragen und eine nicht authentifizierte Posture zu melden.
 }
 ```
 
+Entfernen Sie die `//`-Kommentare, bevor Sie die Datei speichern: JSON kennt keine Kommentare, und die Engine startet nicht mit einer Datei, die sie nicht lesen kann.
+
 ## 2. Ingestion: CoT über UDP und TCP empfangen
 
 Aktivieren Sie einen Listener, und der Connector empfängt CoT — eine Nachricht
@@ -93,7 +95,7 @@ Verbindung zum Server auf, um Daten abzurufen.
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

@@ -102,3 +102,12 @@ t tmp 'ls /tmp'
 		}
 	}
 }
+
+// What a git that goes to a remote reads is named path by path: no directory that holds more.
+func TestTheEngineCommandsNetworkReadsAreNotWholeSystemDirectories(t *testing.T) {
+	for _, never := range []string{"/", "/etc", "/etc/ssh", "/run", "/run/systemd", "/var", "/var/lib", "/var/lib/sss", "/home", "/root", "/tmp"} {
+		if slices.Contains(engineNetworkRead, never) {
+			t.Errorf("a git that goes to a remote is granted %s", never)
+		}
+	}
+}

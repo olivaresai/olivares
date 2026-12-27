@@ -82,6 +82,32 @@ func TestDiagnoseRecognizedFirstBootStates(t *testing.T) {
 	}
 }
 
+// A server that stands by is up: another one of its database leads. It stays not ready, and whoever
+// asks whether the engine started can tell it from one that did not.
+func TestAServerThatStandsByIsNotReadyAndIsNamed(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]bool{
+		`{"status":"standby","store":"up","leader":false}`:                     true,
+		`{"status":"unavailable","store":"down"}`:                              false,
+		`{"status":"setup_unavailable","code":"setup_state_unavailable"}`:      false,
+		`{"status":"standby","code":"something_new"}`:                          false,
+		`{"status":"standby","status":"unavailable","store":"down"}`:           false,
+		`{"status":"standby","store":"up","leader":false}{"status":"standby"}`: false,
+		``: false,
+	} {
+		got := checkBody(t, http.StatusServiceUnavailable, body)
+		if got.Outcome != NotReady || got.Standby != want {
+			t.Errorf("%s: %+v, want a not-ready server, standby %t", body, got, want)
+		}
+		if want && !strings.Contains(got.Diagnosis, "another server on the same database leads") {
+			t.Errorf("%s: diagnosis %q", body, got.Diagnosis)
+		}
+	}
+	if got := checkBody(t, http.StatusOK, `{"status":"ok","store":"up","leader":true}`); got.Outcome != Ready || got.Standby {
+		t.Errorf("the server that leads: %+v", got)
+	}
+}
+
 // TestDiagnoseIgnoresUnrelatedFields proves the ignore-and-continue rule: a
 // field this build has never seen must not cost a live install its diagnosis.
 func TestDiagnoseIgnoresUnrelatedFields(t *testing.T) {

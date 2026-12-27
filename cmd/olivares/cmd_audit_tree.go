@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"log/slog"
 
 	"github.com/spf13/cobra"
 
@@ -32,7 +31,7 @@ func auditTreeCmd() *cobra.Command {
 }
 
 func auditTreeCheckpointCmd() *cobra.Command {
-	var dataDir, engine, dsn, ownerDSN, tenant string
+	var dataDir, engine, dsn, tenant string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "checkpoint",
@@ -49,12 +48,7 @@ func auditTreeCheckpointCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			eng, err := boot(cmd.Context(), bootConfig{
-				DataDir: dataDir, Engine: engine, DSN: dsn, OwnerDSN: ownerDSN, Command: cmd.CommandPath() + " …",
-				Version: version, Logger: cliBootLogger(slog.LevelWarn),
-				NoImplicitInstall:   true,
-				storeEngineExplicit: cmd.Flags().Changed("engine"),
-			})
+			eng, err := auditBoot(cmd, dataDir, engine, dsn)
 			if err != nil {
 				return err
 			}
@@ -87,8 +81,7 @@ func auditTreeCheckpointCmd() *cobra.Command {
 			})
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
-	cmd.Flags().StringVar(&ownerDSN, "owner-dsn", "", "Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE)")
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id")
 	return cmd
 }
@@ -112,9 +105,9 @@ func auditTreeProveCmd() *cobra.Command {
 	addStoreFlags(cmd, &dataDir, &engine, &dsn)
 	cmd.Flags().StringVar(&ownerDSN, "owner-dsn", "", "PostgreSQL owner DSN, when the application role cannot read the ledger")
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id")
-	cmd.Flags().StringVar(&checkpointPath, "checkpoint", "", "saved checkpoint file (- for stdin)")
-	cmd.Flags().StringVar(&pubkey, "pubkey", "", "base64 Ed25519 public key that signed the checkpoint")
-	cmd.Flags().Int64Var(&seq, "seq", 0, "audit sequence number of the event")
+	cmd.Flags().StringVar(&checkpointPath, "checkpoint", "", "saved checkpoint file, or - for stdin (required)")
+	cmd.Flags().StringVar(&pubkey, "pubkey", "", "base64 Ed25519 public key that signed the checkpoint (required)")
+	cmd.Flags().Int64Var(&seq, "seq", 0, "audit sequence number of the event (required)")
 	return cmd
 }
 
@@ -140,8 +133,8 @@ func auditTreeVerifyCmd() *cobra.Command {
 	addStoreFlags(cmd, &dataDir, &engine, &dsn)
 	cmd.Flags().StringVar(&ownerDSN, "owner-dsn", "", "PostgreSQL owner DSN, when the application role cannot read the ledger")
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id")
-	cmd.Flags().StringVar(&checkpointPath, "checkpoint", "", "saved checkpoint file (- for stdin)")
-	cmd.Flags().StringVar(&pubkey, "pubkey", "", "base64 Ed25519 public key that signed the checkpoint")
+	cmd.Flags().StringVar(&checkpointPath, "checkpoint", "", "saved checkpoint file, or - for stdin (required)")
+	cmd.Flags().StringVar(&pubkey, "pubkey", "", "base64 Ed25519 public key that signed the checkpoint (required)")
 	cmd.Flags().StringVar(&proofPath, "proof", "", "inclusion proof file from 'tree prove' (offline; no ledger is read)")
 	return cmd
 }

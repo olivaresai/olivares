@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // cmd_upgrade_timer.go generates an OPT-IN systemd timer + service for `olivares
@@ -93,7 +94,7 @@ func generateUpgradeTimer(cmd *cobra.Command, o *upgradeOptions) error {
 	// inlined — it is read from an EnvironmentFile so the unit file carries no secret.
 	args := []string{"upgrade", "--channel", o.channel, "--if-eligible", "--yes"}
 	if o.endpoint != "" {
-		args = append(args, "--endpoint", o.endpoint)
+		args = append(args, "--endpoint", shellQuote(o.endpoint))
 	}
 	// Pin the data dir into the unattended invocation so the license CRL the run
 	// observes is recorded where the engine's seat policy reads it. Without
@@ -107,7 +108,7 @@ func generateUpgradeTimer(cmd *cobra.Command, o *upgradeOptions) error {
 		}
 		crlDir = resolved
 	}
-	args = append(args, "--data-dir", crlDir)
+	args = append(args, "--data-dir", shellQuote(crlDir))
 	envFileHint := ""
 	protocol := ""
 	if o.enterprise {
@@ -144,7 +145,8 @@ func generateUpgradeTimer(cmd *cobra.Command, o *upgradeOptions) error {
 	if o.pubkey != "" {
 		args = append(args, "--pubkey", shellQuote(o.pubkey))
 	}
-	execStart := shellQuote(bin) + " " + strings.Join(args, " ")
+	// systemd expands a % in a unit, inside quotes too (%h is a home), so one in a path is written %%.
+	execStart := strings.ReplaceAll(shellQuote(bin)+" "+strings.Join(args, " "), "%", "%%")
 
 	service := fmt.Sprintf(`# olivares-upgrade.service — opt-in automatic update check.
 # Runs a rollout-aware, verified in-place upgrade in a maintenance window. It is
@@ -235,7 +237,7 @@ WantedBy=timers.target
 		res.TimerPath = tp
 		return renderOut(cmd, func(w io.Writer) error {
 			fmt.Fprintf(w, "wrote %s\nwrote %s\n\n", sp, tp)
-			if _, werr := fmt.Fprintf(w, "enable with:\n  sudo cp %s %s /etc/systemd/system/\n  sudo systemctl daemon-reload\n  sudo systemctl enable --now olivares-upgrade.timer\n", sp, tp); werr != nil {
+			if _, werr := fmt.Fprintf(w, "enable with:\n  sudo cp %s /etc/systemd/system/\n  sudo systemctl daemon-reload\n  sudo systemctl enable --now olivares-upgrade.timer\n", hostcmd.Words(sp, tp)); werr != nil {
 				return werr
 			}
 			if o.enterprise && !o.connect {
@@ -269,11 +271,6 @@ func isInstalledPackageBinary(bin string) bool {
 	return packageOwnerOf(bin).Owned()
 }
 
-// shellQuote wraps a path in single quotes for a systemd ExecStart when it contains
-// spaces or shell-special characters, so an install path with a space still works.
-func shellQuote(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\"'\\$") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
+// shellQuote is s as one word of a printed command, for the shell the administrator pastes it in (hostcmd.Word) and
+// for a systemd ExecStart, where the caller also doubles each %.
+func shellQuote(s string) string { return hostcmd.Word(s) }

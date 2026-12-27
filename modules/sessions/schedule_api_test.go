@@ -328,3 +328,77 @@ func TestScheduleAPIAdminCannotImpersonateOwnerAndAgentIdentityRefused(t *testin
 		}
 	}
 }
+
+// TestAScheduleNamesAProviderProfileItsOwnerCanUse: a provider_ref of another kind, or of
+// somebody else's profile, was stored and failed only when the schedule fired.
+func TestAScheduleNamesAProviderProfileItsOwnerCanUse(t *testing.T) {
+	m := New()
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	alice := h.userToken(admin, tenant, "alice@acme.com", auth.RoleEditor)
+	hdr := tenantHdr(tenant)
+
+	body := func(ref string) map[string]any {
+		return map[string]any{
+			"name": "nightly " + ref, "workspace_ref": "ws-1", "driver": "claude", "prompt": "say hello",
+			"schedule_kind": "cron", "cron_expr": "0 3 * * *", "provider_ref": ref,
+		}
+	}
+	first := h.doJSON("POST", "/v1/m/sessions/schedules", alice, body(""), hdr)
+	aliceID, _ := first.body["owner_user_id"].(string)
+	if first.code != http.StatusCreated || aliceID == "" {
+		t.Fatalf("create without a profile = %d %s, want 201", first.code, first.raw)
+	}
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	owned := func(owner string) string {
+		ref := mustCreateProfile(t, m, tenant, CreateProfileInput{
+			Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "login of " + owner,
+		}).Ref
+		setProfileOwner(t, m, tenant, ref, owner)
+		return ref
+	}
+	hers, theirs := owned(aliceID), owned(model.NewID().String())
+
+	bad := map[string]string{
+		"a provider, not a profile":   "prv_01a",
+		"a profile that is not there": profileRefPrefix + model.NewID().String(),
+		"another person's profile":    theirs,
+	}
+	for name, ref := range bad {
+		r := h.doJSON("POST", "/v1/m/sessions/schedules", alice, body(ref), hdr)
+		if r.code != http.StatusBadRequest || !strings.Contains(r.raw, "provider_ref") {
+			t.Errorf("create with %s = %d %s, want 400 that names provider_ref", name, r.code, r.raw)
+		}
+	}
+	r := h.do("GET", "/v1/m/sessions/schedules", alice, hdr)
+	if items, _ := r.body["items"].([]any); r.code != http.StatusOK || len(items) != 1 {
+		t.Fatalf("a refused schedule was stored: %d %s", r.code, r.raw)
+	}
+
+	r = h.doJSON("POST", "/v1/m/sessions/schedules", alice, body(hers), hdr)
+	id, _ := r.body["id"].(string)
+	if r.code != http.StatusCreated || r.body["provider_ref"] != hers {
+		t.Fatalf("create with her own profile = %d %s, want 201", r.code, r.raw)
+	}
+	for name, ref := range bad {
+		if r := h.doJSON("PATCH", "/v1/m/sessions/schedules/"+id, alice, map[string]any{"provider_ref": ref}, hdr); r.code != http.StatusBadRequest {
+			t.Errorf("edit to %s = %d %s, want 400", name, r.code, r.raw)
+		}
+	}
+	for _, patch := range []map[string]any{{"provider_ref": hers, "description": "same"}, {"provider_ref": ""}} {
+		if r := h.doJSON("PATCH", "/v1/m/sessions/schedules/"+id, alice, patch, hdr); r.code != http.StatusOK {
+			t.Errorf("edit %v = %d %s, want 200", patch, r.code, r.raw)
+		}
+	}
+
+	// One stored before this was checked keeps its other settings editable.
+	sid, _ := model.ParseID(id)
+	stale := "prv_01a"
+	if _, err := m.updateSchedule(context.Background(), tenant, sid, "user:x", model.ActorUser, UpdateScheduleInput{ProviderRef: &stale}); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.doJSON("PATCH", "/v1/m/sessions/schedules/"+id, alice, map[string]any{"provider_ref": stale, "description": "kept"}, hdr); r.code != http.StatusOK {
+		t.Errorf("edit of a schedule with a stored bad ref = %d %s, want 200", r.code, r.raw)
+	}
+}

@@ -22,7 +22,7 @@ type ModelAccess interface {
 
 // ErrModelNotAssigned is the refusal of a launch or resume on a model the caller's person,
 // role and groups were not assigned.
-var ErrModelNotAssigned = forbiddenErr("this model is not assigned to you; choose one assigned to you or request access from a department admin or owner")
+var ErrModelNotAssigned = forbiddenErr("this model is not assigned to you; choose one assigned to you or ask an administrator for access")
 
 // errModelNotNamed is the refusal of a launch that left the model to its tool, for a caller
 // confined to named models: nobody can tell whether the tool's own choice is one of them.

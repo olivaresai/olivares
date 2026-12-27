@@ -144,6 +144,10 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
     why: 'five tabs of findings; the engine offers no create',
   },
   {
+    dir: 'features/session-schedules',
+    why: 'schedules are made through the CLI; pause, resume, start now and delete belong to each schedule row',
+  },
+  {
     dir: 'features/settings',
     why: 'system updates: the one install action sits beside the release it installs, inside the panel',
   },

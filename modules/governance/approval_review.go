@@ -5,6 +5,7 @@
 package governance
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -21,6 +22,11 @@ const (
 	ActionSessionRequestSecret = "session.request_secret"
 	// SubjectKindSessionSecretRequest is the subject kind paired with ActionSessionRequestSecret.
 	SubjectKindSessionSecretRequest = "session.secret_request"
+	// ActionSessionStartElsewhere is the approval action of a session another session starts
+	// in a folder that is not its own.
+	ActionSessionStartElsewhere = "session.start_elsewhere"
+	// SubjectKindSessionStart is the subject kind paired with ActionSessionStartElsewhere.
+	SubjectKindSessionStart = "session.start"
 	// SecretDeliveryRef delivers a sealed one-use secret reference to the session.
 	SecretDeliveryRef = "secret_ref"
 	// SecretDeliveryFile delivers a read-only 0400 ephemeral file path (plus secret_ref).
@@ -58,6 +64,23 @@ type ApprovalReview struct {
 type approvalReviewRecord struct {
 	ApprovalReview
 	SessionAllowanceKey string `json:"session_allowance_key,omitempty"`
+}
+
+type approvalReviewContextKey struct{}
+
+// WithApprovalReview attaches to ctx what a person reads of the approval opened under it, for a
+// bridge between them that carries no review. A nil review attaches nothing.
+func WithApprovalReview(ctx context.Context, review *ApprovalReview) context.Context {
+	if review == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, approvalReviewContextKey{}, review)
+}
+
+// ApprovalReviewFrom is the review attached to ctx, nil when there is none.
+func ApprovalReviewFrom(ctx context.Context) *ApprovalReview {
+	review, _ := ctx.Value(approvalReviewContextKey{}).(*ApprovalReview)
+	return review
 }
 
 func normalizeApprovalReview(review *ApprovalReview, masks []redact.GeneratedMaskSpan) (*ApprovalReview, error) {

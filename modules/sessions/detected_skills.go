@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -70,26 +69,6 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext, parse s
 		skill.Source, skill.Path, skill.Driver, skill.ProfileRef = source, path, driver, profile
 		out = append(out, skill)
 	}
-	// Open every component without following further links, including home aliases
-	// swapped after revalidation. Reused for scan roots and in-home pack targets.
-	openDir := func(path string) (*os.Root, error) {
-		root, err := os.OpenRoot(filepath.VolumeName(path) + string(os.PathSeparator))
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range strings.Split(strings.TrimLeft(strings.TrimPrefix(path, filepath.VolumeName(path)), string(os.PathSeparator)), string(os.PathSeparator)) {
-			if name == "" {
-				continue
-			}
-			child, err := openRealDir(root, name)
-			root.Close()
-			if err != nil {
-				return nil, err
-			}
-			root = child
-		}
-		return root, nil
-	}
 	var visit func(*os.Root, string, string, string, string, string, int, bool)
 	visit = func(dir *os.Root, path, home, source, driver, profile string, depth int, recursive bool) {
 		if remaining <= 0 || ctx.Err() != nil {
@@ -127,7 +106,7 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext, parse s
 					if relErr != nil || !filepath.IsLocal(rel) {
 						err = errClaudeStateSpecial
 					} else {
-						child, err = openDir(target)
+						child, err = openSkillDir(target)
 					}
 				}
 			}
@@ -160,7 +139,8 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext, parse s
 			warn(home, err)
 			return
 		}
-		root, err := openDir(filepath.Join(home, rel))
+		// No link is followed on the way, a home alias swapped after its revalidation included.
+		root, err := openSkillDir(filepath.Join(home, rel))
 		if err != nil {
 			warn(filepath.Join(home, rel), err)
 			return

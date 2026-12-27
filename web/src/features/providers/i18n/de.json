@@ -19,15 +19,16 @@
     "kind": "Art",
     "key": "Schlüssel",
     "lastRotated": "Zuletzt rotiert",
-    "usedBy": "Verwendet von",
-    "usedByUnread": "Welche Profile welchen Schlüssel verwenden, konnte nicht gelesen werden.",
-    "usedByPartial": "Einige Profile wurden nicht gelesen: Ein Schlüssel kann mehr Profile haben als angezeigt.",
+    "usedBy": "Konten",
+    "usedByUnread": "Welche Konten welchen Schlüssel verwenden, konnte nicht gelesen werden.",
+    "usedByPartial": "Einige Konten wurden nicht gelesen: Ein Schlüssel kann mehr Konten haben als angezeigt.",
     "state": "Zustand",
     "connection": "Verbindung",
     "actions": "Aktionen",
     "spend": "Ausgaben, 30 Tage",
     "spendUnread": "Was jeder Schlüssel ausgegeben hat, konnte nicht gelesen werden.",
-    "spendOwn": "Ihre Ausgaben, 30 Tage"
+    "spendOwn": "Ihre Ausgaben, 30 Tage",
+    "usedByNone": "Keine"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,19 @@
     "okHint": "Der Anbieter hat geantwortet und diese Zugangsdaten akzeptiert.",
     "refusedHint": "Der Anbieter hat geantwortet und diese Zugangsdaten abgelehnt. Wechseln Sie den Schlüssel.",
     "unreachableHint": "Der Endpunkt hat nicht geantwortet. Das sagt nichts über die Zugangsdaten aus.",
-    "models": "{{n}} Modelle",
     "latency": "{{ms}} ms",
     "at": "Getestet {{when}}",
     "cause": "Grund: {{detail}}",
     "local": {
       "neverHint": "Dieser Endpunkt wurde noch nicht getestet. Die Registrierung belegt nicht seine Funktion.",
       "okHint": "Der lokale Endpunkt hat geantwortet und seine Modelle aufgelistet.",
+      "noModel": "Noch kein Modell",
+      "noModelHint": "Ollama hat geantwortet, hat aber noch kein Modell. Laden Sie auf dem Rechner, auf dem es läuft, eines mit „ollama pull“ und dem Modellnamen herunter und testen Sie dann die Verbindung.",
       "refusedHint": "Der Endpunkt hat die Metadatenanfrage abgelehnt. Prüfen Sie seine Zugriffseinstellungen.",
       "unreachableHint": "Der lokale Endpunkt hat nicht geantwortet. Prüfen Sie Adresse und Verfügbarkeit."
-    }
+    },
+    "models_one": "{{count}} Modell",
+    "models_other": "{{count}} Modelle"
   },
   "actions": {
     "test": "Verbindung testen",
@@ -219,13 +223,13 @@
     }
   },
   "spend": {
-    "notReported": "Nicht gemeldet",
+    "notReported": "Kosten nicht gemeldet",
     "none": "Keine Sitzungen",
     "ownNone": "Keine von Ihnen"
   },
   "organization": {
     "choice": "Organisationsschlüssel",
-    "choiceHint": "Gehört niemandem: Nur Administratoren nutzen ihn, bis Sie ihn mit allen teilen oder zuweisen. Ohne Häkchen gehört der Schlüssel nur Ihnen.",
+    "choiceHint": "Gehört niemandem: wird standardmäßig mit allen auf diesem Server geteilt; Sie können die Freigabe jederzeit beenden. Ohne Häkchen gehört der Schlüssel nur Ihnen.",
     "share": "Mit allen teilen",
     "unshare": "Nicht mehr teilen",
     "sharedDone": "Mit allen auf dem Server geteilt",
@@ -234,7 +238,11 @@
     "departmentBadge": "Der Abteilung",
     "sharedBadge": "Geteilt",
     "departmentChoice": "Anbieter der Abteilung",
-    "departmentChoiceHint": "Gehört keiner einzelnen Person: Nur Administratoren und Helpdesk verwalten ihn, bis Sie ihn teilen oder einer Abteilung zuweisen."
+    "departmentChoiceHint": "Gehört keiner einzelnen Person: standardmäßig mit allen auf diesem Server geteilt, bis Sie ihn einer Abteilung zuweisen oder die Freigabe beenden. Nicht ausgewählt gehört der Anbieter nur Ihnen.",
+    "unsharedNotice": "Diese Organisationsanbieter bleiben nur für Administratoren zugänglich, bis sie einmal geteilt wurden: {{names}}.",
+    "sharedOpenNotice": "Diese Schlüssel sind mit allen auf dem Server geteilt: {{names}}; weisen Sie einen einer Abteilung zu, um ihn einzuschränken.",
+    "sharedOpenNoticeEngineer": "Diese Schlüssel sind mit allen auf dem Server geteilt: {{names}}; beenden Sie die Freigabe, um einen Schlüssel auf Administratoren zu beschränken.",
+    "dismissNotice": "Schließen"
   },
   "ownerless": {
     "note": "In Olivares AI Community nutzen nur Administratoren einen Anbieterschlüssel ohne Eigentümer; jede Person fügt hier ihren eigenen Anbieter hinzu, und Olivares AI Engineer teilt einen Schlüssel mit allen.",

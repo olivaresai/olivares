@@ -26,6 +26,10 @@ os.chdir(ROOT)
 exec(compile(SOURCE.split('if SELFTEST:', 1)[0], 'check-release-version.sh', 'exec'), CHECKER)
 CHECKER['retired_tags']()
 os.chdir(_before)
+# The highest line a canon may have. A number no release of ours has or could next have is another project's (ours), so
+# what a row admits is tested here, where every number of a release's shape could be ours. Everything else is tested at
+# a release of ours.
+TOP = '24.99.0'
 
 
 class ReleaseGeneration(unittest.TestCase):
@@ -282,7 +286,7 @@ class ReleaseGeneration(unittest.TestCase):
             self.assertEqual(len(CHECKER['judge'](canon, hits, set(), set())[0]), failures, text)
 
     def test_dependency_and_standard_versions_are_not_product_coordinates(self):
-        text = 'Requires Go 1.26.6 and PostgreSQL 15.1; RFC 302.1; April 2026.05; 40.32 minutes'
+        text = 'Requires Go 1.26.6, chi v5.3.1 and PostgreSQL 15.1; RFC 302.1; April 2026.05; 40.32 minutes'
         # The time-of-day row names only timestamps of the CHANGELOG before 1.0, which the export does not publish: it
         # applies in the development tree, and the export holds neither the row nor such a timestamp.
         if any(name == 'a time of day' for name, _, _ in CHECKER['NOT_RELEASES']):
@@ -290,7 +294,7 @@ class ReleaseGeneration(unittest.TestCase):
         text += '.\n'
         self.assertEqual(CHECKER['judge']('1.0.0', CHECKER['scan'](['README.md'], lambda _: text), set(), set())[0], [])
         for coordinate in ('olivares:1.0.1', 'olivares_1.0.1_linux_amd64.deb',
-                           'release 1.0.1', 'olivares 1.0.1', 'chi v5.3.1', 'release 1.2.x of OSCAL'):
+                           'release 1.0.1', 'olivares 1.0.1', 'chi v1.1.1', 'release 1.2.x of OSCAL'):
             hits = CHECKER['scan'](['README.md'], lambda _: coordinate)
             self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], coordinate)
 
@@ -464,11 +468,9 @@ class ReleaseGeneration(unittest.TestCase):
         ('CHANGELOG.md', '- OpenResty is fixed in release 1.5.'),
         ('CHANGELOG.md', '- Nginx Proxy Manager moves in release 1.5.'),
         ('docs/trust/dod-zero-trust-mapping.md', 'Enforced in release 1.0.'),
-        ('docs/trust/dod-zero-trust-mapping.md', '| 3.0 | Olivares |'),
         ('docs-site/src/content/docs/how-to/connectors/tak.md', 'The connector (arrives in release 2.0) adds TAK mTLS.'),
         ('docs/accessibility/VPAT-olivares-admin.md', 'Planned for 2.0/2.1 (keyboard).'),
         ('docs/accessibility/VPAT-olivares-admin.md', 'Keyboard navigation will be removed in 2.0.'),
-        ('docs/accessibility/VPAT-olivares-admin.md', 'Re-issued with the 2.1 baseline.'),
         ('docs/trust/dod-zero-trust-mapping.md', 'Fixed in release 1.1/1.2.'),
         ('docs/trust/dod-zero-trust-mapping.md', '| v1.2 | Planned |'),
         ('docs/trust/dod-zero-trust-mapping.md', 'The fix is listed in release 1.1.'),
@@ -477,7 +479,6 @@ class ReleaseGeneration(unittest.TestCase):
         ('docs/trust/csa-star-ai-readiness.md', 'Community v1.0 released 2026-10-14.'),
         ('docs/trust/csa-star-ai-readiness.md', 'The console shipped with the v1.1 release.'),
         ('docs-site/src/content/docs/how-to/connectors/tak.md', 'The connector (Version 2.0) adds mTLS.'),
-        ('docs-site/src/content/docs/how-to/first-hour.md', 'Upgrade to 2.1.90 for the wizard.'),
         # export-closure: absent-by-design docs-site/src/content/docs/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
         # export-closure: absent-by-design docs-site/src/content/docs/ja/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
         # export-closure: absent-by-design docs-site/src/content/docs/ru/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
@@ -512,13 +513,21 @@ class ReleaseGeneration(unittest.TestCase):
         '製品の多くは pre-1.0／設計段階にある。',
     )
 
+    # Numbers no release of ours could next have: no row takes them either, once our releases reach them.
+    PLANTS_ABOVE_OUR_RELEASES = (
+        ('docs/trust/dod-zero-trust-mapping.md', '| 3.0 | Olivares |'),
+        ('docs/accessibility/VPAT-olivares-admin.md', 'Re-issued with the 2.1 baseline.'),
+        ('docs-site/src/content/docs/how-to/first-hour.md', 'Upgrade to 2.1.90 for the wizard.'),
+    )
+
     def test_a_release_above_the_canon_or_after_a_boundary_word_is_refused(self):
         plants = [('INSTALL.md', text) for text in self.ABOVE_THE_CANON_AND_BOUNDARY_PLANTS]
-        for path, text in plants + list(self.PLANTS_IN_A_ROWS_DOCUMENT):
+        judged = [('1.0.0', *plant) for plant in plants + list(self.PLANTS_IN_A_ROWS_DOCUMENT)]
+        for canon, path, text in judged + [(TOP, *plant) for plant in self.PLANTS_ABOVE_OUR_RELEASES]:
             with self.subTest(path=path, text=text):
                 hits = CHECKER['scan']([path], lambda _: text + '\n')
                 self.assertTrue(hits, 'the scanner must see the planted version')
-                self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], 'a planted release was accepted')
+                self.assertTrue(CHECKER['judge'](canon, hits, set(), set())[0], 'a planted release was accepted')
         for text in self.BOUNDARY_WORDS:
             with self.subTest(text=text):
                 hits = CHECKER['scan'](['INSTALL.md'], lambda _: text + '\n')
@@ -690,7 +699,7 @@ class ReleaseGeneration(unittest.TestCase):
         for path, text in (('packaging/another.conf', 'abi <abi/4.0>,\n'),
                            ('docs/another.md', 'abi <abi/4.0>, # Olivares release\n')):
             hits = CHECKER['scan']([path], lambda _: text)
-            self.assertEqual(CHECKER['judge_artifacts']('1.0.0', hits), [(path, 1, '4.0')])
+            self.assertEqual(CHECKER['judge_artifacts'](TOP, hits), [(path, 1, '4.0')])
 
     def test_moby_policy_provenance_is_not_an_engine_release(self):
         for path in ('deploy/apparmor/olivares-sessions.conf', 'deploy/compose/README.md'):
@@ -963,24 +972,28 @@ class ReleaseGeneration(unittest.TestCase):
                 planted = paths[0].replace('/??/', '/de/').replace('*', 'x.md') if paths else None
                 for literal in sorted(published.get(name, ())):
                     claims = [f'Olivares {literal} ships.']
-                    if re.fullmatch(r'v?[0-9]+\.[0-9]+', literal):
+                    if (re.fullmatch(r'v?[0-9]+\.[0-9]+', literal)
+                            and CHECKER['version_key'](literal) < CHECKER['version_key'](TOP)):
                         claims.append(f'The release lands in {literal}.')
                     for claim in claims:
                         with self.subTest(row=name, claim=claim):
                             hits = CHECKER['scan']([planted], lambda _: claim + '\n')
-                            self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], f'{planted}: {claim}')
+                            self.assertTrue(CHECKER['judge'](TOP, hits, set(), set())[0], f'{planted}: {claim}')
         finally:
             os.chdir(before)
 
     def test_the_command_judges_and_stamps_every_census(self):
-        # The command itself, on a copy of every file it reads: a red document, pin or artefact fails
+        # The command itself, on a copy of every file it finds a version in (and as many others as its
+        # enumeration floor asks for: a file without one changes no verdict): a red document, pin or artefact fails
         # the run, each planted where only its own census reads it, and --stamp moves all three
         # censuses, then checks the result.
         before = Path.cwd()
         try:
             os.chdir(ROOT)
             tops, _ = CHECKER['published_tops']()
-            files = (set(CHECKER['surface_files']()) | set(CHECKER['artifact_files']())
+            census = set(CHECKER['surface_files']()) | set(CHECKER['artifact_files']())
+            files = ({hit.path for hit in CHECKER['scan'](sorted(census), CHECKER['read_surface'])}
+                     | set(CHECKER['docs_files']()[:CHECKER['DOCS_LAST_GOOD']['floor']]) | set(CHECKER['artifact_files']())
                      | {hit.path for hit in CHECKER['scan_pins'](tops)} | set(CHECKER['crd_types_files']())
                      | set(CHECKER['COMPOSE_FILES'])
                      | {name for name in ('RELEASE-VERSION', 'PUBLIC-EXPORT.md', 'scripts/check-release-version.sh',

@@ -7,6 +7,7 @@ import {
   type Edition,
   type PaidEdition,
 } from '@/components/ui/edition-note'
+import { commercialBuild } from '@/lib/edition'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
 
 type EditionFacts = {
@@ -15,12 +16,6 @@ type EditionFacts = {
    * Absent on an engine that does not name it. */
   licensed_edition?: string
   license?: { status: string; support_profile?: string }
-}
-
-/** The server identifies the licensed build by either of these wire values. A Community
- * build enforces its own placement even when it holds a commercial license. */
-function commercialBuild(info: EditionFacts | undefined): info is EditionFacts {
-  return ['business', 'enterprise'].includes(info?.edition ?? '')
 }
 
 /** A build is not a licence. Only current valid commercial facts get a badge: the edition
@@ -133,6 +128,21 @@ export function useOpensAtEdition(): (
         view.readsBelow === true &&
         (view.listedBelow === true || (readsStored && moduleOn))),
     [answered, licensed, readsStored],
+  )
+}
+
+/** Whether a view that opens here opens only for what it stored: it reads below its edition,
+ * and the license does not hold that edition. Its reads and removals are offered there, and
+ * nothing computed or created is (stored-only.ts). */
+export function useStoredOnlyView(): (view: Listed) => boolean {
+  const { answered, licensed } = useHeldEdition()
+  return useCallback(
+    (view: Listed) =>
+      answered &&
+      view.readsBelow === true &&
+      view.listedBelow !== true &&
+      !editionCovers(licensed, view.minEdition),
+    [answered, licensed],
   )
 }
 

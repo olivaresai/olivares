@@ -48,12 +48,24 @@ const (
 // again and again does not send one renewal per start while the last answer is this recent.
 const MinAskInterval = 15 * time.Minute
 
+// OtherServer is the Reason of a pass that leaves the renewal to the server the license was
+// activated on, and the error the state keeps once that server has missed it.
+const OtherServer = "other_server"
+
+// ErrOtherServer is what Refresher.Fingerprint returns, beside this server's fingerprint, when the
+// activation in the data directory was made on another server.
+var ErrOtherServer = errors.New("the license was activated on another server")
+
+// otherServerLate is how long a renewal of another server may be due before this one says so: that
+// server looks every hour.
+const otherServerLate = 2 * time.Hour
+
 // RefreshResult summarizes one RefreshOnce call. Reason is the refusal code (refused) or why the
 // renewal did not complete (unreachable): unreachable, unexpected_answer, bad_request,
 // license_signature_untrusted, refusal_signature_untrusted, clock_ahead, persist_failed;
 // clock_behind for a held renewal; and for a skipped pass not_activated, inactive_state,
-// state_unreadable, not_due, asked_recently, superseded or activation_in_progress (another writer
-// held the request lock: Serialize).
+// state_unreadable, not_due, asked_recently, superseded, other_server or activation_in_progress
+// (another writer held the request lock: Serialize).
 type RefreshResult struct {
 	Outcome  RefreshOutcome
 	Reason   string
@@ -82,6 +94,11 @@ type Refresher struct {
 	// replica's start issues a new refresh token and ends the previous one, so a replica that renewed
 	// with its token would be refused once another replica started.
 	Key func() string
+	// Shared: other servers may keep this data directory too (the servers of one high availability
+	// deployment). The license service renews an activation for the server it was made on and refuses
+	// any other as final; here that ends nothing, because that server renews the license for them all.
+	// A server that keeps its data directory alone asks, and leaves the paid edition when refused.
+	Shared bool
 }
 
 func (r *Refresher) now() time.Time {
@@ -257,7 +274,15 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 		return finish(RefreshResult{Outcome: RefreshOutcomeSkipped, Reason: "asked_recently", NextWait: wait}), nil
 	}
 
+	// An activation attempt that did not succeed (Confirm) never ends another server's activation.
+	leavesToOther := r.Shared || confirm
 	fp, err := r.Fingerprint()
+	if errors.Is(err, ErrOtherServer) {
+		if leavesToOther {
+			return finish(r.leaveToOther(st, confirm, now)), nil
+		}
+		err = nil
+	}
 	if err != nil {
 		return finish(RefreshResult{Outcome: RefreshOutcomeUnreachable, Reason: "unreachable", NextWait: backoffFor(consecutiveFailures)}), err
 	}
@@ -297,6 +322,10 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 			}
 			if confirm && superseded && refused.Reason == "invalid_credential" {
 				return finish(RefreshResult{Outcome: RefreshOutcomeNotAccepted, Reason: refused.Reason}), err
+			}
+			if leavesToOther && refused.Reason == "fingerprint_mismatch" {
+				// An activation whose server the state did not name yet, and it is not this one.
+				return finish(r.leaveToOther(st, confirm, now)), nil
 			}
 			// The service's final refusal: remove license.key + channel-credential.tok and the held
 			// renewals, mark state=refused with the code, reload runtime state (stops paid
@@ -366,6 +395,7 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 		RefreshToken:      strings.TrimSpace(ref.RefreshToken),
 		License:           ref.License,
 		ChannelCredential: tok,
+		Server:            ServerID(fp),
 		RefreshAfter:      ref.RefreshAfter,
 		PaidThrough:       ref.PaidThrough,
 		NoLaterThan:       noLaterThan,
@@ -398,6 +428,29 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 		return finish(RefreshResult{Outcome: RefreshOutcomeUnreachable, Reason: acc.Code, NextWait: backoffFor(consecutiveFailures)}),
 			errors.New("refreshed license failed signature verification")
 	}
+}
+
+// leaveToOther is a pass that leaves the renewal to the server the license was activated on. When
+// that server has missed it, the state says so and what to do, for license status and the console: at
+// once, or after a day in place of what that server recorded last.
+func (r *Refresher) leaveToOther(st *RefreshState, confirm bool, now time.Time) RefreshResult {
+	late := now.Sub(st.RefreshAfter)
+	if !confirm && !st.RefreshAfter.IsZero() && late > otherServerLate &&
+		(st.LastError == "" || st.LastError == OtherServer || late > 24*time.Hour) {
+		ends := ""
+		if raw, err := os.ReadFile(filepath.Join(r.DataDir, LicenseFile)); err == nil {
+			if lic, ok := verifyLicense(string(raw), r.trustedKeys()); ok && !lic.Term().IsZero() {
+				ends = fmt.Sprintf(" Without a renewal it ends at %s by this server's clock.", lic.Term().UTC().Format(time.RFC3339))
+			}
+		}
+		since := st.LastRefresh
+		if since.IsZero() {
+			since = st.ActivatedAt
+		}
+		r.recordTransientError(st, OtherServer, fmt.Sprintf("The license was activated on another server, and that server has not renewed it since %s.%s Start that server, or activate the license on this one with `sudo olivares activate --transfer`.",
+			since.UTC().Format(time.RFC3339), ends))
+	}
+	return RefreshResult{Outcome: RefreshOutcomeSkipped, Reason: OtherServer, NextWait: time.Hour}
 }
 
 // AboutDuration is d in the unit a person reads it in: seconds under two minutes, minutes under

@@ -19,6 +19,7 @@ type fileEntry struct {
 	title       string
 	contentType string
 	modTime     time.Time
+	changed     time.Time // when the text or the permissions last changed (changedAt)
 	size        int64
 }
 
@@ -170,6 +171,7 @@ func walk(root *os.Root, sc *sourceConfig) ([]fileEntry, walkStats, error) {
 					title:       ent.Name(),
 					contentType: contentTypeFor(ent.Name()),
 					modTime:     info.ModTime().UTC(),
+					changed:     changedAt(info).UTC(),
 					size:        info.Size(),
 				})
 			default:

@@ -68,6 +68,8 @@ function wrap(ui: ReactNode) {
 
 /** The queue beside the open request, and the open request itself. */
 const queue = () => screen.getByRole('list', { name: 'Approval queue' })
+/** The queue once its read has answered: a skeleton stands in its place until then. */
+const loadedQueue = () => screen.findByRole('list', { name: 'Approval queue' })
 const panel = () => screen.getByRole('complementary', { name: 'Request' })
 const rowOf = (node: HTMLElement) =>
   node.closest('[data-approval-row]') as HTMLElement
@@ -600,6 +602,55 @@ it('names the launcher of the running session a tool permission comes from', asy
   expect(await screen.findByText('Ada through their session')).toBeVisible()
 })
 
+it('names the person of a call made outside a session, and no session', () => {
+  auth.can = (permission) => permission !== 'user:read'
+  wrap(
+    <AskedByName
+      approval={{
+        ...hookRequest,
+        requested_by: 'system:engine:approval-proposer',
+        launched_by: 'user:u-7',
+      }}
+    />,
+  )
+  expect(screen.getByText('A member')).toBeVisible()
+})
+
+it('names who publishes, not the launcher of the session whose change it is', async () => {
+  vi.spyOn(consoleApi, 'listMembers').mockResolvedValue({
+    items: [
+      { user_id: 'u-7', display_name: 'Ada' },
+      { user_id: 'u-8', display_name: 'Bea' },
+    ].map((member) => ({
+      ...member,
+      email: `${member.user_id}@example.test`,
+      status: 'active',
+      sso_only: false,
+      password_resettable: false,
+      active_sessions: 0,
+      role: 'admin',
+    })),
+    has_more: false,
+  })
+  const merge: ApprovalDTO = {
+    ...hookRequest,
+    action: 'gitpublish.merge',
+    subject_kind: 'gitpublish.target',
+    requested_by: 'user:u-8',
+    launched_by: 'user:u-7',
+    review: undefined,
+    change_class: 'sensitive',
+    change_paths: ['billing/charge.go'],
+  }
+  const mounted = wrap(<AskedByName approval={merge} />)
+  expect(await screen.findByText('Bea')).toBeVisible()
+  expect(screen.queryByText('Ada through their session')).toBeNull()
+  mounted.unmount()
+  // Whoever publishes their own session's change is both.
+  wrap(<AskedByName approval={{ ...merge, requested_by: 'user:u-7' }} />)
+  expect(await screen.findByText('Ada through their session')).toBeVisible()
+})
+
 // Issue (permissions capture): the note repeated under every request,
 // including the ones a person raised, where no command is expected. It shows once, and
 // only on a request the engine stores a review for: a tool call, a provider's
@@ -829,5 +880,76 @@ describe('the request says what it touches and when it lapses', () => {
     wrap(<ApprovalPreview approval={hookRequest} />)
     await screen.findByText('Fix the build')
     expect(screen.queryByText('Expires')).toBeNull()
+  })
+})
+
+describe('a request the engine opened itself', () => {
+  const record =
+    'governed actuation approval opened by the engine approval bridge. action=voice.session.open subject=agent:desk plan=0f3a requested_by=user:ada'
+  const opened: ApprovalDTO = {
+    ...hookRequest,
+    id: 'apr-engine',
+    action: 'voice.session.open',
+    subject_kind: 'agent',
+    subject_ref: 'desk#plan=0f3a',
+    requested_by: 'user:ada',
+    review: undefined,
+  }
+
+  it.each([
+    [
+      'the words after the record',
+      `${record} | Call the desk`,
+      'Call the desk',
+    ],
+    ['its action where nobody wrote words', record, 'Voice session open'],
+  ])(
+    'leads with %s, and keeps the record under Details',
+    async (_, reason, title) => {
+      serve([{ ...opened, reason }])
+      wrap(<GovernanceView />)
+      expect(
+        await within(await loadedQueue()).findByText(title),
+      ).toBeInTheDocument()
+      const review = await within(panel()).findByRole('region', {
+        name: 'Request',
+      })
+      expect(within(review).getByText(title)).toBeInTheDocument()
+      expect(within(review).queryByText(/approval bridge/)).toBeNull()
+      const details = within(panel()).getByText('Details').closest('details')!
+      expect(within(details).getByText(reason)).toBeInTheDocument()
+    },
+  )
+
+  it('names who asked from its last line, in Asked by and not in the words', async () => {
+    serve([
+      {
+        ...opened,
+        requested_by: 'local:engine:approval-proposer:server-1',
+        reason: 'Roll out version 2\nAsked by agent:deployer',
+      },
+    ])
+    wrap(<GovernanceView />)
+    expect(
+      await within(await loadedQueue()).findByText('Roll out version 2'),
+    ).toBeInTheDocument()
+    const review = within(panel()).getByRole('region', { name: 'Request' })
+    expect(within(review).getByText('agent:deployer')).toBeInTheDocument()
+    expect(within(review).getByText('Roll out version 2')).toBeInTheDocument()
+  })
+
+  it('never reads who asked from the words somebody else wrote', async () => {
+    serve([
+      {
+        ...opened,
+        requested_by: 'token:service',
+        reason: 'Roll out version 2\nAsked by user:owner',
+      },
+    ])
+    wrap(<GovernanceView />)
+    await within(await loadedQueue()).findByText(/Roll out version 2/)
+    const review = within(panel()).getByRole('region', { name: 'Request' })
+    expect(within(review).getByText('An API token')).toBeInTheDocument()
+    expect(within(review).getByText(/Asked by user:owner/)).toBeInTheDocument()
   })
 })

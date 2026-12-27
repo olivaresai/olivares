@@ -12,6 +12,7 @@
     "figures": {
       "components": "Componentes",
       "componentsCaption": "O motor, os seus conectores, as ferramentas de sessão e os servidores MCP desta organização",
+      "componentsCaptionDepartment": "O motor, os seus conectores e as ferramentas de sessão",
       "signature": "Assinatura verificada",
       "sbom": "Com SBOM",
       "vulnerabilities": "Vulnerabilidades",
@@ -128,7 +129,7 @@
     "provenance": "Proveniência",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "SLA de correção",
+    "remediation": "Objetivos de correção",
     "airgap": "Isolamento de rede"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "SLA de correção de CVE",
-    "description": "Objetivos de correção a partir do momento em que existe uma correção a montante para uma vulnerabilidade alcançável nos nossos artefactos distribuídos. Entram em vigor na primeira versão etiquetada.",
+    "title": "Objetivos de correção de CVE",
+    "description": "Objetivos de correção a partir do momento em que existe uma correção a montante para uma vulnerabilidade alcançável nos nossos artefactos distribuídos. Estão em vigor desde a primeira versão assinada. São objetivos da nossa prática de engenharia, não um SLA.",
     "cadenceTitle": "Cadência de velocidade de correção",
     "schedule": "Agenda",
     "columns": {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -86,8 +87,12 @@ func rpmOwner(_, stdout string, exit int) (string, bool) {
 	return strings.TrimSpace(name), false
 }
 
-// apkOwner reads `apk info --who-owns <path>`: «<path> is owned by <pkg>-<version>-r<n>»; an
-// error naming no owner package when none owns it.
+// apkOwned is apk's name for an installed package: <name>-<version>, and -r<n> after it only where
+// the package has a release number. The packages of Olivares AI have none.
+var apkOwned = regexp.MustCompile(`^(.+)-[0-9][^-]*(?:-r[0-9]+)?$`)
+
+// apkOwner reads `apk info --who-owns <path>`: «<path> is owned by <name>-<version>[-r<n>]»; an
+// answer in another form is not taken for a name. When no package owns the path it exits non-zero.
 func apkOwner(_, stdout string, exit int) (string, bool) {
 	if exit != 0 {
 		return "", strings.Contains(stdout, "Could not find owner package")
@@ -96,13 +101,11 @@ func apkOwner(_, stdout string, exit int) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	owner = strings.TrimSpace(strings.SplitN(owner, "\n", 2)[0])
-	// <name>-<version>-r<release>: the name is what precedes the version.
-	parts := strings.Split(owner, "-")
-	if len(parts) >= 3 {
-		owner = strings.Join(parts[:len(parts)-2], "-")
+	m := apkOwned.FindStringSubmatch(strings.TrimSpace(strings.SplitN(owner, "\n", 2)[0]))
+	if m == nil {
+		return "", false
 	}
-	return owner, false
+	return m[1], false
 }
 
 // pacmanOwner reads `pacman -Qqo -- <path>`: the owner's name; exit 1 with «No package owns» when

@@ -499,11 +499,13 @@ export function TabsList({
           assignRef(ref, node)
         }}
         className={cn(
-          // Flat tabs: no track, the selected tab on the selected fill.
-          'relative flex h-8 w-fit max-w-full min-w-0 items-center gap-0.5 rounded-ctl bg-transparent p-0.5',
+          // Flat tabs: no track, the selected tab on the selected fill. The strip scrolls, so it
+          // clips: it holds the 4 px a focus ring needs on every side, and gives the room back
+          // with its margins, so the row stays 32 px high and starts where it did.
+          'relative -mx-0.5 -my-[3px] flex h-[38px] w-fit max-w-[calc(100%+4px)] min-w-0 items-center gap-0.5 rounded-ctl bg-transparent p-1',
           'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           // A VERTICAL list (a section list beside the work): no strip, no rule, rows.
-          'data-[orientation=vertical]:h-auto data-[orientation=vertical]:w-full data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:gap-px data-[orientation=vertical]:rounded-none data-[orientation=vertical]:bg-transparent data-[orientation=vertical]:p-0 data-[orientation=vertical]:overflow-visible',
+          'data-[orientation=vertical]:m-0 data-[orientation=vertical]:h-auto data-[orientation=vertical]:w-full data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:gap-px data-[orientation=vertical]:rounded-none data-[orientation=vertical]:bg-transparent data-[orientation=vertical]:p-0 data-[orientation=vertical]:overflow-visible',
           // Fade the strip at the edge that hides tabs. A mask (not a painted gradient)
           // reads correctly on `background` and `surface` alike.
           overflow === 'start' &&

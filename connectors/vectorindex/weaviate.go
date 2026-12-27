@@ -6,14 +6,17 @@ package vectorindex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -23,17 +26,16 @@ import (
 // objects whose deterministic UUID is derived from the chunk id, then queries are
 // ANN-searched RESTRICTED to the candidate set via a GraphQL where filter.
 //
-// GOVERNANCE FILTER: each object stores the chunk id as a text property "cid".
-// The nearVector query carries a where filter with operator "Or" over individual
-// "Equal" conditions on "cid" (one per candidate). Weaviate applies this as a
-// pre-filter (inverted index on text properties), so the ANN search only
-// considers governance-allowed vectors. This is correct for candidate sets up to
-// the thousands (typical for governance-filtered retrieval); for extremely large
-// sets a backend with native has_id filtering (pgvector, Qdrant) is preferable.
+// GOVERNANCE FILTER: both queries carry a where filter with operator "Or" over one
+// "Equal" condition on the object id per candidate. Weaviate applies it as a
+// pre-filter, so the ANN search only considers governance-allowed vectors. This is
+// correct for candidate sets up to the thousands (typical for governance-filtered
+// retrieval); for extremely large sets a backend with native has_id filtering
+// (pgvector, Qdrant) is preferable. The chunk id itself is the "cid" property.
 //
-// MULTI-TENANCY: if Config.Namespace is set, it is passed as the tenant header
-// (X-Weaviate-Tenant) on every request, enabling Weaviate's native multi-tenant
-// isolation. The collection name is fixed to "KnowledgeAnn" (Weaviate requires
+// MULTI-TENANCY: if Config.Namespace is set, it names the Weaviate tenant: it is
+// created with the collection, passed as the tenant argument of every Get and set on
+// every object. The collection name is fixed to "KnowledgeAnn" (Weaviate requires
 // PascalCase class names).
 type weaviate struct {
 	base       string
@@ -54,7 +56,7 @@ const weaviateCollection = "KnowledgeAnn"
 func openWeaviate(cfg Config) (Backend, error) {
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	tenant := ""
 	if cfg.Namespace != "" && cfg.Namespace != DefaultNamespace {
@@ -91,37 +93,19 @@ func (w *weaviate) Rank(ctx context.Context, query []float32, candidates []Candi
 	}
 
 	// Build GraphQL nearVector query with governance where filter.
-	orConds := make([]map[string]any, len(candidates))
-	for i, c := range candidates {
-		orConds[i] = map[string]any{
-			"path":      []string{"cid"},
-			"operator":  "Equal",
-			"valueText": c.ID,
-		}
-	}
-	var whereFilter map[string]any
-	if len(orConds) == 1 {
-		whereFilter = orConds[0]
-	} else {
-		whereFilter = map[string]any{
-			"operator": "Or",
-			"operands": orConds,
-		}
-	}
-
 	gql := map[string]any{
 		"query": fmt.Sprintf(`{
 			Get {
 				%s(
 					nearVector: {vector: %s}
 					limit: %d
-					where: %s
+					where: %s%s
 				) {
 					cid
 					_additional { id distance }
 				}
 			}
-		}`, w.collection, encodeVector(query), capN(topK), mustJSON(whereFilter)),
+		}`, w.collection, encodeVector(query), capN(topK), weaviateIDFilter(candidates), w.tenantArg()),
 	}
 
 	var resp struct {
@@ -156,7 +140,8 @@ func (w *weaviate) Rank(ctx context.Context, query []float32, candidates []Candi
 }
 
 // ensureCollection creates the Weaviate class with a cosine vectorizer config
-// and the "cid" text property, idempotently. A 422 (class exists) is tolerated.
+// and the "cid" text property, and the configured tenant, idempotently. A 422 (it
+// exists) is tolerated: anything else wrong with either fails the next query.
 func (w *weaviate) ensureCollection(ctx context.Context, dim int) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -186,11 +171,56 @@ func (w *weaviate) ensureCollection(ctx context.Context, dim int) error {
 			return err
 		}
 	}
+	if w.tenant != "" {
+		tenants := []map[string]string{{"name": w.tenant}}
+		if err := w.call(ctx, http.MethodPost, "/v1/schema/"+w.collection+"/tenants", tenants, nil); err != nil {
+			if !strings.Contains(err.Error(), "status 422") {
+				return err
+			}
+		}
+	}
 	w.ready = true
 	if dim > 0 {
 		w.dim = dim
 	}
 	return nil
+}
+
+// weaviateID is the object id of a chunk: the chunk id when it already is a UUID (the
+// module's are), else a UUID derived from it. One chunk is one object, however many
+// times it is written.
+func weaviateID(chunkID string) string {
+	if weaviateUUID.MatchString(chunkID) {
+		return strings.ToLower(chunkID)
+	}
+	h := sha256.Sum256([]byte(chunkID))
+	h[6] = h[6]&0x0f | 0x80 // version 8: a derived id
+	h[8] = h[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+var weaviateUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// weaviateIDFilter is the GraphQL where argument that keeps a query inside the
+// candidate set. It is GraphQL, not JSON: keys and operators carry no quotes.
+func weaviateIDFilter(candidates []Candidate) string {
+	conds := make([]string, len(candidates))
+	for i, c := range candidates {
+		conds[i] = fmt.Sprintf(`{path: ["id"], operator: Equal, valueText: "%s"}`, weaviateID(c.ID))
+	}
+	if len(conds) == 1 {
+		return conds[0]
+	}
+	return "{operator: Or, operands: [" + strings.Join(conds, ", ") + "]}"
+}
+
+// tenantArg is the tenant argument of a Get, or nothing without a tenant. A tenant
+// name is a safeIdent, so it needs no escaping.
+func (w *weaviate) tenantArg() string {
+	if w.tenant == "" {
+		return ""
+	}
+	return ` tenant: "` + w.tenant + `"`
 }
 
 // syncMissing checks which candidate chunk IDs already exist and batch-upserts
@@ -199,35 +229,17 @@ func (w *weaviate) syncMissing(ctx context.Context, candidates []Candidate) erro
 	// Check which IDs exist via a GraphQL aggregate or a batch get. For simplicity
 	// and consistency with the other backends, we do a targeted GraphQL query for
 	// existing cids.
-	orConds := make([]map[string]any, len(candidates))
-	for i, c := range candidates {
-		orConds[i] = map[string]any{
-			"path":      []string{"cid"},
-			"operator":  "Equal",
-			"valueText": c.ID,
-		}
-	}
-	var whereFilter map[string]any
-	if len(orConds) == 1 {
-		whereFilter = orConds[0]
-	} else {
-		whereFilter = map[string]any{
-			"operator": "Or",
-			"operands": orConds,
-		}
-	}
-
 	gql := map[string]any{
 		"query": fmt.Sprintf(`{
 			Get {
 				%s(
 					limit: %d
-					where: %s
+					where: %s%s
 				) {
 					cid
 				}
 			}
-		}`, w.collection, len(candidates), mustJSON(whereFilter)),
+		}`, w.collection, len(candidates), weaviateIDFilter(candidates), w.tenantArg()),
 	}
 	var resp struct {
 		Data struct {
@@ -235,9 +247,17 @@ func (w *weaviate) syncMissing(ctx context.Context, candidates []Candidate) erro
 				Cid string `json:"cid"`
 			} `json:"Get"`
 		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if err := w.call(ctx, http.MethodPost, "/v1/graphql", gql, &resp); err != nil {
 		return err
+	}
+	// A refused probe says nothing about what exists: writing on it would add every
+	// candidate again.
+	if len(resp.Errors) > 0 {
+		return fmt.Errorf("vectorindex: weaviate graphql: %s", resp.Errors[0].Message)
 	}
 	have := make(map[string]bool, len(resp.Data.Get[w.collection]))
 	for _, r := range resp.Data.Get[w.collection] {
@@ -249,6 +269,7 @@ func (w *weaviate) syncMissing(ctx context.Context, candidates []Candidate) erro
 		if !have[c.ID] {
 			obj := map[string]any{
 				"class":      w.collection,
+				"id":         weaviateID(c.ID),
 				"properties": map[string]any{"cid": c.ID},
 				"vector":     c.Vector,
 			}
@@ -261,7 +282,25 @@ func (w *weaviate) syncMissing(ctx context.Context, candidates []Candidate) erro
 	if len(objects) == 0 {
 		return nil
 	}
-	return w.call(ctx, http.MethodPost, "/v1/batch/objects", map[string]any{"objects": objects}, nil)
+	// The batch answers 200 and reports each object's own failure in its result.
+	var written []struct {
+		Result struct {
+			Errors struct {
+				Error []struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			} `json:"errors"`
+		} `json:"result"`
+	}
+	if err := w.call(ctx, http.MethodPost, "/v1/batch/objects", map[string]any{"objects": objects}, &written); err != nil {
+		return err
+	}
+	for _, o := range written {
+		if e := o.Result.Errors.Error; len(e) > 0 {
+			return fmt.Errorf("vectorindex: weaviate did not store a vector: %s", e[0].Message)
+		}
+	}
+	return nil
 }
 
 // call issues one JSON request to Weaviate and decodes the response.
@@ -283,9 +322,6 @@ func (w *weaviate) call(ctx context.Context, method, path string, body, out any)
 	if w.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+w.apiKey)
 	}
-	if w.tenant != "" {
-		req.Header.Set("X-Weaviate-Tenant", w.tenant)
-	}
 	resp, err := w.doer.Do(req)
 	if err != nil {
 		return fmt.Errorf("vectorindex: weaviate %s %s: %w", method, path, err)
@@ -303,14 +339,4 @@ func (w *weaviate) call(ctx context.Context, method, path string, body, out any)
 		return fmt.Errorf("vectorindex: weaviate decode %s: %w", path, err)
 	}
 	return nil
-}
-
-// mustJSON marshals v to a JSON string, panicking on error (only used for
-// compile-time-safe map literals in GraphQL query interpolation).
-func mustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic("vectorindex: mustJSON: " + err.Error())
-	}
-	return string(b)
 }

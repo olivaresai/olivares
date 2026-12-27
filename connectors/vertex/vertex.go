@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
@@ -53,7 +54,7 @@ func (s *Source) Descriptor() sdk.Descriptor { return descriptor() }
 // Gather emits only what needs no Google credential (a no-auth cost export). A malformed
 // inline service-account key surfaces here, before Gather (per the SDK contract).
 func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
-	s.client = &http.Client{Timeout: defaultTimeout}
+	s.client = &http.Client{Timeout: defaultTimeout, Transport: keyguard.Transport(nil)}
 	c, err := loadConfig(cfg, s.client)
 	if err != nil {
 		return err
@@ -163,7 +164,7 @@ func (s *Source) httpClient() *http.Client {
 	if s.client != nil {
 		return s.client
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return &http.Client{Timeout: defaultTimeout, Transport: keyguard.Transport(nil)}
 }
 
 // getURL issues one Bearer-authorized GET to an absolute URL and decodes the JSON

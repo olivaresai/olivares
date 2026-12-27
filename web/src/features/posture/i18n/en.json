@@ -8,7 +8,10 @@
     "unconfined": "Sessions are not confined to their folder on this host: they can read what the engine user can.",
     "refused": "Sessions cannot start here: {{reason}}. Enable Landlock, then run olivares doctor.",
     "native": "Sessions run as processes of this host. No container runtime was found, so a session cannot be put in a container here.",
-    "container": "Sessions run as processes of this host by default, and in a container of their own when a session asks for one."
+    "container": "Sessions run as processes of this host by default, and in a container of their own when a session asks for one.",
+    "mountsRefused": "This host refuses the read-only mounts of a session ({{reason}}), so Landlock alone keeps it from what it may not write. With two or more people on this server, no session starts.",
+    "mountsUnanswered": "The engine could not try the read-only mounts of a session ({{reason}}): no session starts until it can.",
+    "processViewRefused": "This host gives a session no view of only its own processes ({{reason}}): with two or more people on this server, no session, terminal or SFTP session starts."
   },
   "ceilings": {
     "name": "Session ceilings",
@@ -97,5 +100,12 @@
     "unknown": "The blocks cannot be listed from this view of the ledger.",
     "by": "{{point}} · {{actor}}",
     "unnamed": "A tool call the record does not name"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "Sessions cannot start on this server yet",
+    "noSession": "The engine could not set up what a session needs here ({{reason}}).",
+    "secondPersonTitle": "With two or more people, no session starts on this server",
+    "secondPerson": "Its host refuses what keeps one person's programs apart from another's ({{reason}}), so no session, terminal or SFTP session starts.",
+    "remedy": "To allow it: {{remedy}}."
   }
 }

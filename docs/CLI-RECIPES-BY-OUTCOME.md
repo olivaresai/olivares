@@ -405,9 +405,9 @@ what you add when a rule needs attributes a tool-name match cannot express.
 
 ```sh
 # The PDP overlay: validate and dry-run a candidate BEFORE it can deny anything.
-# request.json is the request to decide: principal{kind,id}, permission, resource{kind,id,sensitivity}.
+# request.json is the request to decide: principal{kind,id}, permission, resource{kind,id,extra}.
 olivares hookpep validate --engine cedar --file policy.cedar
-echo '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}' > request.json
+echo '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}' > request.json
 olivares hookpep dry-run --engine cedar --file policy.cedar --request-file request.json
 
 # Business: author and activate Cedar. Community can inspect stored policies.
@@ -556,9 +556,9 @@ olivares provider test prv_123
 olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent workspace ls -o json
 
-# 3. Optional: register a profile bound to that provider.
-olivares agent profile create --driver claude \
-  --config-home /home/ops/.claude --user-home /home/ops --name "Claude (ops)" \
+# 3. Optional: register a profile bound to that provider. The server makes its homes; an
+#    administrator of the organization may name others with --config-home and --user-home.
+olivares agent profile create --driver claude --name "Claude (ops)" \
   --auth-source managed_injection --provider prv_123
 
 # 4. Launch. --workspace takes the workspace_ref from step 2; --provider-profile,
@@ -702,8 +702,9 @@ olivares eventing dead-letters redeliver --tenant $TENANT --data-dir $DATA --id 
 **Two refusals you will meet on the way, and both are the product working.** A
 subscription may only point where the deployment's **egress ceiling** permits, with a
 policy in force, an unlisted host is refused at authoring time with `endpoint: endpoint
-host is not allowed`, and a loopback destination additionally needs
-`OLIVARES_EVENTING_ALLOW_LOOPBACK`. The ceiling lives in operator config
+<address> is not permitted by the operator's egress policy`, and a loopback destination
+additionally needs `OLIVARES_EVENTING_ALLOW_LOOPBACK`. A receiver on a private address
+needs a `cidr` rule that covers it. The ceiling lives in operator config
 (`OLIVARES_EVENTING_EGRESS_POLICY`) precisely so the tenant role that creates
 subscriptions cannot widen it. The file is small, and `allow` present-but-empty is an
 authored **deny-all**, the way to mean "unconstrained" is to omit the entry:

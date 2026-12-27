@@ -605,8 +605,18 @@ var (
 	ErrCommunicationPlanChanged = errors.New("communication publish plan changed")
 )
 
+// communicationFault is a communication refusal with what was wrong in it. detail names a
+// field or a rule of the request and never quotes stored content.
+type communicationFault struct {
+	base   error
+	detail string
+}
+
+func (e *communicationFault) Error() string { return e.base.Error() + ": " + e.detail }
+func (e *communicationFault) Unwrap() error { return e.base }
+
 func communicationError(base error, format string, args ...any) error {
-	return fmt.Errorf("%w: %s", base, fmt.Sprintf(format, args...))
+	return &communicationFault{base: base, detail: fmt.Sprintf(format, args...)}
 }
 
 func oneOf[T ~string](value T, allowed ...T) bool {
@@ -766,12 +776,12 @@ func (r CommunicationSubjectRef) Validate() error {
 	}
 	if r.Kind == SubjectSession {
 		if !validCanonicalCommunicationSID(r.Ref) {
-			return communicationError(ErrInvalidCommunicationModel, "non-canonical session subject")
+			return communicationError(ErrInvalidCommunicationModel, "a session ref must be its full id, osn_ and a UUID")
 		}
 		return nil
 	}
 	if !validCanonicalCommunicationID(model.ID(r.Ref)) {
-		return communicationError(ErrInvalidCommunicationModel, "non-canonical subject ref")
+		return communicationError(ErrInvalidCommunicationModel, "a ref must be the id of a person, an agent or a group, a UUID without a prefix")
 	}
 	return nil
 }
@@ -782,12 +792,12 @@ func (r RecipientRef) Validate() error {
 	}
 	if r.Kind == RecipientSession {
 		if !validCanonicalCommunicationSID(r.Ref) {
-			return communicationError(ErrInvalidCommunicationModel, "non-canonical session recipient")
+			return communicationError(ErrInvalidCommunicationModel, "a session ref must be its full id, osn_ and a UUID")
 		}
 		return nil
 	}
 	if !validCanonicalCommunicationID(model.ID(r.Ref)) {
-		return communicationError(ErrInvalidCommunicationModel, "non-canonical recipient ref")
+		return communicationError(ErrInvalidCommunicationModel, "a recipient ref must be the id of a person or an agent, a UUID without a prefix")
 	}
 	return nil
 }
@@ -880,9 +890,21 @@ func ValidateChannel(channel Channel) error {
 	if err := validateMutableCommunicationEntity(channel.MutableCommunicationEntity); err != nil {
 		return err
 	}
-	if !boundedToken(channel.Slug, 128) || !boundedText(channel.Name, 1, 256) ||
-		(channel.Description != "" && !boundedText(channel.Description, 1, 4096)) ||
-		!channel.Kind.Valid() || !channel.State.Valid() || !channel.Sensitivity.Valid() ||
+	switch {
+	case !boundedToken(channel.Slug, 128):
+		return communicationError(ErrInvalidCommunicationModel, "slug must be 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or a digit")
+	case !boundedText(channel.Name, 1, 256):
+		return communicationError(ErrInvalidCommunicationModel, "name must be 1 to 256 bytes")
+	case channel.Description != "" && !boundedText(channel.Description, 1, 4096):
+		return communicationError(ErrInvalidCommunicationModel, "description must be at most 4096 bytes")
+	case !channel.Kind.Valid():
+		return communicationError(ErrInvalidCommunicationModel, "kind must be coordination, work, incident, announcement or private")
+	case channel.MaxFanout < 1:
+		return communicationError(ErrInvalidCommunicationModel, "max_fanout must be 1 or more")
+	case channel.MaxAutomationDepth < 0:
+		return communicationError(ErrInvalidCommunicationModel, "max_automation_depth must be 0 or more")
+	}
+	if !channel.Kind.Valid() || !channel.State.Valid() || !channel.Sensitivity.Valid() ||
 		!channel.ContentProtection.Valid() || channel.ProtectionGeneration < 1 ||
 		!channel.DefaultAckPolicy.Valid() || !channel.DefaultWake.Valid() || channel.DefaultWake == WakeInherit ||
 		channel.MaxFanout < 1 || channel.MaxAutomationDepth < 0 || channel.ACLRevision < 1 ||
@@ -892,11 +914,11 @@ func ValidateChannel(channel Channel) error {
 	}
 	if channel.Sensitivity == ChannelRestricted &&
 		channel.ContentProtection != ContentProtectionApplicationSealed {
-		return communicationError(ErrInvalidCommunicationModel, "restricted Channel is not application-sealed")
+		return communicationError(ErrInvalidCommunicationModel, "a restricted channel needs content_protection application_sealed")
 	}
 	if (channel.DefaultAckPolicy == AckPolicyNone) != (channel.DefaultAckTimeoutMS == 0) ||
 		channel.DefaultAckTimeoutMS < 0 {
-		return communicationError(ErrInvalidCommunicationModel, "invalid Channel default Ack timeout")
+		return communicationError(ErrInvalidCommunicationModel, "default_ack_timeout_ms must be above 0 when default_ack_policy asks for an acknowledgement, and 0 when it is none")
 	}
 	return nil
 }
@@ -930,11 +952,11 @@ func ValidateChannelUpdate(before, after Channel) error {
 	protectionChanged := before.Sensitivity != after.Sensitivity ||
 		before.ContentProtection != after.ContentProtection
 	if before.Sensitivity == ChannelRestricted && after.Sensitivity != ChannelRestricted {
-		return communicationError(ErrInvalidCommunicationTransition, "Channel sensitivity decreased")
+		return communicationError(ErrInvalidCommunicationTransition, "a restricted channel cannot become internal again")
 	}
 	if before.ContentProtection == ContentProtectionApplicationSealed &&
 		after.ContentProtection != ContentProtectionApplicationSealed {
-		return communicationError(ErrInvalidCommunicationTransition, "Channel content protection decreased")
+		return communicationError(ErrInvalidCommunicationTransition, "sealed content protection cannot be turned off")
 	}
 	wantGeneration := before.ProtectionGeneration
 	if protectionChanged {
@@ -950,10 +972,17 @@ func ValidateChannelGrant(grant ChannelGrant) error {
 	if err := validateMutableCommunicationEntity(grant.MutableCommunicationEntity); err != nil {
 		return err
 	}
-	if !validCanonicalCommunicationID(grant.ChannelID) || grant.Subject.Validate() != nil ||
-		grant.Generation < 1 || (!grant.CanRead && !grant.CanWrite && !grant.CanAdmin) ||
+	if err := grant.Subject.Validate(); err != nil {
+		return err
+	}
+	switch {
+	case !grant.CanRead && !grant.CanWrite && !grant.CanAdmin:
+		return communicationError(ErrInvalidCommunicationModel, "a grant needs at least one of can_read, can_write or can_admin")
+	case grant.ExpiresAt != nil && !grant.ExpiresAt.After(grant.CreatedAt):
+		return communicationError(ErrInvalidCommunicationModel, "a grant's expires_at must be in the future")
+	}
+	if !validCanonicalCommunicationID(grant.ChannelID) || grant.Generation < 1 ||
 		!grant.State.Valid() || grant.GrantedBy.Validate() != nil ||
-		(grant.ExpiresAt != nil && !grant.ExpiresAt.After(grant.CreatedAt)) ||
 		(grant.SupersedesID != "" && (!validCanonicalCommunicationID(grant.SupersedesID) ||
 			grant.SupersedesID == grant.ID)) ||
 		((grant.Generation == 1) != (grant.SupersedesID == "")) {

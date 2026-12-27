@@ -151,6 +151,8 @@ new_box() {
 	ln -s /proc "$box/proc"   # r4: /proc is rewritten; a cell may replace the link
 	printf 'disabled\n' >"$box/state/enabled"
 	printf 'inactive\n' >"$box/state/active"
+	printf 'disabled\n' >"$box/state/path-enabled"
+	printf 'inactive\n' >"$box/state/path-active"
 	printf 'no\n' >"$box/state/rc-default"
 	# The pair the engine's first start publishes (the systemctl stub writes it at enable --now): leaf, then its authority.
 	{ printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'leaf certificate bytes' | base64)"
@@ -165,12 +167,33 @@ S="$OLIVARES_TEST_BOX/state"
 printf 'systemctl %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
 now=no
 verb=
+unit=olivares
 for a in "$@"; do
-  case "$a" in --now) now=yes ;; --*) ;; *) [ -z "$verb" ] && verb=$a ;; esac
+  case "$a" in
+    --now) now=yes ;;
+    --*) ;;
+    *)
+      if [ -z "$verb" ]; then verb=$a
+      else unit=$a; fi ;;
+  esac
 done
-en=$(cat "$S/enabled"); ac=$(cat "$S/active")
+if [ "$unit" = olivares-edition-switch.path ]; then
+  EF="$S/path-enabled"; AF="$S/path-active"
+else
+  EF="$S/enabled"; AF="$S/active"
+fi
+en=$(cat "$EF" 2>/dev/null || echo disabled)
+ac=$(cat "$AF" 2>/dev/null || echo inactive)
 case "$verb" in
   daemon-reload) exit 0 ;;
+  reset-failed)
+    for a in "$@"; do
+      case "$a" in
+        olivares-edition-switch.path) [ "$(cat "$S/path-active" 2>/dev/null || true)" = failed ] && echo inactive >"$S/path-active" ;;
+        olivares) [ "$(cat "$S/active" 2>/dev/null || true)" = failed ] && echo inactive >"$S/active" ;;
+      esac
+    done
+    exit 0 ;;
   is-enabled) echo "$en"; case "$en" in enabled|enabled-runtime|linked|static|indirect) exit 0 ;; esac; exit 1 ;;
   is-active) echo "$ac"; [ "$ac" = active ] || exit 3 ;;
   # state/system-state names what a booted host answers (running, degraded, offline...); without it the
@@ -178,20 +201,22 @@ case "$verb" in
   is-system-running) if [ -f "$S/system-state" ]; then st=$(cat "$S/system-state"); echo "$st"; [ "$st" = running ]; else [ ! -f "$S/systemd-not-running" ]; fi ;;
   disable)
     # A host where systemctl cannot stop the unit (no systemd as PID 1: a container, WSL).
-    [ ! -f "$S/stop-fails" ] || { echo "Removed /etc/systemd/system/multi-user.target.wants/olivares.service." >&2; echo "System has not been booted with systemd as init system (PID 1). Can't operate." >&2; exit 1; }
-    case "$en" in enabled|linked) echo disabled >"$S/enabled" ;; esac; [ $now = yes ] && echo inactive >"$S/active"; exit 0 ;;
+    [ "$unit" != olivares ] || [ ! -f "$S/stop-fails" ] || { echo "Removed /etc/systemd/system/multi-user.target.wants/olivares.service." >&2; echo "System has not been booted with systemd as init system (PID 1). Can't operate." >&2; exit 1; }
+    case "$en" in enabled|linked) echo disabled >"$EF" ;; esac; [ $now = yes ] && echo inactive >"$AF"; exit 0 ;;
   enable) [ "$en" = masked ] && { echo "Unit file is masked." >&2; exit 1; }
-    [ ! -f "$S/enable-fails" ] || { echo "Failed to enable unit: olivares.service." >&2; exit 1; }
-    echo enabled >"$S/enabled"; [ $now = yes ] && echo active >"$S/active"
+    [ "$unit" != olivares ] || [ ! -f "$S/enable-fails" ] || { echo "Failed to enable unit: olivares.service." >&2; exit 1; }
+    echo enabled >"$EF"; [ $now = yes ] && echo active >"$AF"
     # The engine's first start writes its served pair and local authority (state/ca.pem) unless a pair is already
     # there (an operator's); a cell may model state/start-fails (the unit fails after enable --now returned) or
     # state/ca-after SECONDS (the start writes the authority that long after enable --now returned: a slow or busy host).
-    T="$OLIVARES_TEST_BOX/var/lib/olivares/public/tls.crt"
-    if [ $now = yes ] && [ -f "$S/start-fails" ]; then echo failed >"$S/active"
-    elif [ $now = yes ] && [ -f "$S/ca.pem" ] && [ ! -s "$T" ]; then
-      if [ -f "$S/ca-after" ]; then
-        ( sleep "$(cat "$S/ca-after")"; mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T" ) </dev/null >/dev/null 2>&1 &
-      else mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T"; fi
+    if [ "$unit" = olivares ]; then
+      T="$OLIVARES_TEST_BOX/var/lib/olivares/public/tls.crt"
+      if [ $now = yes ] && [ -f "$S/start-fails" ]; then echo failed >"$AF"
+      elif [ $now = yes ] && [ -f "$S/ca.pem" ] && [ ! -s "$T" ]; then
+        if [ -f "$S/ca-after" ]; then
+          ( sleep "$(cat "$S/ca-after")"; mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T" ) </dev/null >/dev/null 2>&1 &
+        else mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T"; fi
+      fi
     fi
     exit 0 ;;
   # state/start-fails: the start job fails, as systemctl reports it.
@@ -199,19 +224,21 @@ case "$verb" in
   # /proc/<pid>/exe is the kernel's own answer); a start or restart replaces it by state/main-pid-next,
   # the engine that start runs, or by none (MainPID 0).
   start|restart|reload-or-restart) [ "$en" = masked ] && { echo "Unit is masked." >&2; exit 1; }
-    [ ! -f "$S/start-fails" ] || { echo failed >"$S/active"; echo "Job for olivares.service failed." >&2; exit 1; }
-    if [ -f "$S/main-pid-next" ]; then /usr/bin/mv -f "$S/main-pid-next" "$S/main-pid"; else /usr/bin/rm -f "$S/main-pid"; fi
-    echo active >"$S/active" ;;
+    [ "$unit" != olivares ] || [ ! -f "$S/start-fails" ] || { echo failed >"$AF"; echo "Job for olivares.service failed." >&2; exit 1; }
+    if [ "$unit" = olivares ]; then
+      if [ -f "$S/main-pid-next" ]; then /usr/bin/mv -f "$S/main-pid-next" "$S/main-pid"; else /usr/bin/rm -f "$S/main-pid"; fi
+    fi
+    echo active >"$AF" ;;
   show) [ "$*" = "show -p MainPID --value olivares" ] || { echo "systemctl stub: unmodelled show $*" >&2; exit 1; }
     if [ "$ac" = active ] && [ -f "$S/main-pid" ]; then cat "$S/main-pid"; else echo 0; fi ;;
   try-restart|condrestart)
     [ "$en" = masked ] && exit 1
-    [ ! -f "$S/restart-fails" ] || { echo failed >"$S/active"; exit 1; }
+    [ ! -f "$S/restart-fails" ] || { echo failed >"$AF"; exit 1; }
     [ -f "$S/allow-no-snapshot" ] || [ -s "$OLIVARES_TEST_BOX/var/lib/olivares-package/upgrade-snapshot" ] || exit 1
     exit 0 ;;
-  stop) echo inactive >"$S/active" ;;
-  mask) echo masked >"$S/enabled"; [ $now = yes ] && echo inactive >"$S/active"; exit 0 ;;
-  unmask) [ "$en" = masked ] && echo disabled >"$S/enabled"; exit 0 ;;
+  stop) echo inactive >"$AF" ;;
+  mask) echo masked >"$EF"; [ $now = yes ] && echo inactive >"$AF"; exit 0 ;;
+  unmask) [ "$en" = masked ] && echo disabled >"$EF"; exit 0 ;;
   *) echo "systemctl stub: unmodelled verb $verb" >&2; exit 1 ;;
 esac
 STUB
@@ -299,6 +326,11 @@ STUB
 	# that fails is a plain error, exit 1, as stopServiceWithOps returns it.
 	cat >"$box/usr/bin/olivares" <<'STUB'
 #!/bin/sh
+if [ "$*" = version ]; then
+  # A read: no line in calls. state/version holds the version this cell installs.
+  echo "olivares $(cat "$OLIVARES_TEST_BOX/state/version" 2>/dev/null || echo 9.9.9) Olivares AI Community (commit 0, built 0, linux/amd64)"
+  exit 0
+fi
 printf 'olivares %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
 # __place-install-manifest STAGE TARGET: the model of the product's placement helper, which writes a
 # temporary file inside TARGET's directory and renames it there, then prints the placed inode and
@@ -336,10 +368,22 @@ case "$2" in
 esac
 exit 0
 STUB
-	# dpkg-query reports the installed version this cell sets; dpkg only compares versions.
+	# dpkg-query reports the installed version this cell sets, and the control file that declares the package's trigger
+	# (state/trigger-declared); dpkg only compares versions; dpkg-trigger records what was activated.
+	cat >"$box/bin/dpkg-trigger" <<'STUB'
+#!/bin/sh
+printf 'dpkg-trigger %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ ! -f "$OLIVARES_TEST_BOX/state/dpkg-trigger-fails" ] || exit 2
+[ "$1 $#" = "--no-await 2" ] || { echo "dpkg-trigger stub: unmodelled $*" >&2; exit 2; }
+printf '%s\n' "$2" >"$OLIVARES_TEST_BOX/state/triggered"
+STUB
 	cat >"$box/bin/dpkg-query" <<'STUB'
 #!/bin/sh
 printf 'dpkg-query %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+if [ "$1" = --control-path ]; then
+  [ ! -f "$OLIVARES_TEST_BOX/state/trigger-declared" ] || echo "/var/lib/dpkg/info/$2.$3"
+  exit 0
+fi
 [ -f "$OLIVARES_TEST_BOX/state/dpkg-version" ] || exit 1
 cat "$OLIVARES_TEST_BOX/state/dpkg-version"
 STUB
@@ -539,13 +583,35 @@ run() {
 	k=$(($(find "$box/out" -name '*.rc' | wc -l) + 1))
 	rewrite "$dir/$name" "$box/sut/$side-$name" "$box" || could_not_look "could not stage $side $name"
 	printf '== %s %s %s\n' "$side" "$name" "$*" >>"$box/calls"
+	local _env=()
+	[[ -z "$run_env" ]] || read -ra _env <<<"$run_env"
 	set +e
-	env OLIVARES_TEST_BOX="$box" PATH="$box/bin:${sys_path:-/usr/bin:/bin}" ${run_env:+"$run_env"} \
+	env OLIVARES_TEST_BOX="$box" PATH="$box/bin:${sys_path:-/usr/bin:/bin}" "${_env[@]}" \
 		${run_timeout:+timeout "$run_timeout"} ${run_sh:-sh} "$box/sut/$side-$name" "$@" >"$box/out/$k.stdout" 2>"$box/out/$k.stderr"
 	last_rc=$?
 	set -e
 	printf '%s\n' "$last_rc" >"$box/out/$k.rc"
 	last_out="$box/out/$k"
+}
+# fresh FORMAT: a fresh install as the package manager runs it, to its last script: the deb's configure step and then the
+# trigger it activated, the rpm's %post and then its %posttrans, the apk's post-install. $last_out holds the output of
+# both, in order, and $final_out that of the last script: what the person still has on the screen.
+fresh() {
+	local first= k
+	case "$1" in
+	deb)
+		: >"$box/state/trigger-declared"
+		run new postinstall.sh configure ''; first=$last_out
+		if [[ "$last_rc" -eq 0 && -f "$box/state/triggered" ]]; then run new postinstall.sh triggered "$(cat "$box/state/triggered")"; fi ;;
+	rpm)
+		run new postinstall.sh 1; first=$last_out
+		if [[ "$last_rc" -eq 0 ]]; then run new rpm-posttrans.sh 1; fi ;;
+	apk) run new postinstall.sh 1.0.0-r0; first=$last_out ;;
+	esac
+	final_out=$last_out
+	[[ "$first" != "$last_out" ]] || return 0
+	for k in stdout stderr; do cat "$first.$k" "$final_out.$k" >"$box/out/fresh.$k"; done
+	last_out="$box/out/fresh"
 }
 # Every service-changing call. Read-only queries (is-enabled, is-active, status) and
 # daemon-reload are not in this set.
@@ -1047,7 +1113,7 @@ for fmt in deb rpm apk; do
 	case_id="install notice $fmt"
 	new_box "notice-install-$fmt"
 	ship "$fmt"
-	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; apk) run new postinstall.sh 1.0.0-r0 ;; esac
+	fresh "$fmt"
 	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
 	# deb and rpm send the person to the command that mints the token (the journal never shows it); apk to its log.
 	elif ! grep -Fq 'Olivares AI installed' "$last_out.stdout" ||
@@ -1095,7 +1161,7 @@ step6_install() { # FORMAT SYSTEM-STATE ENABLED → runs the new install in a fr
 	ship "$1"
 	printf '%s\n' "$2" >"$box/state/system-state"
 	printf '%s\n' "$3" >"$box/state/enabled"
-	case "$1" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	fresh "$1"
 }
 for fmt in deb rpm; do
 	case_id="step6 $fmt new install on a running systemd host starts the service"
@@ -1124,11 +1190,11 @@ for fmt in deb rpm; do
 	printf 'running\n' >"$box/state/system-state"
 	ca_pem >"$box/state/ca.pem"
 	printf '12\n' >"$box/state/ca-after"
-	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	fresh "$fmt"
 	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
 	elif ! grep -Fq "Certificate authority SHA-256:  $want_ca_fp" "$last_out.stdout"; then
 		not_ok "$case_id: no CA fingerprint line: $(tr '\n' '|' <"$last_out.stdout")"
-	elif ! grep -Fq "Waiting for the server's certificate authority" "$last_out.stdout"; then not_ok "$case_id: the wait is not said"
+	elif ! grep -Fq "waiting for the server's certificate authority" "$last_out.stdout"; then not_ok "$case_id: the wait is not said"
 	else ok "$case_id"; fi
 done
 for fmt in deb rpm; do
@@ -1138,7 +1204,7 @@ for fmt in deb rpm; do
 	printf 'running\n' >"$box/state/system-state"
 	: >"$box/state/start-fails"
 	started=$SECONDS
-	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	fresh "$fmt"
 	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
 	elif (( SECONDS - started > 5 )); then not_ok "$case_id: waited $((SECONDS - started)) s for a service that is not running"
 	elif grep -Fq 'Certificate authority SHA-256:  ' "$last_out.stdout"; then not_ok "$case_id: printed a fingerprint it never read"
@@ -1152,10 +1218,10 @@ ship rpm
 printf 'running\n' >"$box/state/system-state"
 mkdir -p "$box/var/lib/olivares/public"
 ca_pem leaf-only >"$box/var/lib/olivares/public/tls.crt"
-run new postinstall.sh 1
+fresh rpm
 if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
-elif grep -Eq 'Certificate authority SHA-256|Waiting for the server|/trust' "$last_out.stdout"; then
-	not_ok "$case_id: $(grep -E 'Certificate authority SHA-256|Waiting for the server|/trust' "$last_out.stdout" | head -1)"
+elif grep -Eq 'Certificate authority SHA-256|waiting for the server|/trust' "$last_out.stdout"; then
+	not_ok "$case_id: $(grep -E 'Certificate authority SHA-256|waiting for the server|/trust' "$last_out.stdout" | head -1)"
 else ok "$case_id"; fi
 case_id="step6 deb new install in a container build (is-system-running offline) starts nothing"
 step6_install deb offline disabled
@@ -1217,7 +1283,7 @@ fw_install() { # FORMAT FIREWALLD SERVICE UFW RULE [LOADED] → a new install on
 	ship "$1"
 	printf 'running\n' >"$box/state/system-state"
 	firewall_stubs "$2" "$3" "$4" "$5" "${6:-}"
-	case "$1" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	fresh "$1"
 }
 fw_upgrade() { # FORMAT LOADED → an upgrade (from a version that shipped no firewalld service) under a running firewalld
 	new_box "fw-up-$1-$2"
@@ -1293,6 +1359,166 @@ for fmt in rpm deb; do
 	elif grep -Eq 'firewall-cmd|ufw allow' "$last_out.stdout"; then not_ok "$case_id: a notice with no firewall"
 	else ok "$case_id"; fi
 done
+
+# --- 3e. what a person needs next is the last thing the package prints, in its last script: the output of other
+# packages' triggers and scripts comes before it.
+token_line='One-time setup token \(the journal never shows it\):  sudo olivares first-boot --data-dir=[^ ]*/var/lib/olivares --new-token$'
+address_line='Open from another machine:  https://[^ /]+:8443/setup$'
+last_two_problem() { # OUTFILE: what is wrong with its last two lines, nothing when they are the address and the command
+	if ! tail -n 2 "$1" | head -n 1 | grep -Eq "$address_line"; then echo "the line before the last is not the address: $(tail -n 2 "$1" | head -n 1)"
+	elif ! tail -n 1 "$1" | grep -Eq "$token_line"; then echo "the last line is not the token command: $(tail -n 1 "$1")"
+	fi
+}
+for fmt in deb rpm; do
+	for host in running offline; do
+		case_id="next steps $fmt ($host): the address and the token command are the last lines of the last script"
+		new_box "next-$fmt-$host"
+		ship "$fmt"
+		printf '%s\n' "$host" >"$box/state/system-state"
+		firewall_stubs running no absent no
+		ca_pem >"$box/state/ca.pem"
+		fresh "$fmt"
+		if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+		elif [[ "$final_out" == "$last_out" ]]; then not_ok "$case_id: the package has no last script that prints them"
+		elif problem=$(last_two_problem "$final_out.stdout") && [[ -n "$problem" ]]; then not_ok "$case_id: $problem"
+		elif [[ "$(grep -Ec "$token_line" "$last_out.stdout")" != 1 ]]; then not_ok "$case_id: the command is printed twice"
+		elif [[ -e "$box/run/olivares.pkg-next-steps" ]]; then not_ok "$case_id: the kept message was left in /run"
+		else ok "$case_id"; fi
+	done
+done
+# The printed address is one that another machine can open. The bare host name is not: no other machine knows it.
+ip_stub() { # V4 V6: `ip route get` answers with these source addresses; empty for no route
+	cat >"$box/bin/ip" <<STUB
+#!/bin/sh
+case "\$*" in
+  '-4 route get 192.0.2.1') [ -n '$1' ] || { echo 'RTNETLINK answers: Network is unreachable' >&2; exit 2; }
+    printf '192.0.2.1 via 198.51.100.1 dev eth0 src %s uid 0 \n    cache \n' '$1' ;;
+  '-6 route get 2001:db8::1') [ -n '$2' ] || { echo 'RTNETLINK answers: Network is unreachable' >&2; exit 2; }
+    printf '2001:db8::1 from :: via fe80::1 dev eth0 proto ra src %s metric 100 pref medium\n' '$2' ;;
+  *) echo "ip stub: unmodelled $*" >&2; exit 1 ;;
+esac
+STUB
+	chmod 0755 "$box/bin/ip"
+}
+for fmt in deb rpm; do
+	case_id="next steps $fmt: the address is the machine's own on its network, not its bare name"
+	new_box "next-address-$fmt"
+	ship "$fmt"
+	printf 'running\n' >"$box/state/system-state"
+	ip_stub 198.51.100.7 2001:db8:5::7
+	fresh "$fmt"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif ! grep -Fxq '  Open from another machine:  https://198.51.100.7:8443/setup' "$last_out.stdout"; then
+		not_ok "$case_id: $(grep -F 'Open from another machine' "$last_out.stdout")"
+	else ok "$case_id"; fi
+done
+console_host_of() { sed -n '/^console_host() {$/,/^}$/p' "$root/$1"; }
+case_id="next steps: every script that prints an address has the same console_host, and prints no other name"
+address_scripts="packaging/nfpm/postinstall.sh packaging/nfpm/archlinux-postinstall.sh scripts/install.sh scripts/install-service.sh"
+problem=
+[[ -n "$(console_host_of packaging/nfpm/postinstall.sh)" ]] || problem="postinstall.sh has none"
+for script in $address_scripts; do
+	[[ "$(console_host_of "$script")" == "$(console_host_of packaging/nfpm/postinstall.sh)" ]] || problem+=" $script differs;"
+	! sed '/^console_host() {$/,/^}$/d' "$root/$script" | grep -Eq '^[^#]*(hostname -f|uname -n)' || problem+=" $script prints a host name itself;"
+done
+if [[ -n "$problem" ]]; then not_ok "$case_id: $problem"; else ok "$case_id"; fi
+while IFS='|' read -r says v4 v6 want; do
+	case_id="next steps: console_host with $says"
+	new_box "address-${says// /-}"
+	ip_stub "$v4" "$v6"
+	printf '#!/bin/sh\necho server7\n' >"$box/bin/hostname"; chmod 0755 "$box/bin/hostname"
+	got=$(PATH="$box/bin:/usr/bin:/bin" sh -eu -c "$(console_host_of packaging/nfpm/postinstall.sh)
+console_host") || got="rc $?"
+	if [[ "$got" == "$want" ]]; then ok "$case_id: $want"; else not_ok "$case_id: '$got', want '$want'"; fi
+done <<'ADDRESSES'
+IPv4 and IPv6|198.51.100.7|2001:db8:5::7|198.51.100.7
+IPv6 alone||2001:db8:5::7|[2001:db8:5::7]
+no route|||server7
+only link-local IPv6||fe80::7|server7
+only loopback|127.0.0.1|::1|server7
+only link-local IPv4|169.254.3.7||server7
+link-local IPv4 and IPv6|169.254.3.7|2001:db8:5::7|[2001:db8:5::7]
+ADDRESSES
+# Without the trigger (a deb built without it, or dpkg-trigger failing) the configure step prints the message itself.
+for how in undeclared failing; do
+	case_id="next steps deb, trigger $how: the configure step prints them"
+	new_box "next-deb-$how"
+	ship deb
+	printf 'running\n' >"$box/state/system-state"
+	[[ "$how" == undeclared ]] || : >"$box/state/trigger-declared"
+	[[ "$how" == undeclared ]] || : >"$box/state/dpkg-trigger-fails"
+	run new postinstall.sh configure ''
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif problem=$(last_two_problem "$last_out.stdout") && [[ -n "$problem" ]]; then not_ok "$case_id: $problem"
+	elif [[ -e "$box/run/olivares.pkg-next-steps" ]]; then not_ok "$case_id: the kept message was left in /run"
+	else ok "$case_id"; fi
+done
+case_id="next steps: a link at the kept message is not followed, and an upgrade drops a message left behind"
+new_box next-link
+ship deb
+printf 'private\n' >"$box/victim"
+ln -s "$box/victim" "$box/run/olivares.pkg-next-steps"
+run new postinstall.sh triggered olivares-next-steps; r1=$last_rc
+a=$(cat "$last_out.stdout")
+rm -f "$box/run/olivares.pkg-next-steps"
+if seed_install rpm new; then
+	printf 'stale\n' >"$box/run/olivares.pkg-next-steps"
+	run new postinstall.sh 2; r2=$last_rc
+	if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: rc=$r1/$r2"
+	elif [[ -n "$a" ]]; then not_ok "$case_id: it printed the link's target"
+	elif [[ -e "$box/run/olivares.pkg-next-steps" ]]; then not_ok "$case_id: an upgrade kept the message of an earlier install"
+	else ok "$case_id"; fi
+fi
+# Over the data of a server whose setup is done (Community's package replaced by another edition's, a package removed and
+# installed again) there is no setup to do: the message says the version, and asks for no token.
+for fmt in deb rpm apk; do
+	for host in running offline; do
+		[[ "$fmt/$host" != apk/running ]] || continue
+		case_id="next steps $fmt ($host) over a server already set up: the version and the console, no setup and no token"
+		new_box "next-done-$fmt-$host"
+		ship "$fmt"
+		printf '%s\n' "$host" >"$box/state/system-state"
+		printf '1.0.6\n' >"$box/state/version"
+		mkdir -p "$box/var/lib/olivares/public"
+		: >"$box/var/lib/olivares/public/setup.complete"
+		fresh "$fmt"
+		if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+		elif grep -Eq 'first-boot|setup token|/setup' "$last_out.stdout"; then not_ok "$case_id: it asks for a setup: $(grep -E 'first-boot|setup token|/setup' "$last_out.stdout" | head -1)"
+		elif ! grep -Fq 'Olivares AI 1.0.6 installed' "$last_out.stdout"; then not_ok "$case_id: it does not say the version: $(head -2 "$last_out.stdout" | tr '\n' '|')"
+		elif ! tail -n 1 "$final_out.stdout" | grep -Eq '^  Console:  https://[^ /]+:8443$'; then not_ok "$case_id: the last line is not the console: $(tail -n 1 "$final_out.stdout")"
+		elif [[ "$host" == offline ]] && ! grep -q 'Start it:' "$last_out.stdout"; then not_ok "$case_id: it does not say how to start the service"
+		elif [[ "$host" == running && "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state)"
+		else ok "$case_id"; fi
+	done
+done
+# Passkeys do not work at an IP address, so the address the server declares comes before this machine's own.
+while IFS='|' read -r says line want; do
+	case_id="next steps over a server already set up, $says"
+	new_box "next-declared-${says// /-}"
+	ship deb
+	printf 'running\n' >"$box/state/system-state"
+	mkdir -p "$box/var/lib/olivares/public" "$box/etc/olivares"
+	: >"$box/var/lib/olivares/public/setup.complete"
+	ip_stub 198.51.100.7 ''
+	printf '# OLIVARES_PUBLIC_URL=https://comment.example\n%s\n' "$line" >"$box/etc/olivares/olivares.env"
+	fresh deb
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(tail -n 1 "$final_out.stdout")" != "  Console:  $want" ]]; then not_ok "$case_id: $(tail -n 1 "$final_out.stdout")"
+	else ok "$case_id"; fi
+done <<'DECLARED'
+a declared address|OLIVARES_PUBLIC_URL=https://ai.example.org|https://ai.example.org
+a declared address in quotes|OLIVARES_PUBLIC_URL="https://ai.example.org:9443"|https://ai.example.org:9443
+an empty declaration|OLIVARES_PUBLIC_URL=|https://198.51.100.7:8443
+a declaration that is no address|OLIVARES_PUBLIC_URL=ai.example.org|https://198.51.100.7:8443
+DECLARED
+case_id="next steps: packages.json declares the trigger for the deb, and only the deb"
+if python3 -I - "$root/packaging/nfpm/packages.json" <<'PY'
+import json, sys
+nfpms = json.load(open(sys.argv[1]))["nfpms"]
+assert nfpms[0].get("deb") == {"triggers": {"interest_noawait": ["olivares-next-steps"]}}
+assert "deb" not in nfpms[1]
+PY
+then ok "$case_id"; else not_ok "$case_id: packages.json does not declare it"; fi
 
 # --- 4. removal and purge keep today's contract (same service effects as ccf7ea20) ----
 removal_calls() { # SIDE FORMAT → prints the service-changing calls of a removal (+purge)
@@ -1493,6 +1719,452 @@ run new postinstall.sh configure "$contract_prerelease"; r3=$last_rc; post_out=$
 if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3"
 elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: the removal effect changed: $(state)"
 elif clean_after "$case_id" "$post_out"; then ok "$case_id: the operator's removal is not reported as a legacy prerm"; fi
+
+# olivares: dpkg calls the preinst of a removed, not purged package with "install OLD NEW", then its postinst with
+# "configure OLD", as for an upgrade. The removal stopped and disabled the service, so the install starts it again.
+reinstall_box() { # NAME [ENABLED ACTIVE]: olivares installed, in that state, then removed; the data and the configuration stay
+	new_box "$1"
+	seed_install deb new || return 1
+	printf 'running\n' >"$box/state/system-state"
+	set_state "${2:-enabled}" "${3:-active}"
+	# What the first start published: the notice of an install that starts the service waits for it.
+	mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+	# In a process of its own, as the apt command that removes: the later install is another transaction, not a swap.
+	(
+		run new preremove.sh remove; printf '%s' "$last_rc" >"$box/pair-rcs"
+		unship
+		run new postremove.sh remove; printf '%s' "$last_rc" >>"$box/pair-rcs"
+	)
+	[[ "$(cat "$box/pair-rcs")" == 00 && "$(state)" == disabled/inactive ]] ||
+		{ not_ok "$case_id: the removal: rc $(cat "$box/pair-rcs"), state $(state)"; return 1; }
+	: >"$box/calls"
+}
+reinstall() { # OLD NEW [PACKAGE]: dpkg's preinst and postinst of a package that was removed and not purged. rcs is "RC/RC".
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=${3:-olivares}"
+	printf '%s\n' "$2" >"$box/state/dpkg-version"
+	if [[ -n "$1" ]]; then run new preinstall.sh install "$1" "$2"; else run new preinstall.sh install; fi; rcs=$last_rc
+	ship deb
+	run new postinstall.sh configure "$1"; rcs+=/$last_rc
+	run_env=
+}
+for new_version in "$contract_version" 1.99.0; do
+	case_id="M-1 deb removed, then installed again ($contract_version to $new_version) on a running host starts the service"
+	reinstall_box "m1-restart-$new_version" || continue
+	record="$box/run/olivares.pkg-deb-install"
+	reinstall "$contract_version" "$new_version"
+	if [[ "$rcs" != 0/0 ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif ! grep -Fq 'Olivares AI installed and started' "$last_out.stdout" || grep -Eq 'upgraded from|stays stopped' "$last_out.stdout"; then
+		not_ok "$case_id: the notice is not an install's: $(head -2 "$last_out.stdout" | tr '\n' '|')"
+	elif [[ ! -s "$box/var/lib/olivares-package/upgrade-snapshot" ]]; then not_ok "$case_id: no snapshot request for the kept data"
+	elif [[ -e "$record" ]]; then not_ok "$case_id: the record outlived the install"
+	else ok "$case_id"; fi
+done
+case_id="M-1 deb removed, then installed again, the configure step failing once and retried: it starts the service"
+if reinstall_box m1-restart-retried; then
+	# The snapshot request cannot be placed: the first configure step stops after it read its record.
+	mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+	reinstall "$contract_version" "$contract_version"; first=$rcs
+	rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"
+	run new postinstall.sh configure "$contract_version"
+	run_env=
+	if [[ "$first" == */0 || "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc $first then $last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif [[ -e "$box/run/olivares.pkg-deb-install" ]]; then not_ok "$case_id: the record outlived the install"
+	else ok "$case_id"; fi
+fi
+case_id="M-1 deb removed, then installed again with the unit masked: the mask stays"
+if reinstall_box m1-restart-masked; then
+	set_state masked inactive
+	reinstall "$contract_version" "$contract_version"
+	if [[ "$rcs" != 0/0 || "$(state)" != masked/inactive ]]; then not_ok "$case_id: rc=$rcs state $(state)"; else ok "$case_id"; fi
+fi
+case_id="M-1 deb removed, then installed again in an image build (systemd offline): nothing starts"
+if reinstall_box m1-restart-offline; then
+	printf 'offline\n' >"$box/state/system-state"
+	reinstall "$contract_version" "$contract_version"
+	if [[ "$rcs" != 0/0 || "$(state)" != disabled/inactive ]]; then not_ok "$case_id: rc=$rcs state $(state)"; else ok "$case_id"; fi
+fi
+# The administrator's choice survives a Debian removal, as with deb-systemd-helper, until the purge.
+kept=var/lib/olivares-package/removed-state
+while read -r was want verb says; do
+	case_id="M-1 deb $was, removed, then installed again: $want"
+	reinstall_box "m1-kept-${was/\//-}" "${was%/*}" "${was#*/}" || continue
+	grammar=ok; python3 "$checker" "$box/$kept" 2>"$box/v1check.err" || grammar="$(cat "$box/v1check.err")"
+	mode=$(stat -c %a "$box/$kept" 2>/dev/null || true)
+	times=$(stat -c %y "$box/$kept" "$box/var/lib/olivares-package/scripts-contract" 2>/dev/null | sort -u | wc -l)
+	# The choice outlives a reboot: the record's boot is not this one.
+	sed -i 's/^boot=.*/boot=3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b/' "$box/$kept" 2>/dev/null || true
+	touch -c -r "$box/var/lib/olivares-package/scripts-contract" "$box/$kept"
+	reinstall "$contract_version" "$contract_version"
+	did="$(mutations | sed -n '/ olivares$/p' | tr '\n' ';')"
+	[[ "$verb" != - ]] || verb=
+	if [[ "$rcs" != 0/0 ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$grammar" != ok || "$mode" != 600 ]]; then not_ok "$case_id: the prerm's record: mode ${mode:-none}, $grammar"
+	elif [[ "$times" -ne 1 ]]; then not_ok "$case_id: the prerm's record does not have the marker's time"
+	elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state)"
+	elif [[ "$did" != "${verb//_/ }" ]]; then not_ok "$case_id: did '$did', want '${verb//_/ }'"
+	elif ! grep -Fq "${says//_/ }" "$last_out.stdout"; then not_ok "$case_id: the notice does not say '${says//_/ }'"
+	elif [[ -e "$box/$kept" ]]; then not_ok "$case_id: the record outlived the install"
+	elif [[ ! -s "$box/var/lib/olivares-package/upgrade-snapshot" ]]; then not_ok "$case_id: no snapshot request for the kept data"
+	else ok "$case_id"; fi
+done <<'CASES'
+disabled/inactive disabled/inactive - sudo_systemctl_enable_--now_olivares
+disabled/active disabled/active systemctl_start_olivares; sudo_systemctl_enable_olivares
+enabled/active enabled/active systemctl_enable_--now_olivares; installed_and_started
+enabled/inactive enabled/active systemctl_enable_--now_olivares; installed_and_started
+enabled/failed enabled/active systemctl_enable_--now_olivares; installed_and_started
+CASES
+# An edition switch: apt removes the replaced package first, in the same transaction, and that one removal writes both
+# records, the swap's and the removal's. The swap's counts: an enabled service that was stopped stays stopped, which the
+# removal's would start. A second switch, back to a package dpkg still knows, does the same.
+swap_to() { # PACKAGE OLD [FROM]: package FROM is removed for PACKAGE, last configured at OLD (or empty). both=yes: both records.
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=${3:-olivares}"
+	run new preremove.sh remove in-favour "$1" "$contract_version"; rcs=$last_rc
+	both=no; [[ ! -e "$box/run/olivares.pkg-swap-state" || ! -e "$box/$kept" ]] || both=yes
+	unship
+	run new postremove.sh remove; rcs+=/$last_rc
+	local first=$rcs
+	reinstall "$2" "$contract_version" "$1"; rcs=$first/$rcs
+}
+for was in disabled/inactive disabled/active enabled/active enabled/inactive; do
+	case_id="M-1 deb Community, olivares-business, Community again with the service $was: it stays so, with both records written"
+	new_box "m1-switch-${was/\//-}"
+	seed_install deb new || continue
+	printf 'running\n' >"$box/state/system-state"
+	mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+	set_state "${was%/*}" "${was#*/}"
+	swap_to olivares-business ''; there=$rcs/$both/$(state)
+	swap_to olivares "$contract_version" olivares-business; back=$rcs/$both/$(state)
+	if [[ "$there" != "0/0/0/0/yes/$was" ]]; then not_ok "$case_id: to olivares-business: $there"
+	elif [[ "$back" != "0/0/0/0/yes/$was" ]]; then not_ok "$case_id: back: $back"
+	elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: a record outlived the install"
+	else ok "$case_id"; fi
+done
+case_id="M-1 deb Community, then olivares-business over a server already set up, the service stopped: the message says that it stays so"
+new_box m1-switch-set-up
+if seed_install deb new; then
+	printf 'running\n' >"$box/state/system-state"
+	mkdir -p "$box/var/lib/olivares/public"; : >"$box/var/lib/olivares/public/setup.complete"
+	set_state enabled inactive
+	swap_to olivares-business ''
+	if [[ "$rcs/$(state)" != 0/0/0/0/enabled/inactive ]]; then not_ok "$case_id: rc $rcs state $(state)"
+	elif ! grep -Fq 'olivares was enabled/inactive before the package replacement and stays stopped' "$last_out.stdout" ||
+		! grep -Fxq '  Start it:  sudo systemctl start olivares' "$last_out.stdout" || grep -Eq 'first-boot|/setup' "$last_out.stdout"; then
+		not_ok "$case_id: it says: $(tr '\n' '|' <"$last_out.stdout")"
+	else ok "$case_id"; fi
+fi
+# An install that did not end: its configure step failed, dpkg then removes the package (it runs the prerm there too) and it
+# is installed again. The failed install had not started olivares yet, so what that prerm finds is nobody's choice: what
+# olivares was before the first removal counts, and a first install starts it.
+remove_unfinished() { # PACKAGE: dpkg --remove, in a transaction of its own. Its rcs are added to rcs.
+	( run_env="DPKG_MAINTSCRIPT_PACKAGE=$1"
+		run new preremove.sh remove; printf '/%s' "$last_rc" >"$box/pair-rcs"
+		unship
+		run new postremove.sh remove; printf '/%s' "$last_rc" >>"$box/pair-rcs" )
+	rcs+=$(cat "$box/pair-rcs")
+}
+dpkg_again() { # UNPACKED NEW CONFIGURED: "dpkg -i" of NEW over UNPACKED, whose configure step failed. Its rcs are added to rcs.
+	run new preremove.sh upgrade "$2"; rcs+=/$last_rc
+	run new preinstall.sh upgrade "$1" "$2"; rcs+=/$last_rc
+	run new postremove.sh upgrade "$2"; rcs+=/$last_rc
+	printf '%s\n' "$2" >"$box/state/dpkg-version"
+	run new postinstall.sh configure "$3"; rcs+=/$last_rc
+}
+for was in enabled/active disabled/inactive disabled/active; do
+	case_id="M-1 deb $was, removed, installed with a configure step that fails, removed, installed again: $was"
+	reinstall_box "m1-unfinished-${was/\//-}" "${was%/*}" "${was#*/}" || continue
+	mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+	reinstall "$contract_version" "$contract_version"; first=$rcs
+	rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+	rcs=; remove_unfinished olivares; first+=$rcs
+	reinstall "$contract_version" "$contract_version"
+	if [[ "$first" != 0/1/0/0 || "$rcs" != 0/0 ]]; then not_ok "$case_id: rc $first then $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != "$was" ]]; then not_ok "$case_id: state $(state)"
+	elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-deb-install" ]]; then not_ok "$case_id: a record outlived the install"
+	else ok "$case_id"; fi
+done
+case_id="M-1 deb a first install that stops at AppArmor, removed, installed again: it starts the service"
+apparmor_box m1-unfinished-first
+printf 'running\n' >"$box/state/system-state"
+mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+: >"$box/state/parser-fails"
+reinstall '' "$contract_version"; first=$rcs
+rm -f "$box/state/parser-fails"
+rcs=; remove_unfinished olivares; first+=$rcs
+reinstall '' "$contract_version"
+if [[ "$first" != 0/1/0/0 || "$rcs" != 0/0 ]]; then not_ok "$case_id: rc $first then $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state)"
+else ok "$case_id"; fi
+for was in enabled/active disabled/active enabled/inactive; do
+	case_id="M-1 deb $was, a switch to olivares-business that fails, Community again in the same transaction: $was"
+	new_box "m1-unfinished-switch-${was/\//-}"
+	seed_install deb new || continue
+	printf 'running\n' >"$box/state/system-state"
+	mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+	set_state "${was%/*}" "${was#*/}"
+	mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+	swap_to olivares-business ''; there=$rcs
+	rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+	swap_to olivares "$contract_version" olivares-business
+	if [[ "$there" != 0/0/0/1 || "$rcs" != 0/0/0/0 ]]; then not_ok "$case_id: rc $there then $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != "$was" ]]; then not_ok "$case_id: state $(state)"
+	elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: a record outlived the install"
+	else ok "$case_id"; fi
+done
+# "dpkg -i" of a package that replaces the installed one runs the new preinst before the old postrm; apt removes first.
+direct_swap() { # PACKAGE OLD FROM
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=$3"; run new preremove.sh remove in-favour "$1" "$contract_version"; rcs=$last_rc
+	printf '%s\n' "$contract_version" >"$box/state/dpkg-version"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=$1"; if [[ -n "$2" ]]; then run new preinstall.sh install "$2" "$contract_version"; else run new preinstall.sh install; fi
+	rcs+=/$last_rc
+	unship
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=$3"; run new postremove.sh remove; rcs+=/$last_rc
+	ship deb
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=$1"; run new postinstall.sh configure "$2"; rcs+=/$last_rc
+	run_env=
+}
+for was in disabled/inactive disabled/active enabled/active enabled/inactive; do
+	case_id="M-1 deb Community, olivares-business, Community again by dpkg -i, with the service $was: it stays so"
+	new_box "m1-direct-${was/\//-}"
+	seed_install deb new || continue
+	printf 'running\n' >"$box/state/system-state"
+	mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+	set_state "${was%/*}" "${was#*/}"
+	direct_swap olivares-business '' olivares; there=$rcs/$(state)
+	direct_swap olivares "$contract_version" olivares-business; back=$rcs/$(state)
+	if [[ "$there" != "0/0/0/0/$was" ]]; then not_ok "$case_id: to olivares-business: $there"
+	elif [[ "$back" != "0/0/0/0/$was" ]]; then not_ok "$case_id: back: $back"
+	elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" || -e "$box/run/olivares.pkg-deb-install" ]]; then
+		not_ok "$case_id: a record outlived the install"
+	else ok "$case_id"; fi
+done
+# A switch that does not end in its own transaction: its configure step fails, or apt stops before it. What ends it is
+# "dpkg --configure -a" or a second "dpkg -i", another transaction, and it is still that switch.
+for how in configure-fails never-configured dpkg-i-again; do
+	for was in enabled/inactive disabled/active; do
+		case_id="M-1 deb $was, a switch to olivares-business ended later ($how): $was, and the path unit stays disabled"
+		new_box "m1-later-$how-${was/\//-}"
+		seed_install deb new || continue
+		printf 'running\n' >"$box/state/system-state"
+		mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+		set_state "${was%/*}" "${was#*/}"
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		printf 'disabled\n' >"$box/state/path-enabled"; printf 'inactive\n' >"$box/state/path-active"
+		if [[ "$how" == never-configured ]]; then
+			wanted=0/0/0/0
+			run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"
+			run new preremove.sh remove in-favour olivares-business "$contract_version"; rcs=$last_rc
+			unship; run new postremove.sh remove; rcs+=/$last_rc
+			run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"
+			printf '%s\n' "$contract_version" >"$box/state/dpkg-version"
+			run new preinstall.sh install; rcs+=/$last_rc
+			ship deb
+		else
+			wanted=0/0/0/1/0; [[ "$how" != dpkg-i-again ]] || wanted=0/0/0/1/0/0/0/0
+			mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+			swap_to olivares-business ''
+			rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+		fi
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		( run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; rcs=
+			if [[ "$how" == dpkg-i-again ]]; then dpkg_again "$contract_version" "$contract_version" ''
+			else run new postinstall.sh configure ''; rcs=/$last_rc; fi
+			printf '%s' "$rcs" >"$box/pair-rcs" )
+		rcs+=$(cat "$box/pair-rcs")
+		if [[ "$rcs" != "$wanted" ]]; then not_ok "$case_id: rc $rcs"
+		elif [[ "$(state)" != "$was" ]]; then not_ok "$case_id: state $(state)"
+		elif [[ "$(cat "$box/state/path-enabled")" != disabled ]]; then not_ok "$case_id: the path unit is $(cat "$box/state/path-enabled")"
+		elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" || -e "$box/run/olivares.pkg-deb-install" ]]; then
+			not_ok "$case_id: a record outlived the install"
+		else ok "$case_id"; fi
+	done
+done
+# The way back from a switch that failed, by a second command: another transaction, whose removal finds the switch unfinished.
+# What the switch found still counts. apt removes olivares-business before the preinst of olivares, "dpkg -i" after it.
+for order in apt dpkg; do
+	for was in enabled/active enabled/inactive disabled/active disabled/inactive; do
+		case_id="M-1 deb $was, a switch to olivares-business that fails, Community again by a second command ($order): $was, and the path unit stays disabled"
+		new_box "m1-way-back-$order-${was/\//-}"
+		seed_install deb new || continue
+		printf 'running\n' >"$box/state/system-state"
+		mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+		set_state "${was%/*}" "${was#*/}"
+		path_unit="$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		: >"$path_unit"
+		printf 'disabled\n' >"$box/state/path-enabled"; printf 'inactive\n' >"$box/state/path-active"
+		mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+		swap_to olivares-business ''; there=$rcs
+		rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+		: >"$path_unit"
+		(
+			run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"
+			run new preremove.sh remove in-favour olivares "$contract_version"; rcs=$last_rc
+			if [[ "$order" == apt ]]; then unship; run new postremove.sh remove; rcs+=/$last_rc; fi
+			run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"
+			run new preinstall.sh install "$contract_version" "$contract_version"; rcs+=/$last_rc
+			if [[ "$order" == dpkg ]]; then
+				unship; run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; run new postremove.sh remove; rcs+=/$last_rc
+			fi
+			ship deb; : >"$path_unit"
+			run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postinstall.sh configure "$contract_version"; rcs+=/$last_rc
+			printf '%s' "$rcs" >"$box/pair-rcs"
+		)
+		rcs=$(cat "$box/pair-rcs")
+		if [[ "$there" != 0/0/0/1 || "$rcs" != 0/0/0/0 ]]; then not_ok "$case_id: rc $there then $rcs"
+		elif [[ "$(state)" != "$was" ]]; then not_ok "$case_id: state $(state)"
+		elif [[ "$(cat "$box/state/path-enabled")" != disabled ]]; then not_ok "$case_id: the path unit is $(cat "$box/state/path-enabled")"
+		elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" || -e "$box/run/olivares.pkg-deb-install" ]]; then
+			not_ok "$case_id: a record outlived the install"
+		else ok "$case_id"; fi
+	done
+done
+# "dpkg -i" over an install whose configure step failed calls the preinst with "upgrade", and the postinst still with the
+# version configured before the removal: it is the same install, of the version unpacked now.
+for again in "$contract_version" 1.99.1; do
+	for was in enabled/active disabled/inactive disabled/active; do
+		case_id="M-1 deb $was, removed, installed with a configure step that fails, dpkg -i of $again: $was"
+		reinstall_box "m1-again-$again-${was/\//-}" "${was%/*}" "${was#*/}" || continue
+		mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+		reinstall "$contract_version" 1.99.0; first=$rcs
+		rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; rcs=; dpkg_again 1.99.0 "$again" "$contract_version"; run_env=
+		if [[ "$first$rcs" != 0/1/0/0/0/0 ]]; then not_ok "$case_id: rc $first$rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+		elif [[ "$(state)" != "$was" ]]; then not_ok "$case_id: state $(state)"
+		elif grep -Fq 'upgraded from' "$last_out.stdout"; then not_ok "$case_id: the notice is an upgrade's"
+		elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-deb-install" ]]; then not_ok "$case_id: a record outlived the install"
+		else ok "$case_id"; fi
+	done
+done
+# Both records after a plain removal: the swap's is of another transaction, so the removal's counts, for this package's
+# next install and for another edition's.
+for package in olivares olivares-business; do
+	for was in disabled/inactive disabled/active enabled/inactive; do
+		want=$was; [[ "$was" != enabled/inactive ]] || want=enabled/active
+		case_id="M-1 deb $was, removed, then $package installed in a later transaction with both records left: $want"
+		reinstall_box "m1-both-$package-${was/\//-}" "${was%/*}" "${was#*/}" || continue
+		both=no; [[ ! -e "$box/run/olivares.pkg-swap-state" || ! -e "$box/$kept" ]] || both=yes
+		old=$contract_version; [[ "$package" == olivares ]] || old=
+		reinstall "$old" "$contract_version" "$package"
+		if [[ "$both" != yes ]]; then not_ok "$case_id: the removal did not write both records"
+		elif [[ "$rcs" != 0/0 ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+		elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state)"
+		elif [[ -e "$box/$kept" || -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: a record outlived the install"
+		else ok "$case_id"; fi
+	done
+done
+# The PostgreSQL deferral enables only what was enabled, by whichever record counts.
+for how in swap later; do
+	for was in disabled/active enabled/active disabled/inactive; do
+		case_id="M-1 deb PostgreSQL without --admin-dsn, $was, olivares-business by a $how install: left stopped, ${was%/*}"
+		if [[ "$how" == later ]]; then reinstall_box "m1-pg-$how-${was/\//-}" "${was%/*}" "${was#*/}" || continue
+		else
+			new_box "m1-pg-$how-${was/\//-}"
+			seed_install deb new || continue
+			printf 'running\n' >"$box/state/system-state"
+			set_state "${was%/*}" "${was#*/}"
+		fi
+		mkdir -p "$box/etc/olivares"; printf 'OLIVARES_EXTRA_ARGS="--engine=postgres --dsn=file:/etc/olivares/dsn"\n' >"$box/etc/olivares/olivares.env"
+		if [[ "$how" == later ]]; then reinstall '' "$contract_version" olivares-business; else swap_to olivares-business ''; fi
+		if [[ "$rcs" == *[1-9]* ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+		elif [[ "$(state)" != "${was%/*}/inactive" ]]; then not_ok "$case_id: state $(state)"
+		elif ! grep -Fq 'olivares was left stopped' "$last_out.stdout"; then not_ok "$case_id: the notice: $(head -2 "$last_out.stdout" | tr '\n' '|')"
+		elif ! grep -Fq 'stores its data in PostgreSQL without --admin-dsn' "$last_out.stderr"; then not_ok "$case_id: the notice does not give the PostgreSQL reason"
+		else ok "$case_id"; fi
+	done
+done
+# Without a record the install starts the service: a removal by 1.0.0 to 1.0.5 wrote none, a purge deletes it, and
+# "olivares uninstall --purge", which stops the service itself, leaves no installation whose choice could be kept.
+for how in earlier-release purge uninstall-purge uninstall-purge-swap; do
+	case_id="M-1 deb disabled, removed ($how), then installed again: it starts"
+	if [[ "$how" == uninstall-purge* ]]; then
+		new_box "m1-kept-$how"
+		seed_install deb new || continue
+		printf 'running\n' >"$box/state/system-state"
+		printf 'schema=olivares.pkg-removed-state/v1\nenabled=disabled\nactive=inactive\n' >"$box/$kept"
+		rm -rf "${box:?}/var/lib/olivares"
+		: >"$box/pair-rcs"
+		half() { run new preremove.sh remove; printf '%s' "$last_rc" >>"$box/pair-rcs"; unship; run new postremove.sh remove; printf '%s' "$last_rc" >>"$box/pair-rcs"; }
+		if [[ "$how" == *swap ]]; then half; else ( half ); fi
+		r1=$(cat "$box/pair-rcs") r2=
+	else
+		reinstall_box "m1-kept-$how" disabled inactive || continue
+		r1=0 r2=0
+		[[ -e "$box/$kept" ]] || { not_ok "$case_id: the removal recorded nothing"; continue; }
+		if [[ "$how" == purge ]]; then run new postremove.sh purge; r2=$last_rc; else rm -f "$box/$kept"; fi
+	fi
+	left=no; [[ ! -e "$box/$kept" ]] || left=yes
+	old=$contract_version; [[ "$how" != purge ]] || old=
+	reinstall "$old" "$contract_version"
+	if [[ "$r1$r2 $rcs" != "00 0/0" ]]; then not_ok "$case_id: rc $r1$r2 $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$left" != no ]]; then not_ok "$case_id: the record is still there"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	else ok "$case_id"; fi
+done
+# The record says what the last removal found. An install and a removal by 1.0.0 to 1.0.5 in between do not read it, write it
+# or delete it, and write the contract marker: the record is then an old one, whatever the clock said, and the install
+# starts the service.
+for how in older-release clock-set-back retried; do
+	want=enabled/active; [[ "$how" != retried ]] || want=disabled/inactive
+	case_id="M-1 deb disabled, removed, then installed again ($how): $want"
+	reinstall_box "m1-kept-$how" disabled inactive || continue
+	touch -d '2 minutes ago' "$box/$kept" "$box/var/lib/olivares-package/scripts-contract"
+	if [[ "$how" == older-release ]]; then touch -d '1 minute ago' "$box/var/lib/olivares-package/scripts-contract"
+	elif [[ "$how" == clock-set-back ]]; then touch -d '3 minutes ago' "$box/var/lib/olivares-package/scripts-contract"
+	else
+		# This release's own install, stopped by a failure after it wrote the marker: the snapshot request cannot be placed.
+		mkdir -p "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way"
+	fi
+	reinstall "$contract_version" "$contract_version"; wanted=0/0
+	if [[ "$how" == retried ]]; then
+		wanted=0/1/0
+		rmdir "$box/var/lib/olivares-package/upgrade-snapshot/in-the-way" "$box/var/lib/olivares-package/upgrade-snapshot"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postinstall.sh configure "$contract_version"; rcs+=/$last_rc; run_env=
+	fi
+	if [[ "$rcs" != "$wanted" ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state)"
+	elif [[ -e "$box/$kept" ]]; then not_ok "$case_id: the record outlived the install"
+	else ok "$case_id"; fi
+done
+case_id="M-1 deb a directory at the record's name fails neither the removal nor the install"
+if reinstall_box m1-kept-directory; then
+	rm -f "$box/$kept"; mkdir "$box/$kept"
+	reinstall "$contract_version" "$contract_version"; between=$(state)
+	run new preremove.sh remove; rcs+=/$last_rc
+	if [[ "$rcs" != 0/0/0 ]]; then not_ok "$case_id: rc $rcs: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$between" != enabled/active ]]; then not_ok "$case_id: state $between"
+	else ok "$case_id"; fi
+fi
+case_id="M-1 deb disabled, removed, then installed again over a server already set up: the message says that it stays so"
+if reinstall_box m1-kept-set-up disabled inactive; then
+	: >"$box/var/lib/olivares/public/setup.complete"
+	reinstall "$contract_version" "$contract_version"
+	if [[ "$rcs" != 0/0 || "$(state)" != disabled/inactive ]]; then not_ok "$case_id: rc=$rcs state $(state)"
+	elif ! grep -Fq 'stays disabled and stopped, as it was before the removal' "$last_out.stdout" ||
+		! grep -Fq 'sudo systemctl enable --now olivares' "$last_out.stdout"; then
+		not_ok "$case_id: it says: $(head -3 "$last_out.stdout" | tr '\n' '|')"
+	else ok "$case_id"; fi
+fi
+# An upgrade is never taken for a reinstall. dpkg names here, as the version configured before, one that the record of the
+# interrupted reinstall was still to configure: that one was configured, so the record is an old one and goes. A record of
+# another package or version is not this configure's (6j below).
+case_id="M-1 deb upgrade of a stopped, disabled service after an interrupted reinstall: it stays stopped"
+if reinstall_box m1-restart-stale; then
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"
+	run new preinstall.sh install "$contract_version" 1.99.0
+	left=no; [[ ! -e "$box/run/olivares.pkg-deb-install" ]] || left=yes
+	ship deb
+	run new preinstall.sh upgrade 1.99.0 1.99.1; r1=$last_rc
+	printf '1.99.1\n' >"$box/state/dpkg-version"
+	run new postinstall.sh configure 1.99.0; r2=$last_rc
+	dropped=yes; [[ ! -e "$box/run/olivares.pkg-deb-install" ]] || dropped=no
+	run_env=
+	if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: rc $r1/$r2"
+	elif [[ "$left$dropped" != yesyes ]]; then not_ok "$case_id: the record: written $left, dropped by the upgrade $dropped"
+	elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: state $(state)"
+	else ok "$case_id"; fi
+fi
 
 case_id="M-1 deb upgrade, then unwind (abort-upgrade consumes the record)"
 new_box m1-unwind
@@ -2494,8 +3166,9 @@ else ok "$case_id: the target untouched"; fi
 
 # --- 6c2. subordinate IDs: the service account's rootless Podman (sandboxes, container sessions) unpacks an image's
 # files owned by other users only with a range in /etc/subuid and /etc/subgid. useradd --system gives none, on Debian as on
-# AlmaLinux: deb and rpm allocate one beyond every existing range and keep an administrator's; apk leaves them alone.
-subid_case() { # ID FORMAT SEED(none|other|own) WANT(olivares:START:65536|none) ARGS...
+# AlmaLinux: deb and rpm allocate one outside every existing range, never past the highest id there is (4294967294), and
+# keep an administrator's; apk leaves them alone.
+subid_case() { # ID FORMAT SEED(none|other|own|top|podman) WANT(olivares:START:65536|none) ARGS...
 	local seed=$3 want=$4 f got
 	case_id=$1
 	new_box "subid-$2-$3"
@@ -2503,6 +3176,8 @@ subid_case() { # ID FORMAT SEED(none|other|own) WANT(olivares:START:65536|none) 
 	case "$seed" in
 	other) printf 'person:100000:65536\n' >"$box/etc/subuid"; printf 'person:100000:65536\n' >"$box/etc/subgid" ;;
 	own) printf 'olivares:300000:65536\n' >"$box/etc/subuid"; printf 'olivares:300000:65536\n' >"$box/etc/subgid" ;;
+	top) printf 'topuser:4294901759:65536\n' | tee "$box/etc/subuid" >"$box/etc/subgid" ;;
+	podman) printf 'person:100000:65536\ncontainers:2147483647:2147483648\n' | tee "$box/etc/subuid" >"$box/etc/subgid" ;;
 	esac
 	shift 4
 	run new postinstall.sh "$@"
@@ -2518,6 +3193,8 @@ subid_case() { # ID FORMAT SEED(none|other|own) WANT(olivares:START:65536|none) 
 subid_case "subordinate IDs: a deb install gives the account a range after the existing ones" deb other olivares:165536:65536 configure ''
 subid_case "subordinate IDs: a deb upgrade from a version that gave none gives one" deb none olivares:100000:65536 configure 1.0
 subid_case "subordinate IDs: a deb upgrade keeps an administrator's range" deb own olivares:300000:65536 configure 1.0
+subid_case "subordinate IDs: a range that ends at the highest id leaves the account the first free one" deb top olivares:100000:65536 configure ''
+subid_case "subordinate IDs: with Podman's own range at the top the account gets the gap after the others" rpm podman olivares:165536:65536 1
 subid_case "subordinate IDs: an rpm install gives the account a range after the existing ones" rpm other olivares:165536:65536 1
 subid_case "subordinate IDs: an rpm upgrade keeps an administrator's range" rpm own olivares:300000:65536 2
 subid_case "subordinate IDs: apk leaves them alone" apk none none 1.0.0-r0
@@ -3154,6 +3831,24 @@ for fmt in deb rpm; do
 	elif grep -q '^groupdel olivares' "$box/calls"; then not_ok "$case_id: groupdel ran on a pre-existing group"
 	else refused_with accounts-subids-not-allocated; fi
 
+	case_id="6j $fmt a range that ends at the highest id: the account gets the first free range, before the unpack"
+	new_box "accounts-subids-top-$fmt"; accounts_absent
+	printf 'topuser:4294901759:65536\n' | tee "$box/etc/subuid" >"$box/etc/subgid"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(grep '^usermod ' "$box/calls")" != 'usermod --add-subuids 100000-165535 --add-subgids 100000-165535 olivares' ]]; then
+		not_ok "$case_id: usermod calls: $(grep '^usermod ' "$box/calls" | tr '\n' ';')"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt no 65536 free ids: refused, naming the file and no range to assign"
+	new_box "accounts-subids-full-$fmt"; accounts_absent
+	printf 'all:100000:4294867295\n' | tee "$box/etc/subuid" >"$box/etc/subgid"
+	run new preinstall.sh "$pre"
+	if grep -q '^usermod ' "$box/calls"; then not_ok "$case_id: usermod ran: $(grep '^usermod ' "$box/calls" | tr '\n' ';')"
+	elif grep -q 'add-sub' "$last_out.stderr" || ! grep -q '/etc/subuid' "$last_out.stderr"; then not_ok "$case_id: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif grep -q '^olivares:' "$box/etc/passwd"; then not_ok "$case_id: the account it made was left"
+	else refused_with accounts-subids-not-allocated; fi
+
 	# An account that existed before the run, as on an upgrade: whichever range is refused, the account files stay as
 	# they were, byte for byte, also while the service runs as the account, when usermod takes no range back.
 	for _olv_k in uids gids; do
@@ -3335,6 +4030,14 @@ if swap_box swap-running new enabled active; then
 	elif [[ -e "$box/run/olivares.pkg-replaced" || -e "$box/run/olivares.pkg-erased" ]]; then not_ok "$case_id: a record was left in /run"
 	elif ! want_fields "$case_id" "$(lineof posttrans)" format=rpm action=replace result=ok prior=active; then :
 	elif ! v1ok "$box/$P" "$is_file"; then not_ok "$case_id: records-v1 refuses what was written: $(cat "$box/v1check.err")"
+	else ok "$case_id"; fi
+
+	# zypper runs %posttrans under "rpm -vv", which starts the shell with -x, and drops only the lines that begin with
+	# "+ " (libzypp, RpmDb::runposttrans): the trace of a command substitution begins with "++ " and reached the person.
+	case_id="6h the %posttrans traced as zypper runs it shows no trace line"
+	run_sh='sh -x' run new "${posttrans:-postinstall.sh}" 1
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -v '^+ ' "$last_out.stderr" | grep -q .; then not_ok "$case_id: $(grep -v '^+ ' "$last_out.stderr" | head -3 | tr '\n' '|')"
 	else ok "$case_id"; fi
 
 	case_id="6h a plain dnf upgrade after the swap restarts as an upgrade does; the %posttrans adds nothing"
@@ -3583,7 +4286,7 @@ if swap_box swap-stale new enabled active; then
 fi
 
 for fresh in fresh-running fresh-offline; do
-	case_id="6h a fresh rpm install ($fresh) is the %post's alone; the %posttrans adds nothing"
+	case_id="6h a fresh rpm install ($fresh) is the %post's alone; the %posttrans only prints the next steps"
 	new_box "swap-$fresh"
 	[[ "$fresh" == fresh-offline ]] || printf 'running\n' >"$box/state/system-state"
 	run new preinstall.sh 1
@@ -3593,11 +4296,13 @@ for fresh in fresh-running fresh-offline; do
 	want=disabled/inactive; [[ "$fresh" == fresh-offline ]] || want=enabled/active
 	run new "${posttrans:-postinstall.sh}" 1
 	if [[ -z "$posttrans" ]]; then not_ok "$case_id: the recipe ships no %posttrans"
-	elif [[ "$last_rc" -ne 0 || -s "$last_out.stdout" || "$(mutations)" != "$before" ]]; then
+	elif [[ "$last_rc" -ne 0 || "$(mutations)" != "$before" ]]; then
 		not_ok "$case_id: the %posttrans acted on a fresh install (rc=$last_rc)"
+	elif ! tail -n 1 "$last_out.stdout" | grep -Eq "$token_line"; then not_ok "$case_id: the next steps are not its last lines"
 	elif [[ -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: a fresh install wrote a replacement record"
 	elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state), want $want"
-	elif [[ "$want" == enabled/active ]] && ! grep -Fq 'installed and started' "$fresh_post.stdout"; then
+	elif grep -Fq 'Olivares AI installed' "$fresh_post.stdout"; then not_ok "$case_id: the %post printed the closing message too"
+	elif [[ "$want" == enabled/active ]] && ! grep -Fq 'installed and started' "$last_out.stdout"; then
 		not_ok "$case_id: the %post no longer starts a fresh install"
 	else ok "$case_id"; fi
 done
@@ -3802,6 +4507,319 @@ if seed_install deb new; then
 	elif [[ "$req_val" != upgrade-snapshot.if-needed.* ]]; then not_ok "$case_id: snapshot request='$req_val', want upgrade-snapshot.if-needed.*"
 	elif [[ -z "$mv_line" || -z "$rc_line" || -z "$en_line" ]]; then not_ok "$case_id: missing mv ($mv_line), restorecon ($rc_line), or enable ($en_line)"
 	elif (( rc_line < mv_line || en_line < rc_line )); then not_ok "$case_id: wrong order mv=$mv_line restorecon=$rc_line enable=$en_line"
+	else ok "$case_id"; fi
+fi
+
+case_id="6j deb (apt) round-trip swap from rc state (preinst install OLD NEW + postinst configure OLD): enables and starts olivares"
+new_box deb-edition-swap-roundtrip
+if seed_install deb new; then
+	printf 'running\n' >"$box/state/system-state"
+	set_state enabled active
+	: >"$box/var/lib/olivares/olivares.db"
+	run new preremove.sh remove; r1=$last_rc
+	unship
+	run new postremove.sh remove; r2=$last_rc
+	: >"$box/calls"
+	# Real dpkg exports DPKG_MAINTSCRIPT_PACKAGE (never DPKG_MAINTSCRIPT_VERSION), passes NEW as
+	# $3 to `preinst install OLD NEW`, and exposes NEW via dpkg-query during `postinst configure`.
+	printf '1.0.6\n' >"$box/state/dpkg-version"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new preinstall.sh install 1.0.5 1.0.6; r3=$last_rc; run_env=
+	ship deb
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postinstall.sh configure 1.0.5; r4=$last_rc; run_env=
+	req_val=$(cat "$box/var/lib/olivares-package/upgrade-snapshot" 2>/dev/null || true)
+	if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3/$r4"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state=$(state), want enabled/active"
+	elif [[ "$req_val" != upgrade-snapshot.if-needed.* ]]; then not_ok "$case_id: snapshot request='$req_val', want upgrade-snapshot.if-needed.*"
+	elif [[ -e "$box/run/olivares.pkg-deb-install" ]]; then not_ok "$case_id: /run/olivares.pkg-deb-install was left behind"
+	else ok "$case_id"; fi
+fi
+
+case_id="6j deb abort-install clears /run/olivares.pkg-deb-install and a later upgrade keeps a disabled service disabled"
+new_box deb-abort-install-marker
+if seed_install deb new; then
+	printf 'running\n' >"$box/state/system-state"
+	set_state disabled inactive
+	printf '1.0.6\n' >"$box/state/dpkg-version"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new preinstall.sh install 1.0.5 1.0.6; r1=$last_rc; run_env=
+	had_marker=no; [[ -f "$box/run/olivares.pkg-deb-install" ]] && had_marker=yes
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postremove.sh abort-install 1.0.5 1.0.6; r2=$last_rc; run_env=
+	left_after_abort=no; [[ -e "$box/run/olivares.pkg-deb-install" ]] && left_after_abort=yes
+	: >"$box/calls"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postinstall.sh configure 1.0.5; r3=$last_rc; run_env=
+	if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3"
+	elif [[ "$had_marker" != yes ]]; then not_ok "$case_id: preinst install wrote no marker"
+	elif [[ "$left_after_abort" != no ]]; then not_ok "$case_id: postrm abort-install left /run/olivares.pkg-deb-install behind"
+	elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: state=$(state), want disabled/inactive"
+	elif grep -Eq '^systemctl (enable|start|restart)' "$box/calls"; then not_ok "$case_id: upgrade enabled/started a disabled service: $(grep '^systemctl ' "$box/calls" | tr '\n' ';')"
+	else ok "$case_id"; fi
+fi
+
+for mismatch in package version old; do
+	case_id="6j deb stale /run/olivares.pkg-deb-install with mismatched $mismatch is ignored on configure OLD"
+	new_box "deb-stale-marker-$mismatch"
+	if seed_install deb new; then
+		printf 'running\n' >"$box/state/system-state"
+		set_state disabled inactive
+		printf '1.0.6\n' >"$box/state/dpkg-version"
+		case "$mismatch" in
+			package) pre_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; pre_old=1.0.5; pre_new=1.0.6 ;;
+			version) pre_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; pre_old=1.0.5; pre_new=1.0.7 ;;
+			old)     pre_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; pre_old=1.0.4; pre_new=1.0.6 ;;
+		esac
+		run_env="$pre_env"; run new preinstall.sh install "$pre_old" "$pre_new"; r1=$last_rc; run_env=
+		: >"$box/calls"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postinstall.sh configure 1.0.5; r2=$last_rc; run_env=
+		if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: rc=$r1/$r2"
+		elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: state=$(state), want disabled/inactive"
+		elif [[ -e "$box/run/olivares.pkg-deb-install" ]]; then not_ok "$case_id: stale marker was left behind"
+		elif grep -Eq '^systemctl (enable|start|restart)' "$box/calls"; then not_ok "$case_id: stale marker triggered enable/start"
+		else ok "$case_id"; fi
+	fi
+done
+
+# R3: Operator's choice for olivares.service AND olivares-edition-switch.path is preserved across
+# edition swaps on DEB (apt/dpkg), RPM (dnf swap), and RPM (zypper swap).
+for prior in disabled/inactive enabled/inactive disabled/active masked/inactive; do
+	case_id="6j deb edition swap preserves operator service state $prior and disabled path unit"
+	new_box "deb-swap-choice-${prior/\//-}"
+	if seed_install deb new; then
+		printf 'running\n' >"$box/state/system-state"
+		set_state "${prior%/*}" "${prior#*/}"
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		printf 'disabled\n' >"$box/state/path-enabled"
+		printf 'inactive\n' >"$box/state/path-active"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new preremove.sh remove; r1=$last_rc; run_env=
+		unship
+		rm -f "$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postremove.sh remove; r2=$last_rc; run_env=
+		: >"$box/calls"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; run new preinstall.sh install; r3=$last_rc; run_env=
+		ship deb
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; run new postinstall.sh configure ''; r4=$last_rc; run_env=
+		want_svc=$prior
+		[[ "$prior" == masked/* ]] && want_svc=masked/inactive
+		path_st="$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")"
+		if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3/$r4"
+		elif [[ "$(state)" != "$want_svc" ]]; then not_ok "$case_id: service state=$(state), want $want_svc"
+		elif [[ "$path_st" != disabled/inactive ]]; then not_ok "$case_id: path state=$path_st, want disabled/inactive"
+		elif [[ -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: /run/olivares.pkg-swap-state left behind"
+		else ok "$case_id"; fi
+	fi
+done
+
+case_id="6j deb edition swap repairs an enabled failed path unit while keeping olivares running"
+new_box deb-swap-path-failed
+if seed_install deb new; then
+	printf 'running\n' >"$box/state/system-state"
+	set_state enabled active
+	: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	printf 'enabled\n' >"$box/state/path-enabled"
+	printf 'failed\n' >"$box/state/path-active"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new preremove.sh remove; r1=$last_rc; run_env=
+	unship
+	rm -f "$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; run new postremove.sh remove; r2=$last_rc; run_env=
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; run new preinstall.sh install; r3=$last_rc; run_env=
+	ship deb
+	: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; run new postinstall.sh configure ''; r4=$last_rc; run_env=
+	path_st="$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")"
+	if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3/$r4"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: service state=$(state), want enabled/active"
+	elif [[ "$path_st" != enabled/active ]]; then not_ok "$case_id: path state=$path_st, want enabled/active"
+	else ok "$case_id"; fi
+fi
+
+# The engine renews its license as it starts, and that renewal signals the path unit once: an upgrade
+# repairs a path unit an earlier release left failed before it restarts the engine.
+for fmt in deb rpm; do
+	case_id="6j $fmt upgrade repairs an enabled failed path unit before it restarts olivares"
+	new_box "$fmt-upgrade-path-failed"
+	if seed_install "$fmt" new; then
+		printf 'running\n' >"$box/state/system-state"
+		set_state enabled active
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		mkdir -p "$box/var/lib/olivares-package"
+		: >"$box/var/lib/olivares-package/edition-switch-path-configured"
+		printf 'enabled\n' >"$box/state/path-enabled"
+		printf 'failed\n' >"$box/state/path-active"
+		: >"$box/calls"
+		case "$fmt" in deb) run new postinstall.sh configure "$contract_version" ;; rpm) run new postinstall.sh 2 ;; esac
+		path_st="$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")"
+		repaired=$(grep -n '^systemctl restart olivares-edition-switch.path$' "$box/calls" | cut -d: -f1 || true)
+		restarted=$(grep -n '^systemctl try-restart olivares$' "$box/calls" | cut -d: -f1 || true)
+		if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+		elif [[ "$path_st" != enabled/active ]]; then not_ok "$case_id: path state=$path_st, want enabled/active"
+		elif [[ ! "$repaired" =~ ^[0-9]+$ || ! "$restarted" =~ ^[0-9]+$ || "$repaired" -gt "$restarted" ]]; then
+			not_ok "$case_id: path unit restarted at call [$repaired], olivares at [$restarted]; want one of each, the path unit first"
+		else ok "$case_id"; fi
+	fi
+done
+
+for pstate in disabled/inactive enabled/inactive enabled/failed enabled/active masked/inactive; do
+	case_id="6j rpm dnf swap preserves operator path-unit state $pstate"
+	if swap_box "rpm-dnf-swap-path-${pstate/\//-}" new enabled active; then
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		printf '%s\n' "${pstate%/*}" >"$box/state/path-enabled"
+		printf '%s\n' "${pstate#*/}" >"$box/state/path-active"
+		rm -f "$box/var/lib/olivares-package/edition-switch-path-configured"
+		rpm_swap new
+		want_p=$pstate
+		[[ "$pstate" == enabled/failed ]] && want_p=enabled/active
+		path_st="$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")"
+		if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+		elif [[ "$path_st" != "$want_p" ]]; then not_ok "$case_id: path state=$path_st, want $want_p"
+		elif [[ -e "$box/run/olivares.pkg-replaced-path" ]]; then not_ok "$case_id: /run/olivares.pkg-replaced-path left behind"
+		else ok "$case_id"; fi
+	fi
+done
+
+for prior in disabled/inactive enabled/inactive disabled/active; do
+	case_id="6j rpm zypper swap (erase before install) preserves operator service state $prior and disabled path unit"
+	new_box "rpm-zypper-swap-${prior/\//-}"
+	if seed_install rpm new; then
+		printf 'running\n' >"$box/state/system-state"
+		set_state "${prior%/*}" "${prior#*/}"
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		printf 'disabled\n' >"$box/state/path-enabled"
+		printf 'inactive\n' >"$box/state/path-active"
+		run new preremove.sh 0; r1=$last_rc
+		unship
+		rm -f "$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		run new postremove.sh 0; r2=$last_rc
+		: >"$box/calls"
+		run new preinstall.sh 1; r3=$last_rc
+		ship rpm
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		run new postinstall.sh 1; r4=$last_rc
+		path_st="$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")"
+		if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3/$r4"
+		elif [[ "$(state)" != "$prior" ]]; then not_ok "$case_id: service state=$(state), want $prior"
+		elif [[ "$path_st" != disabled/inactive ]]; then not_ok "$case_id: path state=$path_st, want disabled/inactive"
+		elif [[ -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: /run/olivares.pkg-swap-state left behind"
+		else ok "$case_id"; fi
+	fi
+done
+
+# A stop, a removal and a later install are two transactions of the package manager, not a swap: the
+# later install is a new one and starts olivares, whatever state the removed package had, but for a
+# service that was disabled before a Debian removal, which stays so (M-1 above). erase_then_install
+# FMT STATE yes|no: "yes" runs each half in a process of its own under this shell, as two dnf commands do.
+# The exit codes go through $box/pair-rcs, which a half in another process can write too.
+erase_half() {
+	local fmt=$1 erase=remove
+	if [[ "$fmt" == rpm ]]; then erase=0; else run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares"; fi
+	run new preremove.sh "$erase"; printf '%s' "$last_rc" >>"$box/pair-rcs"
+	unship
+	rm -f "$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	run new postremove.sh "$erase"; printf '%s' "$last_rc" >>"$box/pair-rcs"
+	run_env=
+}
+install_half() {
+	local fmt=$1
+	local -a pre=(install) post=(configure '')
+	if [[ "$fmt" == rpm ]]; then pre=(1); post=(1); else run_env="DPKG_MAINTSCRIPT_PACKAGE=olivares-business"; fi
+	run new preinstall.sh "${pre[@]}"; printf '%s' "$last_rc" >>"$box/pair-rcs"
+	ship "$fmt"
+	: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	run new postinstall.sh "${post[@]}"; printf '%s' "$last_rc" >>"$box/pair-rcs"
+	run_env=
+}
+erase_then_install() {
+	local fmt=$1 prior=$2 separate=$3
+	printf 'running\n' >"$box/state/system-state"
+	set_state "${prior%/*}" "${prior#*/}"
+	: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+	printf 'enabled\n' >"$box/state/path-enabled"
+	printf 'active\n' >"$box/state/path-active"
+	: >"$box/pair-rcs"
+	if [[ "$separate" == yes ]]; then
+		( erase_half "$fmt" )
+		( install_half "$fmt" )
+	else
+		erase_half "$fmt"
+		install_half "$fmt"
+	fi
+	pair_rcs=$(cat "$box/pair-rcs")
+}
+# pm_programs NAME...: programs of those names, copies of bash, so that /proc/PID/exe names them. "step" is what a
+# copy named dpkg or rpm runs for one maintainer script, whose parent it is.
+pm_programs() {
+	local name
+	mkdir -p "$box/pm"
+	for name in "$@"; do cp "$(readlink -f "$(command -v bash)")" "$box/pm/$name"; done
+	printf 'sh "$@"\nexit $?\n' >"$box/pm/step"
+}
+# under_manager NAME FUNCTION ARGS...: the function in a process of the program NAME, which runs every step.
+under_manager() {
+	local name=$1
+	shift
+	{
+		declare -p box root old_dir new_dir sys_path run_timeout run_env run_sh me
+		declare -f
+	} >"$box/pm/functions"
+	"$box/pm/$name" -c 'set -euo pipefail; . "$1"; shift; "$@"' "$name" "$box/pm/functions" "$@"
+}
+# The managers' own process trees: apt and zypper keep one process over the dpkg and rpm they run per step (a swap:
+# the administrator's stop is kept); dpkg and rpm run by hand from one shell are two commands (a new install, started).
+for tree in deb:apt-get:dpkg rpm:zypper:rpm; do
+	IFS=: read -r fmt manager step <<<"$tree"
+	case_id="6j $fmt swap by $manager, which runs $step per step, of a stopped olivares: it stays stopped"
+	new_box "$fmt-tree-$manager"
+	if seed_install "$fmt" new; then
+		pm_programs "$manager" "$step"
+		run_sh="$box/pm/$step $box/pm/step"
+		under_manager "$manager" erase_then_install "$fmt" enabled/inactive no
+		run_sh=
+		pair_rcs=$(cat "$box/pair-rcs")
+		if [[ "$pair_rcs" != 0000 ]]; then not_ok "$case_id: rc=$pair_rcs"
+		elif [[ "$(state)" != enabled/inactive ]]; then not_ok "$case_id: state=$(state), want enabled/inactive"
+		else ok "$case_id"; fi
+	fi
+	case_id="6j $fmt $step run by hand from one shell, an erase of a stopped olivares and then an install: a new install, started"
+	new_box "$fmt-tree-$step-by-hand"
+	if seed_install "$fmt" new; then
+		pm_programs "$step"
+		run_sh="$box/pm/$step $box/pm/step"
+		erase_then_install "$fmt" enabled/inactive no
+		run_sh=
+		if [[ "$pair_rcs" != 0000 ]]; then not_ok "$case_id: rc=$pair_rcs"
+		elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state=$(state), want enabled/active"
+		else ok "$case_id"; fi
+	fi
+done
+for fmt in deb rpm; do
+	for prior in enabled/inactive disabled/inactive; do
+		want=enabled/active; [[ "$fmt/$prior" != deb/disabled/inactive ]] || want=$prior
+		case_id="6j $fmt erase of a $prior olivares, then an install in a later transaction: a new install, $want"
+		new_box "$fmt-later-install-${prior/\//-}"
+		if seed_install "$fmt" new; then
+			erase_then_install "$fmt" "$prior" yes
+			if [[ "$pair_rcs" != 0000 ]]; then not_ok "$case_id: rc=$pair_rcs"
+			elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state=$(state), want $want"
+			elif [[ -e "$box/run/olivares.pkg-swap-state" ]]; then not_ok "$case_id: /run/olivares.pkg-swap-state left behind"
+			else ok "$case_id"; fi
+		fi
+	done
+	# systemd reports activating while Restart=on-failure waits for the next try (a database that is
+	# not up yet), and failed after a crash: neither is an administrator's stop.
+	for prior in enabled/activating enabled/reloading enabled/failed; do
+		case_id="6j $fmt swap (erase before install) of an $prior olivares: started on the new package"
+		new_box "$fmt-swap-${prior/\//-}"
+		if seed_install "$fmt" new; then
+			erase_then_install "$fmt" "$prior" no
+			if [[ "$pair_rcs" != 0000 ]]; then not_ok "$case_id: rc=$pair_rcs"
+			elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state=$(state), want enabled/active"
+			else ok "$case_id"; fi
+		fi
+	done
+done
+case_id="6j rpm dnf swap of an enabled/activating olivares: started on the new package"
+if swap_box rpm-dnf-swap-activating new enabled activating; then
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state=$(state), want enabled/active"
 	else ok "$case_id"; fi
 fi
 

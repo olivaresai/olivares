@@ -261,6 +261,49 @@ export function ApprovalWhy({
   )
 }
 
+/** A person's or an API token's own request, as the engine records the actor. */
+const OWN_REQUEST = /^(user|token):./
+
+/** What an earlier engine wrote before the words of a request it opened itself: the
+ * action, the subject, its plan and who asked. */
+const ENGINE_RECORD =
+  /^(governed actuation approval opened by the (?:engine|control-plane) approval bridge\.[\s\S]*?)(?: \| ([\s\S]*))?$/
+/** Who asked, on the last line of a request the engine opened for somebody it keeps no
+ * field for (cmd/olivares/internal/approvalcore). Read on the engine's own requests only:
+ * in anybody else's these are just words. */
+const ASKER_LINE = /(?:^|\n)Asked by (\S+)$/
+const ENGINE_ACTOR = 'local:engine:'
+const openedByEngine = (a: ApprovalDTO) =>
+  !!a.requested_by?.startsWith(ENGINE_ACTOR)
+
+/** The request's own words, as a person reads them. What the engine wrote around them
+ * stays whole under Details. Undefined when nobody wrote any. */
+export function requestWords(approval: ApprovalDTO): string | undefined {
+  const reason = approval.reason?.trim() ?? ''
+  const record = ENGINE_RECORD.exec(reason)
+  const words = record ? (record[2] ?? '') : reason
+  return (
+    (openedByEngine(approval) ? words.replace(ASKER_LINE, '') : words).trim() ||
+    undefined
+  )
+}
+
+/** The handle of who asks: a person who asks themselves, even to publish what another
+ * person's session changed; else the person who launched the session, the one the engine
+ * opened the request for, or whoever opened it. */
+function requesterOf(a: ApprovalDTO): string | undefined {
+  if (a.requested_by && OWN_REQUEST.test(a.requested_by)) return a.requested_by
+  if (a.launched_by) return a.launched_by
+  if (openedByEngine(a)) {
+    const reason = a.reason?.trim() ?? ''
+    const asker =
+      ASKER_LINE.exec(reason) ??
+      / requested_by=(\S+)/.exec(ENGINE_RECORD.exec(reason)?.[1] ?? '')
+    if (asker) return asker[1]
+  }
+  return a.requested_by
+}
+
 /** Who asks, in words: the session itself, or the actor the engine recorded. */
 function askedBy(
   a: ApprovalDTO,
@@ -268,7 +311,7 @@ function askedBy(
   name?: string | null,
   actor?: string | null,
 ): string {
-  const requester = a.launched_by || a.requested_by
+  const requester = requesterOf(a)
   if (!requester) return '—'
   const person = requester.startsWith(SESSION_ACTOR)
     ? t('preview.askedBySession')
@@ -279,11 +322,17 @@ function askedBy(
           ? t('preview.member')
           : requester.startsWith('token:')
             ? t('preview.apiToken')
-            : t('detail.requestedBy')))
-  if (!a.launched_by) return person
-  return a.action === SESSION_LAUNCH
-    ? t('preview.askedByForSession', { name: person })
-    : t('preview.askedByThroughSession', { name: person })
+            : requester.startsWith(ENGINE_ACTOR)
+              ? 'Olivares AI'
+              : requester))
+  if (requester !== a.launched_by) return person
+  if (a.action === SESSION_LAUNCH)
+    return t('preview.askedByForSession', { name: person })
+  // A Claude Code hook or a gateway call outside a session names its person too. A
+  // publication names whose session made its change, also when it names no session.
+  return approvalSessionId(a) || a.change_class
+    ? t('preview.askedByThroughSession', { name: person })
+    : person
 }
 
 /** The action of a session launch's own approval: the session does not exist yet. */
@@ -352,17 +401,14 @@ const RUNS_ON_APPROVAL = new Set([
  * what runs (otherwise `ApprovalWhatRuns` already leads with the reason), and never the
  * structured scope a tool's permission request carries in place of words. */
 export function approvalWhy(approval: ApprovalDTO): string | undefined {
-  const reason = approval.reason?.trim()
+  const reason = requestWords(approval)
   if (!reason || !approval.review?.text) return undefined
   if (
     approval.subject_kind === 'claude.tool' &&
     reason.startsWith('Claude Code requests ')
   )
     return undefined
-  if (
-    approval.action === PROVIDER_APPROVAL &&
-    PROVIDER_REASON.test(approval.reason ?? '')
-  )
+  if (approval.action === PROVIDER_APPROVAL && PROVIDER_REASON.test(reason))
     return undefined
   return reason
 }
@@ -452,6 +498,7 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
   const review = approval.review
   const toolCall = approval.subject_kind?.endsWith('.tool')
+  const words = requestWords(approval)
   const warningBanner = review?.security_warning ? (
     <Notice
       tone="bad"
@@ -499,8 +546,8 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
   if (warningBanner) return warningBanner
   return (
     <div className="flex flex-col gap-1 text-body">
-      {!toolCall && approval.reason ? (
-        <p className="break-words font-medium">{approval.reason}</p>
+      {!toolCall && words ? (
+        <p className="break-words font-medium">{words}</p>
       ) : !toolCall && approval.action ? (
         <p className="font-medium">{readableAction(approval.action)}</p>
       ) : null}
@@ -522,9 +569,7 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
   const now = useClock(true, { everyMs: 60_000 })
   const session = useApprovalSession(approval)
-  const members = useMemberNames()
-  const { principal, can } = useAuth()
-  const requester = approval.launched_by || approval.requested_by
+  const asker = useAskedBy(approval)
   const review = approval.review
   const toolCall = approval.subject_kind?.endsWith('.tool')
   return (
@@ -543,16 +588,7 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
             <PathText value={session.folder} wrap />
           </KvRow>
         ) : null}
-        <KvRow label={t('preview.askedBy')}>
-          {askedBy(
-            approval,
-            t,
-            can('user:read') && requester?.startsWith('user:')
-              ? members.nameOf(requester)
-              : null,
-            principal?.actor,
-          )}
-        </KvRow>
+        <KvRow label={t('preview.askedBy')}>{asker}</KvRow>
         {review?.tool ? (
           <KvRow label={t('preview.tool')}>{review.tool}</KvRow>
         ) : null}
@@ -652,11 +688,12 @@ export function ApprovalRequestCell({
   const session = useApprovalSession(approval)
   const review = approval.review
   const toolCall = approval.subject_kind?.endsWith('.tool')
+  const words = requestWords(approval)
   // A request a person raised leads with their own words; the kind of request
   // ("Killswitch release") names it only when they wrote none (, audit finding 8).
   const head =
     [review?.tool, session.name].filter(Boolean).join(' · ') ||
-    (!toolCall && approval.action && !approval.reason
+    (!toolCall && approval.action && !words
       ? readableAction(approval.action)
       : '')
   return (
@@ -684,7 +721,7 @@ export function ApprovalRequestCell({
         <ReviewText text={review.text} compact />
       ) : (
         <>
-          {!toolCall && approval.reason ? (
+          {!toolCall && words ? (
             <span
               className={cn(
                 'truncate',
@@ -692,9 +729,9 @@ export function ApprovalRequestCell({
                   ? 'text-caption text-text-2'
                   : 'font-medium text-foreground',
               )}
-              title={approval.reason}
+              title={words}
             >
-              {approval.reason}
+              {words}
             </span>
           ) : null}
           {approvalExpectsCommand(approval) ? (
@@ -726,7 +763,7 @@ export function useAskedBy(approval: ApprovalDTO): string {
   const { t } = useTranslation('governance')
   const members = useMemberNames()
   const { principal, can } = useAuth()
-  const requester = approval.launched_by || approval.requested_by
+  const requester = requesterOf(approval)
   return askedBy(
     approval,
     t,

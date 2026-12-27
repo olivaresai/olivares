@@ -96,6 +96,19 @@
       ],
       "reason": "English only until every command on the page is measured on a real Windows 11 machine; a translated copy would restate commands nobody has run.",
       "date": "2026-11-16"
+    },
+    {
+      "path": "how-to/air-gap-install.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "The six translations had seven empty sections each, so readers now get the complete English guide in their place until it is translated in full.",
+      "date": "2026-12-24"
     }
   ]
 }

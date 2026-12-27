@@ -54,6 +54,20 @@ func TestGrantShape_Coverage(t *testing.T) {
 			wantTitleSub:   "Granting a workspace to a department with a class filter",
 		},
 		{
+			name:           "helpdesk to user over the organization is Engineer shared providers",
+			shape:          assignmentShape{SubjectKind: "user", ScopeTree: "tenant", Role: "helpdesk", RoleCustom: true},
+			wantEdition:    license.EditionEngineer,
+			wantCapability: "shared_providers",
+			wantTitleSub:   "Giving a person the helpdesk role",
+		},
+		{
+			name:           "helpdesk on a workspace is a custom role",
+			shape:          assignmentShape{SubjectKind: "user", ScopeTree: "workspace", Role: "helpdesk", RoleCustom: true},
+			wantEdition:    license.EditionBusiness,
+			wantCapability: "scoped-grants",
+			wantTitleSub:   "Granting a workspace to a person with a custom role",
+		},
+		{
 			name:           "tenant to group with custom role is Business",
 			shape:          assignmentShape{SubjectKind: "group", ScopeTree: "tenant", RoleCustom: true},
 			wantEdition:    license.EditionBusiness,

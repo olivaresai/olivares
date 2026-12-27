@@ -139,7 +139,7 @@ func readCLIConfig(path string) (cliConfig, error) {
 		return cliConfig{}, fmt.Errorf("client config %s is not a regular file", path)
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return cliConfig{}, fmt.Errorf("client config %s has permissions %04o; run `chmod 600 %s` before using it", path, info.Mode().Perm(), path)
+		return cliConfig{}, fmt.Errorf("client config %s has permissions %04o; run `chmod 600 %s` before using it", path, info.Mode().Perm(), shellQuote(path))
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, 4<<20))
 	if err != nil {

@@ -93,16 +93,17 @@ Or install directly from the package file you verified in step 1, in a directory
 package file of another release:
 
 ```bash
-# Debian / Ubuntu
-sudo apt-get update && sudo apt-get install -y ./olivares_*_linux_amd64.deb
+# Debian / Ubuntu (include olivares-documents for offline PDF/Office/CSV conversion)
+sudo apt-get update && sudo apt-get install -y ./olivares_*_linux_amd64.deb ./olivares-documents_*_linux_amd64.deb
 
 # RHEL / AlmaLinux / Fedora
 # With the SELinux policy package the rpm requires on a host with SELinux's targeted policy
-sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
+# and olivares-documents for offline PDF/Office/CSV conversion
+sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm ./olivares-documents_*_linux_amd64.rpm
 
 # openSUSE Leap 16 (SELinux's targeted policy too). The release signs checksums.txt, not each rpm:
 # --allow-unsigned-rpm only after the cosign and sha256sum checks
-sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm ./olivares-documents_*_linux_amd64.rpm
 
 # Arch Linux (amd64 only; start the service as shown below)
 sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
@@ -110,6 +111,12 @@ sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 # Alpine (as root)
 apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
+
+On Alpine, a package installed from its file stays at that version: `apk upgrade olivares` prints `OK` and changes
+nothing. To upgrade from the signed repository, add it as shown below, then run `apk add olivares` once as root. That
+keeps the installed version, and `apk upgrade olivares` upgrades it from then on.
+
+On `.deb` and `.rpm` hosts using the signed `packages.olivares.ai` repository, `olivares` recommends `olivares-documents` so `apt install olivares`, `apt-get install --only-upgrade olivares`, `dnf install olivares`, and `dnf upgrade olivares` install the offline document converter (`/usr/lib/olivares/markitdown`, bundling a standalone Python 3.12 runtime and the hash-locked MarkItDown wheel closure) automatically; minimal hosts can opt out with `--no-install-recommends` or `--setopt=install_weak_deps=False`. Upgrades run through `apt-get upgrade` (without `--with-new-pkgs`), `unattended-upgrades`, or `zypper update olivares` do not install newly recommended packages automatically: install the converter once with `sudo apt install olivares-documents` or `sudo zypper install --allow-unsigned-rpm ./olivares-documents_*_linux_amd64.rpm` (`sudo zypper install olivares-documents` from a repository). Document conversion requires a Linux kernel with Landlock enabled (ABI 1 or later, covering Debian 12 and later supported Linux systems). Arch Linux, `.apk`, tarball, and macOS installs do not bundle the converter.
 
 The Arch Linux package is published for `amd64` only and is not in the Arch repositories or on the AUR. It
 carries the same binary and the systemd unit at `/usr/lib/systemd/system/olivares.service`, creates
@@ -365,7 +372,7 @@ sudo -u olivares olivares sources validate --name pg-prod --kind pgaudit \
   --config log_path=/var/log/postgresql/postgresql.log \
   --data-dir /var/lib/olivares
 
-# does it actually answer? (opens the source for real)
+# Open the source with its settings; the answer says whether it was contacted
 sudo -u olivares olivares sources test --name pg-prod --kind pgaudit \
   --tenant <your-tenant-id> \
   --config log_path=/var/log/postgresql/postgresql.log \
@@ -404,9 +411,9 @@ package does for you.
 
 Signed APT (`deb822`), DNF (`rpm-md`), and APK package repositories are live at
 `https://packages.olivares.ai`. A host that adds the repository takes each Olivares AI release
-with the operating system's own updates. `apt` verifies the signed repository metadata, which
-carries the hash of every package; `dnf` verifies that metadata and the signature of each
-package; and `apk` verifies the RSA-signed `APKINDEX.tar.gz` index. The repository carries
+with the commands of the operating system's own updates, when you run them. `apt` verifies the
+signed repository metadata, which carries the hash of every package; `dnf` verifies that metadata
+and the signature of each package; and `apk` verifies the RSA-signed `APKINDEX.tar.gz` index. The repository carries
 `amd64` and `arm64` for apt, `x86_64` and `aarch64` for dnf, and `x86_64` and `aarch64` for
 apk. For apt, the `.sources` file you download names the repository and carries the OpenPGP
 key inline. For dnf, you store the OpenPGP key first, then download the `.repo` file that names
@@ -422,6 +429,11 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 # Alpine Linux (as root)
 apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
+```
+
+```bash
+# openSUSE Leap 16
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
 ```
 
 Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes the file at that path (on an existing install this is harmless for `dnf`, which already imported the key, while on `apt` it removes `/etc/apt/sources.list.d/olivares.sources` until the next verified run).
@@ -451,17 +463,12 @@ does not remove them. The repository file you installed names the stored key fil
 so a later `dnf upgrade`, with or without `-y`, and `dnf-automatic` never ask the repository for a
 key: metadata signed by another key is refused. To move to a new key, compare its fingerprint and
 replace that file yourself. After that, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`,
-`sudo dnf upgrade`, and, as root, `apk upgrade olivares` move the host to the newest release, and
-`dnf-automatic` does it on a schedule.
+`sudo dnf upgrade`, and, as root, `apk upgrade olivares` move the host to the newest release.
 Use that apt command, not `apt-get upgrade`: when a release adds a dependency (git, since 1.0),
 `apt-get upgrade` keeps it back and the host stays on the old version.
-`unattended-upgrades` takes only the origins you allow; add Olivares AI, bound to its address, with a
-drop-in:
 
-```text
-// /etc/apt/apt.conf.d/52olivares
-Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
-```
+On an Alpine host that installed the `.apk` file, run `apk add olivares` once first; without it, `apk upgrade olivares`
+prints `OK` and changes nothing.
 
 Use one updater per host. A host installed from a package or from the repository updates with
 its package manager (`apt`, `dnf`, `apk`, or a newer package file); `olivares upgrade` refuses
@@ -479,6 +486,80 @@ installed with PostgreSQL untouched and `olivares` stopped until you add the mis
 prerequisite and run `sudo systemctl start olivares`. Reinstalling the same version and
 edition (`apt install --reinstall`, `apt remove && apt install`, or `dnf remove && dnf
 install`) runs no migration, needs no snapshot, and is not refused.
+
+### Automatic updates
+
+**No Olivares AI release installs itself on a system as shipped, a security release included.** The
+package turns nothing on: the service restarts by itself only where an administrator asked for it.
+Until then, run the upgrade command above after each release.
+
+These steps need the Olivares AI package repository on the host. If you installed from a downloaded file,
+add it first: [apt, dnf, zypper and apk](#from-the-package-repository-apt-dnf-and-apk). With an Olivares AI Engineer or
+Business license, `olivares activate` adds the [licensed channel](/how-to/install-a-license/) instead.
+
+The package manager's own tool turns it on. The release then installs at that tool's hour, by the
+host's clock, and a running service restarts right after it:
+
+| System | Turn it on | Installs and restarts |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt-get install -y unattended-upgrades` and the first file below | Between 06:00 and 07:00 |
+| AlmaLinux, Rocky Linux, RHEL | The key command below and `sudo dnf install -y dnf-automatic && sudo systemctl enable --now dnf-automatic-install.timer` | Between 06:00 and 07:00 |
+| Fedora | The key command below, `sudo dnf install -y dnf5-plugin-automatic`, the second file below, and `sudo systemctl enable --now dnf5-automatic.timer` | Between 06:00 and 07:00 |
+| openSUSE Leap | The key command below and `sudo zypper install -y os-update && sudo systemctl enable --now os-update.timer` | Between 00:00 and 02:00 |
+| Alpine Linux | As root: `apk add apk-cron && rc-update add crond default && rc-service crond start` | Between 02:00 and 04:00 |
+| Arch Linux | `pacman` installs nothing by itself | When you restart the service |
+| Olivares AI Server | Its nightly AlmaLinux updates leave `olivares*` out. [Upgrade it yourself](/explanation/the-server-for-the-sysadmin/) | When you run the upgrade |
+
+On AlmaLinux, Rocky Linux, RHEL, Fedora and openSUSE, also run this once. The scheduled tool cannot
+accept the repository's signing key for you: where rpm does not hold it, as after an installation from a
+downloaded file, no Olivares AI release installs, and on Fedora the tool can still exit with success:
+
+```bash
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+```
+
+On Debian and Ubuntu, `unattended-upgrades` takes only the origins it is given. The second line is the
+channel of an Olivares AI Engineer or Business license:
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Olivares AI,suite=stable,site=packages.olivares.ai";
+    "origin=Olivares AI,suite=entitled-stable,site=licenses.olivares.ai";
+};
+```
+
+On Fedora, the tool as shipped downloads updates and installs none:
+
+```ini
+# /etc/dnf/automatic.conf
+[commands]
+apply_updates = yes
+```
+
+- On Debian and Ubuntu a release that needs a system package from an origin not on the list stays back.
+  `/var/log/unattended-upgrades/` says which.
+- The other tools install every update of the enabled repositories, not Olivares AI alone. On AlmaLinux,
+  Rocky Linux, RHEL and Fedora, `upgrade_type = security` takes no Olivares AI release. `os-update` also
+  reboots the host when an update asks for it, unless `/etc/os-update.conf` says `REBOOT_CMD=none`.
+- A host that is off at that hour updates after its next start on Debian, Ubuntu, AlmaLinux, Rocky Linux,
+  RHEL and Fedora, and the next night on openSUSE and Alpine.
+- The restart stops the sessions that are running; you can resume them afterwards. On PostgreSQL the upgrade
+  is refused until both prerequisites [above](#from-the-package-repository-apt-dnf-and-apk) are there.
+
+To choose the hour on a systemd host, run `sudo systemctl edit` with the timer's name
+(`apt-daily-upgrade.timer`, `dnf-automatic-install.timer`, `dnf5-automatic.timer` or `os-update.timer`).
+These lines make it Sunday at 03:00; `systemctl list-timers` shows the next run:
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=0
+```
+
+On Alpine the hour is in the `daily` line of `/etc/crontabs/root`, and `apk-cron` starts up to two hours
+after it.
 
 ### `olivares upgrade` on a package install
 
@@ -570,8 +651,8 @@ Stated plainly, because software that is vague here does not deserve the install
 - **Olivares AI Community never calls Olivares AI; self-serve paid licenses activate once and renew their lease.**
   License signature verification is local Ed25519, and no license key gates or degrades the
   AGPL Olivares AI Community build. A self-serve Olivares AI Engineer or Olivares AI Business
-  license requires one online activation with `licenses.olivares.ai` (`olivares license connect start`)
-  and renews a 72-hour lease about every 12 hours and when the engine starts, while reachable; `apt-refresh`, `dnf-refresh`, and
+  license requires one online activation with `licenses.olivares.ai` (`olivares activate` with the activation key,
+  or `olivares license connect start` with the license file) and renews a 72-hour lease about every 12 hours and when the engine starts, while reachable; `apt-refresh`, `dnf-refresh`, and
   `olivares upgrade` also contact the service when you run them. To run without outbound calls
   to Olivares AI, use Olivares AI Community or an offline Olivares AI Enterprise contract license.
   There is **no mandatory telemetry**: beyond the licensing calls above on self-serve paid

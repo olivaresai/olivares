@@ -74,8 +74,9 @@ func (a *Authenticator) GroupMappingAvailable() bool { return a.groupMapper != n
 // ErrSSOGroupsIndeterminate before any account is looked up when the provider could not
 // read the user's groups, and ErrSSOGroupReconcile when the asserted groups could not be
 // stored, which withdraws the session already issued (its token never leaves this
-// function). A withdrawn sign-in still leaves the sso.login record and the subject
-// binding, next to the auth.login.blocked record that names the reason.
+// function). A withdrawn sign-in still leaves the sso.login record, the subject binding and
+// the end of a password the person was given (endLocalWaysIn), next to the
+// auth.login.blocked record that names the reason.
 func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, ip string, tenant model.TenantID, scimAuthoritative bool) (string, model.AuthSession, error) {
 	return a.completeSSO(ctx, id, ip, tenant, scimAuthoritative, true)
 }
@@ -183,7 +184,15 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 		!authenticatedAt.Time().After(now.Time()) && now.Before(assuranceUntil) {
 		methods = []string{"mfa"}
 	}
-	token, sess, err := a.mintSession(ctx, attempt, user, scope, "sso.login", federatedLogin, methods, nil, nil)
+	// What was given to the person before the provider signed them in ends with the
+	// session's issuance (endLocalWaysIn), and again below with the groups that raise them.
+	defer a.forgetPasskeys(user.ID)
+	token, sess, err := a.mintSession(ctx, attempt, user, scope, "sso.login", federatedLogin, methods, func(as store.AuthScope) error {
+		if err := prepareUserAuthorityWrite(ctx, as, user.ID); err != nil {
+			return err
+		}
+		return endLocalWaysIn(ctx, as, user.ID, scope, true)
+	}, nil)
 	if err != nil {
 		var excluded loginExcludedError
 		if errors.As(err, &excluded) {
@@ -253,12 +262,12 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 	// findOrProvision, which runs before the guards — is the fix for the "a refused login
 	// must leave no trace" invariant: a disabled or superadmin account, any assertion
 	// refused above, or a refused session never persists an attacker-influenced binding
-	// or audit row. Best-effort and never-overwrite; a no-op for a JIT-created account
-	// (bound at create) or when no issuer was surfaced. The invariant covers refusals up
-	// to the session's issuance: the group reconciliation below can still refuse after
-	// this stamp, which then stays, on an account that passed every guard.
+	// or audit row. Best-effort, and it never overwrites a link that holds; a no-op for a
+	// JIT-created account (bound at create) or when no issuer was surfaced. The invariant
+	// covers refusals up to the session's issuance: the group reconciliation below can still
+	// refuse after this stamp, which then stays, on an account that passed every guard.
 	if provisions {
-		a.bindSubjectIfUnset(ctx, user.ID, id.QualifiedSubject())
+		a.bindSubject(ctx, user.ID, id.QualifiedSubject(), tenant)
 	}
 	// U2 — reconcile the user's directory-group membership from the groups the
 	// IdP asserted, so login-driven membership lights up the MappedRole elevation and
@@ -356,9 +365,10 @@ func (o outsideProviderScope) reason() string {
 //     unqualified external_id column could not prevent (§D5).
 //  2. the verified, globally-unique EMAIL — the fallback for accounts that predate
 //     their subject binding (local/SCIM-provisioned users, or any account created
-//     before U3). This is a PURE READ: it never mutates the matched account. The
+//     before U3), and for the accounts of a directory the organization has left
+//     (leftDirectory). This is a PURE READ: it never mutates the matched account. The
 //     subject binding is bootstrapped onto an email-matched account by CompleteSSO
-//     AFTER its eligibility guards (bindSubjectIfUnset), so a REFUSED login (disabled
+//     AFTER its eligibility guards (bindSubject), so a REFUSED login (disabled
 //     or superadmin account) never persists an attacker-influenced binding here.
 //
 // A JIT-created account is written WITH its subject binding: it is brand-new, active
@@ -367,6 +377,7 @@ func (o outsideProviderScope) reason() string {
 // guards. external_id is deliberately NOT a correlation key here: it is SCIM's
 // unqualified externalId (RFC 7643), shared-namespace with the raw subject. It is
 // still written on JIT create so SCIM/CAEP can correlate THEIR OWN PATCH/DELETE by it.
+// A subject that is an id of the directory sync creates nothing (refuseDirectorySyncID).
 //
 // When scope names a business tenant, the sign-in is bound to it before anything is
 // written:
@@ -435,7 +446,7 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		}
 		// 2. Email fallback — a PURE READ. The subject-binding bootstrap for an
 		// email-matched account is done by CompleteSSO after its eligibility guards
-		// (bindSubjectIfUnset), never here, so a refused login leaves no trace.
+		// (bindSubject), never here, so a refused login leaves no trace.
 		byMail, _, err := as.Users().List(ctx, byEq("email", email, 1))
 		if err != nil {
 			return err
@@ -443,9 +454,16 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		if len(byMail) > 0 {
 			out = byMail[0]
 			// Email may bootstrap only an unbound account. A failed exact subject
-			// lookup cannot select an account already owned by any other subject.
+			// lookup cannot select an account already owned by any other subject,
+			// except one of a directory the organization has left.
 			if out.SsoSubject != "" {
-				return ssoRefused(SSORefusedAccount, "the account with this email address is linked to another sign-in")
+				left, err := leftDirectory(ctx, as, out, scope)
+				if err != nil {
+					return err
+				}
+				if left.IsZero() {
+					return ssoRefused(SSORefusedAccount, "the account with this email address is linked to another sign-in")
+				}
 			}
 			if id.Protocol == ProtocolOIDC && !id.EmailVerified {
 				return ssoRefused(SSORefusedNoEmail, "the identity provider did not say the email address is verified, so it cannot sign in an existing account by it")
@@ -455,6 +473,9 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		// D4 — a SCIM-authoritative scope never provisions from a login.
 		if !allowJIT {
 			return ssoRefused(SSORefusedAccount, "accounts here come from the identity provider's directory sync (SCIM), which has not created this one")
+		}
+		if err := refuseDirectorySyncID(id.Subject); err != nil {
+			return err
 		}
 		name := id.DisplayName
 		if name == "" {
@@ -652,17 +673,42 @@ func (a *Authenticator) refuseIssuedSSO(ctx context.Context, account model.ID, s
 	a.auditSSORefused(auditCtx, account, ip, scope, reason)
 }
 
-// bindSubjectIfUnset stamps the issuer-qualified subject onto an account that has
-// none, so a later login correlates by subject (rename-resilient U3). It runs
-// ONLY from CompleteSSO, AFTER the eligibility guards (active + non-superadmin) and a
-// successful session issuance, so a login refused before that, or a refused session,
-// never persists a binding or an audit row. It re-reads the account in
-// its own transaction and NEVER overwrites an existing binding — a second issuer that
-// merely matched the account's email cannot seize its identity. Best-effort: any error
-// (including a lost race on the unique index) is swallowed, the login still succeeds,
-// and the binding is set on a subsequent login. A no-op when qualified is "" (no issuer
-// surfaced) or the account is already bound.
-func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID, qualified string) {
+// leftDirectory returns the stored configuration of the directory that u's link names when
+// the organization has left that directory: it is turned off, and it no longer claims the
+// domain of u's address, which was given to another provider. Nobody can sign in with such a
+// link any more, so to a sign-in under scope the account is one with no link. The zero ID
+// says that the link holds: it is an identity provider's, or the directory's is on, still
+// answers for the domain, or belongs to an organization scope does not speak for.
+func leftDirectory(ctx context.Context, as store.AuthScope, u model.User, scope model.TenantID) (model.ID, error) {
+	issuer, _, _ := strings.Cut(u.SsoSubject, ssoSubjectSep)
+	if issuer == "" {
+		return "", nil // no directory is named: the stored providers without an issuer are not it
+	}
+	configs, err := drainList(ctx, as.FederationConfigs().List, byEq("external_issuer", issuer, 0))
+	if err != nil {
+		return "", err
+	}
+	var left model.ID
+	for _, c := range configs {
+		if !givesUpDomains(c, scope) || domainClaimed(c, emailDomain(u.Email)) {
+			return "", nil
+		}
+		left = c.ID
+	}
+	return left, nil
+}
+
+// bindSubject stamps the issuer-qualified subject onto an account that has none, or whose
+// link is one of a directory the organization has left (leftDirectory), so a later login
+// correlates by subject (rename-resilient). It runs ONLY from CompleteSSO, AFTER
+// the eligibility guards (active + non-superadmin) and a successful session issuance, so a
+// login refused before that, or a refused session, never persists a binding or an audit
+// row. It re-reads the account in its own transaction and NEVER overwrites a link that
+// holds — a second issuer that merely matched the account's email cannot seize its
+// identity. Best-effort: any error (including a lost race on the unique index) is
+// swallowed, the login still succeeds, and the binding is set on a subsequent login. A
+// no-op when qualified is "" (no issuer surfaced) or the account is already bound.
+func (a *Authenticator) bindSubject(ctx context.Context, userID model.ID, qualified string, scope model.TenantID) {
 	if qualified == "" {
 		return
 	}
@@ -671,8 +717,16 @@ func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID,
 		if err != nil {
 			return err
 		}
+		if u.SsoSubject == qualified {
+			return nil
+		}
+		var meta map[string]any
 		if u.SsoSubject != "" {
-			return nil // already bound — never overwrite
+			left, err := leftDirectory(ctx, as, u, scope)
+			if err != nil || left.IsZero() {
+				return err // bound to a link that holds — never overwrite
+			}
+			meta = map[string]any{"replaced_provider": left.String()}
 		}
 		u.SsoSubject = qualified
 		if _, err := as.Users().Update(ctx, u); err != nil {
@@ -680,7 +734,7 @@ func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID,
 		}
 		_, err = as.Audit().Append(ctx, model.AuditDraft{
 			Actor: model.ActorSystem, ActorKind: model.ActorSystem,
-			Action: "sso.user.subject_bound", TargetKind: "core.user", TargetID: userID,
+			Action: "sso.user.subject_bound", TargetKind: "core.user", TargetID: userID, Meta: meta,
 		})
 		return err
 	})
@@ -711,7 +765,11 @@ func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID,
 // membership. The per-tenant gate (authenticator.go loadGrants) still requires a
 // direct membership before any group confers anything, so a bare group row never
 // admits on its own.
+//
+// A group that raises the person above an administrator ends, in the same transaction, the
+// ways into the account that were there before the provider signed them in (endLocalWaysIn).
 func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID model.ID, tenant model.TenantID, asserted []string, groupsRead bool) error {
+	defer a.forgetPasskeys(userID)
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// Session issuance and completion are separate transactions: pin and
 		// recheck standing so a late assertion cannot restore offboarded rows.
@@ -818,6 +876,6 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 				return err
 			}
 		}
-		return nil
+		return endLocalWaysIn(ctx, as, userID, tenant, false)
 	})
 }

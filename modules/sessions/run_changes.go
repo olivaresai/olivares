@@ -371,12 +371,16 @@ func (m *Module) handleRunChanges(w http.ResponseWriter, r *http.Request, mc api
 	start, since := runChangesSince(dto)
 	out.Since = since
 	ws, err := m.runWorkspace(r.Context(), mc.Tenant, dto, root)
+	if err == nil {
+		err = m.listsRunFolder(r.Context(), mc, ws)
+	}
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	files, truncated, err := listChanges(root, ws, start)
 	if err != nil {
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("could not read the session's folder"))
 		return
 	}
@@ -483,12 +487,16 @@ func (m *Module) handleRunOutputs(w http.ResponseWriter, r *http.Request, mc api
 	defer root.Close()
 	start, _ := runChangesSince(dto)
 	ws, err := m.runWorkspace(r.Context(), mc.Tenant, dto, root)
+	if err == nil {
+		err = m.listsRunFolder(r.Context(), mc, ws)
+	}
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	files, truncated, err := listChanges(root, ws, start)
 	if err != nil {
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("could not read the session's folder"))
 		return
 	}
@@ -551,12 +559,26 @@ func (m *Module) runWorkspaceAt(ctx context.Context, tenant model.TenantID, work
 // the trustee read on the folder), the question the folder's own file read asks. Reading a
 // session's output does not answer it: a person whose role lists the folder without reading
 // it, or whose grant on it is gone, reads no file of it through a session of theirs either.
-// A session in a folder of its own (no registered folder, ws.id empty) has nothing to ask.
 func (m *Module) readsRunFolder(ctx context.Context, mc api.ModuleContext, ws *resolvedWorkspace) error {
+	return m.asksRunFolder(ctx, mc, ws, permWsContent)
+}
+
+// listsRunFolder is the question every run route that names what a registered folder holds
+// now asks first (its changed files, their sizes and times, its Git state): the folder's
+// read (sessions:workspace:read, with the trustee read on the folder), the question the
+// folder's own file list asks. A person whose role lists the folder without reading its files
+// keeps these lists; one who lost the folder sees nothing of it through a session of theirs.
+func (m *Module) listsRunFolder(ctx context.Context, mc api.ModuleContext, ws *resolvedWorkspace) error {
+	return m.asksRunFolder(ctx, mc, ws, permWsRead)
+}
+
+// asksRunFolder asks permission, with the trustee read, on the registered folder a run works
+// in. A session in a folder of its own (no registered folder, ws.id empty) has nothing to ask.
+func (m *Module) asksRunFolder(ctx context.Context, mc api.ModuleContext, ws *resolvedWorkspace, permission auth.Permission) error {
 	if ws == nil || ws.id.IsZero() {
 		return nil
 	}
-	return m.authorizeWorkspaceRight(ctx, mc, permWsContent, auth.TrusteeRead, auth.ResourceAttrs{Kind: "resource", ID: ws.id.String()})
+	return m.authorizeWorkspaceRight(ctx, mc, permission, auth.TrusteeRead, auth.ResourceAttrs{Kind: "resource", ID: ws.id.String()})
 }
 
 // inScopeFiles keeps the files of list that lie inside the workspace's allowed subpaths.

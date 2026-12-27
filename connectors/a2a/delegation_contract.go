@@ -24,6 +24,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	jwt "github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -628,7 +629,7 @@ func pushSSRFClient() *http.Client {
 			return nil
 		},
 	}
-	return &http.Client{Timeout: 15 * time.Second, Transport: netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext})}
+	return &http.Client{Timeout: 15 * time.Second, Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext}))}
 }
 func pushReservedIP(ip net.IP) bool {
 	if ip.IsLoopback() {

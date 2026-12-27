@@ -341,7 +341,7 @@ func TestOllamaContainerImageSetting(t *testing.T) {
 		t.Setenv(OllamaContainerImageEnv, "registry.example/team/ollama:7")
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{})
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if !argsHave(args, "registry.example/team/ollama:7", "serve") {
@@ -373,7 +373,7 @@ func TestOllamaContainerGetsTheHostGPUItWasGiven(t *testing.T) {
 		t.Run(c.gpu, func(t *testing.T) {
 			call, f := newOllamaServer(t)
 			f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test", GPU: c.gpu})
-			call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+			mustStartOllama(t, call, map[string]any{"container": true})
 			waitOllama(t, call, "running")
 			args := oneContainerRun(t, f.containerLog)
 			for _, seq := range c.want {
@@ -387,7 +387,7 @@ func TestOllamaContainerGetsTheHostGPUItWasGiven(t *testing.T) {
 		t.Setenv(OllamaContainerImageEnv, "")
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{GPU: "amd"})
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if !argsHave(args, "docker.io/ollama/ollama:rocm", "serve") {
@@ -827,7 +827,7 @@ func TestOllamaContainerStartRestoresTheEarlierRecordOnFailure(t *testing.T) {
 func TestOllamaContainerRefusesAFlavourSwitchWhileRunning(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	code, st := call("POST", "/v1/m/agenttools/ollama/start", nil)
 	if code != 409 || !strings.Contains(st["error"].(map[string]any)["message"].(string), "already running") {
@@ -917,7 +917,7 @@ func TestOllamaContainerDockerAndSELinuxArguments(t *testing.T) {
 		writeFakeContainerCLI(t, docker, self, f.containerLog)
 		f.cfg.Container.Runtime = docker
 		f.mod.UseOllama(f.cfg)
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if argsHave(args, "--userns=keep-id") {
@@ -931,7 +931,7 @@ func TestOllamaContainerDockerAndSELinuxArguments(t *testing.T) {
 	t.Run("SELinux relabels the models mount", func(t *testing.T) {
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test", SELinux: true})
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if !argsHave(args, "-v", f.models+":/models:z") {
@@ -944,7 +944,7 @@ func TestOllamaContainerDockerAndSELinuxArguments(t *testing.T) {
 		}
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"}) // the fake CLI is named podman
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if !argsHave(args, "--userns=keep-id") {
@@ -968,7 +968,7 @@ func TestOllamaContainerDockerAndSELinuxArguments(t *testing.T) {
 		writeFakeContainerCLI(t, remote, self, f.containerLog)
 		f.cfg.Container.Runtime = remote
 		f.mod.UseOllama(f.cfg)
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		args := oneContainerRun(t, f.containerLog)
 		if !argsHave(args, "--userns=keep-id") || argsHave(args, "--user") {
@@ -1629,7 +1629,7 @@ func TestOllamaContainerConcurrentStartsRunItOnce(t *testing.T) {
 func TestOllamaContainerLiveStopFailureIsReportedAndRetried(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	marker := f.containerLog + ".fail-rm"
 	if err := os.WriteFile(marker, nil, 0o600); err != nil {
@@ -1672,7 +1672,7 @@ func TestOllamaContainerClientEnvIsTheAllowlist(t *testing.T) {
 	if err := os.WriteFile(f.containerLog+".dump-env", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	raw, err := os.ReadFile(f.containerLog + ".env")
 	if err != nil {
@@ -1700,7 +1700,7 @@ func TestOllamaContainerReadsTheEffectiveEnvironment(t *testing.T) {
 			return os.Getenv(name)
 		}
 		f.mod.UseOllama(f.cfg)
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		if args := oneContainerRun(t, f.containerLog); !argsHave(args, "docker.io/example/pinned:1", "serve") {
 			t.Fatalf("the image setting was ignored: %q", args)
@@ -1731,7 +1731,7 @@ func TestOllamaContainerReadsTheEffectiveEnvironment(t *testing.T) {
 func TestOllamaContainerFlavourSwitchAfterStop(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	if code, st := call("POST", "/v1/m/agenttools/ollama/stop", nil); code != 200 {
 		t.Fatalf("stop container = %d %v", code, st)
@@ -1764,7 +1764,7 @@ func TestOllamaContainerFlavourSwitchAfterStop(t *testing.T) {
 func TestOllamaContainerRestartUsesTheRememberedImage(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	raw, err := os.ReadFile(f.cfg.StateFile)
 	if err != nil {
@@ -1801,7 +1801,7 @@ func TestOllamaContainerRestartUsesTheRememberedImage(t *testing.T) {
 func TestOllamaContainerRestartUsesTheRememberedRuntime(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	f.mod.Close()
 	self, err := os.Executable()
@@ -1837,7 +1837,7 @@ func TestOllamaContainerRestartIgnoresAnUnusableRememberedRuntime(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			call, f := newOllamaServer(t)
 			f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-			call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+			mustStartOllama(t, call, map[string]any{"container": true})
 			waitOllama(t, call, "running")
 			raw := fmt.Sprintf(`{"container":true,"runtime":%q,"image":"docker.io/ollama/ollama:test"}`, recorded)
 			if err := os.WriteFile(f.cfg.StateFile, []byte(raw), 0o600); err != nil {
@@ -1865,7 +1865,7 @@ func TestOllamaContainerRestartIgnoresAnUnusableRememberedRuntime(t *testing.T) 
 	t.Run("a program that is gone", func(t *testing.T) {
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-		call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+		mustStartOllama(t, call, map[string]any{"container": true})
 		waitOllama(t, call, "running")
 		gone := filepath.Join(f.bin, "gone-runtime")
 		raw := fmt.Sprintf(`{"container":true,"runtime":%q,"image":"docker.io/ollama/ollama:test"}`, gone)
@@ -1910,7 +1910,7 @@ func TestOllamaContainerRestartRefusesARememberedRuntimeOfAnotherFamily(t *testi
 func TestOllamaContainerRestartHonorsContainersOff(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	f.mod.Close()
 	f.cfg.Getenv = func(name string) string {
@@ -1941,7 +1941,7 @@ func TestOllamaContainerRestartHonorsContainersOff(t *testing.T) {
 func TestOllamaContainerRestartKeepsTheSELinuxMount(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test", SELinux: true})
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
+	mustStartOllama(t, call, map[string]any{"container": true})
 	waitOllama(t, call, "running")
 	raw, err := os.ReadFile(f.cfg.StateFile)
 	if err != nil {

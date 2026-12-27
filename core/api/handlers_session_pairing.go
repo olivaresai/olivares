@@ -37,7 +37,7 @@ func (s *Server) handleSessionPairing(w http.ResponseWriter, r *http.Request, mc
 
 func (s *Server) handleSessionPairingAccept(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if !BrowserSameOrigin(r) {
-		s.writeError(w, r, errForbidden)
+		s.writeError(w, r, s.originRefusal(r))
 		return
 	}
 	var input struct {

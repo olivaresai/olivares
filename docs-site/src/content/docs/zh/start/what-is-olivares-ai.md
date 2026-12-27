@@ -1,16 +1,14 @@
 ---
 title: Olivares AI 是什么？
 description: >-
-  Olivares AI 在你运行的基础设施上集成、管理并保护你的团队所使用的 AI 工具：会话、资源、权限、
-  策略、预算与审计。Olivares AI Community、Olivares AI Engineer 与 Olivares AI Business 各自包含什么。
+  Olivares AI 是供多人共用的一台 AI 服务器：官方 AI 工具和本地模型在你自己的 Linux 机器上运行，
+  在浏览器中使用。各版本包含什么。
 ---
 
-Olivares AI 在你运行的基础设施上集成、管理并保护你的团队所使用的 AI 工具，例如 Claude Code、
-Codex、Antigravity 和 OpenCode。它把这些工具的会话连接到资源与身份，并提供权限、策略、预算和
-审计证据。Go 二进制文件内含控制台。
+Olivares AI 是供多人共用的一台 AI 服务器：一个家庭、一个小团队或一家公司都适用。只需在一台 Linux 机器上
+安装一次，每个人都能在浏览器中使用 Claude Code、Antigravity、OpenCode、Codex 或本地模型。服务器和它的 Web 控制台是同一个程序。
 
-Olivares AI 没有强制遥测。由你的配置来选择模型 API 调用、SIEM 与 webhook 输出，以及任何外部
-embedding 提供方。这描述的是架构与配置，不是保证。
+它不发送遥测数据。模型提供商由你选择；是否把日志、webhook 或用于嵌入的文本发送到其他服务，也由你决定。
 
 ## 三个版本
 

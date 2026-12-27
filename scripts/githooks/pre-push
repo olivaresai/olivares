@@ -8,7 +8,7 @@
 # `git push --no-verify` and say so in the PR.
 #
 # For each pushed ref, over the commits the remote does not have yet:
-#   gitleaks   the pushed commits                      (.github/linters/gitleaks.toml)
+#   gitleaks   the pushed commits                      (the rules of scripts/check-secrets.sh, which CI runs)
 #   SPDX       the changed files                       (scripts/check-spdx.sh)
 #   bundle     no generated console output in the push (scripts/check-web-bundle-freshness.sh)
 #   boundary   when Go code or modules changed         (task lint:boundary)
@@ -30,17 +30,20 @@ set -euo pipefail
 EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 # git's empty tree: a base when no remote holds any of the push
 PRE_PUSH_TREE=""
 PRE_PUSH_REFS=""
+PRE_PUSH_RULES=""
 
-# One trap for everything the run can leave behind: a temporary checkout, and the copy of the
-# pushed refs the bundle check reads. A second `trap … EXIT` would replace this one, so the
-# worktree path travels in PRE_PUSH_TREE instead of a trap of its own. Every step survives the
-# one before it failing, and a signal exits through the trap instead of around it.
+# One trap for everything the run can leave behind: a temporary checkout, the copy of the
+# pushed refs the bundle check reads, and the secret rules. A second `trap … EXIT` would
+# replace this one, so the worktree path travels in PRE_PUSH_TREE instead of a trap of its
+# own. Every step survives the one before it failing, and a signal exits through the trap
+# instead of around it.
 cleanup() {
 	if [ -n "$PRE_PUSH_TREE" ]; then
 		git worktree remove --force "$PRE_PUSH_TREE" >/dev/null 2>&1 || :
 		rm -rf "$PRE_PUSH_TREE" || :
 	fi
 	[ -z "$PRE_PUSH_REFS" ] || rm -f "$PRE_PUSH_REFS" || :
+	[ -z "$PRE_PUSH_RULES" ] || rm -rf "$PRE_PUSH_RULES" || :
 }
 
 main() {
@@ -79,6 +82,7 @@ main() {
 		base="$EMPTY_TREE"
 		# shellcheck disable=SC2086 # one commit per word
 		[ -z "$edges" ] || base="$(git rev-list -1 --no-walk $edges)"
+		[ -n "$PRE_PUSH_RULES" ] || secret_rules
 		status="$(git status --porcelain)"
 		if [ "$(git rev-parse HEAD)" = "$local_sha" ] && [ -z "$status" ]; then
 			check "$base" "$local_sha"
@@ -96,6 +100,16 @@ main() {
 	# UNVERIFIED is the fail-closed answer, never a vacuous pass).
 	OLIVARES_PUSH_REFS_FILE="$PRE_PUSH_REFS" OLIVARES_PUSH_REMOTE_NAME="$remote" \
 	OLIVARES_PUSH_REMOTE_URL="$url" bash scripts/hub-leg.sh lint:commit-identity scripts/check-commit-identity.sh
+}
+
+# The rules check-secrets.sh applies in CI: this checkout's over gitleaks' defaults, without the part of those defaults
+# that drops a real secret whose text holds "false" or that stands in a file such as go.sum.
+secret_rules() {
+	PRE_PUSH_RULES="$(mktemp -d "${TMPDIR:-/tmp}/pre-push.rules.XXXXXX")"
+	python3 -IB "$TOP/scripts/scan-secrets.py" --write-config "$PRE_PUSH_RULES/gitleaks.toml" \
+		--config "$TOP/.github/linters/gitleaks.toml" && return
+	echo "pre-push: SECRETS NOT CHECKED: install the pinned gitleaks with 'task tools'" >&2
+	exit 1
 }
 
 # The pushed commit is not this clean checkout (another ref, edits or untracked files on top),
@@ -116,7 +130,7 @@ check() {
 	local base=$1 head=$2 changed touched files pkgs
 	local range="$base..$head"
 	[ "$base" != "$EMPTY_TREE" ] || range="$head"
-	gitleaks git --no-banner --redact --config "$TOP/.github/linters/gitleaks.toml" --log-opts="$range" .
+	gitleaks git --no-banner --redact --config "$PRE_PUSH_RULES/gitleaks.toml" --log-opts="$range" .
 	# Captured first so a failing command fails the push (a process substitution would not).
 	# Deleted paths stay in: a deletion can break the packages that used what it removed.
 	changed="$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$head")"

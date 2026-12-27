@@ -61,7 +61,7 @@
     "architectural": "Architektonisch"
   },
   "hash": {
-    "hint": "Ein Einweg-Fingerabdruck — niemals eine Nutzlast (Datenminimierung).",
+    "hint": "Ein Fingerabdruck des Inhalts. Der Inhalt lässt sich daraus nicht ablesen.",
     "copy": "Vollständigen Wert kopieren"
   },
   "notices": {

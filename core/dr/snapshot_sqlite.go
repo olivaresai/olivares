@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/core/dr/opgate"
+	"github.com/olivaresai/olivares/core/secure"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver "sqlite" (same as the store)
 )
@@ -88,17 +89,29 @@ func FileSHA256(path string) (string, int64, error) {
 
 // CopyFile copies src to dst (0600), creating dst. It is used to stage a snapshot
 // copy for an out-of-band manifest boot without mutating the bundled bytes.
-func CopyFile(src, dst string) error {
+func CopyFile(src, dst string) error { return copyFile(src, dst, 0) }
+
+// CopyFileNoFollow is CopyFile for a dst where another account, the engine's in its data directory, can have
+// put a link: the copy is refused, and nothing is written where the link leads.
+func CopyFileNoFollow(src, dst string) error { return copyFile(src, dst, openNoFollow) }
+
+func copyFile(src, dst string, flags int) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY|flags, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	// A restore promotes what it copies: the bytes are on the disk before a rename can
+	// publish them.
+	if err := secure.SyncFile(out); err != nil {
 		_ = out.Close()
 		return err
 	}

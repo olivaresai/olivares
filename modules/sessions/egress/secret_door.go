@@ -384,7 +384,7 @@ type untrustedTLSWriter struct {
 }
 
 func (w *untrustedTLSWriter) WriteHeader(status int) {
-	if w.wroteHeader {
+	if w.wroteHeader || informational(status) {
 		return
 	}
 	w.wroteHeader = true
@@ -430,7 +430,7 @@ type secretAnswerWriter struct {
 var errSecretAnswerRefused = errors.New("session answer refused: it carried the secret")
 
 func (w *secretAnswerWriter) WriteHeader(status int) {
-	if w.wroteHeader {
+	if w.wroteHeader || informational(status) {
 		return
 	}
 	w.wroteHeader = true

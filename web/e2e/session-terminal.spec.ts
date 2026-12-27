@@ -454,9 +454,13 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
   await expect(screen(page)).toContainText('inside=0', { timeout: 20_000 })
   expect(fs.existsSync(path.join(folder, 'inside-ok'))).toBe(true)
   await typeLine(page, `touch ${outside}/escaped; echo outside=$?`)
-  await expect(screen(page)).toContainText('Permission denied', {
-    timeout: 20_000,
-  })
+  // Where the host gives the read-only mounts, the mount answers before Landlock, in its own
+  // words. The refusal itself is the exit status and the file that is not there.
+  await expect(screen(page)).toContainText(
+    /Read-only file system|Permission denied/,
+    { timeout: 20_000 },
+  )
+  await expect(screen(page)).toContainText('outside=1')
   expect(fs.existsSync(path.join(outside, 'escaped'))).toBe(false)
 
   await page.screenshot({

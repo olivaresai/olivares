@@ -28,6 +28,10 @@ const (
 	loginOutcomeSuccess   = "success"
 	loginOutcomeFailed    = "failed"
 	loginOutcomeLockedOut = "locked_out"
+	// loginOutcomeBusy is an attempt whose password was never read because the server was
+	// already checking as many as it does at once (auth.ErrAuthBusy). It is the one outcome
+	// here that is about the server's load, and says nothing of the caller or the account.
+	loginOutcomeBusy = "busy"
 	// loginOutcomeAbandoned is an attempt that ended before the credential could be
 	// read, because the CALLER went away or its own deadline passed: most visibly a
 	// client that disconnected while the login throttle was holding the attempt, and
@@ -313,7 +317,7 @@ func orgSlugFrom(name string) string {
 // caller completes at /v1/auth/totp/challenge (or enrolls through first).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if wantsBrowserSession(r) && !BrowserSameOrigin(r) {
-		s.writeError(w, r, errForbidden)
+		s.writeError(w, r, s.originRefusal(r))
 		return
 	}
 	var in loginInput
@@ -352,6 +356,8 @@ func (s *Server) countLogin(err error) {
 		s.mLogin.Inc(loginOutcomeLockedOut)
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		s.mLogin.Inc(loginOutcomeFailed)
+	case errors.Is(err, auth.ErrAuthBusy):
+		s.mLogin.Inc(loginOutcomeBusy)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		s.mLogin.Inc(loginOutcomeAbandoned)
 	}
@@ -403,8 +409,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, mc ModuleC
 //
 // A grant whose membership is workspace-CONFINED also reports the workspace, and
 // its set already has what confinement refuses regardless of what the action targets
-// removed (auth.ConfinementRemoves: the tenant-wide access-matrix recon reads, the own
-// provider account and the profile set-up). The rest of confinement
+// removed (auth.ConfinementRemoves: the reads of the whole organization, the profile
+// set-up and the organization's keys). The rest of confinement
 // is resolved per request from the store and is NOT expressible here; see
 // auth.EffectivePermissions for the full statement of what this set does and does not
 // carry.
@@ -442,6 +448,11 @@ func (s *Server) handleWhoami(w http.ResponseWriter, r *http.Request, mc ModuleC
 	if p.Kind == auth.KindUser && p.Email != "" {
 		out["email"] = p.Email
 	}
+	if p.Superadmin && len(grants) == 0 {
+		if only := s.onlyTenant(r.Context()); !only.IsZero() {
+			out["only_tenant"] = only.String()
+		}
+	}
 	if p.PasswordChangeRequired {
 		out["password_change_required"] = true
 	}
@@ -464,6 +475,36 @@ func (s *Server) handleWhoami(w http.ResponseWriter, r *http.Request, mc ModuleC
 		"piv_configured": s.pivVerifierRootsConfigured(),
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// onlyTenant is the installation's one organization, or zero when it has none, several, or
+// a list this store cannot vouch for: a client given no organization may work in it, and
+// must never be told that one of several is the only one.
+func (s *Server) onlyTenant(ctx context.Context) model.TenantID {
+	var only model.TenantID
+	if s.st == nil {
+		return only
+	}
+	if err := s.st.System(ctx, func(sys store.SystemScope) error {
+		orgs, err := sys.ListOrgs(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range orgs {
+			if o.TenantID.IsZero() || o.TenantID.IsSystem() {
+				continue
+			}
+			if !only.IsZero() {
+				only = model.TenantID("")
+				return nil
+			}
+			only = o.TenantID
+		}
+		return nil
+	}); err != nil {
+		return model.TenantID("")
+	}
+	return only
 }
 
 // ownWorkspaceName is the name of the workspace (department) the caller's own membership

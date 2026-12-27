@@ -26,39 +26,51 @@ import (
 
 // Schedule is the domain representation of one recurring session schedule.
 type Schedule struct {
-	ID                        model.ID `json:"id"`
-	Name                      string   `json:"name"`
-	Description               string   `json:"description,omitempty"`
-	OwnerUserID               model.ID `json:"owner_user_id"`
-	WorkspaceRef              string   `json:"workspace_ref"`
-	Driver                    string   `json:"driver"`
-	ProviderRef               string   `json:"provider_ref,omitempty"`
-	Model                     string   `json:"model,omitempty"`
-	TemplateRef               string   `json:"template_ref,omitempty"`
-	Prompt                    string   `json:"prompt"`
-	PermissionMode            string   `json:"permission_mode"`
-	ScheduleKind              string   `json:"schedule_kind"`
-	CronExpr                  string   `json:"cron_expr,omitempty"`
-	IntervalSeconds           int64    `json:"interval_seconds,omitempty"`
-	Timezone                  string   `json:"timezone"`
-	OverlapPolicy             string   `json:"overlap_policy"`
-	DeliveryChannelID         string   `json:"delivery_channel_id,omitempty"`
-	State                     string   `json:"state"`
-	NextRunAt                 string   `json:"next_run_at,omitempty"`
-	ClaimedUntil              string   `json:"claimed_until,omitempty"`
-	ClaimedByNode             string   `json:"claimed_by_node,omitempty"`
-	LastRunRef                string   `json:"last_run_ref,omitempty"`
-	LastFiredAt               string   `json:"last_fired_at,omitempty"`
-	LastOutcome               string   `json:"last_outcome,omitempty"`
+	ID                model.ID `json:"id"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description,omitempty"`
+	OwnerUserID       model.ID `json:"owner_user_id"`
+	WorkspaceRef      string   `json:"workspace_ref"`
+	Driver            string   `json:"driver"`
+	ProviderRef       string   `json:"provider_ref,omitempty"`
+	Model             string   `json:"model,omitempty"`
+	TemplateRef       string   `json:"template_ref,omitempty"`
+	Prompt            string   `json:"prompt"`
+	PermissionMode    string   `json:"permission_mode"`
+	ScheduleKind      string   `json:"schedule_kind"`
+	CronExpr          string   `json:"cron_expr,omitempty"`
+	IntervalSeconds   int64    `json:"interval_seconds,omitempty"`
+	Timezone          string   `json:"timezone"`
+	OverlapPolicy     string   `json:"overlap_policy"`
+	DeliveryChannelID string   `json:"delivery_channel_id,omitempty"`
+	State             string   `json:"state"`
+	NextRunAt         string   `json:"next_run_at,omitempty"`
+	ClaimedUntil      string   `json:"claimed_until,omitempty"`
+	ClaimedByNode     string   `json:"claimed_by_node,omitempty"`
+	LastRunRef        string   `json:"last_run_ref,omitempty"`
+	LastFiredAt       string   `json:"last_fired_at,omitempty"`
+	LastOutcome       string   `json:"last_outcome,omitempty"`
+	// LastDetail is the detail of the latest firing: why a start was refused or skipped,
+	// or that a start which went through ended the run before it, in the words the run
+	// history records. Empty when there is nothing to say.
+	LastDetail                string   `json:"last_detail,omitempty"`
 	ConsecutiveErrors         int64    `json:"consecutive_errors"`
 	MaxFiresPerDay            int      `json:"max_fires_per_day,omitempty"`
 	MaxSessionDurationMinutes int      `json:"max_session_duration_minutes,omitempty"`
 	MaxConcurrentRuns         int      `json:"max_concurrent_runs,omitempty"`
 	MaxCostMicroUSD           int64    `json:"max_cost_micro_usd,omitempty"`
 	PreviewNext5              []string `json:"preview_next_5,omitempty"`
-	Version                   int64    `json:"version"`
-	CreatedAt                 string   `json:"created_at"`
-	UpdatedAt                 string   `json:"updated_at"`
+	// AwaitsApproval is a schedule the organization's rules hold until a person approves it.
+	AwaitsApproval bool `json:"awaits_approval,omitempty"`
+	// Approval is the approval this schedule waits for, in the answer of the request that
+	// asked for it.
+	Approval *ScheduleApproval `json:"approval,omitempty"`
+	// ApprovedPlan is the SchedulePlan a person approved, scheduleApprovalAsked while one is
+	// waited for, empty when none was needed.
+	ApprovedPlan string `json:"-"`
+	Version      int64  `json:"version"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 // ScheduleRun is one execution-history record for a recurring session schedule.
@@ -96,7 +108,14 @@ type CreateScheduleInput struct {
 	// RunOn is accepted on decode only to refuse remote fleet scheduling cleanly
 	// with 403 edition_required naming Olivares AI Business.
 	RunOn string `json:"run_on,omitempty"`
+	// secretStepUp refuses a schedule whose template gives its sessions secrets: they get them
+	// later, with nobody there to ask. The route sets it for a caller without the step-up
+	// storing a secret asks (stepUpRunErr).
+	secretStepUp error
 }
+
+// errScheduleStepUp marks the refusal of secretStepUp.
+var errScheduleStepUp = errors.New("sessions: the schedule gives its sessions secrets")
 
 // UpdateScheduleInput is the partial-update payload for PATCH /schedules/{id}.
 type UpdateScheduleInput struct {
@@ -120,6 +139,8 @@ type UpdateScheduleInput struct {
 	MaxConcurrentRuns         *int    `json:"max_concurrent_runs,omitempty"`
 	MaxCostMicroUSD           *int64  `json:"max_cost_micro_usd,omitempty"`
 	RunOn                     *string `json:"run_on,omitempty"`
+	// secretStepUp: as CreateScheduleInput's, for any change of such a schedule.
+	secretStepUp error
 }
 
 type claimedSchedule struct {
@@ -393,11 +414,13 @@ func scheduleToRecord(s Schedule) model.Record {
 		colSchedLastRunRef:                s.LastRunRef,
 		colSchedLastFiredAt:               s.LastFiredAt,
 		colSchedLastOutcome:               s.LastOutcome,
+		colSchedLastDetail:                s.LastDetail,
 		colSchedConsecutiveErrors:         s.ConsecutiveErrors,
 		colSchedMaxFiresPerDay:            int64(s.MaxFiresPerDay),
 		colSchedMaxSessionDurationMinutes: int64(s.MaxSessionDurationMinutes),
 		colSchedMaxConcurrentRuns:         int64(s.MaxConcurrentRuns),
 		colSchedMaxCostMicroUSD:           s.MaxCostMicroUSD,
+		colSchedApprovedPlan:              s.ApprovedPlan,
 	}
 	if !s.ID.IsZero() {
 		rec[model.ColID] = s.ID.String()
@@ -434,11 +457,14 @@ func scheduleFromRecord(rec model.Record) Schedule {
 		LastRunRef:                rec.String(colSchedLastRunRef),
 		LastFiredAt:               rec.String(colSchedLastFiredAt),
 		LastOutcome:               rec.String(colSchedLastOutcome),
+		LastDetail:                rec.String(colSchedLastDetail),
 		ConsecutiveErrors:         rec.Int(colSchedConsecutiveErrors),
 		MaxFiresPerDay:            int(rec.Int(colSchedMaxFiresPerDay)),
 		MaxSessionDurationMinutes: int(rec.Int(colSchedMaxSessionDurationMinutes)),
 		MaxConcurrentRuns:         int(rec.Int(colSchedMaxConcurrentRuns)),
 		MaxCostMicroUSD:           rec.Int(colSchedMaxCostMicroUSD),
+		AwaitsApproval:            rec.String(colSchedApprovedPlan) == scheduleApprovalAsked,
+		ApprovedPlan:              rec.String(colSchedApprovedPlan),
 		Version:                   rec.Int(model.ColVersion),
 		CreatedAt:                 rec.String(model.ColCreatedAt),
 		UpdatedAt:                 rec.String(model.ColUpdatedAt),
@@ -533,6 +559,22 @@ func (m *Module) createSchedule(ctx context.Context, tenant model.TenantID, owne
 	}
 	sched.NextRunAt = model.NewTimestamp(nextRun).String()
 
+	refused := func(err error) error {
+		return m.refusedBySchedule(ctx, tenant, "", actor, actorKind, auditScheduleCreate, err)
+	}
+	ruling, err := m.scheduleRuling(ctx, tenant, ownerID)
+	if err != nil {
+		return Schedule{}, refused(err)
+	}
+	if ruling != nil {
+		if err := ruling.Keep(sched); err != nil {
+			return Schedule{}, refused(err)
+		}
+		if ruling.Approved(sched) != nil {
+			awaitScheduleApproval(&sched)
+		}
+	}
+
 	var created Schedule
 	writeSchedule := func(sc store.Scope) error {
 		// Enforce template restriction lock on direct POST /schedules whenever
@@ -545,8 +587,16 @@ func (m *Module) createSchedule(ctx context.Context, tenant model.TenantID, owne
 			if err := validateScheduleAgainstTemplate(tpl, sched); err != nil {
 				return err
 			}
+			if in.secretStepUp != nil && tpl.Body.givesSecrets() {
+				return errors.Join(errScheduleStepUp, in.secretStepUp)
+			}
 			if canon, ok := canonicalSchedulePermissionMode(sched.PermissionMode); ok && canon != "" {
 				sched.PermissionMode = canon
+			}
+		}
+		if ruling != nil {
+			if err := ruling.Room(ctx, sc, sched, false); err != nil {
+				return err
 			}
 		}
 		repo, err := sc.Ext(scheduleKind)
@@ -578,9 +628,14 @@ func (m *Module) createSchedule(ctx context.Context, tenant model.TenantID, owne
 		err = m.Data.Mutate(ctx, tenant, writeSchedule)
 	}
 	if err != nil {
-		return Schedule{}, err
+		return Schedule{}, refused(err)
 	}
-	created.PreviewNext5 = preview
+	if created.State != ScheduleStateActive {
+		created = m.askScheduleApproval(ctx, tenant, ruling, created, actor, actorKind)
+	}
+	if created.State == ScheduleStateActive {
+		created.PreviewNext5 = preview
+	}
 	return created, nil
 }
 
@@ -641,9 +696,17 @@ func (m *Module) updateSchedule(ctx context.Context, tenant model.TenantID, id m
 	if m.Data == nil {
 		return Schedule{}, &runErr{http.StatusServiceUnavailable, "schedules are not available on this node"}
 	}
+	refused := func(err error) error {
+		return m.refusedBySchedule(ctx, tenant, id, actor, actorKind, auditScheduleUpdate, err)
+	}
+	_, ruling, err := m.scheduleWithRuling(ctx, tenant, id)
+	if err != nil {
+		return Schedule{}, refused(err)
+	}
 	now := m.now().UTC()
 	var updated Schedule
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	ask := false
+	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(scheduleKind)
 		if err != nil {
 			return err
@@ -728,8 +791,20 @@ func (m *Module) updateSchedule(ctx context.Context, tenant model.TenantID, id m
 			if err := validateScheduleAgainstTemplate(tpl, s); err != nil {
 				return err
 			}
+			if patch.secretStepUp != nil && tpl.Body.givesSecrets() {
+				return errors.Join(errScheduleStepUp, patch.secretStepUp)
+			}
 			if canon, ok := canonicalSchedulePermissionMode(s.PermissionMode); ok && canon != "" {
 				s.PermissionMode = canon
+			}
+		}
+		if ruling != nil {
+			if err := ruling.Keep(s); err != nil {
+				return err
+			}
+			// The approval was for the schedule as it was: a changed one waits for its own.
+			if ask = s.State == ScheduleStateActive && ruling.Approved(s) != nil; ask {
+				awaitScheduleApproval(&s)
 			}
 		}
 		if s.State == ScheduleStateActive {
@@ -756,7 +831,10 @@ func (m *Module) updateSchedule(ctx context.Context, tenant model.TenantID, id m
 		})
 	})
 	if err != nil {
-		return Schedule{}, err
+		return Schedule{}, refused(err)
+	}
+	if ask {
+		updated = m.askScheduleApproval(ctx, tenant, ruling, updated, actor, actorKind)
 	}
 	if updated.State == ScheduleStateActive {
 		if preview, perr := PreviewNextScheduleRuns(updated.ScheduleKind, updated.CronExpr, updated.IntervalSeconds, updated.Timezone, now, 5); perr == nil {
@@ -813,6 +891,8 @@ func (m *Module) pauseSchedule(ctx context.Context, tenant model.TenantID, id mo
 		s.NextRunAt = ""
 		s.ClaimedUntil = ""
 		s.ClaimedByNode = ""
+		// An approval is for one activation: the next one asks for its own.
+		s.ApprovedPlan = ""
 		saved, err := repo.Update(ctx, scheduleToRecord(s))
 		if err != nil {
 			return err
@@ -826,10 +906,61 @@ func (m *Module) pauseSchedule(ctx context.Context, tenant model.TenantID, id mo
 	return updated, err
 }
 
+// resumeSchedule activates a paused schedule. When the organization's rules require an approval
+// it does not hold, the approval is asked for and the schedule stays paused, with Approval set;
+// the resume that finds it given activates the schedule.
 func (m *Module) resumeSchedule(ctx context.Context, tenant model.TenantID, id model.ID, actor, actorKind string) (Schedule, error) {
 	if m.Data == nil {
 		return Schedule{}, &runErr{http.StatusServiceUnavailable, "schedules are not available on this node"}
 	}
+	resumed, err := m.resumeByRules(ctx, tenant, id, actor, actorKind)
+	if err != nil {
+		return Schedule{}, m.refusedBySchedule(ctx, tenant, id, actor, actorKind, auditScheduleResume, err)
+	}
+	return resumed, nil
+}
+
+func (m *Module) resumeByRules(ctx context.Context, tenant model.TenantID, id model.ID, actor, actorKind string) (Schedule, error) {
+	s, ruling, err := m.scheduleWithRuling(ctx, tenant, id)
+	if err != nil {
+		return Schedule{}, err
+	}
+	if ruling == nil || s.State == ScheduleStateOwnerRetired || ruling.Approved(s) == nil {
+		return m.activateSchedule(ctx, tenant, id, actor, actorKind, ruling, "")
+	}
+	// Nobody is asked to approve a schedule the rules would refuse anyway.
+	if err := ruling.Keep(s); err != nil {
+		return Schedule{}, err
+	}
+	if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if err := ruling.Room(ctx, sc, s, false); err != nil || s.State != ScheduleStatePaused || s.AwaitsApproval {
+			return err
+		}
+		repo, err := sc.Ext(scheduleKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if now := scheduleFromRecord(rec); now.State != s.State || now.ApprovedPlan != s.ApprovedPlan {
+			return conflictErr("the schedule changed while it was being resumed; resume it again")
+		}
+		rec[colSchedApprovedPlan] = scheduleApprovalAsked
+		if rec, err = repo.Update(ctx, rec); err == nil {
+			s = scheduleFromRecord(rec)
+		}
+		return err
+	}); err != nil {
+		return Schedule{}, err
+	}
+	return m.settleScheduleApproval(ctx, tenant, ruling, s, actor, actorKind)
+}
+
+// activateSchedule makes a schedule active under ruling (nil: no rules). approvedPlan is the
+// plan of an approval just spent for it, empty when none was needed or it already holds one.
+func (m *Module) activateSchedule(ctx context.Context, tenant model.TenantID, id model.ID, actor, actorKind string, ruling ScheduleRuling, approvedPlan string) (Schedule, error) {
 	now := m.now().UTC()
 	var updated Schedule
 	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
@@ -844,6 +975,26 @@ func (m *Module) resumeSchedule(ctx context.Context, tenant model.TenantID, id m
 		s := scheduleFromRecord(rec)
 		if s.State == ScheduleStateOwnerRetired {
 			return conflictErr("schedule cannot be resumed because its owner account was retired")
+		}
+		if approvedPlan != "" {
+			if SchedulePlan(s) != approvedPlan {
+				return conflictErr("the schedule changed while it was being resumed; resume it again")
+			}
+			s.ApprovedPlan = approvedPlan
+		}
+		if s.ApprovedPlan == scheduleApprovalAsked && (ruling == nil || ruling.Approved(s) == nil) {
+			s.ApprovedPlan = "" // The rules that asked for it are gone.
+		}
+		if ruling != nil {
+			if err := ruling.Keep(s); err != nil {
+				return err
+			}
+			if err := ruling.Approved(s); err != nil {
+				return err
+			}
+			if err := ruling.Room(ctx, sc, s, false); err != nil {
+				return err
+			}
 		}
 		nextRun, err := ComputeNextScheduleRun(s.ScheduleKind, s.CronExpr, s.IntervalSeconds, s.Timezone, now)
 		if err != nil {
@@ -1042,6 +1193,7 @@ func (m *Module) retireScheduleOwner(ctx context.Context, tenant model.TenantID,
 		s.ClaimedByNode = ""
 		s.LastFiredAt = nowStr
 		s.LastOutcome = ScheduleOutcomeDenied
+		s.LastDetail = "owner account removed or disabled"
 		if _, err := repo.Update(ctx, scheduleToRecord(s)); err != nil {
 			return err
 		}
@@ -1123,6 +1275,7 @@ func (m *Module) recordScheduleRunOutcome(
 		}
 		s.LastFiredAt = nowStr
 		s.LastOutcome = outcome
+		s.LastDetail = detail
 		s.ClaimedUntil = ""
 		s.ClaimedByNode = ""
 
@@ -1162,6 +1315,10 @@ func (m *Module) recordScheduleRunOutcome(
 			"run_ref":       runRef,
 			"outcome":       outcome,
 			"detail":        detail,
+			// A scheduled start, made for the owner by the schedule worker of this node.
+			"started_by":   "schedule",
+			"on_behalf_of": s.OwnerUserID.String(),
+			"worker":       scheduleWorkerNode(ctx),
 		}); err != nil {
 			return err
 		}
@@ -1202,6 +1359,8 @@ func retireUserSchedules(ctx context.Context, sc store.Scope, user model.ID) err
 		s.NextRunAt = ""
 		s.ClaimedUntil = ""
 		s.ClaimedByNode = ""
+		// The schedule's own view says why it starts nothing any more.
+		s.LastDetail = "owner account removed"
 		if _, err := repo.Update(ctx, scheduleToRecord(s)); err != nil {
 			return err
 		}

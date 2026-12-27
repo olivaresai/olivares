@@ -113,7 +113,8 @@
     "/group-access",
     "/identities",
     "/agent-risk",
-    "/app/session-guests"
+    "/app/session-guests",
+    "/sessions/schedules"
   ],
   "business_paths": [
     "/automations",
@@ -165,6 +166,7 @@
     "/sandbox": "engineer",
     "/security": "engineer",
     "/sessions/cockpit": "engineer",
+    "/sessions/schedules": "engineer",
     "/stored-budgets": "business",
     "/usage": "engineer",
     "/voice": "engineer",

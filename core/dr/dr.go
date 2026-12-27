@@ -107,6 +107,9 @@ type Manifest struct {
 	EngineKind string `json:"engine"`
 	// Version is the engine binary version that produced the bundle (operability).
 	Version string `json:"engine_version,omitempty"`
+	// Edition is the product edition that produced the bundle ("community", "engineer",
+	// "business"); absent in bundles written by 1.0.0 to 1.0.5.
+	Edition string `json:"edition,omitempty"`
 	// Store describes the store snapshot bundled (or referenced, for PITR).
 	Store StoreSnapshot `json:"store"`
 	// Tenants is the chain tip of every tenant chain (including the system tenant)
@@ -121,6 +124,10 @@ type Manifest struct {
 	// the audit key that signed the events when the bundle carries none. Bundles from
 	// before this field existed have none.
 	OperatorKeys []KeyRef `json:"operator_keys,omitempty"`
+	// PriorAuditKeys are the public audit keys that a rotation retired and that signed part
+	// of the ledger, oldest first. A restore given the audit key without its history uses
+	// one only where the key service signed the boundary that retired it (verifyEvents).
+	PriorAuditKeys []PriorAuditKey `json:"prior_audit_keys,omitempty"`
 	// SealerProbes has one entry per data-dir sealer key, carried or not, so a
 	// restore can check the key serve will open with against the source's. Bundles
 	// from 26.10.1 and earlier have none.
@@ -153,6 +160,9 @@ type Manifest struct {
 	// under the operator-held KEK. It detects edits to metadata or file digests
 	// before any restore write.
 	Authentication ManifestAuthentication `json:"authentication,omitempty"`
+	// written is the manifest as its bundle holds it, kept when a name in it was escaped
+	// (manifestAuthentic).
+	written []byte
 }
 
 // FileDigest binds one regular payload inside a DR bundle.
@@ -260,6 +270,14 @@ type KeyRef struct {
 	// derived from this signing key. It is the fingerprint RestoreVerify checks the
 	// restored key against. Empty for a non-Ed25519 key.
 	PubSHA256 string `json:"pub_sha256,omitempty"`
+}
+
+// PriorAuditKey is a public audit key that a rotation retired.
+type PriorAuditKey struct {
+	// PublicKey is the raw Ed25519 public key, in base64.
+	PublicKey string `json:"public_key"`
+	// PubSHA256 is its fingerprint, as in KeyRef.
+	PubSHA256 string `json:"pub_sha256"`
 }
 
 // SealerProbe checks one sealer key: an HMAC-SHA-256 under that key, which

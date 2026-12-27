@@ -42,8 +42,8 @@ func (f *freshnessAnswers) source(_ context.Context, id model.ID) (time.Time, er
 	return f.at[id], f.err
 }
 
-// staleRefusalsAudited counts the ledger rows that record a refusal for the stale reason.
-func staleRefusalsAudited(t *testing.T, f *totpFixture) (blocked, stepUp int) {
+// refusalsAudited counts the ledger rows that record a refusal for reason.
+func refusalsAudited(t *testing.T, f *totpFixture, reason string) (blocked, stepUp int) {
 	t.Helper()
 	if err := f.st.AuthView(f.ctx, func(as store.AuthScope) error {
 		walker, ok := as.Audit().(store.CanonicalWalker)
@@ -55,9 +55,9 @@ func staleRefusalsAudited(t *testing.T, f *totpFixture) (blocked, stepUp int) {
 				return err
 			}
 			switch {
-			case e.Action == "auth.login.blocked" && e.Meta["reason"] == "rights_data_stale":
+			case e.Action == "auth.login.blocked" && e.Meta["reason"] == reason:
 				blocked++
-			case e.Action == "auth.stepup.failed" && e.Meta["reason"] == "rights_data_stale":
+			case e.Action == "auth.stepup.failed" && e.Meta["reason"] == reason:
 				stepUp++
 			}
 			return nil
@@ -133,7 +133,7 @@ func TestFreshnessPortBoundsNewSignInsAndAdminStepUp(t *testing.T) {
 	}
 
 	// Each refusal leaves a ledger row: three sign-ins (password x2, TOTP completion) and the step-up.
-	if blocked, stepUp := staleRefusalsAudited(t, f); blocked != 3 || stepUp != 1 {
+	if blocked, stepUp := refusalsAudited(t, f, "rights_data_stale"); blocked != 3 || stepUp != 1 {
 		t.Errorf("audited refusals = %d sign-ins, %d step-ups; want 3 and 1", blocked, stepUp)
 	}
 
@@ -159,8 +159,8 @@ func TestFreshnessPortBoundsNewSignInsAndAdminStepUp(t *testing.T) {
 	// A port that cannot answer refuses a new sign-in rather than admitting it.
 	answers.set(f.admin.ID, time.Time{})
 	answers.fail(errors.New("source unreachable"))
-	if _, err := f.loginAs(f.admin.Email); err == nil {
-		t.Error("a port that cannot answer must not admit a new sign-in")
+	if _, err := f.loginAs(f.admin.Email); !errors.Is(err, auth.ErrRightsDataUnavailable) {
+		t.Errorf("sign-in while the port cannot answer err = %v, want ErrRightsDataUnavailable", err)
 	}
 
 	// Refreshed data (no instant any more) lifts every refusal.

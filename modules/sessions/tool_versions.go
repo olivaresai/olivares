@@ -5,14 +5,17 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/driverfacts"
@@ -20,37 +23,101 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// ToolVersionPin selects a managed release for a registered folder or agent.
-// An empty version clears that selection. Agent selections outrank folder selections.
+// ToolVersionPin selects a managed release for a registered folder, for an agent, or for the
+// whole organization: every session and terminal no other selection covers, those with no
+// folder among them. An empty version clears that selection. Agent selections outrank folder
+// selections, and both outrank the organization's.
 type ToolVersionPin struct {
 	Driver       string `json:"driver"`
 	WorkspaceRef string `json:"workspace_ref,omitempty"`
 	AgentRef     string `json:"agent_ref,omitempty"`
+	Organization bool   `json:"organization,omitempty"`
 	Version      string `json:"version"`
 }
 
-func toolPins(settings map[string]any) ([]ToolVersionPin, error) {
-	pins := []ToolVersionPin{}
-	v, ok := settings["tool_versions"]
+// The organization's own selections stand apart from the list of the others: a release from
+// before they existed refuses a list entry that names no folder and no agent, and every
+// launch with it, so going back one release would stop the organization. It ignores this key.
+const (
+	settingToolVersions = "tool_versions"
+	settingToolDefaults = "tool_version_defaults"
+)
+
+var errToolVersionSettings = errors.New("tool version settings are invalid")
+
+// toolSetting reads one stored setting into out, strictly: a value of another shape is an
+// error, never "nothing selected".
+func toolSetting(settings map[string]any, key string, out any) error {
+	v, ok := settings[key]
 	if !ok {
-		return pins, nil
+		return nil
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if string(b) == "null" {
-		return nil, errors.New("tool version settings are invalid")
+		return errToolVersionSettings
 	}
-	if err := json.Unmarshal(b, &pins); err != nil {
-		return nil, fmt.Errorf("tool version settings are invalid: %w", err)
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("%w: %w", errToolVersionSettings, err)
+	}
+	return nil
+}
+
+// toolPins returns the selections for a workspace or an agent, as the settings list them. The
+// organization's own version is stored apart, because the list may not hold it: a list that did
+// would be refused by the next read, and every session start with it. So this may be written back
+// as it is, and to read or change every selection is for readToolVersions and writeToolVersions.
+func toolPins(settings map[string]any) ([]ToolVersionPin, error) {
+	pins := []ToolVersionPin{}
+	if err := toolSetting(settings, settingToolVersions, &pins); err != nil {
+		return nil, err
 	}
 	for _, p := range pins {
-		if p.Driver == "" || p.Version == "" || (p.WorkspaceRef == "" && p.AgentRef == "") {
-			return nil, errors.New("tool version settings are invalid")
+		if p.Driver == "" || p.Version == "" || p.Organization || (p.WorkspaceRef == "" && p.AgentRef == "") {
+			return nil, errToolVersionSettings
 		}
 	}
 	return pins, nil
+}
+
+// readToolVersions returns every version selection that settings hold, the organization's own
+// among them. Only writeToolVersions puts them back.
+func readToolVersions(settings map[string]any) ([]ToolVersionPin, error) {
+	pins, err := toolPins(settings)
+	if err != nil {
+		return nil, err
+	}
+	defaults := map[string]string{}
+	if err := toolSetting(settings, settingToolDefaults, &defaults); err != nil {
+		return nil, err
+	}
+	for _, driver := range slices.Sorted(maps.Keys(defaults)) {
+		if driver == "" || defaults[driver] == "" {
+			return nil, errToolVersionSettings
+		}
+		pins = append(pins, ToolVersionPin{Driver: driver, Organization: true, Version: defaults[driver]})
+	}
+	return pins, nil
+}
+
+// writeToolVersions puts pins into settings where readToolVersions finds them.
+func writeToolVersions(settings map[string]any, pins []ToolVersionPin) {
+	listed, defaults := make([]ToolVersionPin, 0, len(pins)), map[string]string{}
+	for _, p := range pins {
+		if p.Organization {
+			defaults[p.Driver] = p.Version
+		} else {
+			listed = append(listed, p)
+		}
+	}
+	settings[settingToolVersions] = listed
+	if len(defaults) == 0 {
+		delete(settings, settingToolDefaults)
+	} else {
+		settings[settingToolDefaults] = defaults
+	}
 }
 
 func (m *Module) ToolVersionPins(ctx context.Context, tenant model.TenantID) ([]ToolVersionPin, error) {
@@ -63,7 +130,7 @@ func (m *Module) ToolVersionPins(ctx context.Context, tenant model.TenantID) ([]
 		if err != nil {
 			return err
 		}
-		pins, err = toolPins(org.Settings)
+		pins, err = readToolVersions(org.Settings)
 		return err
 	})
 	return pins, err
@@ -71,8 +138,9 @@ func (m *Module) ToolVersionPins(ctx context.Context, tenant model.TenantID) ([]
 
 func (m *Module) SetToolVersionPin(ctx context.Context, tenant model.TenantID, pin ToolVersionPin, actor, actorKind string) error {
 	facts, ok := driverfacts.Lookup(pin.Driver)
-	if !ok || !facts.Session || (pin.WorkspaceRef == "" && pin.AgentRef == "") || len(pin.Version) > 128 || strings.ContainsAny(pin.Version, "/\\\x00") {
-		return badRequest("Choose a session tool, a registered workspace or agent, and an installed version.")
+	targeted := pin.WorkspaceRef != "" || pin.AgentRef != ""
+	if !ok || !facts.Session || targeted == pin.Organization || len(pin.Version) > 128 || strings.ContainsAny(pin.Version, "/\\\x00") {
+		return badRequest("Choose a session tool, either a registered workspace or agent or the whole organization, and an installed version.")
 	}
 	if m.Data == nil {
 		return errors.New("tool version store unavailable")
@@ -104,7 +172,7 @@ func (m *Module) SetToolVersionPin(ctx context.Context, tenant model.TenantID, p
 		if err != nil {
 			return err
 		}
-		pins, err := toolPins(org.Settings)
+		pins, err := readToolVersions(org.Settings)
 		if err != nil {
 			return err
 		}
@@ -120,7 +188,7 @@ func (m *Module) SetToolVersionPin(ctx context.Context, tenant model.TenantID, p
 		if org.Settings == nil {
 			org.Settings = map[string]any{}
 		}
-		org.Settings["tool_versions"] = next
+		writeToolVersions(org.Settings, next)
 		if _, err := sc.SetOrgSettings(ctx, org.Settings, org.Version); err != nil {
 			return err
 		}
@@ -128,7 +196,11 @@ func (m *Module) SetToolVersionPin(ctx context.Context, tenant model.TenantID, p
 		if pin.Version == "" {
 			action = "sessions.tool.version_unpinned"
 		}
-		ev, err := sc.Audit().Append(ctx, model.AuditDraft{Actor: actor, ActorKind: actorKind, Action: action, TargetKind: "sessions.tool", Meta: map[string]any{"driver": pin.Driver, "version": pin.Version, "workspace_ref": pin.WorkspaceRef, "agent_ref": pin.AgentRef}})
+		meta := map[string]any{"driver": pin.Driver, "version": pin.Version, "workspace_ref": pin.WorkspaceRef, "agent_ref": pin.AgentRef}
+		if pin.Organization {
+			meta["organization"] = true
+		}
+		ev, err := sc.Audit().Append(ctx, model.AuditDraft{Actor: actor, ActorKind: actorKind, Action: action, TargetKind: "sessions.tool", Meta: meta})
 		if err == nil && ev.Seq == 0 {
 			return errors.New("tool version audit was not retained")
 		}
@@ -142,14 +214,44 @@ func (m *Module) ToolVersion(ctx context.Context, tenant model.TenantID, driver,
 	if version, err := m.ringToolVersion(ctx, tenant, driver, workspace, agent); err != nil || version != "" {
 		return version, err
 	}
-	pins, err := m.ToolVersionPins(ctx, tenant)
-	if err != nil {
-		return "", err
+	if m.Data == nil {
+		return "", errors.New("tool version store unavailable")
 	}
-	var folder, own, scoped string
+	var version string
+	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		org, err := sc.Org(ctx)
+		if err != nil {
+			return err
+		}
+		pins, err := readToolVersions(org.Settings)
+		if err != nil {
+			return err
+		}
+		ref, shared, err := selectionAgent(ctx, sc, pins, driver, agent)
+		if err != nil {
+			return err
+		}
+		if shared {
+			m.warnf("sessions: several agents have this external identity, so no version selected for an agent applies to the sessions it starts",
+				"tenant", tenant.String(), "driver", driver, "external_id", agent)
+		}
+		version = selectedVersion(pins, driver, workspace, ref)
+		return nil
+	})
+	return version, err
+}
+
+// selectedVersion is the version that pins select for a session of driver in workspace, started
+// as agent (selectionAgent): the agent's own for that workspace, then the agent's, then the
+// workspace's, then the organization's. "" is none.
+func selectedVersion(pins []ToolVersionPin, driver, workspace, agent string) string {
+	var organization, folder, own, scoped string
 	for _, p := range pins {
 		if p.Driver != driver {
 			continue
+		}
+		if p.Organization {
+			organization = p.Version
 		}
 		if p.AgentRef == "" && p.WorkspaceRef == workspace && workspace != "" {
 			folder = p.Version
@@ -162,13 +264,33 @@ func (m *Module) ToolVersion(ctx context.Context, tenant model.TenantID, driver,
 			}
 		}
 	}
-	if scoped != "" {
-		return scoped, nil
+	return cmp.Or(scoped, own, folder, organization)
+}
+
+// selectionAgent is the reference by which the selections of driver know the agent of a
+// session: its id. A session that the agent starts with its own token carries the agent's
+// external identity instead. An id is taken as an id first, so an agent whose external
+// identity is the id of another one does not take that agent's place. An identity of no agent
+// stays as it came, and so does one that several agents have (shared), because it does not say
+// which of them started the session: no selection has it.
+func selectionAgent(ctx context.Context, sc store.Scope, pins []ToolVersionPin, driver, agent string) (ref string, shared bool, err error) {
+	ofAnAgent := func(p ToolVersionPin) bool { return p.Driver == driver && p.AgentRef != "" }
+	if agent == "" || !slices.ContainsFunc(pins, ofAnAgent) {
+		return agent, false, nil
 	}
-	if own != "" {
-		return own, nil
+	if id, notID := model.ParseID(agent); notID == nil {
+		if _, err := sc.Agents().Get(ctx, id); !errors.Is(err, store.ErrNotFound) {
+			return agent, false, err
+		}
 	}
-	return folder, nil
+	agents, _, err := sc.Agents().List(ctx, model.Query{Limit: 2, Filters: []model.Filter{eq("external_id", agent)}})
+	if err != nil || len(agents) == 0 {
+		return agent, false, err
+	}
+	if len(agents) > 1 {
+		return agent, true, nil
+	}
+	return agents[0].ID.String(), false, nil
 }
 
 func (m *Module) explicitToolProgram(driver string) string {
@@ -236,7 +358,7 @@ func (m *Module) resolveNodeProgram(ctx context.Context, tenant model.TenantID, 
 		if version != "" {
 			program, err := m.versionProgram(ctx, driver, version)
 			if err != nil {
-				return "", badRequest(fmt.Sprintf("Pinned %s version %s is unavailable; install it from AI tools or clear the workspace or agent version selection", driver, version))
+				return "", badRequest(fmt.Sprintf("Pinned %s version %s is unavailable; install it from AI tools or clear the version selection of the workspace, the agent or the organization", driver, version))
 			}
 			return program, nil
 		}

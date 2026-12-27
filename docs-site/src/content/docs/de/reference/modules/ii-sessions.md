@@ -16,7 +16,7 @@ Estate materialisiert, hält Modul II ein **Live-Betriebs-Overlay** pro Session
 über demselben Beobachtungsstrom — und zeigt nur, was dieser Strom ehrlich
 trägt.
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
+Olivares AI <!-- release -->1.0.6<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
 [Anbieterprofil](/how-to/operate-provider-sessions/). Dieser verwaltete Pfad
 ist dasselbe Modul. Er ersetzt das Overlay nicht und führt zwei Homes, die
 dieselbe Anbieter-Session-ID bekanntgeben, nicht zusammen.
@@ -72,9 +72,18 @@ Snapshot auf dem Run (`web/src/features/agentops/types.ts`).
 Unter der SELinux-Richtlinie (`olivares-selinux`, erzwingend) braucht ein `user_home`, das ein Administrator
 benennt, einen Typ, einmal als root gesetzt. Das HOME eines Profils, das die Organisation teilt, erhält die
 Labels eines Ordners unter dem Datenverzeichnis:
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 Das HOME eines eigenen Profils einer Person erhält den Typ eines Konto-Homes:
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+Gibt der Befehl eine Kennzeichnung aus, gehört der Ordner zu einem anderen Dienst oder zum System, und nichts ändert sich: Verwenden Sie einen anderen Ordner. Eine Änderung dieser Kennzeichnung würde dem Dienst den Ordner entziehen.
 Ein mit `mkdir` angelegter Ordner behält den Typ seines Pfads, und SELinux verweigert jede Sitzung des Profils.
 Unter `/var/lib/olivares` braucht ein Profil, das die Organisation teilt, keinen Schritt. `olivares doctor` nennt
 jedes solche HOME mit seinem Befehl (Prüfung `selinux-named-homes`).
@@ -280,6 +289,7 @@ bekannte Grenze.
 Ein Session-Ordner ist ein Pfad auf dem Engine-Host, daher wird eine Netzwerkfreigabe zu einem Ordner, sobald der Host sie eingebunden hat. `olivares netfolder add` erledigt das mit den eigenen Mount-Units von systemd und registriert den Mount-Punkt als Ordner; das Einbinden bleibt Sache von systemd, und die Units sind einfache Dateien, die Sie lesen und bearbeiten können. Die Verwaltung von Netzwerkordnern (`olivares netfolder`) erfordert **Olivares AI Engineer** (in Olivares AI Community endet der Befehl mit Exit-Code `9`). Führen Sie den Befehl als root auf dem Engine-Host aus:
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -317,7 +327,7 @@ TimeoutIdleSec=0
 WantedBy=remote-fs.target
 ```
 
-Für NFS schreibt er `Type=nfs4`, `What=fileserver:/export` und `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2` und keine Zugangsdatei. Auf einem Host, der SELinux mit der Richtlinie der Appliance erzwingt, ergänzt er die Optionen um `context=system_u:object_r:olivares_workspace_t:s0`, das Label, das die Engine und ihre Session-Werkzeuge für einen Ordner bereits verwenden. Um einen Ordner zu entfernen, führen Sie `systemctl disable --now` für seine beiden Units aus, löschen diese und seine Zugangsdatei und melden den Ordner ab.
+Für NFS schreibt er `Type=nfs4`, `What=fileserver:/export` und `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2` und keine Zugangsdatei. Auf einem Host, der SELinux mit der Richtlinie der Appliance erzwingt, ergänzt er die Optionen um `context=system_u:object_r:olivares_workspace_t:s0`, das Label, das die Engine und ihre Session-Werkzeuge für einen Ordner bereits verwenden. Um einen Ordner zu entfernen, führen Sie `sudo olivares netfolder rm <name>` aus: Der Befehl meldet den Ordner ab, sodass er aus allen Listen verschwindet, hängt ihn aus und löscht seine beiden Units und seine Zugangsdatei. Solange eine Sitzung in dem Ordner arbeitet, lehnt er ab, außer Sie geben `--force` an.
 
 - **Alle, die den Ordner haben, handeln als ein Konto.** Dateien werden als das Konto gelesen und geschrieben, das der Mount vorlegt: `uid=` und `gid=` bei SMB, die Benutzerzuordnung des Exports bei NFS. Die Freigabe unterscheidet Personen nicht. Olivares AI entscheidet, wer den Ordner erhält.
 - **Der Ordner einer Person liest als diese Person.** `--owner <Benutzer-ID>` registriert einen SMB-Ordner als den eigenen einer Person, wie einen persönlichen Ordner: Sein Inhalt gehört nur ihr, und Administratoren finden den Ordner weiterhin, um ihn zu verwalten. Geben Sie mit `--user` und dem Passwort das eigene SMB-Login dieser Person an, dann wendet der Dateiserver ihre Rechte an: Zwei Personen, die dieselbe Freigabe einbinden, sehen jeweils, was ihr eigenes Konto öffnen darf. Legen Sie pro Person einen Ordner mit eigenem Namen an. NFS unterscheidet Personen nicht und nimmt keinen Besitzer. Wer administriert, gibt das Passwort der Person einmal ein, und es bleibt wie das des gemeinsamen Kontos in der nur für root lesbaren Zugangsdatei; die Sitzung der Person enthält es nie. Ein Kerberos-Ticket pro Sitzung, damit die Person das Passwort niemandem anvertrauen muss, ist nicht gebaut. Geprüft mit zwei Konten einer Samba-AD-Domäne auf einer Freigabe: Der Ordner jeder Person listete ihr eigenes Verzeichnis und das gemeinsame, las ihre eigene Datei, und der Dateiserver verweigerte die Datei der anderen Person.

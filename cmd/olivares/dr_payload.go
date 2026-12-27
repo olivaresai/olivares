@@ -9,8 +9,10 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -125,37 +127,66 @@ func classifySQLitePayload(ctx context.Context, path string) (err error) {
 	return nil
 }
 
-type drTOCBuffer struct{ buffer bytes.Buffer }
+type drTOCBuffer struct {
+	buffer bytes.Buffer
+	full   bool
+}
 
 func (b *drTOCBuffer) Write(p []byte) (int, error) {
 	if b.buffer.Len()+len(p) > drTOCMaxBytes {
-		return 0, fmt.Errorf("PostgreSQL archive metadata exceeds the supported bound")
+		b.full = true
+		return 0, fmt.Errorf("its table of contents is larger than %d MiB", drTOCMaxBytes>>20)
 	}
 	return b.buffer.Write(p)
 }
 
+// classifyPGArchive checks the table of contents of a dump, as pg_restore lists it. With
+// drNoPGRestore the engine reads the same list from the dump itself.
 func classifyPGArchive(ctx context.Context, bin, path string, proof *drPayloadProof) error {
 	if bin == "" {
 		bin = "pg_restore"
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	var out drTOCBuffer
+	if err := listPGArchive(ctx, bin, path, &out); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = errors.New("its table of contents could not be read within its time limit")
+		}
+		return fmt.Errorf("PostgreSQL archive metadata is unreadable or exceeds the supported bound; backup or restore refused: %w", err)
+	}
+	return classifyPGTOC(&out.buffer, proof)
+}
+
+func listPGArchive(ctx context.Context, bin, path string, out *drTOCBuffer) error {
+	if bin == drNoPGRestore {
+		archive, err := openPGArchive(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer archive.close()
+		return archive.list(out)
+	}
 	// pg_restore reads the archive on its standard input, the file opened here: under SELinux it runs in a domain
 	// of its own (runPgClient), which reads the descriptor it is handed and opens no file of the backups.
 	archive, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("PostgreSQL archive metadata is unreadable or exceeds the supported bound; backup or restore refused")
+		return err
 	}
 	defer func() { _ = archive.Close() }()
 	cmd := exec.CommandContext(ctx, bin, "--list") // #nosec G204 -- operator-selected native client; no shell or DSN
 	cmd.WaitDelay = time.Second
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	var out drTOCBuffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = archive, &out, io.Discard
-	if err := runPgClient(cmd); err != nil {
-		return fmt.Errorf("PostgreSQL archive metadata is unreadable or exceeds the supported bound; backup or restore refused")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = archive, out, io.Discard
+	switch err := runPgClient(cmd); {
+	case out.full:
+		return fmt.Errorf("its table of contents is larger than %d MiB", drTOCMaxBytes>>20)
+	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%q is not found: install the PostgreSQL client programs of the dump's version or newer, or name the program's path", bin)
+	case err != nil: // what pg_restore said may hold names from the database, so it stays out
+		return fmt.Errorf("%s --list could not read it (%w): the dump is damaged, or its pg_dump is newer than this pg_restore", bin, err)
 	}
-	return classifyPGTOC(&out.buffer, proof)
+	return nil
 }
 
 // Longer TOC descriptors precede their prefixes. Unquoted ambiguous identities refuse.
@@ -275,10 +306,34 @@ func classifyPGTOC(r io.Reader, proof *drPayloadProof) error {
 	return nil
 }
 
+// drNoPGRestore stands for the path of pg_restore on a server that has none, in a backup only: a
+// restore runs pg_restore. It holds a zero byte, so no flag can give it.
+const drNoPGRestore = "\x00"
+
+// drRestoreClientForDump is the pg_restore that reads a dump for a backup: the one beside the
+// pg_dump that is used, else the one on PATH, else drNoPGRestore.
 func drRestoreClientForDump(bin string) string {
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		return "pg_restore"
+	if path, err := exec.LookPath(bin); err == nil {
+		return filepath.Join(filepath.Dir(path), "pg_restore")
 	}
-	return filepath.Join(filepath.Dir(path), "pg_restore")
+	if _, err := exec.LookPath("pg_restore"); err != nil {
+		return drNoPGRestore
+	}
+	return "pg_restore"
+}
+
+// classifyPGBackup classifies the store snapshot of a PostgreSQL backup. A dump that the backup did not
+// make itself (--snapshot-file) may be cut short or damaged, and pg_restore does not always say so: it
+// prints the list and the registered folders, without an error, of a dump that ends early behind them.
+// So the engine also reads such a dump to its end. Without pg_restore, pgDumpFolders makes that pass.
+func classifyPGBackup(ctx context.Context, opt pgOpts, method, path string) (*drPayloadProof, error) {
+	client := drRestoreClientForDump(opt.pgDumpPath)
+	payload, err := classifyDRPayload(ctx, "postgres", method, path, client)
+	if err != nil || payload == nil || opt.snapshotFile == "" || client == drNoPGRestore {
+		return payload, err
+	}
+	if err := printPGFolders(ctx, drNoPGRestore, path, io.Discard); err != nil {
+		return nil, err
+	}
+	return payload, nil
 }

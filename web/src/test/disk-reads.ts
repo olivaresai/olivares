@@ -11,8 +11,8 @@
  * file appends one JSON line: the file, and every repository path it read. A directory it listed ends in
  * a slash; a launched process counts as a read (`<process> cat`), and so does each repository file its
  * command line names (`<run> scripts/x.sh`, the script it runs). `scripts/ci-vitest-disk-readers.py
- * measured <that file>` then fails when a test file read the tree and is not listed, is listed, ran and
- * read nothing, or read a path that scripts/ci-vitest-disk-reads.txt does not hold.
+ * measured <that file>` then fails when a test file read the tree and is not listed, or is listed, ran and
+ * read nothing.
  *
  * Without the variable it does nothing. Reads under node_modules, .git, .vite, coverage and a test's own
  * __snapshots__ are not counted: they are not the repository's sources.

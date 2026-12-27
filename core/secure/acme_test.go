@@ -32,6 +32,8 @@ import (
 	"github.com/letsencrypt/pebble/v2/va"
 	"github.com/letsencrypt/pebble/v2/wfe"
 	"github.com/miekg/dns"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // fakeDNS is the company's DNS provider as a test double: Present publishes the TXT record in a
@@ -380,5 +382,15 @@ func TestStoredDNSCredentialsRefuseWireDumps(t *testing.T) {
 	provider, err := ACMEDNSProvider("cloudflare", canary)
 	if provider != nil || err == nil || strings.Contains(err.Error(), canary) {
 		t.Fatal("a stored DNS credential was handed to a transport that logs request bodies and headers")
+	}
+}
+
+// The certificate library brings an HTTP client of its own: in air-gap mode it asks no directory
+// outside the operator's list.
+func TestAirgapHoldsForTheCertificateDirectory(t *testing.T) {
+	t.Setenv(airgap.EnvAirgap, "1")
+	acme := &ACME{Directory: "https://192.0.2.10/directory", Email: "it@example.test", AccountKeyPath: filepath.Join(t.TempDir(), "account.key"), DNS: &fakeDNS{}}
+	if _, err := acme.Obtain(t.Context(), "console.example.test", time.Now()); !errors.Is(err, airgap.ErrAirgapEgressBlocked) {
+		t.Fatalf("a directory outside = %v, want ErrAirgapEgressBlocked", err)
 	}
 }

@@ -347,7 +347,7 @@ func TestCommunityRefusesIdentityPosture(t *testing.T) {
 		{"PUT", "/v1/m/governance/nhi/n1/ownership", "nhi-lifecycle", "Non-human identity lifecycle is part of Olivares AI Business."},
 		{"POST", "/v1/m/governance/nhi/sweep", "nhi-lifecycle", "Non-human identity lifecycle is part of Olivares AI Business."},
 		{"GET", "/v1/m/identity/wif", "workload-identity", "Workload identity federation is part of Olivares AI Business."},
-		{"GET", "/v1/m/identity/external-keys", "external-keys", "Keys held in your key service is part of Olivares AI Business."},
+		{"GET", "/v1/m/identity/external-keys", "external-keys", "Keys held in your key service are part of Olivares AI Business."},
 		{"GET", "/v1/m/identity/residency", "residency", "Data residency is part of Olivares AI Business."},
 	} {
 		t.Run(r.method+" "+r.path, func(t *testing.T) {

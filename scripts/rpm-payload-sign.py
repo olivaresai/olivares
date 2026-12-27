@@ -28,6 +28,14 @@ zero-padded to a multiple of 8, then the header and the payload. Every byte
 after the padded signature header must be the same before and after signing,
 and the signed file keeps the lead it came with: a signed package differs from
 the package it was signed from only in its signature header.
+
+A package that arrives with an OpenPGP signature is never signed over. The
+Server's packages come from its release already signed with this repository's
+key, and rpmsign --addsign on a v4 package answers by the signature it finds:
+it skips one with the same key, algorithm and digest, and fails on any other
+("already contains a legacy signature", rpm 6.0.2 sign/rpmgensig.cc). So the
+signature decides here, before rpmsign runs: one that verifies with the
+repository key alone is kept, byte for byte; any other is refused.
 """
 
 from __future__ import annotations
@@ -379,9 +387,26 @@ def sign_one(
     rpm_path: Path,
     public_key: Path,
     query: str,
-) -> None:
+) -> bool:
+    """Sign one rpm in place. False: it arrived signed with this key and was left as it is."""
     before = rpm_path.read_bytes()
     original = rpm_body(before, rpm_path.name)
+    db = home.parent / f"rpmdb-{rpm_path.name}"
+    db.mkdir(mode=0o700)
+    rpm_env = clean_env(env)
+    imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)], rpm_env)
+    if imported.returncode != 0:
+        command_diagnostics(imported)
+        public_key_diagnostics(public_key, env)
+        blind(f"rpmkeys --import failed while checking {rpm_path.name}")
+    if header_has_signature(signature_text(rpm_bin, query, rpm_path)):
+        checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)], rpm_env)
+        check_text = checked.stdout.decode("utf-8", "replace") + checked.stderr.decode("utf-8", "replace")
+        if checked.returncode != 0 or not header_signature_verifies(check_text):
+            command_diagnostics(checked)
+            refuse(f"{rpm_path.name} arrived with a signature that does not verify with the repository key; it is not signed over")
+        print(f"rpm-payload-sign: {rpm_path.name} is already signed with the repository key; kept as it is")
+        return False
     signed = run(sign_command(rpmsign, fingerprint, home, rpm_path), env)
     if signed.returncode != 0:
         signing_diagnostics(signed, home, env)
@@ -395,26 +420,26 @@ def sign_one(
         rpm_path.write_bytes(before[:RPM_LEAD_SIZE] + after[RPM_LEAD_SIZE:])
     if not header_has_signature(signature_text(rpm_bin, query, rpm_path)):
         refuse(f"{rpm_path.name} signature header has no OpenPGP signature after rpmsign --addsign")
-    db = home.parent / f"rpmdb-{rpm_path.name}"
-    db.mkdir(mode=0o700)
-    rpm_env = clean_env(env)
-    imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)], rpm_env)
-    if imported.returncode != 0:
-        command_diagnostics(imported)
-        public_key_diagnostics(public_key, env)
-        blind(f"rpmkeys --import failed while checking {rpm_path.name}")
     checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)], rpm_env)
     check_text = checked.stdout.decode("utf-8", "replace") + checked.stderr.decode("utf-8", "replace")
     if checked.returncode != 0 or not signature_verifies(check_text):
         command_diagnostics(checked)
         refuse(f"rpmkeys --checksig did not accept {rpm_path.name}")
+    return True
 
 
 def signature_verifies(text: str) -> bool:
     lowered = text.lower()
-    if "no signature" in lowered or "nokey" in lowered or "not ok" in lowered or ": bad" in lowered:
+    if any(word in lowered for word in ("no signature", "nokey", "nottrusted", "not ok", ": bad")):
         return False
     return "signature" in lowered and ": ok" in lowered
+
+
+def header_signature_verifies(text: str) -> bool:
+    """signature_verifies, and one line says a header signature over SHA-256, SHA-384 or SHA-512 is OK: a digest's OK,
+    or a file name, is not enough."""
+    signed = re.compile(r"\s*header .*/sha(256|384|512) signature, key .*: ok\s*", re.IGNORECASE)
+    return signature_verifies(text) and any(signed.fullmatch(line) for line in text.splitlines())
 
 
 def export_public(gpg: str, home: Path, env: dict[str, str], fingerprint: str, destination: Path) -> None:
@@ -505,9 +530,11 @@ def main(argv: list[str]) -> int:
         public_key = Path(temporary) / "public.asc"
         export_public(gpg, home, env, fingerprint, public_key)
         query = signature_query(rpm_bin)
-        for rpm_path in rpm_paths:
+        signed = sum(
             sign_one(rpmsign, rpm_bin, rpmkeys, gpg, home, env, fingerprint, rpm_path, public_key, query)
-    print(f"rpm-payload-sign: signed {len(rpm_paths)} rpm signature header(s)")
+            for rpm_path in rpm_paths
+        )
+    print(f"rpm-payload-sign: signed {signed} rpm signature header(s), kept {len(rpm_paths) - signed} already signed")
     return 0
 
 

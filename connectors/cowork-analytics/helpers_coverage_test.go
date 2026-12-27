@@ -16,8 +16,8 @@ import (
 
 func TestAnalyticsGapsDefensiveCopyAndCoverageFinding(t *testing.T) {
 	gaps := AnalyticsGaps()
-	if len(gaps) != 4 {
-		t.Fatalf("len(AnalyticsGaps) = %d, want 4", len(gaps))
+	if len(gaps) != 5 {
+		t.Fatalf("len(AnalyticsGaps) = %d, want 5", len(gaps))
 	}
 	origID := gaps[0].ID
 	gaps[0].ID = "mutated"
@@ -33,7 +33,7 @@ func TestAnalyticsGapsDefensiveCopyAndCoverageFinding(t *testing.T) {
 	if cf.Kind != findingKindCoverage || cf.Severity != model.SeverityInfo || cf.SubjectRef != "acme-org" || !cf.OccurredAt.Equal(at) {
 		t.Fatalf("unexpected coverageFinding: %+v", cf)
 	}
-	if !strings.Contains(cf.Title, "4 known limits documented") || cf.DetailHash == "" {
+	if !strings.Contains(cf.Title, "5 known limits documented") || cf.DetailHash == "" {
 		t.Fatalf("unexpected coverageFinding title/hash: %+v", cf)
 	}
 }

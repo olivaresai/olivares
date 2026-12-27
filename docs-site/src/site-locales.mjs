@@ -67,6 +67,13 @@ export const ARCHIVED_SLUGS = VERSIONS.map((v) => v.slug)
 export const OPENAPI_BASES = ['reference/api', 'reference/api-beta']
 
 /**
+ * One generated page per API operation, about 500 in all. They stay for the reader who opens the
+ * reference, and stay out of the way of everybody else: no sitemap entry, `noindex`, and the lowest
+ * weight in the site's own search. @param {string} pathname
+ */
+export const isApiOperation = (pathname) => OPENAPI_BASES.some((base) => pathname.startsWith(`/${base}/operations/`))
+
+/**
  * The Diataxis classes that HAVE their own social card at `public/og/<class>.png`.
  *
  * ⛔ IT LIVES HERE, and not in the component, for the same reason as `LOCALES`: the gate

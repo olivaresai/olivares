@@ -107,6 +107,30 @@ func (g sessionSecretGrants) GrantedToAccount(ctx context.Context, tenant model.
 	return g.grantedTo(ctx, tenant, now)
 }
 
+var _ sessions.SessionSecretGrantsBelowEdition = sessionSecretGrants{}
+
+// GrantedBelowEdition answers which secrets a stored grant names the account user for and
+// the running edition does not give, of the account as the server knows it now.
+func (g sessionSecretGrants) GrantedBelowEdition(ctx context.Context, tenant model.TenantID, user model.ID) ([]sessions.SecretBelowEdition, error) {
+	if g.person == nil {
+		return nil, nil
+	}
+	ctx = api.EngineAuthority(ctx)
+	now, found, err := g.person(ctx, user)
+	if err != nil || !found {
+		return nil, err
+	}
+	below, err := g.gov.SessionSecretsBelowTheirEdition(ctx, tenant, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sessions.SecretBelowEdition, len(below))
+	for i, s := range below {
+		out[i] = sessions.SecretBelowEdition{GrantedSecret: sessions.GrantedSecret{ID: s.ID, Secret: s.Secret, Env: s.Env, Host: s.Host}, Edition: s.Edition}
+	}
+	return out, nil
+}
+
 // errNoAccountToAsk refuses the grant question of a launcher's account on a server that
 // cannot rebuild one.
 var errNoAccountToAsk = errors.New("session secret grants: no authenticator is wired to rebuild the launcher's account")

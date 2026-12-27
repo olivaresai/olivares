@@ -224,8 +224,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-En SQLite, ejecute las mutaciones offline con el motor detenido; en PostgreSQL pueden convivir
-con el motor. La consola es la vía recomendada para cambios en vivo sobre SQLite.
+Ejecute las mutaciones offline con el motor detenido, en SQLite y en PostgreSQL. La consola es la
+vía recomendada para cambios en vivo.
 
 ### Prueba de conectividad y su límite
 
@@ -240,7 +240,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -330,5 +330,5 @@ publique en esa pantalla.
 | Receptor OTLP de Codex | **Recepción parcial en esta versión.** Cuenta y drena eventos; todavía no los transforma en sesiones ni hallazgos. |
 
 El criterio de cierre es acumulativo: fuente recargada, primer `Gather` con datos enterprise,
-política de sistema verificada, hook confiable observado y veto real de `PreToolUse`. `ANSWERED`
+política de sistema verificada, hook confiable observado y veto real de `PreToolUse`. `SETTINGS COMPLETE`
 solo cubre la primera parte de `Open`.

@@ -10,10 +10,10 @@ description: >-
 
 ## 1. インストールしてコンソールを開く
 
-[README のインストール手順](https://github.com/olivaresai/olivares#install) に従ってください。
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) に従ってください。
 リリースイメージを明示的に選び、ホスト上のプロジェクトを `/project` にマウントし、
 コンソールのアドレスと、置き換え用のワンタイムセットアップトークンを表示します。
-Docker ホストに該当する場合は、README の AppArmor の手順を使ってください。
+Docker ホストに該当する場合は、[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) の AppArmor の手順を使ってください。
 
 表示されたアドレスを開きます。サーバーは自身の認証局で証明書に署名しますが、ブラウザーはまだその
 認証局を知らないため、警告を表示します。警告は受け入れないでください。まず、
@@ -60,7 +60,7 @@ Codex のようにモデルを必要とするツールでは、プロバイダ�
 1. **セッション**（`/sessions`）を開き、**新しいセッション** を選びます。
 2. 準備ができたツールを選びます。フォームはフォルダーを表示し、そのフォルダーを自動で入力します。
    独自のフォルダーにあるセッションとして使う場合はそのままにします。または **フォルダー → 別のフォルダー…** を選び、
-   `/project` と入力して、README のインストールでマウントされたホストのフォルダーを使います。
+   `/project` と入力して、[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) のインストールでマウントされたホストのフォルダーを使います。
 3. **最初のメッセージ** を空のままにして **開始** を押します。会話が開いた後に、メッセージを入力できます。
    プロファイルとホームパスはエンジンが入力します。この最初のセッションのためにそれらを登録する必要はありません。
 

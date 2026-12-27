@@ -35,6 +35,7 @@
 //    the thread, never the title.
 import { PathText } from '@/components/ui/path-text'
 import {
+  CalendarClock,
   ChevronDown,
   Columns2,
   GitBranch,
@@ -50,6 +51,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tag } from '@/components/ui/tag'
@@ -95,6 +97,7 @@ import { addressOf } from './session-address'
 import { SessionIdentity } from './session-identity'
 import { isPinnable } from './session-pins'
 import {
+  finishedCount,
   groupSessions,
   isUnread,
   railOrder,
@@ -241,6 +244,13 @@ function RailRow({
   //    has no sentence the row says so, and the distinguishing tail stays in its description.
   const naming = sessionNaming(session, t('untitled'), shared, workspaceNames)
   const branch = showBranch ? sessionWorktree(session) : null
+  // A session a recurring schedule started for its owner says so on its row.
+  const scheduled = run?.started_by_schedule
+    ? t('rail.startedBySchedule', {
+        name:
+          run.started_by_schedule.name || run.started_by_schedule.schedule_id,
+      })
+    : null
   // Name, tail and WHOLE reference on one hover, the way the front door's rows do it:
   // a truncated name stays readable and the identifier stays reachable from the row
   // that no longer paints it. Duplicates are dropped — an untitled row whose tail IS
@@ -318,6 +328,18 @@ function RailRow({
             aria-hidden="true"
           />{' '}
           <PathText value={branch} size="small" tone="muted" copy={false} />
+        </span>
+      ) : null}
+      {scheduled ? (
+        <span
+          data-testid="rail-row-schedule"
+          className="block font-normal text-caption text-text-3"
+        >
+          <CalendarClock
+            className="mr-1 inline size-3 align-[-1px]"
+            aria-hidden="true"
+          />
+          {scheduled}
         </span>
       ) : null}
     </span>
@@ -624,6 +646,7 @@ export function WorkRail({
   // SHOW FINISHED is the foot's choice, kept as a preference: the finished sections are
   // neither drawn nor walked while it is off.
   const showFinished = usePreferencesStore((s) => s.finishedShown)
+  const setFinishedShown = usePreferencesStore((s) => s.setFinishedShown)
   // The session the person has open keeps its row when it finishes, finished hidden or not:
   // without it the thread has no highlighted row and the arrow keys have no start.
   const isOpen = (s: UnifiedSession) => !!selected && addressOf(s) === selected
@@ -964,6 +987,27 @@ export function WorkRail({
             </div>
           ) : null}
         </div>
+      ) : !showFinished && finishedCount(groups) === sessions.length ? (
+        // Every session is one that Show finished hides: the list says so where its rows
+        // would be, with the way to bring them back. The keyboard lands on the first row.
+        <EmptyState
+          size="panel"
+          data-testid="rail-all-finished"
+          title={t('list.allFinished')}
+          description={t('list.allFinishedHint')}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                flushSync(() => setFinishedShown(true))
+                rowRefs.current.values().next().value?.focus()
+              }}
+            >
+              {t('list.showFinished')}
+            </Button>
+          }
+        />
       ) : null}
       {/* OUTSIDE the listbox: a listbox owns options, and a button in it would be a
         second kind of child and a second tab stop inside the rail's one. */}

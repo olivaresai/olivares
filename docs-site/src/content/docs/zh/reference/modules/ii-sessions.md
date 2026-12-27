@@ -13,7 +13,7 @@ description: >-
 estate，而模块 II 则在同一条观测流之上为每个会话维护一个**实时运行叠加层**——并且只展示
 该流如实承载的内容。
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> 还会在 [提供商配置文件](/how-to/operate-provider-sessions/) 下把官方提供商
+Olivares AI <!-- release -->1.0.6<!-- /release --> 还会在 [提供商配置文件](/how-to/operate-provider-sessions/) 下把官方提供商
 CLI **作为自有子进程启动**。该受管路径是同一模块。它不替代叠加层，也不合并两个
 宣布同一提供商会话 id 的主目录。
 
@@ -51,9 +51,18 @@ homes，并在 spawn 前把非秘密快照持久化到该 run（`web/src/feature
 
 在 SELinux 策略（`olivares-selinux`，enforcing）下，管理员指定的 `user_home` 需要一个类型，以 root 设置一次。
 组织共享的配置文件的 HOME 采用数据目录下文件夹的标签：
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`。
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 个人自己的配置文件的 HOME 采用账户 home 的类型：
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`。
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+如果命令输出一个标签，说明该文件夹属于其他服务或系统，并且不会有任何更改：请使用其他文件夹。更改该标签会使原服务无法使用此文件夹。
 用 `mkdir` 创建的文件夹保留其路径的类型，SELinux 会拒绝该配置文件的每个会话。在 `/var/lib/olivares` 下，
 组织共享的配置文件无需任何步骤。`olivares doctor` 会列出每个这样的 HOME 及其命令（检查 `selinux-named-homes`）。
 
@@ -187,6 +196,7 @@ systemd 单元与 Compose 配置均允许所需的挂载命名空间与 `mount` 
 会话文件夹是引擎主机上的一条路径，因此网络共享一旦被主机挂载，就成为一个文件夹。`olivares netfolder add` 使用 systemd 自身的挂载单元完成挂载，并将挂载点登记为一个文件夹；挂载仍由 systemd 负责，而这些单元是可以阅读和编辑的普通文件。网络文件夹管理（`olivares netfolder`）需要 **Olivares AI Engineer**（在 Olivares AI Community 上以退出码 `9` 退出）。请在引擎主机上以 root 身份运行：
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -224,7 +234,7 @@ TimeoutIdleSec=0
 WantedBy=remote-fs.target
 ```
 
-对于 NFS，它会写入 `Type=nfs4`、`What=fileserver:/export` 以及 `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`，并且不写入凭据文件。在强制 SELinux 且使用该 appliance 策略的主机上，它会在选项中添加 `context=system_u:object_r:olivares_workspace_t:s0`，这是引擎及其会话工具为文件夹已使用的标签。要删除一个文件夹，请对其两个单元运行 `systemctl disable --now`，删除它们及其凭据文件，并注销该文件夹。
+对于 NFS，它会写入 `Type=nfs4`、`What=fileserver:/export` 以及 `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`，并且不写入凭据文件。在强制 SELinux 且使用该 appliance 策略的主机上，它会在选项中添加 `context=system_u:object_r:olivares_workspace_t:s0`，这是引擎及其会话工具为文件夹已使用的标签。要删除一个文件夹，请运行 `sudo olivares netfolder rm <name>`：它会注销该文件夹，使其从所有人的列表中消失，然后将其卸载，并删除其两个单元和凭据文件。当有会话在该文件夹中工作时，除非加上 `--force`，否则它会拒绝执行。
 
 - **Everyone who has the folder acts as one account.** 文件由挂载所呈现的账户读写：SMB 为 `uid=` 和 `gid=`，NFS 为导出的用户映射。共享本身无法区分不同的人。由 Olivares AI 决定谁能获得该文件夹。
 - **个人专属文件夹以该本人的身份读取。** `--owner <用户 ID>` 像个人文件夹一样，把一个 SMB 文件夹注册为某个人专属：其内容只属于本人，管理员仍可找到该文件夹来管理它。用 `--user` 和密码提供该本人自己的 SMB 登录，文件服务器就会应用他们的权限：挂载同一共享的两个人，各自只看到自己的账户能打开的内容。每个人添加一个文件夹，各用各的名称。NFS 无法区分不同的人，因此不接受所有者。管理员只输入一次该人的密码，它与共享账户的密码一样保存在仅 root 可读的凭据文件中；该人的会话从不持有它。按会话提供 Kerberos 票据、让本人无需把密码交给任何人，目前尚未实现。已用 Samba AD 域的两个账户在同一共享上验证：每个人的文件夹列出了自己的目录和公共目录，读取了自己的文件，而文件服务器拒绝了对方的文件。

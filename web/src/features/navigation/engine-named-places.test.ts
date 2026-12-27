@@ -75,6 +75,11 @@ const PLACES: Place[] = [
     steps: ['nav:items.agent-tools', OLLAMA, 'agentTools:ollama.start'],
   },
   {
+    crumb: 'People › Invite a person',
+    path: '/identity?action=invite',
+    steps: ['nav:items.identity', 'console:onboard.title'],
+  },
+  {
     crumb: 'Administration › Secrets',
     path: '/console?tab=secrets',
     steps: ['nav:items.console', 'console:tabs.secrets'],

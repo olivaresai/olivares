@@ -96,6 +96,19 @@ type Session struct {
 	Metadata map[string]any
 }
 
+// SessionMergedInto is the Metadata key of a Session that was a second row of another one:
+// before 1.0.6 what a managed session did was stored under its canonical sid, beside the
+// Session its launch opened. Its accesses are the other Session's now, and its row stays for
+// what still names it.
+const SessionMergedInto = "merged_into"
+
+// MergedInto is the Session this row is a second one of, zero for a session of its own. A
+// page or a count of sessions leaves such a row out.
+func (s Session) MergedInto() ID {
+	into, _ := s.Metadata[SessionMergedInto].(string)
+	return ID(into)
+}
+
 // Provider is a model/inference provider (ARCHITECTURE.md, module X).
 type Provider struct {
 	BaseFields

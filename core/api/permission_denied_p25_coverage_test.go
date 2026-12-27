@@ -87,6 +87,7 @@ func TestStatusForCoreSentinelsP25(t *testing.T) {
 		wantCode   string
 	}{
 		{name: "business_audit", err: audit.ErrBusinessAudit, wantStatus: http.StatusNotImplemented, wantCode: "audit_export_unavailable"},
+		{name: "checkpoint_key_unavailable", err: audit.ErrCheckpointKeyUnavailable, wantStatus: http.StatusServiceUnavailable, wantCode: "checkpoint_key_unavailable"},
 		{name: "session_idle_unavailable", err: ErrSessionIdleSettingsUnavailable, wantStatus: http.StatusServiceUnavailable, wantCode: "session_idle_settings_unavailable"},
 		{name: "tracing_unavailable", err: ErrTracingUnavailable, wantStatus: http.StatusServiceUnavailable, wantCode: "tracing_unavailable"},
 		{name: "host_metrics_unavailable", err: hostmetrics.ErrUnavailable, wantStatus: http.StatusNotImplemented, wantCode: "host_metrics_unavailable"},

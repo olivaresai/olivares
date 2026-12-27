@@ -33,7 +33,7 @@ import (
 
 const supportSeededSecret = "SEEDEDSECRETsupportbundleXYZ"
 
-const supportSeededPrivateKey = "-----BEGIN PRIVATE KEY-----\n" + supportSeededSecret + "\n-----END PRIVATE KEY-----"
+const supportSeededPrivateKey = "-----BEGIN " + "PRIVATE KEY-----\n" + supportSeededSecret + "\n-----END " + "PRIVATE KEY-----"
 
 func TestSupportBundleSeededSecretNeverLeaks(t *testing.T) {
 	dir := t.TempDir()

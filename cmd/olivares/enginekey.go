@@ -7,7 +7,9 @@ package main
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,37 +49,115 @@ func eventingKeyMaterial(dataDir string, getenv func(string) string) ([]byte, er
 	return loadOrCreateAEADKey(filepath.Join(dataDir, eventingSecretKeyFile))
 }
 
-// loadOrCreateAEADKey loads the 32-byte sealer key at path, or mints and
-// persists one (0600) on first boot. Like the secure package's secret reads, it
-// fails closed if an existing key file is more permissive than owner-only.
+// loadOrCreateAEADKey loads the 32-byte sealer key at path, or mints one when there is no
+// file at path. Like the secure package's secret reads, it fails closed if the file is more
+// permissive than owner-only, and a file that holds no whole key is refused (errKeyFileNotWhole):
+// it is never replaced here, since what was sealed under the key it should hold is the start's
+// to weigh (settleSealerKeys). A key that start found lost is refused in its words, and no key
+// is minted where a start recorded that one was lost (path.lost).
+//
+// A minted key is on the disk, its bytes and its name, before it is returned: everything the
+// caller seals with it is sealed under a key a power cut cannot take (secure.CreateSecretFile).
+// Through 1.0.5 it was written without a flush, and a cut in the seconds after the first start
+// left the file empty and the secrets sealed in those seconds unreadable. A process that minted
+// the same key at the same moment wins, and this one returns the key it wrote.
 func loadOrCreateAEADKey(path string) ([]byte, error) {
-	if fi, err := os.Stat(path); err == nil {
-		if fi.Mode().Perm()&0o077 != 0 {
-			return nil, fmt.Errorf("eventing: key file %q is group/world accessible (%v); refusing to use it", path, fi.Mode().Perm())
+	if err := lostSealerKey(path); err != nil {
+		return nil, err
+	}
+	key, err := readAEADKeyFile(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return key, err
+	}
+	if _, err := os.Lstat(path + lostKeyMarkerExt); err == nil {
+		next := "`olivares doctor` says what is lost"
+		for _, spec := range sealerKeySpecs {
+			if spec.file == filepath.Base(path) {
+				next += "; with no backup of the key, start over with `" + spec.recoverCommand(filepath.Dir(path)) + "`"
+			}
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("eventing: read key file: %w", err)
-		}
-		return decodeAEADKeyFile(path, b)
+		return nil, fmt.Errorf("%s: %s is missing and a start recorded that it is lost, so no new key is made (%s says why): %s", keyComponent(path), path, path+lostKeyMarkerExt, next)
 	}
 	k := make([]byte, 32)
 	if _, err := rand.Read(k); err != nil {
-		return nil, fmt.Errorf("eventing: mint sealer key: %w", err)
+		return nil, fmt.Errorf("%s: mint sealer key: %w", keyComponent(path), err)
 	}
-	// This runs BEFORE auditBoot on the `eventing subscriptions create/test` paths,
-	// so it can be the first thing to put key material in the data directory. Ensure
-	// the directory's VCS exclusion here too, or a failure between this write and the
-	// boot would leave a private key with nothing excluding it (sol-max
-	// contrast). Cheap and idempotent when the marker is already there.
-	if err := secure.EnsureDataDir(filepath.Dir(path)); err != nil {
+	err = createAEADKeyFile(path, k)
+	if errors.Is(err, fs.ErrExist) {
+		clear(k)
+		return readAEADKeyFile(path)
+	}
+	if err != nil {
+		clear(k)
 		return nil, err
 	}
-	enc := base64.StdEncoding.EncodeToString(k) + "\n"
-	if err := os.WriteFile(path, []byte(enc), 0o600); err != nil {
-		return nil, fmt.Errorf("eventing: persist sealer key: %w", err)
-	}
 	return k, nil
+}
+
+// createAEADKeyFile writes key at path in the key file's form (base64 and a newline, mode
+// 0600), on the disk before it returns, and never over a file that is there (fs.ErrExist).
+func createAEADKeyFile(path string, key []byte) error {
+	// This can be the first thing to put key material in the data directory. Ensure the
+	// directory's VCS exclusion here too, or a failure after this write would leave a
+	// private key with nothing excluding it. Cheap and idempotent when the marker is
+	// already there.
+	if err := secure.EnsureDataDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	enc := []byte(base64.StdEncoding.EncodeToString(key) + "\n")
+	err := secure.CreateSecretFile(path, enc)
+	clear(enc)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s: persist sealer key: %w", keyComponent(path), err)
+	}
+	return err
+}
+
+// readAEADKeyFile reads the sealer key at path. A missing file is fs.ErrNotExist; a file
+// other accounts can read is refused; a file that holds no whole key (empty, cut short, not a
+// key) is errKeyFileNotWhole. The path is followed as it always was, so a key file an operator
+// links into the data directory reads as before.
+func readAEADKeyFile(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s: key file %q is group/world accessible (%v); refusing to use it; repair it with: %s", keyComponent(path), path, fi.Mode().Perm(), secure.RepairCommand(path, 0o600))
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrPermission) {
+		return nil, fmt.Errorf("%s: read key file: %w; repair it with: %s", keyComponent(path), err, secure.RepairCommand(path, 0o600))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: read key file: %w", keyComponent(path), err)
+	}
+	key, err := decodeAEADKeyFile(path, b)
+	clear(b)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%w): `olivares doctor` says what was sealed under it and how to recover", err, errKeyFileNotWhole)
+	}
+	return key, nil
+}
+
+// keyComponent names the part of the engine whose sealer key file path is, for its errors:
+// the secret store's, SSO's, TOTP's and the erasure tombstones' keys are read and minted here
+// as the eventing key is, and an error names the one it is about.
+func keyComponent(path string) string {
+	switch filepath.Base(path) {
+	case secretStoreKeyFile, secretStoreNextKeyFile:
+		return "secret-store"
+	case federationSecretKeyFile:
+		return "federation"
+	case totpSeedKeyFile:
+		return "totp"
+	case eventingSecretKeyFile:
+		return "eventing"
+	case erasureTombstoneKeyFile:
+		return "erasure"
+	default:
+		return "sealer"
+	}
 }
 
 // decodeAEADKeyFile decodes the contents b of the sealer key file at path. DR
@@ -85,7 +165,7 @@ func loadOrCreateAEADKey(path string) ([]byte, error) {
 func decodeAEADKeyFile(path string, b []byte) ([]byte, error) {
 	k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(k) != 32 {
-		return nil, fmt.Errorf("eventing: %q is not a valid sealer key file", path)
+		return nil, fmt.Errorf("%s: %q is not a valid sealer key file", keyComponent(path), path)
 	}
 	return k, nil
 }

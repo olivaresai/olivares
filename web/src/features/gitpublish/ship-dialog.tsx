@@ -40,8 +40,14 @@ import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RunShipPreviewDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { gitpublishApi, gitpublishKeys } from './api'
-import { failureOf, newOperationId, safePullRequestUrl } from './model'
+import {
+  failureOf,
+  newOperationId,
+  safePullRequestUrl,
+  secretWayOut,
+} from './model'
 import { AuthorityNote, OutcomePanel } from './parts'
 import type { PublicationTarget, ShipResult } from './types'
 import './i18n'
@@ -62,6 +68,7 @@ export function ShipDialog({
   onOpenIntent: (id: string) => void
 }) {
   const { t } = useTranslation('gitpublish')
+  const kept = useKeptForm(`ship:${sessionRun}`)
   const { activeTenant } = useAuth()
   const [title, setTitle] = useState(initialTitle)
   const [message, setMessage] = useState('')
@@ -113,7 +120,10 @@ export function ShipDialog({
               : 'ship.incompleteTitle',
           ),
     successIntent: (r) => (r.state === 'shipped' ? 'success' : 'warning'),
-    onDone: (r) => setResult(r),
+    onDone: (r) => {
+      if (r.state === 'shipped') kept.forget()
+      setResult(r)
+    },
     // Refusals are said here with their code; the hook still owns the step-up ceremony.
     onError: () => true,
   })
@@ -158,6 +168,7 @@ export function ShipDialog({
             </Field>
             <Field label={t('fields.body')}>
               <Textarea
+                kept={kept.field('body')}
                 value={body}
                 maxLength={65536}
                 rows={3}
@@ -368,8 +379,8 @@ export function ShipChanges({
 }
 
 /** A push held for another person's approval, said the same way wherever it waits: a ship
- * here, and the Git panel's Push. `children` says what to do next; `action` is the door to
- * the approval, where the caller has one. */
+ * here, and the Git panel's Push. `children` says what to do next; `action` comes after it:
+ * the door to the approval, or how to go on without one. */
 export function ShipHeld({
   children,
   action,
@@ -435,8 +446,21 @@ function ShipOutcome({
     )
   }
   if (result.state === 'awaiting_approval') {
+    const secret = result.secret_path
+      ? { path: result.secret_path, commit: result.secret_commit }
+      : undefined
     return (
-      <ShipHeld>{t('ship.awaitingBody', { id: result.approval_id })}</ShipHeld>
+      <ShipHeld
+        action={
+          secret ? (
+            <p className="break-words text-foreground">
+              {t('ship.awaitingSecret')} {secretWayOut(secret, t)}
+            </p>
+          ) : undefined
+        }
+      >
+        {t('ship.awaitingBody', { id: result.approval_id })}
+      </ShipHeld>
     )
   }
   const push = result.push

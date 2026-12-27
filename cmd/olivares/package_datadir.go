@@ -153,6 +153,17 @@ func readTrustedPackageEnvFile(path string) (map[string]string, bool) {
 	return values, true
 }
 
+// packagedServiceSetting is what the packaged service's environment file sets key to, when dataDir is
+// that service's data directory: a command run with sudo has not the service's environment. "" when the
+// file does not set it, or cannot be read or trusted.
+func packagedServiceSetting(dataDir, key string) string {
+	if strings.TrimSpace(dataDir) == "" || canonicalDataDir(dataDir) != canonicalDataDir(packagedDataDirHint()) {
+		return ""
+	}
+	values, _ := readTrustedPackageEnvFile(packageEnvFilePath)
+	return values[key]
+}
+
 func stripExportPrefix(s string) string {
 	if strings.HasPrefix(s, "export") && len(s) > len("export") && (s[len("export")] == ' ' || s[len("export")] == '\t') {
 		return strings.TrimLeft(s[len("export"):], " \t")
@@ -380,7 +391,7 @@ func resolveLicenseDataDir(cmd *cobra.Command, explicit, installing string) (str
 	}
 	if own != "" {
 		if own != svc {
-			fmt.Fprintf(errOut, "olivares: this command uses the installation of this account at %s; the service on this host keeps its data in %s (add --data-dir %s for the service's).\n", own, svc, svc)
+			fmt.Fprintf(errOut, "olivares: this command uses the installation of this account at %s; the service on this host keeps its data in %s (add --data-dir %s for the service's).\n", own, svc, shellQuote(svc))
 		}
 		return own, nil
 	}

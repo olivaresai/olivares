@@ -1,16 +1,19 @@
 ---
 title: "Modulkatalog"
-description: "Referenzkatalog für Olivares-AI-Module, deren Reifegrad und modulspezifische Endpunkte."
+description: "Die Module von Olivares AI: was jedes tut und zu welcher Edition es gehört."
 ---
 
-Olivares AI gliedert Fähigkeiten in eigenständige Module auf Basis der Kern-Engine. Die Übersicht enthält den vollständigen Katalog.
+Ein Modul ist ein Teil des Servers, den ein Administrator unter **Einstellungen > Module** ein- oder ausschalten kann. Die Übersicht führt alle mit ihrer Edition auf. Die anderen Seiten beschreiben je einen Teil.
 
-- [Übersicht - die 37 wählbaren Module](/de/reference/modules/overview/)
-- [Live-Betrieb & Sitzungen](/de/reference/modules/ii-sessions/)
-- [Live-Ingest](/de/reference/modules/live-ingest/)
-- [Identität, Berechtigungen & Governance](/de/reference/modules/vi-governance/)
-- [Identität](/de/reference/modules/identity/)
-- [Claude-Agent-Bestätigungen](/de/reference/modules/claude-agents/)
+- [Übersicht: die 37 wählbaren Module](/de/reference/modules/overview/)
+- [Sitzungen](/de/reference/modules/ii-sessions/)
+- [Dokumente](/de/reference/modules/documents/)
+- [Gescannte Dokumente (OCR)](/de/reference/modules/ocr/)
+- [Veröffentlichen mit Git](/de/reference/modules/gitpublish/)
+- [Bestätigungen der Claude-Agenten](/de/reference/modules/claude-agents/)
 - [Gespeicherte Konsolenansichten](/de/reference/modules/consoleviews/)
-- [API & Manage-as-Code (Plattform)](/de/reference/modules/xix-api-manage-as-code/)
-- [Mandantenfähigkeit & Organisationsverwaltung (Plattform)](/de/reference/modules/xx-multi-tenancy/)
+- [Identität](/de/reference/modules/identity/)
+- [Berechtigungen und Genehmigungen](/de/reference/modules/vi-governance/)
+- [Live-Ingest](/de/reference/modules/live-ingest/)
+- [API und Manage-as-Code](/de/reference/modules/xix-api-manage-as-code/)
+- [Mehrere Organisationen auf einem Server](/de/reference/modules/xx-multi-tenancy/)

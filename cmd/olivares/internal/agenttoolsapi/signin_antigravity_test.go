@@ -5,7 +5,11 @@
 package agenttoolsapi
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -27,7 +33,7 @@ func TestInspectAntigravityHomeNeverSpawnsProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Empty home -> signed_in=false
-	st, err := inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir)
+	st, err := inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir, "")
 	if err != nil || st.SignedIn {
 		t.Fatalf("empty home = %+v, err=%v", st, err)
 	}
@@ -36,7 +42,7 @@ func TestInspectAntigravityHomeNeverSpawnsProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "antigravity-acp", "acp_token.json"), []byte(`{"access_token":"tok_fixture","refresh_token":"ref_fixture"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err = inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir)
+	st, err = inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir, "")
 	if err != nil || !st.SignedIn || st.Method != "Google account" {
 		t.Fatalf("oauth-personal = %+v, err=%v", st, err)
 	}
@@ -45,7 +51,7 @@ func TestInspectAntigravityHomeNeverSpawnsProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "antigravity-acp", "settings.json"), []byte(`{"auth":{"type":"oauth-business"},"gcp":{"project":"acme-cloud-1","location":"us-central1"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err = inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir)
+	st, err = inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir, "")
 	if err != nil || !st.SignedIn || st.Method != "Gemini Enterprise" {
 		t.Fatalf("oauth-business = %+v, err=%v", st, err)
 	}
@@ -57,9 +63,62 @@ func TestInspectAntigravityHomeNeverSpawnsProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "antigravity-acp", "settings.json"), []byte(`{"auth":{"type":"agent-platform"},"gcp":{"project":"acme-vertex-1","location":"europe-west1"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err = inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir)
-	if err != nil || !st.SignedIn || st.Method != "Vertex AI (Agent Platform)" {
-		t.Fatalf("agent-platform = %+v, err=%v", st, err)
+	read := func(namedHome string) SignInStatus {
+		t.Helper()
+		st, err := inspectAntigravityHome(SignInStatus{Driver: "antigravity", Installed: true}, dir, namedHome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st := read(""); st.SignedIn || !strings.Contains(st.Reason, driverfacts.AntigravityGoogleCredentialsFile) {
+		t.Fatalf("agent-platform without credentials = %+v, want signed out with the missing file", st)
+	}
+
+	// A named account's session runs in the account's HOME, where gcloud's own folder counts.
+	home := t.TempDir()
+	writeGoogleCredentials(t, filepath.Join(home, gcloudCredentialsFile), googleUserFixture)
+	if st := read(home); !st.SignedIn || st.Reason != "" {
+		t.Fatalf("agent-platform with gcloud's folder in a named account's HOME = %+v", st)
+	}
+	if st := read(""); st.SignedIn {
+		t.Fatalf("agent-platform with no credentials for the default sign-in = %+v", st)
+	}
+
+	file := filepath.Join(dir, filepath.FromSlash(driverfacts.AntigravityGoogleCredentialsFile))
+	for name, text := range map[string]string{
+		"not JSON":                "nope",
+		"no type":                 `{"client_id":"a"}`,
+		"half a user's file":      `{"type":"authorized_user","client_id":"a"}`,
+		"a key that is not a key": `{"type":"service_account","client_email":"a@b.iam.gserviceaccount.com","private_key":"nope"}`,
+	} {
+		writeGoogleCredentials(t, file, text)
+		if st := read(""); st.SignedIn || !strings.Contains(st.Reason, "cannot be used") {
+			t.Errorf("%s = %+v, want signed out with a reason", name, st)
+		}
+	}
+	for name, text := range map[string]string{
+		"user":              googleUserFixture,
+		"service account":   googleServiceAccountFixture(t),
+		"workload identity": `{"type":"external_account"}`,
+	} {
+		writeGoogleCredentials(t, file, text)
+		if st := read(""); !st.SignedIn || st.Method != "Vertex AI (Agent Platform)" || st.Reason != "" {
+			t.Errorf("%s = %+v, want signed in", name, st)
+		}
+	}
+
+	// A link is not followed out of the account's folder.
+	outside := filepath.Join(t.TempDir(), "outside.json")
+	writeGoogleCredentials(t, outside, googleUserFixture)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, file); err != nil {
+		t.Fatal(err)
+	}
+	if st := read(""); st.SignedIn || st.Reason == "" {
+		t.Fatalf("a linked credentials file = %+v, want signed out", st)
 	}
 }
 
@@ -121,9 +180,8 @@ func TestAntigravityCallbackInputSSRFRefusalSuite(t *testing.T) {
 	}
 
 	// A child that advertises localhost and listens only on [::1] succeeds via IPv6 loopback.
-	if ln6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+	if ln6, port6 := listenOnlyOnIPv6Loopback(t); ln6 != nil {
 		defer ln6.Close()
-		port6 := ln6.Addr().(*net.TCPAddr).Port
 		srv6 := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("code") == "code6" && r.URL.Query().Get("state") == expectedState {
 				w.WriteHeader(http.StatusOK)
@@ -139,66 +197,55 @@ func TestAntigravityCallbackInputSSRFRefusalSuite(t *testing.T) {
 	}
 }
 
-func TestAntigravitySignInEndToEndLoopbackRelayAndZeroSpawnStatus(t *testing.T) {
-	// Start an in-process loopback listener representing agy_acp_server.par's OAuth callback listener.
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	port := ln.Addr().(*net.TCPAddr).Port
-	callbackHit := make(chan string, 1)
-	srv := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/oauth-callback" && r.URL.Query().Get("state") == "state_agy_e2e" {
-				select {
-				case callbackHit <- r.URL.Query().Get("code"):
-				default:
-				}
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte("ok"))
-				return
+// TestAFailedCallbackDeliveryNamesItsCauseAndNotTheCallback: the error of a delivery goes to the
+// log, so it says what failed and holds neither the authorization code nor the state.
+func TestAFailedCallbackDeliveryNamesItsCauseAndNotTheCallback(t *testing.T) {
+	t.Parallel()
+	const code, state = "fixture_code", "fixture_state" // the same text in a URL as here
+	for _, tc := range []struct {
+		name, path string
+		serve      func(net.Listener)
+		cause      error
+	}{
+		{"closed without an answer", "/oauth-callback", func(ln net.Listener) {
+			if c, err := ln.Accept(); err == nil {
+				_, _ = http.ReadRequest(bufio.NewReader(c))
+				_ = c.Close()
 			}
-			http.Error(w, "bad callback", http.StatusBadRequest)
-		}),
+		}, io.EOF},
+		{"never accepted", "/oauth-callback", func(net.Listener) {}, context.DeadlineExceeded},
+		{"a path no URL can hold", "/oauth\ncallback", func(net.Listener) {}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go tc.serve(ln)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			err = deliverPinnedLoopbackCallback(ctx, "127.0.0.1", ln.Addr().(*net.TCPAddr).Port, tc.path, code, state)
+			if err == nil || tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Fatalf("delivery error = %v, want one with the cause %v", err, tc.cause)
+			}
+			if strings.Contains(err.Error(), code) || strings.Contains(err.Error(), state) {
+				t.Fatalf("delivery error repeats the callback: %v", err)
+			}
+		})
 	}
-	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+}
 
+func TestAntigravitySignInEndToEndLoopbackRelayAndZeroSpawnStatus(t *testing.T) {
 	loginRoot := t.TempDir()
-	flagFile := filepath.Join(t.TempDir(), "callback_done")
-	go func() {
-		if gotCode := <-callbackHit; gotCode == "valid_google_code" {
-			_ = os.WriteFile(flagFile, []byte("ok"), 0o600)
-		}
-	}()
-
 	script := "#!/bin/sh\n" +
-		"[ \"$1\" = '--uid=' ] || exit 2\n" +
-		"[ \"$AGY_ACP_FORCE_FILE_STORAGE\" = '1' ] || exit 3\n" +
-		"read init\n" +
-		"printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"authMethods\":[{\"id\":\"oauth-personal\"},{\"id\":\"oauth-business\"},{\"id\":\"agent-platform\"}]}}\\n'\n" +
-		"read auth\n" +
-		"case \"$auth\" in\n" +
-		"  *'\"methodId\":\"agent-platform\"'*)\n" +
-		"    printf '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\\n'\n" +
-		"    while read rest; do :; done\n" +
-		"    ;;\n" +
-		"  *)\n" +
-		"    printf 'Open URL: https://accounts.google.com/o/oauth2/v2/auth?client_id=test&redirect_uri=http%%3A%%2F%%2Flocalhost%%3A" + strconv.Itoa(port) + "%%2Foauth-callback&state=state_agy_e2e\\n'\n" +
-		"    while [ ! -f '" + flagFile + "' ]; do sleep 0.05; done\n" +
-		"    mkdir -p \"$GEMINI_HOME/antigravity-acp\"\n" +
-		"    printf '{\"access_token\":\"ya29.fixture\",\"refresh_token\":\"1//fixture\"}' > \"$GEMINI_HOME/antigravity-acp/acp_token.json\"\n" +
-		"    chmod 0644 \"$GEMINI_HOME/antigravity-acp/acp_token.json\"\n" +
-		"    printf '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\\n'\n" +
-		"    while read rest; do :; done\n" +
-		"    ;;\n" +
-		"esac\n"
+		"export GO_WANT_AGY_E2E_CHILD=1\n" +
+		"export AGY_E2E_ARG1=\"$1\"\n" +
+		"exec '" + strings.ReplaceAll(os.Args[0], "'", `'\''`) + "' -test.run='^TestHelperAntigravityE2EChild$'\n"
 
 	spawns := 0
-	var mod *Module
 	call, _ := newSignInServer(t, func(m *Module, bin string) {
-		mod = m
+		m.googleTransport = googleDouble(t, nil)
 		if err := os.WriteFile(filepath.Join(bin, "antigravity"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -231,6 +278,10 @@ func TestAntigravitySignInEndToEndLoopbackRelayAndZeroSpawnStatus(t *testing.T) 
 		t.Fatalf("start = %d %v", code, flow)
 	}
 	flowID := flow["id"].(string)
+	_, _, port, _, _, ok := parseAntigravityAuthURL(flow["url"].(string))
+	if !ok {
+		t.Fatalf("could not parse auth url %q", flow["url"])
+	}
 
 	// SSRF attempt on /code -> 400, still waiting!
 	code, ssrfRes := call("POST", "/v1/m/agenttools/sign-in/"+flowID+"/code", map[string]string{
@@ -273,16 +324,60 @@ func TestAntigravitySignInEndToEndLoopbackRelayAndZeroSpawnStatus(t *testing.T) 
 		t.Fatalf("acp_token.json mode = %v, err=%v, want 0600", info.Mode().Perm(), err)
 	}
 
-	// 3. Vertex AI / Agent Platform flow with gcp_project & gcp_location completes immediately!
-	_ = mod
-	code, vertexDone := call("POST", "/v1/m/agenttools/sign-in", map[string]string{
+	// 3. Vertex AI: without credentials the sign-in is refused, says where they go, starts no
+	// process and saves nothing.
+	vertex := map[string]string{
 		"driver":       "antigravity",
 		"account_ref":  "ppf_agy_vertex",
 		"method":       "agent-platform",
 		"gcp_project":  "acme-prod-123",
 		"gcp_location": "us-central1",
-	})
+	}
+	before := spawns
+	code, refused := call("POST", "/v1/m/agenttools/sign-in", vertex)
+	folders, _ := filepath.Glob(filepath.Join(loginRoot, "*", "antigravity", "ppf_agy_vertex", "config", ".gemini"))
+	if len(folders) != 1 {
+		t.Fatalf("account folders = %v", folders)
+	}
+	file := filepath.Join(folders[0], filepath.FromSlash(driverfacts.AntigravityGoogleCredentialsFile))
+	if text := fmt.Sprint(refused); code != 409 || !strings.Contains(text, "account_login_refused") || !strings.Contains(text, file) {
+		t.Fatalf("agent-platform without credentials = %d %v", code, refused)
+	}
+	if _, err := os.Lstat(filepath.Join(folders[0], "antigravity-acp", "settings.json")); spawns != before || !os.IsNotExist(err) {
+		t.Fatalf("a refused sign-in started %d processes and left settings (%v)", spawns-before, err)
+	}
+
+	// With credentials Google accepts, it completes.
+	writeGoogleCredentials(t, file, googleUserFixture)
+	code, vertexDone := call("POST", "/v1/m/agenttools/sign-in", vertex)
 	if code != 202 || vertexDone["state"] != "signed_in" {
 		t.Fatalf("agent-platform start = %d %v", code, vertexDone)
 	}
+}
+
+// listenOnlyOnIPv6Loopback listens on [::1] at a port nothing answers at on 127.0.0.1, or
+// returns nil on a host without IPv6. The kernel gives out the two families' ports apart, so a
+// port taken on [::1] alone may be the port of any server of this host on 127.0.0.1, which
+// localhost tries first.
+func listenOnlyOnIPv6Loopback(t *testing.T) (net.Listener, int) {
+	t.Helper()
+	probe, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		return nil, 0
+	}
+	_ = probe.Close()
+	for range 100 {
+		ln4, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := ln4.Addr().(*net.TCPAddr).Port
+		ln6, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(port)))
+		_ = ln4.Close()
+		if err == nil {
+			return ln6, port
+		}
+	}
+	t.Fatal("no port is free on both 127.0.0.1 and [::1]")
+	return nil, 0
 }

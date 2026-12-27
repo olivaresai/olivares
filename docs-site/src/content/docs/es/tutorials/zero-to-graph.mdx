@@ -113,22 +113,54 @@ abajo.
 
 ## Comprobar el registro firmado
 
-Abre **Registro de auditoría** en la consola para leer el registro firmado. Para
-comprobar que está intacto, verifícalo desde la línea de comandos. En un servidor
-nuevo, el informe puede decir que todavía no existe un checkpoint firmado. Eso no es
-manipulación: el servidor escribe checkpoints según un calendario.
+Abre **Registro de auditoría** en la consola para leer el registro firmado. Para comprobar que está intacto, verifícalo desde la línea de comandos.
 
-En el servidor:
+Primero guarda la autoridad de certificación del propio servidor. Los comandos necesitan `curl` y `python3`:
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+Después lee el id de tu tenant. Escribe tu correo y la contraseña cuando se pidan. Los comandos funcionan en bash y en zsh:
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+Después, en el servidor, como el usuario que lo ejecuta:
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-El [inicio rápido](/es/start/quickstart/#7-comprobar-el-registro-firmado) muestra cómo
-leer `$TENANT` y el informe. El comando lee el directorio de datos que usa
-`./bin/olivares quickstart`. Para un servidor iniciado desde la unidad systemd
-empaquetada, ejecútalo como el usuario `olivares` y añade
-`--data-dir /var/lib/olivares`.
+Los dos comandos de auditoría leen el directorio de datos que usa
+`./bin/olivares quickstart`. Un servidor iniciado desde la unidad systemd empaquetada guarda
+sus datos en `/var/lib/olivares`, que solo puede leer el usuario `olivares`: ejecútalos
+como ese usuario y añade `--data-dir /var/lib/olivares`, por ejemplo
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+El informe es JSON. `chain` y `event_sigs` cubren todos los eventos. `status` es `ok`
+cuando un checkpoint firmado cubre la cadena, y `latest_attested_at` dice cuándo se
+firmó ese checkpoint. El servidor firma uno al terminar la configuración inicial, cada
+vez que arranca y según un calendario, así que un servidor nuevo ya dice `ok`.
+`unattested` significa que todavía no existe ningún checkpoint firmado. Eso no es
+manipulación. Las entradas escritas después del checkpoint más reciente las cubre el
+siguiente. Para cubrirlas ahora, escribe un checkpoint y verifica de nuevo. Con
+`--strict`, el comando termina con estado 0 solo cuando el estado es `ok`:
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer: el mapa de acceso
 

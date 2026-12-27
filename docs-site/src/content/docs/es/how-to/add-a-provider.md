@@ -65,6 +65,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # O desde una variable de entorno de tu propio shell:
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# Un Ollama local no tiene clave. Sin --base-url, la dirección es http://127.0.0.1:11434.
+olivares provider add --kind ollama
 ```
 
 ## 2. Prueba la conexión
@@ -114,6 +117,9 @@ seleccionado. Consulta la
 No se ejecuta ninguna función devuelta.
 
 ## 3. Registra un perfil y vincula el proveedor
+
+Sin `--config-home` ni `--user-home`, el servidor crea los homes propios del perfil.
+Solo un administrador de la organización puede indicarlos por su ruta.
 
 Las rutas de los homes que especifiques tienen que existir ya en la máquina que
 corre el servidor. El servidor las valida allí y no crea los homes
@@ -230,10 +236,10 @@ Revocar aquí no revoca la clave en el proveedor; eso se hace en su propia conso
 En el Olivares AI Server (el appliance, con SELinux en modo enforcing), una sesión vinculada a un proveedor en una dirección de loopback solo puede alcanzarlo en un puerto que la política etiqueta para runtimes de modelos locales: 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) y 8080 (`llama-server` de llama.cpp). Para un runtime en otro puerto, etiquétalo una vez, como root:
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+Si el comando imprime una línea, el puerto ya tiene una etiqueta y no se cambia nada. Si esa etiqueta es de otro servicio, hay que usar otro puerto: cambiarla podría dejar a ese servicio sin el suyo.
 
 Hasta entonces la sesión no arranca, y su error nombra este comando.
 

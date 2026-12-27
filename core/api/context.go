@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"sync/atomic"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -20,6 +21,7 @@ const (
 	ctxKeyRequestID
 	ctxKeyActor
 	ctxKeyModuleBoundary
+	ctxKeyRequestLog
 )
 
 // moduleRequestBoundary is the workspace confinement that applies to the module
@@ -208,4 +210,17 @@ func withRequestID(ctx context.Context, id string) context.Context {
 func requestID(ctx context.Context) string {
 	id, _ := ctx.Value(ctxKeyRequestID).(string)
 	return id
+}
+
+// requestLog is what a line about a request needs where no *Server is at hand
+// (LogRequestFailed): the server's own logger, which the console's log page reads too, and
+// the path as logs may hold it.
+type requestLog struct {
+	log  *slog.Logger
+	path string
+}
+
+// withRequestLog returns a context carrying the request's log.
+func withRequestLog(ctx context.Context, log *slog.Logger, path string) context.Context {
+	return context.WithValue(ctx, ctxKeyRequestLog, requestLog{log: log, path: logPath(path)})
 }

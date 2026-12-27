@@ -44,6 +44,31 @@ func agentStatus(err error) int {
 	return status
 }
 
+// started records that the calling session started run, as its delegation of one does.
+func (x *peerOwnerFixture) started(t *testing.T, run string) {
+	t.Helper()
+	grant := AgentStartGrant{ParentRunRef: x.f.run, ParentSID: x.f.sid, Root: x.f.run, Depth: 1}
+	if err := x.f.h.m.RecordAgentStart(t.Context(), x.f.tenant, x.session, grant, run, AgentRelationChild); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// approvedRead reads a session the calling one did not start: refused, with the session to
+// approve, until a person approves it.
+func (x *peerOwnerFixture) approvedRead(t *testing.T, launcher auth.Principal, ref string) (AgentSession, error) {
+	t.Helper()
+	_, err := x.f.h.m.AgentSession(t.Context(), x.f.tenant, x.session, launcher, ref, false)
+	var ask *AgentReachApproval
+	if !errors.As(err, &ask) || agentStatus(err) != http.StatusForbidden {
+		t.Fatalf("a read of %s nobody approved = %v; want 403 naming the session to approve", ref, err)
+	}
+	s, err := x.f.h.m.AgentSession(WithAgentReachApproved(t.Context(), ask), x.f.tenant, x.session, launcher, ref, false)
+	if err == nil && s.RunRef != ask.Target.RunRef {
+		t.Fatalf("a read of %s asked about %s and read %s", ref, ask.Target.RunRef, s.RunRef)
+	}
+	return s, err
+}
+
 // agentAudit lists the audit events of one action.
 func agentAudit(t *testing.T, st store.Store, tenant model.TenantID, action string) []model.AuditEvent {
 	t.Helper()
@@ -66,7 +91,17 @@ func TestASessionListsItsLaunchersOwnSessionsAndNoOneElses(t *testing.T) {
 	x := newPeerOwnerFixture(t, false)
 	luis, ana := x.people(t)
 	m, tenant := x.f.h.m, x.f.tenant
+	// Unasked, a session lists itself and what it started: here nothing.
 	page, err := m.AgentSessions(t.Context(), tenant, x.session, luis, AgentSessionFilter{IncludeDelegated: true})
+	if err != nil || len(page.Items) != 1 || page.Items[0].RunRef != x.f.run {
+		t.Fatalf("the list nobody approved = %+v, %v; want the calling session alone", page.Items, err)
+	}
+	var ask *AgentReachApproval
+	if _, err := m.AgentSessions(t.Context(), tenant, x.session, luis, AgentSessionFilter{All: true}); !errors.As(err, &ask) || ask.Target.RunRef != "" {
+		t.Fatalf("the list of all of Luis's sessions nobody approved = %v; want it to wait for a person", err)
+	}
+	approved := WithAgentReachApproved(t.Context(), ask)
+	page, err = m.AgentSessions(approved, tenant, x.session, luis, AgentSessionFilter{All: true, IncludeDelegated: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,16 +123,16 @@ func TestASessionListsItsLaunchersOwnSessionsAndNoOneElses(t *testing.T) {
 	}
 	// Business oversight changes nothing for a session's own list: it is its launcher's.
 	x.f.h.m.rt.SteerOthers = steerOthersLicensed
-	page, err = m.AgentSessions(t.Context(), tenant, x.session, luis, AgentSessionFilter{Query: x.anaRun})
+	page, err = m.AgentSessions(approved, tenant, x.session, luis, AgentSessionFilter{All: true, Query: x.anaRun})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("a search for Ana's run_ref under oversight = %+v, %v; want nothing", page.Items, err)
 	}
 	// One page at a time: a limit of one answers one session and a cursor to the rest.
-	first, err := m.AgentSessions(t.Context(), tenant, x.session, luis, AgentSessionFilter{Limit: 1})
+	first, err := m.AgentSessions(approved, tenant, x.session, luis, AgentSessionFilter{All: true, Limit: 1})
 	if err != nil || len(first.Items) != 1 || first.Next == "" {
 		t.Fatalf("first page = %+v, %v", first, err)
 	}
-	second, err := m.AgentSessions(t.Context(), tenant, x.session, luis, AgentSessionFilter{Limit: 1, Cursor: first.Next})
+	second, err := m.AgentSessions(approved, tenant, x.session, luis, AgentSessionFilter{All: true, Limit: 1, Cursor: first.Next})
 	if err != nil || len(second.Items) != 1 || second.Items[0].RunRef == first.Items[0].RunRef {
 		t.Fatalf("second page = %+v, %v", second, err)
 	}
@@ -126,7 +161,7 @@ func TestASessionReachesItsLaunchersSessionByTheCopiedReference(t *testing.T) {
 	luisConversation, anaConversation := "996e898c-f331-455d-81da-f7c3c115c03e", "5b0c2a4e-77d1-4f0e-9d1c-0a8e5f1b2c3d"
 	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: luisConversation})
 	setRunColumns(t, m, tenant, x.anaRun, model.Record{colClaudeSessionID: anaConversation})
-	s, err := m.AgentSession(t.Context(), tenant, x.session, luis, luisConversation, false)
+	s, err := x.approvedRead(t, luis, luisConversation)
 	if err != nil || s.RunRef != x.luisPeer {
 		t.Fatalf("Luis's session by its copied reference = %+v, %v", s, err)
 	}
@@ -213,7 +248,7 @@ func TestACopiedReferenceIsLookedUpAmongTheLaunchersOwnSessions(t *testing.T) {
 	shared := "996e898c-f331-455d-81da-f7c3c115c03e"
 	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: shared})
 	anaNewer := x.startAs(t, ana, shared)
-	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, shared, false); err != nil || s.RunRef != x.luisPeer {
+	if s, err := x.approvedRead(t, luis, shared); err != nil || s.RunRef != x.luisPeer {
 		t.Fatalf("Luis's session by its copied reference, beside Ana's newer run of the same id = %+v, %v; want %s", s, err, x.luisPeer)
 	}
 
@@ -237,11 +272,11 @@ func TestACopiedReferenceIsLookedUpAmongTheLaunchersOwnSessions(t *testing.T) {
 	}
 
 	luisNewer := x.startAs(t, luis, shared)
-	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, shared, false); err != nil || s.RunRef != luisNewer {
+	if s, err := x.approvedRead(t, luis, shared); err != nil || s.RunRef != luisNewer {
 		t.Fatalf("Luis's session by its copied reference = %+v, %v; want his newest run of it, %s", s, err, luisNewer)
 	}
 	openCode := x.startAs(t, luis, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e")
-	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e", false); err != nil || s.RunRef != openCode {
+	if s, err := x.approvedRead(t, luis, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e"); err != nil || s.RunRef != openCode {
 		t.Fatalf("Luis's OpenCode session by its copied reference = %+v, %v; want %s", s, err, openCode)
 	}
 	for ref, want := range map[string]bool{
@@ -368,7 +403,7 @@ func TestAnotherPersonsRunRefNeitherHidesNorTellsApartTheLaunchersSession(t *tes
 	}
 
 	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: x.anaRun})
-	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, x.anaRun, false); err != nil || s.RunRef != x.luisPeer {
+	if s, err := x.approvedRead(t, luis, x.anaRun); err != nil || s.RunRef != x.luisPeer {
 		t.Fatalf("Luis's session whose conversation id is Ana's run_ref = %+v, %v; want %s", s, err, x.luisPeer)
 	}
 	if d, err := m.AgentDeliver(t.Context(), tenant, x.session, luis, x.anaRun, "hello", AgentSendQueue, false); err != nil || d.RunRef != x.luisPeer {
@@ -523,7 +558,7 @@ func TestASessionReadsAndMessagesItsLaunchersSessionsOnlyAndIsAudited(t *testing
 	luis, _ := x.people(t)
 	m, tenant := x.f.h.m, x.f.tenant
 	for _, ref := range []string{x.luisPeer, x.luisSID} {
-		s, err := m.AgentSession(t.Context(), tenant, x.session, luis, ref, false)
+		s, err := x.approvedRead(t, luis, ref)
 		if err != nil || s.RunRef != x.luisPeer {
 			t.Fatalf("Luis's session reads his second session by %s = %+v, %v", ref, s, err)
 		}

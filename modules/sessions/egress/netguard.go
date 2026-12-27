@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -18,8 +19,8 @@ import (
 // the server it runs on, nor what the server alone can reach: the proxy runs in the engine, so a
 // destination is refused, after its name resolved and as it is connected, when it is
 //   - the server's own loopback (or the unspecified address, which connects to the server itself);
-//   - a cloud metadata service (169.254.169.254, AWS's fd00:ec2::254, Alibaba's 100.100.100.200),
-//     which hands the server's cloud credentials to whoever asks;
+//   - a cloud metadata service (metadataAddrs), which hands the server's cloud credentials to
+//     whoever asks;
 //   - any other link-local address (169.254.0.0/16, fe80::/10), which only this machine's own
 //     link reaches;
 //   - an address of the server's own interfaces, whatever listens there;
@@ -42,11 +43,19 @@ const (
 	refusedUnreadable = "the server's own network could not be read"
 )
 
-// metadataAddrs are the cloud metadata services' fixed addresses.
+// metadataAddrs are the fixed addresses of the clouds' metadata and host-control services: the one
+// list, which the proxy, the session's route and the grants (GrantRefused) all read.
 var metadataAddrs = []netip.Addr{
-	netip.MustParseAddr("169.254.169.254"),
-	netip.MustParseAddr("fd00:ec2::254"),
-	netip.MustParseAddr("100.100.100.200"),
+	netip.MustParseAddr("169.254.169.254"),    // AWS, Azure, Google Cloud, Oracle Cloud and others
+	netip.MustParseAddr("fd00:ec2::254"),      // AWS EC2 over IPv6, a unique local address
+	netip.MustParseAddr("fd00:ec2::23"),       // AWS EKS Pod Identity over IPv6, a unique local address
+	netip.MustParseAddr("fd20:ce::254"),       // Google Compute Engine over IPv6, a unique local address
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud over IPv6, a unique local address
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Akamai (Linode) over IPv6, a unique local address
+	netip.MustParseAddr("fd00:42::42"),        // Scaleway over IPv6, a unique local address
+	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud ECS, in the shared (CGNAT) range
+	netip.MustParseAddr("168.63.129.16"),      // Azure's wire server, a public address
+	netip.MustParseAddr("192.0.0.192"),        // Oracle Cloud's earlier address
 }
 
 // networkGuard is what the server holds: its own addresses and the container networks it is
@@ -56,25 +65,19 @@ type networkGuard struct {
 	private []netip.Prefix
 }
 
-// refuses names why a session may not reach ip, or "" when it may.
+// refuses names why a session may not reach ip, or "" when it may. An address written with a zone
+// (fd00::1%eth0) is that address: the kernel heeds a zone on a link-local one only.
 func (g networkGuard) refuses(ip netip.Addr) string {
-	ip = ip.Unmap()
+	ip = ip.Unmap().WithZone("")
 	switch {
 	case !ip.IsValid() || ip.IsLoopback() || ip.IsUnspecified():
 		return refusedLoopback
-	}
-	for _, m := range metadataAddrs {
-		if ip == m {
-			return refusedMetadata
-		}
-	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+	case slices.Contains(metadataAddrs, ip):
+		return refusedMetadata
+	case ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast():
 		return refusedLinkLocal
-	}
-	for _, a := range g.own {
-		if a == ip.WithZone("") {
-			return refusedOwn
-		}
+	case slices.Contains(g.own, ip):
+		return refusedOwn
 	}
 	for _, p := range g.private {
 		if p.Contains(ip) {

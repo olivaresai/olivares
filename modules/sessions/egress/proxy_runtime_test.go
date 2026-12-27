@@ -112,8 +112,17 @@ func TestAnEngineWithoutARuntimeDirectoryKeepsItsProxiesInTheRootItNames(t *test
 	if err := os.WriteFile(filepath.Join(left, "relay.key"), []byte("left"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A session the engine resumed before it swept: its proxy is live.
+	live, err := startProxy(context.Background(), ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.close()
 	if err := SweepRuntimeRoot(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(live.socket); err != nil {
+		t.Errorf("the sweep removed the directory of a proxy this engine runs: %v", err)
 	}
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Errorf("the sweep left a previous engine's proxy directory %s (%v)", left, err)

@@ -20,6 +20,7 @@ func init() {
 	))
 	model.MustRegisterPolicyKind(policyKindApproval, model.Nested(approvalSpec{}, model.ClassEvidence,
 		model.Leaf("risk_tier", model.None("a closed risk-tier set: policy.go:197, risktier.go:55")),
+		model.Leaf("fallback_group", model.None("the ID or the name of the directory group asked to decide, never an account: policy.go:268, policy.go:312")),
 		model.Leaf("match.action", model.None("an action name an approval matches: policy.go:193")),
 		model.Leaf("match.subject_kind", model.None("a subject kind an approval matches: policy.go:193")),
 		model.Leaf("match.change_class", model.None("a closed change-class set an approval matches: policy.go:225, changeclass.go:57")),

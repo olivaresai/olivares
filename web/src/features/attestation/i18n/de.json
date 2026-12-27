@@ -12,6 +12,7 @@
     "figures": {
       "components": "Komponenten",
       "componentsCaption": "Die Engine, ihre Konnektoren, die Sitzungstools und die MCP-Server dieser Organisation",
+      "componentsCaptionDepartment": "Die Engine, ihre Konnektoren und die Sitzungstools",
       "signature": "Signatur geprüft",
       "sbom": "Mit SBOM",
       "vulnerabilities": "Schwachstellen",
@@ -128,7 +129,7 @@
     "provenance": "Herkunft",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "Behebungs-SLA",
+    "remediation": "Behebungsziele",
     "airgap": "Air-Gap"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "CVE-Behebungs-SLA",
-    "description": "Behebungsziele ab dem Moment, in dem ein Fix für eine in unseren ausgelieferten Artefakten erreichbare Schwachstelle upstream verfügbar ist. Diese treten mit dem ersten getaggten Release in Kraft.",
+    "title": "CVE-Behebungsziele",
+    "description": "Behebungsziele ab dem Moment, in dem ein Fix für eine in unseren ausgelieferten Artefakten erreichbare Schwachstelle upstream verfügbar ist. Sie gelten seit dem ersten signierten Release. Sie sind Ziele unserer Entwicklungspraxis, kein SLA.",
     "cadenceTitle": "Patch-Velocity-Kadenz",
     "schedule": "Zeitplan",
     "columns": {

@@ -60,7 +60,7 @@ func TestEngineLaunchApprovalNamesTheLauncherAndKeepsSeparationOfDuty(t *testing
 
 // The person who launched a session decides its own tool requests: an
 // editor without governance:approval:admin sees may_decide and approves the request their own
-// session opened, while a colleague, also an editor, may not decide it.
+// session opened, while a colleague, also an editor, meets a missing request.
 func TestLauncherDecidesTheirOwnSessionsToolRequest(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
@@ -75,11 +75,11 @@ func TestLauncherDecidesTheirOwnSessionsToolRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := govPath + "/approvals/" + pending.ID
-	if r := h.do("GET", path, luis, nil, tenantHdr(tenant)); r.code != http.StatusOK || r.body["may_decide"] != false {
-		t.Errorf("colleague read = %d %s, want may_decide false", r.code, r.raw)
+	if r := h.do("GET", path, luis, nil, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Errorf("colleague read = %d %s, want 404", r.code, r.raw)
 	}
-	if r := h.do("POST", path+"/decisions", luis, map[string]any{"decision": "approve"}, tenantHdr(tenant)); r.code != http.StatusForbidden {
-		t.Errorf("colleague decision = %d %s, want 403", r.code, r.raw)
+	if r := h.do("POST", path+"/decisions", luis, map[string]any{"decision": "approve"}, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Errorf("colleague decision = %d %s, want 404", r.code, r.raw)
 	}
 	if r := h.do("GET", path, ivan, nil, tenantHdr(tenant)); r.code != http.StatusOK || r.body["may_decide"] != true {
 		t.Errorf("launcher read = %d %s, want may_decide true", r.code, r.raw)
@@ -300,5 +300,84 @@ func TestTheLauncherDecidesAPublicationToTheFoldersRemote(t *testing.T) {
 	}
 	if r := h.decide(ivan, tenant, pending.ID, "approve"); r.code != http.StatusOK || r.body["status"] != "approved" {
 		t.Errorf("the launcher approving the publication = %d %s, want approved", r.code, r.raw)
+	}
+}
+
+// A request that no session makes names the person the engine verified behind it, and not one
+// that the caller states. A session's request keeps its own launcher.
+func TestAnEngineRequestWithoutASessionNamesOnlyItsVerifiedPerson(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "request-person")
+	session := cancellationSession(t, h, tenant, admin, "request-person")
+	person, other := model.NewID(), model.NewID()
+	verified := governance.WithRequestPerson(context.Background(), person)
+	for name, tc := range map[string]struct {
+		ctx       context.Context
+		principal auth.Principal
+		stated    string
+		want      string
+	}{
+		"the verified person":             {verified, auth.Principal{}, "", "user:" + person.String()},
+		"not one the caller states":       {verified, auth.Principal{}, "user:" + other.String(), "user:" + person.String()},
+		"nobody when none is verified":    {context.Background(), auth.Principal{}, "user:" + other.String(), ""},
+		"nobody for an empty person":      {governance.WithRequestPerson(context.Background(), ""), auth.Principal{}, "", ""},
+		"a session's own launcher, still": {verified, session, "", "user:" + session.UserID.String()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := h.gov.EngineApprovals().Request(tc.ctx, tenant, tc.principal, governance.ApprovalRequest{
+				Action: "claude.tool.use", SubjectKind: "claude.tool", SubjectRef: "call of " + name,
+				SessionRef: tc.principal.SessionIdentity, LaunchedBy: tc.stated,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.LaunchedBy != tc.want {
+				t.Errorf("launched_by = %q, want %q", out.LaunchedBy, tc.want)
+			}
+		})
+	}
+}
+
+// A session that starts another one in a folder that is not its own asks the person it runs
+// for: a member reads, approves or refuses the start their own session asked for, with no
+// approval rights, and another member is not told it exists.
+func TestTheLauncherDecidesAStartInAnotherFolder(t *testing.T) {
+	h := newHarness(t)
+	h.authr.SetMemberRoleGate(func() error { return nil })
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "start-elsewhere")
+	ivan := h.loginNoStepUp(admin, tenant, "ivan@start-elsewhere.test", auth.RoleMember)
+	luis := h.loginNoStepUp(admin, tenant, "luis@start-elsewhere.test", auth.RoleMember)
+	session := cancellationSession(t, h, tenant, ivan, "start-elsewhere")
+	launcher, err := h.authr.Authenticate(context.Background(), ivan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for decision, status := range map[string]string{"approve": "approved", "reject": "rejected"} {
+		pending, err := h.gov.EngineApprovals().Request(context.Background(), tenant, session, governance.ApprovalRequest{
+			Action: "session.start_elsewhere", SubjectKind: "session.start", SubjectRef: "run-start-elsewhere-" + decision,
+			SessionRef: session.SessionIdentity, LaunchedBy: "user:" + launcher.UserID.String(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := govPath + "/approvals/" + pending.ID
+		if r := h.do("GET", path, luis, nil, tenantHdr(tenant)); r.code != http.StatusNotFound {
+			t.Errorf("another member reading the start = %d %s, want 404", r.code, r.raw)
+		}
+		if r := h.decide(luis, tenant, pending.ID, decision); r.code != http.StatusNotFound {
+			t.Errorf("another member's %s = %d %s, want 404", decision, r.code, r.raw)
+		}
+		listed := h.do("GET", govPath+"/approvals?status=pending", ivan, nil, tenantHdr(tenant))
+		if listed.code != http.StatusOK || len(items(listed)) != 1 || items(listed)[0].(map[string]any)["id"] != pending.ID {
+			t.Errorf("the launcher's list = %d %s, want the start", listed.code, listed.raw)
+		}
+		if r := h.do("GET", path, ivan, nil, tenantHdr(tenant)); r.code != http.StatusOK || r.body["may_decide"] != true {
+			t.Errorf("the launcher reading the start = %d %s, want may_decide true", r.code, r.raw)
+		}
+		if r := h.decide(ivan, tenant, pending.ID, decision); r.code != http.StatusOK || r.body["status"] != status {
+			t.Errorf("the launcher's %s = %d %s, want %s", decision, r.code, r.raw, status)
+		}
 	}
 }

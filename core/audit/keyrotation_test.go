@@ -175,3 +175,35 @@ func TestRecordKeyRotationRollsBackShiftedBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestFenceGenerations: each retired key is held to its own boundary or, when its transition was
+// never recorded or was recorded after a later key's, to the one of that later key.
+func TestFenceGenerations(t *testing.T) {
+	priors := []ed25519.PublicKey{publicOf(newSigningKey(t)), publicOf(newSigningKey(t)), publicOf(newSigningKey(t))}
+	for name, tc := range map[string]struct{ recorded, want [3]int64 }{
+		"every transition is on record":   {recorded: [3]int64{3, 7, 9}, want: [3]int64{3, 7, 9}},
+		"all but the first":               {recorded: [3]int64{0, 7, 9}, want: [3]int64{7, 7, 9}},
+		"only the last":                   {recorded: [3]int64{0, 0, 9}, want: [3]int64{9, 9, 9}},
+		"only the first":                  {recorded: [3]int64{3, 0, 0}, want: [3]int64{3, 0, 0}},
+		"the first one after the second":  {recorded: [3]int64{8, 5, 9}, want: [3]int64{5, 5, 9}},
+		"no transition was ever recorded": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fences := map[string]int64{}
+			for i, last := range tc.recorded {
+				if last > 0 {
+					fences[audit.KeyFingerprint(priors[i])] = last
+				}
+			}
+			keys := audit.FenceGenerations(priors, fences)
+			if len(keys) != len(priors) {
+				t.Fatalf("%d keys for %d generations", len(keys), len(priors))
+			}
+			for i, k := range keys {
+				if !k.Key.Equal(priors[i]) || k.LastSeq != tc.want[i] {
+					t.Errorf("generation %d is held to entry %d, want %d", i+1, k.LastSeq, tc.want[i])
+				}
+			}
+		})
+	}
+}

@@ -99,6 +99,14 @@ func TestDeletingASessionKeepsItsLegalHoldAnswers(t *testing.T) {
 	}
 }
 
+// Rewriting a session template publishes the legal hold's refusal and keeps its request body.
+func TestRewritingATemplatePublishesTheLegalHoldAnswer(t *testing.T) {
+	doc, ok := (&Module{}).OperationDocumentation(http.MethodPut, "/templates/{id}")
+	if _, held := doc.Responses["423"]; !ok || !held || doc.RequestBody == nil {
+		t.Errorf("PUT /templates/{id} publishes %v, want 423 beside its answers and its request body", doc.Responses)
+	}
+}
+
 func TestTerminalListEncodesAnEmptyArrayAndPublishesItsRows(t *testing.T) {
 	raw, err := json.Marshal(terminalListDTO{})
 	if err != nil || string(raw) != `{"items":[]}` {

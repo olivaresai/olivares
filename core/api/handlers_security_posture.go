@@ -5,7 +5,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
@@ -28,6 +30,20 @@ type Confinement struct {
 	// engine runs in a container, whose limits its sessions share; with the reason) or off.
 	CeilingsState  string
 	CeilingsReason string
+	// MountsState, MountsReason and MountsRemedy are the engine's check, when it started, of the
+	// read-only mounts that keep a native session from changing what it may not write
+	// (sessions.SessionMounts): given, refused or unanswered; empty where it has not checked. The
+	// remedy names the setting of this deployment that allows them.
+	MountsState  string
+	MountsReason string
+	MountsRemedy string
+	// ProcessViewState, ProcessViewReason and ProcessViewRemedy are the engine's last check of the
+	// view of only its own processes a native session gets (sessions.ProcessView): given or
+	// refused; empty where it has not checked. Where it is refused, a server of two or more people
+	// starts no session.
+	ProcessViewState  string
+	ProcessViewReason string
+	ProcessViewRemedy string
 }
 
 // SetConfinement wires what the session runner can confine a session in on this node.
@@ -49,12 +65,22 @@ type postureCeilings struct {
 	Reason string `json:"reason"`
 }
 
+// postureHostCheck is what this host answered when the engine asked it for something a session
+// needs, and the setting that allows it where the host refused.
+type postureHostCheck struct {
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	Remedy string `json:"remedy"`
+}
+
 type postureConfinement struct {
-	Default         string          `json:"default"`
-	Available       []string        `json:"available"`
-	Folder          postureFolder   `json:"folder"`
-	LaunchesRefused bool            `json:"launches_refused"`
-	Ceilings        postureCeilings `json:"ceilings"`
+	Default         string           `json:"default"`
+	Available       []string         `json:"available"`
+	Folder          postureFolder    `json:"folder"`
+	LaunchesRefused bool             `json:"launches_refused"`
+	Ceilings        postureCeilings  `json:"ceilings"`
+	Mounts          postureHostCheck `json:"mounts"`
+	ProcessView     postureHostCheck `json:"process_view"`
 }
 
 type postureSignIn struct {
@@ -78,10 +104,15 @@ type postureAudit struct {
 type securityPosture struct {
 	Confinement *postureConfinement `json:"confinement"`
 	SignIn      postureSignIn       `json:"sign_in"`
-	Audit       postureAudit        `json:"audit"`
+	// Audit is null when the ledger's checkpoints could not be verified.
+	Audit *postureAudit `json:"audit"`
 	// Enforcement is null until the composition root wires the enforcement points.
 	Enforcement *postureEnforcement `json:"enforcement"`
 }
+
+// postureKeyTimeout bounds how long the posture waits for the key service that holds the
+// checkpoint key: the rest of the page does not need it.
+const postureKeyTimeout = 10 * time.Second
 
 // handleSecurityPosture reads the three places this installation enforces, as this build
 // enforces them: how a session is confined, how a person signs in, and whether the
@@ -106,6 +137,14 @@ func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request, m
 			Folder:          postureFolder{Mode: string(state.Mode), ABI: state.ABI, Reason: state.Reason},
 			LaunchesRefused: refused,
 			Ceilings:        postureCeilings{State: c.CeilingsState, Reason: c.CeilingsReason},
+			Mounts:          postureHostCheck{State: c.MountsState, Reason: c.MountsReason, Remedy: c.MountsRemedy},
+			ProcessView:     postureHostCheck{State: c.ProcessViewState, Reason: c.ProcessViewReason, Remedy: c.ProcessViewRemedy},
+		}
+		if out.Confinement.Mounts.State == "" {
+			out.Confinement.Mounts.State = "unknown"
+		}
+		if out.Confinement.ProcessView.State == "" {
+			out.Confinement.ProcessView.State = "unknown"
 		}
 		if out.Confinement.Ceilings.State == "" {
 			out.Confinement.Ceilings.State = "unknown"
@@ -155,17 +194,21 @@ func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request, m
 		s.writeError(w, r, err)
 		return
 	}
+	// So is the off-box checkpoint key, which may have to come from its key service.
+	keyCtx, cancel := context.WithTimeout(r.Context(), postureKeyTimeout)
+	keys, keyErr := s.signer.CheckpointVerifier(keyCtx)
+	cancel()
 	err = s.st.View(r.Context(), mc.Tenant, func(sc store.Scope) error {
 		rep, err := sc.Audit().Verify(r.Context(), 1)
 		if err != nil {
 			return err
 		}
 		structural = rep
-		cr, err := audit.VerifyCheckpoints(r.Context(), sc.Audit(), s.signer.PublicKey())
-		if err != nil {
-			return err
+		if keyErr == nil {
+			if checks, err = audit.VerifyCheckpointsWith(r.Context(), sc.Audit(), keys); err != nil {
+				return err
+			}
 		}
-		checks = cr
 		enf, err := s.readEnforcement(r.Context(), sc, tallies)
 		if err != nil {
 			return err
@@ -177,8 +220,15 @@ func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request, m
 		s.writeError(w, r, err)
 		return
 	}
+	if keyErr != nil && structural.OK {
+		// Not a failure of the ledger: nobody could verify its checkpoints. A broken chain
+		// is said all the same.
+		s.log.Warn("api: the posture leaves the ledger out", "err", keyErr, "request_id", requestID(r.Context()))
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	cpStatus := checks.Status()
-	out.Audit = postureAudit{
+	out.Audit = &postureAudit{
 		OK:                structural.OK && structural.Checked > 0 && cpStatus != audit.CheckpointStatusFailed,
 		ChainOK:           structural.OK,
 		Checked:           structural.Checked,

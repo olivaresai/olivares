@@ -32,6 +32,7 @@ import { CountBadge } from '@/components/ui/count-badge'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import {
   pendingCount,
+  useDecides,
   usePendingApprovals,
 } from '@/features/governance/use-pending-approvals'
 import { useViewAccess } from '@/features/navigation/authorization'
@@ -80,11 +81,17 @@ interface PlaceCount {
 /** The counts a place carries, read from current state. Sessions: every session the list
  * shows that has not ended, the status bar's "N sessions open" from the same read, so the two
  * never say two numbers; amber when one of them needs the person. Rules: the requests
- * waiting for a decision. Zero draws nothing. */
+ * waiting for this person's decision. Zero draws nothing. */
 function usePlaceCounts(
   sessionCounts: SessionRailData['sessionCounts'],
 ): Partial<Record<PlaceId, PlaceCount>> {
-  const rules = pendingCount(usePendingApprovals().query.data)
+  const decides = useDecides()
+  const pending = usePendingApprovals().query.data
+  const mine = pending?.items.filter(decides) ?? []
+  const rules =
+    mine.length > 0
+      ? pendingCount({ items: mine, has_more: pending?.has_more })
+      : undefined
   const { needsYou, open } = sessionCounts
   return {
     sessions: { count: open, needsYou: needsYou > 0 },
@@ -362,23 +369,24 @@ function SidebarBody({
           // Keep the command name available on hover in either navigation mode.
           title={t('nav:shell.searchCommands')}
           className={cn(
-            'mx-2 mb-2.5 flex h-[34px] shrink-0 items-center gap-2 rounded-ctl border-0 bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 text-body text-text-2',
+            '@container/search mx-2 mb-2.5 flex h-[34px] shrink-0 items-center gap-1.5 rounded-ctl border-0 bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-body text-text-2',
             'hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:text-text active:bg-[var(--pressed)]',
             folded && 'mx-auto size-10 justify-center px-0',
           )}
         >
-          <Search aria-hidden className="size-4" />
+          <Search aria-hidden className="size-4 shrink-0" />
           {!folded && (
             <>
-              <span className="flex-1 text-left">
+              <span className="min-w-0 flex-1 truncate text-left">
                 {t('nav:shell.searchGo')}
               </span>
-              {/* Drawn, not text, as in the top bar (WCAG 2.5.3). */}
+              {/* Drawn, not text, as in the top bar (WCAG 2.5.3). The column is as wide at
+                  every text size: with a larger one the words take the key's room. */}
               {paletteKeys ? (
                 <Kbd
                   aria-hidden
                   data-keys={chordHint(paletteKeys)}
-                  className="before:content-[attr(data-keys)]"
+                  className="before:content-[attr(data-keys)] @max-[13rem]/search:hidden"
                 />
               ) : null}
             </>

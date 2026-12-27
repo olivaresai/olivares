@@ -727,6 +727,11 @@ func (m *Module) revokeLiveRuntimeCredentials(ctx context.Context, lr *liveRun) 
 		}
 	}
 	result := m.revokeRuntimeCredentialSet(ctx, credentials, true)
+	if release := m.launchCredentialRelease(); release != nil {
+		if err := release(revocationContext(ctx), lr.tenant, lr.runRef); err != nil {
+			m.warnf("sessions: could not withdraw the run's launch credential; it expires on its own", "run_ref", lr.runRef)
+		}
+	}
 	lr.mu.Lock()
 	if result.workRevoked && lr.workCredentialID == credentials.work.ID {
 		lr.workCredentialID = ""
@@ -1122,6 +1127,9 @@ func (m *Module) terminateForRuntimeAccessFailure(lr *liveRun, reason string, ac
 	lr.stopRequested = true
 	lr.stopReason = reason
 	lr.accessStopCause = accessStopCause
+	if accessStopCause == accessStopOwnerEnded {
+		lr.revoked = RevokedAccessEnded
+	}
 	lr.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*m.rt.waitDelay+30*time.Second)
@@ -1267,6 +1275,18 @@ func (m *Module) RecoverRuntimeCredentials(ctx context.Context, tenant model.Ten
 					ctx, tenant, record.String(colRunRef), record,
 					model.ActorSystem, model.ActorSystem, detail,
 				)
+				var held *heldSettlementError
+				if recoveryErr == nil && errors.As(err, &held) {
+					// Defensive fallback: sessions.live admits additive settlement updates
+					// under a legal hold, so this triggers only if another held kind or
+					// stricter policy refuses the settlement transaction. Credentials were
+					// already revoked before transition failed; record the refusal and
+					// defer row settlement so startup/promotion never takes the server down.
+					m.warnf("sessions: runtime recovery deferred settling a held run after revoking its credentials",
+						"tenant", tenant.String(), "run_ref", record.String(colRunRef), "err", redactErr(err))
+					m.deferHeldSettlement(tenant, record.String(colRunRef), detail)
+					continue
+				}
 			} else {
 				err = m.revokeStoredRuntimeCredentials(ctx, tenant, record)
 			}
@@ -1294,4 +1314,148 @@ func (m *Module) RecoverRuntimeCredentials(ctx context.Context, tenant model.Ten
 		query.Cursor = page.Cursor
 	}
 	return errors.Join(recoveryErrs...)
+}
+
+const defaultDeferredSettlementInterval = 30 * time.Second
+
+func (m *Module) deferHeldSettlement(tenant model.TenantID, runRef, detail string) {
+	m.deferSettlement(deferredSettlement{tenant: tenant, runRef: runRef, detail: detail})
+}
+
+func (m *Module) deferSettlement(item deferredSettlement) {
+	if m.rt == nil || item.tenant.IsZero() || item.runRef == "" {
+		return
+	}
+	m.rt.mu.Lock()
+	if m.rt.deferredSettlements == nil {
+		m.rt.deferredSettlements = map[string]deferredSettlement{}
+	}
+	m.rt.deferredSettlements[liveKey(item.tenant, item.runRef)] = item
+	m.rt.mu.Unlock()
+	m.startDeferredSettlementWorker()
+}
+
+func (m *Module) startDeferredSettlementWorker() {
+	if m.rt == nil {
+		return
+	}
+	m.rt.mu.Lock()
+	if m.rt.deferredSettlementStopped || len(m.rt.deferredSettlements) == 0 || m.rt.deferredSettlementCancel != nil {
+		m.rt.mu.Unlock()
+		return
+	}
+	interval := m.rt.deferredSettlementInterval
+	if interval <= 0 {
+		interval = defaultDeferredSettlementInterval
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.rt.deferredSettlementCancel = cancel
+	m.rt.deferredSettlementWG.Add(1)
+	m.rt.mu.Unlock()
+	go func() {
+		defer m.rt.deferredSettlementWG.Done()
+		defer cancel()
+		timer := time.NewTicker(interval)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				if m.sweepDeferredSettlements(ctx) == 0 {
+					return
+				}
+			}
+		}
+	}()
+}
+
+func (m *Module) stopDeferredSettlementWorker() {
+	if m.rt == nil {
+		return
+	}
+	m.rt.mu.Lock()
+	m.rt.deferredSettlementStopped = true
+	cancel := m.rt.deferredSettlementCancel
+	m.rt.deferredSettlementCancel = nil
+	m.rt.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	m.rt.deferredSettlementWG.Wait()
+}
+
+func (m *Module) sweepDeferredSettlements(ctx context.Context) int {
+	if m.rt == nil {
+		return 0
+	}
+	m.rt.deferredSettlementSweeps.Add(1)
+	m.rt.mu.Lock()
+	items := make([]deferredSettlement, 0, len(m.rt.deferredSettlements))
+	for _, item := range m.rt.deferredSettlements {
+		items = append(items, item)
+	}
+	m.rt.mu.Unlock()
+	if len(items) == 0 {
+		m.rt.mu.Lock()
+		remaining := len(m.rt.deferredSettlements)
+		if remaining == 0 {
+			m.rt.deferredSettlementCancel = nil
+		}
+		m.rt.mu.Unlock()
+		return remaining
+	}
+	if !m.servesAsWriter() {
+		return len(items)
+	}
+	rctx := context.WithValue(ctx, runtimeCredentialRecoveryContextKey{}, struct{}{})
+	if m.runtimeData(rctx) == nil {
+		return len(items)
+	}
+	for _, item := range items {
+		if ctx.Err() != nil {
+			break
+		}
+		if lr, held := m.rt.getLive(item.tenant, item.runRef); held && !lr.ended(item.launchID) {
+			continue
+		}
+		rec, err := m.loadRun(rctx, item.tenant, item.runRef)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				m.clearDeferredSettlement(item.tenant, item.runRef)
+			}
+			continue
+		}
+		state := rec.String(colState)
+		another := !item.launchID.IsZero() && rec.String(colRuntimeLaunchID) != item.launchID.String()
+		if state != statePending && state != stateRunning || another {
+			m.clearDeferredSettlement(item.tenant, item.runRef)
+			continue
+		}
+		if _, err := m.reconcileTerminal(rctx, item.tenant, item.runRef, rec, model.ActorSystem, model.ActorSystem, item.detail); err == nil {
+			m.clearDeferredSettlement(item.tenant, item.runRef)
+		}
+	}
+	m.rt.mu.Lock()
+	remaining := len(m.rt.deferredSettlements)
+	if remaining == 0 {
+		m.rt.deferredSettlementCancel = nil
+	}
+	m.rt.mu.Unlock()
+	return remaining
+}
+
+func (m *Module) clearDeferredSettlement(tenant model.TenantID, runRef string) {
+	m.rt.mu.Lock()
+	delete(m.rt.deferredSettlements, liveKey(tenant, runRef))
+	m.rt.mu.Unlock()
+}
+
+func (m *Module) deferredSettlementCount() int {
+	if m.rt == nil {
+		return 0
+	}
+	m.rt.mu.Lock()
+	defer m.rt.mu.Unlock()
+	return len(m.rt.deferredSettlements)
 }

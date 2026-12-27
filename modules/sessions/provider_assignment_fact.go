@@ -8,7 +8,8 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"sync"
+	"slices"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -16,35 +17,46 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The stored fact «providers are assigned here».
+// The legacy tenant-wide fact «providers are assigned here» and the first-start upgrade
+// audit of open shared organization providers.
 //
-// Where the organization's providers are granted (Dependencies.ProvidersGranted), a provider
-// no person owns reaches its administrators and the people it was assigned to, and nobody
-// else. That is a restriction the organization stored, and it keeps holding in every license
-// state and every build: the tenant's row of this table is written the first time the rule
-// applies to it, and from then on the rule is read from the store (providersGranted), not
-// from the license. A license that ends, is removed, or a build that does not carry the
-// license does not lift it. An existing store gets the row at start (recordProviderAssignment):
-// for a tenant that holds a provider grant, and for every tenant when the edition is in force.
+// Provider access is decided per key, per profile, and per tool in every edition:
+//   - a shared organization provider (shared = true, Engineer and Business) with no allow
+//     binding on it is open to every person of the server;
+//   - a provider, profile or tool with one or more allow bindings reaches only the people
+//     those bindings reach (and administrators), in every edition and license state, because
+//     stored sourcescope bindings keep applying directly from the store;
+//   - a forbid binding is absolute; an unshared key (shared = false or NULL) stays closed
+//     to non-administrators unless explicitly assigned.
 //
-// Below the edition an administrator may lift it for the tenant (LiftProviderAssignment): the
-// row then carries lifted_at, and the providers are reached as below Business (a key an
-// administrator shared is everyone's). Lifting is one-way below the edition:
-// only the edition in force writes the fact again.
+// Earlier releases closed every organization provider of a tenant under Business, shared ones
+// included, and kept that in a row of sessions_provider_assignment. No access check reads the
+// row now. The first start on this version retires it (adoptPerKeySharing); the table and the
+// /restrictions/providers(/lift) routes remain for the schema and the API contract.
 const (
 	providerAssignmentKind  = model.Kind("sessions.provider_assignment")
 	providerAssignmentTable = "sessions_provider_assignment"
 
 	colPALiftedAt = "lifted_at"
+
+	// actionSharedProvidersOpenOnStart records, once per tenant whose providers the earlier rule
+	// closed, the shared organization providers that are open to everyone from now on.
+	actionSharedProvidersOpenOnStart = "sessions.providers.shared_open_on_start"
+	// actionSharedAccountKeyMigrated records that an organization provider with no stored
+	// sharing setting got the one its shared accounts had in effect.
+	actionSharedAccountKeyMigrated = "sessions.providers.shared_account_key_migrated"
+	// actionProfilesOpenedByUpgrade names the profiles that everyone may use from that start on
+	// and could not use before it.
+	actionProfilesOpenedByUpgrade = "sessions.providers.profiles_opened_by_upgrade"
 )
 
-// registerProviderAssignment declares the tenant's fact: at most one row per tenant.
+// registerProviderAssignment declares the tenant's legacy fact table: at most one row per tenant.
 func registerProviderAssignment(reg store.ExtensionRegistry) error {
 	return reg.Register(model.EntityDescriptor{
 		Kind:  providerAssignmentKind,
 		Table: providerAssignmentTable,
 		Fields: []model.FieldSpec{
-			// When an administrator lifted the fact below the edition; null while it holds.
+			// When an administrator lifted the legacy fact; null while unlifted.
 			{Name: colPALiftedAt, Kind: model.KindTimestamp, Nullable: true},
 		},
 		Indexes: []model.IndexSpec{{
@@ -55,71 +67,21 @@ func registerProviderAssignment(reg store.ExtensionRegistry) error {
 	})
 }
 
-// providerAssignment is a tenant's stored state of the fact.
+// providerAssignment is a tenant's stored state of the legacy row.
 type providerAssignment int
 
 const (
-	// providersNotAssigned: the rule never applied to the tenant.
+	// providersNotAssigned: no legacy row exists for the tenant.
 	providersNotAssigned providerAssignment = iota
-	// providersAssigned: the rule applied, and holds in every license state.
+	// providersAssigned: a legacy 1.0.x row exists with lifted_at NULL.
 	providersAssigned
-	// providersLifted: an administrator lifted it below the edition.
+	// providersLifted: an administrator lifted the legacy row.
 	providersLifted
 )
 
-// errProvidersInEdition refuses a lift while the edition that assigns providers is in force.
-var errProvidersInEdition error = providersInEditionError{}
-
-type providersInEditionError struct{}
-
-func (providersInEditionError) Error() string {
-	return "sessions: provider assignment is the rule of the running edition"
-}
-
-// EditionInForce marks the refusal for the route (editionInForceError).
-func (providersInEditionError) EditionInForce() bool { return true }
-
-// providerAssignmentMemo remembers the tenants whose fact this process wrote or read as
-// assigned while the edition was in force, so a decision under the edition writes nothing.
-// It is forgotten whenever a decision finds the edition not in force: an administrator may
-// lift a tenant then, on any node, and the edition's return must write the fact again.
-type providerAssignmentMemo struct {
-	mu   sync.Mutex
-	seen map[model.TenantID]bool
-}
-
-func (p *providerAssignmentMemo) has(tenant model.TenantID) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.seen[tenant]
-}
-
-func (p *providerAssignmentMemo) reset() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.seen = nil
-}
-
-func (p *providerAssignmentMemo) set(tenant model.TenantID, on bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.seen == nil {
-		p.seen = map[model.TenantID]bool{}
-	}
-	if on {
-		p.seen[tenant] = true
-	} else {
-		delete(p.seen, tenant)
-	}
-}
-
-// providersRuleOverride is a context key: a preview asks a decision with the stored rule
-// taken as given (liftPreview), never on a request.
-type providersRuleOverride struct{}
-
-// providersEditionLive reports whether the edition that assigns providers is in force: the
-// live license covers Business (Dependencies.ProvidersEdition). A composition that does not
-// wire it (the module's own tests) takes the license rule (Dependencies.ProvidersGranted).
+// providersEditionLive reports whether the live license covers Olivares AI Business
+// (Dependencies.ProvidersEdition). Used for presentation (refusal text and the
+// edition_in_force view field), never to lift a stored binding.
 func (m *Module) providersEditionLive() bool {
 	if m.rt.ProvidersEdition != nil {
 		return m.rt.ProvidersEdition()
@@ -127,39 +89,7 @@ func (m *Module) providersEditionLive() bool {
 	return m.rt.ProvidersGranted != nil && m.rt.ProvidersGranted()
 }
 
-// providersGranted reports whether tenant's organization providers are granted (the
-// Business rule): the edition is in force, the license keeps the rule on (a license that
-// lapsed, Dependencies.ProvidersGranted) and nobody lifted it, or the tenant stored the
-// fact. Under the edition the fact is written, once. A store that cannot be read keeps the
-// rule on: an unreadable restriction never opens.
-func (m *Module) providersGranted(ctx context.Context, tenant model.TenantID) bool {
-	if v, ok := ctx.Value(providersRuleOverride{}).(bool); ok {
-		return v
-	}
-	if m.providersEditionLive() {
-		m.markProviderAssignment(ctx, tenant)
-		return true
-	}
-	m.providerFacts.reset()
-	state, err := m.providerAssignmentState(ctx, tenant)
-	if err != nil {
-		// A read the caller abandoned is no fault to warn about; the request is answered 408.
-		auth.DecisionNotMade(ctx)
-		if !auth.CallerLeft(ctx) {
-			m.warnf("sessions: the stored assignment of the organization's providers could not be read; they stay granted", "tenant", tenant.String(), "err", redactErr(err))
-		}
-		return true
-	}
-	switch state {
-	case providersAssigned:
-		return true
-	case providersLifted:
-		return false
-	}
-	return m.rt.ProvidersGranted != nil && m.rt.ProvidersGranted()
-}
-
-// providerAssignmentState reads tenant's stored state of the fact.
+// providerAssignmentState reads tenant's stored state of the legacy row.
 func (m *Module) providerAssignmentState(ctx context.Context, tenant model.TenantID) (providerAssignment, error) {
 	if m.Data == nil || tenant.IsZero() {
 		return providersNotAssigned, nil
@@ -193,123 +123,13 @@ func providerAssignmentRow(ctx context.Context, sc store.Scope) (model.Record, b
 	return rows[0], true, nil
 }
 
-// markProviderAssignment writes tenant's fact as assigned, over a lifted one too: only the
-// edition in force calls it. A failure is logged and tried again at the next decision; the
-// edition's own rule answers meanwhile.
-func (m *Module) markProviderAssignment(ctx context.Context, tenant model.TenantID) {
-	if m.Data == nil || tenant.IsZero() || tenant.IsSystem() || m.providerFacts.has(tenant) {
-		return
-	}
-	if err := m.writeProviderAssignment(ctx, tenant, "edition"); err != nil {
-		if auth.CallerLeft(ctx) {
-			return
-		}
-		m.warnf("sessions: the assignment of the organization's providers could not be stored; the next decision tries again", "tenant", tenant.String(), "err", redactErr(err))
-		return
-	}
-	m.providerFacts.set(tenant, true)
-}
-
-// writeProviderAssignment stores tenant's fact as assigned, recording why when it changes.
-func (m *Module) writeProviderAssignment(ctx context.Context, tenant model.TenantID, why string) error {
-	ctx = api.EngineAuthority(api.DetachRequestContext(ctx))
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(providerAssignmentKind)
-		if err != nil {
-			return err
-		}
-		row, found, err := providerAssignmentRow(ctx, sc)
-		if err != nil {
-			return err
-		}
-		var rec model.Record
-		switch {
-		case found && row.String(colPALiftedAt) == "":
-			return nil
-		case found:
-			again := maps.Clone(row)
-			again[colPALiftedAt] = nil
-			rec, err = repo.Update(ctx, again)
-		default:
-			rec, err = repo.Create(ctx, model.Record{})
-		}
-		if err != nil {
-			return err
-		}
-		_, err = sc.Audit().Append(ctx, model.AuditDraft{
-			Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: "sessions.providers.assigned",
-			TargetKind: providerAssignmentKind, TargetID: model.ID(rec.String(model.ColID)),
-			Meta: map[string]any{"why": why, "after_lift": found},
-		})
-		return err
-	})
-	if errors.Is(err, store.ErrConflict) {
-		// Another engine wrote it first.
-		return nil
-	}
-	return err
-}
-
-// recordProviderAssignment gives an existing store the fact, at start: every tenant when
-// the edition is in force, and a tenant that holds a provider grant (Dependencies.
-// ProviderGrantsStored) whatever the license. A tenant an administrator lifted keeps its
-// lift below the edition. It is safe to meet twice and safe online: each tenant is one
-// transaction that writes only a row that is not there. A tenant it cannot read is logged
-// and tried again at the next start; its grants keep applying meanwhile wherever the rule
-// is on.
-func (m *Module) recordProviderAssignment(ctx context.Context) {
-	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil {
-		return
-	}
-	tenants, err := m.rt.ApprovalRecoveryTenants(ctx)
-	if err != nil {
-		m.warnf("sessions: the tenants cannot be listed to record where providers are assigned; the next start tries again", "err", redactErr(err))
-		return
-	}
-	edition := m.providersEditionLive()
-	for _, tenant := range tenants {
-		if tenant.IsZero() || tenant.IsSystem() {
-			continue
-		}
-		if edition {
-			m.markProviderAssignment(ctx, tenant)
-			continue
-		}
-		if m.rt.ProviderGrantsStored == nil {
-			continue
-		}
-		state, err := m.providerAssignmentState(ctx, tenant)
-		if err != nil || state != providersNotAssigned {
-			if err != nil {
-				m.warnf("sessions: where providers are assigned could not be read for a tenant; the next start tries again", "tenant", tenant.String(), "err", redactErr(err))
-			}
-			continue
-		}
-		held, err := m.rt.ProviderGrantsStored(ctx, tenant)
-		if err != nil {
-			m.warnf("sessions: the provider grants of a tenant could not be read; the next start tries again", "tenant", tenant.String(), "err", redactErr(err))
-			continue
-		}
-		if !held {
-			continue
-		}
-		if err := m.writeProviderAssignment(ctx, tenant, "stored_grants"); err != nil {
-			m.warnf("sessions: the assignment of a tenant's providers could not be stored; the next start tries again", "tenant", tenant.String(), "err", redactErr(err))
-		}
-	}
-}
-
-// LiftProviderAssignment removes tenant's stored fact below the edition and records it in
-// the audit log under admin, with meta (what opened). It answers errProvidersInEdition while
-// the edition is in force, and false when nothing was stored to lift.
+// LiftProviderAssignment marks a legacy 1.0.x sessions_provider_assignment row as lifted
+// and records the action in the audit log under admin. Returns (false, nil) when no legacy
+// unlifted row is present.
 func (m *Module) LiftProviderAssignment(ctx context.Context, tenant model.TenantID, admin auth.Principal, meta map[string]any) (bool, error) {
-	if m.providersEditionLive() {
-		return false, errProvidersInEdition
-	}
 	if m.Data == nil {
 		return false, errors.New("sessions: the store is unavailable")
 	}
-	lapse := m.rt.ProvidersGranted != nil && m.rt.ProvidersGranted()
 	// The lift is evidence: it names the administrator who asked, or it is not made.
 	actor, err := admin.AttributableActor()
 	if err != nil {
@@ -326,20 +146,12 @@ func (m *Module) LiftProviderAssignment(ctx context.Context, tenant model.Tenant
 		if err != nil {
 			return err
 		}
-		now := model.NewTimestamp(m.clock.Now().Time()).String()
-		var rec model.Record
-		switch {
-		case found && row.String(colPALiftedAt) != "":
-			return nil
-		case found:
-			row[colPALiftedAt] = now
-			rec, err = repo.Update(ctx, row)
-		case lapse:
-			// The license that lapsed keeps the rule on; the lift is stored against it.
-			rec, err = repo.Create(ctx, model.Record{colPALiftedAt: now})
-		default:
+		if !found || row.String(colPALiftedAt) != "" {
 			return nil
 		}
+		now := model.NewTimestamp(m.clock.Now().Time()).String()
+		row[colPALiftedAt] = now
+		rec, err := repo.Update(ctx, row)
 		if err != nil {
 			return err
 		}
@@ -354,6 +166,263 @@ func (m *Module) LiftProviderAssignment(ctx context.Context, tenant model.Tenant
 	if err != nil {
 		return false, err
 	}
-	m.providerFacts.set(tenant, false)
 	return lifted, nil
+}
+
+// adoptPerKeySharingOnStart adopts the per-key rule in every tenant (adoptPerKeySharing). A
+// tenant that fails is logged and tried again at the next start.
+func (m *Module) adoptPerKeySharingOnStart(ctx context.Context) {
+	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil || !m.servesAsWriter() {
+		return
+	}
+	tenants, err := m.rt.ApprovalRecoveryTenants(ctx)
+	if err != nil {
+		m.warnf("sessions: could not list tenants to adopt per-key provider sharing; the next start tries again", "err", redactErr(err))
+		return
+	}
+	for _, tenant := range tenants {
+		if tenant.IsZero() || tenant.IsSystem() {
+			continue
+		}
+		if err := m.adoptPerKeySharing(ctx, tenant); err != nil {
+			m.warnf("sessions: could not adopt per-key provider sharing for tenant; the next start tries again",
+				"tenant", tenant.String(), "err", redactErr(err))
+		}
+	}
+}
+
+// adoptPerKeySharing moves a tenant from the tenant-wide rule of earlier releases to the per-key
+// one, without opening or closing a shared account on the way: a key whose sharing was never
+// set, and that shared accounts run on, stores what was in effect: open below Business, closed
+// where Business (or its stored row) held it. Where that rule held, the row is then retired and
+// one audit entry names the shared providers that are open from now on. The retired row is what
+// makes this happen once. Sharing is per key, so either step can open more profiles than the
+// shared accounts: an audit entry and a log line name them (auditOpenedProfiles).
+func (m *Module) adoptPerKeySharing(ctx context.Context, tenant model.TenantID) error {
+	ctx = api.EngineAuthority(api.DetachRequestContext(ctx))
+	state, err := m.providerAssignmentState(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	closed := state == providersAssigned || m.providersEditionLive() ||
+		(state == providersNotAssigned && m.rt.ProvidersGranted != nil && m.rt.ProvidersGranted())
+	profiles, err := m.organizationProfilesByKey(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	if err := m.storeSharedAccountKeys(ctx, tenant, profiles, !closed); err != nil {
+		return err
+	}
+	if !closed || state == providersLifted {
+		return nil
+	}
+	return m.retireProviderAssignment(ctx, tenant, profiles)
+}
+
+// organizationProfilesByKey is tenant's profiles that nobody owns and that are not retired, by
+// the organization key they run on.
+func (m *Module) organizationProfilesByKey(ctx context.Context, tenant model.TenantID) (map[string][]ProviderProfile, error) {
+	byKey := map[string][]ProviderProfile{}
+	q := model.Query{Limit: 200}
+	for {
+		profiles, page, err := m.ListProfiles(ctx, tenant, "", q)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range profiles {
+			if p.OwnerRef == "" && p.ProviderRecordRef != "" && p.State != ProfileRetired {
+				byKey[p.ProviderRecordRef] = append(byKey[p.ProviderRecordRef], p)
+			}
+		}
+		if !page.HasMore || page.Cursor == "" {
+			return byKey, nil
+		}
+		q.Cursor = page.Cursor
+	}
+}
+
+// openToEveryone keeps the active profiles that no assignment or refusal closes, on their own,
+// their tool or key, to a person nobody named.
+func (m *Module) openToEveryone(ctx context.Context, tenant model.TenantID, key string, profiles []ProviderProfile) ([]ProviderProfile, error) {
+	if m.rt.ProfileAccess != nil {
+		if yes, err := m.rt.ProfileAccess.MayUse(ctx, tenant, auth.Principal{}, key, ""); err != nil || !yes {
+			return nil, err
+		}
+	}
+	var open []ProviderProfile
+	for _, p := range profiles {
+		if p.State != ProfileActive {
+			continue
+		}
+		if m.rt.ProfileAccess != nil {
+			yes, err := m.rt.ProfileAccess.MayUse(ctx, tenant, auth.Principal{}, p.Ref, p.Driver)
+			if err != nil {
+				return nil, err
+			}
+			if !yes {
+				continue
+			}
+		}
+		open = append(open, p)
+	}
+	return open, nil
+}
+
+// auditOpenedProfiles records in sc the profiles that the upgrade opened (references and names,
+// no key material).
+func auditOpenedProfiles(ctx context.Context, sc store.Scope, opened []ProviderProfile) error {
+	if len(opened) == 0 {
+		return nil
+	}
+	refs, names := profileRefsAndNames(opened)
+	_, err := sc.Audit().Append(ctx, model.AuditDraft{
+		Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: actionProfilesOpenedByUpgrade,
+		TargetKind: providerProfileKind,
+		Meta:       map[string]any{"count": len(opened), "profile_refs": refs, "profile_names": names},
+	})
+	return err
+}
+
+// logOpenedProfiles is the log line of auditOpenedProfiles, once its transaction is stored.
+func (m *Module) logOpenedProfiles(tenant model.TenantID, opened []ProviderProfile) {
+	if len(opened) == 0 {
+		return
+	}
+	refs, names := profileRefsAndNames(opened)
+	m.warnf("sessions: the upgrade opened provider profiles to everyone, because they run on a shared provider; assign them or stop sharing the provider to limit them",
+		"tenant", tenant.String(), "profile_refs", refs, "profile_names", names)
+}
+
+func profileRefsAndNames(profiles []ProviderProfile) (refs, names []string) {
+	slices.SortFunc(profiles, func(a, b ProviderProfile) int { return strings.Compare(a.Ref, b.Ref) })
+	for _, p := range profiles {
+		refs, names = append(refs, p.Ref), append(names, p.DisplayName)
+	}
+	return refs, names
+}
+
+// storeSharedAccountKeys stores shared on each organization key of tenant whose sharing was
+// never set (NULL) and that a shared account runs on. A stored choice is never changed.
+func (m *Module) storeSharedAccountKeys(ctx context.Context, tenant model.TenantID, profiles map[string][]ProviderProfile, shared bool) error {
+	for _, key := range slices.Sorted(maps.Keys(profiles)) {
+		var accounts []string
+		var others []ProviderProfile
+		for _, p := range profiles[key] {
+			if p.SharedProvider {
+				accounts = append(accounts, p.Ref)
+			} else {
+				others = append(others, p)
+			}
+		}
+		if len(accounts) == 0 {
+			continue
+		}
+		slices.Sort(accounts)
+		var opened []ProviderProfile
+		if shared {
+			var err error
+			if opened, err = m.openToEveryone(ctx, tenant, key, others); err != nil {
+				return err
+			}
+		}
+		stored := false
+		err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			rec, err := findProviderRecordRec(ctx, sc, key)
+			if errors.Is(err, ErrProviderRecordNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if rec[colPRShared] != nil || rec.String(colPROwnerPerson) != "" || rec.String(colPROwnerAccount) != "" {
+				return nil
+			}
+			repo, err := sc.Ext(providerRecordKind)
+			if err != nil {
+				return err
+			}
+			rec[colPRShared] = shared
+			if _, err := repo.Update(ctx, rec); err != nil {
+				return err
+			}
+			_, err = sc.Audit().Append(ctx, model.AuditDraft{
+				Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: actionSharedAccountKeyMigrated,
+				TargetKind: providerRecordKind, TargetID: model.ID(rec.String(model.ColID)),
+				Meta: map[string]any{"provider_ref": key, "account_refs": accounts, "shared": shared},
+			})
+			if err != nil {
+				return err
+			}
+			stored = true
+			return auditOpenedProfiles(ctx, sc, opened)
+		})
+		if err != nil {
+			return err
+		}
+		if stored {
+			m.logOpenedProfiles(tenant, opened)
+		}
+	}
+	return nil
+}
+
+// retireProviderAssignment marks tenant's row lifted and, in the same transaction, records the
+// shared organization providers that are open to everyone (references only, no key material).
+func (m *Module) retireProviderAssignment(ctx context.Context, tenant model.TenantID, profiles map[string][]ProviderProfile) error {
+	records, _, err := m.ListProviderRecords(ctx, tenant, ProviderRecordActive, "",
+		model.Query{Limit: 500, Sort: []model.Sort{{Column: model.ColCreatedAt}}})
+	if err != nil {
+		return err
+	}
+	var open []string
+	var opened []ProviderProfile
+	for _, rec := range records {
+		yes, err := m.providerRecordOpenToEveryone(ctx, tenant, rec)
+		if err != nil {
+			return err
+		}
+		if !yes {
+			continue
+		}
+		open = append(open, rec.Ref)
+		more, err := m.openToEveryone(ctx, tenant, rec.Ref, profiles[rec.Ref])
+		if err != nil {
+			return err
+		}
+		opened = append(opened, more...)
+	}
+	slices.Sort(open)
+	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(providerAssignmentKind)
+		if err != nil {
+			return err
+		}
+		row, found, err := providerAssignmentRow(ctx, sc)
+		if err != nil {
+			return err
+		}
+		now := model.NewTimestamp(m.clock.Now().Time()).String()
+		if found {
+			row[colPALiftedAt] = now
+			_, err = repo.Update(ctx, row)
+		} else {
+			_, err = repo.Create(ctx, model.Record{colPALiftedAt: now})
+		}
+		if err != nil || len(open) == 0 {
+			return err
+		}
+		_, err = sc.Audit().Append(ctx, model.AuditDraft{
+			Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: actionSharedProvidersOpenOnStart,
+			TargetKind: providerRecordKind,
+			Meta:       map[string]any{"count": len(open), "provider_refs": open},
+		})
+		if err != nil {
+			return err
+		}
+		return auditOpenedProfiles(ctx, sc, opened)
+	})
+	if err == nil {
+		m.logOpenedProfiles(tenant, opened)
+	}
+	return err
 }

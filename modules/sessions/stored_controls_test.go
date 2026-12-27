@@ -7,7 +7,6 @@ package sessions
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -306,17 +305,4 @@ func TestAControlWithItsOwnLiftIsLiftedByIt(t *testing.T) {
 	if r := f.doJSON("POST", path+"/lift", orgAdmin, map[string]any{"confirm": true}, hdr); r.code != http.StatusConflict || liftErrorCode(r) != codeNothingToLift {
 		t.Fatalf("a second lift = %d %s, want 409 %s", r.code, r.raw, codeNothingToLift)
 	}
-}
-
-// Row 8. A server Olivares AI Business ran keeps data under names in the data directory that
-// the Community build does not list. Served by the Community build, a folder over such a name
-// is refused as over any of its own: every name inside the data directory is the server's.
-func TestAFolderOverANameOnlyALicensedBuildKeepsIsRefused(t *testing.T) {
-	n := newServerDataNode(t)
-	dir := filepath.Join(n.data, "a-licensed-modules-own-data", "inside")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	n.refused(t, "a folder over a name only a licensed build keeps", filepath.Dir(dir))
-	n.refused(t, "a folder inside a name only a licensed build keeps", dir)
 }

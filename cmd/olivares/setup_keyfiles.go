@@ -43,7 +43,7 @@ func checkTLSKeyFile(path string) error {
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%s has mode %04o and the engine reads a TLS key only when no group or other bit is set: run `sudo chmod 0600 %s`",
-			path, info.Mode().Perm(), path)
+			path, info.Mode().Perm(), shellQuote(path))
 	}
 	return serviceCanRead(path, 0o400)
 }
@@ -110,9 +110,9 @@ func serviceCanRead(path string, allowed os.FileMode) error {
 		return err
 	}
 	if uid, gid, known := infoOwnerGroup(info); known && !accountMay(svcUID, groups, uid, gid, info.Mode().Perm()&allowed, 0o4) {
-		fix := "sudo chown " + u.Username + " " + path
+		fix := "sudo chown " + shellQuote(u.Username) + " " + shellQuote(path)
 		if allowed&0o040 != 0 {
-			fix = "sudo chgrp " + group + " " + path + " && sudo chmod g+r " + path
+			fix = "sudo chgrp " + shellQuote(group) + " " + shellQuote(path) + " && sudo chmod g+r " + shellQuote(path)
 		}
 		return fmt.Errorf("%s (owner %d, group %d, mode %04o) cannot be read by the %s account that runs the engine: run `%s`",
 			path, uid, gid, info.Mode().Perm(), u.Username, fix)
@@ -135,7 +135,7 @@ func serviceCanRead(path string, allowed os.FileMode) error {
 			continue
 		}
 		return fmt.Errorf("the %s account that runs the engine cannot enter %s (owner %d, group %d, mode %04o), so it cannot read %s: run `sudo chgrp %s %s && sudo chmod g+x %s`",
-			u.Username, dir, uid, gid, dinfo.Mode().Perm(), path, group, dir, dir)
+			u.Username, dir, uid, gid, dinfo.Mode().Perm(), path, shellQuote(group), shellQuote(dir), shellQuote(dir))
 	}
 	return nil
 }

@@ -28,6 +28,7 @@ import {
   useListedAtEdition,
   useOpensAtEdition,
   usePlacedCapability,
+  useStoredOnlyView,
 } from './commercial-edition'
 
 const answered = (data: Record<string, unknown>) => {
@@ -119,6 +120,23 @@ describe('useOpensAtEdition', () => {
     }
     rerender()
     expect(result.current(view, true)).toBe(false)
+  })
+
+  // The page that opens under a lapsed licence opens for what it stored, never for the rest.
+  it('says which views open only for what they stored', () => {
+    const view = { minEdition: 'engineer', readsBelow: true } as const
+    const { result, rerender } = renderHook(() => useStoredOnlyView())
+    expect(result.current(view)).toBe(false)
+    answered({ edition: 'enterprise', licensed_edition: 'community' })
+    rerender()
+    expect(result.current(view)).toBe(true)
+    expect(result.current({ ...view, listedBelow: true })).toBe(false)
+    expect(result.current({ minEdition: 'engineer' })).toBe(false)
+    expect(result.current({})).toBe(false)
+    answered({ edition: 'enterprise', licensed_edition: 'engineer' })
+    rerender()
+    expect(result.current(view)).toBe(false)
+    expect(result.current({ ...view, minEdition: 'business' })).toBe(true)
   })
 
   it('a failed Community refetch stays closed above Community', () => {

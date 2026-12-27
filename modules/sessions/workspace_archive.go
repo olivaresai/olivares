@@ -110,7 +110,7 @@ func (m *Module) archiveFiles(ctx context.Context, tenant model.TenantID, ref st
 		}
 	}
 	if err := a.zw.Close(); err != nil {
-		return nil, nil, &runErr{http.StatusInternalServerError, "could not build the archive"}
+		return nil, nil, refusalWithCause(&runErr{http.StatusInternalServerError, "could not build the archive"}, err)
 	}
 	var classes []string
 	for _, read := range a.reads {

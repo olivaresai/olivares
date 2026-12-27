@@ -28,6 +28,7 @@ import { usePendingCommandAction } from '@/features/navigation/command-actions'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { consoleApi, consoleKeys } from '@/features/console/api'
 import { governanceKeys } from '@/features/governance/api'
+import { useKeptForm, type KeptText } from '@/lib/kept-text'
 import { killswitchApi, killswitchKeys } from './api'
 import './i18n'
 import type { EngageKillSwitchRequest, KillSwitchScopeKind } from './types'
@@ -108,9 +109,11 @@ function useEngage(close: () => void, clear: () => void) {
 
 /** The optional reason, the same field in both confirmations. */
 function ReasonField({
+  kept,
   value,
   onChange,
 }: {
+  kept: KeptText
   value: string
   onChange: (v: string) => void
 }) {
@@ -122,6 +125,7 @@ function ReasonField({
       description={t('engage.reasonHint')}
     >
       <Textarea
+        kept={kept}
         id="ks-reason"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -175,10 +179,14 @@ export function StopAllConfirm({
   running?: number
 }) {
   const { t } = useTranslation(['killswitch', 'common'])
+  const kept = useKeptForm('stop:estate')
   const [reason, setReason] = useState('')
   const { engage, stop, reasonOrDefault } = useEngage(
     () => onOpenChange(false),
-    () => setReason(''),
+    () => {
+      kept.forget()
+      setReason('')
+    },
   )
   const fewAdmins = useFewAdmins(open)
 
@@ -210,7 +218,11 @@ export function StopAllConfirm({
         </p>
       ) : null}
       {fewAdmins ? <RestartNeedsAdmins /> : null}
-      <ReasonField value={reason} onChange={setReason} />
+      <ReasonField
+        kept={kept.field('reason')}
+        value={reason}
+        onChange={setReason}
+      />
     </ConfirmDialog>
   )
 }
@@ -263,10 +275,12 @@ export function StopAgentAction({
   agentsKnown: boolean
 }) {
   const { t } = useTranslation(['killswitch', 'common'])
+  const kept = useKeptForm('stop:agent')
   const [reason, setReason] = useState('')
   const { engage, stop, reasonOrDefault } = useEngage(
     () => onOpenChange(false),
     () => {
+      kept.forget()
       onAgentRefChange('')
       setReason('')
     },
@@ -341,7 +355,11 @@ export function StopAgentAction({
             {t('engage.agentNotRunning')}
           </p>
         ) : null}
-        <ReasonField value={reason} onChange={setReason} />
+        <ReasonField
+          kept={kept.field('reason')}
+          value={reason}
+          onChange={setReason}
+        />
       </ConfirmDialog>
     </>
   )
@@ -358,6 +376,7 @@ type SessionScope = (typeof SESSION_SCOPES)[number] & KillSwitchScopeKind
  */
 export function StopScopedAction() {
   const { t } = useTranslation(['killswitch', 'common'])
+  const kept = useKeptForm('stop:scope')
   const [open, setOpen] = useState(false)
   const [kind, setKind] = useState<SessionScope>('person')
   const [ref, setRef] = useState('')
@@ -365,6 +384,7 @@ export function StopScopedAction() {
   const { engage, stop, reasonOrDefault } = useEngage(
     () => setOpen(false),
     () => {
+      kept.forget()
       setRef('')
       setReason('')
     },
@@ -422,7 +442,11 @@ export function StopScopedAction() {
             mono
           />
         </Field>
-        <ReasonField value={reason} onChange={setReason} />
+        <ReasonField
+          kept={kept.field('reason')}
+          value={reason}
+          onChange={setReason}
+        />
       </ConfirmDialog>
     </>
   )

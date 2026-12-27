@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
+import { useKeptOffer } from '@/components/ui/kept-offer'
 import { focusOnMount } from '@/lib/focus-on-mount'
 import { ArrowDown, ArrowUp, FileText, Pencil, X } from 'lucide-react'
 import { useState } from 'react'
@@ -30,6 +31,7 @@ import type {
   RunQueueDTO,
 } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import '@/features/agentops/i18n'
 
 type QueuedAttachment = NonNullable<QueuedMessageDTO['attachments']>[number]
@@ -184,6 +186,12 @@ export function WorkComposerQueue({
     attachments: readonly QueuedAttachment[]
     attachmentsChanged: boolean
   } | null>(null)
+  const kept = useKeptForm(`queued:${run.run_ref}:${editing?.id ?? ''}`)
+  const { typed, offer } = useKeptOffer(
+    kept.field('text'),
+    editing?.text,
+    (text) => editing && setEditing({ ...editing, text }),
+  )
   if (!queue || queue.items.length === 0) return null
 
   const ids = queue.items.map((item) => item.id)
@@ -227,7 +235,12 @@ export function WorkComposerQueue({
           : {}),
         tenant,
       },
-      { onSuccess: () => setEditing(null) },
+      {
+        onSuccess: () => {
+          kept.forget()
+          setEditing(null)
+        },
+      },
     )
   }
 
@@ -269,9 +282,10 @@ export function WorkComposerQueue({
                   rows={2}
                   value={editing.text}
                   aria-label={t('nav:launcher.queue.editAria')}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    typed(e.target.value)
                     setEditing({ ...editing, text: e.target.value })
-                  }
+                  }}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing) return
                     if (e.key === 'Escape') {
@@ -284,6 +298,7 @@ export function WorkComposerQueue({
                   }}
                   className="w-full resize-none rounded-md border border-ctl-border bg-raised px-2 py-1 text-body text-text outline-none focus-ring"
                 />
+                {offer}
                 {editing.attachments.length > 0 ? (
                   <ul
                     aria-label={t('nav:launcher.queue.attachments')}

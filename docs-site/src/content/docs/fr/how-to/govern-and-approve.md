@@ -59,7 +59,7 @@ nouveau module introduit donc une surface de gouvernance sans release du moteur.
 La R/RW access map du module III est l'actif le plus sensible du produit : une carte de
 ce que chaque agent peut toucher est une feuille de route de reconnaissance pour un
 attaquant. Donc **lire le graphe d'accès est une action privilégiée**, accordée à partir
-du rôle **editor et au-dessus — jamais le viewer le plus bas**. Elle est **scopée au
+du rôle **admin et au-dessus — jamais le viewer le plus bas**. Elle est **scopée au
 locataire** (une lecture ne peut voir que le graphe d'un seul locataire), et **chaque
 lecture est écrite dans le ledger d'audit** — qui a regardé l'accès de qui, et quand.
 Privilège, scoping au locataire et auto-audit sont superposés délibérément ; voir le
@@ -82,12 +82,16 @@ Le moteur externe est une capacité Olivares AI Business. Un build Olivares AI C
 Les deux moteurs se placent derrière une seule couture, et la couture a un invariant qui
 régit la façon dont vous devez raisonner à son sujet :
 
-:::tip[Le PDP ne peut que retirer de l'accès, jamais en ajouter]
+:::tip[Le PDP externe ne peut que retirer de l'accès, jamais en ajouter]
 La couture de politique se compose comme **RBAC ∩ ABAC natif ∩ PDP externe**,
-intersectés. Un PDP **ne fait que restreindre ; il n'élargit jamais** ce que le RBAC
-autorisait déjà. Vous ne pouvez pas utiliser une politique Cedar ou OPA pour *accorder*
-un accès que le modèle de rôle refuse — seulement pour refuser un accès que le modèle de
-rôle autoriserait autrement. C'est appliqué, ce n'est pas une convention.
+intersectés. Le PDP externe (`OLIVARES_PDP_ENGINE`) **ne fait que restreindre ; il
+n'élargit jamais** ce que le RBAC autorisait déjà. Vous ne pouvez pas l'utiliser pour
+*accorder* un accès que le modèle de rôle refuse — seulement pour refuser un accès que
+le modèle de rôle autoriserait autrement. C'est appliqué, ce n'est pas une convention.
+
+Une politique Cedar que vous publiez (Olivares AI Business) est décidée avant les
+rôles et peut faire les deux : un `permit` y donne son action à toutes les personnes
+qu'il désigne, quel que soit leur rôle.
 :::
 
 Les deux adaptateurs préservent cet invariant de manières différentes, et vous rédigez la
@@ -95,16 +99,15 @@ politique en conséquence :
 
 - **Cedar (embarqué, primaire, pure-Go).** Vous écrivez des règles `forbid`. Une règle
   qui correspond est une restriction ; un ensemble de règles vide signifie que la décision
-  RBAC tient. Un `permit` dans Cedar ne peut jamais élargir la décision.
+  RBAC tient. Un `permit` dans cette couche n'ajoute rien.
 - **OPA (en HTTP).** Votre Rego doit être **permit-by-default** (`default allow := true`,
   avec des clauses `allow := false` pour vos refus). Un résultat `true` signifie aucune
   restriction ; `false`, un résultat manquant, ou toute erreur de transport ou non-2xx
   **échoue en fermé** — la requête est refusée.
 
-Une **configuration de PDP invalide ne désactive que le PDP externe** et journalise le
-fait — l'ABAC natif et le RBAC continuent de gouverner. Un moteur de politique mal
-configuré ne laisse jamais des requêtes non gouvernées et ne met jamais le moteur
-à l'arrêt. **Chaque restriction que le PDP applique est auditée.**
+Avec une **configuration de PDP invalide, le serveur refuse de démarrer** et en
+journalise la raison : il ne fonctionne jamais sans le moteur de politique que vous
+avez configuré. **Chaque restriction que le PDP applique est auditée.**
 
 ## Ce que les surfaces vous disent d'examiner
 
@@ -217,7 +220,7 @@ permitted-vs-observed de l'access map, qui fait partie d'Olivares AI Engineer. L
 [tutoriel de la première heure](/fr/tutorials/zero-to-graph/) montre comment le lire sur un serveur avec une
 licence Engineer ; la surface du module access map
 est soumise aux mêmes RBAC deny-by-default, scoping au locataire et audit par lecture que
-tout le reste, ce qui explique pourquoi la lire est une action editor-et-au-dessus.
+tout le reste, ce qui explique pourquoi la lire est une action admin et au-dessus (sa dérive, editor et au-dessus).
 
 ## Où aller ensuite
 

@@ -51,12 +51,25 @@ import {
 import type { paths } from '@/lib/api/openapi.gen'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { useClientSettings } from '@/features/settings/preferences'
+import {
+  commercialEdition,
+  editionCovers,
+} from '@/features/console/commercial-edition'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { askedIn } from '@/lib/auth/asked-in'
 import { useAuth } from '@/lib/auth/context'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import './i18n'
+
+function useInBusinessEdition(): boolean {
+  const info = useServerInfo()
+  return (
+    info.isSuccess === true &&
+    editionCovers(commercialEdition(info.data), 'business')
+  )
+}
 
 const ACCOUNTS = '/v1/m/sessions/provider-accounts'
 const MINE = `${ACCOUNTS}/mine`
@@ -95,6 +108,13 @@ const signsInHere = (a: ProviderAccountDTO) =>
  * happen. */
 const runsOnKeyOnly = (driver: string) => toolSignsIn(driver) === false
 
+/** The person has this tool in use: a retired account is not, and one that runs on a key or
+ * on a local model signs in to no vendor, so it does not take the place of an account of
+ * their own (the engine makes that beside it). A tool that only runs on a key has no other. */
+const hasInUse = (a: ProviderAccountDTO) =>
+  a.state !== 'retired' &&
+  (a.auth_source !== 'managed_injection' || runsOnKeyOnly(a.driver))
+
 /** Add an API key for a tool that runs on one: Providers' form opened on the provider kind
  * the tool runs on, and back to this page once the key passes its test. */
 function AddKeyLink({ driver }: { driver: string }) {
@@ -126,6 +146,7 @@ function AccountRow({
   tenant: string | null
 }) {
   const { t } = useTranslation(['home', 'firstHour'])
+  const inBusiness = useInBusinessEdition()
   const signIn = !!tenant && signsInHere(account)
   // The account's own settings (its runtime and its models) are its owner's to read and
   // set: the sheet the deployment administrator opens from the tool's box. An account its
@@ -301,7 +322,12 @@ function AccountRow({
       ) : null}
       {signIn && notAssigned ? (
         <p className="basis-full text-caption text-text-2">
-          {t('accounts.signInNotAssigned', { tool: toolName(account.driver) })}
+          {t(
+            inBusiness
+              ? 'accounts.signInNotAssigned'
+              : 'accounts.signInNotAssignedAdmin',
+            { tool: toolName(account.driver) },
+          )}
         </p>
       ) : signIn && cannotIsolate ? (
         <p role="status" className="basis-full text-caption text-text-2">
@@ -352,12 +378,17 @@ function AccountRow({
 
 /** The refusal of Create my account (or of a tool's Sign in, which makes the account first),
  * as the page says it; '' for none or a step-up, which the shared ceremony asks. */
-function createRefusalKey(failure: ApiError | undefined): string {
+function createRefusalKey(
+  failure: ApiError | undefined,
+  inBusiness: boolean,
+): string {
   if (!failure || failure.isStepUpRequired) return ''
   // The sessions module's own 403 (`module_error`) on this route: the tool is not
   // assigned to this person. The role's is the core's permission gate (`forbidden`).
   if (failure.isForbidden && failure.code === 'module_error')
-    return 'accounts.createNotAssigned'
+    return inBusiness
+      ? 'accounts.createNotAssigned'
+      : 'accounts.createNotAssignedAdmin'
   if (failure.isForbidden) return 'accounts.createForbidden'
   return CREATE_REFUSED[failure.status] ?? 'accounts.createFailed'
 }
@@ -367,6 +398,7 @@ function createRefusalKey(failure: ApiError | undefined): string {
  * whose row then offers the tool's own sign-in. */
 function ToolWithoutAccount({ driver }: { driver: string }) {
   const { t } = useTranslation('home')
+  const inBusiness = useInBusinessEdition()
   const { activeTenant } = useAuth()
   const { epoch } = useAuthBoundary()
   const qc = useQueryClient()
@@ -390,6 +422,7 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
     )
   const refused = createRefusalKey(
     create.error instanceof ApiError ? create.error : undefined,
+    inBusiness,
   )
   // A tool that runs on a key: the person adds their own; no account is made for it.
   if (runsOnKeyOnly(driver))
@@ -448,8 +481,8 @@ export function YourAccounts() {
   const { epoch } = useAuthBoundary()
   const qc = useQueryClient()
   const defaultTool = useClientSettings((s) => s.sessionDefaults.tool)
-  // Drawn only for whoever holds sessions:own-account:write; whoami leaves it out of a
-  // membership confined to one department, whose accounts an administrator provides.
+  // Drawn only for whoever holds sessions:own-account:write, a person placed in a department
+  // included: an account of one's own is in every edition everyone's to add.
   const list = useProfileList()
   // The notice offers an account of the default tool only when one can be made for it: not
   // a tool the console does not offer (Gemini CLI) nor one that runs on a key only.
@@ -459,6 +492,7 @@ export function YourAccounts() {
     sessionTools().find((d) => d === defaultTool && accountTool(d)) ??
     sessionTools().find(accountTool)
   const report = useFailedActionReporter('providers')
+  const inBusiness = useInBusinessEdition()
   // The tenant of the click travels in the variables: a resume after the session left it is
   // refused, never sent (`askedIn`).
   const create = useMutation({
@@ -503,12 +537,13 @@ export function YourAccounts() {
     own.every((a) => a.state === 'retired')
   if (list.isSuccess && own.length === 0 && (!none || !tool)) return null
   // Every other tool the engine drives with no account of theirs in use (§2.6: one row per
-  // vendor); the notice already offers the default one when they have none.
+  // vendor); one that runs on a key is not
+  // one (hasInUse). The notice already offers the default one when they have none.
   const missing = list.isSuccess
     ? sessionTools().filter(
         (d) =>
           toolOffered(d) &&
-          !own.some((a) => a.driver === d && a.state !== 'retired') &&
+          !own.some((a) => a.driver === d && hasInUse(a)) &&
           !(none && d === tool),
       )
     : []
@@ -526,7 +561,9 @@ export function YourAccounts() {
     ? (failure.detailString('policy_name') ?? failure.detailString('policy'))
     : undefined
   const refused = notAssigned
-    ? 'accounts.createNotAssigned'
+    ? inBusiness
+      ? 'accounts.createNotAssigned'
+      : 'accounts.createNotAssignedAdmin'
     : failure?.isForbidden
       ? 'accounts.createForbidden'
       : failure

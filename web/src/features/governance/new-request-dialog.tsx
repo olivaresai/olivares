@@ -19,6 +19,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { governanceApi, governanceKeys } from './api'
 import { DurationSelect } from './duration-select'
 import './i18n'
@@ -54,6 +55,7 @@ export function NewRequestDialog({
 
 function RequestForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['governance', 'common'])
+  const kept = useKeptForm('approval-request')
   const { activeTenant } = useAuth()
 
   const [action, setAction] = useState('')
@@ -75,7 +77,10 @@ function RequestForm({ onClose }: { onClose: () => void }) {
       governanceApi.createApproval(input, { tenant }),
     invalidateKeys: () => [governanceKeys.approvals(activeTenant)],
     successMessage: t('newRequest.created'),
-    onDone: onClose,
+    onDone: () => {
+      kept.forget()
+      onClose()
+    },
   })
 
   function submit() {
@@ -158,6 +163,7 @@ function RequestForm({ onClose }: { onClose: () => void }) {
           description={t('newRequest.reasonHint')}
         >
           <Textarea
+            kept={kept.field('reason')}
             id="req-reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}

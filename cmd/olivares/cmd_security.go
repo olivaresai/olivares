@@ -149,7 +149,7 @@ answer there would be an artifact of comparing against version zero, not a measu
 					fmt.Fprintf(out, "           here would be an artifact of comparing against version zero, not a\n")
 					fmt.Fprintf(out, "           measurement.\n")
 					fmt.Fprintf(out, "  way out: name the version to check —\n")
-					fmt.Fprintf(out, "             olivares security check --feed %s --product-version <MAJOR.MINOR.PATCH>\n", feedPath)
+					fmt.Fprintf(out, "             olivares security check --feed %s --product-version <MAJOR.MINOR.PATCH>\n", shellQuote(feedPath))
 					fmt.Fprintf(out, "           A released binary carries its own stamp; only a build from source does not.\n")
 					_, werr := fmt.Fprintf(out, "  the feed itself verified fine (%d advisories) — it is the VERSION that is unknown.\n", len(feed.Advisories))
 					return werr

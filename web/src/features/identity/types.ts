@@ -94,10 +94,15 @@ export interface NhiLifecycleDTO {
   staleness_status: 'ok' | 'stale' | 'unknown' | string
   enforcement: 'monitor' | 'alert' | 'blocked' | string
   enforcement_reason?: string
+  /** Why the identity is quarantined. A person lifts it; nothing else does. */
+  quarantine?: string
   orphaned: boolean
   registry_orphaned?: boolean
   offboard_state: 'none' | 'soft_deleted' | 'finalized' | string
   recovery_until?: string
+  /** Whether an offboarded identity is still enabled at its source, as the roster last read
+   * it. Absent when it is not offboarded or the roster does not say. */
+  source_state?: 'enabled' | 'disabled' | string
 }
 
 export interface NhiPostureDTO {
@@ -144,6 +149,9 @@ export interface NhiActionResult {
   status: string
   approval_ref?: string
   detail?: string
+  /** What became of an offboarding, or of its restoration, at the identity's source. Absent
+   * for a rotation. */
+  at_source?: 'done' | 'not_available' | string
   /** Present only in the immediate successful rotate response. */
   new_secret?: string
   new_credential_ref?: string
@@ -156,6 +164,8 @@ export interface NhiSweepReport {
   blocked: number
   orphaned: number
   unsponsored: number
+  /** Offboarded identities that their source still lists as enabled. */
+  retired_enabled?: number
 }
 
 /** The third answer, on any posture endpoint that reads an upstream the deployment may
@@ -290,7 +300,7 @@ export interface WifGraphData {
 /** External Key / CMEK reference (ekey_). Never the key material. */
 export interface ExternalKeyRef {
   id: string
-  /** aws_kms | gcp_kms | azure_keyvault */
+  /** aws | gcp | azure */
   provider: string
   name?: string
   /** active | validating | invalid | disabled | "" (unknown) */

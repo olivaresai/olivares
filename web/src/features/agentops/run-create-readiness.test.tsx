@@ -420,6 +420,8 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
     expect(agentOpsApi.createRun).toHaveBeenCalledOnce()
   })
 
+  // The engine's sentence of Olivares AI Business (ErrProfileNotAssigned), the only edition
+  // that has access requests.
   it('offers access request on a refused launch', async () => {
     vi.mocked(agentOpsApi.createRun).mockRejectedValue(
       new ApiError(
@@ -463,6 +465,26 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
       sourceRef: 'ppf_a',
       workspaceRef: 'dept',
     })
+  })
+
+  it('offers no access request where the engine sends the person to an administrator', async () => {
+    vi.mocked(agentOpsApi.createRun).mockRejectedValue(
+      new ApiError(
+        403,
+        'module_error',
+        'this provider profile or tool is not assigned to you; ask an administrator for access',
+      ),
+    )
+    wrap()
+    const user = await choose(/Home A/)
+    expect(
+      await screen.findByText('Local requirements checked'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(
+      await screen.findByText(/ask an administrator for access/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Request access' })).toBeNull()
   })
 
   it('lets an ordinary reader see requirements but not request a launch', async () => {

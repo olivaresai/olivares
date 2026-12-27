@@ -19,15 +19,16 @@
     "kind": "Tipo",
     "key": "Chiave",
     "lastRotated": "Ultima rotazione",
-    "usedBy": "Usata da",
-    "usedByUnread": "Non è stato possibile leggere quali profili usano ogni chiave.",
-    "usedByPartial": "Alcuni profili non sono stati letti: una chiave può essere usata da più profili di quelli mostrati.",
+    "usedBy": "Account",
+    "usedByUnread": "Non è stato possibile leggere quali account usano ogni chiave.",
+    "usedByPartial": "Alcuni account non sono stati letti: una chiave può essere usata da più account di quelli mostrati.",
     "state": "Stato",
     "connection": "Connessione",
     "actions": "Azioni",
     "spend": "Spesa, 30 giorni",
     "spendUnread": "Non è stato possibile leggere quanto ha speso ogni chiave.",
-    "spendOwn": "La tua spesa, 30 giorni"
+    "spendOwn": "La tua spesa, 30 giorni",
+    "usedByNone": "Nessuno"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,20 @@
     "okHint": "Il provider ha risposto e ha accettato questa credenziale.",
     "refusedHint": "Il provider ha risposto e ha rifiutato questa credenziale. Ruotala.",
     "unreachableHint": "L'endpoint non ha risposto. Questo non dice nulla sulla credenziale.",
-    "models": "{{n}} modelli",
     "latency": "{{ms}} ms",
     "at": "Testata {{when}}",
     "cause": "Motivo: {{detail}}",
     "local": {
       "neverHint": "Questo endpoint non è stato testato. La registrazione non prova che funzioni.",
       "okHint": "L'endpoint locale ha risposto e ha elencato i suoi modelli.",
+      "noModel": "Ancora nessun modello",
+      "noModelHint": "Ollama ha risposto, ma non ha ancora nessun modello. Sul computer dove è in esecuzione, scaricane uno con «ollama pull» e il nome del modello, poi testa la connessione.",
       "refusedHint": "L'endpoint ha rifiutato la richiesta dei metadati. Controlla le sue impostazioni di accesso.",
       "unreachableHint": "L'endpoint locale non ha risposto. Controlla il suo indirizzo e la sua disponibilità."
-    }
+    },
+    "models_one": "{{count}} modello",
+    "models_many": "{{count}} modelli",
+    "models_other": "{{count}} modelli"
   },
   "actions": {
     "test": "Testa la connessione",
@@ -220,13 +225,13 @@
     }
   },
   "spend": {
-    "notReported": "Non comunicato",
+    "notReported": "Costo non comunicato",
     "none": "Nessuna sessione",
     "ownNone": "Nessuna tua"
   },
   "organization": {
     "choice": "Chiave dell'organizzazione",
-    "choiceHint": "Non è di nessuno: la usano solo gli amministratori finché non la condividi con tutti o la assegni. Senza spunta, la chiave è solo tua.",
+    "choiceHint": "Non è di nessuno: condivisa per impostazione predefinita con tutte le persone di questo server; puoi interrompere la condivisione in qualsiasi momento. Senza spunta, la chiave è solo tua.",
     "share": "Condividi con tutti",
     "unshare": "Smetti di condividere",
     "sharedDone": "Condivisa con tutti sul server",
@@ -235,7 +240,11 @@
     "departmentBadge": "Del dipartimento",
     "sharedBadge": "Condiviso",
     "departmentChoice": "Provider del dipartimento",
-    "departmentChoiceHint": "Senza singolo proprietario: gestito da amministratori e helpdesk finché non viene condiviso o assegnato a un dipartimento."
+    "departmentChoiceHint": "Senza singolo proprietario: condiviso per impostazione predefinita con tutti su questo server finché non lo assegni a un dipartimento o interrompi la condivisione. Se non selezionato, il provider è solo tuo.",
+    "unsharedNotice": "Questi provider dell’organizzazione restano riservati agli amministratori finché non vengono condivisi una volta: {{names}}.",
+    "sharedOpenNotice": "Queste chiavi sono condivise con tutti sul server: {{names}}; assegnane una a un dipartimento per limitarla.",
+    "sharedOpenNoticeEngineer": "Queste chiavi sono condivise con tutti sul server: {{names}}; interrompi la condivisione di una chiave per limitarla agli amministratori.",
+    "dismissNotice": "Chiudi"
   },
   "ownerless": {
     "note": "In Olivares AI Community, una chiave di provider senza proprietario la usano solo gli amministratori; ogni persona aggiunge qui il proprio provider, e Olivares AI Engineer condivide una chiave con tutti.",

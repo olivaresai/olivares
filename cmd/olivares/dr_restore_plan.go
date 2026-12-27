@@ -17,6 +17,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -31,13 +32,13 @@ import (
 
 // planRestoreOutside checks what the restore needs outside the data directory: that this account can
 // make and write each registered folder (PlanTreeRestore found the ones it cannot: unwritable), and,
-// on an SELinux host the restore cannot label by itself (not root), that each folder outside the data
+// on an SELinux host the restore cannot label by itself (not root, or a hostcmd.SystemFolder), that each folder outside the data
 // directory already has a file-context rule of the workspaces' type, which the restore's own relabel
 // then applies. It returns nil when the restore can do all of it.
 func planRestoreOutside(dataDir string, targets []dr.TreeTarget, unwritable *dr.UnwritableFoldersError) error {
 	account, group := restoreAccount()
 	asRoot := processEUID() == 0
-	var lines, blocked []string
+	var lines, blocked, keep []string
 	made := map[string]bool{}
 	if unwritable != nil {
 		for _, f := range unwritable.Folders {
@@ -57,6 +58,14 @@ func planRestoreOutside(dataDir string, targets []dr.TreeTarget, unwritable *dr.
 		return exitcode.New(exitcode.Conflict, fmt.Errorf("nothing was restored: %w", err))
 	}
 	for _, dest := range labels {
+		if hostcmd.SystemFolder(dest) {
+			keep = append(keep, dest+": it holds the files of other programs")
+			continue
+		}
+		if taken := folderTakenType(dest); taken != "" && !made[dest] {
+			keep = append(keep, fmt.Sprintf("%s: its SELinux type is %s, which belongs to another service or to the system", dest, taken))
+			continue
+		}
 		if made[dest] || pathExists(dest) {
 			lines = append(lines, sessions.FolderLabelCommand(dest))
 		} else {
@@ -64,7 +73,7 @@ func planRestoreOutside(dataDir string, targets []dr.TreeTarget, unwritable *dr.
 			lines = append(lines, sessions.FolderLabelRuleCommand(dest))
 		}
 	}
-	if len(lines) == 0 && len(blocked) == 0 {
+	if len(lines) == 0 && len(blocked) == 0 && len(keep) == 0 {
 		return nil
 	}
 	var b strings.Builder
@@ -74,6 +83,16 @@ func planRestoreOutside(dataDir string, targets []dr.TreeTarget, unwritable *dr.
 			b.WriteString("  " + line + "\n")
 		}
 		b.WriteString("make each writable where it is (a read-only filesystem mounted read-write), or restore the folders under a directory that can be written: olivares dr restore … --files-root <directory>")
+		if len(keep) > 0 || len(lines) > 0 {
+			b.WriteString("\n")
+		}
+	}
+	if len(keep) > 0 {
+		b.WriteString("nothing was restored: SELinux keeps the engine out of these folders, and their labels are not to change:\n")
+		for _, line := range keep {
+			b.WriteString("  " + line + "\n")
+		}
+		b.WriteString("restore the folders under another directory: olivares dr restore … --files-root <directory>")
 		if len(lines) > 0 {
 			b.WriteString("\n")
 		}
@@ -131,16 +150,8 @@ func planRestoreWrites(sf drFlags, m *dr.Manifest, targets []dr.TreeTarget, inPl
 	if storeFile != "" {
 		// A store the restore replaces is moved aside (*.pre-restore-*), not removed: it keeps its
 		// room, so the restored one needs all of its own.
-		files := []dr.TreeFile{{Path: filepath.Base(storeFile), SizeBytes: m.Store.SizeBytes}}
-		if inPlace {
-			// The staged restore boots on copies of the erasure records, beside the staged store.
-			for _, name := range []string{erasureTombstoneFile, erasureTombstoneKeyFile} {
-				if info, err := os.Stat(filepath.Join(sf.dataDir, name)); err == nil && info.Mode().IsRegular() {
-					files = append(files, dr.TreeFile{Path: name, SizeBytes: info.Size()})
-				}
-			}
-		}
-		needs = append(needs, dr.RoomNeed{What: "the store", Path: filepath.Dir(storeFile), Files: files})
+		needs = append(needs, dr.RoomNeed{What: "the store", Path: filepath.Dir(storeFile),
+			Files: []dr.TreeFile{{Path: filepath.Base(storeFile), SizeBytes: m.Store.SizeBytes}}})
 	}
 	needs = append(needs, dr.RoomNeed{What: "the keys and records beside the store", Path: sf.dataDir,
 		Bytes: dr.RestoreHeadroomBytes, Entries: dr.RestoreHeadroomEntries})
@@ -161,14 +172,18 @@ func planRestoreWrites(sf drFlags, m *dr.Manifest, targets []dr.TreeTarget, inPl
 
 // restoreFolderLabelsNeeded lists the folders outside dataDir that need a file-context rule of the
 // workspaces' type before this restore, which cannot add one itself: on an SELinux host whose policy
-// has that type, run by an account that is not root. A restore run as root adds the rule (relabelRestored).
+// has that type, run by an account that is not root. A restore run as root adds the rule (relabelRestored),
+// but not to a hostcmd.SystemFolder, where it would label the files of every program.
 func restoreFolderLabelsNeeded(dataDir string, targets []dr.TreeTarget) ([]string, error) {
-	if processEUID() == 0 || !restoreSELinuxOn() || !restoreKnowsFolderType() {
+	if !restoreSELinuxOn() || !restoreKnowsFolderType() {
 		return nil, nil
 	}
 	var need []string
 	for _, target := range targets {
 		if target.Tree.Kind != dr.TreeKindFolder || dataowner.Inside(target.Dest, dataDir) {
+			continue
+		}
+		if processEUID() == 0 && !hostcmd.SystemFolder(target.Dest) {
 			continue
 		}
 		typ, err := folderDefaultSELinuxType(target.Dest)
@@ -192,6 +207,10 @@ var restoreSELinuxOn = func() bool {
 // restoreKnowsFolderType reports whether the loaded policy has the workspaces' type (the product's
 // policy is installed). A variable so a test can stand for one.
 var restoreKnowsFolderType = func() bool { return selinuxKnowsType(sessions.FolderSELinuxType) }
+
+// folderTakenType is the SELinux type of an existing folder of another service, which no command here relabels. Tests
+// replace it.
+var folderTakenType = sessions.FolderTakenType
 
 // folderDefaultSELinuxType is the type this host's file-context rules give path (whether or not it
 // exists), as matchpathcon reads them. A variable so a test can stand for a host's rules.

@@ -27,7 +27,7 @@ type socketGuest struct {
 	socketPath string
 }
 
-func (f *socketGuest) run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, int, error) {
+func (f *socketGuest) run(ctx context.Context, dir string, env []string, name string, args ...string) (stdout, stderr []byte, code int, err error) {
 	if !hasArg(args, "run") {
 		return f.fakeCmd.run(ctx, dir, env, name, args...)
 	}
@@ -106,7 +106,7 @@ func (f *socketGuest) run(ctx context.Context, dir string, env []string, name st
 			f.t.Fatalf("response = %q", body)
 		}
 	}
-	return []byte(`{"steps":[],"response":"refused","reached":true}`), 0, nil
+	return []byte(`{"steps":[],"response":"refused","reached":true}`), nil, 0, nil
 }
 
 func TestGVisorProxySocketReachesOnlyAuthorizedTargetWithoutNIC(t *testing.T) {
@@ -142,7 +142,7 @@ type syntheticGuest struct {
 	t *testing.T
 }
 
-func (f *syntheticGuest) run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, int, error) {
+func (f *syntheticGuest) run(ctx context.Context, dir string, env []string, name string, args ...string) (stdout, stderr []byte, code int, err error) {
 	if hasArg(args, "run") {
 		info, err := os.Stat(filepath.Join(dir, "job.json"))
 		if err != nil || info.Mode().Perm()&0o004 == 0 {

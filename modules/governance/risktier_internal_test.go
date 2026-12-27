@@ -169,3 +169,28 @@ func TestApprovalPersonPolicyResolver(t *testing.T) {
 		t.Fatalf("resolver failure must propagate: %v", err)
 	}
 }
+
+// One approval is enough only when it is somebody else's. The person Ask Olivares proposes for
+// may approve the proposal themself, so what Ask proposes never waits for fewer than two; nor
+// does a request no person stands behind.
+func TestOnlyWhatAPersonAsksForIsBoundedByPeople(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, requester, origin, policy string
+		want                                    bool
+	}{
+		{name: "a person asks", action: actionNHIRotate, requester: "u1", want: true},
+		{name: "Ask Olivares proposes for a person", action: actionNHIRotate, requester: "u1", origin: approvalOriginAsk},
+		{name: "automation asks", action: actionNHIRotate},
+		{name: "an approval policy covers it", action: actionNHIRotate, requester: "u1", policy: "p1"},
+		{name: "another critical action", action: "security.killswitch.reenable", requester: "u1"},
+		{name: "a session launch", action: "sessions.run.launch", want: true},
+	} {
+		if got := boundedByPeople(tc.action, tc.requester, tc.origin, tc.policy); got != tc.want {
+			t.Errorf("%s: bounded by people = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+	rec := model.Record{colAction: actionNHIOffboardFinal, colRequestedByUser: "u1", colApprovalOrigin: approvalOriginAsk, colRequiredApproval: int64(1)}
+	if got := recordApprovalFloor(rec, RiskTierCritical); got != criticalApprovalFloor {
+		t.Errorf("floor of a stored proposal of Ask = %d, want %d", got, criticalApprovalFloor)
+	}
+}

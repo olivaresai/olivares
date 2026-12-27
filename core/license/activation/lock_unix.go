@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // lockWait bounds how long a writer waits for another one: each holds the lock only while it
@@ -28,8 +30,8 @@ var lockWait = 30 * time.Second
 // flock belongs to the open file description, so two descriptors in one process exclude each
 // other too, and the kernel drops the lock when its holder dies.
 //
-// The lock file is opened read-only, never followed, never waited on if something other than a
-// regular file was planted there, and created 0644 by whichever writer comes first: the engine's
+// The lock file is opened read-only (takeFlock), never followed, never waited on if something other
+// than a regular file was planted there, and created 0644 by whichever writer comes first: the engine's
 // account can open a lock file root created, and root one the engine created. Without create
 // (the switcher, which never creates a file in the data directory) a missing lock file means no
 // writer ever ran there, and there is nothing to exclude: unlock is a no-op.
@@ -44,9 +46,8 @@ func lockActivation(dataDir string, exclusive, create bool) (func(), error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
 	defer cancel()
-	if err := waitFlock(ctx, f, how, nil); err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	if f, err = takeFlock(ctx, f, how, nil); err != nil {
+		return nil, err
 	}
 	return unlockFunc(f), nil
 }
@@ -59,14 +60,53 @@ func serialize(ctx context.Context, dataDir string, waiting func()) (func(), err
 	}
 	wctx, cancel := context.WithTimeout(ctx, RequestWait)
 	defer cancel()
-	if err := waitFlock(wctx, f, syscall.LOCK_EX, waiting); err != nil {
-		_ = f.Close()
+	if f, err = takeFlock(wctx, f, syscall.LOCK_EX, waiting); err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 			return nil, ErrActivationInProgress
 		}
-		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+		return nil, err
 	}
 	return unlockFunc(f), nil
+}
+
+// takeFlock waits for the flock how on f, a lock file open read-only, and returns the descriptor
+// that holds it. On a local file system that is f, so an account that may only read the file takes
+// the lock too. NFS gives an exclusive flock to a descriptor open for writing only (EBADF,
+// flock(2)): there the same file is opened again for writing. Without the lock nothing stays open.
+func takeFlock(ctx context.Context, f *os.File, how int, waiting func()) (*os.File, error) {
+	err := waitFlock(ctx, f, how, waiting)
+	if how == syscall.LOCK_EX && errors.Is(err, syscall.EBADF) {
+		writable, oerr := openForWriting(f)
+		_ = f.Close()
+		if oerr != nil {
+			return nil, oerr
+		}
+		f, err = writable, waitFlock(ctx, writable, how, waiting)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	}
+	return f, nil
+}
+
+// openForWriting opens the lock file that f has open read-only once more, for writing.
+func openForWriting(f *os.File) (*os.File, error) {
+	path := f.Name()
+	writable, err := os.OpenFile(path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, &lockDiagnosticError{diag: LockFailureDiagnostic(filepath.Dir(path), path, err), cause: err}
+	}
+	if err != nil {
+		return nil, err
+	}
+	was, werr := f.Stat()
+	is, ierr := writable.Stat()
+	if werr != nil || ierr != nil || !os.SameFile(was, is) {
+		_ = writable.Close()
+		return nil, fmt.Errorf("%s was replaced while it was opened", path)
+	}
+	return writable, nil
 }
 
 // openLockFile opens the lock file at path read-only, never following it, and refuses anything
@@ -157,18 +197,18 @@ func LockFailureDiagnostic(dataDir, path string, cause error) string {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return fmt.Sprintf("cannot open %s (%v). Repair with: sudo chown %s %s && sudo chmod 0644 %s",
-			path, cause, dirOwner, path, path)
+			path, cause, dirOwner, hostcmd.Word(path), hostcmd.Word(path))
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Sprintf("%s is not a regular file (mode %s); remove it with: sudo rm -rf %s",
-			path, info.Mode().String(), path)
+			path, info.Mode().String(), hostcmd.Word(path))
 	}
 	ownerDesc := "unknown owner"
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		ownerDesc = describeUIDGID(st.Uid, st.Gid)
 	}
 	return fmt.Sprintf("cannot open %s (owned by %s, mode %04o; %v). Repair with: sudo chown %s %s && sudo chmod 0644 %s",
-		path, ownerDesc, info.Mode().Perm(), cause, dirOwner, path, path)
+		path, ownerDesc, info.Mode().Perm(), cause, dirOwner, hostcmd.Word(path), hostcmd.Word(path))
 }
 
 // CheckLockFiles inspects both activation lock files in dataDir against dataDir's owner and
@@ -286,13 +326,16 @@ func unlockFunc(f *os.File) func() {
 	}
 }
 
+// flockCall is flock(2). A test puts one in its place that answers as NFS does.
+var flockCall = syscall.Flock
+
 func flock(f *os.File, how int) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var ferr error
-	if err := rc.Control(func(fd uintptr) { ferr = syscall.Flock(int(fd), how) }); err != nil {
+	if err := rc.Control(func(fd uintptr) { ferr = flockCall(int(fd), how) }); err != nil {
 		return err
 	}
 	return ferr

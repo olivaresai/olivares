@@ -3,7 +3,7 @@ title: "Recipe: deny-closed policies (Cedar / OPA)"
 description: >-
   Wire the restrict-only policy decision point: a Cedar forbid overlay or a
   permit-by-default OPA policy, validated and dry-run before publishing:
-  policies that can only take access away, never widen it.
+  rules that only take access away.
 sidebar:
   order: 1
 ---
@@ -11,13 +11,14 @@ sidebar:
 **Edition:** authoring custom Cedar policies, including permits and forbids, requires Olivares AI Business. Olivares AI Community retains enforcement of stored policies, custom roles and scoped grants; they remain readable and revocable. `DELETE /v1/m/governance/pdp/active?engine=cedar` disables only the authored Cedar surface and preserves revision history, managed grants and adopted policies. Fresh Olivares AI Community installations retain built-in roles, native deny-overlay rules and the kill switch. This recipe’s external restrict-only PDP is distinct from authored Cedar permits, which can grant access within their scope. Selecting that external engine (`OLIVARES_PDP_ENGINE`, a Cedar file or OPA) requires Olivares AI Business: Olivares AI Community refuses to start with an engine selected.
 
 **Goal:** add attribute-based restrictions on top of deny-by-default RBAC,
-for example, "no one touches resources tagged `secret`, whatever their role
-says."
+for example, "no one lists the provider keys, whatever their role says."
 
-The one invariant to keep in your head: the PDP **only restricts**. The
-decision composes as RBAC ∩ native ABAC ∩ external PDP: a policy can never
-grant what the role model denies
+The one invariant to keep in your head: the server's PDP **only restricts**. The
+decision composes as RBAC ∩ native ABAC ∩ external PDP: it can never grant what
+the role model denies
 ([the model](/how-to/govern-and-approve/#the-policy-seam-abacpdp-only-restricts)).
+A policy you **publish** is different: its `permit` rules grant access, so write
+only `forbid` rules here.
 
 ## Cedar (embedded, primary)
 
@@ -28,32 +29,39 @@ OLIVARES_PDP_ENGINE=cedar
 OLIVARES_PDP_CEDAR_FILE=/etc/olivares/policy.cedar
 ```
 
-A Cedar policy is a **forbid overlay**: the base permit stands in for "RBAC
-already decided", and your `forbid` rules subtract:
+Write a **forbid overlay**: RBAC has already decided, and your `forbid` rules
+subtract:
 
 ```cedar
-permit(principal, action, resource);
+// No one lists the provider keys, whatever their role.
+forbid(principal, action == Action::"models:keys:read", resource);
 
-forbid(principal, action, resource)
-  when { resource.kind == "credential" && resource.sensitivity == "secret" };
+// Claude Code does not run these commands. A command is named by its first word:
+// this stops "terraform plan" too, and not "cd infra && terraform apply".
+forbid(principal, action == Action::"claude.tool.use:use", resource)
+  when { [Resource::"terraform", Resource::"kubectl"].contains(resource) };
 ```
 
-Two authoring facts, verified against the adapter: `resource.kind` and
-`resource.sensitivity` are always present on the decision input
-(unconditional to reference); any other attribute must be guarded with
-`has()` or the rule cannot match. A `permit` you write can never widen the
-decision.
+Two authoring facts:
+
+- No `permit` rule is needed: in the server's policy file it adds nothing, and
+  in a published policy it gives its action to everyone it names, whatever their
+  role. `permit(principal, action, resource);` would give everyone every
+  permission.
+- `resource.kind` is always present on the decision input. Guard any other
+  attribute with `has`, for example `resource has tool`: a `forbid` that reads
+  an attribute the request does not carry refuses that request.
 
 ## OPA (over HTTP)
 
 ```bash
 OLIVARES_PDP_ENGINE=opa
 OLIVARES_PDP_OPA_URL=http://opa.internal:8181
-OLIVARES_PDP_OPA_PATH=/v1/data/olivares/decision
+OLIVARES_PDP_OPA_PATH=olivares/allow
 OLIVARES_PDP_OPA_TOKEN=<bearer-reference>     # optional
 ```
 
-Author the Rego **permit-by-default**:
+`OLIVARES_PDP_OPA_PATH` names the package and the rule: the server asks OPA for `/v1/data/olivares/allow`. Author the Rego **permit-by-default**:
 
 ```rego
 package olivares
@@ -61,8 +69,7 @@ package olivares
 default allow := true
 
 allow := false if {
-  input.resource.sensitivity == "secret"
-  endswith(input.permission, ":read")
+  input.permission == "models:keys:read"
 }
 ```
 
@@ -85,7 +92,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/validate" \
 # Pre-flight a decision WITHOUT audit side effects:
 curl -ks -X POST "$BASE/v1/m/governance/pdp/dry-run" \
   -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}' \
+  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}' \
         '{engine:"cedar",$source,$request}')"
 
 # Then publish (policy-admin permission):
@@ -97,9 +104,8 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 ## Verify the safety properties
 
-- Restart with an **invalid** policy file: the engine disables only the
-  external PDP and logs it. RBAC and native ABAC keep governing; the
-  server does not go down.
+- Restart with an **invalid** policy file: the server refuses to start and
+  logs why. It never runs without the policy you configured.
 - Every restriction the PDP applies is **audited**: check the ledger after a
   denied request.
 

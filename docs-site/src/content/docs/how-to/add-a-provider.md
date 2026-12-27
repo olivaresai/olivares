@@ -64,6 +64,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # Or from a named environment variable of your own shell:
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# A local Ollama has no key. Without --base-url it is http://127.0.0.1:11434.
+olivares provider add --kind ollama
 ```
 
 ## 2. Test the connection
@@ -112,6 +115,9 @@ flag. If no usable tool call is observed, check `--enable-auto-tool-choice` and
 No returned function is executed.
 
 ## 3. Register a profile and bind the provider
+
+Leave out `--config-home` and `--user-home` and the server makes the profile's own homes.
+Only an administrator of the organization can name them by path.
 
 Explicit home paths must already exist on the machine that runs the server.
 The server validates them there and does not create missing explicit homes: an empty
@@ -176,7 +182,9 @@ accepts no custom endpoint. Install it under **AI tools** or with
 On its own sign-in it offers a Google account (`--method oauth-personal`, the default),
 Gemini Enterprise on Google Cloud (`oauth-business`) and Vertex AI / Agent Platform
 (`agent-platform`). The two Google Cloud methods also need `--gcp-project <project>` and
-`--gcp-location <region>` (such as `us-central1` or `global`). After you sign in at the link it gives,
+`--gcp-location <region>` (such as `us-central1` or `global`), and Vertex AI needs
+Google Cloud credentials in the account's folder on the server: without them the sign-in is
+refused, and the refusal names the file. After you sign in at the link it gives,
 `olivares tool login antigravity --account <name>` asks for the redirect URL from your
 browser's address bar.
 
@@ -228,10 +236,10 @@ only on a port the policy labels for local model runtimes: 11434 (Ollama), 1234 
 (llama.cpp's `llama-server`). For a runtime on another port, label it once, as root:
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+If the command prints a line, the port already has a label and nothing changes. If that label belongs to another service, use another port: taking the label could cost that service its port.
 
 Until then the session does not start, and its error names this command.
 

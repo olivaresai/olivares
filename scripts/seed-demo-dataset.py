@@ -325,11 +325,12 @@ MCP_SERVERS = (
     ("Sentry", "https://mcp.larkspur.example/sentry"),
 )
 
-# Egress rules of the inference proxy: what may not leave the estate. One rule per class.
+# Egress rules of the inference proxy: what may not leave the estate. One rule per class, and the
+# engine refuses a class it does not detect (GET /v1/m/inferenceproxy/dlp/rules lists them in classes).
 DLP_RULES = (
-    ("secret", "deny", "Block secrets from leaving the estate"),
-    ("credential", "deny", "Block credentials and keys"),
-    ("pii", "deny", "Block personal data from model prompts"),
+    ("secret.credential", "deny", "Block credentials and keys"),
+    ("pii.financial", "deny", "Block payment cards and bank accounts"),
+    ("pii.contact", "deny", "Block personal data from model prompts"),
 )
 # Channels of the team, and the messages one person left another in them (slug, subject, text, sender index).
 CHANNELS = (

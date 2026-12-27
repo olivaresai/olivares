@@ -260,8 +260,11 @@ export function SecondFactorPanel({ challenge, onDone, onRestart }: Props) {
 }
 
 /** A wrong code and an expired challenge read the same on purpose; a 503 names
- *  the unwired sealer; anything else is the engine's own message. */
+ *  the unwired sealer, unless the server could not read what decides the sign-in just
+ *  now; anything else is the engine's own message. */
 function failureMessage(err: unknown, t: (k: string) => string): string {
+  if (err instanceof ApiError && err.isUnreadDecision && err.message)
+    return err.message
   if (err instanceof ApiError && err.status === 503)
     return t('auth:secondFactor.unavailable')
   if (err instanceof ApiError && err.status === 401)

@@ -127,6 +127,12 @@ func WithCheckpointKey(ck CheckpointKey) Option {
 	}
 }
 
+// WithPriorKeys names the on-box keys a rotation retired. They sign nothing here;
+// CheckpointVerifier accepts the checkpoints they signed before it.
+func WithPriorKeys(keys ...ed25519.PublicKey) Option {
+	return func(s *Signer) { s.priors = append(s.priors, keys...) }
+}
+
 // signCheckpoint produces the checkpoint signature and the operability Meta for a
 // canonical preimage: the off-box key when configured, else the on-box Ed25519
 // key. The on-box path records no alg (absent == ed25519, preserving byte-identical
@@ -160,6 +166,7 @@ type CheckpointVerifier struct {
 type verifyCandidate struct {
 	alg    SigAlg
 	verify func(preimage, sig []byte) bool
+	offBox bool // the key of a key service (AddCheckpointKey), which no host holds
 }
 
 // NewCheckpointVerifier returns an empty verifier; add candidate keys with
@@ -207,6 +214,46 @@ func (v *CheckpointVerifier) AddEd25519Raw(raw []byte) error {
 	return nil
 }
 
+// AddCheckpointKey adds the public half of an off-box key under the algorithm it signs
+// with. It may read it from the key service (the backends cache it).
+func (v *CheckpointVerifier) AddCheckpointKey(ctx context.Context, key CheckpointKey) error {
+	pub, err := key.PublicKey(ctx)
+	if err != nil {
+		return fmt.Errorf("audit: fetch off-box checkpoint public key: %w", err)
+	}
+	if key.Algorithm() == AlgEd25519 {
+		err = v.AddEd25519Raw(pub)
+	} else {
+		err = v.AddPublicKey(key.Algorithm(), pub)
+	}
+	if err != nil {
+		return err
+	}
+	v.cands[len(v.cands)-1].offBox = true
+	return nil
+}
+
+// OffBox returns a verifier of the off-box keys alone (AddCheckpointKey). What it accepts was
+// signed by the key service, so nobody who holds an on-box key, in use or retired, made it.
+func (v *CheckpointVerifier) OffBox() *CheckpointVerifier {
+	out := NewCheckpointVerifier()
+	for _, c := range v.cands {
+		if c.offBox {
+			out.cands = append(out.cands, c)
+		}
+	}
+	return out
+}
+
+// With returns a verifier that also accepts the on-box keys given; v is unchanged.
+func (v *CheckpointVerifier) With(keys ...ed25519.PublicKey) *CheckpointVerifier {
+	out := &CheckpointVerifier{cands: append([]verifyCandidate(nil), v.cands...)}
+	for _, k := range keys {
+		out.AddEd25519(k)
+	}
+	return out
+}
+
 // Empty reports whether the verifier has no candidate keys (it would reject every
 // checkpoint). The caller decides whether that is a configuration error.
 func (v *CheckpointVerifier) Empty() bool { return len(v.cands) == 0 }
@@ -230,7 +277,7 @@ func candidateFor(alg SigAlg, pub crypto.PublicKey) (verifyCandidate, error) {
 		if !ok {
 			return verifyCandidate{}, fmt.Errorf("audit: alg %s needs an Ed25519 key, got %T", alg, pub)
 		}
-		return verifyCandidate{alg, func(p, s []byte) bool { return ed25519.Verify(k, p, s) }}, nil
+		return verifyCandidate{alg: alg, verify: func(p, s []byte) bool { return ed25519.Verify(k, p, s) }}, nil
 	case AlgECDSAP256SHA256, AlgECDSAP384SHA384:
 		k, ok := pub.(*ecdsa.PublicKey)
 		if !ok {
@@ -244,7 +291,7 @@ func candidateFor(alg SigAlg, pub crypto.PublicKey) (verifyCandidate, error) {
 			if k.Curve != elliptic.P384() {
 				return verifyCandidate{}, fmt.Errorf("audit: alg %s needs a P-384 key, got curve %s", alg, curveName(k.Curve))
 			}
-			return verifyCandidate{alg, func(p, s []byte) bool {
+			return verifyCandidate{alg: alg, verify: func(p, s []byte) bool {
 				d := sha512.Sum384(p)
 				return ecdsa.VerifyASN1(k, d[:], s)
 			}}, nil
@@ -252,7 +299,7 @@ func candidateFor(alg SigAlg, pub crypto.PublicKey) (verifyCandidate, error) {
 		if k.Curve != elliptic.P256() {
 			return verifyCandidate{}, fmt.Errorf("audit: alg %s needs a P-256 key, got curve %s", alg, curveName(k.Curve))
 		}
-		return verifyCandidate{alg, func(p, s []byte) bool {
+		return verifyCandidate{alg: alg, verify: func(p, s []byte) bool {
 			d := sha256.Sum256(p)
 			return ecdsa.VerifyASN1(k, d[:], s)
 		}}, nil
@@ -261,7 +308,7 @@ func candidateFor(alg SigAlg, pub crypto.PublicKey) (verifyCandidate, error) {
 		if !ok {
 			return verifyCandidate{}, fmt.Errorf("audit: alg %s needs an RSA key, got %T", alg, pub)
 		}
-		return verifyCandidate{alg, func(p, s []byte) bool {
+		return verifyCandidate{alg: alg, verify: func(p, s []byte) bool {
 			d := sha256.Sum256(p)
 			return rsa.VerifyPKCS1v15(k, crypto.SHA256, d[:], s) == nil
 		}}, nil
@@ -270,7 +317,7 @@ func candidateFor(alg SigAlg, pub crypto.PublicKey) (verifyCandidate, error) {
 		if !ok {
 			return verifyCandidate{}, fmt.Errorf("audit: alg %s needs an RSA key, got %T", alg, pub)
 		}
-		return verifyCandidate{alg, func(p, s []byte) bool {
+		return verifyCandidate{alg: alg, verify: func(p, s []byte) bool {
 			d := sha256.Sum256(p)
 			return rsa.VerifyPSS(k, crypto.SHA256, d[:], s, nil) == nil
 		}}, nil

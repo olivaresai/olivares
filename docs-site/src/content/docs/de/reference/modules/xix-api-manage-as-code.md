@@ -58,9 +58,14 @@ deklarierte Menge von Objekten:
 | resource | `olivares_policy` | eine Governance-Policy-Deklaration |
 | resource | `olivares_agent_identity_binding` | die Bindung eines Agenten an eine non-human Identity |
 | resource | `olivares_deployment` | eine Deployment-**Definition** (Soll-Zustand, deklarativ) |
+| resource | `olivares_budget` / `olivares_notification_route` | ein Ausgabenbudget; eine Benachrichtigungsroute |
+| resource | `olivares_model_access` / `olivares_model_group` | eine Regel, die Modelle erlaubt oder verweigert; eine benannte Gruppe von Modellen |
+| resource | `olivares_capability_config` | die Verbindung zu einem MCP-Server |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | die Rolle eines Benutzers, einer Gruppe oder eines Dienstkontos; ein Workspace |
 | data source | `olivares_policies` / `olivares_identities` | read-only Sichten auf den gesteuerten Roster |
 | data source | `olivares_access_edges` | die R/RW-Access-Map und ihr Permitted-vs-Observed-Drift |
 | data source | `olivares_deployment` / `olivares_server_info` | eine Deployment-Definition; Engine-Metadaten |
+| data source | `olivares_budgets` / `olivares_inventory` | die Ausgabenbudgets; das abgeglichene Inventar |
 
 Dies sind die **einzigen** Resources und Data-Sources, die der Provider bedient. Das Deklarieren eines
 `olivares_deployment` zeichnet einen Soll-Zustand im Server auf — es berührt die Infrastruktur

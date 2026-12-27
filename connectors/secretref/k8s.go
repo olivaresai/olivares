@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/tlsx"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -72,7 +73,7 @@ func newK8sReader(getenv func(string) string, doer httpx.Doer) (Reader, bool) {
 		}
 		r.doer = &http.Client{
 			Timeout:   defaultTimeout,
-			Transport: netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}),
+			Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}})),
 		}
 	}
 	return r, true

@@ -126,18 +126,16 @@ describe("a member's home (J6: sees only theirs)", () => {
     const folders = await screen.findByRole('region', { name: 'Your folders' })
     expect(
       await within(folders).findByRole('button', {
-        name: 'Start in Invoices 2026',
-        description: HOLDS_EDITION_FOLDERS
-          ? 'Can work Through Accounting'
-          : 'Can work',
+        name: HOLDS_EDITION_FOLDERS
+          ? 'Invoices 2026 Can work Through Accounting Start'
+          : 'Invoices 2026 Can work Start',
       }),
     ).toBeInTheDocument()
     expect(
       await within(folders).findByRole('button', {
-        name: 'Start in Document templates',
-        description: HOLDS_EDITION_FOLDERS
-          ? 'Read only Through Finance'
-          : 'Read only',
+        name: HOLDS_EDITION_FOLDERS
+          ? 'Document templates Read only Through Finance Start'
+          : 'Document templates Read only Start',
       }),
     ).toBeInTheDocument()
     if (!HOLDS_EDITION_FOLDERS) {
@@ -146,8 +144,7 @@ describe("a member's home (J6: sees only theirs)", () => {
     // A folder that comes through the role alone names no department.
     expect(
       within(folders).getByRole('button', {
-        name: 'Start in Handbook',
-        description: 'Read only',
+        name: 'Handbook Read only Start',
       }),
     ).toBeInTheDocument()
     expect(gets.mock.calls.map(([path]) => path)).not.toContain(
@@ -185,13 +182,12 @@ describe("a member's home (J6: sees only theirs)", () => {
       const folders = await screen.findByRole('region', {
         name: 'Your folders',
       })
-      const start = await within(folders).findByRole('button', {
-        name: 'Start in Invoices 2026',
+      await within(folders).findByRole('button', {
+        name: 'Invoices 2026 Can work Start',
       })
       expect(gets.mock.calls.map(([path]) => path)).not.toContain(
         '/v1/console/reach',
       )
-      expect(start).toHaveAccessibleDescription('Can work')
       expect(within(folders).queryByRole('alert')).toBeNull()
       expect(within(folders).queryByText(/Through/)).toBeNull()
     },

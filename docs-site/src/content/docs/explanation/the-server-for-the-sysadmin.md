@@ -38,6 +38,42 @@ folder. The server confines every session so that it cannot read the database,
 `secret-store.key`, the server's configuration or the tool sign-ins of the user
 that runs the server. A host that cannot confine sessions refuses to start them.
 
+## What runs as root
+
+The server runs as the user `olivares`. Its systemd unit gives it one capability,
+`CAP_NET_BIND_SERVICE`, so that the console can listen on a port below 1024 such
+as 443. No session, terminal or Git command gets it.
+
+With the `.deb` and `.rpm` packages, `olivares.service` runs two short commands
+as root at each start, before the server. The first one checks that no
+interrupted rollback left the data half restored. The second one gives the
+license and activation files back to `olivares` when a command that ran with
+`sudo` left root as their owner. It works on a fixed list of files in
+`/var/lib/olivares` and changes only the owner and the mode.
+
+These packages also install one service that runs as root,
+`olivares-edition-switch.service`. It replaces the Olivares AI Community package
+with the licensed package, so that an administrator can change the edition from
+the console.
+
+- **When it runs.** The package enables `olivares-edition-switch.path`, which
+  watches the file `/var/lib/olivares/public/license.changed`. The server changes
+  it when someone activates or removes a license, and when the license renews or
+  ends. A server that never had a license does not start the service.
+- **What it trusts.** It ignores the content of that file. It checks the
+  signature of the license and of the package credential with the key inside the
+  program, and it follows no symbolic link.
+- **What it changes.** With a valid license, it writes the package repository of
+  Olivares AI and installs `olivares-business` with `apt-get`, `dnf` or `zypper`,
+  never an older version than the one that runs. Without a valid license, it
+  turns that repository off and removes no package.
+- **How to turn it off.** Run
+  `sudo systemctl disable --now olivares-edition-switch.path`. An update keeps
+  your choice. To change the edition later, run `sudo olivares edition-switch`.
+
+The Arch Linux package has the same files and does not enable them. Olivares AI
+Server has its own service for this and does not use this one.
+
 ## How the secret store is sealed
 
 Every secret that the server holds is one row of the store, sealed with
@@ -313,9 +349,13 @@ To restore on another machine:
    `OLIVARES_EXECUTION_ENVIRONMENT_ID` if the old server set it.
 5. Stop the old server. The restored server is the same server moved, with the
    same identity, so both must not run.
-6. Start the new server (`sudo systemctl start olivares`). The bundle holds no TLS files, so the new server makes
-   its own certificate authority. Each device must trust it again, as in
-   [Install Olivares AI on your network](/how-to/install-on-your-network/).
+6. Start the new server (`sudo systemctl start olivares`). The bundle carries the
+   server's TLS files, so the new server serves the certificate the old one had, at the
+   names its authority was made for. Point those names at the new machine: the devices
+   that trusted the old server need nothing. A device that trusted the new machine's
+   first authority must trust the restored one, as in
+   [Install Olivares AI on your network](/how-to/install-on-your-network/). The new
+   machine's own files stay beside it as `*.pre-restore-<time>`.
 
 ## Watch the server in the console
 

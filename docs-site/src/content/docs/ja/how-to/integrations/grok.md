@@ -152,8 +152,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-SQLite では offline roster mutation の前に engine を停止するか、稼働中のコンソールを使用します。
-PostgreSQL では command を engine と並行して実行できます。`--actor` と `--reason` は provenance change
+SQLite でも PostgreSQL でも、offline roster mutation の前に engine を停止するか、稼働中のコンソールを
+使用します。`--actor` と `--reason` は provenance change
 を帰属させます。
 
 既定以外の path には明示的な設定値を追加します。
@@ -183,14 +183,14 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 process は code `0` で終了しました。その host には稼働中の Grok session と
 `~/.grok/config.toml` があり、`/etc/grok/requirements.toml` と `~/.grok/disabled-hooks` は
 ありませんでした。`sources test` はどれも読みませんでした。`Open` は設定を resolve するだけで、
-`test` は `Gather` を呼ばずにすぐ閉じます。したがって `ANSWERED` は session、sandbox、finding を
+`test` は `Gather` を呼ばずにすぐ閉じます。したがって `SETTINGS COMPLETE` は session、sandbox、finding を
 証明しません。file read のテストには、engine を再読み込みして次の poll が出力する finding を確認します。
 
 ### Hook client の fail-closed 動作を検証する

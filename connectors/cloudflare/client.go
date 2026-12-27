@@ -40,14 +40,16 @@ type apiError struct {
 	Message string `json:"message"`
 }
 
-// resultInfo carries Cloudflare's pagination cursor. page/total_pages drive the
-// page loop; a nil resultInfo (or total_pages<=1) means a single page.
+// resultInfo carries Cloudflare's pagination state. Most lists count pages
+// (page/total_pages); R2 buckets hand back a cursor instead. A nil resultInfo, or
+// one with neither a cursor nor a second page, means a single page.
 type resultInfo struct {
-	Page       int `json:"page"`
-	PerPage    int `json:"per_page"`
-	Count      int `json:"count"`
-	TotalCount int `json:"total_count"`
-	TotalPages int `json:"total_pages"`
+	Cursor     string `json:"cursor"`
+	Page       int    `json:"page"`
+	PerPage    int    `json:"per_page"`
+	Count      int    `json:"count"`
+	TotalCount int    `json:"total_count"`
+	TotalPages int    `json:"total_pages"`
 }
 
 // apiFault is the typed error returned when an envelope reports success=false or
@@ -97,8 +99,9 @@ func newClient(base, token string, hc *http.Client) *client {
 // object (e.g. R2's {"buckets":[...]}); when nil, result is decoded as an array.
 func (c *client) get(ctx context.Context, path string, query url.Values, unwrap func(json.RawMessage) (json.RawMessage, error)) ([]json.RawMessage, error) {
 	var all []json.RawMessage
-	page := 1
-	for {
+	page, cursor := 1, ""
+	seen := map[string]bool{}
+	for calls := 1; ; calls++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -106,7 +109,9 @@ func (c *client) get(ctx context.Context, path string, query url.Values, unwrap 
 		for k, vs := range query {
 			q[k] = vs
 		}
-		if page > 1 {
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		} else if page > 1 {
 			q.Set("page", strconv.Itoa(page))
 		}
 		env, err := c.fetch(ctx, path, q)
@@ -119,10 +124,27 @@ func (c *client) get(ctx context.Context, path string, query url.Values, unwrap 
 		}
 		all = append(all, rows...)
 
-		if env.ResultInfo == nil || env.ResultInfo.TotalPages <= 1 || page >= env.ResultInfo.TotalPages || page >= maxPages {
+		// A list that does not end is an error: its rows are never taken for all of them.
+		if info := env.ResultInfo; info != nil && info.Cursor != "" {
+			if len(rows) == 0 {
+				return all, nil
+			}
+			if seen[info.Cursor] {
+				if info.TotalCount > 0 && len(all) >= info.TotalCount {
+					return all, nil // the last page still carried its cursor
+				}
+				return nil, fmt.Errorf("cloudflare: list %s: the same cursor came twice before the end of the list", path)
+			}
+			cursor = info.Cursor
+			seen[cursor] = true
+		} else if cursor != "" || info == nil || page >= info.TotalPages {
 			return all, nil
+		} else {
+			page++
 		}
-		page++
+		if calls >= maxPages {
+			return nil, fmt.Errorf("cloudflare: list %s: more than %d pages", path, maxPages)
+		}
 	}
 }
 

@@ -1,12 +1,14 @@
 ---
 title: "Tutorials"
-description: "Step-by-step learning paths from initial installation to your first governed agent session and access map."
+description: "Install Olivares AI step by step and start a first session."
 ---
 
-Tutorials are learning-oriented: follow them end to end to stand up Olivares AI and see your first live graph.
+Follow one tutorial from start to end.
 
-- [From zero to your first session](/tutorials/zero-to-graph/) - Walk through a complete first session and inspect the resulting access graph.
-- [Single-node installation](/tutorials/getting-started/single-node/) - Deploy a single-node server with SQLite for evaluation or small teams.
-- [Docker Compose](/tutorials/getting-started/docker-compose/) - Run Olivares AI and its backing services with Docker Compose.
-- [Kubernetes](/tutorials/getting-started/kubernetes/) - Deploy Olivares AI into a Kubernetes cluster.
-- [Air-gapped installation](/tutorials/getting-started/air-gapped/) - Install and license Olivares AI in an offline environment.
+- [From zero to your first session](/tutorials/zero-to-graph/): one Linux machine, from the source code to a first session and a verified record.
+- [Single node](/tutorials/getting-started/single-node/): one Linux server, with systemd and SQLite.
+- [Docker Compose](/tutorials/getting-started/docker-compose/): the server in containers, with SQLite or PostgreSQL and backups.
+- [Kubernetes](/tutorials/getting-started/kubernetes/): a cluster, with Helm. Olivares AI Business.
+- [Air-gapped site](/tutorials/getting-started/air-gapped/): a network without internet access. Olivares AI Enterprise.
+
+To install the server in a few commands, use the [quickstart](/start/quickstart/).

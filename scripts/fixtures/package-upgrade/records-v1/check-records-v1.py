@@ -25,7 +25,7 @@ V = r"[0-9A-Za-z.+~:-]{1,40}"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 SCRIPT = r"postinstall|preremove|postremove|apk-preupgrade|posttrans"
-RECORD_NAMES = r"upgrade-state|deconfigured|pending|install-state|replaced|erased"
+RECORD_NAMES = r"upgrade-state|deconfigured|pending|install-state|replaced|erased|removed-state"
 BATCH = r"[0-9a-f]{32}\.[1-9][0-9]{0,19}|absent|none"
 PID = r"[1-9][0-9]{0,9}"
 START = r"[0-9]{1,20}|unknown"
@@ -90,6 +90,8 @@ OWN = {
     ],
     # The RPM %preun of an erase, for its %postun when another package still provides the unit.
     "erased": [("enabled", r"[a-z-]{1,64}"), ("active", r"[a-z-]{1,64}"), ("linger", r"yes|no|unknown")],
+    # The Debian prerm of a removal, for the postinst of the next install: it outlives the boot, and the purge deletes it.
+    "removed-state": [("enabled", r"[a-z-]{1,64}"), ("active", r"[a-z-]{1,64}")],
 }
 
 

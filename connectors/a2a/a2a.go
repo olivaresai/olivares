@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -45,7 +46,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		return err
 	}
 	s.cfg = c
-	s.httpClient = &http.Client{Timeout: c.timeout}
+	s.httpClient = &http.Client{Timeout: c.timeout, Transport: keyguard.Transport(nil)}
 	if s.fetch == nil {
 		s.fetch = s.fetchCardHTTP
 	}

@@ -34,7 +34,7 @@ func drTargetCmd() *cobra.Command {
 	var toDefault bool
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
-		Use:         "target <mountpoint>",
+		Use:         "target (<mountpoint> | --default)",
 		Short:       "Register the backup disk the scheduled backups write to",
 		Long: "Name the backup disk the engine's scheduled backups write to: an ext4 filesystem prepared and\n" +
 			"mounted in Cockpit's Storage page at /mnt/olivares-backups/<filesystem UUID>, writable by the\n" +

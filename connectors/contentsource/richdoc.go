@@ -40,8 +40,9 @@ var ErrNotExtractable = fmt.Errorf("contentsource: document is not extractable: 
 // ErrSkipDocument marks a Source.Fetch result that the ingest loop must SKIP (count
 // as detected-but-not-ingested) rather than treat as a fatal error that aborts the
 // whole sync/ingest. It is for DETERMINISTIC per-document non-ingestability — the
-// bytes are not text, not an extractable rich document, or over a hard limit — NOT
-// for a transient/operational failure (a network or auth error, which must still
+// bytes are not text, not an extractable rich document, or over a hard limit, or the
+// source says that this one document may not be downloaded — NOT for a
+// transient/operational failure (a network or auth error, which must still
 // abort so a source blip is never mistaken for "every document deleted"). A
 // connector returns it (usually wrapped) from Fetch; the knowledge module tests it
 // with errors.Is and continues to the next document.

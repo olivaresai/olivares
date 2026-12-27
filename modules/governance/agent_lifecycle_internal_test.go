@@ -134,7 +134,9 @@ func TestOnLifecycleSignalBlocksAndOrphans(t *testing.T) {
 	revoke := event.FromObservation(tenant.String(), "ssf", sdkmodel.FindingReport{
 		Kind: "caep_credential_revoked", SubjectKind: "identity", SubjectRef: "vault:nhi:a",
 	})
-	m.onLifecycleSignal(ctx, revoke)
+	if err := m.onLifecycleSignal(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
 	if enf := readEnforce(t, st, tenant, "vault:nhi:a"); enf != enforceBlocked {
 		t.Fatalf("external revoke should block the NHI, got %q", enf)
 	}
@@ -143,7 +145,9 @@ func TestOnLifecycleSignalBlocksAndOrphans(t *testing.T) {
 	sponsorRevoke := event.FromObservation(tenant.String(), "ssf", sdkmodel.FindingReport{
 		Kind: "caep_session_revoked", SubjectKind: "identity", SubjectRef: "human:sue",
 	})
-	m.onLifecycleSignal(ctx, sponsorRevoke)
+	if err := m.onLifecycleSignal(ctx, sponsorRevoke); err != nil {
+		t.Fatal(err)
+	}
 	if !readOrphan(t, st, tenant, "vault:nhi:a") {
 		t.Fatalf("sponsor revoke should orphan the sponsored NHI")
 	}
@@ -152,7 +156,9 @@ func TestOnLifecycleSignalBlocksAndOrphans(t *testing.T) {
 	noop := event.FromObservation(tenant.String(), Name, sdkmodel.FindingReport{
 		Kind: "nhi_credential_stale", SubjectKind: "identity", SubjectRef: "vault:nhi:a",
 	})
-	m.onLifecycleSignal(ctx, noop) // must not panic or change state
+	if err := m.onLifecycleSignal(ctx, noop); err != nil { // must not panic or change state
+		t.Fatal(err)
+	}
 }
 
 func readEnforce(t *testing.T, st store.Store, tenant model.TenantID, ref string) string {

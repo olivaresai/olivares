@@ -191,7 +191,7 @@ func (m *Module) revokeKeysOfPerson(ctx context.Context, sc store.Scope, user mo
 }
 
 // eachRow calls fn for every row of repo that matches filters, page by page.
-func eachRow(ctx context.Context, repo store.GenericRepo, filters []model.Filter, fn func(model.Record) error) error {
+func eachRow[T any](ctx context.Context, repo store.ReadRepository[T], filters []model.Filter, fn func(T) error) error {
 	q := model.Query{Filters: filters, Limit: accountNamePageSize}
 	for {
 		rows, page, err := repo.List(ctx, q)
@@ -207,10 +207,21 @@ func eachRow(ctx context.Context, repo store.GenericRepo, filters []model.Filter
 			return nil
 		}
 		if page.Cursor == "" {
-			return errors.New("sessions: the removed person's rows could not be listed to their end")
+			return errors.New("sessions: the asked rows could not be listed to their end")
 		}
 		q.Cursor = page.Cursor
 	}
+}
+
+// eachRowIn is eachRow for the rows whose column holds one of values, asked in parts: one
+// statement takes only so many bound values (store.DistinctProjectionMaxBoundValues).
+func eachRowIn[T any](ctx context.Context, repo store.ReadRepository[T], column string, values []string, fn func(T) error) error {
+	for part := range slices.Chunk(values, factsBatch) {
+		if err := eachRow(ctx, repo, []model.Filter{{Column: column, Op: model.OpIn, Value: part}}, fn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // retireOwnAccountsOf retires every own account of user that is not retired yet and reports

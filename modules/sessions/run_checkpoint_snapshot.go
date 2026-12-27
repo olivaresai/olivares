@@ -295,7 +295,7 @@ type folderSnapshot struct {
 }
 
 func snapshotFolder(ctx context.Context, dir, repo string, root *os.Root, last snapshotCache, watch *snapshotWatch) (string, snapshotCache, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	s := &folderSnapshot{
 		dir:            dir,
 		repo:           repo,
@@ -979,7 +979,7 @@ func (s *folderSnapshot) keep(name string, entry snapshotEntry) {
 // write hands git the content of what changed and the list of everything, as one stream to
 // `git fast-import` in the engine's repository, and returns the tree git made of it.
 func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	marks := filepath.Join(dir, "marks.tmp")
 	defer os.Remove(marks)
 	cmd, release, err := gitCommand(ctx, repo, "", "--git-dir="+repo, "fast-import", "--quiet", "--force", "--date-format=raw", "--export-marks="+marks)
@@ -991,12 +991,13 @@ func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, e
 	if err != nil {
 		return "", err
 	}
-	said := &cappedBuffer{limit: worktreeGitOutputLimit}
-	cmd.Stdout, cmd.Stderr = said, said
+	named, said := &cappedBuffer{limit: worktreeGitOutputLimit}, &cappedBuffer{limit: worktreeGitOutputLimit}
+	cmd.Stdout, cmd.Stderr = named, said
 	if err := startGit(ctx, cmd); err != nil {
 		return "", err
 	}
 	out := bufio.NewWriterSize(stdin, 1<<16)
+	commit := len(s.read) + 1 // the snapshot's own mark, after the files'
 	mark := map[string]int{}
 	sendErr := func() error {
 		for i, name := range s.read {
@@ -1019,7 +1020,7 @@ func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, e
 			entry.Size = size
 			s.entries[name], mark[name] = entry, i+1
 		}
-		fmt.Fprintf(out, "commit %s\ncommitter Olivares <olivares@localhost> %d +0000\ndata 0\n\ndeleteall\n", checkpointSnapRef, time.Now().Unix())
+		fmt.Fprintf(out, "commit %s\nmark :%d\ncommitter Olivares <olivares@localhost> %d +0000\ndata 0\n\ndeleteall\n", checkpointSnapRef, commit, time.Now().Unix())
 		for _, name := range s.order {
 			entry, ok := s.entries[name]
 			switch {
@@ -1030,7 +1031,8 @@ func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, e
 				fmt.Fprintf(out, "M %s %s %s\n", entry.Mode, entry.OID, fastImportPath(name))
 			}
 		}
-		fmt.Fprint(out, "\n")
+		// The same git names the tree it made, so no second one is started to ask.
+		fmt.Fprintf(out, "\nls :%d \"\"\n", commit)
 		return out.Flush()
 	}()
 	closeErr := stdin.Close()
@@ -1072,11 +1074,10 @@ func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, e
 		entry.OID = byMark[n]
 		s.entries[name] = entry
 	}
-	tree, err := gitOK(ctx, repo, "--git-dir="+repo, "rev-parse", "--verify", checkpointSnapRef+"^{tree}")
-	if err != nil {
-		return "", err
-	}
-	if tree = strings.TrimSpace(tree); !validGitObjectID(tree) {
+	// «040000 tree <id>», a tab and the path, which is empty for the snapshot's own tree.
+	line, _, _ := strings.Cut(named.buf.String(), "\t")
+	tree, ok := strings.CutPrefix(line, "040000 tree ")
+	if !ok || !validGitObjectID(tree) {
 		return "", errors.New("git did not name the snapshot")
 	}
 	return tree, nil
@@ -1197,7 +1198,7 @@ func fastImportPath(name string) string {
 // that kept no such file has an index instead: the paths it names are the ones that
 // release's snapshots held, and every one of them is read again.
 func readSnapshotCache(ctx context.Context, dir, repo string) snapshotCache {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	last := snapshotCache{Entries: map[string]snapshotEntry{}}
 	raw, err := os.ReadFile(filepath.Join(dir, checkpointCacheFile))
 	if err == nil {
@@ -1250,7 +1251,7 @@ type ignoreOracle struct {
 }
 
 func startIgnoreOracle(ctx context.Context, dir, repo string) (*ignoreOracle, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	mirror := filepath.Join(dir, checkpointIgnoreDir)
 	if err := os.MkdirAll(mirror, 0o700); err != nil {
 		return nil, err

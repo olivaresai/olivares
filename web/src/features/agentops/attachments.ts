@@ -127,7 +127,10 @@ export function dataUrlOf(file: Blob): Promise<string> {
  * to the session that stored them: the composer is a new instance per session, or its
  * run changes); an upload that finishes after the switch is said to have not been added.
  */
-export function useImageDraft(runRef: string) {
+export function useImageDraft(
+  runRef: string,
+  documentUnavailableReason?: string,
+) {
   const { t } = useTranslation('agentops')
   // The tenant the image was added in: its upload and every 429 retry go there.
   const { activeTenant: tenant } = useAuth()
@@ -183,6 +186,10 @@ export function useImageDraft(runRef: string) {
           refuse(t('attach.notImage'))
           continue
         }
+        if (!mediaType.startsWith('image/') && documentUnavailableReason) {
+          refuse(documentUnavailableReason)
+          continue
+        }
         const limit = mediaType.startsWith('image/')
           ? MAX_ATTACHMENT_BYTES
           : MAX_DOCUMENT_BYTES
@@ -231,7 +238,7 @@ export function useImageDraft(runRef: string) {
         })()
       }
     },
-    [runRef, t, tenant, track, update],
+    [documentUnavailableReason, runRef, t, tenant, track, update],
   )
 
   const remove = useCallback(

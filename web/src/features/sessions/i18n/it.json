@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "Il tuo ruolo non può aprire una pull request su questo repository.",
     "sendAgain": "Premi di nuovo: viene inviata la stessa richiesta e nulla di ciò che è già avvenuto viene ripetuto.",
     "staleLease": "Il branch è cambiato nel repository al di fuori di questo pannello, quindi non è stato inviato nulla. Controllalo in Pubblicazione Git prima di eseguire di nuovo il push.",
-    "secretDetected": "Il commit contiene qualcosa che sembra una credenziale, quindi {{action}} non ha inviato nulla. Rimuovila dal commit, oppure usa Consegna: un'altra persona deve approvare il push prima che parta.",
+    "secretDetected": "Ciò che verrebbe inviato contiene qualcosa che sembra una credenziale, quindi {{action}} non ha inviato nulla.",
+    "secretShip": "Oppure usa Consegna: un'altra persona deve approvare il push prima che parta.",
     "sourceRefused": "Solo la persona che ha avviato questa sessione, o una persona che amministra le sessioni, può pubblicarne il lavoro.",
     "cannotSeeRemote": "Il tuo ruolo non può vedere il repository approvato di questa cartella.",
     "pullOpened": "La pull request #{{number}} è stata aperta.",
@@ -238,7 +239,7 @@
     "duration": "Durata",
     "firstSeen": "Primo evento",
     "lastSeen": "Ultimo evento",
-    "minimalData": "Sono mostrati solo i metadati. Per scelta di progettazione il motore non include mai qui SQL, payload o segreti (dati minimi).",
+    "minimalData": "Qui vengono mostrati solo chi, cosa e quando. Le query, il loro contenuto e i segreti no.",
     "viewAccess": "Mappa degli accessi",
     "viewInventory": "Risorse rilevate"
   },
@@ -380,8 +381,8 @@
       "remote-control": "Remote-control"
     },
     "postureValue": {
-      "enforced": "Applicata: le sue chiamate agli strumenti sono controllate in linea",
-      "observed": "Osservata: le sue chiamate agli strumenti sono registrate, non controllate"
+      "enforced": "Ogni chiamata a uno strumento viene verificata prima di essere eseguita",
+      "observed": "Le chiamate agli strumenti vengono registrate, non verificate"
     },
     "sessionRef": "Riferimento della sessione",
     "engine": "Motore",
@@ -423,6 +424,7 @@
       "open": "Apri"
     },
     "idlePolicyStopped": "Fermata per liberare memoria.",
+    "engineCutApprovalClosed": "Un riavvio ha chiuso la richiesta di approvazione che questa sessione attendeva e la chiamata non è stata eseguita. La sessione la chiederà di nuovo se le serve ancora.",
     "engineCutApprovalStopped": "Questa sessione è stata interrotta da un riavvio e richiede un'approvazione prima di poter riprendere.",
     "engineCutStopped": "Questa sessione è stata interrotta da un riavvio. Riprendila per continuare il turno."
   },
@@ -462,6 +464,7 @@
     "markUnread": "Segna come non letta",
     "markRead": "Segna come letta",
     "unreadMark": "Non letta",
+    "startedBySchedule": "Avviata dalla pianificazione {{name}}",
     "markFailed": "Non è stato possibile cambiare il segno."
   },
   "undo": {
@@ -563,8 +566,8 @@
     "engine": "Motore dell'agente",
     "posture": "Postura di governance",
     "governance": "Cosa ha registrato il server",
-    "pepOn": "Le chiamate agli strumenti sono controllate in linea.",
-    "pepOff": "Le chiamate agli strumenti non sono controllate in linea.",
+    "pepOn": "Ogni chiamata a uno strumento viene verificata prima di essere eseguita.",
+    "pepOff": "Le chiamate agli strumenti non vengono verificate qui.",
     "recordOn": "Input e output sono ancorati come prova.",
     "recordOff": "Input e output non sono registrati.",
     "approval": "Approvazione",
@@ -1134,7 +1137,8 @@
       "activity": "Attività",
       "now": "ora",
       "ago": "{{time}} fa"
-    }
+    },
+    "allFinishedHint": "Restano in questo elenco, nascoste finché non le mostri."
   },
   "thread": {
     "copyReference": "Copia riferimento",
@@ -1387,7 +1391,8 @@
       "reasons": "Cosa può eseguire",
       "accept": "Accetta così com’è",
       "undo": "Ritira la mia accettazione"
-    }
+    },
+    "endedLegalHold": "Il terminale è stato chiuso perché su questa cartella è stato impostato un legal hold. I suoi file non possono essere modificati e un terminale aperto ora può leggerli."
   },
   "strip": {
     "needYou_one": "{{count}} ti aspetta",

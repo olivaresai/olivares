@@ -28,6 +28,9 @@ export const state = {
   providers: [] as Array<{ label: string; start_url: string }>,
   // An organization admin who is not a system admin, when a case says so (undefined: as admin).
   tenantAdmin: undefined as boolean | undefined,
+  // An organization admin placed in a department, when a case says so: the engine leaves the
+  // reads of the whole organization, its API keys among them, out of what they hold.
+  department: false,
   // A Business licence that reads single sign-on, when a case says so (undefined: the server
   // facts above decide, through the real licence hook).
   business: undefined as boolean | undefined,

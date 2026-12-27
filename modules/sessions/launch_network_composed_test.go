@@ -19,8 +19,32 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
+// forbidNetworkSessions stores an active rule that refuses principal, a Cedar scope, every session
+// with network access. It is a durable authored revision as an upgraded installation would carry
+// it; authoring is Business, but stored-policy enforcement is shared by every edition.
+func forbidNetworkSessions(t *testing.T, st store.Store, gov *governance.Module, tenant model.TenantID, principal string) {
+	t.Helper()
+	ctx := context.Background()
+	source := `forbid (` + principal + `, action == Action::"sessions:run:write", resource) when { resource.kind == "session.launch" && resource.network == "true" };`
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext("governance.policy_revision")
+		if err != nil {
+			return err
+		}
+		_, err = repo.Create(ctx, model.Record{"surface": "cedar", "revision": int64(1), "content": source, "author": "fixture", "validated": true, "active": true, "note": ""})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gov.ReloadActivePDP(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Exercise the engine's exact RequestEvaluator + ScopedGrants composition and the real
-// create/resume child-preparation path. Only the external process is a test runner.
+// create/resume child-preparation path. Only the external process is a test runner. The profile
+// declares no host besides its provider: the session gets the network all the same, so a rule
+// against network access refuses it.
 func TestAuthoredNetworkForbidReachesComposedLaunchAndResumes(t *testing.T) {
 	for _, operation := range []string{"launch", "resume", "engine resume"} {
 		t.Run(operation, func(t *testing.T) {
@@ -53,7 +77,6 @@ func TestAuthoredNetworkForbidReachesComposedLaunchAndResumes(t *testing.T) {
 			bindStoreStanding(f.m, f.st)
 			profile := ensureRuntimeTestProfileRef(t, f.m, tenant)
 			f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, "claude", token).withProfiles(profile)
-			declareEgressHosts(t, f.m, tenant, profile, []string{"example.org"})
 			launch := func() (runDTO, error) {
 				return f.m.createRun(ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: profile, Actor: person.Actor(), ActorKind: model.ActorUser, asks: f.m.principalAsks(ctx, tenant, person)})
 			}
@@ -75,22 +98,7 @@ func TestAuthoredNetworkForbidReachesComposedLaunchAndResumes(t *testing.T) {
 					}
 				}
 			}
-			source := `forbid (principal in Group::"` + group.Group.ID.String() + `", action == Action::"sessions:run:write", resource) when { resource.kind == "session.launch" && resource.network == "true" };`
-			// Seed a durable authored revision as an upgraded installation would carry it;
-			// authoring is Business, but stored-policy enforcement is shared by every edition.
-			if err := f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
-				repo, err := sc.Ext("governance.policy_revision")
-				if err != nil {
-					return err
-				}
-				_, err = repo.Create(ctx, model.Record{"surface": "cedar", "revision": int64(1), "content": source, "author": "fixture", "validated": true, "active": true, "note": ""})
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := gov.ReloadActivePDP(ctx, tenant); err != nil {
-				t.Fatal(err)
-			}
+			forbidNetworkSessions(t, f.st, gov, tenant, `principal in Group::"`+group.Group.ID.String()+`"`)
 			// Admission lacks launch attributes and remains allowed. The late question must
 			// consume the authored deny without replacing that admission with a new grant.
 			if decision := az.Authorize(ctx, auth.Request{Principal: person, Tenant: tenant, Permission: permRunWrite, Resource: auth.ResourceFor(permRunWrite)}); !decision.Allow {

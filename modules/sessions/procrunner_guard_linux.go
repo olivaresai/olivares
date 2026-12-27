@@ -1100,10 +1100,19 @@ func processState(procfs string, pid int) (state string, ppid int, err error) {
 
 // isSessionGuard reports whether pid is a session guard, from its argument vector.
 func isSessionGuard(procfs string, pid int) bool {
+	return runsStage(procfs, pid, sessionGuardArg, sessionGuardKillTreeArg)
+}
+
+// isProcessInit reports whether pid is the init of a private view of processes, from its
+// argument vector.
+func isProcessInit(procfs string, pid int) bool { return runsStage(procfs, pid, processInitArg) }
+
+// runsStage reports whether pid's argument vector is that of one of these reexec stages.
+func runsStage(procfs string, pid int, stages ...string) bool {
 	raw, err := os.ReadFile(filepath.Join(procfs, strconv.Itoa(pid), "cmdline"))
 	if err != nil {
 		return false
 	}
 	args := strings.Split(string(raw), "\x00")
-	return len(args) > 2 && args[1] == confine.HelperArg && (args[2] == sessionGuardArg || args[2] == sessionGuardKillTreeArg)
+	return len(args) > 2 && args[1] == confine.HelperArg && slices.Contains(stages, args[2])
 }

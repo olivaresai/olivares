@@ -277,18 +277,15 @@ func TestEvaluatorEvaluateAndInvalidateCoverage(t *testing.T) {
 		}
 	})
 
-	t.Run("transient load error fails open and is not cached", func(t *testing.T) {
+	t.Run("load error fails closed and is not cached", func(t *testing.T) {
 		data := &failingEvaluatorModuleData{viewErr: errors.New("connection refused")}
 		ev := &evaluator{data: data}
 		req := auth.Request{Tenant: tenantA, Permission: "agent:write"}
 
 		for i := 1; i <= 2; i++ {
 			dec, err := ev.Evaluate(context.Background(), req)
-			if err != nil {
-				t.Fatalf("attempt %d: unexpected error: %v", i, err)
-			}
-			if !dec.Allow || dec.Reason != "policy load unavailable" {
-				t.Fatalf("attempt %d: decision = %+v, want fail-open allow", i, dec)
+			if !errors.Is(err, data.viewErr) || dec.Allow {
+				t.Fatalf("attempt %d: decision = %+v, %v; want a refusal with the store's error", i, dec, err)
 			}
 		}
 		if data.views != 2 {
@@ -345,10 +342,10 @@ func TestEvaluatorEvaluateAndInvalidateCoverage(t *testing.T) {
 		}
 
 		ev.invalidate(tenantA)
-		// After invalidation, tenantA misses cache and hits the failing store (fail-open);
+		// After invalidation, tenantA misses cache and hits the failing store (fail-closed);
 		// tenantB remains cached and still denies agent:admin without hitting the store.
 		decAAfter, err := ev.Evaluate(context.Background(), auth.Request{Tenant: tenantA, Permission: "agent:write"})
-		if err != nil || !decAAfter.Allow {
+		if !errors.Is(err, data.viewErr) || decAAfter.Allow {
 			t.Fatalf("tenantA post-invalidate decision = %+v, err = %v; want cache miss", decAAfter, err)
 		}
 		if data.views != 1 {

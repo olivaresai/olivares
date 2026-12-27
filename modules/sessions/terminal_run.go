@@ -177,8 +177,28 @@ func (m *Module) startRunFolderTerminal(ctx context.Context, tenant model.Tenant
 	if err != nil {
 		return nil, err
 	}
+	rec, err := m.loadRun(ctx, tenant, runRef)
+	if err != nil {
+		return nil, err
+	}
+	// A legal hold on the session, its person, its agent or the organization covers its own
+	// folder: the shell is read-only there, as in a registered folder under a hold.
+	held, err := m.runFolderHeld(ctx, tenant, rec, runRef)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.refuseHeldRemote(ctx, tenant, rec.String(colRunOn), held); err != nil {
+		return nil, err
+	}
 	ws, err := m.runFolderWorkspace(dir, id, runRef)
 	if err != nil {
+		return nil, err
+	}
+	if held {
+		ws.underHold, ws.mountMode = true, mountRO
+	}
+	if err := m.judgeGit(ctx, tenant, ws); err != nil {
+		ws.close()
 		return nil, err
 	}
 	return m.startTerminalIn(ctx, tenant, ws, runTerminalKey(runRef), runRef, opener, who, rows, cols, tools...)

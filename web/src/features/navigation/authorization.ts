@@ -122,6 +122,17 @@ function stateOfObservation(access: CapabilityAccess): ViewAccessState {
 }
 
 /**
+ * Whether Administration has anything to offer a person who has chosen no department yet: its
+ * page is then only a choice of department. What whoami reports without one decides it. A role
+ * that creates agents holds the first permission, and a person given the administration of a
+ * department holds the second, whatever department it is. Anyone else has nothing there to
+ * choose for, and gets the refusal instead of an empty page.
+ */
+function consoleAwaitsDepartment(can: (permission: string) => boolean) {
+  return can('agent:write') || can('governance:rbac:admin')
+}
+
+/**
  * The shared projection. Every consumer calls this and nothing else; the capability probe
  * runs under ONE TanStack key, so five consumers on a page share one observation and one
  * request rather than five.
@@ -195,6 +206,12 @@ export function useViewAccess(): ViewAccess {
             return 'allowed'
           if (!consoleWorkspace && (!view.permission || can(view.permission)))
             return 'allowed'
+          if (
+            !consoleWorkspace &&
+            !suppressConsole &&
+            !consoleAwaitsDepartment(can)
+          )
+            return 'denied'
           const states = [
             agentAccess,
             groupAccess,
@@ -235,13 +252,17 @@ export function useViewAccess(): ViewAccess {
     // not (model isListed), and only where the address opens for this person: on that view,
     // which reads below its edition there, or on this page, which stands in for it where it
     // does not open at the edition held here (useStandIn). With an edition that holds that
-    // view, nothing changes: no entry leads to an address that refuses the person.
+    // view, nothing changes: no entry leads to an address that refuses the person. A page with
+    // an address of its own opens there for itself.
     const listed: ViewGate = (view, section) => {
       const target = view.yieldsTo ? viewById(view.yieldsTo) : undefined
       return (
         navigable(view, section) &&
         listedAt(view) &&
-        (!target || navigable(target) || standIn(target) !== undefined)
+        (!target ||
+          target.path !== view.path ||
+          navigable(target) ||
+          standIn(target) !== undefined)
       )
     }
     return { state, navigable, listed }
@@ -420,7 +441,10 @@ export function useRouteAccess(view: FeatureView, search: string): RouteAccess {
   //    and the protected child is one render away, so reading the suppression as "nothing
   //    to ask" would turn a question nobody answered into a permit. That is the exact
   //    hazard this branch is ordered against, and it is why the family check comes after.
-  if (!deepLinkQuestion && !surfaceQuestion) return REFLECTED('permitted')
+  if (!deepLinkQuestion && !surfaceQuestion)
+    return view.id === 'console' && !suppressed && !consoleAwaitsDepartment(can)
+      ? REFLECTED('forbidden')
+      : REFLECTED('permitted')
   if (suppressed) return SUPPRESSED
   const primary = deepLinkQuestion ? deepLink : surface
   if (landing) {

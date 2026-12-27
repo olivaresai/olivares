@@ -43,6 +43,10 @@ const (
 	connectorsPath = "/v1/organizations/analytics/connectors"
 	dateLayout     = "2006-01-02"
 
+	// latestWindowDays is how far back the search for the latest available day starts. A
+	// day is normally ready on the next one; a late pipeline on the vendor's side has room.
+	latestWindowDays = 7
+
 	// topBreakdownNames bounds how many skill/connector names ride a breakdown
 	// finding's Title (the full ordered list is bound by the DetailHash).
 	topBreakdownNames = 5
@@ -56,7 +60,7 @@ type Source struct {
 	baseURL  string
 	version  string
 	orgRef   string
-	date     string // YYYY-MM-DD; empty = current UTC day at Gather
+	date     string // YYYY-MM-DD; empty = the latest day the API has at Gather
 	maxPages int
 
 	client *modelprovider.Client
@@ -81,11 +85,11 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		Title:       "Claude Cowork Analytics (engagement)",
 		Description: "Read-only: polls the Claude Enterprise Analytics API and emits the Cowork activity signal — org-wide Cowork DAU/WAU/MAU, aggregate per-user engagement (sessions, messages, actions, dispatch turns, skill/connector invocations), and the per-skill/per-connector Cowork breakdowns (distinct-session use counts, top names) — to the dashboards/FinOps surfaces, plus an honest coverage finding. Cowork COST flows via the OTEL connector (not re-ingested here, to avoid double-counting). Enterprise-gated: offline without an API key (no fabricated metrics).",
 		ConfigFields: []sdk.ConfigField{
-			{Key: "api_key", Type: sdk.FieldString, Secret: true, Description: "Anthropic Admin API key reference (read:analytics scope; read-only; never persisted). Empty = offline (no engagement emitted)."},
+			{Key: "api_key", Type: sdk.FieldString, Secret: true, Description: "Reference to a Claude Enterprise key with the read:analytics scope, which the primary owner creates in claude.ai (Organization settings, API). A Console Admin API key (sk-ant-admin01-...) is refused. Read-only; never persisted. Empty = offline (no engagement emitted)."},
 			{Key: "base_url", Type: sdk.FieldString, Default: defaultBaseURL, Description: "Anthropic API base URL."},
 			{Key: "anthropic_version", Type: sdk.FieldString, Default: defaultAnthropicVersion, Description: "anthropic-version header value."},
 			{Key: "org_ref", Type: sdk.FieldString, Default: defaultOrgRef, Description: "Stable reference for the governed org (the engagement subject)."},
-			{Key: "date", Type: sdk.FieldString, Default: "", Description: "Analytics day to query (YYYY-MM-DD). Empty = current UTC day at Gather."},
+			{Key: "date", Type: sdk.FieldString, Default: "", Description: "Analytics day to query (YYYY-MM-DD). Empty = the latest day that is ready, normally yesterday or the day before (UTC). A day that is not ready is refused and the error names the latest one."},
 			{Key: "max_pages", Type: sdk.FieldInt, Default: strconv.Itoa(defaultMaxPages), Description: "Pagination safety bound for the per-user feed."},
 		},
 	}
@@ -131,13 +135,22 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 		return err
 	}
 	day := s.date
+	var (
+		sum         summaryRow
+		refreshedAt string
+		err         error
+	)
 	if day == "" {
-		day = at.Format(dateLayout)
+		sum, refreshedAt, err = s.fetchLatestSummary(ctx, at)
+		day = sum.day()
+	} else {
+		sum, refreshedAt, err = s.fetchSummary(ctx, day)
 	}
-
-	sum, refreshedAt, err := s.fetchSummary(ctx, day)
 	if err != nil {
 		return err
+	}
+	if day == "" {
+		return nil // the API has no day yet: nothing to report, and no day to ask for
 	}
 	agg, usersRefreshedAt, err := s.fetchUserAggregate(ctx, day)
 	if err != nil {
@@ -167,6 +180,25 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 // Close releases resources; the connector holds no long-lived connection.
 func (s *Source) Close(context.Context) error { return nil }
 
+// fetchLatestSummary pulls the summary of the latest day the API has. A day is ready about
+// 13:00 UTC on the next one, and asking for one that is not ready is refused; without an
+// ending_date the series ends with the latest available day. A zero row (day "") means that
+// the API answered with no day at all.
+func (s *Source) fetchLatestSummary(ctx context.Context, at time.Time) (summaryRow, string, error) {
+	var resp summariesResponse
+	q := url.Values{"starting_date": {at.AddDate(0, 0, -latestWindowDays).Format(dateLayout)}}
+	if err := s.client.GetJSON(ctx, summariesPath, q, &resp); err != nil {
+		return summaryRow{}, "", err
+	}
+	var latest summaryRow
+	for _, r := range resp.rows() {
+		if r.day() > latest.day() {
+			latest = r
+		}
+	}
+	return latest, resp.DataRefreshedAt, nil
+}
+
 // fetchSummary pulls the activity summary for the day and returns the (single) row
 // plus the data_refreshed_at watermark. The summaries feed is point-in-time per
 // date, so the first row for the day is authoritative; an empty feed yields a zero
@@ -182,18 +214,17 @@ func (s *Source) fetchSummary(ctx context.Context, day string) (summaryRow, stri
 		return summaryRow{}, "", err
 	}
 	// Prefer the row for the requested day; fall back to the first row only if the API
-	// widened the range or omitted the date (never fabricate a row). REF (AsOf
-	// 2026-06-10) keys the row by starting_date (+ exclusive ending_date), so match
-	// that first; Date is kept as a tolerance fallback for an older/shifted emitter.
-	for _, r := range resp.Data {
-		if r.StartingDate == day || r.Date == day {
+	// widened the range or omitted the date (never fabricate a row).
+	rows := resp.rows()
+	for _, r := range rows {
+		if r.day() == day {
 			return r, resp.DataRefreshedAt, nil
 		}
 	}
-	if len(resp.Data) == 0 {
+	if len(rows) == 0 {
 		return summaryRow{}, resp.DataRefreshedAt, nil
 	}
-	return resp.Data[0], resp.DataRefreshedAt, nil
+	return rows[0], resp.DataRefreshedAt, nil
 }
 
 // nextDay returns day+1 (YYYY-MM-DD), the EXCLUSIVE ending_date for a single-day
@@ -209,7 +240,8 @@ func nextDay(day string) string {
 
 // fetchUserAggregate paginates the per-user feed for the day and folds the
 // cowork_metrics into a single aggregate (bounded by max_pages). It returns the
-// aggregate and the data_refreshed_at watermark.
+// aggregate and the data_refreshed_at watermark. Like the other two feeds it follows
+// next_page alone: the documented envelope has no has_more.
 func (s *Source) fetchUserAggregate(ctx context.Context, day string) (userAggregate, string, error) {
 	var agg userAggregate
 	refreshedAt := ""
@@ -230,7 +262,7 @@ func (s *Source) fetchUserAggregate(ctx context.Context, day string) (userAggreg
 			refreshedAt = resp.DataRefreshedAt
 		}
 		agg.add(resp.Data)
-		if !resp.HasMore || resp.NextPage == "" {
+		if resp.NextPage == "" {
 			break
 		}
 		page = resp.NextPage

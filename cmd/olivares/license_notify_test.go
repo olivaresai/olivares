@@ -21,8 +21,13 @@ func assertLicenseNotification(t *testing.T, dir string, previous os.FileInfo) o
 	if info.Size() != 0 {
 		t.Fatal("notification must contain no license material")
 	}
-	if previous != nil && os.SameFile(previous, info) {
-		t.Fatal("license change did not replace the notification")
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("notification mode %v, want 0600", info.Mode().Perm())
+	}
+	// An existing notification is rung in place (activation.RingInPlace): a rename over it can
+	// go unseen by a path unit that watches a second, absent file of this directory.
+	if previous != nil && !os.SameFile(previous, info) {
+		t.Fatal("license change replaced the notification instead of ringing it in place")
 	}
 	return info
 }

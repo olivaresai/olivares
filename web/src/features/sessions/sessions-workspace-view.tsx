@@ -116,6 +116,7 @@ import type { CcState, LiveDTO } from './types'
 import './i18n'
 import { ActionName } from './action-name'
 import { PasskeyOffer } from '@/features/first-hour/passkey-offer'
+import { NoSessionStarts } from '@/features/posture/host-refusal'
 
 const LazySessionsDataTable = lazy(() =>
   import('@/components/data/data-table').then((m) => ({
@@ -142,6 +143,11 @@ const WorkspacesPanel = lazy(() =>
 const WorkStart = lazy(() =>
   import('@/features/first-hour/first-hour').then((m) => ({
     default: m.WorkStart,
+  })),
+)
+const SetupPath = lazy(() =>
+  import('@/features/first-hour/first-hour').then((m) => ({
+    default: m.SetupPath,
   })),
 )
 const ImportConversations = lazy(() =>
@@ -1791,24 +1797,30 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
         />
       </Suspense>
     ) : (
-      <EmptyState
-        icon={<BrandMark className="size-7 text-foreground" />}
-        // The first run's main region holds nothing else: the state's name is its
-        // heading, under the page's "Sessions", as the start composer's is.
-        heading={2}
-        title={t('empty.title')}
-        description={t('empty.start')}
-        action={
-          <Button
-            variant="primary"
-            className="rounded-full px-5"
-            onClick={openNewSession}
-          >
-            <Plus aria-hidden />
-            {t('launch')}
-          </Button>
-        }
-      />
+      <div className="flex flex-col items-center px-6 pb-12">
+        <EmptyState
+          icon={<BrandMark className="size-7 text-foreground" />}
+          // The first run's main region holds nothing else: the state's name is its
+          // heading, under the page's "Sessions", as the start composer's is.
+          heading={2}
+          title={t('empty.title')}
+          description={t('empty.start')}
+          action={
+            <Button
+              variant="primary"
+              className="rounded-full px-5"
+              onClick={openNewSession}
+            >
+              <Plus aria-hidden />
+              {t('launch')}
+            </Button>
+          }
+        />
+        {/* On a new server, what is missing before that session can run. */}
+        <Suspense fallback={null}>
+          <SetupPath />
+        </Suspense>
+      </div>
     )
   ) : undefined
   // New session puts the same composer in front of the list's sessions until one is
@@ -1928,9 +1940,6 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
             {t('list.showFinished')}
           </label>
         </div>
-      ) : null}
-      {!finishedShown && sessions.length > 0 && finished === sessions.length ? (
-        <p data-testid="rail-footer-note">{t('list.allFinished')}</p>
       ) : null}
       {/* ONE LINE: the count gives way to the list's width with an ellipsis (its
           whole text on the hover) and Load more stays whole at the end, so the foot never
@@ -2091,7 +2100,12 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
                 {!loadingCounts &&
                 emptyStart &&
                 (emptyActionVisible || starting) ? (
-                  emptyStart
+                  <>
+                    <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-4 empty:hidden sm:px-6">
+                      <NoSessionStarts />
+                    </div>
+                    {emptyStart}
+                  </>
                 ) : loadingCounts &&
                   sessions.length === 0 &&
                   !resolution.target &&

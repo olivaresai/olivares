@@ -29,13 +29,21 @@ type TransactionLocker interface {
 	LockTransaction(ctx context.Context, key string) error
 }
 
-// DispositionLockKey is the LockTransaction key of tenant's disposition lock: the lock a
-// preservation-authority write (placing or releasing a legal hold) takes, and that
-// DispositionBarrier and the deletion of preservation material hold while they evaluate it.
-// A transaction that reads the holds and then changes rows no preservation descriptor
-// covers takes it before that read, so no hold commits between the read and its commit.
+// DispositionLockKey is the LockTransaction key of tenant's disposition lock as a destruction
+// takes it. A transaction that reads the legal holds and then changes rows no preservation
+// descriptor covers takes it before that read, so no hold commits between the read and its
+// commit. Destructions share the lock (DispositionBarrier and the deletion of preservation
+// material take it the same way); only a change of what they read excludes them.
 func DispositionLockKey(tenant model.TenantID) string {
 	return "disposition:" + tenant.String()
+}
+
+// DispositionChangeLockKey is the LockTransaction key of the same lock as a change of what
+// destructions read takes it: it waits for those running and keeps the next ones waiting until
+// it commits. Placing or releasing a legal hold takes it by itself; a transaction that changes
+// another rule a destruction asks (a folder's retention period) takes it before its first read.
+func DispositionChangeLockKey(tenant model.TenantID) string {
+	return "disposition-change:" + tenant.String()
 }
 
 // DispositionWaitTestHook returns the hook set by storetest.SetDispositionWaitTestHook, or nil.

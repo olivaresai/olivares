@@ -169,6 +169,29 @@ func hookTestRunID(t *testing.T, st store.Store, tenant model.TenantID, run stri
 	return id
 }
 
+// runHoldsSession stores the run of a launched session under the session's identity, as the
+// runtime does. Governance reads it to know whose folder the session works in, and so who besides
+// its launcher decides what it asks. The run names no registered folder.
+func runHoldsSession(t *testing.T, st store.Store, tenant model.TenantID, run, sid string) {
+	t.Helper()
+	id := hookTestRunID(t, st, tenant, run)
+	if err := st.Mutate(t.Context(), tenant, func(sc store.Scope) error {
+		runs, err := sc.Ext("sessions.run")
+		if err != nil {
+			return err
+		}
+		row, err := runs.Get(t.Context(), id)
+		if err != nil {
+			return err
+		}
+		row["claim_sid"] = sid
+		_, err = runs.Update(t.Context(), row)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSessionHookCredentialIsScopedRotatedAndRevoked(t *testing.T) {
 	h := newHarness(t)
 	tenant := model.TenantID(h.tenantA)
@@ -420,6 +443,17 @@ func TestScheduledLaunchRunsAsOwnerAgentOnlyAfterApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	const agent, system = "agent-wiki-lint", "system:engine"
+	// Only a registered agent owns work (AgentEligibleForWork), so only one is launched for it.
+	if err := h.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		lifecycle, err := sc.Ext("governance.nhi_lifecycle")
+		if err != nil {
+			return err
+		}
+		_, err = lifecycle.Create(ctx, nhiRecord(agent, "sponsor_ref", "directory:wiki-owner"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	launch := func(run, status string) (sessions.LaunchDecision, *scheduleApprovals, sessions.LaunchIntent, error) {
 		hookTestRunID(t, h.st, tenant, run)
 		sid, err := h.set.sessions.ResolveSession(ctx, tenant, sessions.SessionBinding{Provider: sessions.ProviderOperated, ExternalID: run, Origin: sessions.OriginOperated})

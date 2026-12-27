@@ -33,7 +33,7 @@ export function CountBadge({
     <span
       data-slot="count-badge"
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-bold tabular-nums',
+        'inline-flex w-fit shrink-0 items-center justify-center rounded-full font-bold tabular-nums',
         compact
           ? 'h-4 min-w-4 px-1 text-metadata-s'
           : 'h-[18px] min-w-5 px-1.5 text-metadata',

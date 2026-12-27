@@ -68,8 +68,8 @@ func (s *Server) initMetrics(reg *metrics.Registry) {
 	// an abuse query sees a zero baseline, not "no data" until the first failure.
 	// Scope: the password login endpoint; SSO logins mint sessions elsewhere.
 	s.mLogin = reg.CounterVec("olivares_auth_login_attempts_total",
-		"Password login attempts by outcome (success, failed = bad credentials, locked_out = throttle refusal, abandoned = the caller went away before the credential was read). Store/setup errors are not attempts and are not counted.", "outcome")
-	for _, o := range []string{loginOutcomeSuccess, loginOutcomeFailed, loginOutcomeLockedOut, loginOutcomeAbandoned} {
+		"Password login attempts by outcome (success, failed = bad credentials, locked_out = throttle refusal, busy = the server had no room to check the password, abandoned = the caller went away before the credential was read). Store/setup errors are not attempts and are not counted.", "outcome")
+	for _, o := range []string{loginOutcomeSuccess, loginOutcomeFailed, loginOutcomeLockedOut, loginOutcomeBusy, loginOutcomeAbandoned} {
 		s.mLogin.Add(0, o)
 	}
 
@@ -148,7 +148,7 @@ func (s *Server) handlePodReadyz(w http.ResponseWriter, r *http.Request, mc Modu
 	// the routing label use), so a pod that is mid-promotion reads as not-leader here
 	// even though the store lets its own bootstrap write.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "ok", "store": "up", "leader": s.st.Leader().IsLeader(),
+		"status": "ok", "store": s.readyStoreState(), "leader": s.st.Leader().IsLeader(),
 		"setup_required": !s.setupCompleteNow(r),
 	})
 }
@@ -185,10 +185,12 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request, mc ModuleC
 		})
 		return
 	}
+	// The last check of the database file, repeated: reading the file takes minutes.
+	storeState := s.readyStoreState()
 	if complete {
 		// A configured installation needs this capability only for cross-tenant operations.
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status": "ok", "store": "up", "leader": true, "setup_required": false,
+			"status": "ok", "store": storeState, "leader": true, "setup_required": false,
 		})
 		return
 	}
@@ -201,7 +203,7 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request, mc ModuleC
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "ok", "store": "up", "leader": true, "setup_required": true,
+		"status": "ok", "store": storeState, "leader": true, "setup_required": true,
 	})
 }
 

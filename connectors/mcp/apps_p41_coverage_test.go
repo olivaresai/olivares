@@ -205,7 +205,7 @@ func TestNewAppSetAndConsentStoreP41(t *testing.T) {
 	}
 
 	// denyConsentStore always denies without error.
-	granted, err := (denyConsentStore{}).Granted(context.Background(), "alice", "ui://app/dashboard")
+	granted, err := (denyConsentStore{}).Granted(context.Background(), "https://auth.example", "alice", "ui://app/dashboard")
 	if err != nil || granted {
 		t.Fatalf("denyConsentStore.Granted = (%v, %v), want (false, nil)", granted, err)
 	}

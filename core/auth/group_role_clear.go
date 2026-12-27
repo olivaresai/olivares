@@ -15,17 +15,21 @@ import (
 // tenant: the clear of PUT /v1/groups/{id}/role with role "". It is the one clear of
 // every build: the licensed ConfigureGroupRole hands role "" here, and a build without
 // the Business mapping reaches it directly, because removing a stored
-// mapping only narrows access (docs/editions.md). It can set no role.
+// mapping gives nobody access (docs/editions.md). It can set no role.
 //
 // The group is read in its STORED tenant (groupInTenant: another tenant's group is
 // ErrNotFound), the identity and roster the provisioner owns are untouched, and the
-// write is audited as scim.group.role.map with role "". Clearing needs no ceiling: it
-// only narrows. The route's membership:write is the caller's authority.
+// write is audited as scim.group.role.map with role "". The route's membership:write is
+// the caller's authority, up to their own role: a clear takes the role from the group's
+// people, so one above the caller's is not theirs to clear (checkGroupCeiling).
 func (a *Authenticator) ClearGroupRole(ctx context.Context, actor Principal, tenant model.TenantID, groupID model.ID) (model.UserGroup, error) {
 	var out model.UserGroup
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		g, err := groupInTenant(ctx, as, tenant, groupID)
 		if err != nil {
+			return err
+		}
+		if err := checkGroupCeiling(actor, g, actChangeRole); err != nil {
 			return err
 		}
 		g.MappedRole = ""

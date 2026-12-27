@@ -15,12 +15,27 @@ A REST failure answers the `Error` schema of `/openapi.json`:
 - `message` is written for a person.
 - `remedy` is optional. When a person can act on the failure, it names the one next
   step. It is fixed text chosen by the code alone, so it never repeats what the
-  failure carried. A code with nothing to add omits it. One code tells two cases apart by
-  its remedy: `role_ceiling` answers a role given above the caller's own with the remedy in
+  failure carried. A code with nothing to add omits it. Three codes tell cases apart by
+  their remedy. `role_ceiling` answers a role given above the caller's own with the remedy in
   the table, and an act on a person whose role is above the caller's (a lower role for them,
-  their removal, their password, their sign-ins) with `remedy_key`
-  `role_ceiling_person_above` and «Ask someone whose role is at least that person's to make
-  this change.»
+  their removal, their password, their sign-ins, a new link of their invitation) with
+  `remedy_key` `role_ceiling_person_above` and «Ask someone whose role is at least that
+  person's to make this change.» An act on a group that gives a role above the caller's
+  (taking a person out of it, changing or clearing its role, deleting it) has `remedy_key`
+  `role_ceiling_group_above` and «Ask someone whose role is at least the one this group
+  gives to make this change.» Where the directory sync of Olivares AI Business gives a
+  person their role, a new password or a link to their account takes an owner of the
+  organization: any other administrator gets `remedy_key` `role_ceiling_directory` and «Ask
+  an owner of the organization to make this change.» `secret_store_unavailable` tells a case
+  apart the same way: when the server's start found the key the stored secrets are sealed
+  under lost (its file empty or missing, as a power cut leaves it), the refusal carries
+  `remedy_key` `secret_store_key_lost` and a remedy that sends an administrator to
+  `olivares doctor` on the server, which names the file, what is lost and the one command
+  that starts over. `forbidden`, with no remedy in the table, carries one when the reverse
+  proxy in front of the server stopped a request of the console: `remedy_key`
+  `proxy_not_trusted` when the server does not trust that proxy, and `proxy_address_missing`
+  when the proxy does not pass on the address the browser opened. The server's log names the
+  proxy's address; the answer does not.
 - `edition` is present on an edition refusal (`edition_required`, `business_required` and
   the other codes that send a person to an edition): the edition that holds what was
   refused, `engineer`, `business` or `enterprise`. With `edition_required`, `capability`
@@ -66,6 +81,7 @@ not in it.
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -76,6 +92,8 @@ not in it.
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -91,6 +109,7 @@ not in it.
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -137,6 +156,7 @@ not in it.
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -210,6 +230,7 @@ not in it.
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -267,9 +288,11 @@ not in it.
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -343,6 +366,8 @@ not in it.
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

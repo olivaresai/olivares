@@ -7,7 +7,7 @@
 Starts the binary the way check-community-binary.py does (quickstart on 127.0.0.1, the
 setup organization), with a fake vendor CLI in the place of Claude Code
 (OLIVARES_SESSION_RUNTIME_CLAUDE_BIN): it signs in with the code "good-code" and stores its
-login in the home it is given, and starts no model. Two people, Ana and Luis (developers),
+login in the home it is given, and answers no message. Two people, Ana and Luis (developers),
 then meet the refusals of journeys 5, 6 and 7:
 
   J5  Ana makes her own Claude Code account and signs it in through the vendor's own login
@@ -56,7 +56,14 @@ case "$1 $2" in
   if [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","email":"ana@two-people.invalid"}'; exit 0; fi
   echo '{"loggedIn":false,"authMethod":"none"}'; exit 1;;
 esac
-exit 2
+case " $* " in *' --no-session-persistence '*) exit 2;; esac # the engine's read of the models
+# A session: it starts once its first line, the registration of the engine's hooks, is answered.
+while IFS= read -r line; do
+  case "$line" in *'"subtype":"initialize"'*)
+    id=${line#*'"request_id":"'}
+    printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "${id%%'"'*}";;
+  esac
+done
 '''
 
 

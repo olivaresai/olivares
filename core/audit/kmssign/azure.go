@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/audit"
@@ -45,7 +46,7 @@ type Azure struct {
 	doer       Doer
 	now        func() time.Time
 
-	pubDER []byte
+	pubDER atomic.Pointer[[]byte]
 }
 
 // AzureConfig configures a Key Vault / Managed HSM checkpoint signer.
@@ -141,8 +142,8 @@ func (a *Azure) SignCheckpoint(ctx context.Context, preimage []byte) ([]byte, er
 
 // PublicKey fetches the JWK and returns it as DER SubjectPublicKeyInfo.
 func (a *Azure) PublicKey(ctx context.Context) ([]byte, error) {
-	if a.pubDER != nil {
-		return a.pubDER, nil
+	if der := a.pubDER.Load(); der != nil {
+		return *der, nil
 	}
 	var resp struct {
 		Key struct {
@@ -181,7 +182,7 @@ func (a *Azure) PublicKey(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kmssign: marshal Azure public key: %w", err)
 	}
-	a.pubDER = der
+	a.pubDER.Store(&der)
 	return der, nil
 }
 

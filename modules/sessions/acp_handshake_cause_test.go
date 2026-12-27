@@ -36,6 +36,9 @@ func TestACPHandshakeRefusalLogsTheToolsReason(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "the provider refused "+step+" for this launch") {
 			t.Fatalf("%s: err = %v, want the unchanged refusal", step, err)
 		}
+		if !strings.Contains(err.Error(), "the server's log has the tool's own reason") {
+			t.Fatalf("%s: the answer does not say where the reason is: %v", step, err)
+		}
 		if strings.Contains(err.Error(), "403") {
 			t.Fatalf("%s: the answer carries the tool's own words: %v", step, err)
 		}

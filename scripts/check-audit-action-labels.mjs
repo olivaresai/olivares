@@ -16,8 +16,9 @@
 //   4. a name built from a prefix and a variable (`"sessions.run." + event`): FAMILIES below names its
 //      suffixes, and a prefix that is not declared there fails here, so a new family cannot slip by.
 //
-// Sources: core/ and the modules that core/modulespec/modules.json places in the community edition. The
-// modules it places in engineer or business are skipped and named in the output.
+// Sources: core/, the modules that core/modulespec/modules.json places in the community edition, and the files
+// of cmd/olivares that a Community binary builds (they do not carry the commercial license, and they do not need
+// the enterprise build tag). The modules it places in engineer or business are skipped and named in the output.
 //
 // Exempt, because the console already reads them without a label of their own: `<what>.create|update|delete`
 // (verbs.* in the catalog) and `<driver>.approval.allow|ask|deny` (toolApproval.*).
@@ -110,6 +111,12 @@ const WORKSPACE_OPS = [
   'git-ship', 'upgrade-approval-reset',
 ]
 const GITPUBLISH_EFFECTS = ['push', 'pull_request', 'merge', 'issue_comment']
+const AGENTTOOLS_ACTS = [
+  'detect', 'inventory', 'plan', 'providers', 'job.read', 'install.requested', 'install.replay',
+  'remove.requested', 'remove.approved', 'remove.completed', 'signin.start', 'signin.code', 'signin.cancel',
+  'model_server.start', 'model_server.stop', 'ollama.start', 'ollama.stop', 'ollama.pull', 'ollama.pull_cancel',
+  'ollama.model_remove',
+]
 const GITPUBLISH_STATES = ['admitted', 'adopted', 'claimed', 'dispatched', 'settled']
 
 /**
@@ -129,6 +136,14 @@ export const FAMILIES = [
   { prefix: 'sessions.workspace.', file: 'modules/sessions/workspace_ledger.go', suffixes: WORKSPACE_OPS },
   { prefix: 'hook.tool.', file: 'modules/sessions/hookpep/claudehookpep.go', suffixes: ['allow', 'ask', 'deny'] },
   { prefix: 'gitpublish.', file: 'modules/gitpublish/audit.go', suffixes: GITPUBLISH_EFFECTS.flatMap((e) => GITPUBLISH_STATES.map((s) => `${e}.${s}`)) },
+  // The host tools module (cmd/olivares/internal/agenttoolsapi): each route audits its act by name.
+  { prefix: 'agenttools.', file: 'cmd/olivares/internal/agenttoolsapi/module.go', suffixes: AGENTTOOLS_ACTS },
+  // The MCP gate's record of a tool call it decided on (GateAuditor.bestEffortAnchor).
+  { prefix: 'mcp.tool.', file: 'cmd/olivares/internal/mcpgateway/auditor.go', suffixes: ['allow', 'deny'] },
+  // The outcome of applying the modules the deployment settings turn on (liveActivation.record).
+  { prefix: 'deployment.settings.modules.apply.', file: 'cmd/olivares/activation_live.go', suffixes: ['applied', 'refused'] },
+  // A session's request to schedule sessions, or a due start, that the rules refused (auditAgentScheduleRefusal).
+  { prefix: 'orchestration.session_schedule.', file: 'cmd/olivares/sessionmcp_schedulerules.go', suffixes: ['create', 'update', 'fire'].map((v) => `${v}.routine_policy_denied`) },
 ]
 /**
  * Dynamic expressions the check does not turn into names, each with the reason. The expression is the text
@@ -146,6 +161,7 @@ export const DYNAMIC = new Map([
   ['string(kind)+"."+verb', 'generic create/update/delete of a record kind'],
   ['string(modelAccessKind)+".retire"', 'retirement of a record kind'],
   ['"gitpublish."+s.effect', 'the approval request of a publication, not a ledger record'],
+  ['req.Driver+".approval."+string(out.Disposition)', 'a driver\'s tool approval: <driver>.approval.allow|ask|deny, read as toolApproval.*'],
 ])
 /** Names that no source line spells out. */
 const EXTRA = ['sessions.run.stop.claim', 'sessions.run.stop.settle']
@@ -153,6 +169,7 @@ const EXTRA = ['sessions.run.stop.claim', 'sessions.run.stop.settle']
 export const NOT_ACTIONS = new Map([
   ['sessions.provider.approval', 'the governed action of an approval request, not a ledger record'],
   ['sessions.run.launch', 'the governed action of an approval request, not a ledger record'],
+  ['session.start_elsewhere', 'the governed action of an approval request, not a ledger record'],
   ['security.killswitch.reenable', 'the governed action of an approval request; the ledger record is governance.killswitch.reenable'],
   ['claude.tool.use', 'the governed action of an approval request and the target kind of hook.tool.*'],
   ['claude.tool', 'the subject kind of an approval request'],
@@ -167,6 +184,12 @@ export const NOT_ACTIONS = new Map([
   ['auth.superadmin.tenant_entry', 'an admission reason, not a ledger record'],
   ['auth.owner_scoped_grant', 'an admission reason, not a ledger record'],
   ['core.action_observation', 'a record kind'],
+  ['audit.ledger.recover', 'the governed action of an approval request; the ledger record is audit.recover'],
+  ['compliance.content.erase', 'the governed action of an approval request, not a ledger record'],
+  ['orchestration.schedule.fire', 'the governed action of an approval request, not a ledger record'],
+  ['enterprise-activation.audit.jsonl', 'the file of the activation audit journal'],
+  ['enterprise-activation.audit.draining.jsonl', 'the file of the activation audit journal being appended'],
+  ['upgrade-audit.log', 'the file of the forced-downgrade audit log'],
 ])
 
 /** Source text with comments blanked; strings are kept. */
@@ -280,6 +303,16 @@ export function unlabelled(names, labels) {
   )
 }
 
+/** The license line of a file placed above Community, in two strings so that this file does not declare it. */
+const PAID_LICENSE = '// SPDX-License-Identifier: ' + 'LicenseRef-Olivares-Commercial'
+
+/** Whether a Community binary builds a file: it has no paid license and no build line asks for the enterprise tag. */
+export function communityBuilt(text) {
+  if (text.split('\n').includes(PAID_LICENSE)) return false
+  const build = /^\/\/go:build\s+(.+)$/m.exec(text)
+  return !build || !/(^|[^!\w])enterprise\b/.test(build[1])
+}
+
 function readTree(dir, into) {
   const abs = path.join(ROOT, dir)
   if (!fs.existsSync(abs)) throw new Error(`missing ${dir}`)
@@ -317,11 +350,15 @@ function selfTest() {
   check(unlabelled(['y.thing.done'], labels).join() === 'y.thing.done', 'an unlabelled action fails')
   check(unlabelled(['q.thing.create', 'codex.approval.ask'], labels).length === 0, 'the generic readings pass')
   check(stripGo('a := "// not a comment" // real').includes('"// not a comment"'), 'a string holding // survives')
+  check(communityBuilt('package main'), 'a Community file is read')
+  check(!communityBuilt(`${PAID_LICENSE}\n\npackage main`), 'a file with the commercial license is skipped')
+  check(!communityBuilt('//go:build enterprise\n\npackage main'), 'a file built only with the enterprise tag is skipped')
+  check(communityBuilt('//go:build !enterprise\n\npackage main'), 'a file built without the enterprise tag is read')
   if (bad.length) {
     console.error(`✗ check-audit-action-labels self-test: ${bad.join('; ')}`)
     process.exit(1)
   }
-  console.log('✓ check-audit-action-labels self-test: 11 cases, each caught as expected')
+  console.log('✓ check-audit-action-labels self-test: 15 cases, each caught as expected')
 }
 
 function main() {
@@ -339,9 +376,18 @@ function main() {
   const community = new Set(spec.filter((m) => m.edition === 'community').map((m) => m.package))
   const skipped = [...new Set(spec.filter((m) => m.edition !== 'community' && !community.has(m.package)).map((m) => m.package))].sort()
   const sources = new Map()
+  let skippedCmd = 0
   try {
     readTree('core', sources)
     for (const p of [...community].sort()) readTree(`modules/${p}`, sources)
+    // The composition root writes actions of its own (an offline CLI command journals what it did):
+    // its files that a Community binary builds (communityBuilt).
+    const cmd = new Map()
+    readTree('cmd/olivares', cmd)
+    for (const [file, text] of cmd) {
+      if (communityBuilt(text)) sources.set(file, text)
+      else skippedCmd++
+    }
   } catch (e) {
     console.error(`⛔ audit action labels: COULD NOT LOOK: ${e.message}`)
     return process.exit(2)
@@ -374,6 +420,7 @@ function main() {
   if (args.has('--list')) for (const [n, w] of [...names].sort()) console.log(`${n}\t${w}`)
   const missing = unlabelled(names.keys(), labels)
   console.log(`audit action labels: ${names.size} actions from core/ and ${[...community].sort().join(', ')}; skipped (engineer or business): ${skipped.join(', ')}`)
+  console.log(`  skipped files: ${skippedCmd} in cmd/olivares with the commercial license or built only with the enterprise tag`)
   for (const [why, n] of skippedFiles) console.log(`  skipped files: ${n} for ${why}`)
   for (const [why, n] of skippedNames) console.log(`  skipped actions: ${n} for ${why}`)
   if (missing.length) {

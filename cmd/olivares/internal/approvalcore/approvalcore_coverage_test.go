@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	claudecompliance "github.com/olivaresai/olivares/connectors/claude-compliance"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
 )
@@ -141,39 +142,52 @@ func TestResolveWindowCoverage(t *testing.T) {
 	}
 }
 
-func TestComposeReasonCoverage(t *testing.T) {
-	t.Run("session launch uses extra verbatim", func(t *testing.T) {
-		got := composeReason(SessionLaunchAction, "session", "s-1", "hash1", "alice", "Launch governed session")
-		if got != "Launch governed session" {
-			t.Errorf("composeReason = %q, want %q", got, "Launch governed session")
-		}
-	})
-
-	t.Run("standard action includes all provenance fields", func(t *testing.T) {
-		got := composeReason("deploy.apply", "service", "api", "deadbeef", "bob", "rollout v2")
-		for _, want := range []string{"action=deploy.apply", "subject=service:api", "plan=deadbeef", "requested_by=bob", "| rollout v2"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("composeReason = %q, missing %q", got, want)
+func TestApprovalWords(t *testing.T) {
+	for _, tc := range []struct{ name, words, asker, want string }{
+		{"the asker's words alone", " Voice session with OpenAI ", "", "Voice session with OpenAI"},
+		{"who asked, on the last line", "rollout v2", "bob", "rollout v2\nAsked by bob"},
+		{"no words", "", "bob", "Asked by bob"},
+		{"nothing to say", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := approvalWords(tc.words, tc.asker); got != tc.want {
+				t.Errorf("approvalWords = %q, want %q", got, tc.want)
 			}
+		})
+	}
+	t.Run("a long text gives way to who asked", func(t *testing.T) {
+		got := approvalWords(strings.Repeat("x", maxReasonChars+200), "bob")
+		if len(got) != maxReasonChars || !strings.HasSuffix(got, "x\nAsked by bob") {
+			t.Errorf("approvalWords = %d bytes ending %q, want %d ending in the asker", len(got), got[len(got)-20:], maxReasonChars)
 		}
 	})
+}
 
-	t.Run("omits empty optional fields", func(t *testing.T) {
-		got := composeReason("deploy.apply", "service", "api", "", "", "")
-		for _, forbidden := range []string{"plan=", "requested_by=", " | "} {
-			if strings.Contains(got, forbidden) {
-				t.Errorf("composeReason = %q, must not contain %q", got, forbidden)
-			}
+// The words leave out who asked only when the engine's record of the request already names them,
+// by the same account or the same credential. When that cannot be told, the words say it.
+func TestRecordedAsNamesTheSameAccountOnly(t *testing.T) {
+	person, another := model.NewID(), model.NewID()
+	session := auth.Principal{Kind: auth.KindUser, UserID: person}
+	token := auth.Principal{Kind: auth.KindToken, UserID: person, CredID: "cred-1"}
+	for _, tc := range []struct {
+		name   string
+		caller auth.Principal
+		asker  string
+		want   bool
+	}{
+		{"their own session", session, session.Actor(), true},
+		{"their own token", token, token.Actor(), true},
+		{"their token, asked in their name", token, session.Actor(), true},
+		{"another person", session, "user:" + another.String(), false},
+		{"another credential, of nobody known", session, token.Actor(), false},
+		{"an agent", session, "agent:deployer", false},
+		{"nobody named", session, "", false},
+		{"a service with no person", auth.Principal{Kind: auth.KindToken, CredID: "cred-1"}, token.Actor(), false},
+	} {
+		if got := recordedAs(tc.caller, tc.asker); got != tc.want {
+			t.Errorf("%s: recordedAs(%s, %q) = %t, want %t", tc.name, tc.caller.Actor(), tc.asker, got, tc.want)
 		}
-	})
-
-	t.Run("clamps long reason to maxReasonChars", func(t *testing.T) {
-		longExtra := strings.Repeat("x", maxReasonChars+200)
-		got := composeReason(SessionLaunchAction, "session", "s-1", "", "", longExtra)
-		if len(got) != maxReasonChars {
-			t.Errorf("len(composeReason) = %d, want %d", len(got), maxReasonChars)
-		}
-	})
+	}
 }
 
 func TestLifecycleAndEraseStatusMappingDenyByDefault(t *testing.T) {

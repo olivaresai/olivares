@@ -29,7 +29,7 @@ Die deploymentweite Richtlinie `admin_step_up` legt fest, was administrative Akt
 
 | Richtlinienwert | Anforderung für privilegierte Aktionen | Aussperrschutz |
 |---|---|---|
-| `none` | Aktive menschliche Sitzung (`AAL1`+); API-Tokens bleiben auf Step-up-Routen abgelehnt | Solange noch keine Richtlinie gespeichert wurde (`default: true`), fragt `default_asks` Administratoren mit funktionsfähigem Passkey an der aktuellen Konsolenadresse dennoch nach einem Passkey. |
+| `none` | Aktive menschliche Sitzung (`AAL1`+); Routen, die nur eine Person akzeptieren, lehnen API-Tokens bei jedem Richtlinienwert ab | Solange noch keine Richtlinie gespeichert wurde (`default: true`), fragt `default_asks` Administratoren mit funktionsfähigem Passkey an der aktuellen Konsolenadresse dennoch nach einem Passkey. |
 | `totp` | Mit TOTP angemeldete Sitzung, In-Place-Erhöhung via `POST /v1/auth/totp/step-up`, verifizierte `AAL2`-SSO-MFA oder frisches `AAL3` | Zum Aktivieren von `totp` muss die aktuelle Sitzung TOTP bereits nachgewiesen haben (sonst `409 totp_sign_in_required`). |
 | `passkey` | Frisches `AAL3`-Hardware-Passkey- oder PIV-Step-up innerhalb des 15-Minuten-`StepUpTTL`-Fensters | Zum Aktivieren von `passkey` sind ein registrierter Passkey (`409 passkey_not_enrolled`) und ein frischer Passkey-Nachweis an der aktuellen Konsolenadresse erforderlich (`403 step_up_required`). |
 
@@ -121,7 +121,11 @@ Bei aktiver `passkey`-Richtlinie verlangt `DELETE /v1/auth/webauthn/credentials/
 | Vault und versiegelte Geheimnisse | `PUT /v1/console/secrets`, `DELETE /v1/console/secrets` | `AAL3` für Schreibvorgänge erforderlich |
 | Step-up- und TOTP-Richtlinien | `PUT /v1/auth/step-up-policy`, `DELETE /v1/auth/totp` | Step-up / `AAL3` erforderlich; auditiert als `auth.stepup.policy` |
 | Föderation / SSO-Posture | `DELETE /v1/console/sso/require-sso` | Superadmin + Step-up |
-| Mitglieder, Rollen und Einladungen | `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | Administratives Step-up |
+| Mitglieder, Rollen und Einladungen | `POST /v1/memberships`, `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | Administratives Step-up der angemeldeten Person; ein API-Token handelt im Rahmen seiner Rolle |
+| Gruppen, Grants, benutzerdefinierte Rollen und Cedar-Richtlinien (Olivares AI Business) | `PUT /v1/groups/{id}/role`, `PUT /v1/groups/{id}/members/{user_id}`, `PUT /v1/m/governance/rbac/roles/{name}`, Veröffentlichen, Zurückrollen oder Deaktivieren einer Cedar-Richtlinie | Administratives Step-up der angemeldeten Person; ein API-Token handelt im Rahmen seiner Rolle. `POST /v1/m/governance/rbac/grants` verlangt es nur, wenn der Grant administrieren darf |
+| Personen und Gruppen über SCIM (Olivares AI Business) | `POST /v1/scim/v2/Users`, `PUT`, `PATCH` oder `DELETE /v1/scim/v2/Users/{id}`, `PUT` oder `PATCH /v1/scim/v2/Groups/{id}` | Administratives Step-up der angemeldeten Person; das API-Token des IdP handelt im Rahmen seiner Rolle |
+| Teilen eines Tresors (Olivares AI Business) | `PUT /v1/m/governance/vaults/{id}/shares` | Administratives Step-up; API-Tokens werden abgelehnt |
+| API-Tokens mit Administrationsrechten (`admin`, `owner` oder Superadmin) | `POST /v1/tokens`, `POST /v1/tokens/{id}/rotate`, `POST /v1/auth/token-exchange` | Administratives Step-up der angemeldeten Person, die das Token bezieht |
 | Serveradresse, TLS und ACME | `PUT /v1/server/address`, `PUT /v1/server/certificate`, `PUT /v1/server/acme` | Systemadmin + konfiguriertes `totp`/`passkey`-Step-up (`409 address_strands_passkeys` verhindert Verweisung) |
 | DR-Backups und Authentikatoren | `DELETE /v1/console/dr/backups/{id}`, `DELETE /v1/auth/webauthn/credentials/{id}` | Step-up / `AAL3` erforderlich; auditiert |
 
@@ -129,10 +133,10 @@ Bei aktiver `passkey`-Richtlinie verlangt `DELETE /v1/auth/webauthn/credentials/
 
 Verliert eine Administratorin oder ein Administrator den einzigen Hardware-Passkey bei aktiver `passkey`-Richtlinie, stellen Sie das Konto lokal auf dem Engine-Host wieder her - niemals durch Abschwächen der deploymentweiten Richtlinie:
 
-1. **Bei SQLite den Dienst `olivares` zuerst stoppen** (bei PostgreSQL läuft die Host-lokale Wiederherstellung sicher im laufenden Betrieb):
+1. **Zuerst den Dienst `olivares` stoppen.** Der Store hat nur einen Writer, bei SQLite wie bei PostgreSQL:
 
    ```bash
-   sudo systemctl stop olivares   # nur bei SQLite
+   sudo systemctl stop olivares
    ```
 
 2. **Host-lokale Passkey-Wiederherstellung** mit expliziter Operator-Kennung und Begründung ausführen:
@@ -147,7 +151,7 @@ Verliert eine Administratorin oder ein Administrator den einzigen Hardware-Passk
 
    In einer einzigen auditierten Transaktion (`auth.webauthn.recover`) entfernt dieser Befehl alle Passkeys der Person und beendet sämtliche aktiven Sitzungen. Die Step-up-Richtlinie, andere Konten, das Passwort und API-Tokens bleiben unverändert - aktive API-Token-IDs werden ausgegeben, sodass Sie kompromittierte Tokens sofort per `olivares tokens revoke <token-id>` widerrufen können.
 
-3. **Engine wieder starten** (falls für SQLite gestoppt). Das betroffene Konto meldet sich per Passwort an, registriert einen neuen Hardware-Passkey und führt das Step-up durch.
+3. **Engine wieder starten.** Das betroffene Konto meldet sich per Passwort an, registriert einen neuen Hardware-Passkey und führt das Step-up durch.
 
 4. **Manipulationssicheren Audit-Trail prüfen**:
 
@@ -158,8 +162,13 @@ Verliert eine Administratorin oder ein Administrator den einzigen Hardware-Passk
 
    Prüfen Sie, dass `auth.webauthn.register`, `auth.stepup`, `auth.stepup.policy` und (nach einer Übung) `auth.webauthn.recover` im System-Ledger erscheinen und `olivares audit verify` eine lückenlose Kette bestätigt.
 
-:::caution[Step-up niemals mit API-Tokens umgehen]
-API-Tokens tragen `AAL 0` und werden auf Step-up-geschützten Administrationsrouten dauerhaft abgelehnt - unabhängig davon, ob `admin_step_up` auf `none`, `totp` oder `passkey` steht. Nutzen Sie für administrative Änderungen stets interaktive menschliche Sitzungen mit Hardware-Passkeys.
+:::caution[Administrative API-Tokens nur aus einer Step-up-Sitzung beziehen]
+Ein API-Token trägt `AAL 0` und erfüllt Step-up nie, egal ob `admin_step_up` auf `none`, `totp` oder `passkey` steht. Was es darf, hängt von der Route ab:
+
+- **Routen, die nur eine Person akzeptieren**, lehnen jedes API-Token mit `403 step_up_required` ab: zum Beispiel Onboarding und Passwort-Resets, SSO-Konfiguration, Konnektoren und Secrets, Lizenz und Updates, Serveradresse und Zertifikat sowie das Herunterladen, Wiederherstellen und Löschen von Backups.
+- **Routen, die auch Automatisierungen aufrufen dürfen**, akzeptieren ein API-Token im Rahmen der Rolle, mit der es ausgestellt wurde, und verlangen das Step-up nur von Personen: zum Beispiel eine Rolle ändern, ein Mitglied entfernen oder eine Einladung zurückziehen und, in Olivares AI Business, einer Gruppe eine Rolle oder ein Mitglied geben.
+
+Bei der zweiten Art erfolgt das Step-up deshalb beim Bezug des Tokens. Wer als angemeldete Person ein Token mit der Rolle `admin` oder `owner` oder ein Superadmin-Token ausstellt oder rotiert oder die eigene Sitzung gegen ein solches Token eintauscht, muss zuvor das administrative Step-up erfüllen. Tokens mit einer niedrigeren Rolle verlangen keines, außer bei Personen, die über einen Grant administrieren (Olivares AI Business): Ein Token behält die Grants seines Inhabers. Bereits ausgestellte Tokens funktionieren weiter. Listen Sie sie mit `olivares tokens ls` auf und widerrufen Sie nicht mehr benötigte mit `olivares tokens revoke <token-id>`.
 :::
 
 ## Fehlerbehebung im Betrieb
@@ -170,6 +179,7 @@ API-Tokens tragen `AAL 0` und werden auf Step-up-geschützten Administrationsrou
 | WebAuthn antwortet mit HTTP `503` bei Registrierung oder Anmeldung | Die Konsolenadresse ist eine IP-Adresse oder ein Ein-Label-Hostname und kann keine Relying Party sein | Konsole über einen DNS-Domainnamen erreichen und `OLIVARES_PUBLIC_URL=https://<domain>` setzen. |
 | `PUT /v1/auth/step-up-policy` liefert `409 passkey_not_enrolled` oder `403 step_up_required` | Der Aussperrschutz verlangt einen registrierten Passkey und eine frische `AAL3`-Zeremonie an der aktuellen Konsolenadresse | Hardware-Passkey registrieren, `POST /v1/auth/webauthn/authenticate` abschließen und die Richtlinienänderung innerhalb von 15 Minuten wiederholen. |
 | Privilegierter Schreibzugriff liefert nach zuvor erfolgreichen Aufrufen `403 step_up_required` | Das 15-Minuten-`StepUpTTL`-Fenster ist abgelaufen (Herabstufung auf `AAL1`) oder es wurde ein API-Bearer-Token verwendet | In-Place-Passkey-Step-up in einer interaktiven Browser-Sitzung erneut ausführen (keine Neuanmeldung nötig). |
+| Ausstellen, Rotieren oder Eintauschen eines Tokens liefert `403 step_up_required` | Das Token hätte Administrationsrechte (`admin`, `owner` oder Superadmin oder jede Rolle, wenn Sie über einen Grant administrieren), und Ihre Sitzung hat das administrative Step-up nicht erfüllt | Step-up abschließen und die Anfrage wiederholen oder eine niedrigere Rolle anfordern (beim Austausch `scope=write` oder `scope=read`). |
 | `PUT /v1/server/address` liefert `409 address_strands_passkeys` | Der neue Hostname würde bestehende Passkeys bei aktiver `passkey`-Richtlinie unbrauchbar machen | `OLIVARES_WEBAUTHN_RPID` auf eine gemeinsame übergeordnete Domain pinnen oder vor dem Wechsel gültige Passkeys für die Zieldomain registrieren. |
 | Step-up-Route antwortet mit `503 policy_unavailable` | Die Engine konnte den Richtlinienspeicher nicht innerhalb des 2-Sekunden-Timeouts lesen und verweigerte geschlossen | Speicherzustand und Latenz prüfen; Anfrage nach Erholung wiederholen - es wurde nichts verändert. |
 

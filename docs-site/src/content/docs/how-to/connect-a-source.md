@@ -150,7 +150,7 @@ For a configured file, fix the path, read permissions, or JSON and restart. The 
 
 ## Where this runs
 
-The data plane, the collectors that run these sources, **always runs on customer infrastructure**, whether the server is a single self-hosted binary, a distributed deployment, or air-gapped. The source observes locally and the engine ingests; there is no mandatory telemetry and no outbound calls to the vendor by default, and what crosses your perimeter is what **you** configure to cross it: calls to your model APIs, the SIEM/webhook outputs you wire, an external embedding provider if you provision one. See [Self-hosting](/how-to/self-hosting/) and [Air-gap install](/how-to/air-gap-install/) for the deployment topologies.
+The collectors that run these sources **always run on your own infrastructure**, whether the server is a single binary, a distributed deployment or air-gapped. There is no mandatory telemetry. Olivares AI Community never calls Olivares AI. Olivares AI Engineer and Olivares AI Business bought online renew their license with `licenses.olivares.ai`, and an Olivares AI Enterprise contract can include a license that needs no call. [What leaves your network](/explanation/security/security-model/#self-hosted-what-crosses-the-customer-perimeter) lists every case. See [Self-hosting](/how-to/self-hosting/) and [Air-gap install](/how-to/air-gap-install/) for the deployment topologies.
 
 ## Related
 

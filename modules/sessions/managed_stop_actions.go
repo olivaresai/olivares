@@ -4,10 +4,15 @@
 
 package sessions
 
-import "github.com/olivaresai/olivares/core/auth"
+import (
+	"maps"
+	"slices"
+
+	"github.com/olivaresai/olivares/core/auth"
+)
 
 // managed_stop_actions.go (P2 / W2) — the two Cedar actions a managed Stop asks
-// about, and the module's declaration of them.
+// about, and the module's declaration of its actions.
 //
 // They exist as ACTIONS rather than as permissions because the permission parser
 // is a grammar whose last segment must be read, write or admin. "run:stop" and
@@ -53,9 +58,17 @@ var managedStopLeaseMetadata = auth.RouteMetadata{
 	MinimumAAL:      auth.AAL3,
 }
 
-// Actions declares the Cedar Action IDs this module's governed routes may name,
-// implementing api.ActionDeclarer. The composition root mounts it through
-// auth.RegisterModuleActions; a module that declared nothing reaches no action.
+// Actions declares the Cedar Action IDs this module asks about, implementing
+// api.ActionDeclarer: the two stops its governed routes name, and what a session's tool does,
+// which every driver's hook and approval asks as <driver>.tool.use:<read|write|use>. The
+// composition root mounts it through auth.RegisterModuleActions; a module that declared
+// nothing reaches no action.
 func (m *Module) Actions() []auth.CedarAction {
-	return []auth.CedarAction{actionRunStop, actionLeaseStop}
+	actions := []auth.CedarAction{actionRunStop, actionLeaseStop}
+	for _, driver := range append([]string{providerDriverClaude}, slices.Sorted(maps.Keys(m.rt.drivers))...) {
+		for _, verb := range []string{"read", "write", "use"} {
+			actions = append(actions, auth.CedarAction(driver+".tool.use:"+verb))
+		}
+	}
+	return actions
 }

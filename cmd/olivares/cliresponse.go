@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 )
 
 // readCLIResponse is the buffered refusal seam. Each caller keeps its read bound
@@ -116,10 +118,26 @@ func cliErrorJSON(message string, err error) []byte {
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"error": e})
-	return append(b, '\n')
+	return append(jsonVisible(b), '\n')
 }
 
-// printCLIErrorAs writes err as "Error: <message>" or, with asJSON, as one JSON line.
+// jsonVisible writes what a terminal would act on inside JSON text as \uXXXX. json.Marshal
+// already escapes the C0 controls, U+2028, U+2029 and invalid bytes; a value reads the same.
+func jsonVisible(b []byte) []byte {
+	var out []byte
+	for _, r := range string(b) {
+		if s := string(r); termrender.Visible(s) != s {
+			out = fmt.Appendf(out, `\u%04x`, r) // every such rune is below U+10000
+			continue
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}
+
+// printCLIErrorAs writes err as "Error: <message>" or, with asJSON, as one JSON line. A
+// message can carry a path or a name nobody here chose, so what a terminal would act on is
+// written as its escape (termrender.Visible), after the message was checked for credentials.
 func printCLIErrorAs(out io.Writer, err error, asJSON bool) error {
 	body := fmt.Appendln(nil, "Error:", err)
 	if asJSON {
@@ -157,6 +175,9 @@ func printCLIErrorAs(out io.Writer, err error, asJSON bool) error {
 		if asJSON {
 			body = cliErrorJSON(first.withheld(), nil)
 		}
+	}
+	if !asJSON {
+		body = []byte(termrender.Visible(string(body)))
 	}
 	_, writeErr := out.Write(body)
 	return writeErr

@@ -1,111 +1,122 @@
 ---
 title: "Rezept: Human-in-the-Loop-Genehmigungen"
 description: >-
-  Destruktive Aktionen hinter governten Genehmigungen gaten: eine Anfrage öffnen,
-  die an den exakten Plan gebunden ist, autorisierte Menschen mit serverseitig
-  durchgesetzter Funktionstrennung und Ablauffrist entscheiden lassen und die
-  Entscheidung im Ledger festhalten.
+  Beantworten Sie, was eine Sitzung fragt, lassen Sie eine Aktion auf eine Person warten, und sehen
+  Sie, wer was genehmigen kann.
 sidebar:
   order: 3
 ---
 
-**Ziel:** „ein Deployment-Apply (oder ein Orchestrierungs-Fire oder das Öffnen
-einer Voice-Session) findet nicht statt, bis ein Mensch, der *nicht* der
-Anfragende ist, es genehmigt — und die Entscheidung ist ein festgehaltener
-Fakt."
+Eine Genehmigung lässt eine Aktion warten, bis eine Person antwortet. Vorher führt der Server die
+Aktion nicht aus. Das signierte Protokoll hält jede Antwort fest. Jede Edition enthält Genehmigungen.
 
-Die Genehmigungs-Engine ist im Standard-Binary aktiv; das
-[Governance-Modell](/de/how-to/govern-and-approve/#die-human-in-the-loop-posture)
-erläutert die Haltung. Dieses Rezept ist die operative Verdrahtung.
+## Eine Anfrage beantworten
 
-## 1. Das Genehmigungs-Gate verdrahten
+Die Anfrage erscheint in der Sitzung, mit dem Befehl oder der Datei. Wählen Sie eine Antwort:
 
-Modulaktionen, die Infrastruktur mutieren würden, laufen durch die
-Human-in-the-Loop-Brücke. Sie wird per Konfiguration aktiviert — ohne sie
-bleiben diese Aktionen deny-closed:
+| Antwort | Was sie bewirkt |
+|---|---|
+| **Einmal genehmigen** | Diese Aktion läuft. Die nächste fragt wieder. |
+| **Für diese Sitzung genehmigen** | Derselbe Befehl oder dasselbe Werkzeug mit derselben Datei fragt in dieser Sitzung nicht noch einmal. Bei einer Bearbeitung muss auch der neue Inhalt gleich sein. |
+| **Ablehnen** | Die Aktion läuft nicht. Sie können auch schreiben, was der Agent stattdessen tun soll. |
 
-```bash
-OLIVARES_APPROVAL_BRIDGE_CONFIG=/etc/olivares/approval-bridge.json
+Eine Sitzung wartet 15 Minuten auf eine Antwort. Danach lehnt der Server die Aktion ab.
+
+**Für diese Sitzung genehmigen** gibt es nicht bei jedem Werkzeug und nicht, wenn eine
+Genehmigungsrichtlinie für die Aktion gilt. Es endet, wenn die Sitzung stoppt. Ein Administrator kann es
+früher beenden: Öffnen Sie den Bereich **Details** der Sitzung und wählen Sie **Widerrufen** unter
+**Berechtigungen dieser Sitzung**.
+
+**Regeln > Genehmigungen** zeigt die Anfragen, die Sie lesen dürfen. Sie können auch im Terminal
+antworten:
+
+```sh
+olivares session approve '<Sitzung>' '<Anfrage>'
+olivares session deny '<Sitzung>' '<Anfrage>' --note "Nimm die Testdatenbank"
+
+olivares governance approvals ls --status pending
+olivares governance approvals approve '<Anfrage>' --note "Befehl gelesen"
 ```
 
-Betreibe die Komponente, die Genehmigungen *öffnet*, als **eigenes
-Service-Konto, das niemals im Approver-Pool ist**. Die Funktionstrennung wird
-engine-seitig durchgesetzt (der Öffnende kann seine eigene Anfrage nicht
-entscheiden, und ein System-Token kann überhaupt nicht genehmigen) — ist das
-Konto des Öffnenden zugleich ein Approver, hast du einen
-Liveness-Deadlock gebaut, keine Kontrolle.
+## Wer antworten kann
 
-## 2. Eine Anfrage öffnen
+Ein Administrator ist eine Person mit der Rolle Administrator oder Eigentümer.
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/approvals" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "subject_kind": "deployment",
-    "subject_ref": "deploy:payments-api",
-    "action": "deploy.apply",
-    "reason": "rollout v2.4.1",
-    "expires_in_seconds": 3600
-  }'
+| Was wartet | Wer es genehmigen kann |
+|---|---|
+| Ein Werkzeugaufruf, ein Push oder ein Pull Request einer Sitzung | Die Person, die die Sitzung gestartet hat. In einem gemeinsamen Ordner auch ein Administrator |
+| Dasselbe in einem gemeinsamen Ordner, wenn eine Genehmigungsrichtlinie dafür gilt | Ein Administrator |
+| Eine kritische Aktion | Zwei verschiedene Administratoren |
+
+- Niemand kann eine eigene Anfrage genehmigen. Eine Sitzung fragt im eigenen Namen, deshalb kann die
+  Person genehmigen, die sie gestartet hat.
+- Eine Person zählt einmal.
+- Kritisch sind zum Beispiel der Neustart der Agenten nach dem [Not-Aus](/de/how-to/cookbook/kill-switch-drill/)
+  und die Reparatur des signierten Protokolls. Wenn Ihr Server vor Verwaltungsaktionen eine zusätzliche
+  Prüfung verlangt, verlangt er sie auch hier.
+
+## Eine Aktion warten lassen
+
+Die Berechtigung einer Sitzung bestimmt, was sie fragt. **Beaufsichtigt** fragt vor jeder Aktion, die
+kein Lesen ist. Siehe [Sitzungsberechtigungen](/de/reference/permission-modes/).
+
+Eine Genehmigungsrichtlinie lässt eine Aktion in jeder Sitzung warten, egal welche Berechtigung die
+Sitzung hat:
+
+1. Öffnen Sie **Regeln > Berechtigungen > Richtlinien** und wählen Sie **Neue Genehmigungsschwelle**.
+2. Geben Sie einen Namen ein. Füllen Sie **Aktion abgleichen** und **Gegenstandsart abgleichen** nach
+   dieser Tabelle aus und lassen Sie **Erforderliche Genehmigungen** leer.
+3. Wählen Sie **Richtlinie erstellen**. Sie gilt sofort, auch für offene Sitzungen.
+
+| Was wartet | Aktion abgleichen | Gegenstandsart abgleichen |
+|---|---|---|
+| Jeder Werkzeugaufruf von Claude Code, auch Lesen | `claude.tool.use` | `claude.tool` |
+| Jede Aktion, zu der ein anderes KI-Werkzeug den Server fragt | `sessions.provider.approval` | `session_run` |
+
+Was eine Richtlinie erfasst, genehmigt ein Administrator. Starten Sie die Sitzungen, die diese
+Genehmigung brauchen, in einem gemeinsamen Ordner.
+
+Im Terminal:
+
+```sh
+cat > policy.json <<'EOF'
+{
+  "name": "Claude Code prüfen",
+  "kind": "approval",
+  "enabled": true,
+  "spec": { "match": { "action": "claude.tool.use", "subject_kind": "claude.tool" } }
+}
+EOF
+olivares policy create --data @policy.json
 ```
 
-Die Anfrage öffnet **deny-closed und zeitlich begrenzt**, gebunden an den
-exakten Plan, den sie abdeckt. Wenn eine aktivierte Genehmigungs-*Policy*
-`(action, subject_kind)` matcht, ist deren `required_approvals` maßgeblich —
-ein Anfragender kann die Latte nicht von der Anfrageseite aus senken.
+`olivares policy ls` zeigt die Richtlinien, und `olivares policy rm` entfernt eine.
 
-## 3. Entscheiden
+## Aus einem Skript fragen
 
-```bash
-# Die Queue (nach status / action filtern):
-curl -ks "$BASE/v1/m/governance/approvals?status=pending" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT"
+Auch ein Skript kann auf eine Person warten, zum Beispiel bevor es eine Version veröffentlicht. Erstellen
+Sie ein Token mit `olivares tokens issue --name ci --role editor`. Die Datei `ci.header` enthält die Zeile
+`Authorization: Bearer <Token>`, und `olivares-ca.crt` ist
+[die Zertifizierungsstelle Ihres Servers](/de/how-to/install-on-your-network/#3-der-zertifizierungsstelle-des-servers-vom-zweiten-rechner-aus-vertrauen).
 
-# Die Entscheidung (approval-admin-Berechtigung):
-curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"decision":"approve","note":"reviewed the plan hash"}'
+```sh
+curl --cacert olivares-ca.crt -H @ci.header -H 'Content-Type: application/json' \
+  -d '{"action":"release.publish","subject_kind":"release","subject_ref":"payments 2.4.1","reason":"Version 2.4.1 veröffentlichen","expires_in_seconds":3600}' \
+  https://<Name>:8443/v1/m/governance/approvals
 ```
 
-Was die Engine serverseitig durchsetzt — nichts davon ist Client-Konvention:
+Die Antwort enthält die `id` der Anfrage. Lesen Sie `/v1/m/governance/approvals/<id>`, bis `status` nicht
+mehr `pending` ist, und machen Sie nur bei `approved` weiter. Die Anfrage zählt als Anfrage der Person,
+die das Token erstellt hat. Deshalb muss ein anderer Administrator sie genehmigen.
 
-- **Funktionstrennung:** der Entscheidende wird über die stabile User-ID
-  geschlüsselt; der Anfragende kann nicht entscheiden, und derselbe Mensch kann
-  nicht zweimal entscheiden (ein Unique-Index, keine UI-Regel).
-- **Ablauf:** eine abgelaufene Anfrage kann niemals eine bindende Entscheidung
-  erhalten, selbst bevor der Sweeper den Zustand materialisiert.
-- **Risk-Tier-Untergrenze:** als CRITICAL vorklassifizierte Aktionen (die
-  Kill-Switch-Familie, Credential-Finalisierung und Verwandtes) erfordern
-  **mindestens zwei verschiedene menschliche Approver mit starker
-  (AAL3-)Authentifizierung pro Entscheidung** — und die Untergrenze ist
-  strukturell: eine Genehmigungs-Policy, die den Tier herabzustufen versucht,
-  wird am Entscheidungspunkt wieder auf die Untergrenze gehoben.
+## Was Olivares AI Business hinzufügt
 
-## 4. Der Eintrag
+- Genehmigungsrichtlinien, die mehr Personen verlangen, festlegen, welche Aktionen kritisch sind, sich
+  nach den geänderten Dateien richten oder die Person ausschließen, die die Sitzung gestartet hat.
+- Eine Frist, nach der eine Genehmigung endet.
+- Eine andere Gruppe, die eine unbeantwortete Anfrage erhält.
+- Notfallzugriff: Eine Person handelt ohne die Genehmigung, mit schriftlichem Grund und für begrenzte
+  Zeit, und eine andere Person prüft es danach.
 
-Jede Entscheidung wird in derselben Transaktion mit dem realen Akteur an das
-Audit-Ledger angehängt — `GET /v1/m/governance/approvals/{id}/decisions` ist
-die unveränderliche Spur, und der Pull-Export (Olivares AI Business)
-trägt sie in dein SIEM. Du kannst keine governte Änderung vornehmen, die das
-Ledger stillschweigend vergisst.
-
-## Hinweise
-
-**Für diese Sitzung genehmigen** erlaubt denselben Befehl oder dasselbe Werkzeug mit demselben Zielpfad für diese Sitzung. Eine andere Aktion oder eine neue Sitzung fragt erneut. **Einmal genehmigen** bleibt einmalig. Die Berechtigungen stehen im Kontextbereich der Sitzung und können dort von einem Administrator widerrufen werden. Passende Genehmigungsrichtlinien erfordern jedes Mal eine Prüfung und blenden die Sitzungsoption aus.
-
-Bei Edit und Write muss auch die gesamte wirksame Werkzeugeingabe einschließlich des Inhalts übereinstimmen. Diese Berechtigungen haben kein eigenes Zeitlimit: Sie enden bei Widerruf, beim Stoppen der Sitzung oder beim Wechsel ihres Prozesses. MultiEdit bietet keine Sitzungsberechtigungen.
-
-Die API akzeptiert `{"decision":"approve","scope":"session"}` nur bei `session_scope_allowed: true`. Jede Entscheidung, Wiederverwendung und jeder Widerruf wird protokolliert. Der Anbieter erhält einmalige Antworten, damit Widerruf und aktuelle Richtlinien wirksam bleiben.
-
-- `escalate_in_seconds` benachrichtigt das SoD-Team, wenn eine Anfrage
-  unentschieden liegen bleibt — nutze es für produktionskritische Aktionen.
-- Abbruch (`POST …/{id}/cancel`) ist für den Anfragenden oder einen Admin auf
-  einer ausstehenden Anfrage gedacht; er wird ebenfalls festgehalten.
-- Was noch reift, ist die reichhaltigere Review-**Konsole**; die oben genannten
-  engine-seitigen Garantien sind live
-  ([ehrlicher Umfang](/de/how-to/govern-and-approve/)).
-
-## Editionen und Genehmigungen (0.1)
-
-Olivares AI Community behält die Genehmigungsengine, mindestens zwei verschiedene Personen für CRITICAL-Aktionen, die doppelte Kontrolle des Kill-Switch und Richtlinien, die für eine Aktion eine Prüfung verlangen. Genehmigungsrichtlinien, die die Risikostufe oder die Zahl der erforderlichen Genehmigungen ändern, und der Notfallzugriff per Break-glass gehören zur Olivares AI Business-Basis. Gespeicherte Richtlinien, die die Risikostufe oder die Zahl der Genehmigungen erhöhen, gelten weiter; gespeicherte Richtlinien zur Senkung und Notfallzugriffe bleiben lesbar und exportierbar, dürfen aber weder Olivares AI Community-Standardwerte senken noch Notfallzugriffe erlauben.
+Wenn Sie zu Olivares AI Community zurückkehren, gelten die Richtlinien weiter, die mehr verlangen. Die
+Richtlinien, die weniger verlangen, gelten nicht mehr.

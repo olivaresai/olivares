@@ -295,6 +295,12 @@ type Identity struct {
 	Attributes map[string]string
 }
 
+// AttrAccountRefs is the attribute a source sets on a person whom the account they sign in with
+// names otherwise than Ref does: the external ids that account may carry, separated by a space.
+// An LDAP directory is such a source: its roster names people by DN, and a sign-in with the
+// directory by the id that stays when an entry is renamed ("entryUUID:<uuid>").
+const AttrAccountRefs = "account_refs"
+
 // Collection is a group, role or policy an identity can belong to or be granted.
 // Memberships reference it by Ref.
 type Collection struct {

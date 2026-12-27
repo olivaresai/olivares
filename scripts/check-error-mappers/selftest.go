@@ -33,8 +33,8 @@ func selfTest() int {
 
 	delegating := fmt.Sprintf(header, realImport) + `
 func writeStoreError(w http.ResponseWriter, err error) {
-	status, msg, _ := api.StoreErrorStatus(err)
-	writeJSON(w, status, errorBody(msg))
+	status, body, _ := api.StoreErrorBodyForRequest(api.RequestContext(w), err)
+	writeJSON(w, status, body)
 }
 `
 	cases := []struct {
@@ -97,8 +97,8 @@ func writePretendError(w http.ResponseWriter, err error) {
 			want: 0,
 			files: map[string]string{"a/mapper.go": fmt.Sprintf(header, `coreapi `+realImport) + `
 func writeStoreError(w http.ResponseWriter, err error) {
-	status, msg, _ := coreapi.StoreErrorStatus(err)
-	writeJSON(w, status, errorBody(msg))
+	status, body, _ := coreapi.StoreErrorBodyForRequest(coreapi.RequestContext(w), err)
+	writeJSON(w, status, body)
 }
 `},
 		},
@@ -225,14 +225,85 @@ func writeRogueReqError(w http.ResponseWriter, r *http.Request, err error) {
 			expect: "s/sessions.go:15: writeStoreError",
 		},
 		{
-			// StoreErrorBody is StoreErrorStatus with the envelope built; both are the one
-			// decision in core/api (storeErrorAnswer). Most module writers call the Body form.
-			name: "delegating through StoreErrorBody is clean",
-			want: 0,
+			// THE SHAPE OF THIRTY MAPPERS until olivaresai/olivares. It delegates, so the first
+			// rule is content; the reason of its 500 has no request id to be found by.
+			name: "a mapper that asks for the answer without its request is named",
+			want: 1,
 			files: map[string]string{"a/mapper.go": fmt.Sprintf(header, realImport) + `
 func writeStoreError(w http.ResponseWriter, err error) {
 	status, body, _ := api.StoreErrorBody(err)
 	writeJSON(w, status, body)
+}
+`},
+			expect: "a/mapper.go:14: writeStoreError: api.StoreErrorBody names no request",
+		},
+		{
+			// The same call with a longer name.
+			name: "a ForRequest form given the context of no request is named",
+			want: 1,
+			files: map[string]string{"a/mapper.go": fmt.Sprintf(header, "bg \"context\"\n\t"+realImport) + `
+func writeStoreError(w http.ResponseWriter, err error) {
+	status, body, _ := api.StoreErrorBodyForRequest(bg.Background(), err)
+	writeJSON(w, status, body)
+}
+`},
+			expect: "writeStoreError: api.StoreErrorBodyForRequest is given a context of no request",
+		},
+		{
+			// The Status forms log nothing: the third result is all that says the error is not a
+			// known one.
+			name: "a Status form whose third result is dropped is named",
+			want: 1,
+			files: map[string]string{"a/mapper.go": fmt.Sprintf(header, realImport) + `
+func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
+	status, msg, _ := api.StoreErrorStatusForRequest(r.Context(), err)
+	writeJSON(w, status, errorBody(msg))
+}
+`},
+			expect: "writeStoreError: api.StoreErrorStatusForRequest drops its third result",
+		},
+		{
+			// The second rule reads every function, not the mappers alone: a handler that asks
+			// inline loses the reason the same way.
+			name: "a handler that asks for the answer without its request is named",
+			want: 1,
+			files: map[string]string{"a/mapper.go": delegating, "a/handler.go": `package m
+
+import (
+	"net/http"
+
+	"` + canonicalPkg + `"
+)
+
+func handleList(w http.ResponseWriter, r *http.Request) {
+	status, body, _ := api.StoreErrorBody(nil)
+	writeJSON(w, status, body)
+}
+`},
+			expect: "a/handler.go:10: handleList: api.StoreErrorBody names no request",
+		},
+		{
+			// What a caller with an answer of its own does: it reads the third result, or hands
+			// all three on.
+			name: "a Status form whose third result is read or handed on is clean",
+			want: 0,
+			files: map[string]string{"a/mapper.go": delegating, "a/ask.go": `package m
+
+import (
+	"net/http"
+
+	"` + canonicalPkg + `"
+)
+
+func operationStatus(err error) (int, string, bool) { return api.StoreErrorStatus(err) }
+
+func writeOwnError(w http.ResponseWriter, r *http.Request, err error) {
+	if _, _, known := api.StoreErrorStatusForRequest(r.Context(), err); known {
+		writeStoreError(w, err)
+		return
+	}
+	api.LogRequestFailed(r.Context(), err)
+	writeJSON(w, http.StatusInternalServerError, errorBody("the report could not be built"))
 }
 `},
 		},
@@ -302,7 +373,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 			want: 1,
 			files: map[string]string{"a/mapper.go": delegating, "a/discard.go": fmt.Sprintf(header, realImport) + `
 func writeDiscardError(w http.ResponseWriter, err error) {
-	api.StoreErrorStatus(err)
+	api.StoreErrorBodyForRequest(api.RequestContext(w), err)
 	writeJSON(w, 418, errorBody("teapot"))
 }
 `},
@@ -315,8 +386,8 @@ func writeDiscardError(w http.ResponseWriter, err error) {
 			files: map[string]string{"a/mapper.go": delegating, "a/dead.go": fmt.Sprintf(header, realImport) + `
 func writeDeadError(w http.ResponseWriter, err error) {
 	if false {
-		status, msg, _ := api.StoreErrorStatus(err)
-		writeJSON(w, status, errorBody(msg))
+		status, body, _ := api.StoreErrorBodyForRequest(api.RequestContext(w), err)
+		writeJSON(w, status, body)
 	}
 	writeJSON(w, 418, errorBody("teapot"))
 }

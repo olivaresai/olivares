@@ -192,6 +192,10 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			if c, ok := req["start_cursor"].(string); ok {
 				listCursorSeen = c
+				if c == "cur-2" {
+					_, _ = io.WriteString(w, `{"results": [], "has_more": false, "next_cursor": null}`)
+					return
+				}
 			}
 			_, _ = io.WriteString(w, `{
 				"results": [

@@ -12,7 +12,13 @@
     "heading": "Componenti",
     "healthy": "Tutto funziona.",
     "healthyConfigured": "Tutto ciò che è configurato funziona. Non configurato: {{list}}.",
-    "attention": "Richiede attenzione: {{list}}."
+    "attention": "Richiede attenzione: {{list}}.",
+    "dataDirectory": {
+      "apart": "I server di questa installazione non condividono una sola directory dei dati. I file, gli accessi degli strumenti e le chiavi salvati su uno di essi mancano sugli altri.",
+      "inUse": "Un altro server usa ancora la directory dei dati. Le sessioni si avviano qui appena la rilascia.",
+      "unlocked": "Questo server non riesce a bloccare la directory dei dati. Le sessioni si avviano qui appena ci riesce. La causa è nel log del server.",
+      "guide": "Come condividerla"
+    }
   },
   "host": {
     "heading": "Sistema ospitante",
@@ -114,7 +120,10 @@
       "store": "Base di dati",
       "connectors": "Connettori",
       "ingest": "Ingestione dei dati",
-      "audit_spool": "Spool di audit"
+      "audit_spool": "Spool di audit",
+      "data_directory": "Directory dei dati condivisa",
+      "agents": "Agenti",
+      "mcp_servers": "Server MCP"
     },
     "status": {
       "operational": "Operativo",
@@ -122,7 +131,10 @@
       "degraded": "Degradato",
       "outage": "Disservizio"
     },
-    "refresh": "Aggiorna"
+    "refresh": "Aggiorna",
+    "openIncidents_one": "{{count}} incidente aperto",
+    "openIncidents_many": "{{count}} incidenti aperti",
+    "openIncidents_other": "{{count}} incidenti aperti"
   },
   "figures": {
     "live": "Sessioni attive",
@@ -134,6 +146,10 @@
     "disk": "Disco libero",
     "diskCaption": "di {{total}} su {{mount}}",
     "backup": "Ultimo backup",
+    "database": "Database",
+    "databaseDamaged": "Danneggiato",
+    "databaseIntact": "Nessun danno trovato",
+    "databaseUnchecked": "Non ancora controllato",
     "noBackup": "Ancora nessuno",
     "noBackupCaption": "Su questo server non è ancora stato eseguito alcun backup",
     "backupOld": "Più vecchio del tuo obiettivo di backup",

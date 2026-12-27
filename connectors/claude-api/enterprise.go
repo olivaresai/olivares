@@ -64,8 +64,10 @@ const (
 // enterpriseSummaryResponse is the verified envelope of GET
 // /v1/organizations/analytics/summaries. It returns one ActivitySummary per day in the
 // [starting_date, ending_date) window; extra future product splits are ignored.
+// Version 2026-10-21 of the API names the list data.
 type enterpriseSummaryResponse struct {
 	Summaries []enterpriseActivitySummary `json:"summaries"`
+	Data      []enterpriseActivitySummary `json:"data"`
 }
 
 // enterpriseActivitySummary is one per-day Enterprise Analytics activity roll-up.
@@ -165,6 +167,9 @@ func (s *Source) gatherEnterpriseAnalytics(ctx context.Context, sink sdk.Sink) e
 	var resp enterpriseSummaryResponse
 	if err := client.GetJSON(ctx, analyticsSummariesPath, q, &resp); err != nil {
 		return err
+	}
+	if len(resp.Summaries) == 0 {
+		resp.Summaries = resp.Data
 	}
 	if len(resp.Summaries) == 0 {
 		return nil // honest absence: freshness lag or no available day, never a zero roll-up

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -90,23 +91,33 @@ func TestDROffsiteScheduleResolvesSecretStreamsAndPrunes(t *testing.T) {
 	// HTTP is confined to this in-process transport test. The console and stored
 	// policy validation independently require HTTPS before any execution.
 	o := &drOffsite{Endpoint: remote.URL, Bucket: "recovery", CredentialRef: "store:dr/offsite", GFS: drGFS{KeepLast: 1}}
-	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC)); err != nil {
+	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC), false); err != nil {
+		t.Fatal(err)
+	}
+	<-read
+	deleteMu.Lock()
+	kept := slices.Clone(deleted)
+	deleteMu.Unlock()
+	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC), true); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(<-read); got != "bundle bytes" {
 		t.Fatalf("uploaded %q", got)
 	}
 	deleteMu.Lock()
+	if len(kept) != 0 {
+		t.Errorf("offsite retention ran while it was held back: %v", kept)
+	}
 	if len(deleted) != 1 || deleted[0] != "/recovery/old.drbundle" {
 		t.Errorf("offsite retention deleted foreign or undated objects: %v", deleted)
 	}
 	deleteMu.Unlock()
 	failUpload.Store(true)
-	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Now()); err == nil {
+	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Now(), true); err == nil {
 		t.Fatal("upload failure was hidden")
 	}
 	o.CredentialRef = "store:missing"
-	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Now()); err == nil {
+	if _, err := s.replicateScheduledBackup(ctx, o, path, time.Now(), true); err == nil {
 		t.Fatal("missing credentials were accepted")
 	}
 }

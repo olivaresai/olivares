@@ -32,7 +32,6 @@
     "thisSavedView": "这个保存的视图"
   },
   "workspaceRequired": {
-    "use": "使用 {{name}}",
     "choose": "选择工作区"
   },
   "names": {

@@ -110,7 +110,7 @@ export function EvidenceControls(_props: { filters: AuditFilters }) {
                 ? t('verify.noCheckpoints')
                 : t('verify.checkpoints', { count: report.checkpoints.count })}
             </p>
-            {report.checkpoints.status === 'failed' && (
+            {report.checkpoints.first_bad_seq > 0 && (
               <p>
                 {t('verify.checkpointBreak', {
                   seq: report.checkpoints.first_bad_seq,

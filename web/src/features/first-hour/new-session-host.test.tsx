@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 
 const mounts = vi.hoisted(() => ({ advanced: 0 }))

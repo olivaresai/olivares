@@ -8,7 +8,10 @@
     "unconfined": "Neste anfitrião as sessões não ficam confinadas à sua pasta: podem ler o que o utilizador do motor pode.",
     "refused": "Aqui não podem começar sessões: {{reason}}. Ative o Landlock e execute olivares doctor.",
     "native": "As sessões correm como processos deste anfitrião. Não foi encontrado um runtime de contentores, por isso aqui uma sessão não pode ir num contentor.",
-    "container": "As sessões correm como processos deste anfitrião por predefinição, e num contentor próprio quando uma sessão o pede."
+    "container": "As sessões correm como processos deste anfitrião por predefinição, e num contentor próprio quando uma sessão o pede.",
+    "mountsRefused": "Este anfitrião recusa as montagens só de leitura de uma sessão ({{reason}}), por isso só o Landlock a impede de alterar o que não pode escrever. Com duas ou mais pessoas neste servidor, nenhuma sessão é iniciada.",
+    "mountsUnanswered": "O motor não conseguiu experimentar as montagens só de leitura de uma sessão ({{reason}}): até conseguir, nenhuma sessão começa.",
+    "processViewRefused": "Este anfitrião não dá a uma sessão uma vista apenas dos seus próprios processos ({{reason}}): com duas ou mais pessoas neste servidor, nenhuma sessão, terminal ou sessão SFTP começa."
   },
   "ceilings": {
     "name": "Limites das sessões",
@@ -100,5 +103,12 @@
     "unknown": "Os bloqueios não podem ser listados a partir desta vista do registo.",
     "by": "{{point}} · {{actor}}",
     "unnamed": "Uma chamada de ferramenta que o registo não nomeia"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "Neste servidor ainda não podem começar sessões",
+    "noSession": "O motor não conseguiu preparar aqui aquilo de que uma sessão precisa ({{reason}}).",
+    "secondPersonTitle": "Com duas ou mais pessoas, nenhuma sessão começa neste servidor",
+    "secondPerson": "O seu anfitrião recusa o que separa os programas de uma pessoa dos de outra ({{reason}}), por isso nenhuma sessão, terminal ou sessão SFTP começa.",
+    "remedy": "Para o permitir: {{remedy}}."
   }
 }

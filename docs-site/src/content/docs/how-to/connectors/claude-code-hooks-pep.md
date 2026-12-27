@@ -1,132 +1,117 @@
 ---
 title: "Claude Code hooks & enforcement (the PEP)"
 description: >-
-  The governance half of the Claude Code connector: hooks observed by default,
-  and an opt-in policy enforcement point that answers PreToolUse /
-  PermissionRequest hooks with deny or ask: every gate recorded as a finding.
+  A short list of rules that the Claude Code connector answers by itself: refuse a tool call, or ask
+  the person who uses Claude Code.
 sidebar:
   order: 5
 ---
 
-[Connect Claude Code](/how-to/connect-claude-code/) wires the *observation*
-half: OTLP telemetry in, access edges out. This page is the **governance
-half**: Claude Code's **hooks** report tool decisions to the connector, and an
-opt-in **policy enforcement point (PEP)** turns that channel into a gate: the
-connector answers a matching `PreToolUse` / `PermissionRequest` hook with a
-`permissionDecision` of `deny` or `ask`, and records every gate as a finding.
+This page is for a Claude Code that a person starts outside Olivares AI. The connector `claude` can
+answer its hooks from a short list of rules. Every edition has it.
 
-The default is deliberately **read-first**: with no enforcement policy
-configured, hooks are *observed, never gated*. Enforcement is a named,
-explicit opt-in, and an invalid policy **fails at startup**: the connector
-will not run silently ungoverned.
+There is a second way, the hook `olivares claude-hook`:
 
-## How the hook channel works
-
-The connector's OTLP/HTTP receiver (loopback `127.0.0.1:4318` by default)
-also serves the hook endpoint at `hook_path` (default **`/hooks`**). On the
-developer machine, Claude Code's hook configuration posts its hook events to
-that loopback endpoint: the exact hook settings syntax belongs to Claude
-Code's own documentation; what this product owns is the receiver and the
-policy below.
-
-Hook events and OTLP telemetry about the same tool call are **correlated**
-(the `correlation_window`, default 5s, holds one side waiting for the other),
-so a gated action and its telemetry land as one coherent story, not two
-disconnected records. A session that keeps hooking but goes OTLP-silent
-beyond `silence_threshold` (default 2m) is flagged as a telemetry gap: the
-anti-evasion signal.
-
-## Turning on enforcement
-
-Add an `enforcement` policy to the source's config
-(`OLIVARES_SOURCES_CONFIG`):
-
-```json
-{
-  "sources": [{
-    "name": "claude",
-    "kind": "claude",
-    "tenant": "<tenant-id>",
-    "config": {
-      "enforcement": "{\"rules\":[{\"tool\":\"Bash\",\"decision\":\"ask\",\"reason\":\"shell needs a human\"},{\"resource_kind\":\"file\",\"mode\":\"write\",\"decision\":\"deny\"}]}"
-    }
-  }]
-}
-```
-
-Rules match on the tool name and/or the resource kind and access mode; the
-decision is `deny` or `ask` (escalate to the human in the session). Matching
-`PreToolUse` / `PermissionRequest` hooks get that decision back as Claude
-Code's `permissionDecision`; everything else passes through observed. Each
-gate is recorded as a **finding**, so the enforcement trail is queryable, not
-folklore.
-
-:::note[The kill switch outranks everything]
-If the estate (or the specific agent) is under an
-[emergency stop](/how-to/cookbook/kill-switch-drill/), `claude.tool.use` is
-killed at the governance layer regardless of this policy: the stop gate is
-checked before any per-tool rule, and it fails closed.
-:::
-
-## Fleet posture: managed settings, observed
-
-Enforcement at the hook is one layer. The fleet-wide layer is Claude Code's
-**managed settings** file, which the `managed-settings` source observes
-read-only:
-
-```json
-{
-  "sources": [{
-    "name": "fleet-policy",
-    "kind": "managed-settings",
-    "tenant": "<tenant-id>",
-    "config": {
-      "config_path": "/etc/claude-code/managed-settings.json",
-      "expected_policy": "{…governance-authored intent…}"
-    }
-  }]
-}
-```
-
-| Key | Default | Meaning |
+| | The connector (this page) | The hook `olivares claude-hook` |
 |---|---|---|
-| `config_path` | `/etc/claude-code/managed-settings.json` (Linux) | the host's live managed-settings file (macOS: `/Library/Application Support/ClaudeCode/…`) |
-| `scope` | OS hostname | attribution scope (host id / distribution name) |
-| `expected_policy` | - | optional authored intent; when set, the connector reports **drift** (permitted-policy vs observed-config). Empty = observe-only |
+| Who decides | The rules of the connector, the same for everyone. | The server, for the person who uses Claude Code. |
+| What each person needs | The hook in the settings of Claude Code. | A token and two variables. |
+| Approvals and the kill switch | It does not use them. | It uses them. |
+| When nothing answers | The tool runs, unless the hook says `"onFailure": "block"`. | The tool does not run. |
 
-Related opt-in observers on the `claude` source: `managed_mcp_path` (models
-the managed-MCP allowlist's eval order and flags name-only allow entries) and
-`sandbox_path` (posture findings on the sandbox lockdown settings), both
-read-only, both off until pointed at a file.
+For a team, choose the second way. The steps are in
+[Integrate Claude Code](/how-to/integrations/claude-code/). Do not combine the two: the file that the
+second way installs turns off the hooks that people add.
 
-## What you'll see in the console
+## Turn it on
 
-**Managed policy** is the authoring and truth-loop surface: the
-policy you intend, the configuration hosts actually carry, and the drift
-between them. Gates and telemetry-gap findings land in **Security**; the
-session itself stays visible in **Sessions**:
+1. Add the connector `claude`, as in [Integrate Claude Code](/how-to/integrations/claude-code/).
+2. Edit the connector and select **Add setting**. The setting is `enforcement`, and its value is your
+   rules:
 
-<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="The Managed policy view: policy authoring and fleet posture in one place." />
-<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="The Managed policy view: policy authoring and fleet posture in one place." />
+   ```json
+   {
+     "rules": [
+       { "tool": "Bash", "decision": "ask", "reason": "A person decides on shell commands" },
+       {
+         "resource_kind": "file",
+         "mode": "write",
+         "decision": "deny",
+         "reason": "This computer only reads"
+       }
+     ]
+   }
+   ```
+
+3. Select **Save connector**. If the rules are not correct, the connector does not start and its
+   **Status** is **Failed**.
+4. Add the hook to `settings.json` in the folder `~/.claude` for one person. For everyone on the
+   computer, add it to the managed settings file, `/etc/claude-code/managed-settings.json` on Linux.
+
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         {
+           "hooks": [
+             {
+               "type": "http",
+               "url": "http://127.0.0.1:4318/hooks",
+               "timeout": 10,
+               "onFailure": "block"
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+`onFailure` needs Claude Code 2.1.295 or later. Without it, the tool runs when the connector does not
+answer. If the connector has an `auth_token`, the hook must send it. See
+[HTTP hook fields](https://code.claude.com/docs/en/hooks#http-hook-fields) in the documentation of
+Claude Code.
+
+If you configure the connectors in the file of `OLIVARES_SOURCES_CONFIG`, write the rules as one string
+in `config.enforcement`.
+
+## The rules
+
+The first rule that matches decides. If none matches, Claude Code continues with its own permissions.
+
+| Field | What it holds |
+|---|---|
+| `tool` | The name of a tool, or its start and `*`: `Bash`, `mcp__*`. |
+| `resource_kind` | What the tool touches: `file`, `shell`, `http.url`, `web.search`, `mcp.tool` or `agent.task`. |
+| `mode` | `read` or `write`. Only the tools for files and for the web have one. |
+| `decision` | `deny` or `ask`. With `ask`, Claude Code asks the person who uses it. |
+| `reason` | The text that Claude Code shows. |
+
+A field that you leave out of a rule matches everything. Only `decision` is required.
+
+## What you see in the console
+
+An administrator opens the session in **Sessions** and finds each `deny` and `ask` under **Checks**.
+The same list says when a session still calls the hook but has stopped sending its telemetry for 2
+minutes. Olivares AI Engineer also collects these findings in **Security**.
+
+## Watch the settings files
+
+Three settings only read files on the computer of the server and report what they find:
+
+| Connector | Setting | What it reports |
+|---|---|---|
+| `managed-settings` | `config_path` | The managed settings file is missing, cannot be read, or differs from `expected_policy`. |
+| `claude` | `managed_mcp_path` | An MCP server is allowed only by its name. |
+| `claude` | `sandbox_path` | The sandbox settings let a command run outside the sandbox. |
+
+The reports appear in **Security**, a page of Olivares AI Engineer. Olivares AI Community has no page for
+them. Olivares AI Engineer also checks and writes the managed settings file from the console, in
+**Managed policy**.
 
 ## Limits
 
-- **The PEP gates what hooks report.** A host whose hooks are not configured
-  is not gated: pair the fleet with the
-  [managed-settings observer](#fleet-posture-managed-settings-observed) so
-  absence is visible, and with the
-  [kernel backstop](/how-to/connectors/ebpf-tetragon/) so it is not blind.
-- **`ask` defers to a human in the session**: it is friction, not a lock.
-  `deny` is the lock.
-- **Subprocesses are out of scope here** (hooks fire for Claude Code's own
-  tool calls); see the
-  enterprise OTel page (Olivares AI Business) for what the
-  telemetry env does and does not reach.
-
-## Related
-
-- [Connect Claude Code](/how-to/connect-claude-code/): the observation half.
-- Enterprise OTel for Claude Code (Olivares AI Business):
-  fleet telemetry, labels, tracing.
-- [Govern and approve](/how-to/govern-and-approve/): the authorization model
-  the PEP plugs into.
+- The rules reach only a Claude Code that has the hook in its settings. People can remove it from their
+  own file, but not from the managed settings file.
+- A rule sees the tool call, not what a program does after Claude Code starts it. To keep an agent
+  inside a folder, start the session in Olivares AI.

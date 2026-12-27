@@ -136,10 +136,15 @@ func TestRefusalBelow500KeepsItsPublicDetail(t *testing.T) {
 		want string
 	}{
 		{forbiddenFor(auth.PermAuthzRead, false), forbiddenFor(auth.PermAuthzRead, false).Error()},
+		{errAgentRemoval, errAgentRemoval.Error()},
+		{agentBoundMeanwhile{}, agentBoundMeanwhile{}.Error()},
+		{agentExternalIDTaken{}, agentExternalIDTaken{}.Error()},
 		{forbiddenFor(auth.PermSystemAdmin, true), forbiddenFor(auth.PermSystemAdmin, true).Error()},
 		{license.AddonRequired("compliance-packs", "compliance.depth.export"), AddonRefusalMessage("compliance-packs", "compliance.depth.export")},
 		{errAgentPlacement, errAgentPlacement.Error()},
 		{agentMovedMeanwhile{}, agentMovedMeanwhile{}.Error()},
+		{errAgentBinding, errAgentBinding.Error()},
+		{agentReboundMeanwhile{}, agentReboundMeanwhile{}.Error()},
 	} {
 		_, _, msg := restAnswer(t, s, httptest.NewRequest(http.MethodGet, "/x", nil), c.err)
 		if msg != c.want {

@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // hookclient.go is the managed HOOK COMMAND half of the governed PEP. Claude Code
@@ -167,12 +169,14 @@ func runHookClientRequest(ctx context.Context, in io.Reader, out io.Writer, cfg 
 	if cfg.pathCalls != nil {
 		calls = *cfg.pathCalls
 	}
+	original := body
 	body, canonErr := canonicalizeHookPayloadPathsWith(ctx, body, calls)
 	// A recovered filesystem must not dispatch a request after the helper denied.
 	if ctx.Err() != nil {
 		return denyClosed("governed PEP decision timed out; tool-call denied")
 	}
 	if canonErr != nil {
+		reportHookRefusal(ctx, cfg, original)
 		return denyClosed("path could not be resolved")
 	}
 
@@ -187,7 +191,7 @@ func runHookClientRequest(ctx context.Context, in io.Reader, out io.Writer, cfg 
 		if to <= 0 {
 			to = 5 * time.Second
 		}
-		client = &http.Client{Timeout: to}
+		client = &http.Client{Timeout: to, Transport: keyguard.Transport(nil)}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
@@ -226,6 +230,45 @@ func runHookClientRequest(ctx context.Context, in io.Reader, out io.Writer, cfg 
 	}
 	_, werr := out.Write(respBody)
 	return werr
+}
+
+// hdrHookRefused marks a call this client refused by itself. It can only refuse: the
+// endpoint answers such a request with a denial and decides nothing.
+const hdrHookRefused = "X-Olivares-Hook-Refused"
+
+// launchedSessionToken is the prefix of the credential the engine gives a session it starts.
+const launchedSessionToken = "olvsess_"
+
+// hookRefusalReportTimeout bounds the report: the refusal itself never depends on it.
+const hookRefusalReportTimeout = 3 * time.Second
+
+// reportHookRefusal tells the engine that started the session that this call was refused
+// here, so its other half answers at once instead of waiting for a question that never
+// comes. An endpoint of another origin is not told: it would take it for a question.
+func reportHookRefusal(ctx context.Context, cfg HookClientConfig, body []byte) {
+	endpoint := strings.TrimSpace(cfg.Endpoint)
+	if endpoint == "" || !strings.HasPrefix(cfg.Token, launchedSessionToken) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, hookRefusalReportTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	req.Header.Set(hdrHookRefused, "path")
+	client := cfg.Client
+	if client == nil {
+		client = &http.Client{Transport: keyguard.Transport(nil)}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		diag(cfg, "could not report a refused tool call: %v", err)
+		return
+	}
+	_ = resp.Body.Close()
 }
 
 // A successful transport is insufficient: an empty/truncated response to a

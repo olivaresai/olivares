@@ -27,7 +27,7 @@ func loadMemoryPortabilityKey(dataDir string, opts ...keyLoadOption) (loadedSign
 	switch {
 	case statErr == nil:
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-			return loadedSigningKey{}, fmt.Errorf("memory portability key must be an owner-only regular file (0600)")
+			return loadedSigningKey{}, fmt.Errorf("memory portability key %s must be an owner-only regular file (0600); repair it with: %s", path, secure.RepairCommand(path, 0o600))
 		}
 		key, err = secure.LoadSigningKey(path)
 	case os.IsNotExist(statErr) && !applyKeyLoadOptions(opts).noMint:

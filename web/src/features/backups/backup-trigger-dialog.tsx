@@ -22,6 +22,7 @@ import { PassphraseStrength } from '@/components/ui/passphrase-strength'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { passphraseBelowFloor } from '@/lib/passphrase'
 import { drApi, drKeys } from './api'
 import { JobProgress } from './job-progress'
@@ -38,6 +39,7 @@ export function BackupTriggerDialog({
   onCloseAutoFocus,
 }: BackupTriggerDialogProps) {
   const { t } = useTranslation('backups')
+  const kept = useKeptForm('backup')
   const [notes, setNotes] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [jobId, setJobId] = useState<string | null>(null)
@@ -51,7 +53,10 @@ export function BackupTriggerDialog({
       }),
     invalidateKeys: [drKeys.backups(), drKeys.jobs()],
     successMessage: t('trigger.started'),
-    onDone: (data) => setJobId(data.job_id),
+    onDone: (data) => {
+      kept.forget()
+      setJobId(data.job_id)
+    },
   })
 
   const close = () => {
@@ -76,6 +81,7 @@ export function BackupTriggerDialog({
           <div className="flex flex-col gap-4">
             <Field label={t('trigger.notes')} htmlFor="backup-notes">
               <Textarea
+                kept={kept.field('notes')}
                 id="backup-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}

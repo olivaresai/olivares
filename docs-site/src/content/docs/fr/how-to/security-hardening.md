@@ -16,7 +16,7 @@ confiance et pourquoi la posture est ce qu'elle est. Cette page est le *comment*
 :::note[Défensif par conception]
 Olivares AI est un produit défensif. Il vous aide à **gouverner votre propre estate** ; ce n'est pas
 un framework de commandement et contrôle et il ne scanne les credentials de personne d'autre. Lire
-l'access map est une action privilégiée, cloisonnée par tenant et **auditée** (rôle editor et au-dessus,
+l'access map est une action privilégiée, cloisonnée par tenant et **auditée** (rôle admin et au-dessus,
 jamais le viewer le plus bas). Ce guide durcit le déploiement — il ne vous apprend pas à cartographier un
 estate qui ne vous appartient pas.
 :::
@@ -28,9 +28,9 @@ Une installation neuve est sécurisée par défaut. Le travail ici consiste surt
 | Par défaut | Conservez-le car | Action opérateur |
 |---|---|---|
 | **Pas de credentials par défaut** | Le piège n°1 du self-hosted. Le premier démarrage émet un **jeton de configuration à usage unique** ; vous créez le premier administrateur avec lui. | Lisez le jeton dans la sortie de démarrage (ou les logs du conteneur), créez l'admin, après quoi il est consommé. N'incorporez jamais un credential dans une image. |
-| **TLS activé par défaut** | Les canaux collector→core et user→panel transportent des métadonnées sensibles. | Laissez le TLS activé. `--insecure` (texte clair) est réservé au **développement sur localhost** — jamais sur un bind exposé. |
+| **TLS activé par défaut** | Les canaux collector→core et user→panel transportent des métadonnées sensibles. | Laissez le TLS activé. `--insecure` (texte clair) est réservé au **développement sur localhost** — jamais sur un bind exposé. Derrière un proxy qui termine TLS, un conteneur peut servir du HTTP non chiffré sur un réseau que seul le proxy partage ([comment faire](/fr/how-to/docker-deployment/#le-proxy-sexécute-dans-un-conteneur)). |
 | **La liaison n'est pas la protection** | Le moteur se lie à **toutes les interfaces** par défaut : c'est un serveur. Ce qui le protège, c'est TLS activé, aucun identifiant par défaut et un token de configuration à usage unique — rien de tout cela ne dépend de la liaison. | Restreignez-la **délibérément** quand vous le souhaitez : `--listen 127.0.0.1:8443` pour le binaire, `OLIVARES_BIND=127.0.0.1` pour la stack Compose. Placez devant votre propre ingress/TLS pour un certificat que les navigateurs acceptent et un nom d'hôte utilisable par les passkeys — voir [self-hosting](/fr/how-to/self-hosting/). |
-| **Pas de telemetry-home** | Un outil de sécurité qui téléphone à la maison est une responsabilité. | Aucune action — le moteur ne fait aucun appel sortant obligatoire au démarrage. En mode air-gapped, l'egress est nul. |
+| **Pas de telemetry-home** | Un outil de sécurité qui téléphone à la maison est une responsabilité. | Aucune action. Avec Olivares AI Engineer ou Olivares AI Business acheté en ligne, laissez `licenses.olivares.ai` accessible : le serveur y renouvelle sa licence au cours de la première minute environ après chaque démarrage. |
 
 Chaque écart dangereux par rapport aux valeurs par défaut est un **opt-in nommé et explicite** (par
 exemple le drapeau texte-clair de développement, ou l'autorisation d'un rôle de base de données
@@ -128,14 +128,7 @@ tag mutable.
   SIEM ou store WORM conserve une copie immuable qui re-vérifie la chaîne hors ligne. La
   copie hors-machine est le véritable contrôle contre un hôte entièrement compromis — voir
   transférer l'audit vers Splunk (Olivares AI Business).
-- **Pas de télémétrie obligatoire ni d'appel sortant vers l'éditeur par défaut.** Le data plane
-  (les collectors) s'exécute toujours sur votre infrastructure, et l'access map stocke des
-  **relations, jamais de payloads, de secrets ou de PII** — la donnée minimale est une propriété
-  du fil, pas un réglage. Ne franchit votre périmètre que ce que **vous** configurez à cette fin :
-  les appels à vos API de modèles, les sorties SIEM/webhook que vous raccordez (dont l'export
-  hors-machine ci-dessus) et, si vous en provisionnez un, un fournisseur externe d'embeddings.
-  C'est l'argument structurel pour la résidence des données, le RGPD et l'exploitation air-gapped ;
-  il décrit l'architecture et votre configuration, **ce n'est pas une garantie**.
+- **Savoir ce qui quitte votre réseau.** Les collecteurs tournent sur votre infrastructure, et la carte des accès conserve des **relations, jamais de contenus, de secrets ni de données personnelles**. Il n'y a pas de télémétrie obligatoire. Olivares AI Community n'appelle jamais Olivares AI. Olivares AI Engineer et Olivares AI Business achetés en ligne renouvellent leur licence auprès de `licenses.olivares.ai`, et un contrat Olivares AI Enterprise peut inclure une licence qui ne demande aucun appel. [Ce qui quitte votre réseau](/fr/explanation/security/security-model/#auto-hébergé--le-client-décide-de-ce-qui-franchit-son-périmètre) donne tous les cas. Cela décrit l'architecture et votre configuration ; **ce n'est pas une garantie**.
 
 ## Voir aussi
 

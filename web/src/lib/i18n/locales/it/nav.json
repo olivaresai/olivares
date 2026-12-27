@@ -321,9 +321,11 @@
       "checking": "Verifica del motore in corso",
       "ready": "Motore pronto",
       "unreachable": "Motore non raggiungibile",
+      "damaged": "Database danneggiato",
       "offline": "Offline dalle {{time}}",
       "line": {
         "unreachable": "Il motore non è raggiungibile. Ciò che vedi è stato caricato prima; le azioni sono disattivate finché non risponde.",
+        "damaged": "Il database del server è danneggiato. Un amministratore deve arrestare il server, conservare una copia del file del database e ripristinare l’ultimo backup integro.",
         "offline": "Sei offline. Ciò che vedi è stato caricato prima; le azioni sono disattivate finché non torni online."
       },
       "actionOff": {

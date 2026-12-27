@@ -25,10 +25,9 @@ func TestSurfacesAsOfStampsEveryRow(t *testing.T) {
 // TestLifecycleReferenceFamilies pins the full materialized registry: every non-exempt
 // family in registry order, with its deterministic display label (the table asserts ALL
 // of them — a humanizer regression must fail loudly, never relabel a model silently),
-// its published deprecation date/replacement, and the to-confirm surface sets restated
-// from the verified comments ("Bedrock" ⇒ both modeled bedrock gateways).
+// its published deprecation date/replacement, how many surfaces have a date, and the
+// surfaces still to confirm.
 func TestLifecycleReferenceFamilies(t *testing.T) {
-	bedrocks := []model.Gateway{model.GatewayBedrockLegacy, model.GatewayBedrockMantle}
 	want := []struct {
 		modelID      string
 		displayName  string
@@ -37,19 +36,20 @@ func TestLifecycleReferenceFamilies(t *testing.T) {
 		perSurface   int
 		toConfirm    []model.Gateway
 	}{
-		{"claude-opus-4-1", "Claude Opus 4.1", "2026-06-05", "claude-opus-4-8", 3, []model.Gateway{model.GatewayVertex}},
+		{"claude-opus-4-5", "Claude Opus 4.5", "2026-11-23", "claude-opus-5-6", 5, nil},
+		{"claude-sonnet-4-5", "Claude Sonnet 4.5", "2026-09-30", "claude-sonnet-5-6", 5, nil},
+		{"claude-opus-4-1", "Claude Opus 4.1", "2026-06-05", "claude-opus-4-8", 4, []model.Gateway{model.GatewayVertex}},
 		{"claude-opus-4-2025", "Claude Opus 4", "2026-04-14", "claude-opus-4-8", 3, []model.Gateway{model.GatewayVertex}},
 		{"claude-opus-4-0", "Claude Opus 4", "2026-04-14", "claude-opus-4-8", 3, []model.Gateway{model.GatewayVertex}},
-		{"claude-sonnet-4", "Claude Sonnet 4", "2026-04-14", "claude-sonnet-4-6", 4, bedrocks},
+		{"claude-sonnet-4", "Claude Sonnet 4", "2026-04-14", "claude-sonnet-5-5", 5, nil},
 		{"claude-mythos-preview", "Claude Mythos (preview)", "2026-06-09", "claude-mythos-5", 3, nil},
-		{"claude-3-7-sonnet", "Claude 3.7 Sonnet", "2025-10-28", "claude-sonnet-4-6", 3, nil},
-		{"claude-3-5-haiku", "Claude 3.5 Haiku", "2025-12-19", "claude-haiku-4-5-20251001", 3,
-			[]model.Gateway{model.GatewayBedrockLegacy, model.GatewayBedrockMantle, model.GatewayVertex}},
-		{"claude-3-haiku", "Claude 3 Haiku", "2026-02-19", "claude-haiku-4-5-20251001", 3, nil},
-		{"claude-3-opus", "Claude 3 Opus", "2025-06-30", "claude-opus-4-8", 3, nil},
-		{"claude-3-5-sonnet", "Claude 3.5 Sonnet", "2025-08-13", "claude-sonnet-4-6", 3, nil},
-		{"claude-3-sonnet", "Claude 3 Sonnet", "2025-01-21", "claude-sonnet-4-6", 3, nil},
-		{"claude-2.", "Claude 2", "", "", 3, nil},
+		{"claude-3-7-sonnet", "Claude 3.7 Sonnet", "2025-10-28", "claude-sonnet-5-5", 5, nil},
+		{"claude-3-5-haiku", "Claude 3.5 Haiku", "2025-12-19", "claude-haiku-4-5-20251001", 4, []model.Gateway{model.GatewayBedrockLegacy}},
+		{"claude-3-haiku", "Claude 3 Haiku", "2026-02-19", "claude-haiku-4-5-20251001", 5, nil},
+		{"claude-3-opus", "Claude 3 Opus", "2025-06-30", "claude-opus-4-8", 4, nil},
+		{"claude-3-5-sonnet", "Claude 3.5 Sonnet", "2025-08-13", "claude-sonnet-5-5", 5, nil},
+		{"claude-3-sonnet", "Claude 3 Sonnet", "2025-01-21", "claude-sonnet-5-5", 4, nil},
+		{"claude-2.", "Claude 2", "2025-01-21", "claude-opus-4-8", 3, nil},
 	}
 
 	got := LifecycleReference()
@@ -99,16 +99,14 @@ func TestLifecycleReferenceFamilies(t *testing.T) {
 // a lifecycle for a still-active id.
 func TestLifecycleReferenceSkipsExempt(t *testing.T) {
 	for _, f := range LifecycleReference() {
-		if f.ModelID == "claude-sonnet-4-5" || f.ModelID == "claude-sonnet-4-6" {
+		if f.ModelID == "claude-sonnet-4-6" {
 			t.Errorf("exempt carve-out %q materialized as a lifecycle family", f.ModelID)
 		}
 	}
 }
 
-// TestLifecycleReferenceSonnet4Detail pins the one family with verified per-surface
-// divergence end-to-end: the Anthropic-operated 2026-06-15 dates, the later Vertex
-// date, and the two explicit bedrock to-confirm surfaces (date NOT published — the
-// matrix must render "to-confirm", never "never retires" and never a fabricated date).
+// TestLifecycleReferenceSonnet4Detail pins one family with three operators' dates
+// end-to-end: Anthropic's 2026-06-15 on its three surfaces, Google's and AWS's.
 func TestLifecycleReferenceSonnet4Detail(t *testing.T) {
 	var fam LifecycleFamily
 	for _, f := range LifecycleReference() {
@@ -125,19 +123,14 @@ func TestLifecycleReferenceSonnet4Detail(t *testing.T) {
 		model.GatewayDirect:            "2026-06-15",
 		model.GatewayFoundry:           "2026-06-15",
 		model.GatewayVertex:            "2026-09-14",
+		model.GatewayBedrockLegacy:     "2026-10-14",
 	}
 	if len(fam.PerSurface) != len(wantDates) {
-		t.Fatalf("sonnet-4 PerSurface = %v, want the 4 verified surfaces", fam.PerSurface)
+		t.Fatalf("sonnet-4 PerSurface = %v, want the 5 surfaces that served it", fam.PerSurface)
 	}
 	for _, sd := range fam.PerSurface {
 		if wantDates[sd.Surface] != sd.RetiresOn {
 			t.Errorf("sonnet-4 %q retires_on = %q, want %q", sd.Surface, sd.RetiresOn, wantDates[sd.Surface])
-		}
-	}
-	// The bedrock surfaces must be to-confirm, NOT in PerSurface (no date exists).
-	for _, sd := range fam.PerSurface {
-		if sd.Surface == model.GatewayBedrockLegacy || sd.Surface == model.GatewayBedrockMantle {
-			t.Errorf("sonnet-4 bedrock surface %q has a PerSurface date %q — the authority published none", sd.Surface, sd.RetiresOn)
 		}
 	}
 }
@@ -173,7 +166,7 @@ func TestParamDeprecationReference(t *testing.T) {
 			t.Errorf("Params[%d] = %q, want %q", i, ref.Params[i], p)
 		}
 	}
-	if ref.Affected != "Opus 4.7+, Fable/Mythos 5" {
+	if ref.Affected != "Claude 4.7 and later, Claude Mythos Preview" {
 		t.Errorf("Affected = %q, want the finding-title vocabulary", ref.Affected)
 	}
 	if ref.HTTPStatus != 400 {
@@ -183,7 +176,7 @@ func TestParamDeprecationReference(t *testing.T) {
 		t.Errorf("AsOf = %q, want %q", ref.AsOf, LifecycleAsOf())
 	}
 	// Coherence with the per-id evaluator: each named generation actually rejects.
-	for _, id := range []string{"claude-opus-4-7", "claude-fable-5", "claude-mythos-5"} {
+	for _, id := range []string{"claude-opus-4-7", "claude-sonnet-5", "claude-haiku-5-5", "claude-fable-5", "claude-mythos-preview"} {
 		if !RejectsSamplingParams(id) {
 			t.Errorf("RejectsSamplingParams(%q) = false; the descriptor names it as affected", id)
 		}

@@ -111,6 +111,12 @@ type Config struct {
 	// caller bootstrap state before genesis commits; an error aborts initialization.
 	// Existing estates retain their explicit writer-upgrade and drain requirements.
 	InitializeDirectoryWriter func() error
+	// DirectoryChanged, when set, is told the tenants whose directory a transaction changed (a
+	// role, a membership, a group, an exclusion or an agent), or whose departments it changed,
+	// moved or deleted, once its commit was sent, also when the commit's outcome is unknown. It
+	// runs on the writer's own goroutine, so it must answer at once and leave what it starts to
+	// another. Another node's changes are not told here.
+	DirectoryChanged func(tenants []model.TenantID)
 	// SignEvent, when set, signs every appended audit event (see AuditEventSigner).
 	// The composition root injects the core/audit signer here so the ledger is
 	// tamper-evident per event, not only at the periodic checkpoints. nil disables

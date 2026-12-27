@@ -21,6 +21,7 @@ import { Notice } from '@/components/ui/notice'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { networkErrorText } from '@/lib/api/network-error-text'
 import { queryKeys } from '@/lib/api/query'
+import { proxyRefusalText, remedyText } from '@/lib/api/remedy'
 import type { Whoami } from '@/lib/api/types'
 import { useAuth } from '@/lib/auth/context'
 import { consoleReturnPath } from '@/lib/auth/return-path'
@@ -156,16 +157,17 @@ export function LoginPage() {
   if (serverInfo.data?.setup_required) return <Navigate to="/setup" />
   if (status === 'authenticated') return <Navigate {...destination()} />
 
-  // Only a refusal of the credentials says they are wrong: a server that failed
-  // never judged them, and an account bound to its organization's sign-in is
-  // told where to sign in instead.
+  // Only a refusal of the credentials says they are wrong: a server that failed, or that
+  // does not trust the reverse proxy in front of it, never judged them, and an account
+  // bound to its organization's sign-in is told where to sign in instead.
   const failure = mutation.error
   const submitError =
-    failure instanceof ApiError
+    proxyRefusalText(failure, t) ??
+    (failure instanceof ApiError
       ? failure.isLockedOut
         ? t('login.lockedOut')
         : failure.isServerError
-          ? t('errors:serverError.description')
+          ? (remedyText(failure, t) ?? t('errors:serverError.description'))
           : failure.code === 'sso_required'
             ? t('login.passkeySsoRequired')
             : t(usernameLogin ? 'login.invalidIdentifier' : 'login.invalid')
@@ -173,7 +175,7 @@ export function LoginPage() {
         ? failure instanceof NetworkError
           ? networkErrorText(t).line
           : t('errors:network.title') // a non-API failure, not bad creds
-        : null
+        : null)
 
   return (
     <AuthShell>

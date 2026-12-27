@@ -71,12 +71,12 @@ description: >-
 | `claude-console` | Claude 组织 IAM → SSO/SCIM 态势 findings（身份名册 + source） | Olivares AI Business: Identity & Scale;  |
 | `claude-wif` | Anthropic 非人类身份 / 工作负载身份名册 + 允许范围 edges | Olivares AI Business: Identity & Scale; 建模运营方声明的 federation；标记静态 key 隐患 |
 | `claude-managed-agents` | Claude managed-agents 清单 + thread event（webhook receiver + GET poller） | 流式 source（`poll_seconds: 0`）；离线时为空操作 |
-| `claude-projects` | Claude Organization Projects 清单（membership / API key）+ 运维方声明的 project policy | Admin API 只读；离线时为空操作 |
+| `claude-projects` | Claude Organization Projects 清单（membership / API key）+ 运维方声明的 project policy | 此版本无法与 Anthropic 的公开 API 配合使用；计划重写。Admin API 只读；离线时为空操作 |
 | `claude-apps-gateway` | Claude apps-gateway 态势、声明的 model grant 与审计事件 ingest → topology + finding | 读取既有 `gateway.yaml` 与可选 JSONL 审计导出 |
-| `claude-batch` | Anthropic Message Batches + Files API 清单、batch policy 执行、upload retention expiry | 绝不读取 payload 或文件内容；无 admin key 时给出诚实的 offline finding |
-| `claude-routines` | Claude Code Routines（scheduled trigger）清单 → edge + cadence/review finding | 仅 GET；prompt 内容只做哈希；流式（`poll_seconds: 0`） |
+| `claude-batch` | Anthropic Message Batches + Files API 清单、batch 行数上限、upload retention expiry | 绝不读取 payload 或文件内容。`admin_key` 需要该 workspace 的 Claude API 密钥：Admin 密钥无法列出 batch 或文件 |
+| `claude-routines` | Claude Code Routines（scheduled trigger）清单 → edge + cadence/review finding | Anthropic 目前只记录了如何启动 routine，没有可列出它们的公开 API。仅 GET；prompt 内容只做哈希；流式（`poll_seconds: 0`） |
 | `cowork` | Claude Cowork OTLP/HTTP 日志 receiver → activity evidence | 进程外插件（隔离 OTel-proto 依赖） |
-| `cowork-analytics` | Claude Cowork engagement analytics | 进程内（仅 modelprovider client） |
+| `cowork-analytics` | Claude Cowork engagement analytics，取最近一个数据就绪的日期 | 需要具有 `read:analytics` 权限的 Claude Enterprise 密钥 |
 | `codex` | OpenAI Codex 成本样本、usage/auth/admin-audit 证据、adoption finding | Admin API 只读；销售门控表面降级为态势 finding |
 | `cursor` | Cursor Admin API 计费成本、team audit log、member inventory、budget posture | 套餐门控的 `403`/`404` 降级为 finding，绝不导致失败 |
 
@@ -445,6 +445,8 @@ minimal-data：它携带 source 的 ACL 与来源（绝不含个人邮箱；模�
 }
 ```
 
+保存文件前请删除 `//` 注释：JSON 不支持注释，引擎无法读取该文件时不会启动。
+
 ## 输出目的地（非覆盖）
 
 输出连接器**投递** finding 与通知；它们什么都不观测，也没有覆盖层级。它们与 source 分开配置。
@@ -481,6 +483,9 @@ host 无关，它所消费的*数据*则不然：
   （`docker_socket`，**默认关闭**——对 `docker.sock` 的读访问等同于 root；请刻意选择性启用，
   理想做法是经一个 GET 白名单的 socket 代理）和/或 Kubernetes API（默认为集群内 ServiceAccount）。
   只挂载你启用的内容。
+- **`cloudqueue`** 在 `provider=gcp` 时，可在 `access_token` 中使用 Google 服务账号的 JSON 密钥
+  文件，并自动续期访问权限。也可以使用访问令牌，但只在 Google 给定的一小时内有效。源需要
+  `roles/pubsub.viewer`，目标需要 `roles/pubsub.publisher`。
 - **`gcp-audit`** 以一个 GCP service account（key JSON 或 WIF/ADC 签发的 `access_token`）认证，
   且仅需**只读管理**角色：`roles/resourcemanager.organizationViewer` +
   `roles/iam.serviceAccountViewer` + `roles/logging.viewer`——读取 **Data Access** 条目额外需要

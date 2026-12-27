@@ -45,6 +45,52 @@ func TestFileScopeWritesInsideTheFolder(t *testing.T) {
 	}
 }
 
+// A session tool that writes or reads a name ending in a space reaches that name, not the
+// file beside it whose name has no space.
+func TestFileScopeTakesANameWithASpaceAsGiven(t *testing.T) {
+	dir := t.TempDir()
+	twin, spaced := filepath.Join(dir, "notes.txt"), filepath.Join(dir, "notes.txt ")
+	writeFile(t, twin, "kept")
+	scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+	if err := scope.writeFile(spaced, "spaced", nil); err != nil {
+		t.Fatalf("write %q: %v", spaced, err)
+	}
+	if got := mustRead(t, twin); got != "kept" {
+		t.Fatalf("a write of %q replaced %q: it holds %q", spaced, twin, got)
+	}
+	if got := mustRead(t, spaced); got != "spaced" {
+		t.Fatalf("%q holds %q", spaced, got)
+	}
+	got, err := newReadScope(dir, false, nil, nil).readFile(spaced, nil, nil, nil)
+	if err != nil || got != "spaced" {
+		t.Fatalf("read %q = %q %v, want its own content", spaced, got, err)
+	}
+}
+
+// An approval names the file it was given for: one for "notes.txt " is not one for the
+// "notes.txt" beside it, and the write of "notes.txt " finds it.
+func TestApprovedWritePathIsTheNameAsGiven(t *testing.T) {
+	dir := t.TempDir()
+	twin, spaced := filepath.Join(dir, "notes.txt"), filepath.Join(dir, "notes.txt ")
+	s := &acpSession{promptID: "turn-1"}
+	s.cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+	canonical := func(path string) string {
+		t.Helper()
+		rootReal, rel, err := s.cfg.files.target(path)
+		if err != nil {
+			t.Fatalf("target %q: %v", path, err)
+		}
+		return filepath.Join(rootReal, rel)
+	}
+	s.recordApprovedWritePaths("turn-1", true, []string{spaced})
+	if s.consumeApprovedWritePath("turn-1", canonical(twin)) {
+		t.Fatalf("an approval of %q passed a write of %q", spaced, twin)
+	}
+	if !s.consumeApprovedWritePath("turn-1", canonical(spaced)) {
+		t.Fatalf("an approval of %q did not pass its own write", spaced)
+	}
+}
+
 func TestFileScopeReachesTheFolderThroughItsLinkedName(t *testing.T) {
 	real := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "alias")

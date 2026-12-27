@@ -79,9 +79,13 @@ func engineKey(src engineKeySource) (key, baseURL string, err error) {
 }
 
 // mayTakeEngineKey: a person signed in as themselves who is a system administrator with
-// no session scope, or the only person on this node.
-func (m *Module) mayTakeEngineKey(ctx context.Context, p auth.Principal) bool {
+// no session scope, or the only person on this node; never one placed in a department, who
+// administers nothing of the server's.
+func (m *Module) mayTakeEngineKey(ctx context.Context, tenant model.TenantID, p auth.Principal) bool {
 	if p.Kind != auth.KindUser || p.UserID.IsZero() {
+		return false
+	}
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
 		return false
 	}
 	return (p.Superadmin && p.SessionScope().IsZero()) || m.onePersonServer(ctx)
@@ -172,7 +176,7 @@ func (m *Module) engineKeyRoutes(reg api.RouteRegistrar) {
 func (m *Module) handleEngineKeys(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	ctx := r.Context()
 	out := engineKeysDTO{Items: api.JSONArray[engineKeyDTO]{}, PerPerson: m.multiPersonServer(ctx)}
-	if m.mayTakeEngineKey(ctx, mc.Principal) {
+	if m.mayTakeEngineKey(ctx, mc.Tenant, mc.Principal) {
 		for _, src := range engineKeySources {
 			if _, _, err := engineKey(src); err != nil {
 				continue
@@ -201,7 +205,7 @@ func (m *Module) handleAdoptEngineKey(w http.ResponseWriter, r *http.Request, mc
 		writeRunErr(w, r, badRequest("the server's environment can give a key to Claude Code or Codex only"))
 		return
 	}
-	if !m.mayTakeEngineKey(ctx, mc.Principal) {
+	if !m.mayTakeEngineKey(ctx, mc.Tenant, mc.Principal) {
 		writeRunErr(w, r, forbiddenErr("only a system administrator, or the only person on this server, may use the server's key; sign in with your own account instead"))
 		return
 	}

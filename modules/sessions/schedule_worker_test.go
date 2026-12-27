@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -635,5 +636,92 @@ func TestScheduleWorkerPendingPromptDeliveryAndErrorOutcome(t *testing.T) {
 	}
 	if runs[0].Outcome != ScheduleOutcomeError || runs[0].RunRef != "run-created-then-failed" || runs[0].Detail != "scheduled prompt delivery failed" {
 		t.Fatalf("run = %+v, want outcome=error run_ref=run-created-then-failed detail='scheduled prompt delivery failed'", runs[0])
+	}
+}
+
+// A start the launch refuses is recorded with the reason POST /runs gives the owner for the same
+// start, and a spending limit reached is a budget skip; before, every 401 and 403 read «owner
+// authority denied launch» and every other refusal «scheduled launch failed».
+func TestScheduleWorkerRecordsTheTrueReasonOfARefusedStart(t *testing.T) {
+	start := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	m, _, tenant, clk, ctrl := setupScheduleWorkerEnv(t, start)
+	m.ScheduleOwnerResolver = func(_ context.Context, _ model.TenantID, uid model.ID) (auth.Principal, bool, error) {
+		return auth.Principal{Kind: auth.KindUser, UserID: uid}, true, nil
+	}
+	ctx := context.Background()
+	ownerID := model.NewID()
+	sched, err := m.createSchedule(ctx, tenant, ownerID, "user:"+ownerID.String(), model.ActorUser, CreateScheduleInput{
+		Name: "reasons", WorkspaceRef: "ws-1", Driver: "claude", Prompt: "check",
+		ScheduleKind: ScheduleKindInterval, IntervalSeconds: 300,
+	})
+	if err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+	for _, tc := range []struct {
+		err     error
+		outcome string
+		detail  string
+	}{
+		{forbiddenErr("owner no longer holds permission to launch sessions"), ScheduleOutcomeDenied, "owner no longer holds permission to launch sessions"},
+		{&runErr{http.StatusForbidden, "launch denied: emergency stop engaged"}, ScheduleOutcomeDenied, "launch denied: emergency stop engaged"},
+		{&runErr{http.StatusTooManyRequests, "you have 2 sessions running, the most this server allows one person; stop one to start another"}, ScheduleOutcomeDenied, "you have 2 sessions running, the most this server allows one person; stop one to start another"},
+		{ErrProfileNotFound, ScheduleOutcomeDenied, "provider profile not found"},
+		{&runErr{http.StatusPaymentRequired, "launch denied: spend limit reached"}, ScheduleOutcomeSkippedBudget, "launch denied: spend limit reached"},
+		{&runErr{http.StatusServiceUnavailable, "launch denied: session budget control unavailable (deny-closed)"}, ScheduleOutcomeError, "scheduled launch failed: launch denied: session budget control unavailable (deny-closed)"},
+		{errors.New("dial unix /run/secret.sock: connection refused"), ScheduleOutcomeError, "scheduled launch failed"},
+	} {
+		ctrl.launchErr = tc.err
+		clk.Advance(6 * time.Minute)
+		run, ferr := m.ScheduleWorker().FireNow(ctx, tenant, sched)
+		if ferr == nil {
+			t.Fatalf("%v: FireNow = nil error, want the launch's refusal", tc.err)
+		}
+		if run.Outcome != tc.outcome || run.Detail != tc.detail {
+			t.Errorf("%v: recorded %q %q, want %q %q", tc.err, run.Outcome, run.Detail, tc.outcome, tc.detail)
+		}
+		// Reset the consecutive count so the schedule is not auto-paused between cases.
+		ctrl.launchErr = nil
+		if _, err := m.ScheduleWorker().FireNow(ctx, tenant, sched); err != nil {
+			t.Fatalf("clean start: %v", err)
+		}
+		ctrl.mu.Lock()
+		ctrl.activeRuns = make(map[string]bool)
+		ctrl.mu.Unlock()
+	}
+}
+
+// A schedule paused (or retired) after the worker claimed it starts nothing: the worker
+// reads it again and leaves it, so nothing is launched or minted for it. The owner's run-now
+// still runs a paused schedule on their own sign-in, as it always did.
+func TestScheduleWorkerStartsNothingForAScheduleNoLongerActive(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	m, _, tenant, _, ctrl := setupScheduleWorkerEnv(t, start)
+	m.ScheduleOwnerResolver = func(_ context.Context, _ model.TenantID, uid model.ID) (auth.Principal, bool, error) {
+		return auth.Principal{Kind: auth.KindUser, UserID: uid}, true, nil
+	}
+	ctx := context.Background()
+	ownerID := model.NewID()
+	sched, err := m.createSchedule(ctx, tenant, ownerID, "user:"+ownerID.String(), model.ActorUser, CreateScheduleInput{
+		Name: "paused after claim", WorkspaceRef: "ws-1", Driver: "claude", Prompt: "check",
+		ScheduleKind: ScheduleKindInterval, IntervalSeconds: 300,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed := sched // as the worker's claim read it: active
+	if _, err := m.pauseSchedule(ctx, tenant, sched.ID, "user:"+ownerID.String(), model.ActorUser); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ScheduleWorker().executeClaimed(ctx, tenant, claimed, "2026-12-20T10:05:00Z"); err == nil {
+		t.Fatal("the worker started a schedule paused after its claim")
+	}
+	ctrl.mu.Lock()
+	launched := ctrl.nextCounter
+	ctrl.mu.Unlock()
+	if launched != 0 {
+		t.Fatalf("%d launches for a paused schedule", launched)
+	}
+	if run, err := m.ScheduleWorker().FireNow(ctx, tenant, claimed); err != nil || run.Outcome != ScheduleOutcomeLaunched {
+		t.Fatalf("owner's run-now of a paused schedule = %+v, %v; want launched as before", run, err)
 	}
 }

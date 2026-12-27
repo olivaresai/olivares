@@ -656,7 +656,7 @@ func sessionMCPTools(p auth.Principal, issued, issuedWriter bool) []mcpc.Tool {
 	}
 	if issued || p.IsWorkSessionCredential() || p.IsOrchestrationSessionCredential() {
 		if writable {
-			tools = append(tools, sessionTool("olivares_work_command", "Validate, plan or apply one governed work command. Use command.command (item.create/assign/ready/submit/complete, lease.acquire/renew/release, acceptance.evaluate, decision.set). Other fields follow the REST WorkCommand. Apply requires a stable idempotency_key and current version except item.create. On 412 refresh the version; on 403 ask the operator to review the grant; never retry with broader authority.", sessionWorkCommandArgs{}, []string{"mode", "command"}, false))
+			tools = append(tools, sessionTool("olivares_work_command", "Validate, plan or apply one governed work command. Use command.command (item.create/assign/ready/submit/complete, lease.acquire/renew/release, acceptance.evaluate, decision.set). Other fields follow the REST WorkCommand. holder_sid is this session's own id; lease.acquire, lease.renew and lease.release take it from the session when it is left out. Apply requires a stable idempotency_key and current version except item.create. On 412 refresh the version; on 403 ask the operator to review the grant; never retry with broader authority.", sessionWorkCommandArgs{}, []string{"mode", "command"}, false))
 		}
 		readable := issued
 		if binding, ok := p.OrchestrationSessionGrant(); ok {

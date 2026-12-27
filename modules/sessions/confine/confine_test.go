@@ -45,6 +45,9 @@ func TestFilesystemFailureReachesReadinessPipe(t *testing.T) {
 	}
 }
 
+// refusedMountsEnv makes this test binary's helper a host that refuses the read-only mounts.
+const refusedMountsEnv = "OLIVARES_TEST_REFUSED_MOUNTS"
+
 // TestMain serves HelperArg: Command re-executes this test binary as the helper.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "__ready_failure" {
@@ -63,11 +66,20 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if os.Getenv(refusedMountsEnv) != "" && len(os.Args) > 2 && os.Args[1] == HelperArg && os.Args[2] == "--mounts-probe-rest-v1" {
+		// The host of TestAChildOnAHostThatRefusesTheMountsSaysWhatItLacks.
+		fmt.Println("make the mount namespace private: permission denied")
+		os.Exit(123)
+	}
 	if len(os.Args) > 1 && os.Args[1] == HelperArg {
 		os.Exit(RunHelper(os.Args[2:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == replacedEngineStage {
 		os.Exit(runReplacedEngine())
+	}
+	if len(os.Args) > 1 && os.Args[1] == ownImageStage {
+		fmt.Println("the-engines-own-image-ran")
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }

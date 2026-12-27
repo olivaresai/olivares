@@ -55,6 +55,7 @@ vi.mock('@tanstack/react-router', async () =>
 // never touch useAuth) are unaffected. vi.mock is hoisted above the imports by Vitest.
 const auth = vi.hoisted(() => ({
   activeTenant: 'demo' as string | null,
+  confinedWorkspace: null as string | null,
   can: (_p: string): boolean => true,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
@@ -91,6 +92,7 @@ const release = exampleReleaseFixture
 
 afterEach(() => {
   auth.can = () => true
+  auth.confinedWorkspace = null
   build.community = true
   fakeRouter.reset()
   vi.clearAllMocks()
@@ -237,7 +239,7 @@ describe('BinaryPanel — measured honesty', () => {
     // The go.work caveat: no vcs.* stamp, with the backend's reason verbatim.
     expect(screen.getByText(/No VCS stamp/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Go stamps no vcs\.\* settings/i),
+      screen.getByText(/Go toolchain stamped no vcs\.\* settings/i),
     ).toBeInTheDocument()
     // The self hash names these bytes and says so; a release is checked by the
     // card below, never by finding this hash in checksums.txt, which lists the
@@ -430,6 +432,29 @@ describe('AttestationView — RBAC + live flip', () => {
     // And no red error anywhere.
     expect(screen.queryByText(/Something went wrong/i)).not.toBeInTheDocument()
   })
+
+  // The engine leaves the organization's MCP servers out for a person placed in a department,
+  // so the figure does not say it counts them.
+  it.each([
+    [
+      'the organization',
+      null,
+      "The engine, its connectors, the session tools and this organization's MCP servers",
+    ],
+    [
+      'a department',
+      'ws-payments',
+      'The engine, its connectors and the session tools',
+    ],
+  ])(
+    'says what the components figure counts for a person of %s',
+    async (_, department, caption) => {
+      auth.confinedWorkspace = department
+      api.binary.mockResolvedValue(binaryAttestationFixture)
+      renderIntel(<AttestationView />)
+      expect(await screen.findByText(caption)).toBeInTheDocument()
+    },
+  )
 
   // FINDING 2 (2026-08-14 contrast): the static beta disclaimer says "no releases
   // exist yet"; the live panel beside it can say Published. Both were rendered

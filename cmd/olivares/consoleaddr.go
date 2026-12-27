@@ -58,6 +58,9 @@ type consoleAddress struct {
 	// published port on a host this process cannot observe. False means "cannot
 	// tell", never "is not".
 	Container bool
+	// SetupTokenFrom is the setting this deployment's own setup token comes from
+	// (useChosenSetupToken), or empty while the server makes one.
+	SetupTokenFrom string
 
 	// wildcard, loopback and insecure describe the actual listener, independently
 	// of a declared public URL, kept so the
@@ -207,10 +210,12 @@ func wildcardBindGuidance(c consoleAddress, plan webAuthnPlan) string {
 		guidance := "Those are addresses INSIDE this container. From outside it, open the host port\n" +
 			"mapped to " + c.portLabel() + " — https://<that host>:<published port> — and declare that\n" +
 			"address with OLIVARES_PUBLIC_URL so this panel, and the passkey relying party,\n" +
-			"use it unless an explicit WebAuthn override pins different origins.\n" +
-			"The one-time setup token is printed to this container's log and nowhere\n" +
-			"else: read it back with `docker logs`, or mint a replacement with\n" +
-			"`olivares first-boot --new-token` while no administrator exists."
+			"use it unless an explicit WebAuthn override pins different origins."
+		if c.SetupTokenFrom == "" {
+			guidance += "\nThe one-time setup token is printed to this container's log and nowhere\n" +
+				"else: read it back with `docker logs`, or mint a replacement with\n" +
+				"`olivares first-boot --new-token` while no administrator exists."
+		}
 		if tunnelAllowed {
 			guidance += "\nA passkey needs a name, not an IP. With no declared console address or explicit\n" +
 				"WebAuthn override, use an SSH tunnel from your own computer to the host:\n" +

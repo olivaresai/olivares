@@ -6,7 +6,9 @@
 // one of them is a Community view (`features/<dir>/views.tsx`) that yields the path
 // (`yieldsTo`) to a view of a placed folder (`features/<dir>/edition-views.tsx`), which the
 // export withholds. The registry drops the view that yields where the tree holds the other
-// (yieldWhereHeld), so the console mounts one page per address in every tree.
+// (yieldWhereHeld), so the console mounts one page per address in every tree. A placed view may
+// yield too, only from a path of its own, where it stays mounted: to a page the paid build adds,
+// which has its place in the navigation.
 import { describe, expect, it } from 'vitest'
 import {
   FEATURE_VIEWS,
@@ -98,8 +100,15 @@ describe('one address, one page (yieldsTo)', () => {
     expect(badClaims([...community, ...placed], placedIds)).toEqual([])
   })
 
-  it('yields only from a Community view, never from a placed one', () => {
-    expect(placed.filter((v) => v.yieldsTo).map((v) => v.id)).toEqual([])
+  it('yields its path only from a Community view: a placed one that yields keeps its own', () => {
+    const paths = new Map(
+      [...community, ...placed, ...FEATURE_VIEWS].map((v) => [v.id, v.path]),
+    )
+    expect(
+      placed
+        .filter((v) => v.yieldsTo && paths.get(v.yieldsTo) === v.path)
+        .map((v) => v.id),
+    ).toEqual([])
   })
 
   it('drops the view that yields where the tree holds the other, and keeps it where not', () => {
@@ -113,20 +122,30 @@ describe('one address, one page (yieldsTo)', () => {
     ])
   })
 
+  it('sees the pages the paid build adds, and keeps a view that yields from its own path', () => {
+    const added = [{ id: 'paidPage', path: '/paid' }]
+    const views = [
+      { id: 'samePath', path: '/paid', yieldsTo: 'paidPage' },
+      { id: 'ownPath', path: '/own', yieldsTo: 'paidPage' },
+    ]
+    expect(yieldWhereHeld(views, added).map((v) => v.id)).toEqual(['ownPath'])
+  })
+
   // The view that yields is kept, keyed by the view it yields to, and stands in for it where
-  // that view does not open at the edition held here (useStandIn): on its address, never
-  // mounted beside it.
-  it('keeps each view that yields where the tree holds the other, on that view’s address', () => {
+  // that view does not open at the edition held here (useStandIn): never mounted beside it on
+  // one address, and mounted where it has its own.
+  it('keeps each view that yields where the build holds the other, on one address or on its own', () => {
     const mounted = new Map(FEATURE_VIEWS.map((v) => [v.id, v]))
-    expect([...YIELDED_VIEWS.keys()]).toEqual(
-      community.flatMap((v) =>
-        v.yieldsTo && mounted.has(v.yieldsTo) ? [v.yieldsTo] : [],
-      ),
+    expect([...YIELDED_VIEWS.keys()].sort()).toEqual(
+      [...community, ...placed]
+        .flatMap((v) =>
+          v.yieldsTo && mounted.has(v.yieldsTo) ? [v.yieldsTo] : [],
+        )
+        .sort(),
     )
     for (const [target, view] of YIELDED_VIEWS) {
       expect(view.yieldsTo).toBe(target)
-      expect(mounted.has(view.id)).toBe(false)
-      expect(view.path).toBe(mounted.get(target)?.path)
+      expect(mounted.has(view.id)).toBe(view.path !== mounted.get(target)?.path)
     }
   })
 

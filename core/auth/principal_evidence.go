@@ -111,6 +111,7 @@ func (a *Authenticator) ResolvePrincipalScope(
 
 	var (
 		resolved      Principal
+		agents        []credentialAgent // behind the resolved token
 		callbackCalls int
 	)
 	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
@@ -217,7 +218,7 @@ func (a *Authenticator) ResolvePrincipalScope(
 			return principalEvidenceUnavailable("seal reconstructed principal authority", err)
 		}
 		principal.evidence.seal = seal
-		resolved = principal
+		resolved, agents = principal, material.agents
 		return nil
 	})
 	if callbackCalls != 1 {
@@ -232,6 +233,13 @@ func (a *Authenticator) ResolvePrincipalScope(
 		}
 		return Principal{}, principalEvidenceUnavailable("auth view failed", err)
 	}
+	// An agent that may no longer act ends its credential here as in Authenticate.
+	if err := a.agentsMayAct(ctx, agents); err != nil {
+		if errors.Is(err, ErrUnauthenticated) {
+			return Principal{}, ErrUnauthenticated
+		}
+		return Principal{}, principalEvidenceUnavailable("read the agent's standing", err)
+	}
 	// The same mark Authenticate gives a session, asked outside the AuthView; the
 	// authority seal does not cover it (a stale session loses only the step-up).
 	return a.withFreshness(ctx, resolved), nil
@@ -243,6 +251,8 @@ func (a *Authenticator) ResolvePrincipalScope(
 // still making expiry and elevated-assurance windows authoritative.
 type principalEvidenceMaterial struct {
 	principal Principal
+	// agents are asked about once the view has closed; the sealed principal names none.
+	agents []credentialAgent
 	// credentialExpiry is nil only for an ordinary non-expiring API token.
 	credentialExpiry *model.Timestamp
 	// session is non-nil only for a session principal and carries the live AAL
@@ -442,6 +452,12 @@ func resolveTokenEvidenceMaterial(
 			principal = principal.WithAgentIdentity(token.AgentRef)
 		}
 		if !token.UserID.IsZero() {
+			// The token is confined and bound as on its own request, by the same function.
+			// One that also acts for somebody else is refused above.
+			principal, err = withTokenMembership(ctx, as, principal, token)
+			if err != nil {
+				return principalEvidenceMaterial{}, principalEvidenceUnavailable("read the membership of the token's person", err)
+			}
 			standing, err := loadStanding(ctx, as, token.UserID, "")
 			if err != nil {
 				return principalEvidenceMaterial{}, principalEvidenceUnavailable("read tenant exclusions", err)
@@ -481,8 +497,16 @@ func resolveTokenEvidenceMaterial(
 	default:
 		return principalEvidenceMaterial{}, principalEvidenceUnavailable("API token purpose is unsupported for evidence", nil)
 	}
+	agents, err := agentsBehindToken(ctx, as, token)
+	if errors.Is(err, ErrUnauthenticated) {
+		return principalEvidenceMaterial{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return principalEvidenceMaterial{}, principalEvidenceUnavailable("read the token's exchange chain", err)
+	}
 	return principalEvidenceMaterial{
 		principal:        principal,
+		agents:           agents,
 		credentialExpiry: token.ExpiresAt,
 	}, nil
 }
@@ -657,6 +681,11 @@ func principalEvidenceUnavailable(what string, cause error) error {
 // grants: this provenance has exactly one tenant-local directory witness.
 // Every selected membership/group/edge is validated as a canonical SYSTEM row
 // before it affects grants, groups or confinement.
+//
+// It must answer as loadGrants does for the same person: a decision made from the
+// evidence is a decision about the principal of the request. The departments a person is
+// in are therefore read by the same two functions, and are part of what is unavailable
+// when they cannot be read.
 func loadPrincipalEvidenceGrants(
 	ctx context.Context,
 	as store.AuthScope,
@@ -726,7 +755,7 @@ func loadPrincipalEvidenceGrants(
 	if err != nil {
 		return nil, nil, nil, principalEvidenceUnavailable("list group memberships", err)
 	}
-	groupCache := make(map[model.ID]model.UserGroup)
+	groupCache := make(map[model.ID]*model.UserGroup)
 	type groupEdgeIdentity struct {
 		userID  model.ID
 		groupID model.ID
@@ -780,40 +809,56 @@ func loadPrincipalEvidenceGrants(
 			grants[group.TargetTenantID] = mappedRole
 		}
 	}
+	if err := loadDepartmentSubjects(ctx, as, grants, confined, groupCache, &subjectGroups, func(group *model.UserGroup) error {
+		if !validEvidenceGroup(*group) {
+			return principalEvidenceUnavailable("group row is malformed", nil)
+		}
+		_, err := addEvidenceGroupClosure(ctx, as, groupCache, group, seenSubjects, &subjectGroups)
+		return err
+	}); err != nil {
+		return nil, nil, nil, principalEvidenceUnavailable("read the departments of the membership", err)
+	}
+	if err := loadFiledDepartmentSubjects(ctx, as, groupCache, &subjectGroups); err != nil {
+		return nil, nil, nil, principalEvidenceUnavailable("read the departments of the groups", err)
+	}
 	return grants, subjectGroups, confined, nil
 }
 
 func evidenceGroupByID(
 	ctx context.Context,
 	as store.AuthScope,
-	cache map[model.ID]model.UserGroup,
+	cache map[model.ID]*model.UserGroup,
 	id model.ID,
-) (model.UserGroup, error) {
+) (*model.UserGroup, error) {
 	if group, ok := cache[id]; ok {
 		return group, nil
 	}
 	group, err := as.Groups().Get(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return model.UserGroup{}, principalEvidenceUnavailable("group edge is dangling", nil)
+		return nil, principalEvidenceUnavailable("group edge is dangling", nil)
 	}
 	if err != nil {
-		return model.UserGroup{}, principalEvidenceUnavailable("read group", err)
+		return nil, principalEvidenceUnavailable("read group", err)
 	}
-	if group.ID != id || !validLivePrincipalEvidenceAuthBase(group.BaseFields) ||
-		!validPrincipalEvidenceTenant(group.TargetTenantID) ||
-		(group.MappedRole != "" && !IsRole(group.MappedRole)) ||
-		(!group.ParentGroupID.IsZero() && !validPrincipalEvidenceID(group.ParentGroupID)) {
-		return model.UserGroup{}, principalEvidenceUnavailable("group row is malformed", nil)
+	if group.ID != id || !validEvidenceGroup(group) {
+		return nil, principalEvidenceUnavailable("group row is malformed", nil)
 	}
-	cache[id] = group
-	return group, nil
+	cache[id] = &group
+	return &group, nil
+}
+
+func validEvidenceGroup(group model.UserGroup) bool {
+	return validLivePrincipalEvidenceAuthBase(group.BaseFields) &&
+		validPrincipalEvidenceTenant(group.TargetTenantID) &&
+		(group.MappedRole == "" || IsRole(group.MappedRole)) &&
+		(group.ParentGroupID.IsZero() || validPrincipalEvidenceID(group.ParentGroupID))
 }
 
 func addEvidenceGroupClosure(
 	ctx context.Context,
 	as store.AuthScope,
-	cache map[model.ID]model.UserGroup,
-	group model.UserGroup,
+	cache map[model.ID]*model.UserGroup,
+	group *model.UserGroup,
 	seen map[model.ID]struct{},
 	out *map[model.TenantID][]string,
 ) (string, error) {

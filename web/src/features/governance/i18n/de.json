@@ -128,6 +128,7 @@
     "rejectedCount_one": "{{count}} Ablehnung",
     "rejectedCount_other": "{{count}} Ablehnungen",
     "escalatedBadge": "Eskaliert",
+    "escalatedTo": "Eskaliert an {{group}}",
     "escalatedHint": "Diese Anfrage hat ihr Eskalationsfenster überschritten und wurde eskaliert.",
     "filterStatus": "Status",
     "statusAll": "Alle Status",
@@ -159,6 +160,7 @@
     "rejected": "Abgelehnt",
     "canceled": "Storniert",
     "expired": "Abgelaufen",
+    "closedByRestart": "Durch einen Neustart geschlossen",
     "approvedNotUsed": "Genehmigt, nicht verwendet",
     "approvedUsed": "Genehmigt, verwendet"
   },
@@ -232,6 +234,7 @@
     "decisionReject": "Abgelehnt",
     "reenableNeedsAdmins": "Zwei andere Administratorkonten müssen dies genehmigen. Legen Sie sie unter Identität & Zugriff an oder mit `olivares users create`.",
     "openPeople": "Personen öffnen",
+    "closedByRestart": "Der Server wurde neu gestartet, während diese Anfrage wartete. Sie wurde daher geschlossen und der Aufruf nicht ausgeführt. Die Sitzung fragt erneut, wenn sie ihn noch braucht.",
     "cannotDecideOwn": "Sie können Ihre eigene Anfrage nicht genehmigen. Ein anderer Administrator muss entscheiden.",
     "ownRequest": "Sie können Ihre eigene Anfrage nicht genehmigen.",
     "launchedBy": "Gestartet von",
@@ -319,7 +322,10 @@
     "updated": "Richtlinie aktualisiert",
     "credentialWarning": "Das sieht nach einem Anmeldedaten-Wert aus. Richtlinienregeln tragen ausschließlich Referenzen und Selektoren — niemals ein Geheimnis.",
     "expiresIn": "Läuft ab in",
-    "escalateIn": "Eskaliert in"
+    "escalateIn": "Eskaliert in",
+    "fallbackGroup": "Dann diese Gruppe fragen",
+    "fallbackGroupHint": "Nach Ablauf dieser Zeit werden die Personen dieser Gruppe benachrichtigt und dürfen entscheiden.",
+    "fallbackGroupNone": "Niemand sonst"
   },
   "policyRemove": {
     "title": "Diese Richtlinie löschen?",

@@ -8,12 +8,14 @@
 package readyzprobe
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,6 +57,9 @@ type Result struct {
 	StatusCode int
 	Diagnosis  string
 	Remedy     string
+	// Standby is a not-ready server with nothing wrong: it is up, and another server of its
+	// database leads (StandsBy).
+	Standby bool
 }
 
 // Check asks the local process's /readyz endpoint for its verdict. HTTP 200 is
@@ -133,7 +138,9 @@ func Check(ctx context.Context, cfg Config) (Result, error) {
 	// nothing. The read shares the probe deadline set above and is bounded by
 	// maxDiagnosticBody, so a slow or endless body cannot hold the probe open.
 	result.Outcome = NotReady
-	result.Diagnosis, result.Remedy = diagnose(response.Body)
+	var said bytes.Buffer
+	result.Diagnosis, result.Remedy = diagnose(io.TeeReader(response.Body, &said))
+	result.Standby = StandsBy(&said)
 	return result, nil
 }
 

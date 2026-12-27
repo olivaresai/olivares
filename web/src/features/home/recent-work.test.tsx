@@ -73,9 +73,9 @@ function row(over: Partial<LiveDTO> = {}): LiveDTO {
 
 describe('workLine — the sentence degrades, it never invents', () => {
   it('prefers the summary', () => {
-    expect(
-      workLine(row({ summary: 'Filed PR #7723', goal: 'ship it' })),
-    ).toEqual({ text: 'Filed PR #7723', from: 'summary' })
+    expect(workLine(row({ summary: 'Filed PR #77', goal: 'ship it' }))).toEqual(
+      { text: 'Filed PR #77', from: 'summary' },
+    )
   })
 
   it('falls back to the goal', () => {
@@ -117,7 +117,7 @@ describe('workLine — the sentence degrades, it never invents', () => {
 describe('sessionNameLadder — one ladder for every surface', () => {
   it('the operator\u2019s own name outranks every fact the engine sent', () => {
     expect(
-      sessionNameLadder('deploy-api', row({ summary: 'Filed PR #7723' }), 'U'),
+      sessionNameLadder('deploy-api', row({ summary: 'Filed PR #77' }), 'U'),
     ).toEqual({ text: 'deploy-api', from: 'run' })
   })
 
@@ -364,13 +364,14 @@ describe('the row opens the SESSION, not the room', () => {
   it('gives the row ONE accessible name, and it is the sentence', () => {
     renderIntel(
       <RecentWork
-        sessions={asSessions([row({ summary: 'Filed PR #7723' })])}
+        sessions={asSessions([row({ summary: 'Filed PR #77' })])}
         state="ready"
       />,
     )
-    expect(
-      screen.getByRole('link', { name: /Filed PR #7723/ }),
-    ).toHaveAttribute('data-testid', 'home-recent-row')
+    expect(screen.getByRole('link', { name: /Filed PR #77/ })).toHaveAttribute(
+      'data-testid',
+      'home-recent-row',
+    )
     // One link per row: a badge link plus a text link plus a time link would be three
     // tab stops that all go to the same place.
     expect(screen.getAllByRole('link')).toHaveLength(2) // the row + "open all"
@@ -383,14 +384,14 @@ describe('RecentWork — names, not ids', () => {
     // keeps the whole sentence, reference and facts on its own title.
     renderIntel(
       <RecentWork
-        sessions={asSessions([row({ summary: 'Filed PR #7723' })])}
+        sessions={asSessions([row({ summary: 'Filed PR #77' })])}
         state="ready"
       />,
     )
     const rowEl = screen.getByTestId('home-recent-row')
     expect(rowEl.querySelector('.truncate')).toBeNull()
-    expect(rowEl).toHaveTextContent(/Filed PR #7723/)
-    expect(rowEl.getAttribute('title')).toMatch(/Filed PR #7723/)
+    expect(rowEl).toHaveTextContent(/Filed PR #77/)
+    expect(rowEl.getAttribute('title')).toMatch(/Filed PR #77/)
   })
 
   it('paints Untitled session, never sess-* as the row name', () => {
@@ -423,7 +424,7 @@ describe('RecentWork — the list starts the work', () => {
     // list's first child, with no card heading between them.
     renderIntel(
       <RecentWork
-        sessions={asSessions([row({ summary: 'Filed PR #7723' })])}
+        sessions={asSessions([row({ summary: 'Filed PR #77' })])}
         state="ready"
       />,
     )

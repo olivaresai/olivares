@@ -107,37 +107,36 @@ func KnownBetaHeaders() []string {
 
 // fetchExternalKeys lists the org's customer-managed encryption keys as inventory
 // metadata (ANT2-04). It is read-only and carries NO key material: only the ekey_
-// reference, the cloud-KMS provider TYPE, the validation state and timestamps.
+// reference, its name, the cloud-KMS provider TYPE, whether a workspace uses it and when it
+// was registered.
 func (s *Source) fetchExternalKeys(ctx context.Context) ([]modelprovider.ExternalKeyRef, error) {
 	var out []modelprovider.ExternalKeyRef
-	after := ""
+	page := ""
 	for i := 0; i < s.maxPages; i++ {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		var resp externalKeysResponse
 		q := url.Values{"limit": {"100"}}
-		if after != "" {
-			q.Set("after_id", after)
+		if page != "" {
+			q.Set("page", page)
 		}
 		if err := s.client.GetJSON(ctx, externalKeysPath, q, &resp); err != nil {
 			return nil, err
 		}
 		for _, k := range resp.Data {
 			out = append(out, modelprovider.ExternalKeyRef{
-				ID:              k.ID,
-				Provider:        k.ProviderConfig.Type,
-				Name:            k.Name,
-				State:           k.Status,
-				InUse:           k.InUse,
-				LastValidatedAt: parseTime(k.LastValidatedAt),
-				CreatedAt:       parseTime(k.CreatedAt),
+				ID:        k.ID,
+				Provider:  k.ProviderConfig.Type,
+				Name:      k.DisplayName,
+				InUse:     k.Attachment.Type == "attached",
+				CreatedAt: parseTime(k.CreatedAt),
 			})
 		}
-		if !resp.HasMore || resp.LastID == "" {
+		if resp.NextPage == "" {
 			break
 		}
-		after = resp.LastID
+		page = resp.NextPage
 	}
 	return out, nil
 }
@@ -147,7 +146,7 @@ func (s *Source) fetchExternalKeys(ctx context.Context) ([]modelprovider.Externa
 // fetchExternalKeys, added in because the data was already gathered into the
 // catalog but nothing could serve it, so the identity console's typed client got a 404.
 // It is read-only and minimal-data: an ekey_ REFERENCE, the cloud-KMS provider type and
-// the validation state — never key material (the type has no field that could hold it).
+// whether it is in use — never key material (the type has no field that could hold it).
 // With no Admin credential it returns an empty inventory (the offline posture), never an
 // error for "unconfigured" — so the caller distinguishes "not wired" from a transient
 // fault. Same contract as RateLimits below.
@@ -244,7 +243,7 @@ func (s *Source) fetchRateLimitsAt(ctx context.Context, path, workspaceRef strin
 			}
 			out = append(out, modelprovider.RateLimitRef{
 				WorkspaceRef: workspaceRef,
-				GroupType:    r.GroupType,
+				GroupType:    firstNonEmpty(r.GroupType, r.Group.Type),
 				Models:       r.Models,
 				Limits:       limits,
 			})

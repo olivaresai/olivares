@@ -159,7 +159,8 @@ func TestConfinedPersonReadsToolReadinessAndOwnKeysOnly(t *testing.T) {
 
 	// Limit opencode to admin so confined department callers hit the ErrProfileNotAssigned
 	// branch in visibleOrOwnKey and handlePreviewProfile, while codex and claude exercise
-	// withOwnKeys and allowed-tool preview.
+	// withOwnKeys and allowed-tool preview. Confined department callers run under Business.
+	f.m.rt.ProvidersGranted = func() bool { return true }
 	f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, "opencode", admin)
 
 	orgRec := f.doJSON("POST", "/v1/m/sessions/providers", admin, map[string]any{

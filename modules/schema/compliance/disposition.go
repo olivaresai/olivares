@@ -90,7 +90,7 @@ func (p Disposition) CheckDisposition(ctx context.Context, sc store.Scope, kind 
 			HoldSubject{Kind: SubjectKindUser, Ref: old.String("subject_user")})
 	case "knowledge.base":
 		subjects = append(subjects, HoldSubject{DataClass: ClassKnowledgeContent, Kind: SubjectKindKB, Ref: id.String()})
-	case "knowledge.document", "knowledge.chunk":
+	case "knowledge.document", "knowledge.chunk", "knowledge.access_history":
 		doc := old.String("doc_ref")
 		if kind == "knowledge.document" {
 			doc = id.String()
@@ -129,10 +129,24 @@ func (p Disposition) CheckDisposition(ctx context.Context, sc store.Scope, kind 
 	return nil
 }
 
+// allowsAdditiveMaterialUpdate lists the audited PreservationMaterial kinds whose
+// descriptors may attach a PreservesMaterialOnUpdate predicate: whether an update of
+// theirs preserves depends on several columns at once (a recording sealed, a session
+// ended, a template the product ships). Every other kind says it column by column
+// (model.FieldSpec.Held).
+func allowsAdditiveMaterialUpdate(kind model.Kind) bool {
+	switch kind {
+	case "recording.session", "sessions.live", "sessions.template":
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidateMaterial checks the protected families independently of descriptor
 // registration. A new mutable kind in one of them requires a disposition.
 func (p Disposition) ValidateMaterial(d model.EntityDescriptor) error {
-	if d.PreservesMaterialOnUpdate != nil && d.Kind != "recording.session" {
+	if d.PreservesMaterialOnUpdate != nil && !allowsAdditiveMaterialUpdate(d.Kind) {
 		return fmt.Errorf("%w: unclassified material projection for %s", store.ErrInvalidDescriptor, d.Kind)
 	}
 	var expected model.PreservationRole
@@ -161,8 +175,16 @@ func (p Disposition) ValidateMaterial(d model.EntityDescriptor) error {
 	return nil
 }
 
-// ClassifiesMaterial reports whether a data class of the registry protects kind.
-func (p Disposition) ClassifiesMaterial(kind model.Kind) bool { return DispositionClass(kind) != nil }
+// ClassifiesMaterial reports whether a data class of the registry protects kind, or kind is
+// what an organization wrote itself, which belongs to no data class: a hold over the whole
+// organization, or over the row, keeps it.
+func (p Disposition) ClassifiesMaterial(kind model.Kind) bool {
+	switch kind {
+	case "models.dataset", "models.agent_artifact", "sessions.template", "skills.pack":
+		return true
+	}
+	return DispositionClass(kind) != nil
+}
 
 // DispositionClass is the data class of the registry whose kinds include kind, or nil.
 func DispositionClass(kind model.Kind) *DataClass {

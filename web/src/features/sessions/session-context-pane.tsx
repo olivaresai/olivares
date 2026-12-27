@@ -48,7 +48,10 @@ import {
 import { useProfileList } from '@/features/agent-tools/use-profiles'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { sourceItemLabel } from './source-item'
-import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import {
+  keepAcrossRenewal,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import { readsNativeRecord } from '@/features/agentops/provider-contract'
 import {
   profileName,
@@ -229,12 +232,14 @@ export function SessionContextPane({
   const canReadProfiles = can('sessions:profile:read')
   const canGit = can('sessions:git:write')
   const showResults = !canGit && !!run && !theirs
+  const workspaceKey = [
+    ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
+    'workspace',
+    run?.workspace_ref,
+  ]
   const workspacesQuery = useQuery({
-    queryKey: [
-      ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
-      'workspace',
-      run?.workspace_ref,
-    ],
+    queryKey: workspaceKey,
+    placeholderData: keepAcrossRenewal(workspaceKey),
     queryFn: ({ signal }) =>
       agentOpsApi.getWorkspace(run!.workspace_ref!, {
         tenant: activeTenant!,
@@ -719,6 +724,21 @@ export function SessionContextPane({
                     },
                   ]
                 : []),
+              ...(run?.started_by_schedule
+                ? [
+                    {
+                      key: 'schedule',
+                      label: t('agentops:info.startedBySchedule'),
+                      present: true,
+                      content: (
+                        <span className="text-caption text-foreground [overflow-wrap:anywhere]">
+                          {run.started_by_schedule.name ||
+                            run.started_by_schedule.schedule_id}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
               ...(run?.source_url && sourceItemLabel(run.source_url)
                 ? [
                     {
@@ -1152,9 +1172,10 @@ export function SessionContextPane({
       ) : null}
     </>
   )
+  // A renewed credential is the same person: the file they are editing stays mounted.
   const filesBody = (
     <SessionFiles
-      key={`${boundary.key}:${run?.run_ref ?? ''}`}
+      key={`${boundary.principal}|${boundary.tenant}:${run?.run_ref ?? ''}`}
       run={run}
       workspace={workspace}
       canRead={canReadWorkspaces}
@@ -1266,12 +1287,14 @@ export function useRunFolder({
   const boundary = useAuthBoundary()
   const path = run?.workspace_path
   const differentRoot = !!path && !!workspace && path !== workspace.root_path
+  const actualKey = [
+    ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
+    'workspace-files-root',
+    path,
+  ]
   const actualQuery = useQuery({
-    queryKey: [
-      ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
-      'workspace-files-root',
-      path,
-    ],
+    queryKey: actualKey,
+    placeholderData: keepAcrossRenewal(actualKey),
     queryFn: ({ signal }) =>
       agentOpsApi.listWorkspaces(
         { root_path: path!, state: 'active', limit: 1 },

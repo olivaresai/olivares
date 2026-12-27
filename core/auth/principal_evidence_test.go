@@ -379,6 +379,7 @@ func newPrincipalEvidenceFixtureConfig(t *testing.T, cfg store.Config) *principa
 		}),
 		now: now,
 	}
+	f.a.SetAgentLifecycleChecker(activeAgents{})
 	if err := raw.System(ctx, func(sys store.SystemScope) error {
 		org, err := sys.CreateOrg(ctx, model.Org{Name: "principal-evidence", Slug: "principal-evidence", Status: model.StatusActive})
 		f.tenant = org.TenantID
@@ -1671,6 +1672,22 @@ func TestResolvePrincipalScopeClipsContextCredentialAndElevatedAALWindows(t *tes
 	if !resolved.evidence.freshUntil.Equal(f.now.Add(2 * time.Minute)) {
 		t.Fatalf("caller-clipped window = %s, want %s", resolved.evidence.freshUntil, f.now.Add(2*time.Minute))
 	}
+}
+
+// activeAgents is the agent lifecycle of a deployment whose agents are all registered and
+// may act.
+type activeAgents struct{}
+
+func (activeAgents) CheckAgentForExchange(context.Context, model.TenantID, string, string) error {
+	return nil
+}
+
+func (activeAgents) AgentStanding(context.Context, model.TenantID, string, []string) (registered bool, stopped string, err error) {
+	return true, "", nil
+}
+
+func (activeAgents) AgentStopped(context.Context, model.TenantID, string) (why string, err error) {
+	return "", nil
 }
 
 func TestResolvePrincipalScopeAcceptsOnlyCanonicalAgentOBOEvidence(t *testing.T) {

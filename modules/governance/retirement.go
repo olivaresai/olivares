@@ -7,6 +7,7 @@ package governance
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -224,6 +225,19 @@ func retirementAliases(req auth.RetirementRequest) []string {
 	return out
 }
 
+// AccountNamed counts, in sc's tenant, what still names the account by one of its names and
+// that no removal rewrites: the policy revisions in force, and the agent identities it
+// sponsors or owns. An erasure reports them before it anonymizes the account, because the
+// retirement step can then look only for its ids.
+func AccountNamed(ctx context.Context, sc store.Scope, req auth.RetirementRequest) (revisions, identities int, err error) {
+	named, _, err := revisionsNaming(ctx, sc, retirementAliases(req))
+	if err != nil {
+		return 0, 0, err
+	}
+	owned, err := identitiesNaming(ctx, sc, req.ExternalID)
+	return len(named), len(owned), err
+}
+
 // revisionsNaming returns the revisions in force, of every surface whose content
 // can authorize, that name one of aliases, as blocking references; and the
 // revision table when it holds a row whose surface no registry knows. It reads
@@ -277,7 +291,8 @@ func revisionsNaming(ctx context.Context, sc store.Scope, aliases []string) ([]s
 // revisionsInForce returns the revision numbers of surface e whose content is in
 // force, by the surface's own rule: a Cedar or OPA surface's selected revision,
 // which is what its loader compiles; a managed surface's newest published
-// revision, which is what a publish puts in force, and the newest revision
+// revision, which is what a publish puts in force, the newest revision applied on
+// this server, which is what its own tools run under, and the newest revision
 // distributed to hosts, which is what they apply while a newer one has no signed
 // artifact yet. all is every revision row.
 func revisionsInForce(ctx context.Context, sc store.Scope, e surfaceEntry, all []model.Record) (map[int64]bool, error) {
@@ -290,14 +305,15 @@ func revisionsInForce(ctx context.Context, sc store.Scope, e surfaceEntry, all [
 		out[number] = true
 		return out, nil
 	}
-	var newest int64
+	newest := map[bool]int64{} // by whether the revision was applied on this server
 	for _, r := range all {
-		if r.String(colRevSurface) == e.name && r.Int(colRevNumber) > newest {
-			newest = r.Int(colRevNumber)
+		applied := r.Bool(colRevActive)
+		if r.String(colRevSurface) == e.name && r.Int(colRevNumber) > newest[applied] {
+			newest[applied] = r.Int(colRevNumber)
 		}
 	}
-	if newest > 0 {
-		out[newest] = true
+	for _, number := range newest {
+		out[number] = true
 	}
 	dist, err := sc.Ext(distributionKind)
 	if err != nil {
@@ -320,7 +336,9 @@ func revisionsInForce(ctx context.Context, sc store.Scope, e surfaceEntry, all [
 }
 
 // identitiesNaming returns the non-human identities the account sponsors or
-// owns, by external id, as blocking references naming the row and the identity.
+// owns as blocking references naming the row and the identity. A row names the
+// account by its external id, or by the reference the roster has for its person
+// (accountRefs).
 func identitiesNaming(ctx context.Context, sc store.Scope, externalID string) ([]string, error) {
 	if externalID == "" {
 		return nil, nil
@@ -329,20 +347,26 @@ func identitiesNaming(ctx context.Context, sc store.Scope, externalID string) ([
 	if err != nil {
 		return nil, err
 	}
+	recs, err := listAll(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
 	var out []string
-	seen := map[string]bool{}
-	for _, col := range []string{colNHISponsorRef, colNHIOwnerRef} {
-		recs, err := listAll(ctx, repo, eq(col, externalID))
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range recs {
-			id := r.String(model.ColID)
-			if seen[id] {
-				continue
+	theirs := map[string]bool{externalID: true, "": false}
+	for _, r := range recs {
+		named := false
+		for _, ref := range []string{r.String(colNHISponsorRef), r.String(colNHIOwnerRef)} {
+			if _, known := theirs[ref]; !known {
+				person, _, err := identityByExternalID(ctx, sc, ref)
+				if err != nil {
+					return nil, err
+				}
+				theirs[ref] = slices.Contains(accountRefs(person), externalID)
 			}
-			seen[id] = true
-			out = append(out, string(nhiLifecycleKind)+":"+id+":"+r.String(colNHIIdentityRef))
+			named = named || theirs[ref]
+		}
+		if named {
+			out = append(out, string(nhiLifecycleKind)+":"+r.String(model.ColID)+":"+r.String(colNHIIdentityRef))
 		}
 	}
 	return out, nil

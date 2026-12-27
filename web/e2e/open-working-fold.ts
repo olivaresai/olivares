@@ -21,3 +21,16 @@ export async function openWorkingFold(page: Page): Promise<void> {
   if (expanded === 'false')
     await toggle.click({ timeout: 2_000 }).catch(() => undefined)
 }
+
+/**
+ * Finished sessions are hidden until the foot's Show finished is chosen. The seeded sessions
+ * finish by the clock: none has had an event since the engine started, and the last of them
+ * counts as ended 30 minutes later. A spec that needs one of them chooses Show finished first,
+ * as a person would; the choice is kept, so a second call after a reload finds it already on.
+ */
+export async function showFinished(page: Page): Promise<void> {
+  const box = page.getByTestId('rail-footer').getByRole('checkbox', {
+    name: 'Show finished',
+  })
+  if (!(await box.isChecked())) await box.click()
+}

@@ -19,12 +19,18 @@ import (
 // covered in core/api.
 func (h *harness) requirePasskeyStepUp() {
 	h.t.Helper()
+	h.requireStepUp(auth.StepUpPasskey)
+}
+
+// requireStepUp saves policy as the administrative step-up policy, once per harness.
+func (h *harness) requireStepUp(policy string) {
+	h.t.Helper()
 	ctx := context.Background()
 	if err := h.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		_, err := as.AuthPolicy().Create(ctx, model.AuthPolicy{AdminStepUp: auth.StepUpPasskey})
+		_, err := as.AuthPolicy().Create(ctx, model.AuthPolicy{AdminStepUp: policy})
 		return err
 	}); err != nil {
-		h.t.Fatalf("require passkey step-up: %v", err)
+		h.t.Fatalf("require %s step-up: %v", policy, err)
 	}
 	h.authr.ReloadStepUp()
 }

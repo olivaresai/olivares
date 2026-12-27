@@ -107,12 +107,16 @@ func (a eraseApprovalAdapter) Authorize(ctx context.Context, req claudecomplianc
 // one-shot find-or-open that reuses an approved grant within its time-box, for
 // the irreversible actions that must never have an emergency path.
 func (b *Bridge) GateOnceNoBreakGlass(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef, planHash, reason, requestedBy string) (ref, status, boundHash string, err error) {
+	return b.gateNoBreakGlass(ctx, tenant, ReuseApproved, action, subjectKind, subjectRef, planHash, reason, requestedBy)
+}
+
+func (b *Bridge) gateNoBreakGlass(ctx context.Context, tenant model.TenantID, mode Reuse, action, subjectKind, subjectRef, planHash, reason, requestedBy string) (ref, status, boundHash string, err error) {
 	cred, ok := b.Cred(tenant)
 	if !ok {
 		b.warnUnconfigured(tenant)
 		return NoGateRefPrefix + planHash, NoGate, planHash, nil
 	}
-	return b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, ReuseApproved)
+	return b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, mode, Change{LaunchedBy: requestedBy})
 }
 
 // ApproverEvidence is one approval's dual-control evidence, in the two forms a
@@ -196,9 +200,10 @@ func (b *Bridge) ApprovalApproverEvidence(ctx context.Context, cred ServiceCred,
 // approvalDecisions reads an approval's decision trail. A default install holds no
 // service token to authenticate a loopback request with, so it reads the trail
 // from the same local approval service it proposes through, as ReadApproval does;
-// a configured tenant reads it as its service principal over the governed API.
+// a configured tenant reads it as its service principal over the governed API, and
+// from the local service the trail of a tool request, which the API hides from it.
 func (b *Bridge) approvalDecisions(ctx context.Context, cred ServiceCred, ref string) ([]governance.ApprovalDecision, bool) {
-	if b.localDefault && b.LocalProposer != nil {
+	if b.engineHolds(ctx, cred.Tenant, ref) {
 		items, err := b.LocalProposer.Decisions(ctx, cred.Tenant, ref)
 		if err != nil {
 			b.Log.Warn("approval-bridge: decision trail unreadable; no approver evidence, the gate denies", "tenant", cred.TenantStr, "approval", ref, "err", err)

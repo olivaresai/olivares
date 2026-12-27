@@ -125,6 +125,26 @@ func TestPrepareContainerReadinessReason(t *testing.T) {
 	}
 }
 
+// A container's relay that never answers is refused at the same bound as the helper on this host.
+func TestPrepareContainerReadinessIsBounded(t *testing.T) {
+	shortReadiness(t, 200*time.Millisecond)
+	_, _, ready, release, err := PrepareContainer(t.Context(), Policy{Providers: []string{"https://example.com"}}, []string{"tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	result := make(chan error, 1)
+	go func() { result <- ready() }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("readiness ended by %v, want its deadline", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a relay that never answers was not refused at the boundary's deadline")
+	}
+}
+
 func TestPrepareContainerReadinessCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	_, _, ready, release, err := PrepareContainer(ctx, Policy{Providers: []string{"https://example.com"}}, []string{"tool"})
@@ -140,8 +160,8 @@ func TestPrepareContainerReadinessCancellation(t *testing.T) {
 		if err == nil {
 			t.Fatal("accepted canceled launch")
 		}
-		// Cancellation closes the listener. The readiness wait also has its own 30 s
-		// deadline, and a timeout ending the wait is not cancellation working.
+		// Cancellation closes the listener. The readiness wait also has its own
+		// deadline (ReadinessTimeout), and a timeout ending the wait is not cancellation working.
 		if !errors.Is(err, net.ErrClosed) || errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("readiness ended by %v, want the cancellation closing the listener", err)
 		}

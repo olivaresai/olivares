@@ -17,21 +17,24 @@
 // between two of them a test failure rather than a stub setting.
 import { vi } from 'vitest'
 
-/** Answer every media query in the tree against this one viewport width. */
-export function stubViewportWidth(width: number): void {
+/** Answer every media query in the tree against this one viewport: its width and, for the
+ * `(max-height: Npx)` form, its height. */
+export function stubViewportWidth(width: number, height = 900): void {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
     value: (query: string): MediaQueryList => {
       const max = /\(\s*max-width:\s*(\d+)px\s*\)/.exec(query)
       const min = /\(\s*min-width:\s*(\d+)px\s*\)/.exec(query)
+      const low = /\(\s*max-height:\s*(\d+)px\s*\)/.exec(query)
       // A query this stub does not understand answers `false` — the desktop layout,
       // which is the same direction `useIsPhone` documents for a missing `matchMedia`:
       // a reader gets the surface with every control in the row, never a collapsed one
       // they cannot open.
       const matches =
         (max ? width <= Number(max[1]) : false) ||
-        (min ? width >= Number(min[1]) : false)
+        (min ? width >= Number(min[1]) : false) ||
+        (low ? height <= Number(low[1]) : false)
       return {
         matches,
         media: query,

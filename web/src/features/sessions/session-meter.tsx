@@ -25,10 +25,12 @@ import {
 import type { PermissionChoice } from '@/features/agentops/session-launch'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { toolName } from '@/lib/api/sessions/engine-tools'
+import { useStoredOnlyView } from '@/features/console/commercial-edition'
 import { COST_VIEW } from '@/features/registry'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { viewById } from '@/features/navigation/model'
 import { formatMicroUsd, formatTokens } from '@/lib/format'
+import { useAuth } from '@/lib/auth/context'
 import { useStoredTemplateName } from '@/features/agentops/template-slot'
 import '@/features/first-hour/i18n'
 import type { SessionUsage } from './session-usage'
@@ -202,11 +204,21 @@ export function SessionMode({ run }: { run: RunDTO | null | undefined }) {
   )
 }
 
-/** The Usage place's path where it opens for the person, otherwise null. */
+/** The Usage place's path where it opens for the person and tells them money, otherwise
+ * null: a member, who reads no provider account, reads their usage without its cost, as the
+ * engine answers them. Below its edition the page opens for the stored limits alone, and it
+ * tells no figure there: that is null too. */
 export function useUsagePath(): string | null {
+  const { can } = useAuth()
   const { navigable } = useViewAccess()
+  const storedOnly = useStoredOnlyView()
   const usageView = viewById('usage')
-  return usageView && navigable(usageView) ? usageView.path : null
+  return usageView &&
+    navigable(usageView) &&
+    !storedOnly(usageView) &&
+    can('sessions:account:read')
+    ? usageView.path
+    : null
 }
 
 /** What the session has spent, in Details: the header names the session and its state,

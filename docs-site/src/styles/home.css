@@ -1,0 +1,12 @@
+/* SPDX-FileCopyrightText: 2026 Olivares AI */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The three doors of the home page: side by side, one under another on a phone. */
+.olv-doors {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.olv-doors > * {
+  margin-top: 0;
+}

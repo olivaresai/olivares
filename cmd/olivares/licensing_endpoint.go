@@ -13,6 +13,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/license/activation"
 )
 
 // imageLicensingEndpointFile is where an appliance image names the licensing service origin of its channel: the image
@@ -31,6 +33,7 @@ var (
 const (
 	endpointSourceFlag    = "flag"
 	endpointSourceStored  = "stored"
+	endpointSourceEnv     = "environment"
 	endpointSourceImage   = "image-file"
 	endpointSourceDefault = "default"
 )
@@ -38,10 +41,17 @@ const (
 // licensingEndpointMaxBytes bounds the read: one origin and its newline.
 const licensingEndpointMaxBytes = 512
 
-// defaultLicensingEndpoint is the licensing origin when no --endpoint is given and nothing is recorded: the image's
-// file when it exists, else defaultEnterpriseEndpoint. A file that exists and is not a root-owned regular file holding
+// defaultLicensingEndpoint is the licensing origin when no --endpoint is given and nothing is recorded: the service
+// OLIVARES_LICENSE_SERVICE names, as for `olivares activate`, else the image's file when it exists, else
+// defaultEnterpriseEndpoint. A file that exists and is not a root-owned regular file holding
 // exactly one https origin is an error naming it: it is never ignored and never replaced by the production default.
 func defaultLicensingEndpoint() (origin, source string, err error) {
+	if strings.TrimSpace(osGetenv(activation.EnvBaseURL)) != "" {
+		if origin, err = activation.BaseURL(osGetenv); err != nil {
+			return "", "", err
+		}
+		return origin, endpointSourceEnv, nil
+	}
 	origin, found, err := readLicensingEndpointFile(licensingEndpointFile, licensingEndpointOwner)
 	if err != nil {
 		return "", "", err

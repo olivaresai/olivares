@@ -27,6 +27,7 @@ const (
 	HoldStatusReleased = "released"
 
 	HoldEventSet              = "set"
+	HoldEventNotDetached      = "not_detached"
 	HoldEventReleaseRequested = "release_requested"
 	HoldEventReleased         = "released"
 )

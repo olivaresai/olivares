@@ -27,6 +27,95 @@ import (
 const Python = "/usr/lib/olivares/markitdown/bin/python3"
 const MaxBytes = 64 << 20
 
+// InstallAction describes the general ways an operator can obtain the offline document converter.
+// Runtime refusals and UnavailableReason pick the action that matches the current installation kind
+// (so tarball, Alpine .apk, Arch, and macOS installs do not tell users to run apt, dnf, or zypper).
+const InstallAction = "install the olivares-documents package (for example, sudo apt install olivares-documents, sudo dnf install olivares-documents, or sudo zypper install olivares-documents), or run Olivares AI with the container image or Olivares AI Server"
+
+// Machine-readable unavailability codes returned on unauthenticated /v1/server-info
+// and authenticated module surfaces so the console can localize messages without
+// exposing host paths or installation layout to anonymous callers.
+const (
+	UnavailableCodeConverterMissing       = "converter_missing"
+	UnavailableCodeConfinementUnavailable = "confinement_unavailable"
+)
+
+var (
+	executablePath   = os.Executable
+	evalSymlinks     = filepath.EvalSymlinks
+	probeConfinement = confine.Probe
+	pathExists       = func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}
+)
+
+// installActionForHost returns an actionable recovery instruction for the current installation type.
+func installActionForHost() string {
+	exe, err := executablePath()
+	if err == nil {
+		if resolved, rerr := evalSymlinks(exe); rerr == nil {
+			exe = resolved
+		}
+	}
+	if exe == "/usr/bin/olivares" {
+		if pathExists("/usr/share/olivares/apparmor/usr.bin.olivares") {
+			return "install the olivares-documents package (sudo apt install olivares-documents), or run Olivares AI with the container image or Olivares AI Server"
+		}
+		if pathExists("/usr/libexec/olivares-container-hook") {
+			if pathExists("/usr/bin/zypper") {
+				return "install the olivares-documents package from the release with zypper, or run Olivares AI with the container image or Olivares AI Server"
+			}
+			return "install the olivares-documents package (sudo dnf install olivares-documents), or run Olivares AI with the container image or Olivares AI Server"
+		}
+		if pathExists("/usr/lib/olivares/openrc-load-env.sh") {
+			return "the Alpine .apk package does not include the offline document converter; run Olivares AI with the container image or Olivares AI Server to convert documents"
+		}
+	}
+	return "this installation does not include the offline document converter; run Olivares AI with the container image or Olivares AI Server to convert documents"
+}
+
+// Available reports whether the packaged MarkItDown Python interpreter is present
+// and the host can confine the converter process (Linux Landlock ABI 1 or later).
+func Available() bool {
+	return UnavailableReason() == ""
+}
+
+func confinementUnavailableReason(state confine.State) string {
+	if state.Mode == confine.ModeLandlock && state.ABI >= 1 {
+		return ""
+	}
+	reason := strings.TrimSpace(state.Reason)
+	if reason == "" {
+		return "Landlock confinement is not available on this host"
+	}
+	return reason
+}
+
+// UnavailableCode returns a stable machine code explaining why local document conversion
+// cannot run on this host ("converter_missing" or "confinement_unavailable"), or "" when available.
+// Safe to expose on unauthenticated surfaces (carries no host path or installation layout).
+func UnavailableCode() string {
+	if _, err := os.Stat(converterPython); err != nil {
+		return UnavailableCodeConverterMissing
+	}
+	if confinementUnavailableReason(probeConfinement()) != "" {
+		return UnavailableCodeConfinementUnavailable
+	}
+	return ""
+}
+
+// UnavailableReason explains why local document conversion is unavailable and what to do, or "" when available.
+func UnavailableReason() string {
+	if _, err := os.Stat(converterPython); err != nil {
+		return fmt.Sprintf("Document converter is not installed at %s; %s.", converterPython, installActionForHost())
+	}
+	if reason := confinementUnavailableReason(probeConfinement()); reason != "" {
+		return fmt.Sprintf("Document conversion is unavailable because this host cannot confine the converter: %s.", reason)
+	}
+	return ""
+}
+
 // ErrBusy lets upload callers reuse their existing Retry-After backoff.
 var ErrBusy = errors.New("document converters are busy; try again in a moment")
 var conversionSlots = make(chan struct{}, 2)
@@ -122,7 +211,7 @@ func MarkdownWithOCR(ctx context.Context, name string, data []byte, ocr OCRConfi
 		return nil, fmt.Errorf("document %s must contain between 1 and %d bytes", ext, MaxBytes)
 	}
 	if _, err := os.Stat(converterPython); err != nil {
-		return nil, fmt.Errorf("MarkItDown is unavailable for %s; install the packaged document converter: %w", ext, err)
+		return nil, fmt.Errorf("MarkItDown is unavailable for %s; %s: %w", ext, installActionForHost(), err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
@@ -132,8 +221,8 @@ func MarkdownWithOCR(ctx context.Context, name string, data []byte, ocr OCRConfi
 	}
 	helperCtx, stopHelper := context.WithTimeout(ctx, 30*time.Second)
 	defer stopHelper()
-	// #nosec G204 -- Packaged Python and embedded helper code are fixed outside tests; ext is allowlisted, mode is on/off, and document bytes go through stdin under confinement.
-	cmd := exec.CommandContext(helperCtx, converterPython, "-I", "-c", helperCode, ext, mode)
+	// #nosec G204 -- Packaged Python and embedded helper code are fixed outside tests; ext is allowlisted, mode is on/off, and document bytes go through stdin under confinement; -B: Python writes no bytecode beside a source the package ships without it.
+	cmd := exec.CommandContext(helperCtx, converterPython, "-B", "-I", "-c", helperCode, ext, mode)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "OPENBLAS_NUM_THREADS=1", "MALLOC_ARENA_MAX=2"}
 	cmd.Dir = "/"
 	cmd.Stdin = bytes.NewReader(data)
@@ -154,8 +243,8 @@ func MarkdownWithOCR(ctx context.Context, name string, data []byte, ocr OCRConfi
 	if err != nil {
 		return nil, fmt.Errorf("%s conversion refused by confinement: %w", ext, err)
 	}
-	if state.Mode != confine.ModeLandlock || state.ABI < 3 {
-		return nil, fmt.Errorf("%s conversion refused: Landlock ABI 3 or later is required (%s)", ext, state.Reason)
+	if reason := confinementUnavailableReason(state); reason != "" {
+		return nil, fmt.Errorf("%s conversion refused: %s", ext, reason)
 	}
 	if err := cmd.Run(); err != nil {
 		if helperCtx.Err() != nil {

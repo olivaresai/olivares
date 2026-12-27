@@ -148,8 +148,11 @@ export function ToolPill({
   const { t } = useTranslation('firstHour')
   const { t: agentops } = useTranslation('agentops')
   const list = tools && tools.length > 0 ? tools : orderedSessionTools()
-  const account = profiles?.selected
-    ? profiles.choices.find((c) => c.value === profiles.selected)
+  const account = profiles
+    ? profiles.choices.find(
+        (c) =>
+          c.value === profiles.selected && (c.value !== '' || c.providerLabel),
+      )
     : undefined
   const value = account
     ? `${toolName(tool)} · ${account.label}`

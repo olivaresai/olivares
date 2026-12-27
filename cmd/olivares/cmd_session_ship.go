@@ -66,7 +66,11 @@ func newSessionShipCmd() *cobra.Command {
 			"the new commits to the same branch, and the open pull request follows it.\n\n" +
 			"When your organization's approval policy asks for a review of a push, ship stops before the\n" +
 			"push, prints the approval and exits with code 11. Another person approves it in the console\n" +
-			"under Approvals; run the same command again to push.\n\n" +
+			"under Approvals; run the same command again to push. A commit that contains what looks like\n" +
+			"a credential waits in the same way, and so does an earlier commit that the remote does not\n" +
+			"have yet, because the push sends it too. To ship without an approval, take the credential\n" +
+			"out of the commit that ship names (amend it, or rebase when it is an earlier one) and run\n" +
+			"the command again.\n\n" +
 			"ship refuses, and says why, when the session's folder is on no branch or has no commit, when\n" +
 			"the commit adds nothing, or when the target's credential is not approved. Without --title and\n" +
 			"--message, the session's name is both. Cleaning up after the merge is session rm, which\n" +
@@ -161,6 +165,8 @@ type shipResult struct {
 	LeftOut          []shipLeftOutItem `json:"left_out"`
 	LeftOutTruncated bool              `json:"left_out_truncated"`
 	ApprovalID       string            `json:"approval_id"`
+	SecretPath       string            `json:"secret_path"`
+	SecretCommit     string            `json:"secret_commit"`
 	PullRequestURL   string            `json:"pull_request_url"`
 	PullRequestError string            `json:"pull_request_error"`
 	Push             *struct {
@@ -317,6 +323,12 @@ func (r shipResult) print(w io.Writer, name string) error {
 		}
 	case "awaiting_approval":
 		fmt.Fprintf(w, "%s %s at %s. Another person has to approve the push before it goes out (approval %s).\n", committedWord(r.Committed), branch, commit, termSafe(r.ApprovalID))
+		if secret := termSafe(r.SecretCommit); secret != "" {
+			secret = secret[:min(len(secret), 12)]
+			fmt.Fprintf(w, "Commit %s contains what looks like a credential in %s. To ship without an approval, rewrite that commit without it in the session's folder (git rebase -i %s~1, or git rebase -i --root when it is the first commit) and ship again; removing it in a later commit leaves it in the history. If the remote has that commit already, leave it as it is: bring the branch up to date with the remote and ship again.\n", secret, termSafe(r.SecretPath), secret)
+		} else if r.SecretPath != "" {
+			fmt.Fprintf(w, "The commit contains what looks like a credential in %s. To ship without an approval, remove it from the file, amend the commit in the session's folder (git commit --amend) and ship again.\n", termSafe(r.SecretPath))
+		}
 		fmt.Fprintf(w, "They decide in the console under Approvals; then run: olivares session ship %s\n", shellWord(name))
 	default:
 		if r.Push != nil && r.Push.State != "applied" && r.Push.State != "adopted" {

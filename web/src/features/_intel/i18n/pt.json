@@ -61,7 +61,7 @@
     "architectural": "Arquitetónico"
   },
   "hash": {
-    "hint": "Uma impressão digital unidirecional — nunca um conteúdo (dados mínimos).",
+    "hint": "Uma impressão digital do conteúdo. Não é possível ler o conteúdo a partir dela.",
     "copy": "Copiar valor completo"
   },
   "notices": {

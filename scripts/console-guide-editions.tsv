@@ -43,8 +43,9 @@
 /sandbox	engineer	sandbox	ai	sandbox:run:read	/reference/modules/xvii-sandbox	-	Sandbox	Isolated agent testing and replay
 /security	engineer	security	security-identity	security:finding:read	/reference/modules/ix-security	-	Security	Guardrails, forensics and anomalies
 /sessions/cockpit	engineer	sessionsInWork	work-communications	sessions:run:read	/reference/modules/ii-sessions	-	Cockpit	Your sessions at work at once, the ones that need you first
+/sessions/schedules	engineer	sessionSchedules	work-communications	sessions:schedule:read	/reference/modules/ii-sessions	-	Session schedules	Sessions that start on a cadence on their owner's behalf, and why a start was refused
 /stored-budgets	business	storedBudgets	observation	finops:budget:read	/reference/modules/xi-finops	-	Budgets	Consumption against each stored limit. Reserved capacity counts toward the limit.
-/usage	engineer	usage	observation	sessions:account:read	/reference/console	-	Usage	Each account's official 5-hour and weekly limits, nearest first, and today's tokens and cost.
+/usage	engineer	usage	observation	sessions:run:read	/reference/console	-	Usage	What sessions used over the days you choose, beside each account's 5-hour and weekly limits.
 /voice	engineer	voice	ai	voice:session:read	/reference/modules/xvi-voice	-	Voice	Voice and realtime sessions
 /work	engineer	work	work-communications	sessions:work:read	/reference/modules/ii-sessions	-	Work	Shared work: items, dependencies, acceptance and decisions
 /workspace-templates	engineer	workspace-templates	ai	sessions:template:read	/reference/modules/ii-sessions	-	Templates	Reusable snapshots of hooks, settings, connectors and policies for workspace sessions

@@ -21,7 +21,7 @@ awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
 sha256sum --check --strict selected-image.sha256
 ```
 
-`sha256sum` が `OK` を返した場合のみ続行してください。デスクトップ版 ISO、QCOW2、OVA については[リリースの検証](/ja/how-to/verify-a-release/#verifying-a-server-image)を参照してください。
+`sha256sum` が `OK` を返した場合のみ続行してください。デスクトップ版 ISO、QCOW2、OVA については[リリースの検証](/ja/how-to/verify-a-release/#server-イメージを検証する)を参照してください。
 
 ## 2. 対話式または応答ファイルメディアでプロビジョニングする
 
@@ -66,8 +66,10 @@ rpm -q olivares-selinux
 - ループバック上のローカルモデルランタイムはポート `11434`（Ollama）、`1234`（LM Studio）、`8000`（vLLM）、`8080`（`llama-server`）が許可されています。別ポートを使用する場合は root で一度ラベルを付与します。
 
   ```sh
-  sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
+  sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
   ```
+
+  コマンドが行を表示した場合、そのポートにはすでにラベルがあり、何も変更されません。そのラベルが別のサービスのものなら、別のポートを使ってください。ラベルを変えると、そのサービスがポートを使えなくなるおそれがあります。
 
 root で `olivares doctor` を実行し、SELinux、Landlock セッション閉じ込め、シークレットストア鍵、ファイアウォール設定を確認します。
 
@@ -104,6 +106,8 @@ Olivares AI Server では、ライセンスを有効化すると `/var/lib/oliva
 ```sh
 sudo olivares activate
 ```
+
+終了コード `0` は、このサーバーにライセンスが入ったことを意味します。パッケージチャネルがライセンス版パッケージを提供するまで、サーバーは **Olivares AI Community** のまま動作します。出力がそのこと、理由、次のコマンドを示し、`olivares-edition.service` が 6 時間ごとに再試行します。切り替えに失敗すると、別の終了コードで終わり、理由を表示します。ライセンスは入ったままです。
 
 後から **Olivares AI Community** に戻すには、ライセンスを解除（`sudo olivares deactivate`）してアプライアンスのエディションサービスを実行します。
 
@@ -153,4 +157,4 @@ sudo systemctl start olivares-edition.service
    curl -fsS --cacert /var/lib/olivares/tls.crt https://127.0.0.1:8443/readyz
    ```
 
-4. アップグレードが失敗し Olivares AI Server 上でロールバックが必要な場合は、`olivares upgrade rollback`（Olivares AI Engineer/Business ライセンス版のスナップショットを使用） でパッケージとデータを更新前へ戻すか、[アップグレードとロールバック](/ja/how-to/upgrade-and-rollback/#rolling-back)および[バックアップとリストア](/ja/how-to/backup-and-restore/)に従って以前のリリースのバイナリで事前 DR バンドルを復元します。
+4. アップグレードが失敗し Olivares AI Server 上でロールバックが必要な場合は、`olivares upgrade rollback`（Olivares AI Engineer/Business ライセンス版のスナップショットを使用） でパッケージとデータを更新前へ戻すか、[アップグレードとロールバック](/ja/how-to/upgrade-and-rollback/#ロールバック)および[バックアップとリストア](/ja/how-to/backup-and-restore/)に従って以前のリリースのバイナリで事前 DR バンドルを復元します。

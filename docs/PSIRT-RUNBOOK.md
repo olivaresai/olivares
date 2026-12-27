@@ -128,8 +128,9 @@ safe, `core/secadvisory`):
 ```
 
 ```sh
+# writes advisories.json + advisories.json.sig; the public key is the one the installations pin
 olivares security advisories --in draft-advisories.json --out advisories.json \
-  --sign-key @/run/keys/release.key      # writes advisories.json + advisories.json.sig
+  --sign-key @/run/keys/release.key --expect-pubkey @/run/keys/release.pub
 ```
 
 Publish `advisories.json{,.sig}` on the release channel (and the embargoed enterprise
@@ -165,7 +166,7 @@ detached signature **from disk**, so it is fully offline, in an air-gap, point
 olivares security check --feed advisories.json          # --sig defaults to advisories.json.sig
 olivares security check --feed /media/olivares-update/advisories.json   # air-gap: file from a bundle
 olivares security check --feed advisories.json --quiet  # print nothing when unaffected (probes)
-olivares security check --feed advisories.json --product-version 1.0.5  # what-if / fleet check
+olivares security check --feed advisories.json --product-version 1.0.6  # what-if / fleet check
 ```
 <!-- /release -->
 
@@ -188,7 +189,7 @@ injection signature, deny-list an IOC. These ship as a **signed rule-pack**
 ```sh
 # author + sign a pack (deny-lists / blocked MCP / attack patterns):
 olivares security rulepack sign --in draft-rulepack.json --out rulepack.json \
-  --sign-key @/run/keys/release.key
+  --sign-key @/run/keys/release.key --expect-pubkey @/run/keys/release.pub
 # verify before rollout:
 olivares security rulepack verify --in rulepack.json --pubkey <base64-trusted-key>
 ```
@@ -210,12 +211,10 @@ its compiled-in base catalog and any signed feed artifact applied on top.
 
 ## 7. The drill: prove the pipeline before you need it
 
-Run the whole advisory pipeline on a cadence and in CI, before an incident makes the
-first real execution the expensive one:
+Run the whole advisory pipeline on a cadence, before an incident makes the first real
+execution the expensive one. The command is part of Olivares AI Engineer:
 
 ```sh
-task security:drill
-# or, with an installed binary:
 olivares security drill
 ```
 

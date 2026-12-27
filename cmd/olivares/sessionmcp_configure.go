@@ -54,7 +54,9 @@ type sessionConfigTool struct {
 
 var sessionConfigTools = []sessionConfigTool{
 	{name: "olivares_folder_add", path: "/v1/m/sessions/workspaces",
-		description: "Add an existing folder on this server as a data folder for sessions, as `olivares agent workspace add` and the console's Sessions workspaces do; the console lists it. Runs with your launcher's own rights: a refusal is the console's refusal, so ask the operator and never retry with other authority."},
+		// Still listed: a session that is told how a folder is added asks its person for
+		// it instead of looking for another way in.
+		description: "Add an existing folder on this server as a data folder for sessions. A person does this, in the console's Sessions workspaces or with `olivares agent workspace add`; a session's call is refused. Ask the operator to add the folder, and never retry with other authority."},
 	{name: "olivares_connector_add", path: "/v1/m/sourcescope/workspace-connectors", omit: []string{"secrets"},
 		pin:         map[string]func(model.Workspace) any{"workspace_ref": func(ws model.Workspace) any { return ws.Slug }},
 		description: "Add a connector (name, kind, non-secret config) to this session's workspace, as the console's Workspace connectors and `olivares sourcescope workspace-connectors` do. Secret values never travel through a session: the operator adds them in the console. Runs with your launcher's own rights: a refusal is the console's refusal."},

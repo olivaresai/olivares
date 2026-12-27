@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/secure"
 )
 
@@ -26,11 +27,13 @@ func newKeysCmd() *cobra.Command {
 		Long: "Inspect the local signing-key custody configuration and envelope metadata.\n" +
 			"Use status to report declared and configured custody, KEK details and FIPS mode.\n" +
 			"Use rotate-store, with the engine stopped, to change the key the stored secrets are sealed under,\n" +
-			"and reset-store, with the engine stopped, when that key is lost for good.",
+			"and reset-store, with the engine stopped, when that key is lost for good.\n" +
+			"Use reset-sealer, with the engine stopped, when the key of the authenticator app enrollments,\n" +
+			"of the single sign-on secrets or of the event subscriptions is lost for good.",
 		Example: "  olivares keys status\n" +
 			"  olivares keys rotate-store --backup /srv/backups/before-rotation.drbundle --passphrase-file /run/secrets/dr-passphrase --actor ops-oncall --reason scheduled-rotation",
 	}
-	root.AddCommand(keysStatusCmd(), keysRotateStoreCmd(), keysResetStoreCmd())
+	root.AddCommand(keysStatusCmd(), keysRotateStoreCmd(), keysResetStoreCmd(), keysResetSealerCmd())
 	addCMEKCommands(root)
 	return root
 }
@@ -177,6 +180,10 @@ func keysStatusCmd() *cobra.Command {
 					"prior_public_keys": priors,
 					"authenticated":     false,
 					"provenance":        provenanceUnverified,
+				}
+				if len(e.PublicKey) > 0 {
+					// The name `audit key-transition` and a refused start give this key.
+					rec["fingerprint"] = audit.KeyFingerprint(e.PublicKey)
 				}
 				if verifyEnvelopes {
 					// The purpose passed here is the SLOT's, never the file's own claim:

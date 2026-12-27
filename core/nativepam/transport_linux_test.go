@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -259,6 +260,51 @@ func TestNativePeerDifferentUID(t *testing.T) {
 		}
 		if _, e = conn.Read(data[:]); !errors.Is(e, io.EOF) {
 			t.Fatal("native server did not close")
+		}
+	}
+}
+
+// A signal during the ppoll(2) of alive() makes it answer EINTR although nothing happened to the peer, and the Go runtime
+// sends its own threads SIGURG at any time. While that answer counted as a peer that is gone, one signal refused a right password.
+func TestHeldPeerStaysAliveWhileSignalsArrive(t *testing.T) {
+	if min(runtime.NumCPU(), runtime.GOMAXPROCS(0)) < 2 {
+		t.Skip("a signal can only land during the call when another thread sends it from another CPU")
+	}
+	fd, err := unix.PidfdOpen(os.Getpid(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	held := heldPeer{pidfd: fd}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	thread := unix.Gettid()
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = unix.Tgkill(os.Getpid(), thread, unix.SIGURG)
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+
+	// The test's own calls count the interruptions, so that it cannot pass without any.
+	const wanted = 50
+	interrupted := 0
+	for deadline := time.Now().Add(30 * time.Second); interrupted < wanted; {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of %d calls were interrupted: the test proved nothing", interrupted, wanted)
+		}
+		if _, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 0); err == unix.EINTR {
+			interrupted++
+		}
+		if !held.alive() {
+			t.Fatal("a live peer was taken for gone when a signal arrived during the check")
 		}
 	}
 }

@@ -17,15 +17,18 @@
 // REFINES gateway dimension — it does not replace the cooperative
 // gatewayForModel resolution (which still classifies an OBSERVED id to its surface);
 // it is the attribute table compliance/lifecycle matrix and the deploy docs
-// read. The build target on AWS is Bedrock _Mantle_; the legacy InvokeModel/Converse
-// surface is observe-only/deprecated (never a new build target). The connector
-// imports only /sdk (model.Gateway), never /core or the AGPL models module — so the
+// read. Bedrock has two endpoints and both are current: bedrock-mantle serves the
+// Messages API and bedrock-runtime serves InvokeModel/Converse, and some models are on
+// one of them only. The connector imports only /sdk (model.Gateway), never /core or the AGPL models module — so the
 // Bedrock id helpers here are a small, surface-descriptive reimplementation, not an
 // import of modules/models.
 //
-// Authority (verbatim, jun-2026): platform.claude.com/docs/en/build-with-claude/
-// claude-platform-on-aws (ANT2-01); …/manage-claude/data-residency + …/api/
-// service-tiers (ANT2-17 compliance/residency per surface).
+// Authority (read 2026-12-22), platform.claude.com/docs/en/…: build-with-claude/
+// claude-platform-on-aws, …/claude-in-amazon-bedrock, …/claude-on-amazon-bedrock-legacy,
+// …/claude-in-microsoft-foundry and …/claude-models-on-google-cloud/google-managed
+// (ANT2-01); manage-claude/api-and-data-retention (HIPAA and ZDR per surface) and
+// manage-claude/data-residency (ANT2-17). Google Cloud's second offering, Claude Models
+// on Google Cloud (Anthropic managed), is not modeled: model.Gateway has no value for it.
 package claudeapi
 
 import (
@@ -35,8 +38,9 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// surfacesAsOf stamps the deployment-surface matrix with the date it was recorded.
-const surfacesAsOf = "2026-06-06"
+// surfacesAsOf stamps the deployment-surface matrix with the day it was last read against
+// the pages named at the top of this file.
+const surfacesAsOf = "2026-12-22"
 
 // ConfirmStatus is an honesty marker for a surface fact: a value that is verified
 // against primary docs is "confirmed"; one that the authority page did not state (so
@@ -105,8 +109,7 @@ type Surface struct {
 	ZDR string
 	// Residency describes the data-residency model in one line.
 	Residency string
-	// Deprecated marks an observe-only/deprecated surface (the legacy InvokeModel/
-	// Converse path) — present in real estates, never a new build target.
+	// Deprecated marks a surface its operator has deprecated. None is today.
 	Deprecated bool
 	// AsOf stamps when this record was recorded.
 	AsOf string
@@ -139,11 +142,12 @@ func (s Surface) Supports(api string) bool {
 // anthropicSurfaces is the materialized matrix of the six deployment surfaces,
 // keyed by gateway. The four AWS/Azure surfaces (ANT2-01) replace the obsolete single
 // "Bedrock" notion; direct (first-party) and Vertex (Google) complete the estate.
-// Every field is verbatim from the cited authority or marked to-confirm.
+// Every field comes from the cited authority or is marked to-confirm. DisplayName,
+// Billing, ZDR, Residency and Notes are read by people on the Platforms screen.
 var anthropicSurfaces = map[model.Gateway]Surface{
 	model.GatewayDirect: {
 		Gateway:            model.GatewayDirect,
-		DisplayName:        "Anthropic API (first-party)",
+		DisplayName:        "Anthropic API",
 		Operator:           "Anthropic",
 		OperatorDataAccess: "Anthropic-operated",
 		BaseURLPattern:     "https://api.anthropic.com",
@@ -153,12 +157,12 @@ var anthropicSurfaces = map[model.Gateway]Surface{
 		ModelIDForm:        "bare model id, e.g. claude-opus-4-8",
 		APIs:               APISupport{Messages: true, Admin: true, Compliance: true, Models: true, Batches: true, MCPConnector: true},
 		Billing:            "Anthropic invoice",
-		HIPAA:              "to-confirm",
-		HIPAAStatus:        statusToConfirm,
+		HIPAA:              "yes",
+		HIPAAStatus:        statusConfirmed,
 		ZDR:                "on-request",
-		Residency:          "per-request inference_geo (us|global); workspace data_residency policy",
+		Residency:          "inference_geo per request (us or global), with a default per workspace; us costs 10% more",
 		AsOf:               surfacesAsOf,
-		Notes:              "The only surface exposing the full API set (Admin/Compliance/Models/Batches) and the Models-API source-of-truth.",
+		Notes:              "Every Anthropic API is available. HIPAA readiness needs a signed BAA and covers the features the BAA lists.",
 	},
 	model.GatewayClaudePlatformAWS: {
 		Gateway:            model.GatewayClaudePlatformAWS,
@@ -166,76 +170,75 @@ var anthropicSurfaces = map[model.Gateway]Surface{
 		Operator:           "Anthropic",
 		OperatorDataAccess: "Anthropic-operated on AWS (distinct from partner-operated Bedrock)",
 		BaseURLPattern:     "https://aws-external-anthropic.{region}.api.aws",
-		AuthScheme:         "AWS SigV4 (service aws-external-anthropic) + IAM (65 actions; over-read in Get*)",
+		AuthScheme:         "AWS IAM with SigV4 (service aws-external-anthropic), or a Claude Platform on AWS API key",
 		SigV4Service:       "aws-external-anthropic",
 		WorkspaceHeader:    "anthropic-workspace-id",
 		ModelIDForm:        "bare model id (Anthropic-native), workspace selected via anthropic-workspace-id header",
 		APIs:               APISupport{Messages: true, Admin: true, Compliance: true, Models: true, Batches: true, MCPConnector: true},
-		Billing:            "AWS Marketplace / CCU (committed-compute units)",
-		HIPAA:              "no",
+		Billing:            "AWS Marketplace, in Claude Consumption Units",
+		HIPAA:              "yes",
 		HIPAAStatus:        statusConfirmed,
-		ZDR:                "opt-in (on-request)",
-		Residency:          "AWS region of the endpoint; ZDR opt-in",
+		ZDR:                "on-request",
+		Residency:          "inference_geo per request, as on the Anthropic API; us costs 10% more. The AWS region selects the endpoint, not where inference runs",
 		AsOf:               surfacesAsOf,
-		Notes:              "Anthropic-operated, so the full Admin/Compliance/Models APIs apply (unlike Bedrock). HIPAA explicitly NOT supported. IAM grants 65 actions with documented over-read in Get*. Env contract VERIFIED 2026-07-03 against code.claude.com/docs/en/claude-platform-on-aws: selector CLAUDE_CODE_USE_ANTHROPIC_AWS; workspace pinning via ANTHROPIC_AWS_WORKSPACE_ID -> anthropic-workspace-id; ANTHROPIC_AWS_BASE_URL overrides the endpoint; optional ANTHROPIC_AWS_API_KEY is sent as x-api-key and takes precedence over SigV4.",
+		Notes:              "Operated by Anthropic, so its APIs apply here, except organization membership, which AWS IAM manages. HIPAA readiness needs a private offer. Claude Code selects it with CLAUDE_CODE_USE_ANTHROPIC_AWS and its workspace with ANTHROPIC_AWS_WORKSPACE_ID.",
 	},
 	model.GatewayBedrockMantle: {
 		Gateway:            model.GatewayBedrockMantle,
-		DisplayName:        "Amazon Bedrock (Mantle — current surface)",
+		DisplayName:        "Amazon Bedrock (bedrock-mantle)",
 		Operator:           "AWS",
 		OperatorDataAccess: "zero operator access; data governed by AWS",
 		BaseURLPattern:     "https://bedrock-mantle.{region}.api.aws",
-		AuthScheme:         "AWS SigV4 (service bedrock-mantle) + IAM",
+		AuthScheme:         "AWS IAM with SigV4 (service bedrock-mantle), or an Amazon Bedrock API key",
 		SigV4Service:       "bedrock-mantle",
 		WorkspaceHeader:    "",
 		ModelIDForm:        "anthropic.<model>, e.g. anthropic.claude-opus-4-8",
-		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: true, MCPConnector: false},
-		Billing:            "AWS (Bedrock) — no Anthropic Admin cost API",
+		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: false, MCPConnector: false},
+		Billing:            "AWS",
 		HIPAA:              "yes",
 		HIPAAStatus:        statusConfirmed,
 		ZDR:                "AWS-governed",
-		Residency:          "AWS region; HIPAA/FedRAMP/IL4-5 eligible",
+		Residency:          "The AWS region called, or any region through the global endpoint; regional endpoints cost 10% more",
 		AsOf:               surfacesAsOf,
-		Notes:              "The CURRENT Bedrock surface and the build target. No Anthropic Admin/Models/Compliance API (AWS-governed) → Anthropic-side ingest degrades to CloudTrail/usage-derived; document, never fake. HIPAA/FedRAMP/IL4-5 live here.",
+		Notes:              "The Messages API on AWS infrastructure. AWS keeps the usage records (CloudTrail and CloudWatch); Anthropic's usage and cost reports do not include them. Fable 5.2 and Mythos 5.2 are served only on bedrock-runtime.",
 	},
 	model.GatewayBedrockLegacy: {
 		Gateway:            model.GatewayBedrockLegacy,
-		DisplayName:        "Amazon Bedrock (legacy InvokeModel/Converse — DEPRECATED)",
+		DisplayName:        "Amazon Bedrock (bedrock-runtime)",
 		Operator:           "AWS",
 		OperatorDataAccess: "zero operator access; data governed by AWS",
 		BaseURLPattern:     "https://bedrock-runtime.{region}.amazonaws.com",
-		AuthScheme:         "AWS SigV4 (service bedrock) + IAM (bedrock:*)",
+		AuthScheme:         "AWS IAM with SigV4 (service bedrock), or an Amazon Bedrock API key",
 		SigV4Service:       "bedrock",
 		WorkspaceHeader:    "",
-		ModelIDForm:        "<geo>.anthropic.<model> cross-region inference profile, geo ∈ {us, eu, apac, global}",
-		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: true, MCPConnector: false},
-		Billing:            "AWS (Bedrock)",
+		ModelIDForm:        "<prefix>.anthropic.<model> inference profile, prefix global, us, eu, jp or au, e.g. global.anthropic.claude-opus-5-6",
+		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: false, MCPConnector: false},
+		Billing:            "AWS",
 		HIPAA:              "yes",
 		HIPAAStatus:        statusConfirmed,
 		ZDR:                "AWS-governed",
-		Residency:          "AWS region / cross-region inference profile geo",
-		Deprecated:         true,
+		Residency:          "The geography of the inference profile's prefix; regional profiles cost 10% more than global on Claude 4.5 and later",
 		AsOf:               surfacesAsOf,
-		Notes:              "OBSERVE-ONLY/deprecated — NOT a new build target. The specific opus Global-CRIS inference-profile id (global.anthropic.claude-opus-4-…) is NOT verified against the AWS page (only Sonnet was listed); the FORMAT is confirmed, that concrete id is to-confirm — NOT fabricated.",
+		Notes:              "The InvokeModel and Converse APIs. AWS sets its own retirement dates, by region. The AWS usage records are the only ones, as on bedrock-mantle.",
 	},
 	model.GatewayVertex: {
 		Gateway:            model.GatewayVertex,
-		DisplayName:        "Google Vertex AI",
+		DisplayName:        "Google Cloud Vertex AI (Google managed)",
 		Operator:           "Google",
 		OperatorDataAccess: "Google-governed",
 		BaseURLPattern:     "https://{region}-aiplatform.googleapis.com",
 		AuthScheme:         "Google ADC / OAuth2 access token",
 		SigV4Service:       "",
 		WorkspaceHeader:    "",
-		ModelIDForm:        "publisher model id (vertex form), per-platform versioning",
-		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: true, MCPConnector: false},
-		Billing:            "GCP",
+		ModelIDForm:        "bare model id; before Claude 4.6 the date follows an @, e.g. claude-haiku-4-5@20251001",
+		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: false, MCPConnector: false},
+		Billing:            "Google Cloud",
 		HIPAA:              "to-confirm",
 		HIPAAStatus:        statusToConfirm,
 		ZDR:                "Google-governed",
-		Residency:          "GCP region; Google-governed retention",
+		Residency:          "The region called, the US or EU multi-region, or global; regional and multi-region cost 10% more on Claude 4.5 and later",
 		AsOf:               surfacesAsOf,
-		Notes:              "Lifecycle dates differ from first-party: e.g. Sonnet 4 retires 2026-09-14 on Vertex vs 2026-06-15 first-party. No Anthropic Admin/Models API.",
+		Notes:              "Google operates it and sets its own retirement dates. Anthropic's documentation calls it Claude Models on Google Cloud (Google managed).",
 	},
 	model.GatewayFoundry: {
 		Gateway:            model.GatewayFoundry,
@@ -243,18 +246,18 @@ var anthropicSurfaces = map[model.Gateway]Surface{
 		Operator:           "Microsoft",
 		OperatorDataAccess: "Microsoft-governed (Azure)",
 		BaseURLPattern:     "https://{resource}.services.ai.azure.com/anthropic/v1/*",
-		AuthScheme:         "Entra ID (Azure AD OAuth2)",
+		AuthScheme:         "Microsoft Entra ID, or an Azure API key",
 		SigV4Service:       "",
 		WorkspaceHeader:    "",
 		ModelIDForm:        "deployment-name indirection (the Azure deployment name maps to the model)",
 		APIs:               APISupport{Messages: true, Admin: false, Compliance: false, Models: false, Batches: false, MCPConnector: true},
-		Billing:            "Azure",
-		HIPAA:              "to-confirm",
-		HIPAAStatus:        statusToConfirm,
-		ZDR:                "yes",
-		Residency:          "Azure region of the resource",
+		Billing:            "Azure Marketplace, in Claude Consumption Units",
+		HIPAA:              "yes",
+		HIPAAStatus:        statusConfirmed,
+		ZDR:                "on-request",
+		Residency:          "The deployment type: Global Standard, or US Data Zone Standard",
 		AsOf:               surfacesAsOf,
-		Notes:              "NO Admin/Compliance/Models/Batches API — Anthropic-side governance ingest is unavailable here; model access is by deployment-name indirection, not model id. MCP connector IS available (mirrors MCPConnectorAvailability). ZDR supported. Env contract VERIFIED 2026-07-03 against code.claude.com/docs/en/microsoft-foundry: ANTHROPIC_FOUNDRY_RESOURCE computes https://{resource}.services.ai.azure.com/anthropic, ANTHROPIC_FOUNDRY_BASE_URL overrides it, and auth uses ANTHROPIC_FOUNDRY_API_KEY or DefaultAzureCredential.",
+		Notes:              "Requests name your deployment, not the model. HIPAA readiness has its own requirements for Foundry. Claude Code selects the resource with ANTHROPIC_FOUNDRY_RESOURCE.",
 	},
 }
 
@@ -280,8 +283,8 @@ func AllSurfaces() []Surface {
 
 // SurfaceModelID forms the model id for a surface from a bare Claude model id (e.g.
 // "claude-opus-4-8"). It returns the formed id and a ConfirmStatus: the bedrock-legacy
-// Global-CRIS opus id is to-confirm (the format is correct, the concrete id was not
-// on the AWS page —), so the connector never presents it as verified. An
+// id is to-confirm (the format is right, but not every model has a global profile), so
+// the connector never presents it as verified. An
 // already-prefixed id is returned unchanged. Foundry uses deployment-name indirection,
 // so the model id is operator-pinned (returned unchanged, to-confirm).
 func SurfaceModelID(g model.Gateway, bareID string) (string, ConfirmStatus) {
@@ -296,7 +299,7 @@ func SurfaceModelID(g model.Gateway, bareID string) (string, ConfirmStatus) {
 		// An already-geo-prefixed CRIS id is returned UNCHANGED — never re-region it to
 		// global (that would silently change the inference geo, a residency-relevant
 		// mutation). Otherwise default to the global cross-region inference profile: the
-		// FORMAT is confirmed; the concrete opus id is to-confirm (pattern, not fabricated).
+		// FORMAT is confirmed; whether this model has one is to-confirm.
 		if hasGeoPrefix(id) {
 			return id, statusToConfirm
 		}
@@ -312,7 +315,7 @@ func SurfaceModelID(g model.Gateway, bareID string) (string, ConfirmStatus) {
 }
 
 // geoPrefixes are the AWS cross-region inference-profile geographic prefixes.
-var geoPrefixes = []string{"us", "eu", "apac", "global"}
+var geoPrefixes = []string{"us", "eu", "jp", "au", "apac", "global"}
 
 // hasGeoPrefix reports whether id starts with "<geo>.anthropic.".
 func hasGeoPrefix(id string) bool {

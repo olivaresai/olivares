@@ -61,9 +61,14 @@ manage-as-code: токены **немедленно отзываемы**, не �
 | resource | `olivares_policy` | объявлением политики управления |
 | resource | `olivares_agent_identity_binding` | привязкой агента к нечеловеческой идентичности |
 | resource | `olivares_deployment` | **определением** развёртывания (желаемое состояние, декларативное) |
+| resource | `olivares_budget` / `olivares_notification_route` | бюджетом расходов; маршрутом уведомлений |
+| resource | `olivares_model_access` / `olivares_model_group` | правилом, которое разрешает или запрещает модели; именованной группой моделей |
+| resource | `olivares_capability_config` | подключением к MCP-серверу |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | ролью пользователя, группы или сервисной учётной записи; рабочим пространством |
 | data source | `olivares_policies` / `olivares_identities` | представлениями только для чтения управляемого реестра |
 | data source | `olivares_access_edges` | картой доступа R/RW и её дрейфом permitted-vs-observed |
 | data source | `olivares_deployment` / `olivares_server_info` | определением развёртывания; метаданными движка |
+| data source | `olivares_budgets` / `olivares_inventory` | бюджетами расходов; согласованным инвентарём |
 
 Это **единственные** ресурсы и источники данных, которые обслуживает провайдер. Объявление
 `olivares_deployment` записывает желаемое состояние на сервере — оно **не** касается

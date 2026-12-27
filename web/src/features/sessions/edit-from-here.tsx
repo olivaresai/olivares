@@ -22,6 +22,7 @@ import type { FromCheckpoint } from '@/features/agentops/run-create-dialog'
 import type { RunCheckpointDTO, RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import './i18n'
 
 export function EditFromHere({
@@ -43,6 +44,7 @@ export function EditFromHere({
   onClose: () => void
 }) {
   const { t } = useTranslation('sessions')
+  const kept = useKeptForm(`edit:${run.run_ref}:${inputId ?? text}`)
   const { activeTenant, can, principal } = useAuth()
   const boundary = useAuthBoundary()
   const fieldId = useId()
@@ -151,6 +153,7 @@ export function EditFromHere({
             {t('conversation.edit.message')}
           </label>
           <Textarea
+            kept={kept.field('text')}
             id={fieldId}
             rows={5}
             value={edited}

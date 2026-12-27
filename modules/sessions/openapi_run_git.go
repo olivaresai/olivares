@@ -23,8 +23,9 @@ func sessionsGitDocumentation(method, pattern string) (api.ModuleOperationDocume
 	responses := api.GenericModuleResponses()
 	responses["409"] = oas.JSONResp("Git refused the operation, the workspace changed, or the work lease is stale")
 	responses["422"] = oas.JSONResp("unsupported isolation or Git output limit exceeded")
+	responses["423"] = oas.JSONResp("a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)")
 	responses["502"] = oas.JSONResp("session OS boundary could not be established; no unconfined fallback")
-	responses["503"] = oas.JSONResp("session confinement, Git, policy or store is unavailable")
+	responses["503"] = oas.JSONResp("session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable")
 	hunkID := oas.Obj("type", "string", "pattern", "^[0-9a-f]{64}$", "description", "Names one hunk of the file as the status read listed it; it names nothing once the file or the index changes.")
 	if status {
 		hunk := oas.Obj("type", "object", "required", []string{"id", "header", "lines"}, "properties", oas.Obj(

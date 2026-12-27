@@ -150,3 +150,42 @@ func TestDoctorNamesASharedProfileWhoseHomeLiesInReadOnlyFolders(t *testing.T) {
 		t.Errorf("remediation %q, want %q", check.Remediation, sharedHomesRemedy)
 	}
 }
+
+// olivares doctor names every stored provider profile whose homes someone named by path, so an
+// administrator can review what an earlier release accepted from anyone who could add a profile.
+// One on the homes the server makes and a retired one are not named.
+func TestDoctorNamesTheProfilesWithNamedHomes(t *testing.T) {
+	data, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check := doctorNamedProfileHomes(t.Context(), data); check.Status != "not_applicable" {
+		t.Fatalf("a data directory with no store: status %s, want not_applicable", check.Status)
+	}
+	h, stop := folderServerDataEngine(t, data, filepath.Join(data, "olivares.db"), true)
+	org := createOrganizationFixture(t, h.st, "Named homes", "named-homes")
+	writeStoredSharedProfile(t, h.st, org.TenantID, "ppf_made", "Made here", filepath.Join(data, sessions.ProfileHomesDirName, "ppf_made"), "active")
+	stop()
+	if check := doctorNamedProfileHomes(t.Context(), data); check.Status != "pass" {
+		t.Fatalf("a profile on the server's own homes: status %s (%s), want pass", check.Status, check.Detail)
+	}
+	h, stop = folderServerDataEngine(t, data, filepath.Join(data, "olivares.db"), false)
+	named := filepath.Join(t.TempDir(), "team-home")
+	writeStoredSharedProfile(t, h.st, org.TenantID, "ppf_named", "Team Codex", named, "active")
+	writeStoredSharedProfile(t, h.st, org.TenantID, "ppf_retired", "Retired", filepath.Join(t.TempDir(), "retired-home"), "retired")
+	stop()
+	check := doctorNamedProfileHomes(t.Context(), data)
+	if check.Status != "warn" || check.Required || check.Remediation != namedHomesRemedy {
+		t.Fatalf("named homes: %+v, want an optional warning with its remedy", check)
+	}
+	for _, want := range []string{`"Team Codex"`, "ppf_named", org.TenantID.String(), named} {
+		if !strings.Contains(check.Detail, want) {
+			t.Errorf("the finding %q does not name %q", check.Detail, want)
+		}
+	}
+	for _, not := range []string{"ppf_made", "ppf_retired"} {
+		if strings.Contains(check.Detail, not) {
+			t.Errorf("the finding %q names %s", check.Detail, not)
+		}
+	}
+}

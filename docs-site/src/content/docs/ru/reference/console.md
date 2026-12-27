@@ -70,7 +70,7 @@ SSO через провайдера OIDC или SAML, SCIM, источники �
 
 <!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-Консоль публикует **73 маршрут**. Каждый из них приведён в таблицах ниже вместе с требуемым
+Консоль публикует **74 маршрута**. Каждый из них приведён в таблицах ниже вместе с требуемым
 разрешением и справочной страницей, которую открывает встроенная ссылка помощи.
 Экран с пометкой Engineer или Business входит в эту редакцию и в более высокие; консоль
 Community отвечает на его адрес, называя редакцию.
@@ -128,6 +128,7 @@ Community отвечает на его адрес, называя редакци
 | Новый канал · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | Создайте канал и выберите, кто может им пользоваться | `sessions:channel:write` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Привязки протоколов · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | Подключайте агентов к другим агентам и к MCP-серверам и смотрите, работает ли каждое подключение | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Кокпит · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | Ваши работающие сессии сразу, сначала те, которым нужны вы | `sessions:run:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
+| Расписания сессий · **[Engineer](https://olivares.ai/pricing)** | `/sessions/schedules` | Сессии, которые запускаются по расписанию от имени владельца, и причина отклонённого запуска | `sessions:schedule:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Работа · **[Engineer](https://olivares.ai/pricing)** | `/work` | Общая работа: единицы, зависимости, приемка и решения | `sessions:work:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 
 ### Автоматизация
@@ -174,7 +175,7 @@ Community отвечает на его адрес, называя редакци
 | Охват · **[Engineer](https://olivares.ai/pricing)** | `/reach` | Смотрите, до каких адресов может дотянуться каждый инструмент и какие ждут одобрения. | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | Хранение · **[Business](https://olivares.ai/pricing)** | `/retention` | Срок хранения каждого класса записей, проход, который его применяет, и его запечатанные сертификаты | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | Бюджеты · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | Потребление относительно каждого сохранённого лимита. Зарезервированная ёмкость засчитывается в лимит. | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
-| Использование · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Официальные 5-часовые и недельные лимиты каждой учётной записи, ближайшая к лимиту первой, и токены и стоимость за сегодня. | `sessions:account:read` | [reference/console](/ru/reference/console/) |
+| Использование · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Что использовали сессии за выбранные дни, рядом с 5-часовыми и недельными лимитами каждого аккаунта. | `sessions:run:read` | [reference/console](/ru/reference/console/) |
 
 ### Система и настройки
 

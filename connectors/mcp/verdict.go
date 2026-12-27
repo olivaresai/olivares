@@ -322,6 +322,9 @@ func (rs *ResourceServer) storedPin(ctx context.Context, tool string) (pin store
 // error. Unlicensed builds wire a StoredToolPins verifier that enforces only
 // previously stored pins; when PinVerifier is nil the gate is skipped.
 func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon canonicalToolCallParams) (pinBinding, *refusal) {
+	if rs.keptPins != nil {
+		return rs.verifyKeptPin(ctx, c)
+	}
 	if rs.pinVerifier == nil {
 		return pinBinding{State: "unwired"}, nil
 	}
@@ -330,9 +333,7 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 	if pinTool != c.tool {
 		legacyTool = c.tool
 	}
-	unavailable := func() *refusal {
-		return rs.deny(c, "pin verification error (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin verification unavailable")
-	}
+	unavailable := func() *refusal { return rs.pinUnavailable(c) }
 	// A verifier that only keeps pins an organization stored under another build pins
 	// nothing itself: where none is stored (or stored pins have been lifted), nothing
 	// was verified.
@@ -347,29 +348,7 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 		pinTool, legacyTool = pin.tool, pin.legacyTool
 	}
 	changed := func(reason string, kind ToolPinRefusalKind, observedFP string) *refusal {
-		message := "tool definition changed since approval (rug-pull detected)"
-		auditReason := "pin mismatch: " + reason
-		switch kind {
-		case PinRefusalUnreadable:
-			message = "stored tool pin is unreadable; remove or re-approve the pin"
-			if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
-				message = "This tool's stored pin is unreadable, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
-			}
-		case PinRefusalPendingApproval, PinRefusalLegacyApprovalRequired:
-			message = "tool pin is waiting for operator approval"
-			if observedFP != "" {
-				auditReason = auditReason + " (observed_fingerprint=" + observedFP + ")"
-			}
-		case PinRefusalStoredLegacy:
-			message = "This tool's pin was stored by an earlier version of Olivares AI, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
-		case PinRefusalStoredPending:
-			message = "This tool is waiting for pin approval recorded under Olivares AI Business, and this build cannot approve it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
-		default:
-			if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
-				message = m.PinRefusalMessage()
-			}
-		}
-		return rs.deny(c, auditReason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
+		return rs.pinRefused(c, rs.pinVerifier, reason, kind, observedFP)
 	}
 	// Verify against the tool's observed DEFINITION fingerprint (ToolPinFingerprint),
 	// never a hash of call arguments. When no observation is cached (fresh start,
@@ -377,23 +356,10 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 	// tools/list from upstream first; on failure refuse fail-closed with its own
 	// reason without calling the verifier (so no drift is stored and nothing is
 	// pinned).
-	obs, rejReason, observed := rs.lookupObservedTool(c.tool)
-	if !observed && rejReason == "" {
-		if err := rs.fetchToolsListForPin(ctx, c); err != nil {
-			return pinBinding{}, rs.deny(c, "tool definition unavailable: "+err.Error(), "MCP04",
-				http.StatusForbidden, rpcAccessDenied, "tool definition unavailable (could not read tools/list from upstream)")
-		}
-		obs, rejReason, observed = rs.lookupObservedTool(c.tool)
+	fp, f := rs.definitionNow(ctx, c, false)
+	if f != nil {
+		return pinBinding{}, f
 	}
-	if rejReason != "" {
-		return pinBinding{}, rs.deny(c, "ambiguous tool definition: "+rejReason, "MCP04",
-			http.StatusForbidden, rpcAccessDenied, "tool definition rejected ("+rejReason+")")
-	}
-	if !observed {
-		return pinBinding{}, rs.deny(c, "tool definition not advertised by upstream tools/list", "MCP04",
-			http.StatusForbidden, rpcAccessDenied, "tool definition not advertised by upstream tools/list")
-	}
-	fp := obs.pinFP
 	if tv, ok := rs.pinVerifier.(ToolPinTypedVerifier); ok && tv != nil {
 		dec, verr := tv.VerifyToolPin(ctx, rs.tenant, pinTool, legacyTool, fp)
 		if verr != nil {
@@ -443,6 +409,88 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 	// No atomic attestation capability: bind posture with EXPLICIT-ABSENT
 	// identity markers. Honest absence — never a separate re-read that could
 	// bind an identity Verify did not authorize (the round-3 TOCTOU).
+	return pinBinding{State: "verified"}, nil
+}
+
+// pinUnavailable refuses a call whose pin cannot be read.
+func (rs *ResourceServer) pinUnavailable(c gatedCall) *refusal {
+	return rs.deny(c, "pin verification error (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin verification unavailable")
+}
+
+// pinRefused refuses a call that its tool's pin does not allow, in the words of the kind of
+// refusal, or in the verifier's own when it has some.
+func (rs *ResourceServer) pinRefused(c gatedCall, verifier any, reason string, kind ToolPinRefusalKind, observedFP string) *refusal {
+	message := "tool definition changed since approval (rug-pull detected)"
+	auditReason := "pin mismatch: " + reason
+	switch kind {
+	case PinRefusalUnreadable:
+		message = "stored tool pin is unreadable; remove or re-approve the pin"
+		if m, ok := verifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
+			message = "This tool's stored pin is unreadable, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+		}
+	case PinRefusalPendingApproval, PinRefusalLegacyApprovalRequired:
+		message = "tool pin is waiting for operator approval"
+		if observedFP != "" {
+			auditReason = auditReason + " (observed_fingerprint=" + observedFP + ")"
+		}
+	case PinRefusalStoredLegacy:
+		message = "This tool's pin was stored by an earlier version of Olivares AI, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+	case PinRefusalStoredPending:
+		message = "This tool is waiting for pin approval recorded under Olivares AI Business, and this build cannot approve it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+	default:
+		if m, ok := verifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
+			message = m.PinRefusalMessage()
+		}
+	}
+	return rs.deny(c, auditReason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
+}
+
+// definitionNow returns the fingerprint of the definition the upstream lists for the tool of
+// the call: the one remembered, unless there is none, its pages differed, or fresh asks for
+// the upstream's answer.
+func (rs *ResourceServer) definitionNow(ctx context.Context, c gatedCall, fresh bool) (string, *refusal) {
+	obs, rejReason, observed := rs.lookupObservedTool(c.tool)
+	if fresh || !observed && (rejReason == "" || rejReason == reasonPagesDiffer) {
+		if err := rs.fetchToolsListForPin(ctx, c); err != nil {
+			return "", rs.deny(c, "tool definition unavailable: "+err.Error(), "MCP04",
+				http.StatusForbidden, rpcAccessDenied, "tool definition unavailable (could not read tools/list from upstream)")
+		}
+		obs, rejReason, observed = rs.lookupObservedTool(c.tool)
+	}
+	if rejReason != "" {
+		return "", rs.deny(c, "ambiguous tool definition: "+rejReason, "MCP04",
+			http.StatusForbidden, rpcAccessDenied, "tool definition rejected ("+rejReason+")")
+	}
+	if !observed {
+		return "", rs.deny(c, "tool definition not advertised by upstream tools/list", "MCP04",
+			http.StatusForbidden, rpcAccessDenied, "tool definition not advertised by upstream tools/list")
+	}
+	return obs.pinFP, nil
+}
+
+// verifyKeptPin is the pin gate of a session's own server. The administrator tested its
+// catalog, so a tool nobody pinned is called as listed and nothing is pinned here; a tool
+// with an approved pin is held to it, as on the gateway.
+func (rs *ResourceServer) verifyKeptPin(ctx context.Context, c gatedCall) (pinBinding, *refusal) {
+	tool := rs.pinToolName(c.tool)
+	held, err := rs.keptPins.HoldsPin(ctx, rs.tenant, tool)
+	if err != nil {
+		return pinBinding{}, rs.pinUnavailable(c)
+	}
+	if !held {
+		return pinBinding{State: "unwired"}, nil
+	}
+	fp, f := rs.definitionNow(ctx, c, true)
+	if f != nil {
+		return pinBinding{}, f
+	}
+	dec, err := rs.keptPins.VerifyKeptPin(ctx, rs.tenant, tool, fp)
+	if err != nil {
+		return pinBinding{}, rs.pinUnavailable(c)
+	}
+	if !dec.Allowed {
+		return pinBinding{}, rs.pinRefused(c, rs.keptPins, dec.Reason, dec.RefusalKind, fp)
+	}
 	return pinBinding{State: "verified"}, nil
 }
 

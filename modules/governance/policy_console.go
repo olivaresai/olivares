@@ -22,8 +22,9 @@ import (
 // connectors (managedsettings, claude) — the legal arrow module→connector — to reuse
 // the VERIFIED render/drift/validation logic; it never re-implements it.
 //
-// The console is Olivares AI Engineer; publish, the revision history, the signed
-// pull, the attested check-in and the drift view are Business. This file is the console's
+// The console is Olivares AI Engineer: validate, dry-run, apply on this server and the revision
+// history. Publishing to the organization's workstations, the signed pull, the attested check-in
+// and the drift view are Business. This file is the console's
 // shell, kept in every build so the composition root, the registry and the licensed overlay
 // construct it alike; its routes and validators are claudepolicy.go's, which the Community
 // export withholds.
@@ -51,6 +52,10 @@ type PolicyConsole struct {
 	distributor ManagedDistributor
 	observed    ObservedConfigProvider
 	instruct    InstructionsSource
+
+	// The apply route (claudepolicy_apply.go, Olivares AI Engineer) reads these two.
+	inlineSecret func(document []byte) bool
+	readFile     func(path string) ([]byte, error)
 }
 
 // Compile-time proof PolicyConsole satisfies the SDK + API seams.
@@ -118,6 +123,19 @@ func WithManagedDistributor(d ManagedDistributor) PolicyConsoleOption {
 // WithObservedConfig wires the OBSERVED-config provider for publish-time drift.
 func WithObservedConfig(o ObservedConfigProvider) PolicyConsoleOption {
 	return func(c *PolicyConsole) { c.observed = o }
+}
+
+// WithInlineSecretCheck wires the check for a credential written out in a document. apply keeps the
+// document as an immutable revision and hands it over for a world-readable file, so without the
+// check it refuses every document.
+func WithInlineSecretCheck(check func(document []byte) bool) PolicyConsoleOption {
+	return func(c *PolicyConsole) { c.inlineSecret = check }
+}
+
+// WithPolicyFileReader replaces how the console reads this server's own policy files, which it
+// only ever reads (tests use files that are not the host's).
+func WithPolicyFileReader(read func(path string) ([]byte, error)) PolicyConsoleOption {
+	return func(c *PolicyConsole) { c.readFile = read }
 }
 
 // WithPolicyConsoleClock overrides the clock (tests inject a deterministic clock).

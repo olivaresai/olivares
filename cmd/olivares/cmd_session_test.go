@@ -125,6 +125,9 @@ type fakeSessionEngine struct {
 	approvals        map[string]map[string]any
 	approvalDeadline time.Duration
 	decided          chan struct{}
+	// entryTypes is what GET …/files/stat says of a path in a folder (file, dir); a path it
+	// does not name is a file, and "absent" answers 404, as the engine does.
+	entryTypes map[string]string
 	// approvalHits and approvalMisses count the GETs of an approval the engine knew and did not.
 	approvalHits, approvalMisses int
 }
@@ -197,6 +200,17 @@ func (f *fakeSessionEngine) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && path == sessionWorkspacesPath:
 		writeJSON(200, map[string]any{"items": f.workspaces})
+	case r.Method == "GET" && strings.HasPrefix(path, sessionWorkspacesPath+"/") && strings.HasSuffix(path, "/files/stat"):
+		name := r.URL.Query().Get("path")
+		kind := f.entryTypes[name]
+		if kind == "" {
+			kind = "file"
+		}
+		if kind == "absent" {
+			writeJSON(404, map[string]any{"error": map[string]any{"code": "not_found", "message": "file or directory not found"}})
+			return
+		}
+		writeJSON(200, map[string]any{"name": filepath.Base(name), "path": name, "type": kind})
 	case r.Method == "GET" && strings.HasPrefix(path, sessionWorkspacesPath+"/"):
 		ref := strings.TrimPrefix(path, sessionWorkspacesPath+"/")
 		for _, ws := range f.workspaces {
@@ -668,6 +682,24 @@ func TestSessionStartRegistersTheFolderWithoutDLPAndNamesTheSessionAfterIt(t *te
 	}
 	if len(f.postsTo(profilesPath)) != 0 {
 		t.Fatal("an existing claude profile must be reused, not registered again")
+	}
+}
+
+// A secret the person was granted that the new session does not have is said by the start
+// itself, in the engine's sentence: it was an ordinary "Started …", and the work failed later.
+func TestSessionStartSaysWhichGrantedSecretIsMissing(t *testing.T) {
+	run := map[string]any{"run_ref": "01a0f6dc-0000-7000-8000-000000000009", "name": "demo", "provider_driver": "claude", "workspace_path": "/srv/demo"}
+	var plain, warned strings.Builder
+	if err := printSessionStarted(&plain, run); err != nil {
+		t.Fatal(err)
+	}
+	const notice = "Granted secrets (env/invoices) are not available in this session."
+	run["secret_grant_notice"] = notice
+	if err := printSessionStarted(&warned, run); err != nil {
+		t.Fatal(err)
+	}
+	if want := plain.String() + "  " + notice + "\n"; warned.String() != want {
+		t.Fatalf("the start prints\n%s\nwant\n%s", warned.String(), want)
 	}
 }
 

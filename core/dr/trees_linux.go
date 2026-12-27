@@ -7,11 +7,21 @@
 package dr
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
+	"strconv"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+// treeDirSearch opens a directory to reach what is in it, which takes the right to search it, not to read
+// it: an SELinux domain may search the directories on its way and not read them.
+const treeDirSearch = unix.O_PATH
 
 // aclRecordPrefix is how GNU tar and bsdtar carry an extended attribute in a PAX
 // record, so a tree opens with the stock tools too.
@@ -43,13 +53,78 @@ func readACLs(f *os.File) map[string]string {
 	return records
 }
 
-// writeACL sets one ACL attribute named by a PAX record, and refuses any other
-// attribute: a bundle restores ACLs, never arbitrary extended attributes.
-func writeACL(path, attr string, value []byte) error {
+// throughHandle names what f holds for a call that takes no O_PATH handle: the kernel resolves it to the
+// file f holds, not to a path. The caller keeps f open past the call (runtime.KeepAlive).
+func throughHandle(f *os.File) string { return "/proc/self/fd/" + strconv.Itoa(int(f.Fd())) }
+
+// chownHandle gives what f holds another owner: a file, a folder or, held with O_PATH, a link.
+func chownHandle(f *os.File, uid, gid int) error {
+	if err := f.Chown(uid, gid); !errors.Is(err, unix.EBADF) {
+		return err
+	}
+	defer runtime.KeepAlive(f)
+	return unix.Fchownat(int(f.Fd()), "", uid, gid, unix.AT_EMPTY_PATH)
+}
+
+// chownLink gives the link name of d, which the restore just made, its owner, and nothing to a file that took
+// its place since.
+func (d heldDir) chownLink(name string, uid, gid int) error {
+	f, err := d.open(name, unix.O_PATH)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil {
+		return err
+	} else if info.Mode()&fs.ModeSymlink == 0 {
+		return fmt.Errorf("%s is not the link that the restore made", d.at(name))
+	}
+	return chownHandle(f, uid, gid)
+}
+
+// chmodDir gives the folder name of d a mode.
+func (d heldDir) chmodDir(name string, mode fs.FileMode) error {
+	in, err := d.openDir(name)
+	if err != nil {
+		return err
+	}
+	defer in.close()
+	f, done := in.forMeta()
+	defer done()
+	return treeFchmod(f, mode)
+}
+
+func treeFchmod(f *os.File, mode fs.FileMode) error {
+	if err := f.Chmod(mode); !errors.Is(err, unix.EBADF) {
+		return err
+	}
+	err := os.Chmod(throughHandle(f), mode)
+	runtime.KeepAlive(f)
+	return err
+}
+
+func treeFtimes(f *os.File, t time.Time) error {
+	defer runtime.KeepAlive(f)
+	ts := unix.NsecToTimespec(t.UnixNano())
+	both := []unix.Timespec{ts, ts}
+	// AT_EMPTY_PATH here needs Linux 5.8.
+	if err := unix.UtimesNanoAt(int(f.Fd()), "", both, unix.AT_EMPTY_PATH); err == nil {
+		return nil
+	}
+	return unix.UtimesNanoAt(unix.AT_FDCWD, throughHandle(f), both, 0)
+}
+
+// writeACL sets one ACL attribute named by a PAX record on the open file or directory f, and refuses any
+// other attribute: a bundle restores ACLs, never arbitrary extended attributes.
+func writeACL(f *os.File, attr string, value []byte) error {
 	if attr != aclAttributes[0] && attr != aclAttributes[1] {
 		return unix.EINVAL
 	}
-	return unix.Setxattr(path, attr, value, 0)
+	defer runtime.KeepAlive(f)
+	if err := unix.Fsetxattr(int(f.Fd()), attr, value, 0); !errors.Is(err, unix.EBADF) {
+		return err
+	}
+	return unix.Setxattr(throughHandle(f), attr, value, 0)
 }
 
 // restorecons are where a host keeps restorecon.

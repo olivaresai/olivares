@@ -9,14 +9,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/license/activation"
+	"github.com/olivaresai/olivares/core/license/entitledrepo"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/webaddr"
 )
@@ -54,6 +61,66 @@ func TestFirstBootRefusesADirectoryNoEngineHasRecorded(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), dir) {
 		t.Errorf("the refusal does not name the directory it looked at: %v", err)
+	}
+}
+
+// A path with a character the shell reads (olivaresai/olivares) is one quoted word in every command printed for it.
+func TestPrintedCommandsQuoteThePath(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "a&b; c")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	quoted := "'" + dir + "'"
+	seeded := seedConsoleState(t, true)
+	entries, err := os.ReadDir(seeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrecorded := runFirstBoot(&bytes.Buffer{}, dir, false)
+	for _, e := range entries {
+		if err := os.Rename(filepath.Join(seeded, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := runFirstBoot(&out, dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, activation.ActivationLockFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, activation.ActivationLockFile)
+	missing := filepath.Join(dir, "none")
+	units := filepath.Join(dir, "units")
+	var timer bytes.Buffer
+	upgrade := &cobra.Command{Use: "upgrade"}
+	upgrade.SetOut(&timer)
+	binary := filepath.Join(dir, "olivares")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := generateUpgradeTimer(upgrade, &upgradeOptions{target: binary, dataDir: dir, channel: "stable",
+		timerSchedule: "Sun *-*-* 03:00:00", timerDir: units}); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := os.ReadFile(filepath.Join(units, "olivares-upgrade.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ what, said, want string }{
+		{"the timer's service", string(unit), "ExecStart='" + binary + "' upgrade --channel stable --if-eligible --yes --data-dir " + quoted},
+		{"the backup's missing directory", fmt.Sprint(checkBackupOutput(filepath.Join(missing, "x.drbundle"))), "sudo install -d -m 0700 '" + missing + "')"},
+		{"the timer's units", timer.String(), "sudo cp '" + filepath.Join(units, "olivares-upgrade.service") + "' '" + filepath.Join(units, "olivares-upgrade.timer") + "' /etc/systemd/system/"},
+		{"first-boot without an engine", fmt.Sprint(unrecorded), "`olivares serve --data-dir " + quoted + "`"},
+		{"first-boot", out.String(), "olivares first-boot --data-dir " + quoted + " --new-token"},
+		{"the lock diagnostic", activation.LockFailureDiagnostic(dir, lock, fs.ErrPermission), "sudo rm -rf '" + lock + "'"},
+		{"the license binding", entitledrepo.BindCommand(dir), "--data-dir " + quoted + " --business-id"},
+		{"the timer unit", shellQuote(dir), quoted},
+	} {
+		if !strings.Contains(c.said, c.want) {
+			t.Errorf("%s does not print %s:\n%s", c.what, c.want, c.said)
+		}
 	}
 }
 
@@ -511,6 +578,76 @@ func TestFirstBootPanelShowsTheLocalAuthorityFingerprints(t *testing.T) {
 	}
 }
 
+// THE LAST LINES SAY WHERE THE TOKEN GOES: the setup page at an address another computer
+// can open, never localhost or loopback while there is another, and that the browser warns.
+func TestFirstBootNewTokenEndsWithTheNextStep(t *testing.T) {
+	t.Parallel()
+	const warns = "The browser warns the first time"
+	for name, tc := range map[string]struct {
+		state   consoleState
+		want    []string
+		wantNot []string
+	}{
+		"a package install on every interface": {
+			consoleState{Browse: "https://localhost:8443", Addresses: []string{"https://127.0.0.1:8443", "https://192.0.2.10:8443", "https://[2001:db8::1]:8443"}},
+			[]string{"the browser of your own computer", "\n  https://192.0.2.10:8443/setup#token=TOKEN\n", "another of the Console addresses", warns},
+			nil,
+		},
+		"a declared name": {
+			consoleState{Browse: "https://ai.example.lan:8443", Declared: true, Addresses: []string{"https://192.0.2.10:8443"}},
+			[]string{"\n  https://ai.example.lan:8443/setup#token=TOKEN\n", warns},
+			[]string{"another of the Console addresses"},
+		},
+		"loopback only": {
+			consoleState{Browse: "https://localhost:8443", Addresses: []string{"https://127.0.0.1:8443"}},
+			[]string{"a browser on this machine", "\n  https://localhost:8443/setup#token=TOKEN\n", warns},
+			[]string{"your own computer"},
+		},
+		"a container that cannot know its published port": {
+			consoleState{Browse: "https://localhost:8443", Container: true, Addresses: []string{"https://172.17.0.2:8443"}},
+			[]string{"the port you\npublished for this container", warns},
+			[]string{"172.17.0.2:8443/setup", "#token="},
+		},
+		"plain HTTP": {
+			consoleState{Browse: "http://192.0.2.10:8080", Insecure: true},
+			[]string{"\n  http://192.0.2.10:8080/setup#token=TOKEN\n"},
+			[]string{warns},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := seedConsoleState(t, true)
+			tc.state.Version, tc.state.BootedAt = consoleStateVersion, time.Now()
+			if err := writeConsoleState(dir, tc.state); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := secure.EnsureTLSCertForHost(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"), "", false); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := runFirstBoot(&out, dir, true); err != nil {
+				t.Fatalf("runFirstBoot --new-token: %v", err)
+			}
+			_, next, found := strings.Cut(out.String(), "olst_")
+			if !found {
+				t.Fatalf("no token was printed:\n%s", out.String())
+			}
+			token := "olst_" + strings.Fields(next)[0]
+			for _, want := range tc.want {
+				want = strings.ReplaceAll(want, "TOKEN", token)
+				if !strings.Contains(next, want) {
+					t.Errorf("after the token there is no %q:\n%s", want, next)
+				}
+			}
+			for _, not := range tc.wantNot {
+				if strings.Contains(next, not) {
+					t.Errorf("after the token there is %q:\n%s", not, next)
+				}
+			}
+		})
+	}
+}
+
 // --new-token WHILE SETUP IS PENDING SAYS NOTHING ABOUT SETUP BEING DONE.
 // It retired the previous token with Consume, which
 // publishes public/setup.complete: on Olivares AI Server that marker's path unit cleared
@@ -548,5 +685,27 @@ func TestFirstBootNewTokenWhilePendingWritesNoSetupCompleteMarker(t *testing.T) 
 		if !strings.Contains(report, "Setup is PENDING") {
 			t.Errorf("the report %s the reissue does not say setup is pending:\n%s", name, report)
 		}
+	}
+}
+
+// systemd reads %h in a unit as a home directory, so the timer's service writes each % of a path twice and nothing else.
+func TestTheTimersServiceKeepsAPercentInAPath(t *testing.T) {
+	root := t.TempDir()
+	binary, units := filepath.Join(root, "olivares"), filepath.Join(root, "units")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	upgrade := &cobra.Command{Use: "upgrade"}
+	upgrade.SetOut(&bytes.Buffer{})
+	if err := generateUpgradeTimer(upgrade, &upgradeOptions{target: binary, dataDir: `/srv/100%h $a`, channel: "stable",
+		timerSchedule: "Sun *-*-* 03:00:00", timerDir: units}); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := os.ReadFile(filepath.Join(units, "olivares-upgrade.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `--data-dir '/srv/100%%h $a'` + "\n"; !strings.Contains(string(unit), want) {
+		t.Errorf("the timer's service does not hold %s:\n%s", want, unit)
 	}
 }

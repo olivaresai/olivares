@@ -96,8 +96,8 @@ func SubtractDeniedPerms(set, denied []Permission) []Permission {
 //     second lock on a door that is already shut — which is the right number of locks for
 //     the one permission that crosses tenants.
 //   - when the membership is workspace-CONFINED, what confinement removes comes out again
-//     (ConfinementRemoves: the tenant-wide access-MATRIX recon reads, the own provider
-//     account and the profile set-up). Confinement refuses them whatever the action targets (F2), so a
+//     (ConfinementRemoves: the reads of the whole organization, the profile set-up and
+//     the organization's keys). Confinement refuses them whatever the action targets, so a
 //     grant cannot restore them; leaving them in because they arrived by grant would offer
 //     an action the engine refuses every time.
 //

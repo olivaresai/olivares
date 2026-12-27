@@ -194,6 +194,11 @@ func TestGateCriticalLaunch_AConsumeErrorIsDeniedAsAnOutageNotAsAVerdict(t *test
 func TestLaunchAdmissionCarriesActorAndGroups(t *testing.T) {
 	intent := sessions.LaunchIntent{RunRef: "run-a", Actor: "user:u1", UserGroupRefs: []string{"g2", "g1"}}
 	got := launchAdmission(intent)
+	onCodex := intent
+	onCodex.ProviderRef = "codex"
+	if launchAdmission(onCodex).IdempotencyKey == got.IdempotencyKey {
+		t.Fatal("a launch on another provider must ask a new question under its own key")
+	}
 	if got.ActorRef != "user:u1" || !slices.Equal(got.Groups, []string{"g1", "g2"}) || !slices.Equal(got.Dims.UserGroupRefs, []string{"g1", "g2"}) {
 		t.Fatalf("admission = %+v, want the actor and groups", got)
 	}

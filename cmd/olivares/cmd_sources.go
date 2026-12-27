@@ -23,9 +23,8 @@ import (
 // on a running server at its next reload — POST /v1/console/runtime/reload or
 // `kill -HUP <pid>` — or at the next boot. A row carries connector settings and
 // secret REFERENCES (e.g. token=store:vault/token), never a literal secret value;
-// store the value with `olivares secrets`. On SQLite the engine is single-writer,
-// so run these against a STOPPED engine (or author live through the console/API
-// while it runs); on Postgres they are safe alongside a running engine.
+// store the value with `olivares secrets`. The store has one writer, so run set and rm
+// against a STOPPED engine (or author live through the console/API while it runs).
 func newSourcesCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
@@ -41,7 +40,9 @@ func newSourcesCmd() *cobra.Command {
 			"Changing where a tenant's data comes from is a change of PROVENANCE, so the group is\n" +
 			"split by what each verb costs: `plan` says what would change and writes nothing,\n" +
 			"`validate` says the configuration is coherent by itself without touching the network,\n" +
-			"`test` opens the source for real to prove it answers, and `set` applies.",
+			"`test` opens the source for real to prove it answers, and `set` applies.\n\n" +
+			"Stop the engine before set or rm, or author sources in the console while it runs: on\n" +
+			"PostgreSQL a change beside a running engine is refused with exit code 5.",
 	}
 	root.AddCommand(sourcesListCmd(), sourcesGetCmd(), sourcesPlanCmd(), sourcesValidateCmd(), sourcesTestCmd(), sourcesSetCmd(), sourcesRemoveCmd())
 	return root
@@ -351,7 +352,7 @@ func sourcesSetCmd() *cobra.Command {
 			})
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	addSourceEditFlags(cmd, &e)
 	_ = cmd.MarkFlagRequired("name")
@@ -459,7 +460,7 @@ func sourcesRemoveCmd() *cobra.Command {
 			}, sourceRemovedReport{Name: name, Action: "delete", Persisted: true})
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&name, "name", "", "source name")
 	addYesFlag(cmd, &yes)

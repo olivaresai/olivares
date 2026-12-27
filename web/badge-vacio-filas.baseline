@@ -23,7 +23,7 @@ web/src/features/model-ops/evidence.tsx	1
 web/src/features/model-ops/finetune.tsx	1
 web/src/features/model-ops/owned-models.tsx	2
 web/src/features/models/gpai.tsx	1
-web/src/features/models/models-view.tsx	5
+web/src/features/models/models-view.tsx	4
 web/src/features/sandbox/sandbox-view.tsx	3
 web/src/features/security/security-view.tsx	2
 web/src/features/work/work-view.tsx	1

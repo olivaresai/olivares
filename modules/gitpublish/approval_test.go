@@ -106,6 +106,64 @@ func TestEveryPublishingRouteAsksTheShipApprovalPolicy(t *testing.T) {
 	}
 }
 
+// An approval's plan is of one asker: another person who publishes the same thing asks for
+// their own, as does another session of a folder, and a person finds theirs again whatever
+// credential they use.
+func TestThePlanOfAPublicationBindsWhoAsks(t *testing.T) {
+	h, _, gate := shipHarness(t)
+	gate.state = GatePending
+	openPR(h, 7, shaCommit)
+	sessions := h.m.opts.Sessions.(*fakeSessions)
+	sessions.oversees = true
+	folder := model.NewID()
+	h.custody.approved[FolderBinding(folder)] = true
+	remote, err := h.m.SetFolderTarget(t.Context(), h.tenant, FolderTarget{Folder: folder, Ref: "ws-folder", Workspace: h.ws, Base: "main", Actor: "user:" + userA.String(), ActorKind: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := func(answer string, err error) string {
+		t.Helper()
+		if err != nil || answer != ShipAwaitingApproval {
+			t.Fatalf("the publication answered %q %v, want it waiting for the approval", answer, err)
+		}
+		return gate.asked[len(gate.asked)-1].PlanHash
+	}
+	ship := func(target model.ID, by auth.Principal, run string, launcher model.ID) string {
+		t.Helper()
+		sessions.run, sessions.launcher = run, launcher
+		res, err := h.m.Ship(t.Context(), Caller{Tenant: h.tenant, Principal: by}, ShipInput{Target: target, OperationID: model.NewID().String(), SessionRun: run, Message: "Add the feature", Title: "Add the feature", Body: "Why.", Base: "main"})
+		return asked(res.State, err)
+	}
+	merge := func(by auth.Principal) string {
+		t.Helper()
+		r, err := h.m.Merge(t.Context(), Caller{Tenant: h.tenant, Principal: by}, MergeInput{Target: h.target.ID, OperationID: model.NewID().String(), Number: 7, ExpectedHead: shaCommit, Method: "merge"})
+		return asked(r.Answer, err)
+	}
+	const runTwo = "0199b0a1-0000-7000-8000-000000000002"
+	userB := model.NewID()
+	ana, ben := h.caller(auth.KindUser, userA, model.NewID(), 3).Principal, h.caller(auth.KindUser, userB, model.NewID(), 3).Principal
+	anasToken := h.caller(auth.KindToken, userA, model.NewID(), 0).Principal
+	actsForAna := h.caller(auth.KindToken, adminU, model.NewID(), 0).Principal.WithActAs(userA)
+	for name, tc := range map[string]struct {
+		one, other string
+		same       bool
+	}{
+		"to a target, with the person's API token":            {ship(h.target.ID, ana, runOne, ""), ship(h.target.ID, anasToken, runOne, ""), true},
+		"to a target, with a token that acts for the person":  {ship(h.target.ID, ana, runOne, ""), ship(h.target.ID, actsForAna, runOne, ""), true},
+		"to a target, by another person":                      {ship(h.target.ID, ana, runOne, ""), ship(h.target.ID, ben, runOne, ""), false},
+		"a merge by another person":                           {merge(ana), merge(ben), false},
+		"to a folder's remote, by who oversees the session":   {ship(remote.ID, ana, runOne, userA), ship(remote.ID, ben, runOne, userA), true},
+		"to a folder's remote, another session of the person": {ship(remote.ID, ana, runOne, userA), ship(remote.ID, ana, runTwo, userA), false},
+		"to a folder's remote, another person's session":      {ship(remote.ID, ana, runOne, userA), ship(remote.ID, ben, runTwo, userB), false},
+		"to a folder's remote, nobody's session by another":   {ship(remote.ID, ana, runOne, ""), ship(remote.ID, ben, runOne, ""), false},
+		"to a folder's remote, nobody's session by token":     {ship(remote.ID, ana, runOne, ""), ship(remote.ID, anasToken, runOne, ""), true},
+	} {
+		if (tc.one == tc.other) != tc.same {
+			t.Errorf("%s: the two share a plan = %v, want %v", name, tc.one == tc.other, tc.same)
+		}
+	}
+}
+
 // A publication that names a session run is its launcher's, or an
 // administrator's who also holds sessions:run:admin; anyone else is answered as
 // for a run in another workspace, before the folder is committed or read and

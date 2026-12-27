@@ -158,8 +158,9 @@ func membersGrantCmd(client bootstrapClient) *cobra.Command {
 		Short:       "Grant an existing account a role in a tenant",
 		Long: "Grant a global account a role in one tenant, optionally confined to a single workspace\n" +
 			"of that tenant. The engine authorizes the grant in the TARGET tenant (membership:write)\n" +
-			"and enforces the role ceiling — a caller can never grant a role above its own. Create the\n" +
-			"account first with `olivares users create`.",
+			"and enforces the role ceiling — a caller can never grant a role above its own, nor change\n" +
+			"the membership of a person whose role, their own or a group's, is above it (exit 3).\n" +
+			"Create the account first with `olivares users create`.",
 		Example: `  olivares members grant --user 018f2c2e-0000-7000-8000-000000000002 --tenant tenant-a --role editor
   olivares members grant --user 018f2c2e-0000-7000-8000-000000000002 --tenant tenant-a --role viewer --workspace 018f2c2e-0000-7000-8000-000000000009`,
 		Args: cobra.NoArgs,
@@ -183,8 +184,8 @@ func membersGrantCmd(client bootstrapClient) *cobra.Command {
 			if err != nil {
 				return redactCoded(err, client.flags.effectiveToken())
 			}
-			if strings.TrimSpace(resolved.Tenant) == "" {
-				return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+			if resolved, err = client.flags.target(cmd, resolved); err != nil {
+				return err
 			}
 			body := map[string]any{"user_id": userID, "tenant": resolved.Tenant, "role": role}
 			if ws := strings.TrimSpace(workspaceID); ws != "" {
@@ -201,7 +202,8 @@ func membersGrantCmd(client bootstrapClient) *cobra.Command {
 				// joins it without its holder's consent, and nothing was written.
 				return renderOut(cmd, func(out io.Writer) error {
 					_, err := fmt.Fprintf(out, "not granted: %s already has an account that is not a member of tenant %s; "+
-						"joining it requires its holder's consent (nothing was written)\n",
+						"joining it requires its holder's consent (nothing was written)\n"+
+						"→ if the tenant removed this account and its holder can no longer sign in, a superadmin can add it back with this same command\n",
 						safeCLIValue(userID, ""), safeCLIValue(resolved.Tenant, ""))
 					return err
 				}, json.RawMessage(raw))

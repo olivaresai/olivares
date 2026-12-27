@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +25,9 @@ import (
 
 // fakePersonLimits is the spend-limit store as the apps gateway's admin API answers it: limits
 // keyed by scope and period, the most specific governing (a person's own, then a group's,
-// then the organization's), and a spend so far per person and period.
+// then the organization's), the one a person set for themself apart from the one set for them
+// (which of the two governs is the store's own test, modules/finops), and a spend so far per
+// person and period.
 type fakePersonLimits struct {
 	mu       sync.Mutex
 	limits   map[model.ID]coreadmission.SpendLimit
@@ -32,6 +35,16 @@ type fakePersonLimits struct {
 	asked    []coreadmission.SpendLimitEffectiveOptions
 	upserted []coreadmission.SpendLimitSpec
 	actors   []string
+	// read, when set, is the read of the organization's policies every call of the real store
+	// makes, on the context it was called with.
+	read func(context.Context) error
+}
+
+func (f *fakePersonLimits) reads(ctx context.Context) error {
+	if f.read == nil {
+		return nil
+	}
+	return f.read(ctx)
 }
 
 func newFakePersonLimits() *fakePersonLimits {
@@ -45,7 +58,10 @@ func (f *fakePersonLimits) put(scope coreadmission.SpendLimitScope, period strin
 	return id
 }
 
-func (f *fakePersonLimits) SpendLimitUpsert(_ context.Context, _ model.TenantID, in coreadmission.SpendLimitSpec, actor string) (coreadmission.SpendLimit, bool, error) {
+func (f *fakePersonLimits) SpendLimitUpsert(ctx context.Context, _ model.TenantID, in coreadmission.SpendLimitSpec, actor string) (coreadmission.SpendLimit, bool, error) {
+	if err := f.reads(ctx); err != nil {
+		return coreadmission.SpendLimit{}, false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if in.Period != "daily" && in.Period != "weekly" && in.Period != "monthly" {
@@ -53,16 +69,23 @@ func (f *fakePersonLimits) SpendLimitUpsert(_ context.Context, _ model.TenantID,
 	}
 	f.upserted, f.actors = append(f.upserted, in), append(f.actors, actor)
 	for id, l := range f.limits {
-		if l.Scope == in.Scope && l.Period == in.Period {
+		if l.Scope == in.Scope && l.Period == in.Period && l.SelfSet == in.SelfSet {
 			l.Amount = in.Amount
 			f.limits[id] = l
 			return l, false, nil
 		}
 	}
-	return f.limits[f.put(in.Scope, in.Period, in.Amount)], true, nil
+	id := f.put(in.Scope, in.Period, in.Amount)
+	l := f.limits[id]
+	l.SelfSet = in.SelfSet
+	f.limits[id] = l
+	return l, true, nil
 }
 
-func (f *fakePersonLimits) SpendLimitGet(_ context.Context, _ model.TenantID, id model.ID) (coreadmission.SpendLimit, error) {
+func (f *fakePersonLimits) SpendLimitGet(ctx context.Context, _ model.TenantID, id model.ID) (coreadmission.SpendLimit, error) {
+	if err := f.reads(ctx); err != nil {
+		return coreadmission.SpendLimit{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if l, ok := f.limits[id]; ok {
@@ -71,7 +94,10 @@ func (f *fakePersonLimits) SpendLimitGet(_ context.Context, _ model.TenantID, id
 	return coreadmission.SpendLimit{}, store.ErrNotFound
 }
 
-func (f *fakePersonLimits) SpendLimitDelete(_ context.Context, _ model.TenantID, id model.ID, actor string) error {
+func (f *fakePersonLimits) SpendLimitDelete(ctx context.Context, _ model.TenantID, id model.ID, actor string) error {
+	if err := f.reads(ctx); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.limits[id]; !ok {
@@ -82,7 +108,10 @@ func (f *fakePersonLimits) SpendLimitDelete(_ context.Context, _ model.TenantID,
 	return nil
 }
 
-func (f *fakePersonLimits) SpendLimitEffective(_ context.Context, _ model.TenantID, opts coreadmission.SpendLimitEffectiveOptions) (coreadmission.SpendLimitEffectiveResult, error) {
+func (f *fakePersonLimits) SpendLimitEffective(ctx context.Context, _ model.TenantID, opts coreadmission.SpendLimitEffectiveOptions) (coreadmission.SpendLimitEffectiveResult, error) {
+	if err := f.reads(ctx); err != nil {
+		return coreadmission.SpendLimitEffectiveResult{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, opts)
@@ -111,10 +140,14 @@ func (f *fakePersonLimits) SpendLimitEffective(_ context.Context, _ model.Tenant
 				if l.Period != period {
 					continue
 				}
+				if l.Scope.Type == "user" && l.Scope.UserID == actor && l.SelfSet {
+					row.SelfSet = &l
+					continue
+				}
 				if l.Scope.Type == "user" && l.Scope.UserID == actor {
 					row.Amount, row.SpendLimitID, row.Source = l.Amount, &l.ID, &coreadmission.SpendLimitSource{Type: "user"}
 					org = nil
-					break
+					continue
 				}
 				if l.Scope.Type == "organization" {
 					org = &l
@@ -122,6 +155,9 @@ func (f *fakePersonLimits) SpendLimitEffective(_ context.Context, _ model.Tenant
 			}
 			if org != nil && row.Source == nil {
 				row.Amount, row.SpendLimitID, row.Source = org.Amount, &org.ID, &coreadmission.SpendLimitSource{Type: "organization"}
+			}
+			if row.SelfSet != nil && row.Source == nil {
+				row.Amount, row.SpendLimitID, row.Source = row.SelfSet.Amount, &row.SelfSet.ID, &coreadmission.SpendLimitSource{Type: "user"}
 			}
 			out.Data = append(out.Data, row)
 		}
@@ -138,7 +174,7 @@ func personLimitHarness(t *testing.T) (m *Module, h *harness, tenant model.Tenan
 	m = New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
 	limits = newFakePersonLimits()
 	m.rt.PersonLimits = limits
-	h = newHarness(t, m)
+	h = newHarness(t, m, func(o *api.Options) { o.Authenticator.SetMemberRoleGate(func() error { return nil }) })
 	root := h.adminLogin()
 	tenant = h.createOrg(root, "acme")
 	person := func(email, role string) (id, token string) {
@@ -246,25 +282,21 @@ func TestPersonLimits_OwnForEveryoneOthersForTheAdministratorAndTheirSpendAtBusi
 	}
 }
 
-// Setting a limit is the administrator's: their own at Engineer, another person's at Business,
-// refused by the edition with its name.
+// An administrator sets their own limit at Engineer and another person's at Business, refused
+// by the edition with its name.
 func TestPersonLimits_SetOwnAtEngineerAndAnothersAtBusiness(t *testing.T) {
-	m, h, tenant, limits, martaID, marta, ivanID, ivan := personLimitHarness(t)
+	m, h, tenant, limits, martaID, marta, ivanID, _ := personLimitHarness(t)
 	hdr := tenantHdr(tenant)
 	set := func(token, person, period string, amount any) resp {
 		return h.doJSON("PUT", "/v1/m/sessions/usage/limits", token, map[string]any{"user_id": person, "period": period, "amount": amount}, hdr)
-	}
-	// An editor changes no limit, not even their own.
-	if r := set(ivan, ivanID, "monthly", "100"); r.code != http.StatusForbidden {
-		t.Fatalf("Ivan sets his own limit = %d %s; want 403 (sessions:run:admin)", r.code, r.raw)
 	}
 	// Marta sets her own.
 	r := set(marta, martaID, "weekly", "2500")
 	if r.code != http.StatusOK || r.body["user_id"] != martaID || r.body["period"] != "weekly" || r.body["amount"] != "2500" || !strings.HasPrefix(r.body["id"].(string), "spl_") {
 		t.Fatalf("Marta sets her own weekly limit = %d %s", r.code, r.raw)
 	}
-	if got := limits.upserted[0].Scope; got.Type != "user" || got.UserID != "user:"+martaID {
-		t.Fatalf("the store was given scope %+v; want Marta as a person", got)
+	if got := limits.upserted[0]; got.Scope.Type != "user" || got.Scope.UserID != "user:"+martaID || got.SelfSet {
+		t.Fatalf("the store was given %+v; want Marta as a person, set by an administrator", got)
 	}
 	if limits.actors[0] != "user:"+martaID {
 		t.Fatalf("the change was recorded as %q; want Marta", limits.actors[0])
@@ -300,6 +332,297 @@ func TestPersonLimits_SetOwnAtEngineerAndAnothersAtBusiness(t *testing.T) {
 	}
 }
 
+// Everyone sets, changes and removes the limit of their own at Engineer, whatever their role,
+// and no other: it is kept apart from the one an administrator set for them, which they can
+// neither change nor remove. Before it, only an administrator could (every other role 403).
+func TestPersonLimits_EveryoneManagesTheirOwnAndNoOther(t *testing.T) {
+	m, h, tenant, limits, martaID, marta, ivanID, ivan := personLimitHarness(t)
+	m.rt.SpendLimitsForOthers = func() error { return nil } // Business: the edition refuses nothing here
+	hdr := tenantHdr(tenant)
+	r := h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
+	root, _ := r.body["token"].(string)
+	person := func(email, role string) (id, token string) {
+		t.Helper()
+		r := h.doJSON("POST", "/v1/users", root, map[string]any{"email": email, "password": "limits-person-pass1", "tenant": tenant.String(), "role": role}, nil)
+		if id, _ = r.body["id"].(string); r.code != http.StatusCreated || id == "" {
+			t.Fatalf("user %s = %d %s", email, r.code, r.raw)
+		}
+		r = h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": email, "password": "limits-person-pass1"}, nil)
+		if token, _ = r.body["token"].(string); r.code != http.StatusOK || token == "" {
+			t.Fatalf("login %s = %d %s", email, r.code, r.raw)
+		}
+		return id, token
+	}
+	memberID, member := person("limits-olga@test.io", auth.RoleMember)
+	viewerID, viewer := person("limits-vera@test.io", auth.RoleViewer)
+	set := func(token, person string, amount any) resp {
+		return h.doJSON("PUT", "/v1/m/sessions/usage/limits", token, map[string]any{"user_id": person, "period": "monthly", "amount": amount}, hdr)
+	}
+	mine := func(token string) map[string]any {
+		t.Helper()
+		rows := limitItems(t, h.do("GET", "/v1/m/sessions/usage/limits?period=monthly", token, hdr))
+		if len(rows) != 1 {
+			t.Fatalf("own limits = %v; want one row", rows)
+		}
+		return rows[0]
+	}
+	for _, p := range []struct{ name, id, token string }{{"Ivan, an editor", ivanID, ivan}, {"Olga, a member", memberID, member}, {"Vera, a viewer", viewerID, viewer}} {
+		r := set(p.token, p.id, "5000")
+		id, _ := r.body["id"].(string)
+		if r.code != http.StatusOK || r.body["user_id"] != p.id || r.body["amount"] != "5000" || !strings.HasPrefix(id, "spl_") {
+			t.Fatalf("%s, sets their own limit = %d %s", p.name, r.code, r.raw)
+		}
+		if got := limits.upserted[len(limits.upserted)-1]; !got.SelfSet || got.Scope.UserID != "user:"+p.id || limits.actors[len(limits.actors)-1] != "user:"+p.id {
+			t.Fatalf("%s: the store was given %+v; want their own, set by themself", p.name, got)
+		}
+		if r = set(p.token, p.id, "2500"); r.code != http.StatusOK || r.body["id"] != id || r.body["amount"] != "2500" {
+			t.Fatalf("%s, changes it = %d %s; want the same limit at 2500", p.name, r.code, r.raw)
+		}
+		if row := mine(p.token); row["amount"] != "2500" || row["source"] != "user" || row["self_limit"].(map[string]any)["id"] != id {
+			t.Fatalf("%s, reads it = %v", p.name, row)
+		}
+		// Nobody else's, in any edition: the role refuses before the edition is asked.
+		if r = set(p.token, martaID, "1"); r.code != http.StatusForbidden || strings.Contains(r.raw, "edition_required") {
+			t.Fatalf("%s, sets Marta's limit = %d %s; want 403 forbidden", p.name, r.code, r.raw)
+		}
+	}
+
+	// An administrator's limit for Ivan stands beside his own: he changes his, never theirs.
+	r = set(marta, ivanID, "1000")
+	set1000, _ := r.body["id"].(string)
+	if r.code != http.StatusOK || limits.upserted[len(limits.upserted)-1].SelfSet {
+		t.Fatalf("Marta sets Ivan's limit = %d %s", r.code, r.raw)
+	}
+	own, _ := mine(ivan)["self_limit"].(map[string]any)
+	if own == nil || own["amount"] != "2500" || own["id"] == set1000 {
+		t.Fatalf("Ivan's own limit beside Marta's = %v; want his 2500", own)
+	}
+	if r = set(ivan, ivanID, nil); r.code != http.StatusOK || r.body["id"] != own["id"] {
+		t.Fatalf("Ivan lifts his own = %d %s; want his own limit changed, not Marta's", r.code, r.raw)
+	}
+	if row := mine(ivan); row["amount"] != "1000" || row["spend_limit_id"] != set1000 {
+		t.Fatalf("Ivan's limit after lifting his own = %v; want Marta's 1000", row)
+	}
+	del := func(token, id string) resp { return h.do("DELETE", "/v1/m/sessions/usage/limits/"+id, token, hdr) }
+	if r = del(ivan, set1000); r.code != http.StatusForbidden || !strings.Contains(r.raw, "administrator set this limit") {
+		t.Fatalf("Ivan removes Marta's limit for him = %d %s; want 403", r.code, r.raw)
+	}
+	if r = del(member, own["id"].(string)); r.code != http.StatusNotFound {
+		t.Fatalf("Olga removes Ivan's limit = %d %s; want 404", r.code, r.raw)
+	}
+	if r = del(ivan, own["id"].(string)); r.code != http.StatusOK || r.body["user_id"] != ivanID {
+		t.Fatalf("Ivan removes his own = %d %s", r.code, r.raw)
+	}
+	if row := mine(ivan); row["self_limit"] != nil || row["amount"] != "1000" {
+		t.Fatalf("Ivan's limits after = %v; want Marta's alone", row)
+	}
+	// An administrator removes the one a person set for themself, as any other.
+	if r = del(marta, mine(viewer)["self_limit"].(map[string]any)["id"].(string)); r.code != http.StatusOK || r.body["user_id"] != viewerID {
+		t.Fatalf("Marta removes Vera's own limit = %d %s", r.code, r.raw)
+	}
+}
+
+// personOfSales is a person placed in the department Sales, which it creates, with role there.
+func personOfSales(t *testing.T, m *Module, h *harness, tenant model.TenantID, email, role string) (id, token string) {
+	t.Helper()
+	var sales model.ID
+	if err := m.Data.Mutate(context.Background(), tenant, func(sc store.Scope) error {
+		ws, err := sc.Workspaces().Create(context.Background(), model.Workspace{Name: "Sales", Slug: "sales", Status: model.StatusActive})
+		sales = ws.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
+	root, _ := r.body["token"].(string)
+	r = h.doJSON("POST", "/v1/users", root, map[string]any{"email": email, "password": "limits-person-pass1",
+		"tenant": tenant.String(), "role": role, "workspace_id": sales.String()}, nil)
+	id, _ = r.body["id"].(string)
+	if r.code != http.StatusCreated || id == "" {
+		t.Fatalf("%s, of Sales = %d %s", email, r.code, r.raw)
+	}
+	r = h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": email, "password": "limits-person-pass1"}, nil)
+	token, _ = r.body["token"].(string)
+	return id, token
+}
+
+// A person confined to a department reads, sets and removes their own limit as anyone else
+// does: the limits are the organization's, which they may not read, so the store is asked with
+// the engine's authority. Before it, each of the three failed for every one of them.
+func TestPersonLimits_APersonOfADepartmentManagesTheirOwn(t *testing.T) {
+	m, h, tenant, limits, martaID, _, _, _ := personLimitHarness(t)
+	limits.read = func(ctx context.Context) error {
+		return m.Data.View(ctx, tenant, func(sc store.Scope) error {
+			_, _, err := sc.Policies().List(ctx, model.Query{Limit: 1})
+			return err
+		})
+	}
+	saraID, sara := personOfSales(t, m, h, tenant, "limits-sara@test.io", auth.RoleEditor)
+	hdr := tenantHdr(tenant)
+	r := h.doJSON("PUT", "/v1/m/sessions/usage/limits", sara, map[string]any{"user_id": saraID, "period": "monthly", "amount": "5000"}, hdr)
+	id, _ := r.body["id"].(string)
+	if r.code != http.StatusOK || r.body["amount"] != "5000" || !limits.upserted[len(limits.upserted)-1].SelfSet {
+		t.Fatalf("Sara sets her own limit = %d %s", r.code, r.raw)
+	}
+	if rows := limitItems(t, h.do("GET", "/v1/m/sessions/usage/limits?period=monthly", sara, hdr)); len(rows) != 1 || rows[0]["user_id"] != saraID || rows[0]["amount"] != "5000" {
+		t.Fatalf("Sara reads her limits = %v; want her own 5000", rows)
+	}
+	if r = h.do("GET", "/v1/m/sessions/usage/limits?user_id="+martaID, sara, hdr); r.code != http.StatusForbidden {
+		t.Fatalf("Sara reads Marta's limits = %d %s; want 403", r.code, r.raw)
+	}
+	martas := limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + martaID}, "monthly", cents("9000"))
+	if r = h.do("DELETE", "/v1/m/sessions/usage/limits/spl_"+martas.String(), sara, hdr); r.code != http.StatusNotFound {
+		t.Fatalf("Sara removes Marta's limit = %d %s; want 404", r.code, r.raw)
+	}
+	if r = h.do("DELETE", "/v1/m/sessions/usage/limits/"+id, sara, hdr); r.code != http.StatusOK || r.body["user_id"] != saraID {
+		t.Fatalf("Sara removes her own = %d %s", r.code, r.raw)
+	}
+}
+
+// The administrator of a department administers no limit of the organization, at Business too:
+// another person's is refused them, and the one they set for themself is a person's own. The
+// server answers for them inside their department, where they are an administrator, so without a
+// question of its own this API gave them the limits of everyone in the organization.
+func TestPersonLimits_TheAdministratorOfADepartmentOverseesNoLimit(t *testing.T) {
+	m, h, tenant, limits, _, _, ivanID, _ := personLimitHarness(t)
+	m.rt.SpendLimitsForOthers = func() error { return nil }
+	olgaID, olga := personOfSales(t, m, h, tenant, "limits-olga@test.io", auth.RoleAdmin)
+	hdr := tenantHdr(tenant)
+	const path = "/v1/m/sessions/usage/limits"
+	ivans := limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + ivanID}, "monthly", cents("5000"))
+
+	if r := h.do("GET", path+"?user_id="+ivanID, olga, hdr); r.code != http.StatusForbidden {
+		t.Errorf("Olga reads Ivan's limits = %d %s; want 403", r.code, r.raw)
+	}
+	if rows := limitItems(t, h.do("GET", path+"?period=monthly", olga, hdr)); len(rows) != 1 || rows[0]["user_id"] != olgaID {
+		t.Errorf("Olga reads the limits and names nobody = %v; want her own alone", rows)
+	}
+	if r := h.doJSON("PUT", path, olga, map[string]any{"user_id": ivanID, "period": "monthly", "amount": nil}, hdr); r.code != http.StatusForbidden || strings.Contains(r.raw, "edition_required") {
+		t.Errorf("Olga lifts Ivan's limit = %d %s; want 403 for the right", r.code, r.raw)
+	}
+	if r := h.do("DELETE", path+"/spl_"+ivans.String(), olga, hdr); r.code != http.StatusNotFound {
+		t.Errorf("Olga removes Ivan's limit = %d %s; want 404", r.code, r.raw)
+	}
+	if left, ok := limits.limits[ivans]; !ok || *left.Amount != "5000" || len(limits.actors) != 0 {
+		t.Fatalf("after the refusals Ivan's limit is %+v, changed by %v; want it as it was", left, limits.actors)
+	}
+	if r := h.doJSON("PUT", path, olga, map[string]any{"user_id": olgaID, "period": "monthly", "amount": "7000"}, hdr); r.code != http.StatusOK || !limits.upserted[len(limits.upserted)-1].SelfSet {
+		t.Errorf("Olga sets her own limit = %d %s, stored as %+v; want it marked as her own", r.code, r.raw, limits.upserted)
+	}
+}
+
+// The limit of one's own is changed by the person signed in, and by an API token of theirs only
+// when it may write.
+func TestPersonLimits_AnAPITokenChangesItsPersonsLimitWhenItMayWrite(t *testing.T) {
+	tenant := model.TenantID(model.NewID())
+	may := func(p auth.Principal, granted ...auth.Permission) bool {
+		return changesOwnLimits(context.Background(), api.ModuleContext{Principal: p, Tenant: tenant,
+			Admission: func(_ context.Context, r auth.Request) bool { return slices.Contains(granted, r.Permission) }})
+	}
+	person := auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}
+	if !may(person) {
+		t.Fatal("the person signed in may not change their own limit")
+	}
+	token := auth.Principal{Kind: auth.KindToken, UserID: person.UserID}
+	if may(token, permRunRead) || !may(token, permRunRead, permRunWrite) {
+		t.Fatal("an API token changes its person's limit without the right to write, or cannot with it")
+	}
+	if may(auth.Principal{Kind: auth.KindToken}, permRunRead, permRunWrite, permRunAdmin) {
+		t.Fatal("a token of nobody changes a person's own limit")
+	}
+}
+
+// An agent changes no limit, not even an administrator's: neither the one of the person it acts
+// for nor, in Business, another person's. The credential of a session, the rights its own tools
+// act with and an API token bound to an agent are each refused, to set one and to remove one, and
+// nothing reaches the store. The same administrator, signed in, does all four. Before it, an
+// administrator's agent lifted the limit that holds what it spends.
+func TestPersonLimits_AnAdministratorsAgentChangesNoLimit(t *testing.T) {
+	m, h, tenant, limits, martaID, marta, ivanID, _ := personLimitHarness(t)
+	m.rt.SpendLimitsForOthers = func() error { return nil } // Business: the edition refuses nothing here
+	ctx := t.Context()
+	authr := auth.NewAuthenticator(h.st, nil)
+	launcher, err := authr.Authenticate(ctx, marta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := auth.NewSessionCredentials(authr, func(context.Context, auth.SessionScope) error { return nil })
+	bearer, err := issuer.Mint(ctx, launcher, auth.SessionScope{TenantID: tenant, WorkspaceID: model.NewID(), FolderRef: "fixture",
+		SessionRef: "osn_" + model.NewID().String(), RunRef: model.NewID().String(), Fence: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := issuer.Authenticate(ctx, bearer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := issuer.AuthenticateLauncher(ctx, bearer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := auth.NewCredential(auth.PrefixToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		_, err := as.Tokens().Create(ctx, model.APIToken{Name: "agent", UserID: model.ID(martaID), Selector: agent.Selector,
+			SecretHash: agent.SecretHash, BoundTenantID: tenant, Role: auth.RoleAdmin, AgentRef: "agent-1"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	with := func(token string) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("Authorization", "Bearer "+token)
+			h.srv.Handler().ServeHTTP(w, r)
+		}
+	}
+	as := func(p auth.Principal) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, r *http.Request) { h.srv.ServeSession(w, r, p) }
+	}
+	send := func(serve func(http.ResponseWriter, *http.Request), method, path, body string) (int, string) {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.RemoteAddr = "10.0.0.1:1234"
+		r.Header.Set("Content-Type", "application/json")
+		for k, v := range tenantHdr(tenant) {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		serve(w, r)
+		return w.Code, w.Body.String()
+	}
+	const path = "/v1/m/sessions/usage/limits"
+	martas := limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + martaID}, "monthly", cents("5000"))
+	ivans := limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + ivanID}, "monthly", cents("5000"))
+	changes := []struct{ name, method, path, body string }{
+		{"lifts Marta's limit", http.MethodPut, path, `{"user_id":"` + martaID + `","period":"monthly","amount":null}`},
+		{"lifts Ivan's limit", http.MethodPut, path, `{"user_id":"` + ivanID + `","period":"monthly","amount":null}`},
+		{"removes Marta's limit", http.MethodDelete, path + "/spl_" + martas.String(), ""},
+		{"removes Ivan's limit", http.MethodDelete, path + "/spl_" + ivans.String(), ""},
+	}
+	for name, serve := range map[string]func(http.ResponseWriter, *http.Request){
+		"Marta's session": as(session), "the tools of Marta's session": as(tools), "the API token of Marta's agent": with(agent.Token),
+	} {
+		if code, raw := send(serve, http.MethodGet, path+"?period=monthly&user_id="+martaID, ""); code != http.StatusOK || !strings.Contains(raw, `"amount":"5000"`) {
+			t.Errorf("%s reads Marta's limit = %d %s; want 200", name, code, raw)
+		}
+		for _, c := range changes {
+			if code, raw := send(serve, c.method, c.path, c.body); code != http.StatusForbidden || !strings.Contains(raw, coreadmission.ErrAgentChangesLimit.Error()) {
+				t.Errorf("%s %s = %d %s; want 403 with the reason", name, c.name, code, raw)
+			}
+		}
+	}
+	if len(limits.actors) != 0 || len(limits.limits) != 2 || *limits.limits[martas].Amount != "5000" || *limits.limits[ivans].Amount != "5000" {
+		t.Fatalf("after the refusals the store holds %+v, changed by %v; want both limits as they were", limits.limits, limits.actors)
+	}
+	for _, c := range changes {
+		if code, raw := send(with(marta), c.method, c.path, c.body); code != http.StatusOK {
+			t.Errorf("Marta, signed in, %s = %d %s; want 200", c.name, code, raw)
+		}
+	}
+}
+
 // Removing a person's limit is the administrator's, at Engineer; a group's or the
 // organization's limit is not a person's, so this API does not find it.
 func TestPersonLimits_TheAdministratorRemovesAPersonsLimit(t *testing.T) {
@@ -308,7 +631,7 @@ func TestPersonLimits_TheAdministratorRemovesAPersonsLimit(t *testing.T) {
 	ivans := limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + ivanID}, "monthly", cents("5000"))
 	org := limits.put(coreadmission.SpendLimitScope{Type: "organization"}, "monthly", cents("20000"))
 	if r := h.do("DELETE", "/v1/m/sessions/usage/limits/spl_"+ivans.String(), ivan, hdr); r.code != http.StatusForbidden {
-		t.Fatalf("Ivan removes his own limit = %d %s; want 403 (sessions:run:admin)", r.code, r.raw)
+		t.Fatalf("Ivan removes the limit an administrator set for him = %d %s; want 403", r.code, r.raw)
 	}
 	if r := h.do("DELETE", "/v1/m/sessions/usage/limits/spl_"+org.String(), marta, hdr); r.code != http.StatusNotFound {
 		t.Fatalf("the organization's limit through the person API = %d %s; want 404", r.code, r.raw)

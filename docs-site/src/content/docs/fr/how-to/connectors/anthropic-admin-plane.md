@@ -45,7 +45,8 @@ flux est éteint et le produit le dit — jamais un inventaire vide fabriqué.
 Les clés qui comptent (issues du descripteur livré ; défauts entre parenthèses) :
 
 - **`admin_key`** (secret) — la clé Anthropic Admin API. Vide = catalogue hors
-  ligne uniquement.
+  ligne uniquement. Une clé Admin ne peut pas lister les modèles : le catalogue
+  montre ceux que cette version du produit connaît.
 - **`cost_report`** (`true`) — tire le rapport de coût **facturé** (quotidien,
   faisant autorité) aux côtés de l'estimation d'usage dérivée. Le produit garde les
   deux séparés : les estimations se réconcilient contre les chiffres facturés, une
@@ -54,7 +55,8 @@ Les clés qui comptent (issues du descripteur livré ; défauts entre parenthès
   **`bucket_width`** (`1d` ; aussi `1h`, `1m`) / **`max_pages`** — fenêtres de tirage
   et bornes de pagination.
 - **`claude_code`** (`false`) — tire aussi le flux Claude Code Analytics (coût
-  estimé par développeur, par modèle) pour la refacturation.
+  estimé par développeur, par modèle) pour la refacturation. Hier et
+  aujourd'hui (UTC) sont lus à chaque fois.
 - **`claude_code_shadow_auth`** (`true`) — avec le flux d'analytics activé, signale
   chaque développeur dont l'usage Claude Code est facturé en `customer_type=api` —
   une clé personnelle/API **hors de l'abonnement de l'org**, c'est-à-dire une

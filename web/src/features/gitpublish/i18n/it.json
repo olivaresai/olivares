@@ -46,6 +46,7 @@
     "withheld": "Mostrato solo agli amministratori della destinazione",
     "noMergeBases": "Nessuna",
     "bindingHint": "I push restano sotto il prefisso di push, mentre pull request e merge vanno solo nelle basi di merge. Il motore verifica che entrambi i binding siano approvati nel workspace a ogni invio di una richiesta.",
+    "networkHint": "Se questo repository è su HTTP o HTTPS, una sessione di questo workspace con la rete limitata può raggiungere tutto il suo server su quella porta, non solo questo repository.",
     "actions": "Azioni",
     "administration": "Amministrazione della destinazione",
     "notHeld": "Non posseduta",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "Il repository è fuori dai proprietari consentiti dal binding di credenziale.",
     "runtime_credential_refused": "La credenziale di runtime di una sessione non può pubblicare. Agisci con la tua credenziale.",
     "scoped_grant_required": "Questa azione richiede una concessione con ambito su questa destinazione.",
-    "secret_detected": "Il commit contiene qualcosa che sembra una credenziale, quindi non è stato inviato nulla. Rimuovila dal commit, poi ripeti la richiesta.",
+    "secret_detected": "Ciò che verrebbe inviato contiene qualcosa che sembra una credenziale, quindi non è stato inviato nulla.",
     "secret_scan_unavailable": "Non è stato possibile verificare se il commit contiene credenziali, quindi non è stato pubblicato nulla.",
     "separation_of_duty": "Hai avviato la sessione che ha scritto questa modifica. Chiedi a un'altra persona di rivederla e farne il merge.",
     "session_source_refused": "L’esecuzione della sessione non è nel workspace di questa destinazione, oppure la sua cartella non è un repository da cui il motore può recuperare.",
@@ -230,6 +231,10 @@
     "session_required": "Una pubblicazione sul remoto proprio di una cartella viene da una sessione: indica l'esecuzione della sessione che pubblica.",
     "invalid_pull_request_url": "Il link non è l'indirizzo di una pull request di un repository approvato.",
     "pull_request_not_found": "L'host non ha questa pull request, oppure la credenziale approvata non può vederla."
+  },
+  "secret": {
+    "amend": "Si trova in {{path}}. Rimuovila dal file, correggi il commit (git commit --amend) e riprova.",
+    "rewrite": "Il commit {{commit}} la aggiunge in {{path}}. Riscrivilo senza la credenziale (git rebase -i {{commit}}~1, oppure git rebase -i --root se è il primo) e riprova. Se la rimuovi in un commit successivo, resta nella cronologia. Se il repository remoto ha già quel commit, lascialo così: aggiorna il branch con il repository remoto e riprova."
   },
   "commitRefused": {
     "read_only": "La cartella della sessione è di sola lettura, o il tuo accesso è limitato, quindi il commit non può essere scritto lì.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Apri la pull request",
     "awaitingTitle": "In attesa dell'approvazione di un'altra persona",
     "awaitingBody": "Le tue modifiche sono nel commit. Un'altra persona deve approvare il push (approvazione {{id}}) prima che parta. Quando lo avrà fatto, consegna di nuovo.",
+    "awaitingSecret": "Il push è in attesa perché contiene qualcosa che sembra una credenziale. Un'approvazione la invia così com'è.",
     "again": "Consegna di nuovo",
     "incompleteTitle": "La consegna non è terminata",
     "incompletePush": "Il push di <branch /> non è stato applicato ({{state}}). Controlla gli intent di questa destinazione, poi consegna di nuovo.",
@@ -386,6 +392,8 @@
     "pushTruncated": "Sul branch ci sono più commit di quanti ne mostri questo elenco."
   },
   "refusalReasons": {
+    "base_not_in_folder": "Il branch di destinazione di questa modifica ha sull’host Git commit che la cartella della sessione non ha, quindi i due non si possono confrontare. Esegui fetch e merge di quel branch nella cartella (o un rebase su di esso), poi pubblica di nuovo.",
+    "branch_not_in_folder": "Il branch contiene già sull’host Git commit che la cartella della sessione non ha. Non è stato sovrascritto nulla. Esegui fetch e merge di quel branch nella cartella, o lavora su un branch con un altro nome, poi pubblica di nuovo.",
     "nothing_of_this_session": "Non resta nulla di modificato da questa sessione da committare. Le altre modifiche della cartella non sono state fatte da questa sessione e restano senza commit."
   }
 }

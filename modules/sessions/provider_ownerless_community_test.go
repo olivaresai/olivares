@@ -5,12 +5,14 @@
 package sessions
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 )
 
@@ -90,4 +92,38 @@ func TestAListAnswersAnUnreadableAssignmentInsteadOfLeavingTheProfileOut(t *test
 			t.Errorf("a member's list of %s whose assignment cannot be read = %d %s, want 503 «provider profile assignment could not be read»", path, got.code, got.raw)
 		}
 	}
+}
+
+// A key with no owner that nobody shared is left out of what a member is listed, on Olivares AI
+// Community as under a license: the refusal names an edition when they start on that key, and
+// never closes the list of their own accounts and keys, the bindings or the models read.
+func TestAMembersListsLeaveOutAKeyWithNoOwnerInsteadOfRefusing(t *testing.T) {
+	f := newLaunchPeople(t)
+	f.m.rt.OrganizationKeys = func() error {
+		return api.EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/sessions/provider-accounts")
+	}
+	ownerless := mustCreateRecord(t, f.m, f.tenant, anthropicInput("Key from before owners"))
+	made := mustCreateProfile(t, f.m, f.tenant, CreateProfileInput{
+		Driver: "claude", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: ownerless.Ref,
+	})
+	for _, path := range []string{"provider-profiles", "provider-accounts", "providers"} {
+		got := f.h.doJSON("GET", "/v1/m/sessions/"+path, f.ivan, nil, f.hdr)
+		if got.code != http.StatusOK || strings.Contains(got.raw, made.Ref) || strings.Contains(got.raw, ownerless.Ref) {
+			t.Errorf("a member's list of %s = %d %s, want 200 without the key nobody gave them", path, got.code, got.raw)
+		}
+	}
+	people, err := auth.NewAuthenticator(f.h.st, nil).TenantPeople(context.Background(), f.tenant, auth.AAL3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, person := range people {
+		if person.Email != "ivan@two.test" {
+			continue
+		}
+		if ok, err := f.m.MayUseModelAccount(context.Background(), f.tenant, person.Principal, made.Ref, "claude"); ok || err != nil {
+			t.Errorf("the models of that key for a member = (%v, %v), want not theirs, with no error", ok, err)
+		}
+		return
+	}
+	t.Error("the member is not among the organization's people")
 }

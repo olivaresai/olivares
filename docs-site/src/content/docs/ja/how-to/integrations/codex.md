@@ -219,8 +219,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-SQLite では engine を停止して roster mutation を offline で実行します。PostgreSQL では engine と
-並行して実行できます。SQLite の稼働中の変更にはコンソールを推奨します。
+SQLite でも PostgreSQL でも、engine を停止して roster mutation を offline で実行します。
+稼働中の変更にはコンソールを推奨します。
 
 ### 接続テストとその限界
 
@@ -235,7 +235,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -322,5 +322,5 @@ offline catalog を、model panel に remote inventory があることの証明�
 | Codex OTLP receiver | **この version では部分的な受信です。** event を count して drain しますが、session または finding にはまだ変換しません。 |
 
 完了条件は累積的です。source の再読み込み、最初の `Gather` による enterprise data の返却、system
-policy の検証、trusted hook の観測、`PreToolUse` の明示的な veto がすべて必要です。`ANSWERED`
+policy の検証、trusted hook の観測、`PreToolUse` の明示的な veto がすべて必要です。`SETTINGS COMPLETE`
 が対象とするのは `Open` の最初の部分だけです。

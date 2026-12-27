@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/license/activation"
 )
 
 const imageTestOrigin = "https://licenses-sandbox.example.com"
@@ -152,7 +153,7 @@ func openFirstConnect(t *testing.T, endpoint string) (*connectRun, error) {
 	t.Setenv("OLIVARES_LICENSE", "")
 	t.Setenv("OLIVARES_LICENSE_PATH", "")
 	common := connectCommonFlags{dataDir: t.TempDir(), endpoint: endpoint, timeout: time.Second}
-	create := func(origin string) (*connectState, error) {
+	create := func(origin string, _ *connectState) (*connectState, error) {
 		return &connectState{Schema: connectStateSchema, Endpoint: origin}, nil
 	}
 	run, err := openConnectRun(&common, create, nil)
@@ -183,6 +184,33 @@ func TestAFirstConnectUsesTheImageFileThenTheDefaultAndReportsWhichOne(t *testin
 		rep := run.report("approval_pending")
 		if run.ep.origin != "https://licenses.olivares.ai" || rep["endpoint_source"] != endpointSourceDefault {
 			t.Fatalf("origin %q, report %v", run.ep.origin, rep)
+		}
+	})
+	t.Run("OLIVARES_LICENSE_SERVICE outranks the file, as for activate", func(t *testing.T) {
+		imageEndpointFile(t, imageTestOrigin+"\n", 0o644)
+		t.Setenv(activation.EnvBaseURL, "https://sandbox.example.net")
+		run, err := openFirstConnect(t, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep := run.report("approval_pending"); run.ep.origin != "https://sandbox.example.net" || rep["endpoint_source"] != endpointSourceEnv {
+			t.Fatalf("origin %q, report %v", run.ep.origin, rep)
+		}
+	})
+	t.Run("--endpoint outranks OLIVARES_LICENSE_SERVICE", func(t *testing.T) {
+		t.Setenv(activation.EnvBaseURL, "https://sandbox.example.net")
+		run, err := openFirstConnect(t, "https://licenses.example.net")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.ep.origin != "https://licenses.example.net" {
+			t.Fatalf("origin %q", run.ep.origin)
+		}
+	})
+	t.Run("a bad OLIVARES_LICENSE_SERVICE is an error, never production", func(t *testing.T) {
+		t.Setenv(activation.EnvBaseURL, "http://sandbox.example.net")
+		if origin, _, err := defaultLicensingEndpoint(); err == nil || !strings.Contains(err.Error(), activation.EnvBaseURL) {
+			t.Fatalf("origin %q, err %v", origin, err)
 		}
 	})
 	t.Run("--endpoint outranks a file it never reads", func(t *testing.T) {

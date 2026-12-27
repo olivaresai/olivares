@@ -110,8 +110,8 @@ func governanceAuthorizationResponses(method, pattern string) (map[string]any, b
 	case http.MethodGet + " /rbac/grants":
 		ok("A page of the scoped grants", governancePage(oas.SchemaFor[scopedGrantDTO]()))
 	case http.MethodPost + " /rbac/grants":
-		created("An Olivares AI Engineer feature: the folder granted to a person. Any other grant shape is Olivares AI Business.", oas.SchemaFor[scopedGrantDTO]())
-		responses["403"] = oas.JSONRespSchema("The caller lacks the permission, or the edition does not hold the grant: edition_required, with error.edition and error.capability naming the edition that does (folder-grants, Olivares AI Engineer; any other grant shape, Olivares AI Business).", governanceErrorSchema())
+		created("An Olivares AI Engineer feature: the folder granted to a person, or the helpdesk role given to one. Any other grant shape is Olivares AI Business.", oas.SchemaFor[scopedGrantDTO]())
+		responses["403"] = oas.JSONRespSchema("The caller lacks the permission, or the edition does not hold the grant: edition_required, with error.edition and error.capability naming the edition that does (folder-grants and shared_providers, Olivares AI Engineer; any other grant shape, Olivares AI Business).", governanceErrorSchema())
 	case http.MethodPost + " /rbac/roles":
 		created("An Olivares AI Business feature: the custom role made", oas.SchemaFor[customRoleDTO]())
 		responses["501"] = governanceRequiresBusiness()

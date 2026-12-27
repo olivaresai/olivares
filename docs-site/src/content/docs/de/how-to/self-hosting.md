@@ -1,12 +1,9 @@
 ---
 title: Olivares AI selbst hosten
 description: >-
-  Betreiben Sie Olivares AI selbst — als einzelne Binärdatei, mit Docker Compose
-  oder Kubernetes — mit sicheren Standardeinstellungen: keine Standard-Anmeldedaten,
-  ein einmaliger Setup-Token, TLS standardmäßig aktiviert, keine verpflichtende Telemetrie
-  und standardmäßig keine ausgehenden Aufrufe an Olivares AI. Ihren Perimeter überschreitet nur, was
-  Sie dafür konfigurieren, etwa Aufrufe an Ihre Modell-APIs und die von Ihnen eingerichteten
-  SIEM-/Webhook-Ausgaben.
+  Betreiben Sie Olivares AI selbst (einzelne Binärdatei, Docker Compose oder Kubernetes)
+  mit sicheren Voreinstellungen: keine Standard-Anmeldedaten, ein einmaliger Setup-Token,
+  TLS aktiv und keine verpflichtende Telemetrie.
 ---
 
 > Deployment-Pakete werden über den Olivares AI Business-Kanal bereitgestellt; ihre Veröffentlichung ist hier nicht bestätigt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Olivares AI Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Olivares AI Enterprise.
@@ -14,16 +11,15 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Die Release-Artefakte von Olivares AI <!-- release -->`1.0.5`<!-- /release --> sind mit cosign / Sigstore signiert und enthalten SBOM- und SLSA-Provenienz-Attestationen. Prüfen Sie jedes heruntergeladene Artefakt vor der Ausführung.
+Die Release-Artefakte von Olivares AI <!-- release -->`1.0.6`<!-- /release --> sind mit cosign / Sigstore signiert und enthalten SBOM- und SLSA-Provenienz-Attestationen. Prüfen Sie jedes heruntergeladene Artefakt vor der Ausführung.
 
-Olivares AI ist **self-host-first**. Das gesamte Produkt ist eine statische Binärdatei
-mit eingebetteter Web-UI, sodass die einfachste Bereitstellung eine einzige Datei ist;
-für Multi-Node und Produktion existieren Compose- und Kubernetes-Wege. Jeder Weg teilt
-dieselben sicheren Standardeinstellungen — keine Standard-Anmeldedaten, ein einmaliger
-Setup-Token, TLS standardmäßig aktiviert — sowie keine verpflichtende Telemetrie und
-standardmäßig keine ausgehenden Aufrufe an Olivares AI. Ihren Perimeter überschreitet nur, was **Sie**
-dafür konfigurieren: Aufrufe an Ihre Modell-APIs, die von Ihnen eingerichteten
-SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls Sie einen bereitstellen.
+Olivares AI ist **zuerst für den Eigenbetrieb gemacht**. Das ganze Produkt ist eine statische
+Binärdatei mit eingebetteter Weboberfläche. Die einfachste Bereitstellung ist deshalb eine
+einzige Datei; für mehrere Knoten und den Produktivbetrieb gibt es Compose und Kubernetes.
+Jeder Weg hat dieselben sicheren Voreinstellungen: keine Standard-Anmeldedaten, ein einmaliger
+Setup-Token und aktives TLS.
+
+Es gibt keine verpflichtende Telemetrie. Olivares AI Community ruft Olivares AI nie auf. Olivares AI Engineer und Olivares AI Business aus dem Onlinekauf rufen `licenses.olivares.ai` auf, um die Lizenz zu aktivieren und ihre 72-Stunden-Lease zu erneuern. Ein Vertrag für Olivares AI Enterprise kann eine Lizenz enthalten, die der Server selbst prüft, ohne diesen Aufruf. Alles andere, was Ihr Netzwerk verlässt, richten Sie selbst ein oder starten Sie selbst: Aufrufe an Ihre Modell-APIs, SIEM- und Webhook-Ausgaben, einen externen Embedding-Anbieter, `olivares upgrade`.
 
 Dieser Leitfaden ist die **Entscheidungsseite** zur Bereitstellung — die Optionen und
 ihre sicheren Standardeinstellungen auf einen Blick. Für die schrittweise Installation
@@ -46,7 +42,7 @@ für getrennte Standorte siehe
 | **TLS** | standardmäßig aktiviert. `--insecure` (Klartext) ist nur für die lokale Entwicklung auf localhost gedacht. |
 | **Bind** | standardmäßig **alle Schnittstellen** (`:8443`, `:8444`) — dies ist ein Server. Mit `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` beschränken Sie sie auf diesen Host. |
 | **Lizenz** | Im offenen (AGPL-)Binary wird die Lizenz **offline** validiert (Ed25519) und dient nur der Attestierung. sie sperrt oder degradiert das offene Produkt niemals, und das ändert sich nicht. Olivares AI Business umfasst Regulated Operations, AI Runtime Security, Compliance Packs und Identity & Scale in einem einzigen Abonnement. Kunden können jede Familie aktivieren oder deaktivieren. Olivares AI Engineer und Olivares AI Business verwenden dieselbe lizenzierte Binärdatei. Der übrige kommerzielle Code ist nicht öffentlich. |
-| **Telemetry-home** | aus. Die Engine führt beim Start keine verpflichtenden ausgehenden Aufrufe durch. |
+| **Telemetry-home** | aus. Bei Olivares AI Engineer oder Olivares AI Business aus dem Onlinekauf erneuert der Server seine Lizenz innerhalb etwa einer Minute nach jedem Start bei `licenses.olivares.ai`. |
 
 ## Paket-Repository (empfohlen)
 
@@ -193,7 +189,7 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
+Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
 Für ein mandantenfähiges Postgres-Backend setzen Sie die Passwörter und legen das
 Postgres-Override darüber:
@@ -210,7 +206,9 @@ Port-Zuordnung auf dem Host entscheidet, wer ihn erreicht. Der Compose-Stack
 veröffentlicht die Ports 8443 und 8444 standardmäßig auf jeder Host-Schnittstelle:
 Setzen Sie `OLIVARES_BIND=127.0.0.1` in `deploy/compose/.env`, um sie auf den Host selbst
 zu beschränken. Für einen einzelnen Container ohne Compose folgen Sie dem gehärteten
-`docker run`-Rezept in [Mit Docker bereitstellen](/how-to/docker-deployment/).
+`docker run`-Rezept in [Mit Docker bereitstellen](/how-to/docker-deployment/). Terminiert ein
+Reverse-Proxy in einem Container TLS, verwenden Sie `docker-compose.proxy.yml`, das keinen Port
+veröffentlicht: [Der Proxy läuft in einem Container](/de/how-to/docker-deployment/#der-proxy-läuft-in-einem-container).
 :::
 
 ## Option 3 — Kubernetes (Helm)

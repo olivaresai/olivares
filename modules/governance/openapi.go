@@ -88,6 +88,8 @@ func governanceRequestBodyDeclarationFor(method, pattern string) (governanceRequ
 		http.MethodPost + " /nhi/{ref}/offboard",
 		http.MethodPost + " /nhi/{ref}/offboard/finalize":
 		return governanceOptionalBodyDeclaration(governanceNHIActionSchema()), true
+	case http.MethodPost + " /nhi/{ref}/quarantine/lift":
+		return governanceOptionalBodyDeclaration(governanceNHIQuarantineLiftSchema()), true
 	case http.MethodPost + " /killswitch":
 		return governanceBodyDeclaration(governanceKillSwitchEngageSchema()), true
 	case http.MethodPost + " /killswitch/{id}/reenable":
@@ -337,6 +339,7 @@ func governanceApprovalPolicySpecSchema() map[string]any {
 		"required_approvals", oas.Obj("type", "integer", "minimum", 0, "maximum", 64),
 		"expires_in_seconds", oas.Obj("type", "integer", "format", "int64", "minimum", 0, "maximum", 31536000),
 		"escalate_in_seconds", oas.Obj("type", "integer", "format", "int64", "minimum", 0, "maximum", 31536000),
+		"fallback_group", oas.Obj("type", "string", "maxLength", 128, "description", "Olivares AI Business. The directory group, by its id or its name, asked to decide a request nobody has decided once escalate_in_seconds have passed."),
 		"risk_tier", oas.Obj("type", "string", "enum", oas.Enum("", "low", "medium", "high", "critical")),
 		"match", match,
 		"sensitive_paths", oas.Obj("type", "array", "maxItems", 50, "items", oas.Obj("type", "string", "minLength", 1, "maxLength", 128)),

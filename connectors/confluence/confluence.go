@@ -43,9 +43,10 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		ConfigFields: []sdk.ConfigField{
 			{Key: "export_path", Type: sdk.FieldString, Description: "path to a Confluence content REST JSON file or a directory of *.json files"},
 			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the Confluence API token (e.g. vault:secret/data/confluence#token); never an inline secret"},
+			{Key: "email", Type: sdk.FieldString, Description: "e-mail address of the Atlassian account the API token belongs to; leave empty when credential_ref is an OAuth 2.0 access token"},
 			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Confluence Cloud REST API v2)"},
 			{Key: "space_key", Type: sdk.FieldString, Description: "Confluence space key for live mode (e.g. ENG)"},
-			{Key: "base_url", Type: sdk.FieldString, Description: "Confluence instance base URL for live mode (e.g. https://example.atlassian.net)"},
+			{Key: "base_url", Type: sdk.FieldString, Description: "Confluence instance base URL for live mode (e.g. https://example.atlassian.net), or https://api.atlassian.com/ex/confluence/<cloud id> for an API token with scopes or an OAuth 2.0 access token"},
 		},
 	}
 }

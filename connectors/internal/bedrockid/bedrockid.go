@@ -27,10 +27,12 @@ import (
 // is the legacy InvokeModel/Converse surface (see Gateway). The set is matched as a
 // whole leading dot-segment so a vendor token that merely starts with these letters
 // is never mistaken for a geo prefix. Verified vs the AWS cross-region-inference
-// docs (jun-2026): us, eu, apac, global, us-gov.
+// docs (2026-12-22): us, eu, jp, au, apac, global, us-gov.
 var geoPrefixes = map[string]struct{}{
 	"us":     {},
 	"eu":     {},
+	"jp":     {},
+	"au":     {},
 	"apac":   {},
 	"global": {},
 	"us-gov": {},

@@ -33,6 +33,10 @@ func (d *fixtureDoer) Do(req *http.Request) (*http.Response, error) {
 	case req.URL.Path == "/v1/organizations/cost_report":
 		file = "cost_report.json"
 	case req.URL.Path == "/v1/organizations/usage_report/claude_code":
+		if req.URL.Query().Get("starting_at") != "2026-06-02" {
+			// The fixture is one day; the day before it had no activity.
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[],"has_more":false}`)), Header: make(http.Header)}, nil
+		}
 		file = "claude_code.json"
 	case strings.HasPrefix(req.URL.Path, "/v1/organizations/usage_report"):
 		file = "usage_report.json"

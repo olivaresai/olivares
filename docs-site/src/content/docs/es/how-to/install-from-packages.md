@@ -114,6 +114,10 @@ sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
 
+En Alpine, un paquete instalado desde su archivo se queda en esa versión: `apk upgrade olivares` muestra `OK` y no cambia
+nada. Para actualizar desde el repositorio firmado, añádelo como se muestra más abajo y ejecuta una vez, como root,
+`apk add olivares`. Eso conserva la versión instalada y, desde entonces, `apk upgrade olivares` la actualiza.
+
 El paquete de Arch Linux se publica solo para `amd64` y no está en los repositorios de Arch ni en AUR. Lleva
 el mismo binario y la unidad systemd en `/usr/lib/systemd/system/olivares.service`, crea
 `/etc/olivares/olivares.env` a partir del ejemplo que incluye cuando no existe, depende de `git` y `passt`, y
@@ -348,7 +352,7 @@ sudo -u olivares olivares sources validate --name pg-prod --kind pgaudit \
   --config log_path=/var/log/postgresql/postgresql.log \
   --data-dir /var/lib/olivares
 
-# does it actually answer? (opens the source for real)
+# Abrir la fuente con su configuración; la respuesta dice si se contactó con ella
 sudo -u olivares olivares sources test --name pg-prod --kind pgaudit \
   --tenant <your-tenant-id> \
   --config log_path=/var/log/postgresql/postgresql.log \
@@ -388,7 +392,7 @@ concesión deliberada tuya, no algo que el paquete haga por ti.
 
 Los repositorios firmados APT (`deb822`), DNF (`rpm-md`) y APK están activos en
 `https://packages.olivares.ai`. Un host que añade el repositorio recibe cada release de Olivares AI
-junto con las actualizaciones propias del sistema operativo. `apt` verifica los metadatos firmados
+con las mismas órdenes que las actualizaciones del sistema operativo, cuando las ejecutas. `apt` verifica los metadatos firmados
 del repositorio, que contienen el hash de cada paquete; `dnf` verifica esos metadatos y además la
 firma de cada paquete; `apk` verifica el índice `APKINDEX.tar.gz` firmado con RSA. El repositorio
 ofrece `amd64` y `arm64` para apt y `x86_64` y `aarch64` para dnf y apk. En apt, el archivo
@@ -405,6 +409,11 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 # Alpine Linux (as root)
 apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
+```
+
+```bash
+# openSUSE Leap 16
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
 ```
 
 Ejecuta el comando en un shell POSIX (`bash`, `sh` o `zsh`; no en `fish`). Si falla la verificación SHA-256, el comando se detiene y elimina el archivo en esa ruta (en una instalación existente esto es inofensivo para `dnf`, que ya importó la clave, mientras que en `apt` elimina `/etc/apt/sources.list.d/olivares.sources` hasta la siguiente ejecución verificada).
@@ -435,16 +444,12 @@ archivo de clave guardado y ninguna dirección, de modo que un `dnf upgrade` pos
 sin `-y`) y `dnf-automatic` nunca piden una clave al repositorio: los metadatos firmados con
 otra clave se rechazan. Para pasar a una clave nueva, compara su huella y sustituye ese archivo
 tú mismo. Después de eso, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`,
-`sudo dnf upgrade` y, como root, `apk upgrade olivares` llevan el host a la versión más reciente, y `dnf-automatic` lo hace de
-forma programada. Usa ese comando de apt y no `apt-get upgrade`: cuando una release añade una
-dependencia (git, desde la 1.0), `apt-get upgrade` retiene el paquete y el host permanece en la
-versión anterior. `unattended-upgrades` solo toma los orígenes permitidos; añade Olivares AI,
-vinculado a su dirección, con un drop-in:
+`sudo dnf upgrade` y, como root, `apk upgrade olivares` llevan el host a la versión más reciente.
+Usa ese comando de apt y no `apt-get upgrade`: cuando una release añade una dependencia (git, desde
+la 1.0), `apt-get upgrade` retiene el paquete y el host permanece en la versión anterior.
 
-```text
-// /etc/apt/apt.conf.d/52olivares
-Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
-```
+En un host Alpine que instaló el archivo `.apk`, ejecuta antes `apk add olivares` una vez; sin eso, `apk upgrade olivares`
+muestra `OK` y no cambia nada.
 
 Usa un único actualizador por host. Un host instalado desde un paquete o desde el repositorio
 se actualiza con su gestor de paquetes (`apt`, `dnf`, `apk` o un paquete más nuevo);
@@ -452,6 +457,82 @@ se actualiza con su gestor de paquetes (`apt`, `dnf`, `apk` o un paquete más nu
 siguiente sección.
 
 En hosts deb y rpm con systemd, las actualizaciones de paquete y los cambios de edición toman una instantánea previa a la migración en `/var/lib/olivares/backups/pre-upgrade/` antes de migrar el esquema, y conservan las 3 últimas instantáneas completas (si el volumen de datos está lleno, el arranque se niega antes de migrar y nombra ese directorio). En PostgreSQL, instala `pg_dump` y configura `--admin-dsn=file:<path>` en `OLIVARES_EXTRA_ARGS` de `/etc/olivares/olivares.env` antes de actualizar o cambiar a `olivares-business`: una actualización normal se niega limpiamente antes de desempaquetar si falta alguno, un cambio de edición desde la consola o la CLI se niega antes de llamar al gestor de paquetes y deja Community en servicio, y un cambio manual con el gestor de paquetes deja `olivares-business` instalado, PostgreSQL intacto y `olivares` detenido hasta que añadas lo que falta y ejecutes `sudo systemctl start olivares`. Reinstalar la misma versión y edición (`apt install --reinstall`, `apt remove && apt install` o `dnf remove && dnf install`) no ejecuta ninguna migración, no necesita instantánea y no se rechaza.
+
+### Actualizaciones automáticas
+
+**Tal como viene el sistema, ninguna release de Olivares AI se instala sola, tampoco una de seguridad.** El
+paquete no activa nada: el servicio solo se reinicia por sí mismo donde un administrador lo ha pedido. Hasta
+entonces, ejecuta el comando de actualización de arriba después de cada release.
+
+Estos pasos necesitan el repositorio de paquetes de Olivares AI en el host. Si instalaste desde un archivo
+descargado, añádelo primero: [apt, dnf, zypper y apk](#desde-el-repositorio-de-paquetes-apt-dnf-y-apk). Con una licencia de Olivares AI Engineer
+o Business, `olivares activate` añade en su lugar el [canal de paquetes con licencia](/es/how-to/install-a-license/).
+
+Se activa con la herramienta del propio gestor de paquetes. La release se instala entonces a la hora de esa
+herramienta, según el reloj del host, y un servicio en marcha se reinicia justo después:
+
+| Sistema | Cómo activarlo | Instalación y reinicio |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt-get install -y unattended-upgrades` y el primer archivo de abajo | Entre las 06:00 y las 07:00 |
+| AlmaLinux, Rocky Linux, RHEL | El comando de la clave de abajo y `sudo dnf install -y dnf-automatic && sudo systemctl enable --now dnf-automatic-install.timer` | Entre las 06:00 y las 07:00 |
+| Fedora | El comando de la clave de abajo, `sudo dnf install -y dnf5-plugin-automatic`, el segundo archivo de abajo y `sudo systemctl enable --now dnf5-automatic.timer` | Entre las 06:00 y las 07:00 |
+| openSUSE Leap | El comando de la clave de abajo y `sudo zypper install -y os-update && sudo systemctl enable --now os-update.timer` | Entre las 00:00 y las 02:00 |
+| Alpine Linux | Como root: `apk add apk-cron && rc-update add crond default && rc-service crond start` | Entre las 02:00 y las 04:00 |
+| Arch Linux | `pacman` no instala nada por sí mismo | Cuando reinicias el servicio |
+| Olivares AI Server | Sus actualizaciones nocturnas de AlmaLinux dejan fuera `olivares*`. [Actualízalo tú](/es/explanation/the-server-for-the-sysadmin/) | Cuando ejecutas la actualización |
+
+En AlmaLinux, Rocky Linux, RHEL, Fedora y openSUSE, ejecuta además este comando una vez. La herramienta
+programada no puede aceptar por ti la clave de firma del repositorio: si rpm no la tiene, como ocurre
+tras instalar desde un archivo descargado, no se instala ninguna release de Olivares AI, y en Fedora la
+herramienta puede terminar aun así con éxito:
+
+```bash
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+```
+
+En Debian y Ubuntu, `unattended-upgrades` solo toma los orígenes que se le dan. La segunda línea es el canal
+de una licencia de Olivares AI Engineer o Business:
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Olivares AI,suite=stable,site=packages.olivares.ai";
+    "origin=Olivares AI,suite=entitled-stable,site=licenses.olivares.ai";
+};
+```
+
+En Fedora, la herramienta tal como viene descarga las actualizaciones y no instala ninguna:
+
+```ini
+# /etc/dnf/automatic.conf
+[commands]
+apply_updates = yes
+```
+
+- En Debian y Ubuntu, una release que necesita un paquete del sistema de un origen que no está en la lista
+  queda retenida. `/var/log/unattended-upgrades/` dice cuál.
+- Las demás herramientas instalan todas las actualizaciones de los repositorios activados, no solo las de
+  Olivares AI. En AlmaLinux, Rocky Linux, RHEL y Fedora, `upgrade_type = security` no toma ninguna release de
+  Olivares AI. `os-update` además reinicia el host cuando una actualización lo pide, salvo que
+  `/etc/os-update.conf` diga `REBOOT_CMD=none`.
+- Un host apagado a esa hora se actualiza tras su siguiente arranque en Debian, Ubuntu, AlmaLinux, Rocky Linux,
+  RHEL y Fedora, y la noche siguiente en openSUSE y Alpine.
+- El reinicio detiene las sesiones que están en marcha; después puedes reanudarlas. En PostgreSQL la
+  actualización se rechaza hasta que se cumplen los dos requisitos de [arriba](#desde-el-repositorio-de-paquetes-apt-dnf-y-apk).
+
+Para elegir la hora en un host con systemd, ejecuta `sudo systemctl edit` con el nombre del temporizador
+(`apt-daily-upgrade.timer`, `dnf-automatic-install.timer`, `dnf5-automatic.timer` u `os-update.timer`). Estas
+líneas fijan el domingo a las 03:00; `systemctl list-timers` muestra la próxima ejecución:
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=0
+```
+
+En Alpine la hora está en la línea `daily` de `/etc/crontabs/root`, y `apk-cron` empieza hasta dos horas
+después.
 
 ### `olivares upgrade` en una instalación por paquete
 
@@ -543,7 +624,7 @@ instalación:
   La verificación de firma de la licencia es Ed25519 local, y ninguna clave de licencia restringe
   ni degrada el build AGPL Olivares AI Community. Una licencia de autoservicio de Olivares AI
   Engineer o Olivares AI Business requiere una activación en línea con `licenses.olivares.ai`
-  (`olivares license connect start`) y renueva una concesión de 72 horas aproximadamente cada 12 horas y
+  (`olivares activate` con la clave de activación, o `olivares license connect start` con el archivo de licencia) y renueva una concesión de 72 horas aproximadamente cada 12 horas y
   cuando arranca el motor, mientras haya conexión; `apt-refresh`, `dnf-refresh` y `olivares upgrade` también
   contactan el servicio cuando los ejecutas. Para funcionar sin llamadas salientes a Olivares AI,
   usa Olivares AI Community o una licencia por contrato offline de Olivares AI Enterprise.

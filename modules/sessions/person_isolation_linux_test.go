@@ -819,20 +819,6 @@ func TestNoConfinementRefusesWhenTwoPeople(t *testing.T) {
 	})
 }
 
-// serverOfPeople makes the server one of n active people for the rest of the test, as the
-// composition root names it (UseServerPeople) and, when m is given, as that module asks it.
-// The count is the process's: a test that sets it does not run in parallel.
-func serverOfPeople(t *testing.T, m *Module, n int) {
-	t.Helper()
-	count := func(context.Context, int) (int, bool, error) { return n, n > 1, nil }
-	if m != nil {
-		m.ActiveUserCount = count
-	}
-	saved := serverPeople.Load()
-	UseServerPeople(count)
-	t.Cleanup(func() { serverPeople.Store(saved) })
-}
-
 // withoutProcessView stands for a host that cannot give a confined child a private view of
 // processes, for the rest of the test.
 func withoutProcessView(t *testing.T) {

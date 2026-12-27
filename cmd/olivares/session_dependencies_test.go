@@ -48,6 +48,7 @@ func TestSessionsDependencySetFromRealBoot(t *testing.T) {
 		"WorkContent",
 		"WorkEventSink",
 		"WorkAuthorizer",
+		"LauncherStanding",
 		"OrchestrationScopes",
 		"WorkOutboxAuthority",
 		"ProtocolLocalResourceResolver",
@@ -122,7 +123,7 @@ func TestSessionsDependencySetFromRealBoot(t *testing.T) {
 			"CommunicationAudienceAttestor", "CommunicationGrantClosure", "CommunicationReadAuthorizer",
 			"CommunicationOperationAuthorizer", "CommunicationGuardData", "CommunicationStoreReadiness",
 			"CommunicationPumpReadiness", "CursorKeyring", "Runner", "GitRead", "ApprovedRemotes", "Creds", "Classifier",
-			"ProgramResolver", "ProviderVault", "ProviderProbe", "HostTools", "Tracer", "ApprovalRecoveryTenants",
+			"ProgramResolver", "InstalledVersions", "ProviderVault", "ProviderProbe", "HostTools", "Tracer", "ApprovalRecoveryTenants",
 		}
 		for _, name := range optional {
 			reflect.ValueOf(&d).Elem().FieldByName(name).SetZero()

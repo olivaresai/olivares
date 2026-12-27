@@ -54,7 +54,8 @@
     },
     "checked": "Checked {{time}}",
     "checkFailed": "Check failed",
-    "checking": "Checking…"
+    "checking": "Checking…",
+    "checkIncomplete": "Checked {{time}}, incomplete"
   },
   "schedule": {
     "updated": "Backup schedule updated",
@@ -133,6 +134,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% complete",
+    "unknownContent": "The backup is written, but it does not carry this content of the data directory, which no version of the server declares. A restore from this backup does not bring it back:",
+    "unknownContentRemedy": "If it is yours, move it out of the data directory, or set `{{variable}}={{value}}` in the server's environment file (`{{file}}`) and restart the server: the next backup records it as left out. If the server wrote it, keep a copy of it with this backup and report it.",
     "phases": {
       "preparing": "Preparing",
       "snapshot": "Taking a snapshot",

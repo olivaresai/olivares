@@ -134,6 +134,11 @@ func TestProposalPinnedToAnotherIdentityIsRefused(t *testing.T) {
 	if codeOf(err) != "identity_mismatch" {
 		t.Fatalf("pr err = %v, want identity_mismatch", err)
 	}
+	// Nor is it read with that identity's credential before a person is asked.
+	if err := h.m.CheckPush(context.Background(), h.user(), h.ws, PushInput{Target: h.target.ID, Ref: "refs/heads/olivares/run-1",
+		Commit: shaSession, Tree: shaTree, SessionRun: runOne, Proposal: p}); codeOf(err) != "identity_mismatch" {
+		t.Fatalf("check err = %v, want identity_mismatch", err)
+	}
 	if s.asked != 0 || h.host.mints != 0 {
 		t.Fatalf("refused proposal reached the folder (%d) or the host (%d)", s.asked, h.host.mints)
 	}

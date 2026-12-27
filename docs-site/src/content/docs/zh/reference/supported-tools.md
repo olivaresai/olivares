@@ -1,50 +1,60 @@
 ---
 title: 支持的工具与集成深度
-description: 每个工具在 Olivares AI 中能做什么、有哪些限制，以及并行工作和发布前审查的操作指南。
+description: 每个 AI 工具在 Olivares AI 中能做什么、接受哪些账户和密钥，以及让多个工具处理同一任务的两份实战步骤。
 ---
 
-请根据你需要的集成方式来选择工具。工具出现在清单中，并不意味着它有托管对话。这些表格描述的是
-各版本中的 Olivares AI 适配器（下方各列说明了哪些功能属于 Olivares AI Community 或
-Olivares AI Engineer）；已安装的版本可能早于表中列出的适配器。请先阅读
-[你的第一个小时](/zh/how-to/first-hour/)，然后阅读[运营提供商会话](/zh/how-to/operate-provider-sessions/)。
+Olivares AI 可运行十二个 AI 工具。每个工具都是其厂商自己的程序，未作任何修改。本页比较你在会话中可以用每个工具做什么，以及它接受哪些账户和密钥。第一次使用会话，请阅读[第一个小时](/zh/how-to/first-hour/)。
 
-## 托管对话
+## 每个工具能做什么
 
-**是**表示存在 Olivares AI 适配器；该工具仍然必须已安装、已登录或已绑定到提供商，并在引擎主机上就绪。
-**钩子**指工具内部的 Olivares AI 工具调用策略钩子。
-**审批**表示托管驱动程序可以暂停某次工具调用以等待决定；这并不表示每个权限预设下的每个操作都会
-请求许可。
-**MCP** 指交付受治理的 Olivares AI **会话 MCP 服务器**（Community），受其授权约束；对于 ACP
-工具，还取决于其声明的 HTTP MCP 支持；**管理员管理的 MCP 服务器**包含在 **Engineer** 中。
-**技能**（**Engineer**）指为新对话把固定的目录技能交付到工具的发现文件夹中。交付需要原生文件系统
-隔离；容器启动无法接收分配的技能。它不保证技能会被执行。
-**账户用量窗口**指你自有账户的 5 小时和每周限额窗口在 **Community** 中显示；完整的**用量页面**、
-配额以及共享账户限额包含在 **Engineer** 中。
+使用其中任何一个工具时，你都可以在控制台或命令行中输入，并看到它修改了什么。每个工具都可以在操作之前询问你。何时询问由[会话的权限](/zh/reference/permission-modes/)决定。
 
-| 工具（`--tool`） | 深度 | 托管会话 | 钩子 | 审批 | MCP | 技能 | 恢复 | 对话交接 | 账户用量窗口 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code (`claude`) | 原生流 + 钩子 | 是 | 是 | 是 | 是 | 是 | 是 | 是 | 是（有上报时） |
-| Codex (`codex`) | 原生 app-server | 是 | 否 | 是 | 是 | 是 | 是 | 是 | 是（有上报时） |
-| Grok Build (`grok`) | ACP | 是 | 否 | 是 | 是 | 是 | 协商 | 否 | 否 |
-| OpenCode (`opencode`) | ACP | 是 | 否 | 是 | 是 | 是 | 协商 | 是 | 否 |
-| Cursor CLI (`cursor`) | ACP | 是 | 否 | 是 | 否 | 否 | 协商 | 否 | 否 |
-| Antigravity (`antigravity`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 是 | 协商 | 否 | 否 |
-| Mistral Vibe (`mistral-vibe`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 否 | 否 | 协商 | 否 | 否 |
-| Muse Code (`muse-code`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 否 | 协商 | 否 | 否 |
-| Qwen Code (`qwen-code`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 否 | 协商 | 否 | 否 |
-| Kimi Code (`kimi-code`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 否 | 协商 | 否 | 否 |
-| GLM Agent (`glm-agent`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 否 | 协商 | 否 | 否 |
-| GitHub Copilot (`github-copilot`) | ACP（ACP 注册表，通用驱动） | 是 | 否 | 是 | 是 | 否 | 协商 | 否 | 否 |
+| 工具（`--tool`） | Olivares AI 的工具 | 技能 | 交接 | 账户限额 |
+| --- | --- | --- | --- | --- |
+| Claude Code（`claude`） | 是 | 是 | 是 | 是 |
+| Antigravity（`antigravity`） | 是 | 是 | 否 | 有报告时 |
+| OpenCode（`opencode`） | 是 | 是 | 是 | 否 |
+| Kimi Code（`kimi-code`） | 是 | 否 | 否 | 否 |
+| Codex（`codex`） | 是 | 是 | 是 | 是 |
+| Grok Build（`grok`） | 是 | 是 | 否 | 有报告时 |
+| Qwen Code（`qwen-code`） | 是 | 是 | 否 | 否 |
+| Mistral Vibe（`mistral-vibe`） | 是 | 否 | 否 | 否 |
+| Cursor CLI（`cursor`） | 否 | 否 | 否 | 有报告时 |
+| Muse Code（`muse-code`） | 是 | 否 | 否 | 否 |
+| GLM Agent（`glm-agent`） | 是 | 否 | 否 | 否 |
+| GitHub Copilot（`github-copilot`） | 是 | 否 | 否 | 否 |
 
-Qwen Code、Kimi Code、GLM Agent 和 GitHub Copilot 是 ACP 注册表中的 npm 包：它们在主机的 Node.js 上运行，版本须在各包于 package.json（`engines`）中声明的范围内；范围之外的 Node.js 会被拒绝并说明该范围。Muse Code、Antigravity 和 Mistral Vibe 是独立程序。Qwen Code、Mistral Vibe、Kimi Code 和 GLM Agent 可以使用在 Olivares AI 中绑定的提供商运行（**工具 → API 密钥**）：Qwen Code 使用 OpenAI 密钥、OpenAI 兼容端点或本地模型（Ollama）；Mistral Vibe 使用 Mistral 密钥或 OpenAI 兼容密钥；Kimi Code 使用 Kimi Code 密钥、Anthropic 密钥或 OpenAI 兼容密钥；GLM Agent 使用 Z.ai 密钥、OpenAI 兼容密钥或 Anthropic 兼容密钥。GitHub Copilot 通过 Olivares AI 使用来自 github.com 的设备代码登录。Muse Code 只使用其配置文件主目录中已有的登录运行：此版本尚不支持通过 Olivares AI 为它登录。在没有绑定的提供商、没有通过 Olivares AI 登录、主目录中也没有登录时，Muse Code、Qwen Code、Mistral Vibe、Kimi Code 和 GitHub Copilot 会拒绝打开会话并要求登录。GLM Agent 没有登录也会打开会话：此时它使用的密钥是 `glm-acp-agent --setup` 保存在该主目录中的密钥。
+- **Olivares AI 的工具。** 会话可以使用 Olivares AI 的 MCP 工具：读取你的其他会话、启动新会话、向会话发送消息、关注拉取请求，以及向你索取机密。它的权限不会超过你自己的权限。在其他文件夹中启动会话之前，以及读取、中断或停止并非由它启动的会话之前，它会等待你的批准。Cursor CLI 不会收到这些工具。由管理员为所有会话管理的 MCP 服务器属于 Olivares AI Engineer。
+- **技能。** 属于 Olivares AI Engineer。当新对话直接在服务器上开始时，你分配的技能会交给工具；在容器中则不会。
+- **交接。** 你可以在任意工具的新会话中继续该工具的对话：`olivares session handoff <会话> --account <账户>`。新会话会收到摘要和对话记录。你可以先阅读并编辑摘要。
+- **账户限额。** Olivares AI 显示你的账户限额已经用了多少，例如 Claude Code 和 Codex 的 5 小时限额和每周限额。工具未报告的限额会显示为未报告，绝不会显示为零。
 
-ACP 是 Agent Client Protocol。恢复使用工具声明的恢复/加载能力；缺少所需能力的工具会拒绝，而不是
-悄悄开始一段新对话。Claude Code 和 Codex 使用各自的原生会话/线程标识符。交接会把已存储的对话导出
-为新会话的上下文；它不会转移原工具的私有推理或凭据。源对话必须存在于已授权的工具主目录中。
+如果已安装的工具版本能够加载对话，你可以停止会话，稍后再继续。如果不能，Olivares AI 会告诉你。它绝不会改为开始一个空对话。
 
-用量窗口是账户限额，与按会话的令牌和成本观测数据相互独立。缺失的值表示未知，而不是零。Cursor 的
-技能交付不受支持，因为 CLI 的发现约定与其登录主目录无法由当前适配器安全地结合。Cursor 也没有受治理的
-会话 MCP 交付。
+Claude Code 和 Codex 使用各自的协议连接，Claude Code 还会通过钩子询问 Olivares AI。其他工具使用 Agent Client Protocol（ACP）。
+
+## 账户和密钥
+
+会话使用你自己的工具账户，或使用保存在 **工具 > API 密钥** 中的密钥或本地模型。请在 **工具 > AI 工具** 中登录工具，或使用 `olivares tool login <工具>`。
+
+| 工具 | 你自己的账户 | 密钥或本地模型 |
+| --- | --- | --- |
+| Claude Code | Claude | Anthropic |
+| Antigravity | Google、Gemini Enterprise 或 Vertex AI | Gemini API |
+| OpenCode | OpenCode（Zen、Go 或免费模型）或 ChatGPT | Anthropic、OpenAI、xAI、OpenRouter、DeepSeek、Mistral、Moonshot、Z.ai、Ollama 或 提供 OpenAI 兼容 API 的本地服务器 |
+| Kimi Code | Kimi | Kimi Code、Anthropic 或 兼容 OpenAI |
+| Codex | ChatGPT | OpenAI、兼容 OpenAI 或 Ollama |
+| Grok Build | xAI | 否 |
+| Qwen Code | 否 | OpenAI、兼容 OpenAI 或 Ollama |
+| Mistral Vibe | 否 | Mistral 或 兼容 OpenAI |
+| Cursor CLI | Cursor | 否 |
+| Muse Code | Meta | 否 |
+| GLM Agent | 否 | Z.ai、兼容 OpenAI 或 兼容 Anthropic |
+| GitHub Copilot | GitHub | 否 |
+
+- **否** 表示 Olivares AI 没有该工具的登录方式，或不向它提供密钥。工具在服务器上自己的文件夹中已有的登录也可以使用。
+- GLM Agent 也可以使用由 `glm-acp-agent --setup` 保存的密钥。
+- Kimi Code、Qwen Code、GLM Agent 和 GitHub Copilot 在 Node.js 上运行。Olivares AI 会随工具一起安装 Node.js。在 Alpine Linux 上，由 `olivares` 软件包安装。
 
 ## 隔离取决于连接方式
 
@@ -58,15 +68,15 @@ ACP 是 Agent Client Protocol。恢复使用工具声明的恢复/加载能力�
 | 工具 | 提供商密钥会话 | 工具账户会话 |
 | --- | --- | --- |
 | Claude Code | 是，已绑定的端点 | 是，厂商文档列出的主机；Remote Control 会话以及推理经过本服务器网关的会话不声明厂商主机 |
+| Antigravity | 是，Google 端点并由服务器持有密钥 | 没有声明的主机；其主机未测量 |
+| OpenCode | 是，已绑定的端点；仅作清单证据 | 是，已识别的模型提供商的登录主机 |
+| Kimi Code | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
 | Codex | 是，已绑定的端点 | 是，厂商文档列出的主机 |
 | Grok Build | 没有提供商密钥绑定 | 没有声明的主机；其主机未测量 |
-| OpenCode | 是，已绑定的端点；仅作清单证据 | 是，已识别的模型提供商的登录主机 |
-| Cursor CLI | 没有提供商密钥绑定 | 是，厂商声明的主机；尚未测得在代理之后已登录的一轮 |
-| Antigravity | 是，Google 端点并由服务器持有密钥 | 没有声明的主机；其主机未测量 |
-| Mistral Vibe | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
-| Muse Code | 没有提供商密钥绑定 | 没有声明的主机；其主机未测量 |
 | Qwen Code | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
-| Kimi Code | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
+| Mistral Vibe | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
+| Cursor CLI | 没有提供商密钥绑定 | 是，厂商声明的主机；尚未测得在代理之后已登录的一轮 |
+| Muse Code | 没有提供商密钥绑定 | 没有声明的主机；其主机未测量 |
 | GLM Agent | 是，已绑定的端点 | 没有声明的主机；其主机未测量 |
 | GitHub Copilot | 没有提供商密钥绑定 | 没有声明的主机；其主机未测量 |
 
@@ -75,95 +85,68 @@ ACP 是 Agent Client Protocol。恢复使用工具声明的恢复/加载能力�
 git 远程仓库；使用组织凭据向组织的代码托管平台发布要通过服务器端的发布路径。git worktree 可以分隔更改，
 但会共享仓库元数据；它不是安全沙箱。
 
-## 模型服务与较轻量的集成
+## 本地模型和其他工具
 
-README 中提到的其余工具并非都提供托管智能体。在此表中，**否**适用于由 Olivares AI 管理的功能，
-而不适用于独立工具自身可能提供的功能。
+- **Ollama** 在服务器上运行模型，不需要密钥。Olivares AI 负责安装和启动 Ollama，并下载模型：`olivares tool install ollama`、`olivares tool start ollama` 和 `olivares tool pull <模型>`。Codex、OpenCode 和 Qwen Code 可以使用它。
+- **llama.cpp** 和 **vLLM** 也在服务器上运行模型。它们由你自行安装，并用 `olivares tool start llama-cpp --model <模型>` 或 `olivares tool start vllm --model <模型>` 启动。模型可以是服务器上的路径，也可以是 Hugging Face 仓库。OpenCode 可以使用它们。
+- **OpenHands** 在 Olivares AI 中没有会话。连接器会为清单读取它的配置，清单属于 Olivares AI Engineer。
+- 其他 AI 工具在 Olivares AI 中没有会话。
 
-| 工具 | 深度 | 托管会话 | 钩子 / 审批 | 会话 MCP | 技能 | 恢复 | 交接 | 用量窗口 | 会话隔离 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ollama | 可安装的本地模型服务；通过 Codex 或 OpenCode 使用 | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 否 |
-| llama.cpp (`llama-cpp`) | 启动/停止已安装的模型服务器 | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 否 |
-| vLLM (`vllm`) | 启动/停止已安装的模型服务器 | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 否 |
-| OpenHands | 连接器 / 清单 | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 否 |
-| 其他 CLI 智能体 | 没有通用的托管会话适配器 | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 否 |
+要保存密钥或本地模型，请参阅[添加提供商](/zh/how-to/add-a-provider/)。
 
-与本地模型的连接会继承驱动它的智能体的能力。请在**工具 → API 密钥**下选择可访问的端点和经过测试的
-模型；Ollama 不需要密钥。参见[添加提供商并启动 Claude Code、Codex、Antigravity 或 OpenCode](/zh/how-to/add-a-provider/)。
+## 实战步骤：让多个工具处理同一任务
 
-## 操作指南：让三个智能体竞赛同一项任务
+`olivares session race` 把一项任务交给多个工具。每个工具都在自己的 Git worktree 中工作，并且都从同一个提交开始。你比较结果，保留其中一个。每个工具使用各自的账户或密钥，因此三个工具就是三次运行的用量。
 
-当你想要三个相互独立的解决方案时使用。你需要为三次运行付费。在引擎主机上用 `olivares login` 登录，
-然后检查 `olivares tool ls` 和 `olivares tool providers`。在 **AI 工具**下安装并登录 Claude Code、
-Codex 和 OpenCode，或配置它们的提供商。有多个账户时，在每次启动时追加 `--account <account-name>`。
-需要模型的提供商密钥启动，还需要已保存的默认值或 `--model <tested-model-id>`。
+1. 把任务写进文件，并说明结果应如何测试：
 
-请使用至少有一次提交的干净 git 仓库的顶层文件夹。把下面的 `/path/to/project` 替换为它**在引擎主机上**
-的路径。所有 worktree 必须从同一个提交开始；这些启动没有提示词，因此在三个 worktree 都存在之前，
-不会有任何编辑。如果文件夹有设置命令，请先批准它。使用 Compose 时，请按
-[运营提供商会话](/zh/how-to/operate-provider-sessions/)中的说明，在引擎容器内运行这些命令。
+   ```sh
+   cat > task.md <<'EOF'
+   Fix the failing parser case. Reproduce it first, make the smallest fix, run the
+   affected tests, and report the commands and the results. Do not commit or push.
+   EOF
+   ```
 
-```sh
-olivares session start /path/to/project --tool claude --name race-claude --worktree --permission supervised
-olivares session start /path/to/project --tool codex --name race-codex --worktree --permission supervised
-olivares session start /path/to/project --tool opencode --name race-opencode --worktree --permission supervised
-```
+2. 在服务器上用 `olivares login` 登录，然后启动。文件夹必须是 Git 仓库的顶层文件夹，仓库中至少有一个提交，并且每个工具都已安装和登录：
 
-请选择未使用的名称。设定一项带有可观察验收检查的任务，然后发送给每个会话。`--detach` 会在任务被
-接受后返回，因此各轮可以重叠进行。
+   ```sh
+   olivares session race /path/to/project --tools claude,antigravity,opencode --prompt task.md
+   ```
 
-```sh
-prompt='Fix the failing parser case. Reproduce it first, make the smallest fix, run the affected tests, and report the commands and results. Do not commit or push.'
-olivares session send race-claude "$prompt" --detach
-olivares session send race-codex "$prompt" --detach
-olivares session send race-opencode "$prompt" --detach
-```
+   这些会话的名称是 `race-claude`、`race-antigravity` 和 `race-opencode`。如果希望每次修改前都询问你，请加上 `--permission supervised`。使用 Docker Compose 时，在命令前加上 `docker compose exec -T olivares`，并用 `--prompt - < task.md` 代替 `--prompt task.md`。
 
-打开**会话**及其并行视图，跟踪这些对话并回答审批。或者在不同的终端中使用
-`olivares session follow <name>`。每一轮结束后，比较 `olivares session diff <name>`、测试证据和会话
-成本。按正确性和可维护性选出一个解决方案。用 `olivares session stop <name>` 停止其余的；停止会保留
-它们的工作以供审查。在检查完是否有有用的未提交工作之前，不要丢弃落选的 worktree。这个指南使用分开的
-启动；它不需要 fan-out 命令，也不会自动合并最先完成的智能体。
+3. 打开命令输出的链接。**比较会话** 页面显示每个会话的提交和费用。在 **未提交的更改和 Git** 下，阅读尚未提交的内容，并提交你想保留的部分。
 
-## 操作指南：审查并交付选定的解决方案
+4. 然后，管理员可以选择 **保留此会话**。Olivares AI 会停止这些会话，把该分支合并到文件夹，并删除其他 worktree。如果文件夹已有变化，Git 无法快进（fast-forward），则不会合并，也不会删除任何内容。
 
-例如，如果 `race-codex` 胜出：
+如果某个工具没有启动，已启动的会话会保留，命令也会输出它们的链接。要为每个工具选择账户或模型，请用 `olivares session start <文件夹> --tool <工具> --worktree` 逐个启动会话，并加上 `--account` 或 `--model`。
 
-1. 检查 `olivares session diff race-codex`。在控制台中打开已更改的文件，向该对话发回一条行内评论，
-   或者用 `olivares session send race-codex "Handle empty input and rerun the parser test."`
-   发送一条具体的请求。
-2. 请另一个人审查生成的 diff 和实际的测试输出。若由智能体审查，请在会话详情中显示的获胜 worktree
-   文件夹上启动一个单独的只读会话。给它验收标准；不要让它编辑获胜方的文件。在原会话中解决发现的问题，
-   然后重复受影响的检查。
-3. 为该会话的工作区配置一个发布目标，使用有权推送并创建 PR 的仓库凭据。服务器需要 `git`；你的
-   Olivares AI 用户档案需要为提交提供姓名和电子邮件。工具的模型订阅不是仓库凭据。存在多个目标时，
-   用 `--target <target-id>` 选择目标。
-4. 用 `olivares session stop race-codex` 停止获胜的会话，使提交期间没有任何一轮可以编辑。Ship 只会提交
-   此会话自身的更改（直接从判定时的快照构建），并将文件夹中的其他更改原样保留、不被提交，同时列出
-   留下的文件及原因；在文件夹中手动做的修改应从 Git 面板提交。在回合运行期间或回合结束快照读取完成前
-   的短暂瞬间，在 Olivares 外部（例如外部编辑器或你自己的终端）进行的编辑会算作该回合的更改。推送前，
-   Ship 会显示本次提交以及分支上已有的、非本会话创建的提交数量。运行 ship 命令。如果策略要求发布审批，它会以退出码
-   11 结束；由另一个人在**审批**中批准，然后你再次运行同一条 ship 命令。缺少仓库、分支、凭据或目标
-   是需要修复的拒绝，而不是绕过策略的许可。
+## 实战步骤：审查结果并打开拉取请求
 
-```sh
-olivares session ship race-codex --title "Fix parser empty input" --body "Reproduces the empty-input failure, fixes it, and passes the parser tests."
-```
+本例继续使用 `race-claude`。
 
-请使用与你的实际更改和证据相符的标题和正文。Ship 会提交、推送并创建 PR；它不会合并 PR。打开返回的
-PR，完成仓库的审查和检查，然后通过其正常流程合并。只有在那之后，才清理会话的 worktree。除非你明确
-授权这种损失，否则清理会拒绝丢弃未提交或未合并的工作。
+1. 在会话的 **变更** 中阅读修改内容。对某一行的评论会发送给会话。你也可以在命令行中提出更多要求：
 
-## 来源与维护
+   ```sh
+   olivares session send race-claude "Handle empty input and run the parser test again."
+   ```
 
-本页负责集成深度的对比。README 和文档首页链接到这里。只要驱动注册、技能发现、交接读取器、用量探测
-或网络启动策略发生变化，就请重新核对这些表格：
+2. 如果需要另一种意见，请在同一分支上以 **只读** 权限启动另一个工具。它只能看到已提交的内容。`olivares session show race-claude` 会输出分支：
 
-- `core/driverfacts/facts.go`：工具、安装器、绑定和技能目录。
-- `cmd/olivares/sessionruntime.go` 和 `modules/sessions/driver_*.go`：已注册的驱动、审批和恢复协商。
-- `modules/sessions/child_launch.go` 和 `session_mcp_launch.go`：钩子、网络策略和受治理的 MCP 交付。
-- `modules/sessions/session_skills.go` 和 `session_handoff.go`：技能交付和对话导出器的明确集合。
-- `cmd/olivares/internal/agenttoolsapi/providers_probe.go`：账户用量探测。
-- [CLI 参考](/zh/reference/cli/#command-olivares-session-start)和
-  [会话运行时 API（官方 CLI）](/zh/reference/session-runtime-api/)：命令选项、权限和生命周期约定。
-  有关发布目标，请参见[受治理的 Git 发布](/zh/reference/modules/gitpublish/)。
+   ```sh
+   olivares session start /path/to/project "Review the last commit: is it correct, and is it tested?" \
+     --tool antigravity --name review-claude --worktree-from <分支> --permission read-only
+   ```
+
+3. 设置文件夹发布到哪里。只需设置一次：在 **文件** 中打开该文件夹，选择 **远程仓库**，然后填写仓库和有推送权限的令牌。对于共享文件夹，由管理员设置。AI 工具的账户不能用来访问仓库。
+
+4. 会话完成工作后，发布它的成果：
+
+   ```sh
+   olivares session ship race-claude --title "Fix parser on empty input" \
+     --body "Reproduces the failure on empty input, fixes it and passes the parser tests."
+   ```
+
+   该命令会用你个人资料中的姓名和电子邮件，提交此会话修改的内容，并列出未包含的内容。随后，推送会等待一次审批，命令以退出码 11 结束。请在 **规则 > 审批** 中批准，然后再次运行同一命令：它会推送分支并打开拉取请求，但不会合并。如果有[审批策略](/zh/how-to/cookbook/hitl-approvals/)适用于该推送，则必须由管理员批准。
+
+5. 合并之后，`olivares session rm race-claude` 会删除该会话及其 worktree 和分支。要删除你没有保留的结果，请加上 `--discard-worktree`。

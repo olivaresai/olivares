@@ -132,6 +132,9 @@ type Module struct {
 	newest        map[string]newestRelease
 	resolveNewest func(context.Context, string) (string, error)
 	newestRefresh sync.Mutex
+	// googleTransport carries the check of Antigravity's Vertex AI sign-in; nil is the
+	// engine's own (http.DefaultTransport). Tests set it.
+	googleTransport http.RoundTripper
 }
 
 var _ api.Module = (*Module)(nil)

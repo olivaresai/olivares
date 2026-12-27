@@ -13,6 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/modulespec"
 )
 
 // editionModules is a module selection whose state each case sets: which modules are
@@ -68,6 +69,15 @@ func TestModuleSaveRefusesAModuleAboveTheRunningEdition(t *testing.T) {
 		{name: "a stored Business module without a title turned on to read it", gate: communityGate,
 			state:    map[string]api.ModuleStateDTO{"reporting": {Name: "reporting", HoldsData: true}},
 			selected: []string{"reporting"}},
+		// The rows the engine writes itself while the module is off are not what a person stored:
+		// the spend ledger every session adds to does not open FinOps.
+		{name: "FinOps holding only the engine's spend ledger", gate: communityGate,
+			state:      map[string]api.ModuleStateDTO{"finops": {Name: "finops", HoldsData: true, EngineRowsOnly: true}},
+			selected:   []string{"finops"},
+			capability: "finops", edition: "business", message: "The finops module is part of Olivares AI Business."},
+		{name: "FinOps holding what a person stored", gate: communityGate,
+			state:    map[string]api.ModuleStateDTO{"finops": {Name: "finops", HoldsData: true}},
+			selected: []string{"finops"}},
 		{name: "the stored session cockpit turned on to read it", gate: communityGate,
 			state:    map[string]api.ModuleStateDTO{"session-cockpit": {Name: "session-cockpit", HoldsData: true}},
 			selected: []string{"session-cockpit"}},
@@ -133,6 +143,33 @@ func TestModuleSaveRefusesAModuleAboveTheRunningEdition(t *testing.T) {
 				t.Fatalf("a refused selection was saved: %v", modules.saved)
 			}
 		})
+	}
+}
+
+// Every Business module that is off and holds nothing is refused below Business alike: none is
+// turned on to answer a refusal on each of its routes.
+func TestModuleSaveRefusesEveryBusinessModuleBelowBusiness(t *testing.T) {
+	seen := 0
+	for _, spec := range modulespec.All() {
+		if spec.Edition != license.EditionBusiness || !spec.Selectable {
+			continue
+		}
+		seen++
+		for _, edition := range []string{license.EditionCommunity, license.EditionEngineer} {
+			modules := &editionModules{state: map[string]api.ModuleStateDTO{spec.Namespace: {Name: spec.Namespace}}}
+			h := newHarnessOpts(t, func(o *api.Options) {
+				o.ModuleSelection = modules
+				o.EditionRouteGate = func(method, pattern string) error { return api.EditionRouteRefusal(edition, method, pattern) }
+			})
+			r := h.do("PUT", "/v1/console/modules", h.adminLogin(), map[string]any{"selected": []string{spec.Namespace}}, nil)
+			e, _ := r.body["error"].(map[string]any)
+			if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != license.EditionBusiness || modules.saved != nil {
+				t.Errorf("%s turned on under %s = %d %s, saved %v; want 403 edition_required business and nothing saved", spec.Namespace, edition, r.code, r.raw, modules.saved)
+			}
+		}
+	}
+	if seen < 10 {
+		t.Fatalf("only %d Business modules were asked", seen)
 	}
 }
 

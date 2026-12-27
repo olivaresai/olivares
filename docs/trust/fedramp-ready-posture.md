@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # FedRAMP posture: what applies, what we meet, what we do not claim
 
-SIEM/ITSM push and external telemetry/posture export require Olivares AI Business. Implementation paths below describe the private assembled Olivares AI Business tree; Olivares AI Community retains its stored data and backup export; local traces and metrics views are Olivares AI Engineer.
+SIEM/ITSM push and external telemetry/posture export require Olivares AI Business. Local traces and metrics views are Olivares AI Engineer. The evidence column below names a file of the public repository where there is one, and the edition where the code is not public.
 
 
 Audit SIEM export, tree proofs (`olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Olivares AI Business. Every edition keeps the signed ledger, its reads, `olivares audit verify` and `olivares dr backup`. See [edition placement](../editions.md).
@@ -23,8 +23,7 @@ Audit SIEM export, tree proofs (`olivares audit tree verify`, `olivares audit tr
 
 ## The live 20x picture (re-verified 2026-07-09, fedramp.gov)
 
-This page updates the 2026-06-12 snapshot in
-[machine-readable-evidence.md](./machine-readable-evidence.md); the program moved:
+The program moved since our first reading of 2026-06-12:
 
 - **FedRAMP 20x is in Phase 3**; pilots concluded. Consolidated Rules for 2026 were slated for
   completion by June 2026 with the submission pipeline opening in Q4 FY26. Certification classes
@@ -53,23 +52,21 @@ model 20x mandates for cloud offerings:
 
 | 20x evidence idea (KSI theme) | Product counterpart | Evidence anchor |
 |---|---|---|
-| KSI-IAM: identity, MFA, least privilege | Federation (SAML/OIDC), Olivares AI Business Identity & Scale PIV path, AAL step-up, deny-closed scoping | `core/auth/federation.go`, private Olivares AI Business PIV verifier (Olivares AI Community `core/auth/piv.go` is a no-op seam), `core/auth/assurance.go:21-31`, `modules/sourcescope` |
-| KSI-MLA: monitoring/logging/auditing | Append-only hash-chained ledger with **live chain verify exposed as evidence**; SIEM push; WORM archive + legal hold | `core/store/audit.go:12`, `modules/compliance/evidence.go:23`, `modules/siemforward/forwarder.go`, `core/audit/archivecaps.go` |
-| KSI-CNA: architecture, segmentation, encryption in transit | TLS-on-by-default single binary; deny-by-default egress gate for isolated runs; documented network posture | `cmd/olivares/cmd_serve.go`, `core/secure/tls.go`, `core/runtime/sandboxrt/proxy.go:17-34`, [ipv6-parity.md](./ipv6-parity.md) |
-| KSI-SVC: hardening, FIPS-validated crypto | FIPS 140-3 build variant on the CMVP-validated Go module (cert 5247, ACTIVE, re-verified 2026-07-09); STIG-hardened image with OpenSCAP pipeline | `Dockerfile.fips`, `Dockerfile.stig`, Olivares AI Business OpenSCAP source, `docs/SCP-09-FIPS-STIG.md` |
+| KSI-IAM: identity, MFA, least privilege | Federation (SAML/OIDC; Olivares AI Business), PIV path (Olivares AI Business: Identity & Scale), AAL step-up (every edition), deny-closed source scoping (Olivares AI Engineer) | `core/auth/assurance.go`; Olivares AI Engineer and Olivares AI Business |
+| KSI-MLA: monitoring/logging/auditing | Append-only hash-chained ledger that `olivares audit verify` checks (every edition); **live chain verify exposed as evidence**, SIEM push, WORM archive + legal hold (Olivares AI Business) | `core/store/audit.go`, `core/audit/archivecaps.go`; Olivares AI Business |
+| KSI-CNA: architecture, segmentation, encryption in transit | TLS-on-by-default single binary; deny-by-default egress gate for isolated runs (the sandbox, Olivares AI Engineer); documented network posture | `cmd/olivares/cmd_serve.go`, `core/secure/tls.go`, `core/runtime/sandboxrt/proxy.go`, [ipv6-parity.md](./ipv6-parity.md) |
+| KSI-SVC: hardening, FIPS-validated crypto | Olivares AI Business: FIPS 140-3 build variant on the CMVP-validated Go module (cert 5247, ACTIVE, re-verified 2026-07-09); STIG-hardened image with OpenSCAP pipeline | `docs/SCP-09-FIPS-STIG.md`; Olivares AI Business |
 | KSI-CMT: change management | Signed releases, SLSA Build L3 provenance, schema-parity upgrade gate, OTA signed manifests | `docs/CRA-READINESS.md`, `cmd/olivares/cmd_upgrade.go` |
-| KSI-INR: incident response | Findings→notification→HITL decision→enforcement loop; kill switch; forensics timeline | `modules/eventing`, `modules/sessions/runtime_killswitch.go`, `modules/security/forensic.go` |
-| KSI-RPL: resilience/recovery | DR backup/restore with drills (`olivares dr`), documented RTO/RPO | `core/dr/dr.go`, `docs/DR-RUNBOOK.md` |
+| KSI-INR: incident response | Kill switch (every edition); findings→notification→HITL decision→enforcement loop and forensics timeline (Olivares AI Engineer) | `modules/sessions/runtime_killswitch.go`; Olivares AI Engineer |
+| KSI-RPL: resilience/recovery | DR backup/restore with drills (`olivares dr`), documented RTO/RPO targets | `core/dr/dr.go`, `docs/DR-RUNBOOK.md` |
 | KSI-TPR: third-party risk | Deny-closed signed admission for models/connectors/MCP; SBOM (CISA 2025 fields) per release | `core/secure/modelsign/`, `cmd/olivares/externalplugins.go`, release SBOMs |
-| Machine-readable, regenerable | The evidence API (statuses, gaps, OSCAL export) pullable per tenant, itself audited | [machine-readable-evidence.md](./machine-readable-evidence.md), `modules/posture-export/postureexport.go`, `modules/compliance` |
+| Machine-readable, regenerable | The evidence API of Olivares AI Business (statuses, gaps, OSCAL export) pullable per tenant, itself audited | [machine-readable-evidence.md](./machine-readable-evidence.md); Olivares AI Business |
 
 **2. For a hypothetical future managed (SaaS) offering**: the scope analysis flips, a cloud
 offering IS FedRAMP's subject, and the statement becomes "the evidence plumbing above is
-built to 20x's model (automated KSI validation, programmatic access), but authorization is a
-program decision with recurring cost that has NOT been taken." That decision point is recorded,
-not implied done: the same treatment every other engagement gets in
-[README.md](./README.md#what-this-package-does-not-do), which keeps what has been *decided*
-(the 2026-07-18 deferral of external assurance) apart from what is still the founder's.
+built to 20x's model (automated KSI validation, programmatic access), but no authorization
+exists and none is in progress." There is no managed offering today. See also
+[what this package does not do](./README.md#what-this-package-does-not-do).
 
 ## What we explicitly do NOT claim
 

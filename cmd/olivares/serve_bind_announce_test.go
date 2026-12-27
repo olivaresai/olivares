@@ -268,10 +268,11 @@ func requireNoAnnouncementEffects(t *testing.T, what string, res bindAnnounceRes
 }
 
 // TestServeBindAnnounceOccupiedListenerRefusesBeforeAnnouncement: an ordinary port
-// conflict on the main HTTP, the gRPC, or a present auxiliary listener refuses the
-// invocation before the announcement, mints nothing, and leaves every address free.
+// conflict on one of the server's own listeners (the main HTTP, the gRPC, or the Claude
+// hook's) refuses the invocation before the announcement, mints nothing, and leaves every
+// address free. An optional part's conflict does not (TestServeStartsWithoutAPartThatCannotListen).
 func TestServeBindAnnounceOccupiedListenerRefusesBeforeAnnouncement(t *testing.T) {
-	for _, target := range []string{"http", "grpc", "auxiliary-hitl"} {
+	for _, target := range []string{"http", "grpc", "claude-hook"} {
 		t.Run(target, func(t *testing.T) {
 			dataDir := t.TempDir()
 			listen, grpcListen := bindAnnounceFreeAddr(t), bindAnnounceFreeAddr(t)
@@ -281,8 +282,12 @@ func TestServeBindAnnounceOccupiedListenerRefusesBeforeAnnouncement(t *testing.T
 				listen = occupied
 			case "grpc":
 				grpcListen = occupied
-			case "auxiliary-hitl":
-				t.Setenv("OLIVARES_HITL_CONFIG", writeBindAnnounceHITLConfig(t, occupied))
+			case "claude-hook":
+				path := filepath.Join(t.TempDir(), "hook-pep.json")
+				if err := os.WriteFile(path, []byte(`{"listen":"`+occupied+`"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("OLIVARES_HOOK_PEP_CONFIG", path)
 			}
 			opts := bindAnnounceInsecureOpts(dataDir, listen, grpcListen)
 			out := &bindAnnounceBuffer{}
@@ -667,5 +672,46 @@ func TestServeBindAnnouncePortZeroNamesTheBoundPort(t *testing.T) {
 	}
 	if state.Listen != "127.0.0.1:0" {
 		t.Errorf("console.json listen = %q, want the bind as given, 127.0.0.1:0", state.Listen)
+	}
+}
+
+// TestServeSetupPanelFollowsThePlaintextWarning: a container's log is stdout and stderr together, and the setup panel is
+// what a person looks for at its end. The plaintext warning of --insecure comes before it, and a start with TLS, whose
+// own hook listener is plaintext on loopback, warns of nothing.
+func TestServeSetupPanelFollowsThePlaintextWarning(t *testing.T) {
+	const warning, panel = "INSECURE MODE", "FIRST-BOOT SETUP"
+	for _, insecure := range []bool{true, false} {
+		t.Run(fmt.Sprintf("insecure=%t", insecure), func(t *testing.T) {
+			output, err := os.OpenFile(filepath.Join(t.TempDir(), "container.log"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stderr := os.Stderr
+			os.Stderr = output
+			opts := bindAnnounceInsecureOpts(t.TempDir(), bindAnnounceFreeAddr(t), bindAnnounceFreeAddr(t))
+			opts.insecure = insecure
+			res := runBindAnnounce(t, opts, output, serveAnnounce(insecure), nil)
+			os.Stderr = stderr
+			if err := output.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if res.err != nil || !res.answered {
+				t.Fatalf("the engine did not serve: answered=%t err=%v", res.answered, res.err)
+			}
+			content, err := os.ReadFile(output.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, last, at := bytes.Index(content, []byte(warning)), bytes.LastIndex(content, []byte(warning)), bytes.Index(content, []byte(panel))
+			if at < 0 {
+				t.Fatal("the setup panel is not in the output")
+			}
+			if insecure && (first < 0 || last > at) {
+				t.Errorf("the plaintext warning is at %d..%d and the setup panel at %d; want it before the panel", first, last, at)
+			}
+			if !insecure && first >= 0 {
+				t.Error("a start with TLS warns of INSECURE MODE")
+			}
+		})
 	}
 }

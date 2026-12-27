@@ -15,11 +15,19 @@ canceled and the session says why in the tool's words. Other stderr is shown
 as before. OpenCode 2 ends a failed prompt with an ACP error naming the failure, and its
 logs are not read.
 
-OpenCode 2's `acp` runs a private server on a loopback port it picks at start, so a session
-behind the proxy reaches its own loopback directly (`NO_PROXY=127.0.0.1,localhost,::1`, the
-session's network namespace's own loopback); OpenCode 1 pins port 4096 and that port alone is
-exempt. The engine's reads and logins of OpenCode 2 pass `--standalone`: without it each
+OpenCode 2's `acp` runs a private server on a loopback port it picks at start; OpenCode 1's is
+pinned to port 4096. Both reach it directly: every session behind the proxy has
+`NO_PROXY=127.0.0.1,localhost,::1`, the loopback of the session's own network namespace. The
+engine's reads and logins of OpenCode 2 pass `--standalone`: without it each
 command starts OpenCode's shared background service and leaves it running.
+
+A stored conversation is read with OpenCode's own export, `opencode --pure export <session>`
+or, on OpenCode 2, `opencode session export --standalone <session>`, and the list of models
+with `opencode models --pure` or `opencode models --standalone`. OpenCode 2 has no `--pure`;
+its export loads no plugin, and its list of models runs under a configuration folder of the
+engine's whose policies deny every plugin and MCP server (measured on 2.2.0, 2.4.5, 2.6.6 and
+2.6.7).
+
 Protocol token: `opencode_acp` (bidirectional, text). Transport is the existing
 `rpcConn` JSON-RPC 2.0 pump. The counterpart may open loopback HTTP for its own
 ACP service; that is not an Olivares AI adoption interface.
@@ -61,6 +69,12 @@ change. It writes only for a live turn, and one write at a time. A read-only ses
 workspace, a container session and a host that is not Linux refuse it with the protocol's
 own error. Reading (`fs/read_text_file`) stays refused, and the client
 still advertises no file system.
+
+That request is not the only write (measured on 2.6.7 and 1.18.34). OpenCode also writes the file
+itself, in place: 2.6.7 asks the client for nothing, and 1.18.34 asks and then writes. So the client's
+answer decides nothing about the file's final bytes, and its care for the old content (a new file that
+takes the old one's name) does not reach OpenCode's own write: with both versions an approved edit on a
+full disk left the file cut.
 
 Command arguments. OpenCode expands a `/command`'s arguments into its template, then runs each
 ``!`shell` `` in the result and reads each `@path`, before and despite the session's `bash`,

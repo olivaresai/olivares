@@ -15,6 +15,9 @@ import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useTenantStore } from '@/stores/tenant'
 import { agentToolsApi, agentToolsKeys } from './api'
 
+/** The choice that covers every session no workspace or agent selection does. */
+const ORGANIZATION = '*'
+
 interface Props {
   driver: string
   name: string
@@ -81,7 +84,13 @@ function VersionSelection({
     mutationFn: (choice, authority) =>
       agentToolsApi.pin(
         tenant!,
-        { driver, workspace_ref: choice.workspace, version: choice.version },
+        {
+          driver,
+          ...(choice.workspace === ORGANIZATION
+            ? { organization: true }
+            : { workspace_ref: choice.workspace }),
+          version: choice.version,
+        },
         authority,
       ),
     invalidateKeys: [pinKey],
@@ -116,6 +125,20 @@ function VersionSelection({
         .map((row) => row.version),
     ),
   ]
+  const stored = (ref: string) =>
+    pins.data?.pins.find(
+      (p) =>
+        p.driver === driver &&
+        (ref === ORGANIZATION
+          ? p.organization
+          : p.workspace_ref === ref && !p.agent_ref),
+    )?.version
+  // What a session starts when the chosen selection is empty.
+  const organizationVersion = stored(ORGANIZATION)
+  const unset =
+    organizationVersion && workspace !== ORGANIZATION
+      ? t('versions.organizationDefault', { version: organizationVersion })
+      : t('versions.default')
   const pending = save.isPending || remove.isPending
   const reason =
     disabledReason || (!tenant ? t('versions.chooseOrganization') : undefined)
@@ -140,17 +163,11 @@ function VersionSelection({
             onChange={(e) => {
               const ref = e.target.value
               setWorkspace(ref)
-              setVersion(
-                pins.data?.pins.find(
-                  (p) =>
-                    p.driver === driver &&
-                    p.workspace_ref === ref &&
-                    !p.agent_ref,
-                )?.version ?? '',
-              )
+              setVersion(stored(ref) ?? '')
             }}
           >
             <option value="">{t('versions.chooseWorkspace')}</option>
+            <option value={ORGANIZATION}>{t('versions.organization')}</option>
             {workspaces.data?.items.map((row) => (
               <option key={row.workspace_ref} value={row.workspace_ref}>
                 {row.name || row.workspace_ref}
@@ -165,7 +182,7 @@ function VersionSelection({
             onChange={(e) => setVersion(e.target.value)}
             disabled={!!reason || !workspace || pending}
           >
-            <option value="">{t('versions.default')}</option>
+            <option value="">{unset}</option>
             {available.map((release) => (
               <option key={release} value={release}>
                 {release}
@@ -229,7 +246,7 @@ function VersionSelection({
             ? t('versions.removeHint')
             : t('versions.pinHint', {
                 name,
-                version: action?.version || t('versions.default'),
+                version: action?.version || unset,
               })
         }
         tone={action?.kind === 'remove' ? 'danger' : 'default'}

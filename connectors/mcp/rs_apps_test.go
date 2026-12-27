@@ -17,7 +17,7 @@ import (
 // fakeConsentStore grants consent for an explicit (subject, uri) set.
 type fakeConsentStore struct{ granted map[string]bool }
 
-func (f *fakeConsentStore) Granted(_ context.Context, subject, uri string) (bool, error) {
+func (f *fakeConsentStore) Granted(_ context.Context, _, subject, uri string) (bool, error) {
 	return f.granted[subject+"|"+uri], nil
 }
 

@@ -140,6 +140,26 @@ describe('the engine cannot be reached', () => {
   })
 })
 
+// A database that answers over a damaged file: people are told what to do, and the console
+// they need for it (the backups, the logs) stays on.
+describe('the database is damaged', () => {
+  it('says what to do in one line and turns nothing off', async () => {
+    vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
+      version: '1.0.0',
+      database_damaged: true,
+    } as Info)
+    const onAct = vi.fn()
+    render(<Page onAct={onAct} />)
+    const line = await screen.findByText(
+      /database is damaged\. .*stop the server, keep a copy of the database file and restore the last good backup/,
+    )
+    expect(line).toHaveAttribute('data-engine-state', 'damaged')
+    expect(line).toHaveAttribute('role', 'status')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Add' }))
+    expect(onAct).toHaveBeenCalledTimes(1)
+  })
+})
+
 // Reviewed twice: everything that writes is off while the engine cannot be reached,
 // whatever its colour, its word or its primitive; ONE explicit opt-out, `offlineOk`, keeps a
 // dismissal, a way back or a view-only control on. No word list: «Keep editing» and «Retry»

@@ -155,6 +155,24 @@ func (g *SubjectGate) Check(ctx context.Context, tenant model.TenantID, kind, re
 	return dec.Held, err
 }
 
+// CheckInScope is Check for several refs in the caller's transaction.
+func (g *SubjectGate) CheckInScope(ctx context.Context, sc store.Scope, kind string, refs []string) ([]bool, error) {
+	rec := g.Records.Load()
+	if rec == nil {
+		return nil, errors.New("holdtest: no stored holds bound")
+	}
+	subs := make([]complianceschema.HoldSubject, len(refs))
+	for i, ref := range refs {
+		subs[i] = complianceschema.HoldSubject{Kind: kind, Ref: ref}
+	}
+	decs, err := rec.CheckHoldsInScope(ctx, sc, subs)
+	held := make([]bool, len(decs))
+	for i, dec := range decs {
+		held[i] = dec.Held
+	}
+	return held, err
+}
+
 // ClassGate is a hold gate of (kind, ref, data class) over the stored holds: the knowledge
 // module's shape, as cmd/olivares adapts it.
 type ClassGate struct {

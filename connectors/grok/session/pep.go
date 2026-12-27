@@ -92,6 +92,9 @@ type Decision struct {
 	Reason     string
 	SessionSID string
 	Enforced   bool
+	// AgentRef is the agent a refusal counts for: the one the caller's credential proved,
+	// set only when a written policy refused. It never reaches the wire.
+	AgentRef string
 }
 
 // DenyClosed builds the default refusal. It is the only way to say no in this

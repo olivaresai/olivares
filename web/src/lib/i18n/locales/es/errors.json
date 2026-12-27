@@ -31,6 +31,7 @@
     "title": "SELinux bloquea el acceso a esta carpeta",
     "descriptionAdd": "SELinux en este servidor impide que Olivares acceda a {{folder}} porque su etiqueta actual es {{selinuxType}} en lugar de {{requiredType}}. Etiquétala en el servidor y vuelve a intentarlo.",
     "descriptionOpen": "SELinux en este servidor impide que Olivares abra {{folder}} porque su etiqueta actual es {{selinuxType}} en lugar de {{requiredType}}. Etiquétala en el servidor y vuelve a intentarlo.",
+    "descriptionTaken": "SELinux en este servidor impide que Olivares use {{folder}}. Su etiqueta, {{selinuxType}}, es de otro servicio o del sistema, y cambiarla le quitaría la carpeta a ese servicio. Usa otra carpeta.",
     "descriptionGeneric": "SELinux en este servidor impide que Olivares acceda a esta carpeta. Etiquétala en el servidor y vuelve a intentarlo.",
     "commandLabel": "Ejecutar en el servidor"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "Elige tu propia contraseña y vuelve a intentarlo.",
     "password_confirmation_required": "Confirma tu contraseña donde se te pida y vuelve a intentarlo: un factor configurado después de este inicio de sesión solo cuenta junto con ella.",
     "port_set_by_deployment": "Cambia --listen donde se inicia este servidor, o quítalo para elegir el puerto en Ajustes › Dirección del servidor.",
+    "proxy_address_missing": "Haz que el proxy inverso envíe la dirección que abrió el navegador: https en X-Forwarded-Proto, y el host, con su puerto salvo que sea el 443, en Host o X-Forwarded-Host.",
+    "proxy_not_trusted": "Añade la red del proxy inverso a OLIVARES_LOGIN_TRUSTED_PROXIES (o a --login-trusted-proxies) donde se inicia este servidor y reinícialo. El registro del servidor indica la dirección del proxy.",
     "rate_limited": "Espera un momento y vuelve a intentarlo.",
     "recording_consent_required": "Acepta el aviso de grabación y vuelve a intentarlo.",
     "request_body_too_large": "Envía un cuerpo de solicitud más pequeño.",
     "role_ceiling": "Pide a alguien con un rol al menos igual al que estás otorgando que haga este cambio.",
+    "role_ceiling_group_above": "Pide a alguien con un rol al menos igual al que da este grupo que haga este cambio.",
     "role_ceiling_person_above": "Pide a alguien con un rol al menos igual al de esa persona que haga este cambio.",
+    "role_ceiling_directory": "Pide a un propietario de la organización que haga este cambio.",
     "scope_active_idp_exists": "Desactiva primero el proveedor de identidad actual.",
+    "secret_store_key_lost": "La clave con la que están selladas las credenciales guardadas se ha perdido en el servidor: su archivo está vacío o no existe, como lo deja un corte de corriente. Las credenciales guardadas no se pueden abrir y no se puede guardar ninguna. Un administrador ejecuta olivares doctor en el servidor: indica el archivo, lo que se ha perdido y el único comando para empezar de nuevo.",
     "secret_store_key_mismatch": "Inicia este servidor con la clave del almacén que usan los demás servidores del almacén (OLIVARES_SECRET_STORE_KEY o secret-store.key del directorio de datos); `olivares doctor` indica qué clave lee este servidor.",
     "setup_complete": "Este motor ya está configurado: inicia sesión con una de sus cuentas.",
     "setup_required": "Termina primero la configuración: abre la consola e introduce el token de configuración de un solo uso que el motor mostró en su primer arranque.",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "ninguna organización",
   "roleCeiling": {
     "grant": "No puedes otorgar un rol superior al tuyo.",
-    "personAbove": "El rol de esta persona es superior al tuyo, así que tu rol no puede hacer este cambio."
+    "personAbove": "El rol de esta persona es superior al tuyo, así que tu rol no puede hacer este cambio.",
+    "groupAbove": "Este grupo da un rol superior al tuyo, así que tu rol no puede hacer este cambio.",
+    "directory": "El directorio de la organización da el rol a esta persona, así que solo un propietario puede hacer este cambio."
   },
+  "proxyRefused": "El servidor ha rechazado esto a causa del proxy inverso que tiene delante.",
   "sourceBindingRefused": {
     "model": "Tu organización no te permite usar aquí el modelo {{ref}}. Elige otro modelo o pide a un administrador que cambie su vínculo de origen.",
     "provider": "Tu organización no te permite usar aquí el proveedor {{ref}}. Elige otro proveedor o pide a un administrador que cambie su vínculo de origen.",

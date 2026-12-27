@@ -50,6 +50,41 @@ func chmodFor(t *testing.T, dir string, mode os.FileMode) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
+// The command that labels a folder takes it, and all it holds, from the service whose type it has: on such a folder the
+// refusal says so, recommends another folder and gives no command.
+func TestWorkspaceRegistrationDoesNotRelabelAnotherServicesFolder(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires an unprivileged user and Unix directory permissions")
+	}
+	for typ, taken := range map[string]bool{"httpd_sys_content_t": true, "user_home_dir_t": true, "container_file_t": true,
+		"olivares_tool_home_t": true, "var_t": false, "default_t": false, "user_home_t": false} {
+		t.Run(typ, func(t *testing.T) {
+			labeledHost(t, typ, true)
+			h := newHarness(t, New())
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "selinux-taken")
+			root := t.TempDir()
+			chmodFor(t, root, 0o555)
+			r := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin,
+				map[string]any{"root_path": root, "mount_mode": mountRW}, tenantHdr(tenant))
+			errObj, _ := r.body["error"].(map[string]any)
+			if code, _ := errObj["code"].(string); r.code != http.StatusForbidden || code != folderSELinuxDeniedCode {
+				t.Fatalf("registration = %d %s, want 403 %s", r.code, r.raw, folderSELinuxDeniedCode)
+			}
+			if command, given := errObj["command"]; given == taken {
+				t.Errorf("error.command = %q, want none: %v", command, taken)
+			}
+			message := refusalMessage(r)
+			if !strings.Contains(message, "its type is "+typ) {
+				t.Errorf("refusal %q does not name the type %s", message, typ)
+			}
+			if strings.Contains(message, "semanage") == taken || strings.Contains(message, "use another folder") != taken {
+				t.Errorf("refusal of a %s folder: %q", typ, message)
+			}
+		})
+	}
+}
+
 // Community 1.0.0 on AlmaLinux 10.2, enforcing: /srv/larkspur/platform-api, owned by the
 // engine's user with mode 0770, was refused with «not writable by the engine user (UID 994)… Grant this user
 // write and search access», which was already granted; the cause was its type, var_t. The refusal names the
@@ -234,7 +269,7 @@ func TestFolderLabelCommandQuotesThePathForTheShellAndSemanage(t *testing.T) {
 	if err != nil {
 		t.Skip("no POSIX shell")
 	}
-	for _, folder := range []string{"/srv/larkspur/platform-api", "/srv/it's a folder", "/data/a.b+c$(x)"} {
+	for _, folder := range []string{"/srv/larkspur/platform-api", "/srv/it's a folder", "/srv/lab\ttab", "/data/a.b+c$(x)"} {
 		t.Run(folder, func(t *testing.T) {
 			line := strings.ReplaceAll(FolderLabelCommand(folder), "sudo ", `printf '%s\n' `)
 			out, err := exec.Command(sh, "-c", line).Output()
@@ -250,6 +285,9 @@ func TestFolderLabelCommandQuotesThePathForTheShellAndSemanage(t *testing.T) {
 				if i != 5 && args[i] != w {
 					t.Errorf("argument %d = %q, want %q", i, args[i], w)
 				}
+			}
+			if strings.ContainsAny(args[5], " \t") {
+				t.Errorf("rule %q holds a space or a tab, which semanage refuses or cuts", args[5])
 			}
 			re, err := regexpFullMatch(args[5])
 			if err != nil {
@@ -274,7 +312,7 @@ func TestFolderLinkLabelCommandEscapesRegexMetacharacters(t *testing.T) {
 		t.Skip("no realpath")
 	}
 	base := t.TempDir()
-	target := filepath.Join(base, "a.b+c(1)[2]")
+	target := filepath.Join(base, "a.b+c(1)[2] d\te")
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +334,7 @@ func TestFolderLinkLabelCommandEscapesRegexMetacharacters(t *testing.T) {
 		t.Fatal(err)
 	}
 	realTarget, _ := filepath.EvalSymlinks(target)
-	if !re(realTarget) || !re(realTarget+"/sub/file") || re(filepath.Dir(realTarget)+"/aXb+c(1)[2]") {
+	if !re(realTarget) || !re(realTarget+"/sub/file") || re(filepath.Dir(realTarget)+"/aXb+c(1)[2] d\te") || strings.ContainsAny(args[5], " \t") {
 		t.Errorf("link rule %q did not escape metacharacters for %q", args[5], realTarget)
 	}
 }
@@ -402,7 +440,7 @@ func TestNoSessionStartsUnderAnOlderSELinuxPolicyPackage(t *testing.T) {
 }
 
 func TestASessionStartsUnderTheSELinuxPolicyPackageOfItsReleaseOrANewerOne(t *testing.T) {
-	for _, found := range []string{coreconfine.SELinuxPolicyFloor, coreconfine.SELinuxPolicyFloor + ".el10", "1.0.0-63.el10", "1.0.1-1"} {
+	for _, found := range []string{coreconfine.SELinuxPolicyFloor, coreconfine.SELinuxPolicyFloor + ".el10", "1.0.0-70.el10", "1.0.1-1"} {
 		t.Run(found, func(t *testing.T) {
 			selinuxEngineHost(t, "1", true, "system_u:system_r:olivares_t:s0")
 			selinuxPolicyRelease(t, found)

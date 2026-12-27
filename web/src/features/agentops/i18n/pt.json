@@ -35,7 +35,7 @@
     "hint": "Só os modelos carregados podem ser selecionados para este arranque. Um modelo que não apareça aqui pode existir além desta página."
   },
   "title": "Claude Code",
-  "subtitle": "Crie sessões do Claude Code, ligue-se a elas e governe-as — sem SSH. Cada arranque é policiado; cada sessão é observável.",
+  "subtitle": "Inicie sessões do Claude Code, junte-se a elas e veja o que fazem. Sem SSH.",
   "untitled": "Sessão sem título",
   "refresh": "Atualizar",
   "search": "Pesquisar sessões…",
@@ -109,10 +109,10 @@
     "lastActivity": "Última atividade"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "As chamadas de ferramentas são policiadas em linha pelo PEP governado.",
-    "denyClosed": "sem PEP",
-    "denyClosedHint": "Nenhum PEP aprovisionado — todas as chamadas de ferramentas são negadas (a sessão pode pensar, não agir).",
+    "governed": "Verificada",
+    "governedHint": "Cada chamada a uma ferramenta é verificada antes de ser executada.",
+    "denyClosed": "Sem ferramentas",
+    "denyClosedHint": "Esta sessão não tem como verificar as chamadas a ferramentas, pelo que são todas recusadas.",
     "recording": "REC",
     "recordingHint": "E/S intermediada, ancorada como evidência assinada no registo.",
     "critical": "Crítico",
@@ -234,7 +234,7 @@
     "governance": "Governação",
     "events": "Ciclo de vida",
     "info": "Detalhes",
-    "minimalData": "Dados mínimos: não são guardados segredos, tokens, valores de ambiente, prompts nem transcrições — apenas referências e indicadores."
+    "minimalData": "Os segredos, os valores de ambiente, os prompts e as transcrições não são guardados neste registo."
   },
   "info": {
     "runRef": "Ref. da execução",
@@ -254,6 +254,7 @@
     "workspaceDirectoryOwn": "a sua própria diretoria para esta sessão",
     "worktreeBranch": "Ramo do worktree",
     "sourceItem": "Iniciada a partir de",
+    "startedBySchedule": "Iniciada pela programação",
     "created": "Criada",
     "started": "Iniciada",
     "lastActivity": "Última atividade",
@@ -303,18 +304,17 @@
     }
   },
   "gov": {
-    "title": "Postura de governação",
-    "subtitle": "O que governa esta sessão neste momento.",
-    "pep": "PEP em linha (chamadas de ferramentas)",
-    "pepProvisioned": "Governada — todas as chamadas de ferramentas são policiadas em linha",
-    "pepDenyClosed": "Negação por omissão — nenhum PEP aprovisionado, por isso todas as chamadas de ferramentas são negadas",
-    "pepRemote": "Não intermediada — a E/S do controlo remoto é governada pela Anthropic",
+    "title": "O que se aplica a esta sessão",
+    "pep": "Chamadas a ferramentas",
+    "pepProvisioned": "Cada uma é verificada antes de ser executada",
+    "pepDenyClosed": "Todas recusadas: esta sessão não tem como as verificar",
+    "pepRemote": "Não verificadas aqui: esta sessão é conduzida a partir de claude.ai e aplicam-se as regras da Anthropic",
     "budget": "Orçamento",
     "budgetOk": "Dentro do orçamento no arranque",
     "budgetHint": "O orçamento por inferência é imposto no gateway.",
     "killSwitch": "Kill switch",
     "killClear": "Livre — sem paragem ativa",
-    "killUnreadable": "Ilegível — tratado como não livre (negação por omissão)",
+    "killUnreadable": "Não foi possível ler; pode estar ativo",
     "killEngaged": "ACIONADO — esta sessão está congelada",
     "killScopeEstate": "em todo o parque",
     "killScopeAgent": "agente {{ref}}",
@@ -497,6 +497,9 @@
     "deleteRecursive": "Eliminar a pasta e todo o seu conteúdo (recursivo)",
     "created": "Criado",
     "saved": "Guardado",
+    "keptEdit": "Tem alterações a este ficheiro que não foram guardadas.",
+    "keptContinue": "Continuar a editar",
+    "keptDiscard": "Descartar as alterações",
     "stale": "Este ficheiro mudou no servidor desde que o abriu. O seu texto continua aqui: copie-o ou volte a carregar a versão do servidor.",
     "staleReopen": "Este ficheiro não pode ser guardado até ser aberto de novo. O seu texto continua aqui: copie-o ou volte a carregar a versão do servidor.",
     "staleGone": "Este ficheiro já não está no servidor. O seu texto continua aqui: copie-o.",
@@ -540,7 +543,7 @@
   },
   "empty": {
     "title": "Nenhuma sessão do Claude Code",
-    "description": "Crie uma sessão governada para executar o Claude Code a partir da consola — sem SSH. A Olivares inicia o processo e policia cada chamada de ferramenta."
+    "description": "Inicie uma sessão para executar o Claude Code a partir da consola. Cada uma das suas chamadas a ferramentas é verificada antes de ser executada."
   },
   "forbidden": {
     "title": "Sem acesso",
@@ -624,7 +627,9 @@
       "homesOptionalManaged": "Com uma chave de API de Fornecedores, deixe ambas as pastas vazias: este servidor cria as pastas do próprio perfil.",
       "missingProvider": "Escolha a chave de API que este perfil usa.",
       "missingHomesOrNone": "Indique ambas as pastas ou deixe ambas vazias.",
-      "missingHomes": "Indique ambas as pastas. Têm de existir já neste servidor."
+      "missingHomes": "Indique ambas as pastas. Têm de existir já neste servidor.",
+      "homesMade": "Este servidor cria as pastas do perfil. Só um administrador da organização pode escolher outras.",
+      "missingSource": "Escolha como a ferramenta inicia sessão."
     },
     "rename": {
       "title": "Mudar o nome do perfil",
@@ -1146,7 +1151,10 @@
     "open": "Abrir {{name}} em tamanho real",
     "fullSize": "A imagem anexada em tamanho real",
     "unavailable": "Imagem não disponível",
-    "movedOn": "passou-se para outra sessão antes de a imagem ser guardada"
+    "movedOn": "passou-se para outra sessão antes de a imagem ser guardada",
+    "addImagesOnly": "Anexar uma imagem (conversão de documentos indisponível)",
+    "documentsUnavailable": "Anexos de documentos (PDF, Office, CSV) estão indisponíveis neste host. Imagens continuam funcionando; peça a um administrador para instalar olivares-documents ou usar a imagem de contêiner ou o Olivares AI Server.",
+    "documentsUnavailableConfinement": "Anexos de documentos (PDF, Office, CSV) estão indisponíveis neste host porque o kernel não dispõe de confinamento Landlock. Imagens continuam funcionando; peça a um administrador para ativar o Landlock ou usar um kernel Linux compatível."
   },
   "usage": {
     "fiveHour": "5 horas",

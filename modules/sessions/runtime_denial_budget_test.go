@@ -86,7 +86,8 @@ func newDenialFixtureWith(t *testing.T, viewer, answersInterrupts bool) *denialF
 	return f
 }
 
-// answerInterrupts answers every interrupt control request the way Claude Code does.
+// answerInterrupts answers every interrupt control request the way Claude Code does. A stop does
+// not wait for the answer, so the tool can have exited before it.
 func (f *denialFixture) answerInterrupts() {
 	answered := 0
 	go func() {
@@ -102,10 +103,8 @@ func (f *denialFixture) answerInterrupts() {
 				}
 				id, _ := req["request_id"].(string)
 				b, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id}})
-				select {
-				case f.proc.out <- OutputFrame{Stream: streamStdout, Data: b}:
-				case <-f.t.Context().Done():
-					return
+				if !f.proc.write(b) {
+					break
 				}
 			}
 		}

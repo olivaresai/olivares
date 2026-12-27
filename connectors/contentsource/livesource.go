@@ -3,7 +3,10 @@
 
 package contentsource
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // LiveSource extends Source with live API-backed sync capabilities. A connector
 // that implements LiveSource serves Source.List and Source.Fetch from the live
@@ -21,6 +24,25 @@ type LiveSource interface {
 	FetchACL(ctx context.Context, docID string) (ACLResult, error)
 }
 
+// ErrNoDelta is what DeltaList returns when the source, as configured, has no list of
+// changes (an export, or a table without a modification date). The host then lists the
+// whole source instead.
+var ErrNoDelta = errors.New("the source has no list of changes")
+
+// DeletionBlind is a LiveSource whose changes never name a deleted document. After each
+// delta the host lists the source once and removes what it no longer has.
+type DeletionBlind interface {
+	OmitsDeletes() bool
+}
+
+// DeletionConfirmer is a Source whose listing may miss documents that still exist. Before
+// the host removes a document the listing no longer has, it asks here. True means that the
+// document is gone or can no longer be read with this credential. An error means unknown,
+// and the document stays.
+type DeletionConfirmer interface {
+	ConfirmDeleted(ctx context.Context, docID string) (bool, error)
+}
+
 type DeltaPage struct {
 	Changes []DeltaEntry
 	// NextToken is strictly intra-pass pagination: non-empty means more pages
@@ -31,7 +53,11 @@ type DeltaPage struct {
 	// it on the final page of a pass (empty on intermediate pages, and empty when the
 	// connector cannot produce a fresh cursor; the engine then keeps the previous one).
 	ResumeToken string
-	Expired     bool
+	// Expired asks the engine to list every document instead: the token no longer says
+	// where the changes start, or there was none and the source has no changes from
+	// before it. A ResumeToken given with it was taken before that listing, and the next
+	// pass starts from it.
+	Expired bool
 }
 
 type DeltaEntry struct {

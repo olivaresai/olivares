@@ -11,16 +11,16 @@ import { toast } from '@/components/ui/toaster'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { governanceApi, governanceKeys } from './api'
 import { ApprovalDetails, ApprovalPreview } from './approval-preview'
 import './i18n'
 import {
-  canDecideOnRequest,
   type ApprovalDTO,
   type DecisionInput,
   type DecisionVerb,
 } from './types'
-import { APPROVAL_READ } from './use-pending-approvals'
+import { APPROVAL_READ, useDecides } from './use-pending-approvals'
 
 /**
  * DenyDialog records a denial of the open request. Approve once needs no dialog: the
@@ -68,7 +68,9 @@ function DenyBody({
 }) {
   const [note, setNote] = useState('')
   const { t } = useTranslation('governance')
+  const kept = useKeptForm(`approval-denial:${approval.id}`)
   const mutation = useDecision(approval.id, 'reject', () => {
+    kept.forget()
     onOpenChange(false)
     onDecided?.()
   })
@@ -99,6 +101,7 @@ function DenyBody({
         description={t('decide.noteHint')}
       >
         <Textarea
+          kept={kept.field('note')}
           id="decision-note"
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -194,6 +197,7 @@ export function useMayDecide(approval: ApprovalDTO | undefined): {
   decidedByMe: boolean
 } {
   const { activeTenant, can, principal } = useAuth()
+  const decides = useDecides()
   const id = approval?.id ?? ''
   // GET /approvals/{id}/decisions is not on the member door (requires
   // governance:approval:read); polling it without that permission answers 403
@@ -207,18 +211,7 @@ export function useMayDecide(approval: ApprovalDTO | undefined): {
   const decidedByMe =
     !!principal?.actor &&
     !!decisions.data?.items.some((d) => d.decider === principal.actor)
-  // The engine's own answer when the request carries it (`may_decide`): it also admits the
-  // person who launched the session that asks, who holds no approver's permission. The role
-  // check only for an engine that does not send it.
   const mayDecide =
-    approval?.status === 'pending' &&
-    !decidedByMe &&
-    (approval.may_decide ??
-      (can('governance:approval:admin') &&
-        canDecideOnRequest(
-          approval.requested_by,
-          principal?.actor,
-          principal?.kind,
-        )))
+    approval?.status === 'pending' && !decidedByMe && decides(approval)
   return { mayDecide, decidedByMe }
 }

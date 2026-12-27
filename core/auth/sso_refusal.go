@@ -4,6 +4,8 @@
 
 package auth
 
+import "strings"
+
 // SSORefusal is a sign-in that the identity provider completed and this server refused.
 // Reason is what the sign-in page tells the person (the console's ?sso=); Why is what the
 // journal tells the administrator, and it never carries an address, a code or a token. To
@@ -35,3 +37,17 @@ func (e *SSORefusal) Error() string {
 func (e *SSORefusal) Unwrap() error { return ErrUnauthenticated }
 
 func ssoRefused(reason, why string) error { return &SSORefusal{Reason: reason, Why: why} }
+
+// directorySyncIDPrefix starts the external id of every account that the directory sync of
+// Olivares AI Business creates. The sync knows its accounts by it.
+const directorySyncIDPrefix = "idpsync:"
+
+// refuseDirectorySyncID refuses a first sign-in whose provider sends a subject that starts with
+// directorySyncIDPrefix: the new account would keep it as its external id, and that id is not the
+// provider's to give.
+func refuseDirectorySyncID(subject string) error {
+	if !strings.HasPrefix(subject, directorySyncIDPrefix) {
+		return nil
+	}
+	return ssoRefused(SSORefusedAccount, "the identity provider sent a subject that starts with "+directorySyncIDPrefix+", which only the directory sync gives")
+}

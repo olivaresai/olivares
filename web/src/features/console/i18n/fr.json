@@ -125,12 +125,13 @@
     "removeTitle": "Supprimer la licence ?",
     "removeBody": "Cela supprime la licence de {{licensee}} et revient à l'édition community. Vos données sont intactes ; les comptes existants ne sont jamais supprimés.",
     "removeBodyGeneric": "Cela supprime la licence installée et revient à l'édition community. Vos données sont intactes ; les comptes existants ne sont jamais supprimés.",
+    "removeBodyActivated": "Ce serveur est activé avec sa clé : il reçoit donc de nouveau sa licence d'ici une heure environ. Pour mettre fin à la licence ici, exécutez sudo olivares deactivate sur le serveur.",
     "removed": "Licence supprimée ; retour à l'édition community.",
     "removeFailed": "Impossible de supprimer la licence.",
     "notice": {
       "expiring": "La licence prend fin le {{date}}. Ce serveur ne la renouvelle pas de lui-même : installez avant cette date le fichier de licence de la période suivante.",
       "grace": "Le délai signé de renouvellement se termine le {{date}}.",
-      "expired": "Licence expirée. Après le délai signé, les nouvelles opérations commerciales sont refusées. Les données, la lecture, l’exportation et les protections de sécurité restent disponibles.",
+      "expired": "Licence expirée. Après le délai signé, les nouvelles opérations commerciales sont refusées et le proxy d’inférence s’arrête, avec ses garde-fous et ses règles de données. Ce que vous avez enregistré reste lisible, exportable et supprimable.",
       "noGrace": "Cette licence ne prévoit aucun délai supplémentaire.",
       "review": "Consulter la licence"
     },
@@ -168,7 +169,7 @@
         "retry": "Aucune action n'est nécessaire : la prochaine exécution, toutes les six heures, réessaiera tandis que les mises à jour du système d'exploitation continuent ; la commande réessaie maintenant.",
         "bind": "Le serveur n'est pas associé à son achat : exécutez la commande avec les identifiants affichés dans le portail client et approuvez-la ; le canal sera renouvelé à la prochaine exécution.",
         "way_back": "Le service de licences ne renouvelle plus le canal de ce serveur : la licence a expiré ou a été révoquée. Renouvelez-la dans le portail client ou revenez à Olivares AI Community avec la commande : si /etc/olivares/olivares.env définit une licence, retirez-la d'abord ; sinon le dépôt public est vérifié avant tout arrêt, la licence est retirée, seuls les modules activés automatiquement par la licence sont désactivés (ceux activés par un opérateur restent), le paquet Community prend la relève et démarre, et les données sont conservées.",
-        "inspect": "Le fichier d'état enregistré du canal sous licence n'a pas pu être lu ; consultez les journaux des unités pour la dernière réponse du canal."
+        "inspect": "Le serveur n'a pas pu interroger le canal ou n'a pas pu lire son état enregistré. Cherchez la cause dans les journaux des unités, corrigez-la, puis relancez olivares-edition.service."
       },
       "since": "Depuis le {{date}}.",
       "effect": "Les mises à jour d'Olivares AI depuis le canal de paquets sous licence s'arrêtent jusqu'à ce qu'il soit de nouveau lisible. Les mises à jour du système d'exploitation continuent.",
@@ -211,7 +212,8 @@
         "reconnecting": "Redémarrage du service, reconnexion...",
         "preparing": "Le serveur prépare son stockage avant de répondre à nouveau, ce qui peut prendre plusieurs minutes au premier démarrage après un changement. Cette page reprend d'elle-même dès que le serveur répond (attente {{elapsed}}).",
         "done": "{{edition}} est active sur ce serveur.",
-        "waitingForRelease": "{{edition}} est activée, mais le dépôt privé ne contient pas encore {{edition}} pour la version qu'exécute ce serveur. Rien n'a été modifié : Olivares AI Community continue de fonctionner. Une fois cette version publiée, exécutez cette commande sur le serveur ; le serveur réessaie aussi à chaque renouvellement de sa licence.",
+        "waitingForRelease": "{{edition}} est activée, mais le dépôt privé ne contient pas encore {{edition}} pour la version qu'exécute ce serveur. Rien n'a été modifié : Olivares AI Community continue de fonctionner. Il n'y a rien à faire pour l'instant : une fois cette version publiée, ce serveur changera de lui-même au renouvellement de sa licence. Pour le faire plus tôt à ce moment-là, exécutez cette commande sur le serveur :",
+        "buildPending": "{{edition}} est activée pour ce serveur, mais la version sous licence correspondant à son image n'est pas encore dans le volume de données. Olivares AI Community continue de fonctionner et le serveur réessaie de lui-même. Sa dernière réponse :",
         "stopped": {
           "network": "{{edition}} est activé, mais le dernier passage à son paquet n'a pas pu joindre le dépôt de paquets privé, ou le dépôt n'a pas répondu. Vérifiez le réseau, le proxy et le pare-feu de ce serveur ; s'ils sont corrects, le dépôt est momentanément indisponible. Exécutez ensuite cette commande sur le serveur ; elle ne demande aucune clé :",
           "signature": "{{edition}} est activé, mais le dernier passage à son paquet s'est arrêté : le gestionnaire de paquets n'a pas pu vérifier la signature du dépôt de paquets privé. Exécutez cette commande sur le serveur pour réessayer ; elle ne demande aucune clé et affiche la réponse du gestionnaire de paquets :",
@@ -292,7 +294,7 @@
     "roleChangeTitle": "Changer le rôle de {{name}} de {{from}} à {{to}} ?",
     "roleChangeConfirm": "Changer le rôle",
     "roleGains": {
-      "owner": "Un propriétaire peut faire tout ce que fait un administrateur, et modifier ou retirer d’autres propriétaires.",
+      "owner": "Un propriétaire peut faire tout ce que fait un administrateur, et modifier ou retirer d’autres propriétaires. Si la personne ne s’est pas encore connectée, envoyez-lui une nouvelle invitation ou un nouveau mot de passe temporaire : ce qu’elle a reçu cesse de fonctionner.",
       "admin": "Un administrateur peut ajouter et retirer des personnes, modifier leurs rôles et modifier les paramètres de cette organisation.",
       "editor": "Un développeur peut démarrer des sessions et travailler avec des outils, le terminal et Git dans ses dossiers.",
       "member": "Un membre peut démarrer des sessions et travailler avec les fichiers des dossiers qui lui sont donnés."
@@ -411,7 +413,7 @@
     "inviteLinkBody": "Envoyez-lui ce lien. Il expire le {{date}} et ne fonctionne qu'une seule fois. La personne s'en sert pour choisir son propre mot de passe.",
     "copyLink": "Copier le lien",
     "consentRequiredTitle": "Consentement requis",
-    "consentRequiredBody": "{{email}} a déjà un compte. Rien n'a été modifié : le compte ne rejoint cette organisation que si son titulaire y consent.",
+    "consentRequiredBody": "{{email}} a déjà un compte. Rien n'a été modifié : le compte ne rejoint cette organisation que si son titulaire y consent. Si cette organisation a retiré la personne et qu'elle ne peut plus se connecter, un superadministrateur peut l'ajouter de nouveau.",
     "consentRequiredToast": "Consentement requis : rien n'a été modifié.",
     "done": "Terminé"
   },
@@ -448,10 +450,11 @@
     "save": "Enregistrer la configuration",
     "saved": "Configuration SSO enregistrée.",
     "savedNotUsable": "Enregistré, mais personne ne peut encore se connecter avec ce fournisseur",
+    "withoutTLS": "Cette adresse n'utilise pas TLS : les données de connexion circulent sans chiffrement et d'autres personnes sur le réseau peuvent les lire. Utilisez une adresse https://.",
     "domainClaimed": {
       "title": "Ce domaine de messagerie a déjà une autorité de connexion",
-      "directoryNamed": "Avec {{domain}}, les personnes se connectent déjà par l'annuaire « {{name}} » de cette organisation. Un domaine de messagerie a une seule autorité de connexion : laissez ce fournisseur d'identité lire l'annuaire (comme le fait la fédération d'utilisateurs de Keycloak) et faites-en la seule connexion de l'organisation pour ce domaine, ou gardez l'annuaire et configurez ce fournisseur d'identité dans la portée Global, à côté de lui.",
-      "directory": "Avec {{domain}}, les personnes se connectent déjà par l'annuaire de cette organisation. Un domaine de messagerie a une seule autorité de connexion : laissez ce fournisseur d'identité lire l'annuaire (comme le fait la fédération d'utilisateurs de Keycloak) et faites-en la seule connexion de l'organisation pour ce domaine, ou gardez l'annuaire et configurez ce fournisseur d'identité dans la portée Global, à côté de lui.",
+      "directoryNamed": "Avec {{domain}}, les personnes se connectent déjà par l'annuaire « {{name}} » de cette organisation. Un domaine de messagerie a une seule autorité de connexion : laissez ce fournisseur d'identité lire l'annuaire (comme le fait la fédération d'utilisateurs de Keycloak), désactivez l'annuaire et enregistrez à nouveau, ou gardez l'annuaire et configurez ce fournisseur d'identité dans la portée Global, à côté de lui.",
+      "directory": "Avec {{domain}}, les personnes se connectent déjà par l'annuaire de cette organisation. Un domaine de messagerie a une seule autorité de connexion : laissez ce fournisseur d'identité lire l'annuaire (comme le fait la fédération d'utilisateurs de Keycloak), désactivez l'annuaire et enregistrez à nouveau, ou gardez l'annuaire et configurez ce fournisseur d'identité dans la portée Global, à côté de lui.",
       "providerNamed": "{{domain}} est déjà revendiqué par le fournisseur d'identité « {{name}} » de cette organisation. Un domaine de messagerie a une seule autorité de connexion : retirez d'abord le domaine là-bas, ou utilisez un autre domaine.",
       "provider": "{{domain}} est déjà revendiqué par un autre fournisseur d'identité de cette organisation. Un domaine de messagerie a une seule autorité de connexion : retirez d'abord le domaine là-bas, ou utilisez un autre domaine.",
       "otherScope": "{{domain}} est déjà revendiqué par un fournisseur d'identité d'une autre portée. Un domaine de messagerie a une seule autorité de connexion : retirez d'abord le domaine là-bas, ou utilisez un autre domaine.",
@@ -614,6 +617,8 @@
     "addField": "Ajouter un paramètre",
     "test": "Tester la connexion",
     "tested": "Connexion réussie.",
+    "checkSettings": "Vérifier les paramètres",
+    "settingsComplete": "Les paramètres sont complets. Aucun système n'a été contacté.",
     "testUnavailable": "Le test n'est disponible que pour les connecteurs en processus ; celui-ci est validé lors de l'enregistrement.",
     "save": "Enregistrer le connecteur",
     "saved": "Connecteur enregistré et appliqué.",
@@ -845,6 +850,7 @@
     },
     "externalId": "ID externe",
     "identityId": "ID d'identité",
+    "identityAdministrator": "Un administrateur lie un agent à une identité.",
     "workspace": "Espace de travail",
     "workspaceAdministrator": "Un administrateur place un agent dans un département.",
     "workspaceNone": "Tout le tenant",
@@ -1098,7 +1104,7 @@
       "mapRoleBody_one": "Son {{count}} membre actuel obtient ce rôle immédiatement, et toute personne ajoutée ensuite par l’annuaire en hérite aussi.",
       "mapRoleBody_other": "Ses {{count}} membres actuels obtiennent ce rôle immédiatement, et toute personne ajoutée ensuite par l’annuaire en hérite aussi.",
       "mapRoleBody_many": "Ses {{count}} membres actuels obtiennent ce rôle immédiatement, et toute personne ajoutée ensuite par l’annuaire en hérite aussi.",
-      "roleHint": "Retirer l’association ne fait que restreindre l’accès : aucune autorité supplémentaire n’est requise.",
+      "roleHint": "Retirer l’association enlève ce rôle aux membres du groupe : il faut un rôle au moins égal.",
       "roleCeiling": "Vous ne pouvez pas accorder un rôle supérieur au vôtre. Il ne s’agit pas d’une permission manquante : demandez à une personne plus senior de faire cette association."
     },
     "modelGroups": {
@@ -1404,7 +1410,7 @@
         "denied": "Refusé",
         "bound": "Lié",
         "unbound": "Non lié",
-        "baseline": "LIGNE DE BASE UNIQUEMENT — le moteur exécute le vrai résolveur avec un principal nul : c'est donc le plancher deny-closed. Ce que les autorisations propres ou le RBAC de cet acteur ajouteraient n'est PAS simulé.",
+        "baseline": "Voici ce qui s’applique à tout le monde. Ce qu’ajoutent les rôles et autorisations propres à cette personne n’est pas inclus.",
         "empty": "Saisissez une référence d'acteur pour interroger le moteur.",
         "kinds": {
           "agent": "agent",
@@ -1462,7 +1468,8 @@
       "workspaces": "La liste des espaces de travail est incomplète",
       "agentGroups": "La liste des groupes d'agents est incomplète",
       "agents": "La liste des agents est incomplète"
-    }
+    },
+    "opensKeyToEveryone": "Cela ouvre {{key}} à tout le monde sur le serveur."
   },
   "entitlement": {
     "unknown": "non connu",

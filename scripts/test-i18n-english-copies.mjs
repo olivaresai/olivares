@@ -21,6 +21,9 @@ test('whole-value technical exceptions never excuse surrounding English prose', 
   assert.equal(keptEnglish('Description', 'ja'), false)
   assert.equal(keptEnglish('{{count}} agents', 'ja'), false)
   assert.equal(keptEnglish('{{count}}', 'ja'), true)
+  // cron keeps its name in every language; a word next to it is translated.
+  assert.equal(keptEnglish('Cron {{expr}} ({{tz}})', 'es'), true)
+  assert.equal(keptEnglish('Cron {{expr}} in {{tz}}', 'es'), false)
 })
 
 test('company and product names are proper nouns in every language, and only as a whole value', () => {

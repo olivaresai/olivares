@@ -11,7 +11,7 @@ Downloads page as the buyer's browser saved it (HTML) or its visible text. Print
   download_url          the line after "Download commercial binary:" ("" when the email has none)
   portal_links          only with --portal: the page's per-platform download links, {"linux/amd64": url, ...}
   binary_commands       the "A binary you installed yourself" lines, in order, exactly as printed
-  apply_binary          how the email says to apply the key to a running binary engine ("kill -HUP <pid>")
+  apply_binary          how the email says to apply the key to a running binary engine ("kill -HUP PID")
   portal_matches_email  only with --portal: its binary lines equal the email's
 Exit 1 when the email lacks the binary block, or when neither the email nor the portal page gives a download
 link: a journey never invents a step.
@@ -74,7 +74,7 @@ def main():
     cmds = kind_lines(email)
     if not cmds:
         sys.exit("email-steps: the email has no binary install block")
-    apply = re.search(r"Binary:\s*(kill -HUP <pid>)", email)
+    apply = re.search(r"Binary:\s*(kill -HUP \S+)", email)
     got = {"download_url": m.group(1) if m else "", "binary_commands": cmds, "apply_binary": apply.group(1) if apply else ""}
     if a.portal:
         portal = open(a.portal, encoding="utf-8", errors="replace").read()

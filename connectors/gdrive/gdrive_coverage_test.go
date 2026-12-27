@@ -258,7 +258,7 @@ func TestGDriveLiveErrorBranchesCoverage(t *testing.T) {
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "bad gw", http.StatusBadGateway)
 			},
-			call:    func(s *Source) error { _, err := s.DeltaList(context.Background(), "tok"); return err },
+			call:    func(s *Source) error { _, err := s.DeltaList(context.Background(), "gdrive:tok"); return err },
 			wantErr: "changes returned HTTP 502",
 		},
 		{
@@ -266,7 +266,7 @@ func TestGDriveLiveErrorBranchesCoverage(t *testing.T) {
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte(`{bad`))
 			},
-			call:    func(s *Source) error { _, err := s.DeltaList(context.Background(), "tok"); return err },
+			call:    func(s *Source) error { _, err := s.DeltaList(context.Background(), "gdrive:tok"); return err },
 			wantErr: "parse changes",
 		},
 		{
@@ -311,7 +311,7 @@ func TestGDriveLiveErrorBranchesCoverage(t *testing.T) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 			},
 			call:    func(s *Source) error { _, err := s.FetchACL(context.Background(), "doc-1"); return err },
-			wantErr: "acl returned HTTP 403",
+			wantErr: "acl request: Google Drive refused the access (HTTP 403)",
 		},
 		{
 			name: "acl bad JSON",
@@ -340,7 +340,7 @@ func TestGDriveLiveMetadataOnlyChangeAndOctetFallbackCoverage(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/changes"):
 			_, _ = w.Write([]byte(`{"newStartPageToken":"tok-2","changes":[{"fileId":"  "},{"fileId":"meta-only"}]}`))
-		case r.URL.Path == "/files/bin-1" && r.URL.Query().Get("fields") != "" && !strings.Contains(r.URL.Query().Get("fields"), "permissions"):
+		case r.URL.Path == "/files/bin-1" && r.URL.Query().Get("fields") != "":
 			_, _ = w.Write([]byte(`{"id":"bin-1","name":"raw.bin","mimeType":"application/octet-stream"}`))
 		case r.URL.Path == "/files/bin-1" && r.URL.Query().Get("alt") == "media":
 			w.Header()["Content-Type"] = nil
@@ -359,7 +359,7 @@ func TestGDriveLiveMetadataOnlyChangeAndOctetFallbackCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := s.DeltaList(context.Background(), "tok-1")
+	page, err := s.DeltaList(context.Background(), "gdrive:tok-1")
 	if err != nil {
 		t.Fatalf("DeltaList: %v", err)
 	}

@@ -557,6 +557,13 @@ func acquireOne(a Anchor, mode Mode) (bool, error) {
 		return false, err
 	}
 	ok, err := flockTry(f, mode == ModeExclusive)
+	if needsWriting(err) {
+		_ = f.Close()
+		if f, err = openLockForWriting(a, mode); err != nil {
+			return false, err
+		}
+		ok, err = flockTry(f, mode == ModeExclusive)
+	}
 	if err != nil || !ok {
 		_ = f.Close()
 		return false, err
@@ -677,11 +684,13 @@ func (l *Lease) DeriveShared(anchors ...Anchor) (*Lease, error) {
 // The order is therefore: OPEN AN EXISTING FILE FIRST, and only provision when the
 // file is genuinely absent.
 //
-//  1. An existing lock is opened O_RDONLY. flock(2) places a shared OR exclusive
-//     lock regardless of the mode the descriptor was opened in, so read access is
-//     sufficient for both modes and it is the access a read-only custody directory
-//     can still give. (The durable RECORD is a separate file, and writing it needs a
-//     writable directory — which is exactly why only an exclusive restore writes it.)
+//  1. An existing lock is opened O_RDONLY. On a local file system flock(2) places a
+//     shared OR exclusive lock regardless of the mode the descriptor was opened in,
+//     so read access is sufficient for both modes and it is the access a read-only
+//     custody directory can still give. (The durable RECORD is a separate file, and
+//     writing it needs a writable directory — which is exactly why only an exclusive
+//     restore writes it.) NFS wants a descriptor open for writing for an exclusive
+//     lock: only there does acquireOne open the file again (openLockForWriting).
 //  2. An absent lock is provisioned through provisionLockFile when the directory
 //     allows it: O_CREATE|O_EXCL, 0600, fsync of the file and of the directory.
 //  3. An absent lock the directory does NOT allow is a NAMED refusal that carries
@@ -722,6 +731,20 @@ func openLockFile(a Anchor, mode Mode) (*os.File, error) {
 	if verr := verifyOpenedLockIsRegular(a, f); verr != nil {
 		_ = f.Close()
 		return nil, verr
+	}
+	return f, nil
+}
+
+// openLockForWriting opens the lock that openLockFile opened read-only once more, for
+// writing. acquireOne's identity check still decides which inode the lock is on.
+func openLockForWriting(a Anchor, mode Mode) (*os.File, error) {
+	f, err := os.OpenFile(a.lockPath, os.O_RDWR|openNoFollow|openNonBlock, 0)
+	if err != nil {
+		return nil, fmt.Errorf("opgate: open the restore control lock %s (%s) for writing, as NFS wants for an exclusive lock: %w", a.lockPath, mode, err)
+	}
+	if err := verifyOpenedLockIsRegular(a, f); err != nil {
+		_ = f.Close()
+		return nil, err
 	}
 	return f, nil
 }

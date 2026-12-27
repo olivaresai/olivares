@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -40,9 +41,6 @@ func TestSalesforceDescriptorCloseAndOpenValidation(t *testing.T) {
 	}
 	if s.live.baseURL != "https://myorg.my.salesforce.com" {
 		t.Errorf("baseURL = %q", s.live.baseURL)
-	}
-	if s.live.loginURL != "https://test.salesforce.com" {
-		t.Errorf("loginURL = %q", s.live.loginURL)
 	}
 	wantTypes := []string{"Account", "Case", "Knowledge__kav", "ContentDocument"}
 	if !reflect.DeepEqual(s.live.sobjectTypes, wantTypes) {
@@ -74,11 +72,11 @@ func TestSalesforceValidIDAndBuildSOQLTable(t *testing.T) {
 	}
 
 	soqlFull, err := buildSOQL("Account", "")
-	if err != nil || strings.Contains(soqlFull, "WHERE") || !strings.Contains(soqlFull, "FROM Account ORDER BY SystemModstamp ASC LIMIT 200") {
+	if err != nil || strings.Contains(soqlFull, "WHERE") || !strings.HasSuffix(soqlFull, "FROM Account ORDER BY SystemModstamp ASC") {
 		t.Errorf("unexpected full SOQL: %q err=%v", soqlFull, err)
 	}
 	soqlInc, err := buildSOQL("Case", "2026-05-01T00:00:00Z")
-	if err != nil || !strings.Contains(soqlInc, "WHERE SystemModstamp > 2026-05-01T00:00:00Z ORDER BY SystemModstamp ASC LIMIT 200") {
+	if err != nil || !strings.HasSuffix(soqlInc, "WHERE SystemModstamp > 2026-05-01T00:00:00Z ORDER BY SystemModstamp ASC") {
 		t.Errorf("unexpected incremental SOQL: %q err=%v", soqlInc, err)
 	}
 }
@@ -198,7 +196,7 @@ func TestSalesforceLiveErrorAndFallbackPaths(t *testing.T) {
 		if _, err := s.Fetch(context.Background(), "001Dn000000001A"); err == nil || !strings.Contains(err.Error(), "not found") {
 			t.Fatalf("expected not found error, got %v", err)
 		}
-		if _, err := s.FetchACL(context.Background(), "001Dn000000001A"); err == nil || !strings.Contains(err.Error(), "not found") {
+		if _, err := s.FetchACL(context.Background(), "001Dn000000001A"); err == nil || !strings.Contains(err.Error(), "not found") || !contentsource.Refused(err) {
 			t.Fatalf("expected FetchACL not found error, got %v", err)
 		}
 	})

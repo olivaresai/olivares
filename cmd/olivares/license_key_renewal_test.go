@@ -174,22 +174,78 @@ func TestAKeyActivationRenewsItselfPastItsLease(t *testing.T) {
 	}
 }
 
+// transferAway moves the license to a server elsewhere, as `activate --transfer` there does.
+func transferAway(t *testing.T) {
+	t.Helper()
+	body := `{"key":"` + answersKey + `","fingerprint":"` + strings.Repeat("c", 64) + `","transfer":true}`
+	resp, err := http.Post(os.Getenv(activation.EnvBaseURL)+"/connect/v2/activate", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("transfer from another server = %d", resp.StatusCode)
+	}
+}
+
+// The servers of a high availability deployment keep one data directory and one license in it. The
+// first to pass once a renewal is due renews it for all: every other one serves the renewed license
+// too, past the end of the lease it read before, and leaves the paid edition with it.
+func TestServersOnOneDataDirectoryServeTheLicenseAnyOfThemRenews(t *testing.T) {
+	clock := &renewalLeaseClock{now: time.Now().UTC().Truncate(time.Second)}
+	leaseStandIn(t, clock)
+	dir := answersDataDir(t)
+	if out, err := runLicenseCmd(t, false, false, dir, answersKey); err != nil {
+		t.Fatalf("activate: %v\n%s", err, out)
+	}
+	ctx := context.Background()
+	// live is the license a server read last, as its license service keeps it.
+	type server struct {
+		name string
+		loop *activationRefreshLoop
+		live *license.Verified
+	}
+	start := func(name string) *server {
+		s := &server{name: name, loop: leaseLoop(dir, clock)}
+		s.loop.refresher.OnReload = func(context.Context) {
+			s.live = nil
+			if lic, err := readInstalledLicense(dir); err == nil {
+				s.live = &lic
+			}
+		}
+		s.loop.refresher.OnReload(ctx)
+		return s
+	}
+	// The first one passes first every hour, so every renewal after both have started is its own.
+	servers := []*server{start("first"), start("second")}
+	for hour := 1; hour <= 6*24; hour++ {
+		clock.Add(time.Hour)
+		for _, s := range servers {
+			_ = s.loop.pass(ctx)
+			if s.live == nil || s.live.Status(clock.Now()) != license.StatusValid {
+				t.Fatalf("%d hours on, the %s server serves no valid license while the data directory holds one", hour, s.name)
+			}
+		}
+	}
+
+	transferAway(t)
+	for hour := 1; hour <= 13; hour++ {
+		clock.Add(time.Hour)
+		for _, s := range servers {
+			_ = s.loop.pass(ctx)
+		}
+	}
+	for _, s := range servers {
+		if s.live != nil {
+			t.Errorf("the license moved to another server 13 hours ago and the %s server still serves it", s.name)
+		}
+	}
+}
+
 // After `activate --transfer` to another server, the server the license left leaves the paid
 // edition at its next start, or at its next due renewal while it keeps running; a service out of
 // reach at start, or an answer that is not a final refusal, keeps the license.
 func TestTheServerALicenseLeftLeavesThePaidEdition(t *testing.T) {
-	transferAway := func(t *testing.T) {
-		t.Helper()
-		body := `{"key":"` + answersKey + `","fingerprint":"` + strings.Repeat("c", 64) + `","transfer":true}`
-		resp, err := http.Post(os.Getenv(activation.EnvBaseURL)+"/connect/v2/activate", "application/json", strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("transfer from another server = %d", resp.StatusCode)
-		}
-	}
 	setup := func(t *testing.T) (*activationtest.Service, *renewalLeaseClock, string) {
 		t.Helper()
 		clock := &renewalLeaseClock{now: time.Now().UTC().Truncate(time.Second)}
@@ -307,5 +363,86 @@ func TestAKeyActivationSaysTheServiceRenewsItAndTheTermItPaid(t *testing.T) {
 		if p, _ := ka["paid_through"].(string); reported != !strings.HasPrefix(p, "unknown") {
 			t.Fatalf("reported %v: license status paid_through = %v", reported, ka["paid_through"])
 		}
+	}
+}
+
+// A server whose activation the service ended, or that released it, asks the root switch to remove the package channel
+// files while they are on the host: at each pass until they are gone, and never while it holds a license.
+func TestAnEndedActivationAsksForItsPackageChannelToBeRemoved(t *testing.T) {
+	channel := filepath.Join(t.TempDir(), "olivares-entitled.sources")
+	prevPaths, prevPM := entitledChannelPaths, detectPackageManager
+	t.Cleanup(func() { entitledChannelPaths, detectPackageManager = prevPaths, prevPM })
+	detectPackageManager = func() string { return pkgManagerApt }
+	entitledChannelPaths = func(manager string) []string {
+		if manager != pkgManagerApt {
+			t.Errorf("package manager %q, want %q", manager, pkgManagerApt)
+		}
+		return []string{channel}
+	}
+	for _, how := range []string{"refused", "released"} {
+		t.Run(how, func(t *testing.T) {
+			if err := os.WriteFile(channel, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if how == "refused" {
+				if err := activation.Update(dir, func(tx *activation.Tx) error {
+					return tx.WriteState(&activation.RefreshState{State: activation.StateRefused, Reason: "license_inactive", InstanceID: "inst_0123456789abcdef01234567"})
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pass := func() bool {
+				t.Helper()
+				if err := os.RemoveAll(filepath.Join(dir, activation.PublicSubdir)); err != nil {
+					t.Fatal(err)
+				}
+				_ = leaseLoop(dir, &renewalLeaseClock{now: time.Now().UTC()}).pass(context.Background())
+				_, err := os.Stat(filepath.Join(dir, activation.PublicSubdir, activation.LicenseChangedFile))
+				return err == nil
+			}
+			for i := range 2 {
+				if !pass() {
+					t.Fatalf("pass %d: the package channel is still on the host and the root switch was not asked to remove it", i+1)
+				}
+			}
+			if err := activation.WriteEditionSwitchStatus(dir, activation.EditionSwitchStatus{Phase: activation.SwitchPhaseIdle}); err != nil {
+				t.Fatal(err)
+			}
+			rung := filepath.Join(dir, activation.PublicSubdir, activation.LicenseChangedFile)
+			if err := os.Remove(rung); err != nil { // the last pass left it
+				t.Fatal(err)
+			}
+			_ = leaseLoop(dir, &renewalLeaseClock{now: time.Now().UTC()}).pass(context.Background())
+			if _, err := os.Stat(rung); err == nil {
+				t.Fatal("rung although the root switch turned the channel off, which leaves its file there")
+			}
+			// Another server on this data directory may have written that status: this one asks its own switch, once.
+			shared := leaseLoop(dir, &renewalLeaseClock{now: time.Now().UTC()})
+			shared.refresher.Shared = true
+			_ = shared.pass(context.Background())
+			if err := os.Remove(rung); err != nil {
+				t.Fatalf("not rung on a data directory that another server's switch may have written to: %v", err)
+			}
+			_ = shared.pass(context.Background())
+			if _, err := os.Stat(rung); err == nil {
+				t.Fatal("rung at each pass of a server that already asked its own switch")
+			}
+			if err := os.WriteFile(filepath.Join(dir, licenseFileName), []byte("a license installed by hand"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if pass() {
+				t.Fatal("rung on a server that holds a license")
+			}
+			if err := os.Remove(filepath.Join(dir, licenseFileName)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(channel); err != nil {
+				t.Fatal(err)
+			}
+			if pass() {
+				t.Fatal("rung with no package channel on the host")
+			}
+		})
 	}
 }

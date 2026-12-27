@@ -31,6 +31,7 @@
     "title": "SELinux がこのフォルダーへのアクセスを拒否しています",
     "descriptionAdd": "このサーバーの SELinux により、{{folder}} の現在のラベルが {{requiredType}} ではなく {{selinuxType}} であるため、Olivares からアクセスできません。サーバーでラベルを設定してから再試行してください。",
     "descriptionOpen": "このサーバーの SELinux により、{{folder}} の現在のラベルが {{requiredType}} ではなく {{selinuxType}} であるため、Olivares から開けません。サーバーでラベルを設定してから再試行してください。",
+    "descriptionTaken": "このサーバーの SELinux により、Olivares は {{folder}} を使用できません。現在のラベル {{selinuxType}} は別のサービスまたはシステムのもので、変更するとそのサービスがフォルダーを使えなくなります。別のフォルダーを使用してください。",
     "descriptionGeneric": "このサーバーの SELinux により、Olivares からこのフォルダーにアクセスできません。サーバーでラベルを設定してから再試行してください。",
     "commandLabel": "サーバーで実行"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "ご自身のパスワードを設定してから、もう一度お試しください。",
     "password_confirmation_required": "求められた場所でパスワードを確認してから、もう一度お試しください。このサインインの後に設定した要素は、パスワードと組み合わせた場合にのみ有効です。",
     "port_set_by_deployment": "このサーバーを起動している場所で --listen を変更するか、削除して 設定 › サーバーのアドレス でポートを選択してください。",
+    "proxy_address_missing": "ブラウザーで開いたアドレスをリバースプロキシが送るようにしてください。X-Forwarded-Proto に https を、Host または X-Forwarded-Host にホストを設定します。ポートが 443 以外のときは、ホストにポートも付けます。",
+    "proxy_not_trusted": "このサーバーを起動している場所で、リバースプロキシのネットワークを OLIVARES_LOGIN_TRUSTED_PROXIES (または --login-trusted-proxies) に追加し、サーバーを再起動してください。プロキシのアドレスはサーバーのログに記録されています。",
     "rate_limited": "少し待ってから、もう一度お試しください。",
     "recording_consent_required": "録画に関する通知を承認してから、もう一度お試しください。",
     "request_body_too_large": "より小さいリクエスト本文を送信してください。",
     "role_ceiling": "付与しようとしているロール以上のロールを持つ人に、この変更を依頼してください。",
+    "role_ceiling_group_above": "このグループが付与するロールと同等以上のロールを持つ人に、この変更を依頼してください。",
     "role_ceiling_person_above": "この人と同等以上のロールを持つ人に、この変更を依頼してください。",
+    "role_ceiling_directory": "組織のオーナーにこの変更を依頼してください。",
     "scope_active_idp_exists": "先に現在の ID プロバイダーを無効にしてください。",
+    "secret_store_key_lost": "保存されたシークレットを封印している鍵がサーバー上で失われています。停電の後のように、その鍵ファイルが空か、存在しません。保存されたシークレットは開けず、新しく保存することもできません。管理者がサーバーで olivares doctor を実行してください。ファイル、失われたもの、やり直すための唯一のコマンドが表示されます。",
     "secret_store_key_mismatch": "ストアの他のサーバーが使っているストアキー (OLIVARES_SECRET_STORE_KEY またはデータディレクトリの secret-store.key) でこのサーバーを起動してください。このサーバーが読み込むキーは `olivares doctor` で確認できます。",
     "setup_complete": "このエンジンはすでにセットアップ済みです。いずれかのアカウントでサインインしてください。",
     "setup_required": "先にセットアップを完了してください。コンソールを開き、エンジンが初回起動時に表示した 1 回限りのセットアップトークンを入力します。",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "組織なし",
   "roleCeiling": {
     "grant": "自分より上のロールは付与できません。",
-    "personAbove": "この人のロールはあなたより上のため、あなたのロールではこの変更はできません。"
+    "personAbove": "この人のロールはあなたより上のため、あなたのロールではこの変更はできません。",
+    "groupAbove": "このグループはあなたより上のロールを付与するため、あなたのロールではこの変更はできません。",
+    "directory": "この人のロールは組織のディレクトリが決めるため、この変更はオーナーだけが行えます。"
   },
+  "proxyRefused": "サーバーの前にあるリバースプロキシが原因で、サーバーはこの操作を拒否しました。",
   "sourceBindingRefused": {
     "model": "組織の設定により、ここではモデル {{ref}} を使用できません。別のモデルを選ぶか、管理者にソース紐付けの変更を依頼してください。",
     "provider": "組織の設定により、ここではプロバイダー {{ref}} を使用できません。別のプロバイダーを選ぶか、管理者にソース紐付けの変更を依頼してください。",

@@ -87,6 +87,7 @@ func TestRetirementForRegisteredNamespacesP45(t *testing.T) {
 		"finops",
 		"models",
 		"orchestration",
+		"skills",
 		"sourcescope",
 	}
 

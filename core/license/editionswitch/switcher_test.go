@@ -313,7 +313,7 @@ func TestSwitchSyncsAndRemovesChannelFilesOnPaidAndCommunity(t *testing.T) {
 	// 3. Still on Community with leftover channel files + missing/expired license -> cleans leftover channel files!
 	_ = os.MkdirAll(filepath.Dir(authPath), 0o755)
 	_ = os.WriteFile(authPath, []byte("stale\n"), 0o600)
-	_, errComm := Run(context.Background(), Config{
+	resComm, errComm := Run(context.Background(), Config{
 		DataDir:         dataDir,
 		RootFS:          root,
 		LockPath:        filepath.Join(root, "switch.lock"),
@@ -327,6 +327,12 @@ func TestSwitchSyncsAndRemovesChannelFilesOnPaidAndCommunity(t *testing.T) {
 	})
 	if errComm == nil {
 		t.Fatal("expected Community without license to return error")
+	}
+	if resComm.Status.Phase != activation.SwitchPhaseIdle || resComm.Status.ErrorCode != "" {
+		t.Fatalf("a server without a license has no failed switch, got %+v", resComm.Status)
+	}
+	if st := activation.ReadEditionSwitchStatus(dataDir); st == nil || st.Phase != activation.SwitchPhaseIdle {
+		t.Fatalf("the status file says a switch failed: %+v", st)
 	}
 	if _, err := os.Stat(authPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("leftover channel auth not cleaned on Community, err=%v", err)
@@ -776,6 +782,26 @@ const (
 	zypperLocked = "System management is locked by the application with pid 75 (zypper).\nClose this application before trying again.\n"
 )
 
+// A switch that stopped leaves one status, also where another program makes the switch (the edition step of Olivares AI
+// Server): the code its caller knows, or the one the package manager's words name, and those words without a token. The
+// token here holds the word "signature": what a token spells never picks the code.
+func TestFailedKeepsTheCallersCodeOrReadsItAndHidesTheToken(t *testing.T) {
+	const reason = "password=och2.payload.signature Failed to download metadata for repo 'olivares-entitled-stable'"
+	want := activation.EditionSwitchStatus{
+		Phase:     activation.SwitchPhaseFailed,
+		Edition:   license.EditionEngineer,
+		ErrorCode: activation.SwitchErrNetworkUnreachable,
+		Message:   "password=[redacted] Failed to download metadata for repo 'olivares-entitled-stable'",
+	}
+	if got := Failed(license.EditionEngineer, "", reason); got != want {
+		t.Errorf("Failed without a code = %+v, want %+v", got, want)
+	}
+	want.ErrorCode = activation.SwitchErrPaidPackageOlder
+	if got := Failed(license.EditionEngineer, activation.SwitchErrPaidPackageOlder, reason); got != want {
+		t.Errorf("Failed with a code = %+v, want %+v", got, want)
+	}
+}
+
 func TestPostgresSnapshotPrecheckRefusesBeforePackageSwap(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -985,4 +1011,209 @@ func TestPostgresSnapshotPrecheckRefusesBeforePackageSwap(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A server with no license file, as after `olivares deactivate`, has no switch to make: the state it
+// shows is idle, never a failed switch, and the command's own error stays.
+func TestSwitchWithNoLicenseShowsNoFailedSwitch(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "var/lib/olivares")
+	if err := os.MkdirAll(filepath.Join(dataDir, activation.PublicSubdir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), Config{
+		DataDir:         dataDir,
+		RootFS:          root,
+		LockPath:        filepath.Join(root, "switch.lock"),
+		EtcTrustPath:    filepath.Join(root, "etc/olivares/license-trust.json"),
+		ServiceEnvPath:  filepath.Join(root, "etc/olivares/license-service.env"),
+		EUID:            func() int { return 0 },
+		EmbeddedKeys:    func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		DetectManager:   func() string { return entitledrepo.ManagerAPT },
+		IsPaidInstalled: func(context.Context, string) (bool, error) { return false, nil },
+		Exec:            func(context.Context, string, ...string) (string, error) { return "", errors.New("must not run") },
+	})
+	if err == nil {
+		t.Fatal("the command's error is gone")
+	}
+	on := activation.ReadEditionSwitchStatus(dataDir)
+	if res.Status.Phase != activation.SwitchPhaseIdle || on == nil || on.Phase != activation.SwitchPhaseIdle || on.ErrorCode != "" ||
+		strings.Contains(on.Message, "license.key") {
+		t.Fatalf("status %+v, on disk %+v; want idle", res.Status, on)
+	}
+}
+
+func TestSwitchReconcilesLicenseChangeArrivingWhileRunning(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	engBlob, engTok := makeValidPair(t, priv, pub, license.EditionEngineer, "eng", now)
+	bizBlob, bizTok := makeValidPair(t, priv, pub, license.EditionBusiness, "biz", now)
+
+	t.Run("engineer to business mid-swap reconciles in second pass", func(t *testing.T) {
+		root := t.TempDir()
+		dataDir := filepath.Join(root, "var/lib/olivares")
+		if err := os.MkdirAll(filepath.Join(dataDir, "public"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "license.key"), []byte(engBlob+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, activation.ChannelCredentialFile), []byte(engTok+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		paidInstalled := false
+		checkCalls := 0
+		res, err := Run(context.Background(), Config{
+			DataDir:        dataDir,
+			RootFS:         root,
+			LockPath:       filepath.Join(root, "switch.lock"),
+			EtcTrustPath:   filepath.Join(root, "etc/olivares/license-trust.json"),
+			ServiceEnvPath: filepath.Join(root, "etc/olivares/license-service.env"),
+			EUID:           func() int { return 0 },
+			Now:            func() time.Time { return now.Add(time.Minute) },
+			EmbeddedKeys:   func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+			DetectManager:  func() string { return entitledrepo.ManagerAPT },
+			IsPaidInstalled: func(context.Context, string) (bool, error) {
+				checkCalls++
+				return paidInstalled, nil
+			},
+			Exec: func(_ context.Context, name string, args ...string) (string, error) {
+				if name == "apt-get" && len(args) > 0 && args[0] == "install" {
+					paidInstalled = true
+					// A Business license arrives while the Engineer swap is still running.
+					if werr := os.WriteFile(filepath.Join(dataDir, "license.key"), []byte(bizBlob+"\n"), 0o600); werr != nil {
+						return "", werr
+					}
+					if werr := os.WriteFile(filepath.Join(dataDir, activation.ChannelCredentialFile), []byte(bizTok+"\n"), 0o600); werr != nil {
+						return "", werr
+					}
+				}
+				return "", nil
+			},
+			Output:    recordedManager(t, entitledrepo.ManagerAPT, "1.0.5", "1.0.6").output,
+			WaitReady: func(context.Context, string) error { return nil },
+		})
+		if err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		if checkCalls != 2 {
+			t.Fatalf("expected 2 passes, got %d", checkCalls)
+		}
+		if res.Status.Phase != activation.SwitchPhaseDone || res.Status.Edition != license.EditionBusiness {
+			t.Fatalf("expected reconciled business done status, got %+v", res.Status)
+		}
+		onDisk := activation.ReadEditionSwitchStatus(dataDir)
+		if onDisk == nil || onDisk.Phase != activation.SwitchPhaseDone || onDisk.Edition != license.EditionBusiness {
+			t.Fatalf("status on disk = %+v, want done/business", onDisk)
+		}
+		authPath := filepath.Join(root, strings.TrimPrefix(entitledrepo.APTAuth, "/"))
+		rawAuth, err := os.ReadFile(authPath)
+		if err != nil || !strings.Contains(string(rawAuth), bizTok) {
+			t.Fatalf("expected channel auth to hold new business token, got err=%v", err)
+		}
+	})
+
+	t.Run("license removed mid-swap cleans channel in second pass", func(t *testing.T) {
+		root := t.TempDir()
+		dataDir := filepath.Join(root, "var/lib/olivares")
+		if err := os.MkdirAll(filepath.Join(dataDir, "public"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "license.key"), []byte(engBlob+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, activation.ChannelCredentialFile), []byte(engTok+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		paidInstalled := false
+		res, err := Run(context.Background(), Config{
+			DataDir:        dataDir,
+			RootFS:         root,
+			LockPath:       filepath.Join(root, "switch.lock"),
+			EtcTrustPath:   filepath.Join(root, "etc/olivares/license-trust.json"),
+			ServiceEnvPath: filepath.Join(root, "etc/olivares/license-service.env"),
+			EUID:           func() int { return 0 },
+			Now:            func() time.Time { return now.Add(time.Minute) },
+			EmbeddedKeys:   func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+			DetectManager:  func() string { return entitledrepo.ManagerAPT },
+			IsPaidInstalled: func(context.Context, string) (bool, error) {
+				return paidInstalled, nil
+			},
+			Exec: func(_ context.Context, name string, args ...string) (string, error) {
+				if name == "apt-get" && len(args) > 0 && args[0] == "install" {
+					paidInstalled = true
+					_ = os.Remove(filepath.Join(dataDir, "license.key"))
+					_ = os.Remove(filepath.Join(dataDir, activation.ChannelCredentialFile))
+				}
+				return "", nil
+			},
+			Output:    recordedManager(t, entitledrepo.ManagerAPT, "1.0.5", "1.0.6").output,
+			WaitReady: func(context.Context, string) error { return nil },
+		})
+		if err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		if res.Status.Phase != activation.SwitchPhaseIdle {
+			t.Fatalf("expected idle after concurrent license removal, got %+v", res.Status)
+		}
+		authPath := filepath.Join(root, strings.TrimPrefix(entitledrepo.APTAuth, "/"))
+		if _, err := os.Stat(authPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected channel auth removed after concurrent uninstall, stat err=%v", err)
+		}
+	})
+
+	t.Run("continuous churn is bounded by maxSwitchPasses", func(t *testing.T) {
+		root := t.TempDir()
+		dataDir := filepath.Join(root, "var/lib/olivares")
+		if err := os.MkdirAll(filepath.Join(dataDir, "public"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "license.key"), []byte(bizBlob+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, activation.ChannelCredentialFile), []byte(bizTok+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		passes := 0
+		res, err := Run(context.Background(), Config{
+			DataDir:        dataDir,
+			RootFS:         root,
+			LockPath:       filepath.Join(root, "switch.lock"),
+			EtcTrustPath:   filepath.Join(root, "etc/olivares/license-trust.json"),
+			ServiceEnvPath: filepath.Join(root, "etc/olivares/license-service.env"),
+			EUID:           func() int { return 0 },
+			Now:            func() time.Time { return now.Add(time.Minute) },
+			EmbeddedKeys:   func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+			DetectManager:  func() string { return entitledrepo.ManagerAPT },
+			IsPaidInstalled: func(context.Context, string) (bool, error) {
+				passes++
+				// Mutate license.changed on every pass (advancing mtime explicitly so coarse-tick
+				// filesystems always observe the change) to simulate continuous churn.
+				lcPath := filepath.Join(dataDir, "public", activation.LicenseChangedFile)
+				mt := now.Add(time.Duration(passes) * time.Second)
+				_ = os.WriteFile(lcPath, []byte(mt.Format(time.RFC3339Nano)+"\n"), 0o600)
+				_ = os.Chtimes(lcPath, mt, mt)
+				return true, nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		if passes != maxSwitchPasses {
+			t.Fatalf("passes = %d, want maxSwitchPasses (%d)", passes, maxSwitchPasses)
+		}
+		if res.Status.Phase != activation.SwitchPhaseDone {
+			t.Fatalf("expected terminal done status at pass cap, got %+v", res.Status)
+		}
+	})
 }

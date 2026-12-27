@@ -17,6 +17,8 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/signin"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -44,15 +46,11 @@ type liveClient struct {
 	http        *http.Client
 	baseURL     string
 	servicePath string
-	token       string
-	authScheme  string
-	tokenURL    string
+	session     *signin.Session
 	entitySets  []string
 }
 
 // newLiveClient constructs a liveClient from resolved configuration.
-// The credential_ref setting is expected to hold the already-resolved
-// credential (the composition root resolves the secret reference before Open).
 func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	baseURLRaw := strings.TrimSpace(cfg.Get("base_url"))
 	if baseURLRaw == "" {
@@ -68,10 +66,10 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	}
 	authScheme := strings.TrimSpace(cfg.Get("auth_scheme"))
 	if authScheme == "" {
-		authScheme = "basic"
+		authScheme = schemeBasic
 	}
 	tokenURLRaw := strings.TrimSpace(cfg.Get("token_url"))
-	if authScheme == "oauth2_btp" && tokenURLRaw == "" {
+	if authScheme == schemeBTP && tokenURLRaw == "" {
 		return nil, errors.New("sapodata: token_url is required for oauth2_btp auth scheme")
 	}
 	var tokenURL string
@@ -82,7 +80,10 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 		}
 		tokenURL = validated
 	}
-	token := strings.TrimSpace(cfg.Get("credential_ref"))
+	session, err := newSession(authScheme, tokenURL, strings.TrimSpace(cfg.Get("client_id")), strings.TrimSpace(cfg.Get("credential_ref")))
+	if err != nil {
+		return nil, fmt.Errorf("sapodata: %w", err)
+	}
 
 	var entitySets []string
 	if raw := strings.TrimSpace(cfg.Get("entity_sets")); raw != "" {
@@ -100,27 +101,9 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 		http:        content.NewLiveHTTPClient(0),
 		baseURL:     baseURL,
 		servicePath: strings.TrimRight(servicePath, "/"),
-		token:       token,
-		authScheme:  authScheme,
-		tokenURL:    tokenURL,
+		session:     session,
 		entitySets:  entitySets,
 	}, nil
-}
-
-// setAuth adds authentication headers to the request based on the configured
-// auth scheme. For "basic" it adds the credential as-is (pre-resolved Base64);
-// for "oauth2_btp" it adds a Bearer token (in production the composition root
-// would handle the OAuth flow; here the resolved credential is the token).
-func (lc *liveClient) setAuth(req *http.Request) {
-	if lc.token == "" {
-		return
-	}
-	switch lc.authScheme {
-	case "oauth2_btp":
-		req.Header.Set("Authorization", "Bearer "+lc.token)
-	default: // "basic"
-		req.Header.Set("Authorization", "Basic "+lc.token)
-	}
 }
 
 // validateDeltaLink checks that a delta or pagination link URL targets the
@@ -251,7 +234,7 @@ func decodeSAPResumeToken(raw string) (map[string]string, error) {
 // Expired=true so the caller can trigger a full re-sync.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("sapodata: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("sapodata: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 
 	entitySets := s.live.allEntitySets()
@@ -322,10 +305,9 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 	if err != nil {
 		return contentsource.DeltaPage{}, fmt.Errorf("sapodata: build delta request: %w", err)
 	}
-	s.live.setAuth(req)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := s.live.http.Do(req)
+	resp, err := s.live.session.Do(s.live.http, req)
 	if err != nil {
 		return contentsource.DeltaPage{}, fmt.Errorf("sapodata: delta request: %w", err)
 	}
@@ -454,10 +436,9 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 	if err != nil {
 		return nil, "", fmt.Errorf("sapodata: build list request: %w", err)
 	}
-	s.live.setAuth(req)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := s.live.http.Do(req)
+	resp, err := s.live.session.Do(s.live.http, req)
 	if err != nil {
 		return nil, "", fmt.Errorf("sapodata: list request: %w", err)
 	}
@@ -522,16 +503,15 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 	if err != nil {
 		return contentsource.Document{}, fmt.Errorf("sapodata: build fetch request: %w", err)
 	}
-	s.live.setAuth(req)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := s.live.http.Do(req)
+	resp, err := s.live.session.Do(s.live.http, req)
 	if err != nil {
 		return contentsource.Document{}, fmt.Errorf("sapodata: fetch request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return contentsource.Document{}, fmt.Errorf("sapodata: fetch returned HTTP %d", resp.StatusCode)
+		return contentsource.Document{}, httpx.Answered(resp.StatusCode, fmt.Errorf("sapodata: fetch returned HTTP %d", resp.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes))
 	if err != nil {
@@ -594,10 +574,12 @@ func (lc *liveClient) entityPath(docID string) (string, error) {
 }
 
 // FetchACL queries the SAP OData v4 endpoint for a single entity's
-// AuthorizationGroup and returns the corresponding ACL.
-func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
+// AuthorizationGroup and returns the corresponding ACL: none when the entity has no such
+// property or no value in it.
+func (s *Source) FetchACL(ctx context.Context, docID string) (_ contentsource.ACLResult, err error) {
+	defer contentsource.OnlyReaders(&err)
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("sapodata: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("sapodata: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
 
 	entityPath, err := s.live.entityPath(docID)
@@ -613,17 +595,24 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 	if err != nil {
 		return contentsource.ACLResult{}, fmt.Errorf("sapodata: build acl request: %w", err)
 	}
-	s.live.setAuth(req)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := s.live.http.Do(req)
+	resp, err := s.live.session.Do(s.live.http, req)
 	if err != nil {
 		return contentsource.ACLResult{}, fmt.Errorf("sapodata: acl request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.ACLResult{}, fmt.Errorf("sapodata: acl returned HTTP %d", resp.StatusCode)
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusNotImplemented:
+		// The entity set may have no such property, or the service no $select. The whole entity
+		// tells, as it does to Fetch. It is not asked for first: a service may leave a property
+		// out of it that it gives by name.
+		doc, err := s.fetchLive(ctx, docID)
+		return contentsource.ACLResult{ACL: doc.ACL}, err
+	default:
+		return contentsource.ACLResult{}, httpx.Answered(resp.StatusCode, fmt.Errorf("sapodata: acl returned HTTP %d", resp.StatusCode))
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes))

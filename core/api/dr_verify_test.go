@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -169,7 +170,7 @@ func TestVerifyBundleScratchLegacyShortPassphrase(t *testing.T) {
 	if err := dr.VerifyBundleIntegrity(tmp, m, kek, cipher, false); err != nil {
 		t.Fatalf("open the sealed snapshot: %v", err)
 	}
-	rep, err := verifyBundleScratch(ctx, tmp, m, cipher, nil)
+	rep, err := verifyBundleScratch(ctx, tmp, m, cipher, nil, nil)
 	if err != nil {
 		t.Fatalf("verify legacy bundle: %v", err)
 	}
@@ -195,7 +196,7 @@ func TestVerifyBundleScratchOK(t *testing.T) {
 	if err := dr.VerifyBundleIntegrity(tmp, m, kek, cipher, false); err != nil {
 		t.Fatalf("open the sealed snapshot: %v", err)
 	}
-	rep, err := verifyBundleScratch(ctx, tmp, m, cipher, nil)
+	rep, err := verifyBundleScratch(ctx, tmp, m, cipher, nil, nil)
 	if err != nil {
 		t.Fatalf("verifyBundleScratch: %v", err)
 	}
@@ -221,8 +222,17 @@ func TestVerifyBundleScratchWrongPassphrase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyBundleScratch(ctx, tmp, m, wrong, nil); err == nil {
+	if _, err := verifyBundleScratch(ctx, tmp, m, wrong, nil, nil); err == nil {
 		t.Fatal("a wrong passphrase must fail the scratch verify")
+	}
+}
+
+// TestVerifyBundleScratchWithoutAnAuditKey: a manifest that neither carries nor names an audit key
+// is refused before anything of the bundle is read.
+func TestVerifyBundleScratchWithoutAnAuditKey(t *testing.T) {
+	_, err := verifyBundleScratch(context.Background(), t.TempDir(), &dr.Manifest{EngineKind: "sqlite"}, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "no audit-role signing key") {
+		t.Fatalf("a manifest without an audit key = %v, want it refused naming the missing key", err)
 	}
 }
 

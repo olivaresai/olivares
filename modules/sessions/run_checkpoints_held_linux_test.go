@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -162,6 +163,49 @@ func (n *checkpointNode) backgroundPassEnded() {
 		defer lr.checkpoints.mu.Unlock()
 		return !lr.checkpoints.warming
 	})
+}
+
+// An engine stop waits for the background pass its session's end cuts short: once it has
+// answered, nothing writes in the session's checkpoint repository.
+func TestAnEngineStopWaitsForTheBackgroundCheckpointPass(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var armed atomic.Bool
+	orig := probeRoot
+	t.Cleanup(func() { probeRoot = orig })
+	probeRoot = func(root string) (string, fs.FileInfo, error) {
+		if armed.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+		}
+		return orig(root)
+	}
+	n := newCheckpointNode(t)
+	n.backgroundPassEnded()
+	lr, ok := n.m.rt.getLive(n.tenant, n.ref)
+	if !ok {
+		t.Fatal("the run is not live")
+	}
+	armed.Store(true)
+	n.m.warmCheckpoint(lr)
+	<-entered // the pass has its folder looked up, which no context ends
+	stopped := make(chan error, 1)
+	go func() { stopped <- n.m.Stop(context.Background()) }()
+	select {
+	case err := <-stopped:
+		t.Errorf("the engine stopped (%v) while a background checkpoint pass ran", err)
+		close(release)
+		return
+	case <-time.After(time.Second):
+	}
+	close(release)
+	if err := <-stopped; err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	lr.checkpoints.mu.Lock()
+	defer lr.checkpoints.mu.Unlock()
+	if lr.checkpoints.warming {
+		t.Error("the engine stopped and the background checkpoint pass had not ended")
+	}
 }
 
 // swapRoot puts a link to target where b's root is; the returned function puts b back.
@@ -483,15 +527,16 @@ func TestASnapshotOfAFolderSwappedAfterItWasJudgedTakesNothingOfTheLink(t *testi
 // to asked blocks until the test reads it, and its read of proceed blocks until the test
 // writes. The returned channel receives once the stand-in has read its path (or the open
 // failed); proceed lets it go on. Both are released when the test ends, so a stand-in that
-// was never reached leaves nothing waiting.
-func gitThatReturnsToItsWorkTreeByName(t *testing.T) (asked <-chan error, proceed func() error) {
+// was never reached leaves nothing waiting. The pipes are in own, a directory of the
+// repository's: a checkpoint git is confined, and the stand-in writes nowhere else.
+func gitThatReturnsToItsWorkTreeByName(t *testing.T, own string) (asked <-chan error, proceed func() error) {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("SKIPPED, not passed: git is not installed")
 	}
 	dir := t.TempDir()
-	askedPipe, proceedPipe := filepath.Join(dir, "asked"), filepath.Join(dir, "proceed")
+	askedPipe, proceedPipe := filepath.Join(own, "asked"), filepath.Join(own, "proceed")
 	for _, pipe := range []string{askedPipe, proceedPipe} {
 		if err := unix.Mkfifo(pipe, 0o600); err != nil {
 			t.Fatalf("make the stand-in's pipe: %v", err)
@@ -500,7 +545,7 @@ func gitThatReturnsToItsWorkTreeByName(t *testing.T) (asked <-chan error, procee
 	script := `#!/bin/sh
 case " $* " in
 *" --work-tree="*)
-  if mkdir '` + dir + `/once' 2>/dev/null; then
+  if mkdir '` + own + `/once' 2>/dev/null; then
     here=$(pwd -P)
     printf '%s\n' "$here" >'` + askedPipe + `'
     read -r _ <'` + proceedPipe + `'
@@ -607,7 +652,7 @@ func TestASnapshotHoldsTheJudgedFolderWhenItsNameIsSwappedAtGitsOwnStep(t *testi
 			if err := os.WriteFile(filepath.Join(n.b, ".gitignore"), []byte("*.ignored\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			asked, proceed := gitThatReturnsToItsWorkTreeByName(t)
+			asked, proceed := gitThatReturnsToItsWorkTreeByName(t, dir)
 			type result struct {
 				tree string
 				err  error

@@ -53,6 +53,24 @@ export function formatWaited(seconds: number): string {
 // nothing changed, and the server's step (`sudo olivares activate`, no key) completes it once published.
 const WAITING_FOR_RELEASE = 'paid_package_older_than_engine'
 
+// In a container or a pod: the activation is this server's and the licensed build of its image's version is not in the
+// data volume yet. The server looks for it by itself, so no switch runs and nothing here waits for one.
+const BUILD_PENDING = new Set([
+  'licensed_build_pending',
+  'ota_volume_noexec',
+  'ota_volume_unsafe',
+])
+
+function buildPending(sw: EditionSwitchStatusDTO | undefined) {
+  return sw?.phase === 'checking' && BUILD_PENDING.has(sw.error_code ?? '')
+}
+
+function switchRuns(sw: EditionSwitchStatusDTO | undefined) {
+  return (
+    sw !== undefined && ACTIVE_SWITCH_PHASES.has(sw.phase) && !buildPending(sw)
+  )
+}
+
 /** Why the last switch stopped, for the reasons a person can act on; any other reason reads «did not finish». */
 function stoppedWords(
   code: string,
@@ -100,10 +118,8 @@ export function LicenseKeyActivationState({
   const { t } = useTranslation(['console', 'settings'])
   const edition = nameOfEdition(activation.edition, t)
   const unfinished = activation.state === 'unfinished'
-  const inProgress =
-    unfinished &&
-    switchStatus !== undefined &&
-    ACTIVE_SWITCH_PHASES.has(switchStatus.phase)
+  const inProgress = unfinished && switchRuns(switchStatus)
+  const pending = unfinished && buildPending(switchStatus)
   const notInEffect = unfinished && activation.reason === NOT_IN_EFFECT
   const stopped =
     unfinished &&
@@ -119,9 +135,11 @@ export function LicenseKeyActivationState({
           ? t('console:license.key.switch.inProgress', { edition })
           : notInEffect
             ? t('console:license.key.state.notInEffect', { edition })
-            : stopped
-              ? stoppedWords(code, edition, t)
-              : t('console:license.key.state.unfinished', { edition })
+            : pending
+              ? t('console:license.key.switch.buildPending', { edition })
+              : stopped
+                ? stoppedWords(code, edition, t)
+                : t('console:license.key.state.unfinished', { edition })
         : t('console:license.key.state.active', {
             edition,
             date: formatDateTime(activation.next_refresh),
@@ -141,14 +159,17 @@ export function LicenseKeyActivationState({
         )}
         {words}
       </p>
-      {unfinished && !inProgress && activation.command ? (
+      {unfinished &&
+      !inProgress &&
+      !(pending && !notInEffect) &&
+      activation.command ? (
         <CodeLine
           command={activation.command}
           label={t('console:license.key.commandLabel')}
         />
       ) : null}
       {/* The package manager's own answer, as the server recorded it. */}
-      {stopped && switchStatus?.message ? (
+      {(stopped || (pending && !notInEffect)) && switchStatus?.message ? (
         <p
           lang="en"
           className="text-caption text-text-2"
@@ -195,11 +216,7 @@ export function LicenseKeyActivation({
   const [switchStatus, setSwitchStatus] = useState<
     EditionSwitchStatusDTO | undefined
   >(initialSwitchStatus)
-  const [polling, setPolling] = useState(
-    () =>
-      initialSwitchStatus !== undefined &&
-      ACTIVE_SWITCH_PHASES.has(initialSwitchStatus.phase),
-  )
+  const [polling, setPolling] = useState(() => switchRuns(initialSwitchStatus))
   const [reconnecting, setReconnecting] = useState(false)
   // While the server does not answer during a switch: since when, and how long so far.
   const reconnectingSinceRef = useRef<number | null>(null)
@@ -277,8 +294,11 @@ export function LicenseKeyActivation({
 
         if (
           st.edition !== 'community' ||
+          // The license was taken away: no switch is left to make.
+          sw?.phase === 'idle' ||
           sw?.phase === 'done' ||
-          sw?.phase === 'failed'
+          sw?.phase === 'failed' ||
+          buildPending(sw)
         ) {
           setPolling(false)
           if (st.edition !== 'community' && (!sw || sw.phase !== 'failed')) {
@@ -376,7 +396,8 @@ export function LicenseKeyActivation({
     polling ||
     (switchStatus !== undefined &&
       switchStatus.phase !== 'idle' &&
-      switchStatus.phase !== 'failed')
+      switchStatus.phase !== 'failed' &&
+      !buildPending(switchStatus))
   const displayedPhase: EditionSwitchStatusDTO['phase'] =
     switchStatus && switchStatus.phase !== 'idle'
       ? switchStatus.phase

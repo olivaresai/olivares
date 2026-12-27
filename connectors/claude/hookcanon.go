@@ -4,11 +4,15 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 )
+
+// hookOriginalPaths is the member this client adds beside tool_input when it resolved a path.
+const hookOriginalPaths = "olivares_original_paths"
 
 // canonicalizeHookPayloadPaths rewrites only the copy forwarded to the governed PEP.
 // It runs on the agent host, the only side that can resolve that host's symlinks.
@@ -24,8 +28,11 @@ func canonicalizeHookPayloadPaths(body []byte) ([]byte, error) {
 }
 
 func canonicalizeHookPayloadPathsWith(ctx context.Context, body []byte, calls hookPathCalls) ([]byte, error) {
+	// Numbers are kept as written: the copy must hold the input the tool runs with.
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
 	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := d.Decode(&m); err != nil {
 		return body, nil
 	}
 	ti, ok := m["tool_input"].(map[string]any)
@@ -33,7 +40,7 @@ func canonicalizeHookPayloadPathsWith(ctx context.Context, body []byte, calls ho
 		return body, nil
 	}
 
-	changed := false
+	written := map[string]string{}
 	for _, key := range []string{"file_path", "notebook_path"} {
 		s, ok := ti[key].(string)
 		if !ok || s == "" {
@@ -45,12 +52,15 @@ func canonicalizeHookPayloadPathsWith(ctx context.Context, body []byte, calls ho
 		}
 		if didChange {
 			ti[key] = canon
-			changed = true
+			written[key] = s
 		}
 	}
-	if !changed {
+	if len(written) == 0 {
 		return body, nil
 	}
+	// The endpoint decides on the resolved path; the call is recognized by the path as the
+	// tool wrote it.
+	m[hookOriginalPaths] = written
 
 	out, err := json.Marshal(m)
 	if err != nil {

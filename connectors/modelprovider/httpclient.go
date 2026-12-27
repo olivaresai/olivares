@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -129,7 +130,7 @@ func NewClient(base string, doer Doer, scheme AuthScheme, cred string, headers m
 				hardened.CheckRedirect = refuseCrossOriginRedirect
 			}
 			if hardened.Transport == nil {
-				hardened.Transport = defaultHTTPTransport
+				hardened.Transport = keyguard.Transport(defaultHTTPTransport)
 			}
 			if hardened.Timeout <= 0 {
 				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)

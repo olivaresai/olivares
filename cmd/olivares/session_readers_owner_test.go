@@ -84,6 +84,16 @@ func TestColleagueCannotReplayOrSampleAnotherPersonsSession(t *testing.T) {
 		_, outputs := h.req("GET", "/v1/m/sandbox/runs/"+run.ID+"/outputs", token, h.tenantA, nil)
 		return run, string(outputs)
 	}
+	// Someone the session is not for is told it is not there, in the words of a session that
+	// never existed.
+	notThere := func(who, token string) {
+		t.Helper()
+		code, raw := h.req("POST", "/v1/m/sandbox/replay", token, h.tenantA, map[string]any{"session_ref": sessionRef})
+		absent, missing := h.req("POST", "/v1/m/sandbox/replay", token, h.tenantA, map[string]any{"session_ref": "no-such-session"})
+		if code != http.StatusNotFound || absent != http.StatusNotFound || string(raw) != string(missing) {
+			t.Errorf("%s replays Ana's session = %d %s; want the 404 of a session that is not there (%d %s)", who, code, raw, absent, missing)
+		}
+	}
 	sampled := func(token string) string {
 		t.Helper()
 		code, raw := h.req("POST", "/v1/m/evals/monitor", token, h.tenantA, map[string]any{"suite": "readers-owner"})
@@ -111,18 +121,14 @@ func TestColleagueCannotReplayOrSampleAnotherPersonsSession(t *testing.T) {
 	// Luis, an Editor, replays Ana's session and samples the sessions: hers is not there.
 	replays := carriesWithheldModules()
 	if replays {
-		if run, outputs := replay(luis); run.Status != "degraded" || run.StepsTotal != 0 || strings.Contains(outputs, "Read") {
-			t.Errorf("Luis replays Ana's session = %s with %d steps, outputs %s; want degraded with none, as a session that is not there", run.Status, run.StepsTotal, outputs)
-		}
+		notThere("Luis", luis)
 	}
 	if raw := sampled(luis); strings.Contains(raw, sessionRef) {
 		t.Errorf("Luis's monitor sampled Ana's session: %s", raw)
 	}
 	// So does the administrator in Community: a session is its launcher's.
 	if replays {
-		if run, _ := replay(h.adminToken); run.Status != "degraded" || run.StepsTotal != 0 {
-			t.Errorf("the administrator replays Ana's session = %s with %d steps, want degraded with none", run.Status, run.StepsTotal)
-		}
+		notThere("the administrator", h.adminToken)
 	}
 	if raw := sampled(h.adminToken); strings.Contains(raw, sessionRef) {
 		t.Errorf("the administrator's monitor sampled Ana's session: %s", raw)

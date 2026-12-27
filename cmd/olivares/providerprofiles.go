@@ -16,6 +16,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -126,34 +127,14 @@ func readExecutionEnvironmentFile(path string) (string, error) {
 	return ref, nil
 }
 
-// createExecutionEnvironmentFile writes the identity to a private temporary file
-// and LINKS it into place: the link is atomic and fails with fs.ErrExist when a
-// sibling won, so two processes of one node can never mint two identities and a
-// partial write never becomes the file another process reads.
+// createExecutionEnvironmentFile writes the identity through the secure package's create-once
+// writer: it LINKS a flushed private file into place, so two processes of one node can never
+// mint two identities (the link fails with fs.ErrExist when a sibling won), a partial write
+// never becomes the file another process reads, and the identity is on the disk, name and
+// bytes, before any profile or run is bound to it.
 func createExecutionEnvironmentFile(path string) (string, error) {
 	ref := executionEnvironmentPrefix + model.NewID().String()
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+executionEnvironmentFile+".*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) //nolint:errcheck // best-effort cleanup of the staging file
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if _, err := tmp.WriteString(ref + "\n"); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Link(tmpName, path); err != nil {
+	if err := secure.CreateSecretFile(path, []byte(ref+"\n")); err != nil {
 		return "", err
 	}
 	return ref, nil

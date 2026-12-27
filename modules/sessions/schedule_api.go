@@ -5,8 +5,8 @@
 package sessions
 
 import (
+	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -35,20 +35,42 @@ func schedulePermissions() []auth.Permission {
 //   - POST /schedules, PATCH /{id}, POST /{id}/resume, and POST /{id}/run-now
 //     require Olivares AI Engineer (403 edition_required).
 func (m *Module) scheduleRoutes(reg api.RouteRegistrar) {
+	own := reg
+	if scoped, capable := reg.(api.CollectionScopeRouteRegistrar); capable {
+		own = scoped.WithCollectionScope(ownScheduleScope)
+	}
 	reg.Handle("GET", "/schedules", permScheduleRead, m.handleListSchedules)
-	reg.Handle("POST", "/schedules", permScheduleWrite, m.handleCreateSchedule)
+	own.Handle("POST", "/schedules", permScheduleWrite, m.handleCreateSchedule)
 	reg.Handle("GET", "/schedules/{id}", permScheduleRead, m.handleGetSchedule)
-	reg.Handle("PATCH", "/schedules/{id}", permScheduleWrite, m.handleUpdateSchedule)
-	reg.Handle("DELETE", "/schedules/{id}", permScheduleWrite, m.handleDeleteSchedule)
-	reg.Handle("POST", "/schedules/{id}/pause", permScheduleWrite, m.handlePauseSchedule)
-	reg.Handle("POST", "/schedules/{id}/resume", permScheduleWrite, m.handleResumeSchedule)
-	reg.Handle("POST", "/schedules/{id}/run-now", permScheduleWrite, m.handleRunNowSchedule)
+	own.Handle("PATCH", "/schedules/{id}", permScheduleWrite, m.handleUpdateSchedule)
+	own.Handle("DELETE", "/schedules/{id}", permScheduleWrite, m.handleDeleteSchedule)
+	own.Handle("POST", "/schedules/{id}/pause", permScheduleWrite, m.handlePauseSchedule)
+	own.Handle("POST", "/schedules/{id}/resume", permScheduleWrite, m.handleResumeSchedule)
+	own.Handle("POST", "/schedules/{id}/run-now", permScheduleWrite, m.handleRunNowSchedule)
 	reg.Handle("GET", "/schedules/{id}/runs", permScheduleRead, m.handleListScheduleRuns)
 }
+
+// ownScheduleScope is the scope of the routes that change a schedule, so that a person placed in
+// a department keeps schedules as they start sessions: the route names that department as its
+// target (POST /runs does the same), since without a target the engine refuses every write of
+// such a person. Their Scope holds their own schedules and nobody else's, whatever their role
+// (the kind's OwnerLineage). Once a handler has read the schedule through it, or the row it
+// makes is the caller's own, the work runs with the engine's authority (launchConfig): it reads
+// the organization's templates and the schedule's history, which no department holds.
+//
+// Each function that mounts such a route scopes its registrar itself, as runtimeRoutes does:
+// scripts/openapi-op-descriptions reads the texts of the API from the source and does not follow
+// a registrar that another function returns.
+var ownScheduleScope = api.CollectionScopeRef{PrincipalWorkspace: true}
 
 type scheduleDetailResponse struct {
 	Schedule
 	Runs []ScheduleRun `json:"runs"`
+}
+
+type scheduleDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	ID      string `json:"id"`
 }
 
 func decodeScheduleBody(w http.ResponseWriter, r *http.Request, dst any) error {
@@ -62,18 +84,25 @@ func writeScheduleError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeAccountFenceRefusal(w, err) {
 		return
 	}
+	if errors.Is(err, errScheduleStepUp) {
+		writeRunErr(w, r, err)
+		return
+	}
 	var editionErr *api.EditionRequiredError
 	if errors.As(err, &editionErr) {
 		writeJSON(w, http.StatusForbidden, api.EditionRefusalBody(editionErr))
 		return
 	}
-	var re *runErr
-	if errors.As(err, &re) {
-		writeJSON(w, re.status, errorBody(re.msg))
+	var refusal *ScheduleRefusal
+	if errors.As(err, &refusal) {
+		refusal.Write(w)
 		return
 	}
-	if status, _, _ := api.StoreErrorBodyForRequest(r.Context(), err); status >= http.StatusInternalServerError {
-		slog.Warn("sessions: schedule request failed", "method", r.Method, "path", r.URL.Path, "err", redactErr(err))
+	var re *runErr
+	if errors.As(err, &re) {
+		logRunFault(r, re.status, err)
+		writeJSON(w, re.status, errorBody(re.msg))
+		return
 	}
 	writeStoreError(w, r, err)
 }
@@ -95,6 +124,24 @@ func rejectAgentScheduleMutation(w http.ResponseWriter, mc api.ModuleContext) bo
 		return true
 	}
 	return false
+}
+
+// requireScheduleProvider refuses a provider_ref that names no provider profile the caller may
+// start a session with: such a schedule would be saved and every one of its starts refused with
+// «provider profile not found». A profile the caller is not assigned answers the same, so the
+// answer does not tell another person's profile from one that does not exist. An empty reference
+// lets each start choose the caller's profile for the driver, as a start by hand does. The profile
+// is read as that start reads it (launchConfig): a department's Scope holds no row of it.
+func (m *Module) requireScheduleProvider(ctx context.Context, mc api.ModuleContext, ref string) error {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	_, found, err := m.authorizedProfile(launchConfig(ctx), mc, ref)
+	if errors.Is(err, ErrProfileNotFound) || (err == nil && !found) {
+		return badRequest("provider_ref names no provider profile you can start a session with")
+	}
+	return err
 }
 
 func parseScheduleIDParam(r *http.Request) (model.ID, error) {
@@ -136,12 +183,16 @@ func (m *Module) handleCreateSchedule(w http.ResponseWriter, r *http.Request, mc
 	if rejectAgentScheduleMutation(w, mc) {
 		return
 	}
-	var in CreateScheduleInput
+	in := CreateScheduleInput{secretStepUp: stepUpRunErr(r.Context(), mc.Principal)}
 	if err := decodeScheduleBody(w, r, &in); err != nil {
 		writeScheduleError(w, r, err)
 		return
 	}
-	sched, err := m.createSchedule(withRequestStanding(r.Context(), mc.Standing), mc.Tenant, mc.Principal.UserID, mc.Principal.Actor(), mc.Principal.ActorKind(), in)
+	if err := m.requireScheduleProvider(r.Context(), mc, in.ProviderRef); err != nil {
+		writeScheduleError(w, r, err)
+		return
+	}
+	sched, err := m.createSchedule(launchConfig(withRequestStanding(r.Context(), mc.Standing)), mc.Tenant, mc.Principal.UserID, mc.Principal.Actor(), mc.Principal.ActorKind(), in)
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
@@ -170,7 +221,7 @@ func (m *Module) handleGetSchedule(w http.ResponseWriter, r *http.Request, mc ap
 			sched.PreviewNext5 = preview
 		}
 	}
-	runs, _, err := m.listScheduleRuns(r.Context(), mc.Tenant, id, listQuery(r))
+	runs, _, err := m.listScheduleRuns(launchConfig(r.Context()), mc.Tenant, id, listQuery(r))
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
@@ -204,12 +255,19 @@ func (m *Module) handleUpdateSchedule(w http.ResponseWriter, r *http.Request, mc
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 		return
 	}
-	var patch UpdateScheduleInput
+	patch := UpdateScheduleInput{secretStepUp: stepUpRunErr(r.Context(), mc.Principal)}
 	if err := decodeScheduleBody(w, r, &patch); err != nil {
 		writeScheduleError(w, r, err)
 		return
 	}
-	updated, err := m.updateSchedule(r.Context(), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind(), patch)
+	// Only a ref this edit changes: a schedule stored with a bad one stays editable.
+	if patch.ProviderRef != nil && strings.TrimSpace(*patch.ProviderRef) != existing.ProviderRef {
+		if err := m.requireScheduleProvider(r.Context(), mc, *patch.ProviderRef); err != nil {
+			writeScheduleError(w, r, err)
+			return
+		}
+	}
+	updated, err := m.updateSchedule(launchConfig(r.Context()), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind(), patch)
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
@@ -233,11 +291,11 @@ func (m *Module) handleDeleteSchedule(w http.ResponseWriter, r *http.Request, mc
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 		return
 	}
-	if err := m.deleteSchedule(r.Context(), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
+	if err := m.deleteSchedule(launchConfig(r.Context()), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
 		writeScheduleError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id.String()})
+	writeJSON(w, http.StatusOK, scheduleDeletedResponse{Deleted: true, ID: id.String()})
 }
 
 // handlePauseSchedule pauses a recurring session schedule so no further runs fire until resumed.
@@ -256,7 +314,7 @@ func (m *Module) handlePauseSchedule(w http.ResponseWriter, r *http.Request, mc 
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 		return
 	}
-	updated, err := m.pauseSchedule(r.Context(), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind())
+	updated, err := m.pauseSchedule(launchConfig(r.Context()), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
@@ -291,16 +349,20 @@ func (m *Module) handleResumeSchedule(w http.ResponseWriter, r *http.Request, mc
 		writeScheduleError(w, r, rerr)
 		return
 	} else if !active {
-		_ = m.retireScheduleOwner(r.Context(), mc.Tenant, existing.ID, "", m.now())
+		_ = m.retireScheduleOwner(launchConfig(r.Context()), mc.Tenant, existing.ID, "", m.now())
 		writeScheduleError(w, r, conflictErr("schedule cannot be resumed because its owner account was retired"))
 		return
 	}
-	updated, err := m.resumeSchedule(r.Context(), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind())
+	updated, err := m.resumeSchedule(launchConfig(r.Context()), mc.Tenant, id, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	status := http.StatusOK
+	if updated.Approval != nil {
+		status = http.StatusAccepted // It waits for a person's approval and is not active.
+	}
+	writeJSON(w, status, updated)
 }
 
 // handleRunNowSchedule queues an immediate one-off run of a recurring session schedule.
@@ -350,7 +412,7 @@ func (m *Module) handleListScheduleRuns(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 		return
 	}
-	runs, page, err := m.listScheduleRuns(r.Context(), mc.Tenant, id, listQuery(r))
+	runs, page, err := m.listScheduleRuns(launchConfig(r.Context()), mc.Tenant, id, listQuery(r))
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return

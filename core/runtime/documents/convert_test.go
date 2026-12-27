@@ -66,7 +66,7 @@ func TestDocumentConversionIsOfflineAndPreservesOriginal(t *testing.T) {
 	for _, code := range []string{
 		"import socket; socket.socket(); print('escaped')",
 		"print(open(" + `"` + filepath.Join(dir, "secret") + `"` + ").read())",
-		"print('x' * (32*1024*1024+1))",
+		fmt.Sprintf("print('x' * (%d))", MaxBytes+1),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, "secret"), []byte("private"), 0600); err != nil {
 			t.Fatal(err)
@@ -291,4 +291,163 @@ sys.stdout.buffer.write(out.getvalue())`)
 	}
 	t.Log("real helper: three rendered JPEG pages sent to local protocol stand-in; page 3 text returned")
 
+}
+
+func TestConverterAvailabilityAndMissingAction(t *testing.T) {
+	origPython := converterPython
+	origExe := executablePath
+	origEval := evalSymlinks
+	origExists := pathExists
+	defer func() {
+		converterPython = origPython
+		executablePath = origExe
+		evalSymlinks = origEval
+		pathExists = origExists
+	}()
+
+	missing := filepath.Join(t.TempDir(), "missing-python3")
+	converterPython = missing
+	evalSymlinks = func(p string) (string, error) { return p, nil }
+
+	cases := []struct {
+		name    string
+		exe     string
+		present map[string]bool
+		want    []string
+		forbid  []string
+	}{
+		{
+			name:    "deb package install",
+			exe:     "/usr/bin/olivares",
+			present: map[string]bool{"/usr/share/olivares/apparmor/usr.bin.olivares": true},
+			want:    []string{"olivares-documents", "sudo apt install olivares-documents", "container image", "Olivares AI Server"},
+			forbid:  []string{"dnf install"},
+		},
+		{
+			name:    "rpm dnf package install",
+			exe:     "/usr/bin/olivares",
+			present: map[string]bool{"/usr/libexec/olivares-container-hook": true},
+			want:    []string{"olivares-documents", "sudo dnf install olivares-documents", "container image", "Olivares AI Server"},
+			forbid:  []string{"apt install"},
+		},
+		{
+			name:    "rpm zypper package install",
+			exe:     "/usr/bin/olivares",
+			present: map[string]bool{"/usr/libexec/olivares-container-hook": true, "/usr/bin/zypper": true},
+			want:    []string{"olivares-documents", "zypper", "container image", "Olivares AI Server"},
+			forbid:  []string{"apt install", "dnf install"},
+		},
+		{
+			name:    "alpine apk package install",
+			exe:     "/usr/bin/olivares",
+			present: map[string]bool{"/usr/lib/olivares/openrc-load-env.sh": true},
+			want:    []string{"Alpine .apk", "container image", "Olivares AI Server"},
+			forbid:  []string{"apt install", "dnf install", "olivares-documents"},
+		},
+		{
+			name:    "tarball or non-package install",
+			exe:     "/usr/local/bin/olivares",
+			present: map[string]bool{},
+			want:    []string{"this installation does not include the offline document converter", "container image", "Olivares AI Server"},
+			forbid:  []string{"apt install", "dnf install", "olivares-documents"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			executablePath = func() (string, error) { return tc.exe, nil }
+			pathExists = func(p string) bool { return tc.present[p] }
+			if Available() {
+				t.Fatal("Available() = true for missing converter binary")
+			}
+			reason := UnavailableReason()
+			if !strings.Contains(reason, missing) {
+				t.Errorf("UnavailableReason() = %q, missing path %q", reason, missing)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(reason, w) {
+					t.Errorf("UnavailableReason() = %q, missing %q", reason, w)
+				}
+			}
+			for _, f := range tc.forbid {
+				if strings.Contains(reason, f) {
+					t.Errorf("UnavailableReason() = %q, must not contain %q", reason, f)
+				}
+			}
+			_, err := Markdown(t.Context(), "report.csv", []byte("a,b\n1,2\n"))
+			if err == nil {
+				t.Fatal("Markdown() with missing converter succeeded")
+			}
+			if !strings.Contains(err.Error(), "MarkItDown is unavailable for .csv") {
+				t.Errorf("Markdown() error = %q, missing MarkItDown prefix", err.Error())
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("Markdown() error = %q, missing %q", err.Error(), w)
+				}
+			}
+			for _, f := range tc.forbid {
+				if strings.Contains(err.Error(), f) {
+					t.Errorf("Markdown() error = %q, must not contain %q", err.Error(), f)
+				}
+			}
+		})
+	}
+
+	if !strings.Contains(InstallAction, "apt") || !strings.Contains(InstallAction, "dnf") || !strings.Contains(InstallAction, "zypper") {
+		t.Fatalf("InstallAction = %q, want apt, dnf, and zypper", InstallAction)
+	}
+	present := filepath.Join(t.TempDir(), "python3")
+	if err := os.WriteFile(present, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	converterPython = present
+	oldProbe := probeConfinement
+	t.Cleanup(func() { probeConfinement = oldProbe })
+
+	probeConfinement = func() confine.State {
+		return confine.State{Mode: confine.ModeNone, Reason: "Landlock is disabled at boot on this kernel (add landlock to the lsm= list)"}
+	}
+	if Available() {
+		t.Fatal("Available() = true when Landlock is absent")
+	}
+	if got := UnavailableCode(); got != UnavailableCodeConfinementUnavailable {
+		t.Fatalf("UnavailableCode() = %q, want %q", got, UnavailableCodeConfinementUnavailable)
+	}
+	if reason := UnavailableReason(); !strings.Contains(reason, "Landlock is disabled at boot") || strings.Contains(reason, "()") {
+		t.Fatalf("UnavailableReason() when Landlock absent = %q", reason)
+	}
+
+	probeConfinement = func() confine.State {
+		return confine.State{Mode: confine.ModeNone}
+	}
+	if reason := UnavailableReason(); reason == "" || strings.Contains(reason, "()") {
+		t.Fatalf("UnavailableReason() with empty probe reason = %q, must be non-empty without empty ()", reason)
+	}
+	if reason := confinementUnavailableReason(confine.State{Mode: confine.ModeNone}); reason == "" || strings.Contains(reason, "()") {
+		t.Fatalf("confinementUnavailableReason(empty) = %q", reason)
+	}
+
+	for _, abi := range []int{1, 2, 3, 6} {
+		probeConfinement = func() confine.State {
+			return confine.State{Mode: confine.ModeLandlock, ABI: abi}
+		}
+		if !Available() {
+			t.Fatalf("Available() = false for existing converter binary on Landlock ABI %d", abi)
+		}
+		if got := UnavailableReason(); got != "" {
+			t.Fatalf("UnavailableReason() = %q on Landlock ABI %d, want empty", got, abi)
+		}
+	}
+}
+
+func TestConverterWritesNoBytecode(t *testing.T) {
+	oldPython, oldCode := converterPython, helperCode
+	defer func() { converterPython, helperCode = oldPython, oldCode }()
+	converterPython = "/usr/bin/python3"
+	helperCode = `import sys; print(sys.flags.dont_write_bytecode)`
+	md, err := Markdown(t.Context(), "report.csv", []byte("a,b\n"))
+	if err != nil || strings.TrimSpace(string(md)) != "1" {
+		t.Fatalf("the converter may write bytecode beside its sources: %q, %v", md, err)
+	}
 }

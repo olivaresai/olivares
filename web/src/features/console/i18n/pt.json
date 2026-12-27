@@ -125,12 +125,13 @@
     "removeTitle": "Remover a licença?",
     "removeBody": "Isto remove a licença de {{licensee}} e regressa à edição Community. Os seus dados estão intactos; as contas existentes nunca são eliminadas.",
     "removeBodyGeneric": "Isto remove a licença instalada e regressa à edição Community. Os seus dados estão intactos; as contas existentes nunca são eliminadas.",
+    "removeBodyActivated": "Este servidor está ativado com a sua chave, por isso volta a receber a licença dentro de cerca de uma hora. Para terminar a licença aqui, execute sudo olivares deactivate no servidor.",
     "removed": "Licença removida; regressou à edição Community.",
     "removeFailed": "Não foi possível remover a licença.",
     "notice": {
       "expiring": "A licença termina em {{date}}. Este servidor não a renova sozinho: instale antes o ficheiro de licença do período seguinte.",
       "grace": "A prorrogação assinada termina em {{date}}.",
-      "expired": "Licença expirada. Após a prorrogação assinada, novas operações comerciais são recusadas. Os dados, a leitura, a exportação e as proteções de segurança continuam disponíveis.",
+      "expired": "Licença expirada. Após a prorrogação assinada, novas operações comerciais são recusadas e o proxy de inferência para, com os seus guardrails e regras de dados. O que guardou continua a poder ser lido, exportado e eliminado.",
       "noGrace": "Esta licença não concede prorrogação adicional.",
       "review": "Rever licença"
     },
@@ -168,7 +169,7 @@
         "retry": "Nada precisa ser feito: a próxima execução, a cada seis horas, tentará novamente enquanto as atualizações do sistema operacional continuam; o comando tenta agora.",
         "bind": "O servidor não está vinculado à compra: execute o comando com os identificadores mostrados no portal do cliente e aprove lá; o canal será renovado na próxima execução.",
         "way_back": "O serviço de licenças não renova mais o canal deste servidor: a licença terminou ou foi revogada. Renove no portal do cliente ou retorne o servidor ao Olivares AI Community com o comando: se /etc/olivares/olivares.env definir uma licença, remova-a lá primeiro; caso contrário, o repositório público é verificado antes de parar o serviço, a licença é removida, apenas os complementos ativados automaticamente pela licença são desativados (os ativados por um operador permanecem), o pacote Community assume e inicia, e os dados são mantidos.",
-        "inspect": "Não foi possível ler o arquivo de estado registrado do canal licenciado; verifique os registros das unidades para ver a última resposta do canal."
+        "inspect": "O servidor não conseguiu consultar o canal ou ler o respetivo estado registado. Procure a causa nos registos das unidades, corrija-a e inicie novamente o olivares-edition.service."
       },
       "since": "Desde {{date}}.",
       "effect": "As atualizações do Olivares AI vindas do canal de pacotes licenciado param até que ele volte a ser lido. As atualizações do sistema operacional continuam.",
@@ -211,7 +212,8 @@
         "reconnecting": "Reiniciando serviço, reconectando...",
         "preparing": "O servidor prepara o seu armazenamento antes de voltar a responder, o que pode levar vários minutos no primeiro arranque após uma mudança. Esta página continua sozinha quando o servidor responder (aguardando {{elapsed}}).",
         "done": "{{edition}} está ativa neste servidor.",
-        "waitingForRelease": "{{edition}} está ativada, mas o repositório privado de pacotes ainda não contém {{edition}} para a versão que este servidor executa. Nada foi alterado: o Olivares AI Community continua em execução. Quando essa versão for publicada, execute este comando no servidor; o servidor também tenta novamente sempre que a licença é renovada.",
+        "waitingForRelease": "{{edition}} está ativada, mas o repositório privado de pacotes ainda não contém {{edition}} para a versão que este servidor executa. Nada foi alterado: o Olivares AI Community continua em execução. Não é preciso fazer nada agora: quando essa versão for publicada, este servidor fará a mudança sozinho ao renovar a licença. Para mudar antes, depois de publicada, execute este comando no servidor:",
+        "buildPending": "{{edition}} está ativada para este servidor, mas a versão licenciada correspondente à sua imagem ainda não está no volume de dados. O Olivares AI Community continua em execução e o servidor continua tentando sozinho. Sua última resposta:",
         "stopped": {
           "network": "{{edition}} está ativado, mas a última mudança para o seu pacote não conseguiu chegar ao repositório privado de pacotes, ou o repositório não respondeu. Verifique a rede, o proxy e a firewall deste servidor; se estiverem bem, o repositório está indisponível de momento. Depois execute este comando no servidor; não precisa de chave:",
           "signature": "{{edition}} está ativado, mas a última mudança para o seu pacote parou: o gestor de pacotes não conseguiu verificar a assinatura do repositório privado de pacotes. Execute este comando no servidor para tentar de novo; não precisa de chave e mostra a resposta do gestor de pacotes:",
@@ -292,7 +294,7 @@
     "roleChangeTitle": "Alterar a função de {{name}} de {{from}} para {{to}}?",
     "roleChangeConfirm": "Alterar função",
     "roleGains": {
-      "owner": "Um proprietário pode fazer tudo o que um administrador faz, e alterar ou remover outros proprietários.",
+      "owner": "Um proprietário pode fazer tudo o que um administrador faz, e alterar ou remover outros proprietários. Se a pessoa ainda não iniciou sessão, envie-lhe um novo convite ou uma nova palavra-passe temporária: o que recebeu deixa de funcionar.",
       "admin": "Um administrador pode adicionar e remover pessoas, alterar as suas funções e alterar as definições desta organização.",
       "editor": "Um desenvolvedor pode iniciar sessões e trabalhar com ferramentas, o terminal e o Git nas suas pastas.",
       "member": "Um membro pode iniciar sessões e trabalhar com os ficheiros das pastas que lhe são dadas."
@@ -411,7 +413,7 @@
     "inviteLinkBody": "Envie-lhe esta ligação. Expira a {{date}} e só funciona uma vez. Serve para escolher a própria palavra-passe.",
     "copyLink": "Copiar ligação",
     "consentRequiredTitle": "Consentimento necessário",
-    "consentRequiredBody": "{{email}} já tem uma conta. Nada foi alterado: a conta só se junta a esta organização se o respetivo titular consentir.",
+    "consentRequiredBody": "{{email}} já tem uma conta. Nada foi alterado: a conta só se junta a esta organização se o respetivo titular consentir. Se esta organização removeu a pessoa e ela já não consegue iniciar sessão, um superadministrador pode voltar a adicioná-la.",
     "consentRequiredToast": "Consentimento necessário: nada foi alterado.",
     "done": "Concluído"
   },
@@ -448,10 +450,11 @@
     "save": "Guardar configuração",
     "saved": "Configuração de SSO guardada.",
     "savedNotUsable": "Guardado, mas ainda ninguém consegue iniciar sessão com este fornecedor",
+    "withoutTLS": "Este endereço não tem TLS: os dados de início de sessão circulam sem cifra e outros na rede podem lê-los. Use um endereço https://.",
     "domainClaimed": {
       "title": "Este domínio de email já tem uma autoridade de início de sessão",
-      "directoryNamed": "Com {{domain}}, as pessoas já iniciam sessão através do diretório «{{name}}» desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak) e torne-o o único início de sessão da organização para o domínio, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
-      "directory": "Com {{domain}}, as pessoas já iniciam sessão através do diretório desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak) e torne-o o único início de sessão da organização para o domínio, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
+      "directoryNamed": "Com {{domain}}, as pessoas já iniciam sessão através do diretório «{{name}}» desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak), desative o diretório e guarde de novo, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
+      "directory": "Com {{domain}}, as pessoas já iniciam sessão através do diretório desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak), desative o diretório e guarde de novo, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
       "providerNamed": "{{domain}} já é reivindicado pelo fornecedor de identidade «{{name}}» desta organização. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
       "provider": "{{domain}} já é reivindicado por outro fornecedor de identidade desta organização. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
       "otherScope": "{{domain}} já é reivindicado por um fornecedor de identidade de outro âmbito. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
@@ -622,6 +625,8 @@
     "addField": "Adicionar definição",
     "test": "Testar ligação",
     "tested": "Ligação OK.",
+    "checkSettings": "Verificar as definições",
+    "settingsComplete": "As definições estão completas. Nenhum sistema foi contactado.",
     "testUnavailable": "O teste só está disponível para conectores executados no processo; este é validado ao guardar.",
     "save": "Guardar conector",
     "saved": "Conector guardado e aplicado.",
@@ -845,6 +850,7 @@
     },
     "externalId": "ID externo",
     "identityId": "ID de identidade",
+    "identityAdministrator": "Um administrador vincula um agente a uma identidade.",
     "workspace": "Espaço de trabalho",
     "workspaceAdministrator": "Um administrador coloca um agente num departamento.",
     "workspaceNone": "Todo o tenant",
@@ -1098,7 +1104,7 @@
       "mapRoleBody_one": "{{count}} membro atual recebe esta função de imediato, e quem o diretório adicionar mais tarde também a herda.",
       "mapRoleBody_many": "Todos os {{count}} de membros atuais recebem esta função de imediato, e quem o diretório adicionar mais tarde também a herda.",
       "mapRoleBody_other": "Todos os {{count}} membros atuais recebem esta função de imediato, e quem o diretório adicionar mais tarde também a herda.",
-      "roleHint": "Remover o mapeamento só restringe o acesso, pelo que nunca exige autoridade adicional.",
+      "roleHint": "Remover o mapeamento retira essa função aos membros do grupo, pelo que exige uma função pelo menos igual.",
       "roleCeiling": "Não pode atribuir uma função acima da sua categoria. Não se trata de uma permissão em falta — peça a alguém de categoria superior que faça este mapeamento."
     },
     "modelGroups": {
@@ -1404,7 +1410,7 @@
         "denied": "Recusado",
         "bound": "Associado",
         "unbound": "Não associado",
-        "baseline": "Apenas BASE — o motor executa o resolvedor real com um principal nulo, pelo que este é o patamar de recusa por omissão. O que as concessões ou o RBAC deste ator acrescentariam NÃO é simulado.",
+        "baseline": "Isto é o que se aplica a qualquer pessoa. Não inclui o que as funções e permissões próprias desta pessoa acrescentam.",
         "empty": "Introduza uma referência de ator para perguntar ao motor.",
         "kinds": {
           "agent": "agente",
@@ -1462,7 +1468,8 @@
       "workspaces": "A lista de espaços de trabalho está incompleta",
       "agentGroups": "A lista de grupos de agentes está incompleta",
       "agents": "A lista de agentes está incompleta"
-    }
+    },
+    "opensKeyToEveryone": "Isto abre {{key}} a todas as pessoas no servidor."
   },
   "entitlement": {
     "unknown": "desconhecido",

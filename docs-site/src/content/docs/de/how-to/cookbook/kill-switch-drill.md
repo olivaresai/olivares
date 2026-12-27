@@ -1,109 +1,83 @@
 ---
 title: "Rezept: der Estate-Kill-Switch (und wie man ihn übt)"
 description: >-
-  Ein Aufruf stoppt jede governte Actuation im Estate, oder einen einzelnen
-  Agent. Per Design schnell auszulösen; das Wieder-Aktivieren braucht zwei
-  Menschen, und der Vorfall hinterlässt ein Evidence Pack. Übe ihn, bevor du
-  ihn brauchst.
+  Stoppen Sie alle Agenten oder einen einzelnen mit einem Klick. Für den Neustart brauchen Sie
+  zwei weitere Administratoren und eine Nachprüfung. Üben Sie das, bevor Sie es brauchen.
 sidebar:
   order: 5
 ---
 
-**Ziel:** wenn ein Agent in Maschinengeschwindigkeit aus dem Ruder läuft, ihn, oder alles, *jetzt* stoppen, mit einem authentifizierten Aufruf, und den
-Stopp später unter Dual Control wieder aufheben, mit dem gesamten Vorfall im
-Protokoll.
+Ein Administrator kann alle KI-Agenten auf dem Server stoppen, allein und ohne Genehmigung. Für den
+Neustart müssen zwei andere Administratoren zustimmen, und danach prüft eine Person, was geschehen
+ist. Jede Edition enthält den Not-Aus.
 
-Die Asymmetrie ist Absicht: **Auslösen ist schnell** (Admin-Tier, kein
-Genehmigungs-Gate: Ein Notstopp darf niemals in einer Queue warten),
-**Wieder-Aktivieren ist langsam** (zwei verschiedene Menschen, und der Vorfall
-hinterlässt ein Evidenzpaket für die Nachprüfung). Es gibt bewusst kein Break-Glass um den
-Stopp herum: gestoppt *ist* der sichere Zustand.
+<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="Die Seite Not-Aus: die Schaltflächen zum Stoppen eines Agenten oder aller Agenten, die Folgen eines Stopps und die laufenden Sitzungen." />
+<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="Die Seite Not-Aus: die Schaltflächen zum Stoppen eines Agenten oder aller Agenten, die Folgen eines Stopps und die laufenden Sitzungen." />
 
-## Auslösen
+:::caution[Sie brauchen drei Administratorkonten]
+Wer den Neustart anfordert, kann ihn nicht selbst genehmigen, und einen anderen Weg gibt es nicht. Mit
+weniger Konten stoppen Sie stattdessen die Sitzung (`olivares session stop <Name>`), oder Sie legen
+die Konten vorher an. Das geht auch noch nach einem Stopp:
 
-```bash
-# Das gesamte Estate stoppen:
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{"scope_kind":"estate","reason":"runaway agent incident"}'
+```sh
+olivares users create --email '<E-Mail>' --password-file '<Datei>' --member-of '<Organisations-ID>' --role admin
+```
+:::
 
-# Oder einen einzelnen Agent stoppen (per UUID oder External-ID):
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"scope_kind":"agent","scope_ref":"agent:billing-reconciler","reason":"…"}'
+## Was ein Stopp bewirkt
+
+- Offene Sitzungen enden. Ihre Ordner bleiben, wie sie sind.
+- Der Server lehnt jede Aktion eines Agenten ab: Werkzeugaufrufe, MCP-Aufrufe, Zeitpläne, Sprache,
+  Modellaufrufe, Bereitstellungen und die Zustellung von Ereignissen.
+- Die Genehmigungsanfragen von Sitzungen und Agentenaktionen werden abgebrochen. Eine Anfrage, die
+  eine Person außerhalb einer Sitzung gestellt hat, bleibt bestehen.
+- Das signierte Protokoll hält fest, wer wann und warum gestoppt hat.
+
+Die Konsole funktioniert weiter. Ein Stopp gilt für alle Agenten oder für einen Agenten.
+Olivares AI Business kann auch die Sitzungen einer Person, einer Gruppe, eines Anbieters oder eines
+Knotens stoppen.
+
+## Stoppen
+
+1. Solange eine Sitzung arbeitet, zeigt die Leiste am unteren Rand der Konsole **Alle stoppen**. Die
+   Seite **Sicherheit > Not-Aus** bietet immer **Alle Agenten stoppen** und
+   **Einen Agenten stoppen…**.
+2. Geben Sie den Grund an, wenn Zeit dafür ist, und bestätigen Sie.
+
+Ein Skript kann die Agenten mit einem Token stoppen, das die Rolle `admin` hat. In diesem Beispiel ist
+`olivares-ca.crt` [die Zertifizierungsstelle Ihres Servers](/de/how-to/install-on-your-network/#3-der-zertifizierungsstelle-des-servers-vom-zweiten-rechner-aus-vertrauen),
+und die Datei `admin.header` enthält die Zeile `Authorization: Bearer <Token>`:
+
+```sh
+curl --cacert olivares-ca.crt -H @admin.header -H 'Content-Type: application/json' \
+  -d '{"scope_kind":"estate","reason":"Ein Agent löscht Dateien"}' \
+  https://<Name>:8443/v1/m/governance/killswitch
 ```
 
-Was sofort und fail-closed stoppt: die governten **Actuation**-Flächen:
-`claude.tool.use`, `mcp.tool.call`, `deploy.apply`, `deploy.retire`,
-`orchestration.schedule.fire`, `voice.session.open`. Ausstehende
-Actuation-Genehmigungen im Geltungsbereich werden **in derselben Transaktion
-storniert**, sodass nichts Genehmigtes-aber-noch-nicht-Ausgeführtes nach dem
-Stopp durchrutscht.
+Für einen einzelnen Agenten senden Sie `"scope_kind":"agent"` und die ID des Agenten in `"scope_ref"`.
+Die API verlangt einen Grund. Sie antwortet mit `409`, wenn derselbe Stopp schon aktiv ist. Was gerade
+gestoppt ist, zeigt `olivares governance killswitch state`.
 
-Was bewusst *nicht* stoppt: Observation und die Governance selbst (Findings,
-Identitäts-Lebenszyklus, Compliance): Du kannst auch im gestoppten Zustand
-weiterhin sehen und governen. Das erneute Auslösen eines bereits gestoppten
-Geltungsbereichs liefert `409` (es ist idempotent auf dem Scope, kein Stack).
+## Neu starten
 
-```bash
-# Live-Posture — ist gerade irgendetwas gestoppt?
-curl -ks "$BASE/v1/m/governance/killswitch/state" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT"
-```
+1. Suchen Sie den Stopp unter **Sicherheit > Not-Aus** im **Verlauf**, wählen Sie **Wiederfreigeben**
+   und dann **Wiederfreigabe anfordern**.
+2. Zwei andere Administratoren genehmigen die Anfrage unter **Regeln > Genehmigungen**.
+3. Wählen Sie **Status prüfen**. Die Agenten können wieder arbeiten. Eine beendete Sitzung bleibt
+   beendet, bis jemand sie fortsetzt.
+4. Eine Person, die weder gestoppt noch den Neustart angefordert oder abgeschlossen hat, wählt
+   **Nachprüfen** und schreibt auf, was geschehen ist. Das kann einer der beiden Genehmigenden sein.
+   Bis dahin können Sie erneut stoppen, aber nicht erneut starten.
 
-Guardian-Regeln können denselben Stopp automatisch auslösen (`stop_agent` /
-`stop_estate` Aktionen), wenn eine Containment-Regel feuert: Der Auto-Pfad und
-der menschliche Pfad sind dasselbe Gate, und ein Auto-Stopp emittiert ein
-CRITICAL-Finding.
+**Nachweispaket herunterladen** speichert den Vorfall in einer Datei: den Stopp, die abgebrochenen
+Anfragen, die beiden Genehmigungen und die Einträge des Protokolls.
 
-## Wieder-Aktivieren (Dual Control)
+## Üben
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/reenable" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"reason":"root cause fixed: …"}'
-```
+Tun Sie das an einem ruhigen Tag, zum Beispiel einmal im Quartal:
 
-Dies **öffnet eine Genehmigung**, hebt den Stopp niemals direkt auf. Die Aktion
-ist als CRITICAL vorklassifiziert: **zwei verschiedene menschliche Approver**,
-starke (AAL3-)Authentifizierung pro Entscheidung, und die
-Zwei-Menschen-Untergrenze ist strukturell, in der Transaktion durchgesetzt,
-selbst wenn eine Genehmigungs-Policy versucht, den Tier herabzustufen. Der
-Anfragende kann kein Entscheidender sein; eine abgelehnte oder abgelaufene
-Anfrage öffnet ein frisches Quorum.
-
-Nach dem Wieder-Aktivieren schließt ein **Post-Review** durch noch einen
-weiteren Menschen (verschieden vom Auslösenden, vom Anfragenden *und* von den
-Wieder-Aktivierenden) den Vorfall ab; bis er festgehalten ist, kann derselbe
-Geltungsbereich nicht erneut ohne Review gestoppt-und-wieder-aktiviert werden:
-
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/review" … 
-curl -ks "$BASE/v1/m/governance/killswitch/$STOP_ID/evidence"   # das Evidence Pack
-```
-
-Der Evidence-Endpunkt liefert das Pack des Vorfalls (den Stopp, die
-stornierten Genehmigungen, die Entscheidungen und die Spur) bereit für den
-Auditor.
-
-## Die Konsole
-
-**Kill switch** im Bereich Management ist die Ein-Klick-Variante desselben
-Gates, mit dem Live-Zustand und dem Wieder-Aktivierungs-Flow:
-
-<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="Die Kill-switch-Konsolenansicht: Estate-Zustand und Verlauf pro Stopp." />
-<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="Die Kill-switch-Konsolenansicht: Estate-Zustand und Verlauf pro Stopp." />
-
-## Übe ihn
-
-Ein Kill-Switch, den du nie gezogen hast, ist eine Hypothese. Quartalsweise, in
-einem Wartungsfenster:
-
-1. Löse einen **agent-scoped** Stopp auf einem Agent mit geringem Risiko aus;
-   verifiziere, dass seine Tool-Calls verweigern und das Finding feuert.
-2. Gehe das Wieder-Aktivieren durch: zwei Approver, Post-Review, Evidence Pack
-   gezogen und archiviert.
-3. Stoppe die Zeit der Schleife von Anfang bis Ende: Diese Zahl ist deine
-   reale Containment-Latenz, und die Übung hinterlässt eine vollständige
-   Ledger-Spur als Beleg dafür.
+1. Stoppen Sie einen Agenten, der nichts Wichtiges tut. Prüfen Sie, dass sein nächster Werkzeugaufruf
+   abgelehnt wird.
+2. Starten Sie ihn mit zwei anderen Administratoren neu und schreiben Sie die Nachprüfung.
+3. Speichern Sie das Nachweispaket. Führen Sie dann `olivares audit verify` aus, um zu prüfen, dass das
+   Protokoll unversehrt ist.

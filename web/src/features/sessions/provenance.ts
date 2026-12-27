@@ -149,21 +149,29 @@ export function runAwaitedApproval(run: RunDTO): string | undefined {
   return isLiveRun(run) ? run.pending_approval_ref || undefined : undefined
 }
 
-/** Whether `principal` is the signed-in person who launched this live run and the
- * run waits on a live tool approval (`pending_approval_ref`). Matches the backend
+/** Whether `principal` is the signed-in person who launched this run and it waits on a
+ * request of their own session: a live tool approval (`pending_approval_ref`), or the
+ * start one of their sessions made in another folder (the `approval_ref` of a held
+ * launch that is not `critical`). Matches the backend
  * member approval door (`modules/governance/governance.go` `HandleMember` and
  * `approval_read.go` `launcherRequest`), which admits a session's launcher to read
- * and decide their own session's tool requests without holding org-wide
- * `governance:approval:read`. Held launch approvals (`approval_ref`) and resume
- * approvals (`resume_approval_ref`) are not tool requests and stay gated on
+ * and decide their own session's requests without holding org-wide
+ * `governance:approval:read`. Held `critical` launch approvals and resume
+ * approvals (`resume_approval_ref`) are not such requests and stay gated on
  * `governance:approval:read`. */
 export function runHasOwnPendingApproval(
-  run: Pick<RunDTO, 'state' | 'pending_approval_ref' | 'acts_for'>,
+  run: Pick<
+    RunDTO,
+    'state' | 'pending_approval_ref' | 'approval_ref' | 'critical' | 'acts_for'
+  >,
   principal: { kind?: string; user_id?: string } | null | undefined,
 ): boolean {
+  const asks =
+    run.state === 'waiting_approval'
+      ? !!run.approval_ref && run.critical === false
+      : LIVE_RUN_STATES.includes(run.state) && !!run.pending_approval_ref
   return (
-    LIVE_RUN_STATES.includes(run.state) &&
-    !!run.pending_approval_ref &&
+    asks &&
     principal?.kind === 'user' &&
     !!principal.user_id &&
     run.acts_for?.kind === 'user' &&
@@ -174,14 +182,28 @@ export function runHasOwnPendingApproval(
 const ENGINE_STOPPED_REASON =
   'the engine stopped; resume the session to continue'
 const ENGINE_DIED_REASON = 'the engine died; resume the session to continue'
+const APPROVAL_CUT_DETAIL =
+  'a tool call was waiting for human approval: the request was cut and closed, not approved'
 
 /** True while a stopped run carries the engine's own restart-resume marker. */
 export function isEngineStoppedRun(run: RunDTO): boolean {
   if (run.state !== 'stopped') return false
   const reason = run.reason ?? ''
   return (
-    reason === ENGINE_STOPPED_REASON || reason.startsWith(ENGINE_DIED_REASON)
+    reason === ENGINE_STOPPED_REASON ||
+    reason === `${ENGINE_STOPPED_REASON}; ${APPROVAL_CUT_DETAIL}` ||
+    reason.startsWith(ENGINE_DIED_REASON)
   )
+}
+
+/** A restart closed the approval request the run's cut turn waited on: true from the
+ * engine's stop until the person's next turn after the resume. */
+export function restartClosedApproval(run: RunDTO): boolean {
+  if (!run.reason?.includes(APPROVAL_CUT_DETAIL)) return false
+  return run.state === 'stopped'
+    ? isEngineStoppedRun(run)
+    : LIVE_RUN_STATES.includes(run.state) &&
+        run.last_turn?.source === 'continuation'
 }
 
 /**

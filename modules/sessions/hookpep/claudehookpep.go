@@ -275,7 +275,7 @@ func (d *Decider) Handler(sessionMCP http.Handler) http.Handler {
 	pep := claude.NewHookPEP(d, claudeHookAuditor{log: d.Log, decider: d}, time.Now)
 
 	mux := http.NewServeMux()
-	mux.Handle("/", d.withHookProof(pep))
+	mux.Handle("/", d.withHookProof(d.withToolHook(pep)))
 	// Reuse the existing local session edge. The same handler is mounted on the
 	// public API; neither edge creates an issuer, registry or child listener.
 	if sessionMCP != nil {
@@ -319,9 +319,11 @@ type KillSwitchGuard interface {
 	KillSwitchState(ctx context.Context, tenant model.TenantID) (governance.StopState, error)
 }
 
-// NHIEnforcer reports whether an agent's bound NHI is blocked by its lifecycle.
+// NHIEnforcer reports whether an agent's bound NHI is blocked by its lifecycle, and
+// why nothing may act under the agent's name any more ("is offboarded").
 type NHIEnforcer interface {
 	NHIEnforcementForAgentRef(ctx context.Context, tenant model.TenantID, agentRef string) (blocked bool, reason string, err error)
+	AgentStopped(ctx context.Context, tenant model.TenantID, agentRef string) (why string, err error)
 }
 
 // ContentInspector is the hooks-hardening content firewall.
@@ -368,7 +370,10 @@ type Decider struct {
 	Stops       KillSwitchGuard // nil ⇒ no kill-switch gate (boot always wires it)
 	// StopDeny records throttled tamper-evident deny evidence (nil ⇒ not recorded).
 	StopDeny func(ctx context.Context, tenant model.TenantID, stopID model.ID, surface, subject, actor string)
-	Store    store.Store // terminal allow/deny evidence ledger
+	// Suspended is the circuit breaker's answer about the agent or the session the credential
+	// proves; nil suspends nobody.
+	Suspended sessions.TurnSuspended
+	Store     store.Store // terminal allow/deny evidence ledger
 	// SubjectRef is the bridge's plan-bound subject_ref encoding (nil ⇒ no session review).
 	SubjectRef func(subjectRef, planHash string) string
 
@@ -379,6 +384,11 @@ type Decider struct {
 	// SessionDecision counts a governed tool-call decision against its run's denial budget
 	// (sessions.Module.RecordToolDecision). nil ⇒ no budget. It never changes the verdict.
 	SessionDecision func(principal auth.Principal, denied bool, reason string, budget sessions.DenialBudget) error
+
+	// ToolHook tells the session which tool call its command hook asks about and what it is
+	// answered: the session gives Claude Code the same decision through a second hook
+	// (sessions.Module.BeginToolHook). nil, in a test of the decision alone, tells nobody.
+	ToolHook func(ctx context.Context, tenant model.TenantID, runRef string, payload []byte) (context.Context, func(answer []byte))
 
 	// Inspector is the OPTIONAL commercial hooks-hardening DLP firewall (enterprise/hookhardening). nil in the default AGPL build ⇒ no deep tool_input
 	// inspection (the PEP behaves exactly as before — no rug-pull); under -tags enterprise
@@ -503,19 +513,23 @@ func (d *Decider) Decide(ctx context.Context, in claude.HookDecisionInput, beare
 	toolSpan := d.startToolSpan(authErr, scope, in)
 	defer toolSpan.End()
 
-	// A launched session's resolve refuses its bearer once a stop scopes it, so
-	// no tenant would resolve while deciding. Its server-side scope still names
-	// the tenant and the agent: the stop is then the reason and leaves its
-	// evidence. An unreadable stop state keeps the ordinary refusal; both deny.
+	// A launched session's resolve refuses its bearer once a stop scopes it, or
+	// once somebody stopped its agent, so no tenant would resolve while deciding.
+	// Its server-side scope still names the tenant and the agent: the stop is then
+	// the reason and leaves its evidence. An unreadable stop state keeps the
+	// ordinary refusal; both deny.
 	var res claude.HookDecisionResult
 	var tenant model.TenantID
 	var shadow *shadowVerdict
 	stopped := false
-	answer := &humanAnswer{}
-	ctx = context.WithValue(ctx, humanAnswerKey{}, answer)
-	if authErr != nil && !scope.TenantID.IsZero() && d.Stops != nil && claude.HookEnforcementFor(in.Event).Enforceable {
-		actor := "session:" + scope.SessionRef
-		reason, err := d.stopReason(ctx, scope.TenantID, scope.AgentRef, in, actor)
+	refused := &refusal{}
+	ctx = context.WithValue(ctx, refusalKey{}, refused)
+	if authErr != nil && claude.HookEnforcementFor(in.Event).Enforceable {
+		actor := ""
+		if scope.SessionRef != "" {
+			actor = "session:" + scope.SessionRef
+		}
+		reason, err := d.refusedFor(ctx, scope, in, actor, authErr)
 		if err == nil && reason != "" {
 			res, tenant, stopped = deny(reason, actor, TierUnknown, ""), scope.TenantID, true
 		} else if err != nil && d.Log != nil {
@@ -573,10 +587,35 @@ func (d *Decider) Decide(ctx context.Context, in claude.HookDecisionInput, beare
 	// anchor and after `out` is final, so a slow, full or absent bus can never turn
 	// an allow into a deny or the other way round — the verdict is already decided
 	// and already recorded before anything is published.
-	d.publishDecisionSignal(ctx, tenant, in, out.Permission == claude.DecisionAllow, out.Reason)
-	d.countSessionDecision(tenant, principal, authErr, in, out, answer)
+	d.publishDecisionSignal(ctx, tenant, in, principal, refused, out.Permission == claude.DecisionAllow, out.Reason)
+	d.countSessionDecision(tenant, principal, authErr, in, out, refused)
 	toolSpan.SetDecision(out.Permission)
 	return out, nil
+}
+
+// refusedFor is what stopped the caller whose credential authErr refused: the stop of the agent
+// that a token was issued to, an emergency stop that scopes the session, or the stop of the agent
+// that the session ran as. It is "" for any other refusal.
+func (d *Decider) refusedFor(ctx context.Context, scope auth.SessionScope, in claude.HookDecisionInput, actor string, authErr error) (string, error) {
+	if _, why := auth.StoppedAgent(authErr); why != "" {
+		return "the agent " + why, nil
+	}
+	if scope.TenantID.IsZero() {
+		return "", nil
+	}
+	if d.Stops != nil {
+		if reason, err := d.stopReason(ctx, scope.TenantID, scope.AgentRef, in, actor); err != nil || reason != "" {
+			return reason, err
+		}
+	}
+	if d.NHIEnforcer == nil {
+		return "", nil
+	}
+	why, err := d.NHIEnforcer.AgentStopped(ctx, scope.TenantID, scope.AgentRef)
+	if err != nil || why == "" {
+		return "", err
+	}
+	return "the agent " + why, nil
 }
 
 // stopReason names the active stop (estate-wide or agentRef's) that scopes a
@@ -739,13 +778,24 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 		return deny("firm identity required by policy but attribution is "+tier+"", actor, tier, version), tenant, nil, nil
 	}
 
-	// 3b. NHI-lifecycle deny gate: when the tenant opts in, deny a tool-call by an
-	//     agent whose bound NHI is BLOCKED (stale-escalated past its window, or offboarded)
-	//     — the offboarding cascade and the staleness block reaching the actuation surface.
+	// 3b. NHI-lifecycle deny gate: an agent that somebody stopped makes no tool-call. The
+	//     credential that proves one is refused where it is authenticated (refusedFor says why), so
+	//     only a declared agent is asked about here. When the tenant opts in, deny also a
+	//     tool-call by an agent whose bound NHI is BLOCKED (stale-escalated past its window) —
+	//     the staleness block reaching the actuation surface.
 	//     Fail-closed on a lookup error, consistent with the governed PEP's posture; a clean
 	//     "not blocked" (or an unmanaged/unresolvable agent) proceeds, so it never breaks
 	//     day-1 operations. The agent is the credential's; the declared hint stands in only
 	//     when the credential binds none (hookAgent.restrictRef).
+	if agentRef := agent.restrictRef(); d.NHIEnforcer != nil && agentRef != "" && agentRef != agent.proven {
+		why, nerr := d.NHIEnforcer.AgentStopped(ctx, tenant, agentRef)
+		if nerr != nil {
+			return deny("NHI lifecycle enforcement check failed (deny-closed)", actor, tier, version), tenant, nil, nil
+		}
+		if why != "" {
+			return deny("the agent "+why, actor, tier, version), tenant, nil, nil
+		}
+	}
 	if agentRef := agent.restrictRef(); rt.enforceNHI && d.NHIEnforcer != nil && agentRef != "" {
 		blocked, why, nerr := d.NHIEnforcer.NHIEnforcementForAgentRef(ctx, tenant, agentRef)
 		if nerr != nil {
@@ -782,6 +832,16 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 		}
 	}
 
+	// 3d. Circuit breaker: an agent it suspended, or a session it suspended, calls no tool, so a
+	//     turn that is already running stops acting and starts no other session. It is asked about
+	//     whom the credential proves and never about a declared agent: declaring one would take a
+	//     session out of its own suspension.
+	if d.Suspended != nil && authErr == nil {
+		if reason := d.Suspended(ctx, tenant, agent.proven, principal.SessionIdentity); reason != "" {
+			return deny(reason, actor, tier, version), tenant, nil, nil
+		}
+	}
+
 	// 4. Disposition from the governed policy. A matching rule wins; with NO rule the default
 	//    is event-class-aware (2026-06-19 D3): a classic permission gate
 	//    (PreToolUse/PermissionRequest/UNKNOWN) honors the operator's policy default
@@ -804,6 +864,9 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 	// An authored or invariant review requirement cannot become a standing
 	// session grant merely because the launch preset also asks for review.
 	disp.perRequestReview = disp.decision == claude.DecisionAsk
+	// A written rule's refusal stays that rule's when the launch preset below takes it out of
+	// observe: the class it leaves behind says what may be shadowed, not who refused.
+	ruled := disp.decision == claude.DecisionDeny && disp.class == auth.ClassPolicy
 
 	// The person's launch preset can only restrict the tenant disposition. It is
 	// bound to the engine's credential, never supplied by the hook payload.
@@ -844,6 +907,9 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 			if observe && class == auth.ClassPolicy {
 				recordShadow(claude.DecisionDeny, ShadowSourcePDP, full)
 			} else {
+				if class == auth.ClassPolicy {
+					refusedByPolicy(ctx)
+				}
 				return deny(full, actor, tier, version), tenant, nil, nil
 			}
 		}
@@ -859,6 +925,9 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 			if observe && class == auth.ClassPolicy {
 				recordShadow(claude.DecisionDeny, ShadowSourceScoped, full)
 			} else {
+				if class == auth.ClassPolicy {
+					refusedByPolicy(ctx)
+				}
 				return deny(full, actor, tier, version), tenant, nil, nil
 			}
 		}
@@ -909,6 +978,9 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 			// Business deny shadowed: record and fall through to the shadow tail (clean allow).
 			recordShadow(claude.DecisionDeny, firstNonEmptyStr(disp.source, ShadowSourceLocalRule), firstNonEmptyStr(disp.reason, "blocked by Olivares governance policy"))
 		} else {
+			if ruled {
+				refusedByPolicy(ctx)
+			}
 			return deny(firstNonEmptyStr(disp.reason, "blocked by Olivares governance policy"), actor, tier, version), tenant, nil, nil
 		}
 
@@ -935,7 +1007,7 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 			if principal.SessionIdentity != "" {
 				res = d.gateViaSessionApproval(ctx, tenant, principal, in, disp, actor, tier, version)
 			} else {
-				res = d.gateViaHITL(ctx, tenant, in, disp, actor, tier, version)
+				res = d.gateViaHITL(ctx, tenant, principal, in, disp, actor, tier, version)
 			}
 			if res.Permission != claude.DecisionAllow {
 				shadow = nil
@@ -1382,13 +1454,20 @@ func (a hookAgent) contradicted() bool {
 }
 
 // gateViaHITL opens/finds a governed approval bound to the plan hash and maps its status.
-func (d *Decider) gateViaHITL(ctx context.Context, tenant model.TenantID, in claude.HookDecisionInput, disp hookDisposition, actor, tier, version string) claude.HookDecisionResult {
+func (d *Decider) gateViaHITL(ctx context.Context, tenant model.TenantID, principal auth.Principal, in claude.HookDecisionInput, disp hookDisposition, actor, tier, version string) claude.HookDecisionResult {
 	if d.Bridge == nil {
 		return deny("human approval required but the HITL bridge is not wired (deny-closed)", actor, tier, version)
 	}
-	subjectRef := in.ResourceRef
+	// The approval is kept, so it names what the ledger names: a shell command by its program,
+	// not by the words a rule compares, which can hold a piece of a value. The plan hash still
+	// binds it to this exact call.
+	_, subjectRef, _ := in.ObservedResource()
 	if subjectRef == "" {
 		subjectRef = in.Tool
+	}
+	reason := "Claude Code tool-call requires human approval: " + in.Tool + " (" + in.ResourceKind + ")"
+	if in.ResourceKind == ResourceKindShell {
+		reason += ": " + subjectRef // "Bash (shell)" alone does not say what would run
 	}
 	// F-02 single-use: a human approval authorizes ONE execution, not a 24h-reusable
 	// pass. The consumer is the tool_use_id ONLY when the call carries one: the sole
@@ -1399,8 +1478,8 @@ func (d *Decider) gateViaHITL(ctx context.Context, tenant model.TenantID, in cla
 	// mints a fresh nonce and a transport-id-less retry needs a new human decision.
 	a, err := effectgate.Gate(ctx, d.Bridge, effectgate.GatedEffect{
 		Tenant: tenant, Action: ActionCapability, SubjectKind: "claude.tool", SubjectRef: subjectRef, PlanHash: in.PlanHash,
-		Reason:      "Claude Code tool-call requires human approval: " + in.Tool + " (" + in.ResourceKind + ")",
-		RequestedBy: actor, Consumer: strings.TrimSpace(in.ToolUseID), PolicyVersion: version,
+		Reason:      reason,
+		RequestedBy: actor, Person: principal.Person(), Consumer: strings.TrimSpace(in.ToolUseID), PolicyVersion: version,
 	})
 	switch {
 	case a.Failed == effectgate.Spend:

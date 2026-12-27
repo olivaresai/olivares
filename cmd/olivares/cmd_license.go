@@ -155,6 +155,7 @@ func licenseInstallCmd() *cobra.Command {
 			// read its license.
 			path := licenseDataDirPath(dir)
 			var replaced string
+			rang := time.Now()
 			werr := writeIntoDataDir(cmd, dir, func() error {
 				// EnsureDataDir: this directory ends up holding the license next to the
 				// signing keys, so it carries its own VCS exclusion.
@@ -223,7 +224,11 @@ func licenseInstallCmd() *cobra.Command {
 			if status == license.StatusExpired {
 				fmt.Fprintln(cmd.ErrOrStderr(), "note: this license is EXPIRED — it installs but lifts nothing until renewed.")
 			}
+			reportEditionSwitch(cmd.Context(), cmd.ErrOrStderr(), dir, rang)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Apply to a running engine WITHOUT a restart: kill -HUP <pid>, or POST /v1/console/runtime/reload, or the console. It also loads on next start.")
+			if ed := lic.Edition(status); thisEdition.freshInstallModules != nil && ed != license.EditionCommunity {
+				fmt.Fprintf(cmd.ErrOrStderr(), "The server then turns on the modules %s runs by default; `olivares modules ls` lists them.\n", editionTitle(ed))
+			}
 			return nil
 		},
 	}
@@ -326,6 +331,9 @@ func licenseUninstallCmd() *cobra.Command {
 			"It REFUSES while a --license/OLIVARES_LICENSE* override is active, exactly as the console does:\n" +
 			"removing the file would leave that source still supplying a license, so the command would look\n" +
 			"like it worked and change nothing.\n\n" +
+			"On a server activated with its key (`olivares activate`) the removal does not last: the server\n" +
+			"renews its license by itself and gets it again at its next check. `olivares deactivate` ends the\n" +
+			"license there.\n\n" +
 			"Removing a license that is not there is not an error — it reports that there was none.",
 		Example:      "  olivares license uninstall --data-dir /var/lib/olivares --yes",
 		Args:         cobra.NoArgs,
@@ -362,8 +370,25 @@ func licenseUninstallCmd() *cobra.Command {
 				kr = license.Keyring{}
 			}
 			describing := describeInstalledLicense(path, kr)
+			after := "the deployment reverts to the community edition on the next reload"
+			next := "Apply to a running engine WITHOUT a restart: kill -HUP <pid>, or POST /v1/console/runtime/reload, or the console."
+			activated := keyActivatedHere(dir)
+			if activated {
+				// The engine renews a missing license at its next check, and at once when it reloads: that advice would
+				// bring it back. Only `olivares deactivate` ends it.
+				end := "`sudo olivares deactivate --data-dir " + shellQuote(dir) + "`"
+				after = "this server is activated with its key and gets its license again within about an hour; " + end + " ends it"
+				next = "This server is activated with its key, so it gets its license again from the license service: within about an hour, " +
+					"or as soon as it reloads or restarts. To end the license on this server, run " + end + "."
+			}
 			if _, serr := os.Stat(path); errors.Is(serr, fs.ErrNotExist) {
-				return renderReportOut(cmd, map[string]any{"removed": false, "path": path, "note": "no license is installed here"})
+				if err := renderReportOut(cmd, map[string]any{"removed": false, "path": path, "note": "no license is installed here"}); err != nil {
+					return err
+				}
+				if activated {
+					fmt.Fprintln(cmd.ErrOrStderr(), next)
+				}
+				return nil
 			}
 			// The absence of a license is quiet by nature, so make the decision loud —
 			// the same rule `sources rm` follows.
@@ -371,11 +396,12 @@ func licenseUninstallCmd() *cobra.Command {
 			if describing != "" {
 				what = "remove the installed license for " + describing
 			}
-			if err := confirmDestructive(cmd, yes, what+" (the deployment reverts to the community edition on the next reload)"); err != nil {
+			if err := confirmDestructive(cmd, yes, what+" ("+after+")"); err != nil {
 				return err
 			}
 			// The removal is signaled by a file the engine reads (public/license.changed):
 			// run by root, it is given to the engine's account like every other write.
+			rang := time.Now()
 			if err := writeIntoDataDir(cmd, dir, func() error {
 				if err := changeInstalledLicense(ctx, dir, "", waitingNote(cmd.ErrOrStderr())); err != nil {
 					return fmt.Errorf("remove license %q: %w", path, err)
@@ -410,11 +436,12 @@ func licenseUninstallCmd() *cobra.Command {
 			if s := licenseKeptSentence(released, dir); s != "" {
 				fmt.Fprintln(cmd.ErrOrStderr(), s)
 			}
+			reportEditionSwitch(ctx, cmd.ErrOrStderr(), dir, rang)
+			fmt.Fprintln(cmd.ErrOrStderr(), next)
 			if relErr != nil {
 				return exitcode.New(exitcode.Degraded, fmt.Errorf("the license was removed, but the add-ons the license turned on by itself could not be turned off (%w); "+
 					"Olivares AI Community refuses to start while they are on: turn them off with %s", relErr, enterpriseDisableCommand([]string{"full"}, dir)))
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), "Apply to a running engine WITHOUT a restart: kill -HUP <pid>, or POST /v1/console/runtime/reload, or the console.")
 			return nil
 		},
 	}
@@ -576,7 +603,9 @@ func licenseStatusCmd() *cobra.Command {
 					}
 					if by := licenseRenewedBy(lic, status, src, dir); by != "" {
 						result["renewed_by"] = by
-						result["renewal_note"] = license.RenewedByNote(by, lic.Term())
+						if result["renewal"] != license.RenewalRefused { // «nothing to do» is not true of a refused renewal
+							result["renewal_note"] = license.RenewedByNote(by, lic.Term())
+						}
 					}
 				}
 			}
@@ -892,6 +921,10 @@ func writeKeyFile(path string, data []byte, mode os.FileMode, force bool, what s
 			_ = os.Remove(path) // best-effort cleanup of a partially written artifact
 			return werr
 		}
+		if serr := secure.SyncFile(f); serr != nil {
+			discard()
+			return serr
+		}
 		if cerr := f.Close(); cerr != nil {
 			_ = os.Remove(path)
 			return cerr
@@ -901,6 +934,10 @@ func writeKeyFile(path string, data []byte, mode os.FileMode, force bool, what s
 			// by this branch.
 			_ = os.Remove(path)
 			return aerr
+		}
+		// Its name too: a power cut must not take a key this command said it wrote.
+		if derr := secure.SyncDir(filepath.Dir(path)); derr != nil && !errors.Is(derr, fs.ErrPermission) {
+			return fmt.Errorf("sync directory of %s: %w", path, derr)
 		}
 		return nil
 	}

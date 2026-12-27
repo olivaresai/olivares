@@ -45,8 +45,9 @@ const selectClass =
 const DEFAULT_AUTHENTICATION = { source: 'provider_account_home', provider: '' }
 
 /**
- * ProfileCreateDialog — registers a provider profile for homes that ALREADY EXIST on
- * this node's execution environment. The browser sends a driver key, homes,
+ * ProfileCreateDialog — registers a provider profile on this node's execution
+ * environment, on homes the server makes or, for an administrator of the
+ * organization, on homes that ALREADY EXIST there. The browser sends a driver key, homes,
  * label and explicit authentication references: the server canonicalises and validates the paths on the
  * node that owns them (absolute, symlinks resolved, existing, a directory), never
  * creates a missing home, installs nothing and logs nothing in. No environment_ref
@@ -87,6 +88,9 @@ function ProfileCreateForm({
   const [userHome, setUserHome] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [authentication, setAuthentication] = useState(DEFAULT_AUTHENTICATION)
+  // Only an administrator of the organization names a profile's folders (the server
+  // answers 403 to anyone else); without them the server makes the profile's own.
+  const mayNameHomes = can('sessions:profile:admin')
   const providers = useProfileProviders(
     driver,
     open && authentication.source === 'managed_injection',
@@ -114,8 +118,9 @@ function ProfileCreateForm({
       const name = displayName.trim()
       const body: CreateProfileRequest = {
         driver: driver.trim(),
-        config_home: configHome.trim(),
-        user_home: userHome.trim(),
+        ...(mayNameHomes
+          ? { config_home: configHome.trim(), user_home: userHome.trim() }
+          : {}),
         ...(name ? { display_name: name } : {}),
         ...(authentication.source
           ? { auth_source: authentication.source }
@@ -143,15 +148,19 @@ function ProfileCreateForm({
     authentication.source === 'managed_injection'
   const homesNamed = configHome.trim() !== '' && userHome.trim() !== ''
   const homesEmpty = configHome.trim() === '' && userHome.trim() === ''
-  const homesReady = homesNamed || (homesOptional && homesEmpty)
+  const homesReady = mayNameHomes
+    ? homesNamed || (homesOptional && homesEmpty)
+    : homesOptional
   const ready = driver.trim() !== '' && homesReady && bindingReady
   // What keeps Register disabled, said next to it rather than left to be guessed.
   const missing = !bindingReady
     ? t('profiles.create.missingProvider')
     : !homesReady
-      ? homesOptional
-        ? t('profiles.create.missingHomesOrNone')
-        : t('profiles.create.missingHomes')
+      ? !mayNameHomes
+        ? t('profiles.create.missingSource')
+        : homesOptional
+          ? t('profiles.create.missingHomesOrNone')
+          : t('profiles.create.missingHomes')
       : null
 
   const onSubmit = (e: FormEvent) => {
@@ -168,7 +177,9 @@ function ProfileCreateForm({
         <DialogHeader>
           <DialogTitle>{t('profiles.create.title')}</DialogTitle>
           <DialogDescription>
-            {t('profiles.create.description')}
+            {mayNameHomes
+              ? t('profiles.create.description')
+              : t('profiles.create.homesMade')}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex flex-col gap-3">
@@ -196,37 +207,41 @@ function ProfileCreateForm({
             providers={providers}
             disabled={create.isPending}
           />
-          {homesOptional && (
-            <p className="text-caption text-muted-foreground">
-              {authentication.source === 'managed_injection'
-                ? t('profiles.create.homesOptionalManaged')
-                : t('profiles.create.homesOptional')}
-            </p>
+          {mayNameHomes && (
+            <>
+              {homesOptional && (
+                <p className="text-caption text-muted-foreground">
+                  {authentication.source === 'managed_injection'
+                    ? t('profiles.create.homesOptionalManaged')
+                    : t('profiles.create.homesOptional')}
+                </p>
+              )}
+              <Field
+                label={t('profiles.create.configHome')}
+                description={t('profiles.create.configHomeHint')}
+              >
+                <Input
+                  value={configHome}
+                  onChange={(e) => setConfigHome(e.target.value)}
+                  placeholder={t('profiles.create.configHomePlaceholder')}
+                  autoComplete="off"
+                  mono
+                />
+              </Field>
+              <Field
+                label={t('profiles.create.userHome')}
+                description={t('profiles.create.userHomeHint')}
+              >
+                <Input
+                  value={userHome}
+                  onChange={(e) => setUserHome(e.target.value)}
+                  placeholder={t('profiles.create.userHomePlaceholder')}
+                  autoComplete="off"
+                  mono
+                />
+              </Field>
+            </>
           )}
-          <Field
-            label={t('profiles.create.configHome')}
-            description={t('profiles.create.configHomeHint')}
-          >
-            <Input
-              value={configHome}
-              onChange={(e) => setConfigHome(e.target.value)}
-              placeholder={t('profiles.create.configHomePlaceholder')}
-              autoComplete="off"
-              mono
-            />
-          </Field>
-          <Field
-            label={t('profiles.create.userHome')}
-            description={t('profiles.create.userHomeHint')}
-          >
-            <Input
-              value={userHome}
-              onChange={(e) => setUserHome(e.target.value)}
-              placeholder={t('profiles.create.userHomePlaceholder')}
-              autoComplete="off"
-              mono
-            />
-          </Field>
           <Field label={t('profiles.create.displayName')}>
             <Input
               value={displayName}
@@ -234,11 +249,15 @@ function ProfileCreateForm({
               placeholder={t('profiles.create.displayNamePlaceholder')}
             />
           </Field>
-          <p className="text-caption text-muted-foreground">
-            {localEnvironment
-              ? t('profiles.create.environmentKnown', { env: localEnvironment })
-              : t('profiles.create.environmentUnknown')}
-          </p>
+          {mayNameHomes && (
+            <p className="text-caption text-muted-foreground">
+              {localEnvironment
+                ? t('profiles.create.environmentKnown', {
+                    env: localEnvironment,
+                  })
+                : t('profiles.create.environmentUnknown')}
+            </p>
+          )}
           {missing && !create.isPending ? (
             <p role="status" className="text-caption text-muted-foreground">
               {missing}

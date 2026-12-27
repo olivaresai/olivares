@@ -55,6 +55,7 @@ import { Segmented } from './segmented'
 import { StatusChip } from './status-chip'
 import { CountBadge } from './count-badge'
 import { Badge } from './badge'
+import { Tag } from './tag'
 import { BoxedList, BoxedListRow } from './boxed-list'
 import { Card, CardContent, CardHeader, CardTitle } from './card'
 
@@ -116,6 +117,17 @@ describe('the v26.10 look of the page primitives', () => {
     )
     expect(screen.getByRole('radio')).toHaveClass('h-7')
     expect(screen.getByRole('radio')).not.toHaveClass('h-6')
+  })
+
+  it('a boxed fact is as wide as its words, also in a column that stretches what it holds', () => {
+    render(
+      <div className="flex flex-col">
+        <Badge>Accepted</Badge>
+        <Tag>claude-opus</Tag>
+      </div>,
+    )
+    expect(screen.getByText('Accepted')).toHaveClass('w-fit')
+    expect(screen.getByText('claude-opus')).toHaveClass('w-fit')
   })
 
   it('boxed facts use a 6 px radius', () => {

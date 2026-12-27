@@ -31,9 +31,13 @@ from package_repository_lib import (
     Package,
     SHA256,
     UnmeasurableError,
+    apt_by_hash_path,
     digest_file,
+    load_previous_release,
     load_release_packages,
     manifest_record_tree_arch,
+    package_record_version,
+    previous_record_specs,
     published_record_specs,
     rpm_tree_arches,
     rpm_tree_packages,
@@ -328,40 +332,53 @@ def copy_package(package: Package, destination: Path, epoch: int) -> None:
         fail(f"copied repository package differs from release asset: {package.source_name}")
 
 
-def render_apt(root: Path, channel: str, packages: list[Package], signer: Signer, epoch: int, valid: int) -> list[dict[str, object]]:
+def render_apt(
+    root: Path, channel: str, version: str, packages: list[Package], signer: Signer, epoch: int, valid: int
+) -> list[dict[str, object]]:
     apt_root = root / channel / "apt"
     records: list[dict[str, object]] = []
     release_hashes: list[tuple[str, int, str]] = []
-    for package in sorted((item for item in packages if item.format == "deb"), key=lambda item: item.arch):
-        pool_rel = Path("pool/main/o/olivares") / package.source_name
-        copy_package(package, apt_root / pool_rel, epoch)
-        packages_rel = Path("main") / f"binary-{package.arch}" / "Packages"
-        package_index = (
-            package.control_text.rstrip("\n")
-            + f"\nFilename: {pool_rel.as_posix()}\n"
-            + f"Size: {package.size}\n"
-            + f"SHA256: {package.sha256}\n"
-            + f"SHA512: {digest_file(package.source_path, 'sha512')}\n\n"
-        ).encode("utf-8")
+    by_arch: dict[str, list[Package]] = {}
+    for package in sorted(
+        (item for item in packages if item.format == "deb"),
+        key=lambda item: (item.arch, item.name, item.source_name),
+    ):
+        by_arch.setdefault(package.arch, []).append(package)
+    for arch in sorted(by_arch):
+        stanzas: list[str] = []
+        for package in by_arch[arch]:
+            pool_rel = Path("pool/main/o/olivares") / package.source_name
+            copy_package(package, apt_root / pool_rel, epoch)
+            stanzas.append(
+                package.control_text.rstrip("\n")
+                + f"\nFilename: {pool_rel.as_posix()}\n"
+                + f"Size: {package.size}\n"
+                + f"SHA256: {package.sha256}\n"
+                + f"SHA512: {digest_file(package.source_path, 'sha512')}\n"
+            )
+            records.append(
+                {
+                    "format": "apt",
+                    "asset": package.source_name,
+                    "asset_arch": package.asset_arch,
+                    "internal_arch": package.arch,
+                    "repo_path": (Path(channel) / "apt" / pool_rel).as_posix(),
+                    "sha256": package.sha256,
+                    "size": package.size,
+                    "version": package.version,
+                }
+            )
+        packages_rel = Path("main") / f"binary-{arch}" / "Packages"
+        package_index = ("\n".join(stanzas) + "\n").encode("utf-8")
         packages_path = apt_root / "dists" / channel / packages_rel
         write_bytes(packages_path, package_index, epoch)
         compressed_path = packages_path.with_name("Packages.gz")
         write_bytes(compressed_path, gzip_bytes(package_index), epoch)
         for candidate in (packages_path, compressed_path):
             relative = candidate.relative_to(apt_root / "dists" / channel).as_posix()
-            release_hashes.append((digest_file(candidate), candidate.stat().st_size, relative))
-        records.append(
-            {
-                "format": "apt",
-                "asset": package.source_name,
-                "asset_arch": package.asset_arch,
-                "internal_arch": package.arch,
-                "repo_path": (Path(channel) / "apt" / pool_rel).as_posix(),
-                "sha256": package.sha256,
-                "size": package.size,
-                "version": package.version,
-            }
-        )
+            digest = digest_file(candidate)
+            release_hashes.append((digest, candidate.stat().st_size, relative))
+            write_bytes(apt_root / "dists" / channel / apt_by_hash_path(relative, digest), candidate.read_bytes(), epoch)
     date = dt.datetime.fromtimestamp(epoch, tz=dt.timezone.utc)
     valid_until = dt.datetime.fromtimestamp(valid, tz=dt.timezone.utc)
     release = [
@@ -369,11 +386,12 @@ def render_apt(root: Path, channel: str, packages: list[Package], signer: Signer
         "Label: Olivares AI",
         f"Suite: {channel}",
         f"Codename: {channel}",
-        f"Version: {packages[0].source_name.split('_')[1]}",
+        f"Version: {version}",
         f"Date: {format_datetime(date, usegmt=True)}",
         f"Valid-Until: {format_datetime(valid_until, usegmt=True)}",
-        "Architectures: " + " ".join(sorted(item.arch for item in packages if item.format == "deb")),
+        "Architectures: " + " ".join(sorted(by_arch)),
         "Components: main",
+        "Acquire-By-Hash: yes",
         f"Description: Olivares AI {channel} repository",
         "SHA256:",
     ]
@@ -481,7 +499,7 @@ def render_rpm(root: Path, channel: str, packages: list[Package], signer: Signer
                     "repo_path": f"{channel}/rpm/{arch}/{location}",
                     "sha256": package.sha256,
                     "size": package.size,
-                    "version": f"{package.version}-{package.release}",
+                    "version": package_record_version(package),
                 }
             )
     return records
@@ -502,7 +520,8 @@ def adopt_s3_rpm(
     serving that arch's rpm and the noarch policy rpm. Each record carries the
     served rpm's digest and size; verify-package-repositories.py --rpm-s3
     checks the tree with S3's verifier and binds each rpm to the payload of
-    its authenticated release asset.
+    its authenticated release asset. An rpm of the previous release is in the
+    tree as the live channel serves it, and is found by its NEVRA like the rest.
     """
     records: list[dict[str, object]] = []
     source_root = rpm_tree / channel / "rpm"
@@ -530,7 +549,7 @@ def adopt_s3_rpm(
             fail(
                 f"S3 delivery.json for {channel}/{arch} is not {len(served)} packages signed by the descriptor key"
             )
-        by_name = {entry.get("name"): entry for entry in entries}
+        by_nevra = {entry.get("nevra"): entry for entry in entries}
         target = root / channel / "rpm" / arch
         for directory, dirnames, filenames in os.walk(source):
             for name in sorted((*dirnames, *filenames)):
@@ -541,8 +560,8 @@ def adopt_s3_rpm(
                 source_file = Path(directory) / name
                 write_bytes(target / source_file.relative_to(source), source_file.read_bytes(), epoch)
         for package in served:
-            entry = by_name.get(package.name)
-            if entry is None or (entry.get("arch"), entry.get("nevra")) != (package.arch, rpm_nevra(package)):
+            entry = by_nevra.get(rpm_nevra(package))
+            if entry is None or (entry.get("name"), entry.get("arch")) != (package.name, package.arch):
                 fail(f"S3 delivery.json for {channel}/{arch} does not name {rpm_nevra(package)}")
             served_file = target / str(entry.get("file", ""))
             if not served_file.is_file() or digest_file(served_file) != entry.get("sha256"):
@@ -556,7 +575,7 @@ def adopt_s3_rpm(
                     "repo_path": (Path(channel) / "rpm" / arch / str(entry["file"])).as_posix(),
                     "sha256": str(entry["sha256"]),
                     "size": served_file.stat().st_size,
-                    "version": f"{package.version}-{package.release}",
+                    "version": package_record_version(package),
                 }
             )
     return records
@@ -588,14 +607,17 @@ def apk_index_entry(package: Package, epoch: int) -> str:
 
 def render_apk(root: Path, channel: str, packages: list[Package], signer: Signer, epoch: int, scratch: Path) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
-    for package in sorted((item for item in packages if item.format == "apk"), key=lambda item: item.arch):
-        arch_root = root / channel / "apk" / package.arch
-        repo_name = f"{package.name}-{package.version}.apk"
-        copy_package(package, arch_root / repo_name, epoch)
-        index_text = apk_index_entry(package, epoch).encode("utf-8")
+    by_arch: dict[str, list[Package]] = {}
+    for package in sorted(
+        (item for item in packages if item.format == "apk"), key=lambda item: (item.arch, item.source_name)
+    ):
+        by_arch.setdefault(package.arch, []).append(package)
+    for arch, served in sorted(by_arch.items()):
+        arch_root = root / channel / "apk" / arch
+        index_text = "".join(apk_index_entry(package, epoch) for package in served).encode("utf-8")
         unsigned = gzip_bytes(tar_one("APKINDEX", index_text, epoch))
-        unsigned_path = scratch / f"APKINDEX-{package.arch}.unsigned.tar.gz"
-        signature_path = scratch / f"APKINDEX-{package.arch}.signature"
+        unsigned_path = scratch / f"APKINDEX-{arch}.unsigned.tar.gz"
+        signature_path = scratch / f"APKINDEX-{arch}.signature"
         write_bytes(unsigned_path, unsigned, epoch)
         signer.apk_signature(unsigned_path, signature_path)
         signature_tar = gzip_bytes(
@@ -607,19 +629,36 @@ def render_apk(root: Path, channel: str, packages: list[Package], signer: Signer
             )
         )
         write_bytes(arch_root / "APKINDEX.tar.gz", signature_tar + unsigned, epoch)
-        records.append(
-            {
-                "format": "apk",
-                "asset": package.source_name,
-                "asset_arch": package.asset_arch,
-                "internal_arch": package.arch,
-                "repo_path": (Path(channel) / "apk" / package.arch / repo_name).as_posix(),
-                "sha256": package.sha256,
-                "size": package.size,
-                "version": package.version,
-            }
-        )
+        for package in served:
+            repo_name = f"{package.name}-{package.version}.apk"
+            copy_package(package, arch_root / repo_name, epoch)
+            records.append(
+                {
+                    "format": "apk",
+                    "asset": package.source_name,
+                    "asset_arch": package.asset_arch,
+                    "internal_arch": package.arch,
+                    "repo_path": (Path(channel) / "apk" / arch / repo_name).as_posix(),
+                    "sha256": package.sha256,
+                    "size": package.size,
+                    "version": package.version,
+                }
+            )
     return records
+
+
+def record_order(item: dict[str, object]) -> tuple[str, str, str]:
+    return str(item["format"]), str(item["asset_arch"]), str(item["repo_path"])
+
+
+def require_record_shape(channel: str, records: list[dict[str, object]], specs: tuple, label: str) -> None:
+    """RECORDS are one row for each of SPECS and nothing else."""
+    expected = {(spec.format, spec.asset, spec.tree_arch) for spec in specs}
+    actual = {
+        (str(item["format"]), str(item["asset"]), manifest_record_tree_arch(channel, item)) for item in records
+    }
+    if actual != expected or len(records) != len(expected):
+        fail(f"rendered {label} manifest rows do not match published shape contract")
 
 
 def parse_args() -> argparse.Namespace:
@@ -637,6 +676,12 @@ def parse_args() -> argparse.Namespace:
         "--rpm-tree",
         type=Path,
         help="S3 output of test-rpm-repository.sh --publish-rpm; replaces the unsigned rpm render",
+    )
+    parser.add_argument(
+        "--previous-dir",
+        type=Path,
+        help="the previous release as inspect-package-channel.py --previous-out took it from the live channel; "
+        "each index then names its olivares and olivares-documents beside the current ones",
     )
     parser.add_argument(
         "--inventory",
@@ -671,6 +716,13 @@ def main() -> int:
             server_checksums=args.server_checksums,
             server_artifact_dir=args.server_artifact_dir,
         )
+        previous_version, previous = "", []
+        if args.previous_dir is not None:
+            if args.inventory not in PUBLISHED_CHANNEL_INVENTORIES:
+                fail("only a published channel keeps a previous release")
+            previous_version, previous = load_previous_release(args.previous_dir, args.version)
+        previous_assets = {package.source_name for package in previous}
+        served = [*packages, *previous]
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
             blind(f"TMPDIR is missing: {scratch_parent}")
@@ -692,31 +744,26 @@ def main() -> int:
             write_bytes(keys / signer.apk_public_name, signer.apk_public, args.source_date_epoch)
             records = []
             records += render_apt(
-                staging, args.channel, packages, signer, args.source_date_epoch, args.valid_until_epoch
+                staging, args.channel, args.version, served, signer, args.source_date_epoch, args.valid_until_epoch
             )
             if args.rpm_tree is None:
-                records += render_rpm(staging, args.channel, packages, signer, args.source_date_epoch)
+                records += render_rpm(staging, args.channel, served, signer, args.source_date_epoch)
             else:
                 records += adopt_s3_rpm(
                     staging,
                     args.channel,
-                    packages,
+                    served,
                     args.rpm_tree,
                     str(descriptor["openpgp_fingerprint"]),
                     args.source_date_epoch,
                 )
-            records += render_apk(staging, args.channel, packages, signer, args.source_date_epoch, scratch)
+            records += render_apk(staging, args.channel, served, signer, args.source_date_epoch, scratch)
+            previous_records = [item for item in records if item["asset"] in previous_assets]
+            records = [item for item in records if item["asset"] not in previous_assets]
             if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
-                expected_keys = {
-                    (spec.format, spec.asset, spec.tree_arch)
-                    for spec in published_record_specs(args.version, args.inventory)
-                }
-                actual_keys = {
-                    (str(item["format"]), str(item["asset"]), manifest_record_tree_arch(args.channel, item))
-                    for item in records
-                }
-                if actual_keys != expected_keys or len(records) != len(expected_keys):
-                    fail(f"rendered {args.inventory} manifest rows do not match published shape contract")
+                require_record_shape(
+                    args.channel, records, published_record_specs(args.version, args.inventory), args.inventory
+                )
             manifest = {
                 "schema": MANIFEST_SCHEMA,
                 "schema_version": 1,
@@ -735,10 +782,16 @@ def main() -> int:
                     "apk_public_key_name": descriptor["apk_public_key_name"],
                     "apk_public_key_sha256": descriptor["apk_public_key_sha256"],
                 },
-                "packages": sorted(
-                    records, key=lambda item: (str(item["format"]), str(item["asset_arch"]), str(item["repo_path"]))
-                ),
+                "packages": sorted(records, key=record_order),
             }
+            if previous:
+                require_record_shape(
+                    args.channel, previous_records, previous_record_specs(previous_version), "previous release"
+                )
+                manifest["previous"] = {
+                    "version": previous_version,
+                    "packages": sorted(previous_records, key=record_order),
+                }
             manifest_path = staging / args.channel / "repository-manifest.json"
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
             write_canonical_json(manifest_path, manifest)
@@ -758,7 +811,8 @@ def main() -> int:
                     (Path(directory) / name).chmod(0o755)
             os.replace(staging, args.out)
         print(
-            f"render-package-repositories: OK — {args.channel}, {len(packages)} release assets, "
+            f"render-package-repositories: OK — {args.channel}, {len(packages)} release assets"
+            f"{f' and {len(previous)} of {previous_version}' if previous else ''}, "
             f"apt/rpm/apk metadata signed -> {args.out}"
         )
         return 0

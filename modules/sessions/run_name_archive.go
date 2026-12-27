@@ -53,9 +53,9 @@ func (m *Module) handleSetRunName(w http.ResponseWriter, r *http.Request, mc api
 			return false, nil
 		}
 		// The one rule for every write of a name, under the run-name lock with the
-		// write that follows: a session that is not cleaned already holds it. The
+		// write that follows: another session of the same launcher already holds it. The
 		// run's own row is excluded, so keeping its name is never refused.
-		if err := refuseHeldRunNameIn(ctx, sc, mc.Tenant, name, rec.String(colRunRef)); err != nil {
+		if err := refuseHeldRunNameIn(ctx, sc, mc.Tenant, nameOwnerOfRun(rec), name, rec.String(colRunRef)); err != nil {
 			return false, err
 		}
 		rec[colRunName] = name

@@ -25,6 +25,10 @@ export const USAGE_REFRESH_MS = 30_000
 export interface ProfileList {
   /** Every active account: the set both AI tools and New session count. */
   accounts: ProviderAccountDTO[]
+  /** Active unnamed key-backed profiles (e.g. shared organization provider profiles or a
+   * person's own API-key profile) whose key is active too, filtered server-side by the
+   * per-key access rule. */
+  keyProfiles: ProviderProfileDTO[]
   /** The accounts switched off: the AI tools page lists them so they can be switched back
    * on; New session never offers them. */
   disabled: ProviderAccountDTO[]
@@ -52,6 +56,14 @@ export const needsDefaultRow = (
   accounts: readonly ProviderAccountDTO[],
   named: boolean,
 ) => named || !accounts.some((a) => a.home_mode === 'adopted')
+
+/**
+ * Whether the registered provider behind a profile or an account can be started on. The
+ * profile stays active when its provider is revoked or switched off, and the engine then
+ * refuses every start on it. An engine that does not say the state is taken at the profile's.
+ */
+export const providerUsable = (p: Pick<ProviderProfileDTO, 'provider_state'>) =>
+  (p.provider_state ?? 'active') === 'active'
 
 /** Every profile, read page by page up to the bound; none when the read is not allowed or
  * fails (the accounts alone then say what they can). */
@@ -103,8 +115,19 @@ export function useProfileList(enabled = true) {
       const names = profiles.flatMap((p) =>
         p.account_name ? [p.account_name] : [],
       )
+      const accountRefs = new Set(all.map((a) => a.account_ref))
+      const keyProfiles = profiles.filter(
+        (p) =>
+          p.state === 'active' &&
+          !p.account_name &&
+          p.auth_source === 'managed_injection' &&
+          !!p.provider_record_ref &&
+          providerUsable(p) &&
+          !accountRefs.has(p.profile_ref),
+      )
       return {
         accounts: all.filter((a) => a.state === 'active'),
+        keyProfiles,
         disabled: all.filter((a) => a.state === 'disabled'),
         retired: all.filter((a) => a.state === 'retired'),
         inactive: new Set(

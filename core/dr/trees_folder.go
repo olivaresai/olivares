@@ -5,6 +5,7 @@
 package dr
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,7 +18,7 @@ import (
 
 // singleFolderRename is the rename seam used by RestoreSingleFolderAtomic so tests can
 // inject a swap failure and verify automatic rollback of the preserved original folder.
-var singleFolderRename = os.Rename
+var singleFolderRename = heldDir.rename
 
 // SingleFolderRestoreReport describes the outcome of an atomic single-folder restore.
 type SingleFolderRestoreReport struct {
@@ -139,6 +140,10 @@ func PlanSingleFolderRestore(m *Manifest, selector, filesRoot string, force bool
 		}
 		dest = filepath.Clean(filepath.Join(absRoot, t.ID))
 	}
+	way, err := treeWay(t.Kind, filesRoot, filepath.Dir(dest), false)
+	if err != nil {
+		return TreeTarget{}, fmt.Errorf("%s: %w", t.ID, err)
+	}
 
 	if info, lerr := os.Lstat(dest); lerr == nil {
 		if info.Mode()&fs.ModeSymlink != 0 {
@@ -160,7 +165,7 @@ func PlanSingleFolderRestore(m *Manifest, selector, filesRoot string, force bool
 		return TreeTarget{}, fmt.Errorf("%s: destination %s already exists and is not empty; pass --force to replace it atomically (previous copy preserved as %s.pre-restore-<ts>) or --files-root <dir>", t.ID, dest, dest)
 	}
 
-	tg := TreeTarget{Tree: t, Dest: dest}
+	tg := TreeTarget{Tree: t, Dest: dest, Real: filepath.Join(way, filepath.Base(dest))}
 
 	// Check writability of dest (or nearest existing ancestor) AND its parent directory,
 	// because atomic sibling staging requires creating a temp dir and renaming inside parent.
@@ -220,35 +225,43 @@ func RestoreSingleFolderAtomic(c *KeyCipher, work string, tg TreeTarget, ts stri
 		return SingleFolderRestoreReport{}, fmt.Errorf("dr: inspect destination %s: %w", tg.Dest, err)
 	}
 
-	made, err := makeTreeParents(tg.Dest)
-	if err != nil {
-		return SingleFolderRestoreReport{}, err
+	way := ""
+	if tg.Real != "" {
+		way = filepath.Dir(tg.Real)
 	}
+	var above TreeRestoreReport // the folders it makes above the destination
+	parent, made, err := holdTreeWay(filepath.Dir(tg.Dest), way, &above)
 	committed := false
 	defer func() {
 		closeMadeTreeDirs(made)
 		if !committed {
-			for i := len(made) - 1; i >= 0; i-- {
-				_ = os.Remove(made[i].path)
-			}
+			_ = UndoTreeRestore(above, "")
 		}
 	}()
-
-	parent := filepath.Dir(tg.Dest)
-	stagedDir, err := os.MkdirTemp(parent, ".olivares-restore-"+tg.Tree.ID+"-"+ts+"-")
 	if err != nil {
+		return SingleFolderRestoreReport{}, err
+	}
+	defer parent.close()
+	if err := checkMadeTreeDirs(made); err != nil {
+		return SingleFolderRestoreReport{}, err
+	}
+
+	staged := ".olivares-restore-" + tg.Tree.ID + "-" + ts + "-" + rand.Text()
+	if err := parent.mkdir(staged); err != nil {
 		return SingleFolderRestoreReport{}, fmt.Errorf("dr: create staging directory beside %s: %w", tg.Dest, err)
 	}
 	stagedMoved := false
 	defer func() {
 		if !stagedMoved {
-			removeStagedDir(stagedDir)
+			_ = parent.removeAll(staged)
 		}
 	}()
 
+	stagedDir := parent.at(staged)
 	stagedTarget := TreeTarget{
 		Tree:    tg.Tree,
 		Dest:    stagedDir,
+		Real:    filepath.Join(above.Dests[0].Real, staged),
 		Account: tg.Account,
 	}
 	rep, err := RestoreTree(c, work, stagedTarget)
@@ -261,26 +274,31 @@ func RestoreSingleFolderAtomic(c *KeyCipher, work string, tg TreeTarget, ts stri
 	if err := syncDir(stagedDir); err != nil {
 		return SingleFolderRestoreReport{}, fmt.Errorf("dr: sync staged folder %s: %w", stagedDir, err)
 	}
+	if !parent.still() {
+		return SingleFolderRestoreReport{}, treeReplacedError(parent.path)
+	}
 
+	name := filepath.Base(tg.Dest)
 	if !destExists {
-		if err := singleFolderRename(stagedDir, tg.Dest); err != nil {
+		if err := singleFolderRename(parent, staged, name); err != nil {
 			return SingleFolderRestoreReport{}, fmt.Errorf("dr: promote restored folder %s: %w", tg.Dest, err)
 		}
 		stagedMoved = true
-		_ = syncDir(parent)
+		_ = syncDir(parent.path)
 	} else {
-		if err := singleFolderRename(tg.Dest, backupPath); err != nil {
+		kept := filepath.Base(backupPath)
+		if err := singleFolderRename(parent, name, kept); err != nil {
 			return SingleFolderRestoreReport{}, fmt.Errorf("dr: preserve existing folder %s as %s: %w", tg.Dest, backupPath, err)
 		}
-		if err := singleFolderRename(stagedDir, tg.Dest); err != nil {
-			rbErr := singleFolderRename(backupPath, tg.Dest)
+		if err := singleFolderRename(parent, staged, name); err != nil {
+			rbErr := singleFolderRename(parent, kept, name)
 			if rbErr != nil {
 				return SingleFolderRestoreReport{}, fmt.Errorf("dr: promote restored folder %s failed (%w) and rollback from %s failed (%w)", tg.Dest, err, backupPath, rbErr)
 			}
 			return SingleFolderRestoreReport{}, fmt.Errorf("dr: promote restored folder %s failed (original folder rolled back from %s): %w", tg.Dest, backupPath, err)
 		}
 		stagedMoved = true
-		_ = syncDir(parent)
+		_ = syncDir(parent.path)
 	}
 
 	if len(made) > 0 {
@@ -414,18 +432,6 @@ func splitRelSegments(p string) []string {
 		out = append(out, seg)
 	}
 	return out
-}
-
-// removeStagedDir ensures read-only directories inside a failed staging tree are made
-// writable before removal so failed restores leave zero staging remnants.
-func removeStagedDir(stagedDir string) {
-	_ = filepath.WalkDir(stagedDir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o700)
-		}
-		return nil
-	})
-	_ = os.RemoveAll(stagedDir)
 }
 
 // syncDir flushes directory metadata to storage when supported by the filesystem.

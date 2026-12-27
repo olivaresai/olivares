@@ -58,9 +58,14 @@ set of objects:
 | resource | `olivares_policy` | a governance policy declaration |
 | resource | `olivares_agent_identity_binding` | the binding of an agent to a non-human identity |
 | resource | `olivares_deployment` | a deployment **definition** (desired state, declarative) |
+| resource | `olivares_budget` / `olivares_notification_route` | a spend budget; a notification route |
+| resource | `olivares_model_access` / `olivares_model_group` | a rule that allows or denies models; a named group of models |
+| resource | `olivares_capability_config` | the connection to an MCP server |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | the role of a user, a group or a service account; a workspace |
 | data source | `olivares_policies` / `olivares_identities` | read-only views of the governed roster |
 | data source | `olivares_access_edges` | the R/RW access map and its permitted-vs-observed drift |
 | data source | `olivares_deployment` / `olivares_server_info` | a deployment definition; engine metadata |
+| data source | `olivares_budgets` / `olivares_inventory` | the spend budgets; the reconciled inventory |
 
 These are the **only** resources and data sources the provider serves. Declaring an
 `olivares_deployment` records desired state on the server: it does **not** touch

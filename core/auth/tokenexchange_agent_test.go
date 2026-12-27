@@ -7,6 +7,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,21 @@ import (
 type mockAgentChecker struct {
 	validAgents   map[string]string // agentRef → expected sponsorRef
 	blockedAgents map[string]bool
+}
+
+func (m *mockAgentChecker) AgentStanding(_ context.Context, _ model.TenantID, agentRef string, heldBy []string) (registered bool, stopped string, err error) {
+	sponsor, registered := m.validAgents[agentRef]
+	switch {
+	case m.blockedAgents[agentRef]:
+		stopped = "is blocked by enforcement policy"
+	case registered && heldBy != nil && !slices.Contains(heldBy, sponsor):
+		stopped = auth.AgentOfAnotherSponsor
+	}
+	return registered, stopped, nil
+}
+
+func (m *mockAgentChecker) AgentStopped(context.Context, model.TenantID, string) (why string, err error) {
+	return "", nil
 }
 
 func (m *mockAgentChecker) CheckAgentForExchange(_ context.Context, _ model.TenantID, agentRef, sponsorRef string) error {

@@ -5,11 +5,13 @@
 package agenttoolsapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -105,7 +107,7 @@ func (m *Module) handlePins(w http.ResponseWriter, r *http.Request, mc api.Modul
 	})(w, r, mc)
 }
 
-// handlePin saves or clears a version selection for a tenant's workspace or agent.
+// handlePin saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.
 func (m *Module) handlePin(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(true, m.pin)(w, r, mc)
 }
@@ -140,8 +142,27 @@ func (m *Module) pin(w http.ResponseWriter, r *http.Request, mc api.ModuleContex
 		}
 	}
 	if err := m.sessions.SetToolVersionPin(r.Context(), tenant, in.ToolVersionPin, mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
-		fail(w, 422, "tool_pin_failed", err.Error())
+		fail(w, 422, "tool_pin_failed", pinRefusal(r.Context(), err))
 		return
 	}
 	write(w, 200, map[string]any{"ok": true})
+}
+
+// pinRefusal is what the answer says of a version selection that was not saved. A refusal has
+// its own words. The text of any other error may be the database's: the server's log has it,
+// under the id of the request, and the answer says that.
+func pinRefusal(ctx context.Context, err error) string {
+	var refusal interface{ ClientMessage() string }
+	if errors.As(err, &refusal) {
+		return refusal.ClientMessage()
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return "Choose a workspace or an agent registered in this organization."
+	}
+	// This logs an error that is no refusal, a database that cannot be reached among them.
+	if _, _, known := api.StoreErrorBodyForRequest(ctx, err); known {
+		_, message, _ := api.StoreErrorStatusForRequest(ctx, err)
+		return message
+	}
+	return "The version could not be saved. The server's log has the reason, under the id of this request."
 }

@@ -31,7 +31,7 @@ func TestDirectoryErrorsRedactReflectedCredentials(t *testing.T) {
 		}
 		s.Close()
 		var status *StatusError
-		if !errors.As(err, &status) || status.Status != http.StatusUnauthorized {
+		if !errors.As(err, &status) || status.UpstreamStatus() != http.StatusUnauthorized {
 			t.Fatal("typed status lost")
 		}
 		for _, canary := range []string{credential, "unknown-cookie-canary"} {
@@ -39,5 +39,16 @@ func TestDirectoryErrorsRedactReflectedCredentials(t *testing.T) {
 				t.Fatal("directory error retained synthetic secret")
 			}
 		}
+	}
+}
+
+// A connector that makes the request itself answers the status as this client does, in its own
+// words and with its own cause.
+func TestAnsweredKeepsTheErrorAndCarriesTheStatus(t *testing.T) {
+	cause := errors.New("tokens: status 401: denied")
+	err := Answered(http.StatusUnauthorized, cause)
+	var answered interface{ UpstreamStatus() int }
+	if !errors.As(err, &answered) || answered.UpstreamStatus() != http.StatusUnauthorized || !errors.Is(err, cause) || err.Error() != cause.Error() {
+		t.Errorf("answered = %v; want the status, the cause and its text", err)
 	}
 }

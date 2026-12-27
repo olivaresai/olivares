@@ -107,6 +107,7 @@
     "denied": "Le notifiche sono bloccate in questo browser.",
     "unavailable": "Le notifiche del browser non sono disponibili qui.",
     "needsYou": "Questa sessione ti aspetta.",
+    "asked": "Una richiesta attende l’approvazione di questo gruppo.",
     "finished": "Il turno è terminato.",
     "ended": "La sessione è terminata.",
     "failed": "La sessione si è interrotta con un errore.",
@@ -276,7 +277,13 @@
       "off": "Disattivato",
       "needsRestart": "Richiede riavvio",
       "willTurnOn": "Attivo dopo Applica",
-      "willTurnOff": "Disattivato dopo Applica"
+      "willTurnOff": "Disattivato dopo Applica",
+      "unavailable": "Non disponibile"
+    },
+    "unavailableReasons": {
+      "converter_missing": "Il convertitore di documenti non è installato su questo host. Installa il pacchetto olivares-documents oppure usa l'immagine container o Olivares AI Server.",
+      "confinement_unavailable": "La conversione dei documenti richiede il confinamento Linux Landlock, non supportato dal kernel di questo host. Abilita Landlock o esegui su un kernel Linux supportato.",
+      "unknown": "Questo modulo non può essere eseguito su questo host. Esegui olivares doctor sul server per i dettagli."
     },
     "names": {
       "accessmap": "Mappa degli accessi",
@@ -312,7 +319,9 @@
       "sessions": "Sessioni",
       "siemforward": "Inoltro al SIEM",
       "sourcescope": "Ambito delle fonti",
-      "voice": "Voce"
+      "voice": "Voce",
+      "documents": "Documenti",
+      "ocr": "Documenti scansionati (OCR)"
     },
     "lines": {
       "accessmap": "Chi e cosa può raggiungere quale risorsa.",
@@ -348,7 +357,9 @@
       "sessions": "Sessioni, esecuzioni e lavoro degli agenti.",
       "siemforward": "Invia gli eventi di audit al tuo SIEM.",
       "sourcescope": "Quali fonti possono leggere gli agenti.",
-      "voice": "Agenti vocali e chiamate."
+      "voice": "Agenti vocali e chiamate.",
+      "documents": "Converte localmente documenti PDF, Office, CSV e altri in Markdown.",
+      "ocr": "Legge pagine PDF scansionate e immagini tramite un modello OCR locale."
     },
     "noChanges": "Nessuna modifica da applicare. Prima attiva o disattiva un modulo.",
     "saving": "Salvataggio della selezione dei moduli…",
@@ -547,6 +558,7 @@
     },
     "rollback": "Per tornare indietro, ripristina sulla versione precedente il backup fatto prima. Sull'appliance Olivares AI lo fa questo comando, che riporta dati e pacchetti a prima dell'ultimo aggiornamento:",
     "checkedAt": "Controllato {{time}}",
+    "foundAutomatically": "Il controllo automatico del {{time}} ha trovato {{version}}. Usa «Controlla di nuovo» per vedere le novità e installarla.",
     "precheck": {
       "title": "Prima di questo aggiornamento",
       "clear": "Il controllo non ha trovato nulla da correggere prima dell’installazione."

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -262,6 +263,50 @@ func doctorHomesOverPeoplesHomes(ctx context.Context, dataDir string) doctorChec
 }
 
 func readHomesOverPeoplesHomes(ctx context.Context, dataDir string) ([]sessions.HomeOverPeoplesHomes, error) {
+	return readStoredProfiles(ctx, dataDir, func(dir string, tenants []model.TenantID, profiles coreengine.ExtensionReader) ([]sessions.HomeOverPeoplesHomes, error) {
+		return sessions.StoredHomesOverPeoplesHomes(ctx, dir, tenants, profiles.View)
+	})
+}
+
+// namedHomesRemedy is what an administrator does with a stored profile whose homes someone named.
+const namedHomesRemedy = "sessions on a named profile read and write its homes with the server's account; these profiles keep working, and a new profile takes a folder by path only from an administrator of the organization; an administrator checks that each folder named here was chosen on purpose, and otherwise retires the profile and adds it again without folders, so that the server makes its own"
+
+// doctorNamedProfileHomes names every stored provider profile whose homes someone named by path, so
+// an administrator can review those an earlier release accepted from anyone who could add a
+// profile. It reads the store the way the folder integrity check does, and changes nothing.
+func doctorNamedProfileHomes(ctx context.Context, dataDir string) doctorCheck {
+	check := doctorCheck{Name: "profile-homes-named"}
+	if !fileExistsAt(filepath.Join(dataDir, coreStoreFile)) && !dirExistsAt(filepath.Join(dataDir, "postgres")) {
+		check.Status, check.Detail = "not_applicable", "this data directory has no configured store to inspect"
+		return check
+	}
+	found, err := readStoredProfiles(ctx, dataDir, func(dir string, tenants []model.TenantID, profiles coreengine.ExtensionReader) ([]sessions.NamedProfileHomes, error) {
+		return sessions.StoredNamedHomes(ctx, dir, tenants, profiles.View)
+	})
+	switch {
+	case len(found) > 0:
+		var named []string
+		for _, f := range found {
+			named = append(named, fmt.Sprintf("provider profile %q (%s, organization %s): config_home %s, user_home %s", f.Name, f.Profile, f.Tenant, f.ConfigHome, f.UserHome))
+		}
+		check.Status, check.Detail = "warn", strings.Join(named, "; ")
+		check.Remediation = namedHomesRemedy
+		if err != nil {
+			check.Detail += ". The remaining profiles could not be checked"
+			check.Remediation += "; then " + folderRegistryUnreadRemedy
+		}
+	case err != nil:
+		check.Status, check.Detail = "unknown", "the provider profiles could not be checked"
+		check.Remediation = folderRegistryUnreadRemedy
+	default:
+		check.Status, check.Detail = "pass", "every provider profile uses the homes this server makes"
+	}
+	return check
+}
+
+// readStoredProfiles runs read over the provider profiles of every organization the data directory's
+// store serves. An answer over a listing that may be incomplete comes with an error.
+func readStoredProfiles[T any](ctx context.Context, dataDir string, read func(string, []model.TenantID, coreengine.ExtensionReader) ([]T, error)) ([]T, error) {
 	cmd := &cobra.Command{}
 	cmd.SetContext(ctx)
 	cfg, dir, err := offlineStoreConfig(cmd, dataDir, "sqlite", "", "")
@@ -295,7 +340,7 @@ func readHomesOverPeoplesHomes(ctx context.Context, dataDir string) ([]sessions.
 	if err != nil {
 		return nil, err
 	}
-	found, err := sessions.StoredHomesOverPeoplesHomes(ctx, dir, tenants, profiles.View)
+	found, err := read(dir, tenants, profiles)
 	if err == nil && !complete {
 		err = store.ErrEnumerationNotAuthoritative
 	}

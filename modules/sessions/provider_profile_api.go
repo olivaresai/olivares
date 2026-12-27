@@ -141,6 +141,10 @@ type providerProfileDTO struct {
 	// bound, else the kind of the service the tool signs in at. Absent when unknown.
 	ProviderKind string `json:"provider_kind,omitempty"`
 	ProviderName string `json:"provider_name,omitempty"`
+	// ProviderState is the state of the registered provider this profile is bound to (active,
+	// disabled or revoked): a start on one that is not active is refused, whatever State says.
+	// Absent when none is bound, and when the record cannot be read.
+	ProviderState string `json:"provider_state,omitempty"`
 	// SessionTools is the DECLARED tool surface every session under this profile
 	// gets, and SessionToolsDeclared is whether the operator declared one at all.
 	// Undeclared launches the tool's default surface and declared-empty launches
@@ -331,24 +335,31 @@ func toBindingDTO(b ProviderSourceBinding) providerBindingDTO {
 // handleListProfiles lists the tenant's provider profiles as references and labels, never paths.
 func (m *Module) handleListProfiles(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	// Read with the engine's authority and judged one by one for the caller, as readableProfile
+	// does: what the organization assigned to a person's department is listed for them.
+	ctx := launchConfig(r.Context())
 	profiles, page, err := listVisibleBy(m, listQuery(r),
 		func(q model.Query) ([]ProviderProfile, model.Page, error) {
-			return m.ListProfiles(r.Context(), mc.Tenant, state, q)
+			return m.ListProfiles(ctx, mc.Tenant, state, q)
 		},
-		m.mayListProfile(r.Context(), mc))
+		m.mayListProfile(ctx, mc))
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	out := listResponse[providerProfileDTO]{Items: make([]providerProfileDTO, 0, len(profiles))}
 	for _, p := range profiles {
-		out.Items = append(out.Items, m.profileDTO(r.Context(), p))
+		out.Items = append(out.Items, m.profileDTO(ctx, p))
 	}
 	out.Cursor, out.HasMore = page.Cursor, page.HasMore
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleCreateProfile registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
+// errHomesNeedAdministrator refuses a new profile whose homes someone who does not administer the
+// organization's profiles named. Profiles stored with such homes keep working (StoredNamedHomes).
+var errHomesNeedAdministrator = forbiddenErr("Only an administrator of the organization can choose a profile's folders on this server. Leave config_home and user_home empty, and the server makes the profile's own.")
+
+// handleCreateProfile registers a provider profile on this node. Without config_home and user_home the server makes the profile's own homes; only an administrator of the organization names them, and named homes are validated on the server and must already exist.
 func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var body createProfileRequest
 	if !decodeJSONBody(w, r, &body) {
@@ -362,6 +373,12 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 	}
 	if body.MaxDataClass != "" && !m.mayAdministerProfiles(r.Context(), mc) {
 		writeJSON(w, http.StatusForbidden, errorBody("profile administration is required to approve a data class"))
+		return
+	}
+	// A session reads and writes the homes with the server's account: who names one by path
+	// chooses what on this host a session reaches.
+	if (strings.TrimSpace(body.ConfigHome) != "" || strings.TrimSpace(body.UserHome) != "") && !m.mayAdministerProfiles(r.Context(), mc) {
+		writeRunErr(w, r, errHomesNeedAdministrator)
 		return
 	}
 	// A profile made on a key a person added is that person's own (CreateProfile).
@@ -394,6 +411,10 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		writeRunErr(w, r, err)
 		return
 	}
+	mayUseSecretEnv := len(body.SessionPrograms)+len(body.SessionRegistries)+len(body.SessionEgressHosts) > 0 && m.mayUseSecretEnv(r.Context(), mc)
+	if mayUseSecretEnv && bindsRegistryToken(nil, body.SessionRegistries) && !mc.RequireDispositionStepUp(w, r) {
+		return
+	}
 	prof, err := m.CreateProfile(r.Context(), mc.Tenant, CreateProfileInput{
 		MaxDataClass: body.MaxDataClass,
 		Driver:       body.Driver, ConfigHome: body.ConfigHome, UserHome: body.UserHome,
@@ -406,7 +427,7 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		SessionPrograms:    body.SessionPrograms,
 		SessionRegistries:  body.SessionRegistries,
 		SessionEgressHosts: body.SessionEgressHosts,
-		MayUseSecretEnv:    len(body.SessionPrograms)+len(body.SessionRegistries)+len(body.SessionEgressHosts) > 0 && m.mayUseSecretEnv(r.Context(), mc),
+		MayUseSecretEnv:    mayUseSecretEnv,
 	})
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -502,7 +523,10 @@ func (m *Module) handleToolsReadiness(w http.ResponseWriter, r *http.Request, mc
 		writeRunErr(w, r, err)
 		return
 	}
-	tools, err = m.visibleOrOwnKey(read, r.Context(), mc, tools)
+	tools, err = m.dropProfilelessOrgKeysForNonWriters(read, r.Context(), mc, tools)
+	if err == nil {
+		tools, err = m.visibleOrOwnKey(read, r.Context(), mc, tools)
+	}
 	if err == nil {
 		tools, err = m.withOwnKeys(r.Context(), mc, tools)
 	}
@@ -561,16 +585,17 @@ func (m *Module) handleResolveProfile(w http.ResponseWriter, r *http.Request, mc
 
 // handleGetProfile returns one provider profile by its reference, without its paths.
 func (m *Module) handleGetProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeRunErr(w, r, err)
-		return
-	}
-	prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	ctx, err := m.readableProfile(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, m.profileDTO(r.Context(), prof))
+	prof, err := m.GetProfile(ctx, mc.Tenant, chi.URLParam(r, "ref"))
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m.profileDTO(ctx, prof))
 }
 
 // changesWhereWorkGoes reports whether the request changes what a session on the profile
@@ -676,6 +701,10 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 	if found {
 		admitted = &current.OwnerRef
 	}
+	var registryStepUp error
+	if body.SessionRegistries != nil {
+		registryStepUp = stepUpRunErr(r.Context(), mc.Principal)
+	}
 	prof, err := m.PatchProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), ProfilePatch{
 		AdmittedOwner: admitted,
 		MaxDataClass:  body.MaxDataClass,
@@ -696,6 +725,7 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		DefaultEffort:      body.DefaultEffort,
 		MayUseSecretEnv: (body.SessionPrograms != nil || body.SessionRegistries != nil || body.SessionEgressHosts != nil) &&
 			m.mayUseSecretEnv(r.Context(), mc),
+		RegistryStepUp: registryStepUp,
 	})
 	if err != nil {
 		writeRunErr(w, r, err)

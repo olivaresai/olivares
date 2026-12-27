@@ -164,6 +164,38 @@ olv_record_ok() {
   grep -qx "boot=$olv_boot" "$2"
 }
 # --- end of the v1 record block
+# olv_exe PID: the name of the program that process runs; empty when /proc does not say.
+olv_exe() {
+  olv_ex=$(readlink "/proc/$1/exe" 2>/dev/null) || olv_ex=
+  olv_ex=${olv_ex##*/}
+  echo "${olv_ex%% (deleted)}"
+}
+# olv_transaction: the package manager process this script runs under, and its start time. dnf runs the
+# scripts itself; apt runs dpkg, and zypper runs rpm, once per step, so for dpkg and rpm it is the
+# process that runs them, unless that is a shell, which outlives the command. An edition swap keeps it
+# from the removal to the install; a removal and an install made later have different ones. unknown
+# when /proc does not say.
+olv_transaction() {
+  olv_tx_pid=$olv_ppid
+  case "$(olv_exe "$olv_ppid")" in
+    '') echo unknown; return 0 ;;
+    dpkg|rpm)
+      olv_tx_st=
+      if [ -r "/proc/$olv_ppid/stat" ]; then read -r olv_tx_st 2>/dev/null <"/proc/$olv_ppid/stat" || true; fi
+      case "$olv_tx_st" in *\)*) ;; *) echo unknown; return 0 ;; esac
+      olv_tx_st=${olv_tx_st##*\)}
+      # shellcheck disable=SC2086
+      set -- $olv_tx_st
+      case "${2-}" in ''|*[!0-9]*) echo unknown; return 0 ;; esac
+      case "$(olv_exe "$2")" in
+        '') echo unknown; return 0 ;;
+        sh|ash|bash|dash|zsh|fish|csh|tcsh|ksh*|mksh|busybox) ;;
+        *) olv_tx_pid=$2 ;;
+      esac ;;
+  esac
+  olv_tx_start=$(olv_starttime "$olv_tx_pid")
+  if [ "$olv_tx_start" = unknown ]; then echo unknown; else echo "$olv_tx_pid:$olv_tx_start"; fi
+}
 refuse() {
   echo "error: olivares package: refused: $1 — $2" >&2
   receipt "${format:-unknown}" "${action:-unknown}" "refused:$1"
@@ -328,6 +360,58 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   olv_prior=$(olv_active "$(systemctl is-active olivares 2>/dev/null || true)")
 fi
+# Record the operator's current service and path-unit choices before removal stops or disables
+# them. On package managers that remove the replaced package before installing the replacement
+# (apt/dpkg and zypper without single_rpmtrans), the replacement's postinstall consumes this
+# record to restore the exact enabled/active state (never re-enabling a disabled path unit or
+# starting a stopped service). It is bound to this boot and to this transaction, so a plain removal
+# leaves nothing a later install honors. Debian purge and RPM dnf-swap postremove clear it. After
+# "olivares uninstall --purge", which stopped the service itself and erased the install record,
+# there is no choice to keep: nothing is recorded, here or in removed-state below. Nor is it when dpkg
+# removes a package whose install never ended (its configure step failed): olivares is stopped then
+# because that install had not started it yet, and not by anyone's choice. The records of the removal
+# before it, if any, still hold that choice and stay as they are.
+olv_unfinished=no
+if [ "$format" = deb ] && olv_record_ok deb-install /run/olivares.pkg-deb-install &&
+  grep -Fqx "package=${DPKG_MAINTSCRIPT_PACKAGE:-unknown}" /run/olivares.pkg-deb-install; then
+  olv_unfinished=yes
+  # An edition switch that did not end, removed in another transaction: when that one installs a package too, it is the way
+  # back, and the state the switch found still counts. The record takes this transaction's name.
+  if grep -Fqx swap=yes /run/olivares.pkg-deb-install && olv_record_ok swap-state /run/olivares.pkg-swap-state; then
+    ( umask 077; sed "s/^transaction=.*/transaction=$(olv_transaction)/" /run/olivares.pkg-swap-state >/run/olivares.pkg-swap-state.tmp &&
+      mv -f /run/olivares.pkg-swap-state.tmp /run/olivares.pkg-swap-state ) 2>/dev/null || true
+  fi
+fi
+if [ "$olv_unfinished" = no ] && [ -e /var/lib/olivares/install-manifest.json ] && [ "$olv_boot" != unknown ] && { [ "$format" = deb ] || [ "$format" = rpm ]; }; then
+  olv_sw_enabled=unknown
+  olv_sw_active=unknown
+  if command -v systemctl >/dev/null 2>&1; then
+    olv_sw_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
+    olv_sw_active=$(systemctl is-active olivares 2>/dev/null || true)
+    case "$olv_sw_enabled" in ''|*[!a-z-]*) olv_sw_enabled=unknown ;; esac
+    case "$olv_sw_active" in ''|*[!a-z-]*) olv_sw_active=unknown ;; esac
+  fi
+  if [ -e /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+    olv_sw_path_present=yes
+    olv_sw_path_enabled=unknown
+    olv_sw_path_active=unknown
+    if command -v systemctl >/dev/null 2>&1; then
+      olv_sw_path_enabled=$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)
+      olv_sw_path_active=$(systemctl is-active olivares-edition-switch.path 2>/dev/null || true)
+      case "$olv_sw_path_enabled" in ''|*[!a-z-]*) olv_sw_path_enabled=unknown ;; esac
+      case "$olv_sw_path_active" in ''|*[!a-z-]*) olv_sw_path_active=unknown ;; esac
+    fi
+  else
+    olv_sw_path_present=no
+    olv_sw_path_enabled=absent
+    olv_sw_path_active=absent
+  fi
+  ( umask 077; rm -f /run/olivares.pkg-swap-state.tmp &&
+    printf 'schema=olivares.pkg-swap-state/v1\nboot=%s\ntransaction=%s\nformat=%s\nenabled=%s\nactive=%s\npath_present=%s\npath_enabled=%s\npath_active=%s\n' \
+      "$olv_boot" "$(olv_transaction)" "$format" "$olv_sw_enabled" "$olv_sw_active" \
+      "$olv_sw_path_present" "$olv_sw_path_enabled" "$olv_sw_path_active" >/run/olivares.pkg-swap-state.tmp &&
+    mv -f /run/olivares.pkg-swap-state.tmp /run/olivares.pkg-swap-state ) 2>/dev/null || true
+fi
 # An RPM erase is the product's removal, or the second half of a replacement: "dnf swap olivares
 # olivares-business" installs the other package of the family before it erases this one, and an
 # erase of this package alone repeats a replacement that was interrupted after the other package
@@ -349,6 +433,29 @@ if [ "$format" = rpm ]; then
   unit_linger=no
   if [ -f /var/lib/systemd/linger/olivares ]; then unit_linger=yes; fi
   olv_record erased "$erased" rpm "enabled=$unit_enabled" "active=$unit_active" "linger=$unit_linger" || true
+fi
+# The administrator's choice survives a Debian removal until the purge: what olivares was before this stop is kept in
+# root's package state, for the postinst of the next install, of this package or of another edition's. The state
+# deb-systemd-helper keeps cannot say it: it reads the unit's links, which this removal takes away, and not whether the
+# service ran. Nothing is recorded, and so the next install starts olivares, where systemd does not run (an image build)
+# and after "olivares uninstall --purge", which stopped the service itself and erased the install record. The record takes
+# the time of the contract marker, by which that postinst knows that no other install came in between.
+if [ "$format" = deb ] && [ "$olv_unfinished" = no ]; then
+  removed_state=/var/lib/olivares-package/removed-state
+  if [ -d "${removed_state%/*}" ] && [ ! -L "${removed_state%/*}" ]; then
+    rm -f "$removed_state" 2>/dev/null || true
+    if [ -e /var/lib/olivares/install-manifest.json ] && command -v systemctl >/dev/null 2>&1; then
+      unit_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
+      unit_active=$(systemctl is-active olivares 2>/dev/null || true)
+      case "$unit_enabled" in ''|*[!a-z-]*) unit_enabled=unknown ;; esac
+      case "$unit_active" in ''|*[!a-z-]*) unit_active=unknown ;; esac
+      case "$(systemctl is-system-running 2>/dev/null || true)" in
+        offline|unknown|'') ;;
+        *) olv_record removed-state "$removed_state" deb "enabled=$unit_enabled" "active=$unit_active" &&
+          touch -c -r "${removed_state%/*}/scripts-contract" "$removed_state" 2>/dev/null || true ;;
+      esac
+    fi
+  fi
 fi
 # The install record sits in the service-owned directory, so the service account can
 # put something else at its name. The engine refuses anything but root's own regular

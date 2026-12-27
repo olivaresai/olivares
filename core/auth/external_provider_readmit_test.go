@@ -84,15 +84,46 @@ func withdrawByConnector(t *testing.T, f *externalFixture, user model.ID, connec
 	offboardAs(t, f, user, actor, "ldap.withdraw")
 }
 
-// eraseFromTenant removes user from the fixture's organization as a tenant's erasure does
-// (cmd/olivares erasurewiring.go: the offboard, as the erasure's system operator).
-func eraseFromTenant(t *testing.T, f *externalFixture, user model.ID) {
+// eraseFromTenant erases user from the fixture's organization as the tenant's erasure request does
+// (cmd/olivares erasurewiring.go) and says whether it anonymized the account.
+func eraseFromTenant(t *testing.T, f *externalFixture, user model.ID) (anonymized bool) {
 	t.Helper()
-	actor, err := auth.NewSystemOperator("erasure", "a tenant's erasure request")
-	if err != nil {
+	ctx := context.Background()
+	if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		seen, err := as.Users().Get(ctx, user)
+		if err != nil {
+			return err
+		}
+		erased, err := f.a.EraseFromTenant(ctx, as, seen, f.tenant)
+		anonymized = erased.Anonymized
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	offboardAs(t, f, user, actor, "erasure")
+	return anonymized
+}
+
+// eraseWhileHeldElsewhere erases user from the fixture's organization while another organization
+// holds the account, so the account keeps its names; then that organization lets the person go.
+func eraseWhileHeldElsewhere(t *testing.T, f *externalFixture, user model.ID) {
+	t.Helper()
+	ctx := context.Background()
+	other := provisionTenant(t, f.st, "holds-the-account")
+	membership := func(write func(as store.AuthScope) error) {
+		t.Helper()
+		if err := f.st.AuthMutate(ctx, write); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var held model.Membership
+	membership(func(as store.AuthScope) (err error) {
+		held, err = as.Memberships().Create(ctx, model.Membership{UserID: user, TargetTenantID: other, Role: auth.RoleViewer})
+		return err
+	})
+	if eraseFromTenant(t, f, user) {
+		t.Fatal("the erasure anonymized an account another organization holds")
+	}
+	membership(func(as store.AuthScope) error { return as.Memberships().Delete(ctx, held.ID) })
 }
 
 func offboardAs(t *testing.T, f *externalFixture, user model.ID, actor auth.Principal, cause string) {
@@ -212,22 +243,23 @@ func TestExternalProviderReadmitsAPersonTheDirectoryListsAgain(t *testing.T) {
 	}
 }
 
-// TestExternalProviderKeepsOutAPersonAnErasureRemoved: a
-// person a tenant's erasure removed stays removed whatever the directory says, whichever came
-// first: the erasure of a member, or the erasure of a person the directory had already
-// withdrawn, whose offboard otherwise writes nothing and leaves the directory's name on the
-// record. A withdrawal by another directory is not this directory's to undo either.
+// TestExternalProviderKeepsOutAPersonAnErasureRemoved: a person a tenant's erasure removed is not
+// re-admitted whatever the directory says, when the account kept its names because another
+// organization held it. Whichever came first: the erasure of a member, or the erasure of a person
+// the directory had already withdrawn, whose offboard otherwise writes nothing and leaves the
+// directory's name on the record. A withdrawal by another directory is not this directory's to
+// undo either.
 func TestExternalProviderKeepsOutAPersonAnErasureRemoved(t *testing.T) {
 	for name, remove := range map[string]func(*testing.T, *externalFixture, model.ID){
 		"erased a member": func(t *testing.T, f *externalFixture, user model.ID) {
-			eraseFromTenant(t, f, user)
+			eraseWhileHeldElsewhere(t, f, user)
 		},
 		"erased after the directory withdrew them": func(t *testing.T, f *externalFixture, user model.ID) {
 			withdrawByDirectory(t, f, user)
-			eraseFromTenant(t, f, user)
+			eraseWhileHeldElsewhere(t, f, user)
 		},
 		"the directory withdrew them after the erasure": func(t *testing.T, f *externalFixture, user model.ID) {
-			eraseFromTenant(t, f, user)
+			eraseWhileHeldElsewhere(t, f, user)
 			withdrawByDirectory(t, f, user)
 		},
 		"another directory withdrew them": func(t *testing.T, f *externalFixture, user model.ID) {
@@ -248,6 +280,52 @@ func TestExternalProviderKeepsOutAPersonAnErasureRemoved(t *testing.T) {
 			}
 			if ms, live := externalTrail(t, f, user.ID); len(ms) != 0 || live != 0 {
 				t.Fatalf("the refused sign-in left %d memberships and %d live sessions", len(ms), live)
+			}
+		})
+	}
+}
+
+// TestADirectoryThatStillListsAnErasedPersonSignsInANewAccount: an erasure that anonymized the
+// account keeps nothing to recognize the person by, so while the directory still lists them their
+// next sign-in is a new person's: a new account, with the role a new person gets and nothing of
+// the erased one, whose row stays as the erasure left it.
+func TestADirectoryThatStillListsAnErasedPersonSignsInANewAccount(t *testing.T) {
+	for name, before := range map[string]func(*testing.T, *externalFixture, model.ID){
+		"a member":                      func(*testing.T, *externalFixture, model.ID) {},
+		"someone the directory removed": withdrawByDirectory,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newExternalFixture(t)
+			f.activate(t)
+			erased := signIn(t, f)
+			first, _ := externalTrail(t, f, erased.ID)
+			if _, err := f.a.GrantMembership(ctx, f.super, erased.ID, f.tenant, auth.RoleAdmin, ""); err != nil {
+				t.Fatal(err)
+			}
+			before(t, f, erased.ID)
+			if !eraseFromTenant(t, f, erased.ID) {
+				t.Fatal("the erasure left the account of a person no other organization has")
+			}
+
+			back := signIn(t, f)
+			if back.ID == erased.ID || back.Email != f.builder.identity.Email {
+				t.Fatalf("the directory's sign-in is account %s %q, want a new account of the person it lists", back.ID, back.Email)
+			}
+			if ms, live := externalTrail(t, f, back.ID); len(ms) != 1 || ms[0].Role != first[0].Role || live != 1 {
+				t.Errorf("the new account holds %+v and %d sessions, want one membership with the role %s of a new person", ms, live, first[0].Role)
+			}
+			if ms, live := externalTrail(t, f, erased.ID); len(ms) != 0 || live != 0 {
+				t.Errorf("the erased account holds %d memberships and %d live sessions", len(ms), live)
+			}
+			if err := f.st.AuthView(ctx, func(as store.AuthScope) error {
+				u, err := as.Users().Get(ctx, erased.ID)
+				if err == nil && !auth.AccountErased(u) {
+					t.Errorf("the erased account reads %q %q after the sign-in", u.Email, u.DisplayName)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

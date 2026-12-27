@@ -254,6 +254,7 @@ func (m *Module) terminalWatch(t *terminal, held api.ModuleContext) {
 		case <-t.done():
 			return
 		case <-tick.C:
+		case <-t.askNow:
 		}
 		// A shell that ended before any input holds nothing a lost right must end: every read
 		// of what it left asks the rights again (terminalFrom).

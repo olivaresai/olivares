@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/airgap"
@@ -62,7 +63,7 @@ type AWS struct {
 	now        func() time.Time
 	endpoint   string // override (tests); default kms.<region>.amazonaws.com
 
-	pubDER []byte // cached GetPublicKey result
+	pubDER atomic.Pointer[[]byte] // cached GetPublicKey result; concurrent requests verify with it
 }
 
 // AWSConfig configures an AWS KMS checkpoint signer.
@@ -153,8 +154,8 @@ func (a *AWS) SignCheckpoint(ctx context.Context, preimage []byte) ([]byte, erro
 
 // PublicKey fetches (and caches) the DER SubjectPublicKeyInfo via GetPublicKey.
 func (a *AWS) PublicKey(ctx context.Context) ([]byte, error) {
-	if a.pubDER != nil {
-		return a.pubDER, nil
+	if der := a.pubDER.Load(); der != nil {
+		return *der, nil
 	}
 	body := mustJSON(map[string]string{"KeyId": a.keyID})
 	var resp struct {
@@ -167,7 +168,7 @@ func (a *AWS) PublicKey(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kmssign: decode AWS public key: %w", err)
 	}
-	a.pubDER = der
+	a.pubDER.Store(&der)
 	return der, nil
 }
 

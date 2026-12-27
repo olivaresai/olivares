@@ -254,6 +254,8 @@ type CreateProviderRecordInput struct {
 	// ownerPerson makes the record its adder's own (a user id): set by the create route on
 	// a server that does not share providers, never from a request body.
 	ownerPerson string
+	// Shared explicitly sets colPRShared on creation when non-nil; nil leaves it NULL.
+	Shared *bool
 	// within runs in the record's own transaction, after its row and its audit: an
 	// error rolls all of it back, and the sealed value is withdrawn.
 	within func(sc store.Scope, rec ProviderRecord) error
@@ -278,6 +280,11 @@ type ProviderRecordPatch struct {
 	// Actor is the authenticated caller, for the same reason it is on the create
 	// input: a rotation is a sealed write and a sealed write is attributed.
 	Actor auth.Principal
+	// AddressStepUp refuses a BaseURL that sends the stored key to another address: anyone who
+	// may test the provider has the key sent there. The route sets it for a caller without the
+	// administrative step-up (stepUpRunErr). An APIKey beside the BaseURL takes the stored
+	// key's place, so nothing stored goes there.
+	AddressStepUp error
 }
 
 // registerProviderRecordSchema declares the record entity. As with the profile,
@@ -847,6 +854,13 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 	if in.ownerPerson != "" {
 		ownerPerson = in.ownerPerson
 	}
+	var sharedVal any
+	if in.Shared != nil {
+		if *in.Shared && (in.ownerPerson != "" || in.ownerAccount != "") {
+			return ProviderRecord{}, errOwnKeyNotShared
+		}
+		sharedVal = *in.Shared
+	}
 	// A stored key's rotation time is when it was stored; a record without one has none.
 	var rotatedAt any
 	if secretRef != "" {
@@ -875,6 +889,7 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 			colPRRotatedAt:         rotatedAt,
 			colPROwnerAccount:      owner,
 			colPROwnerPerson:       ownerPerson,
+			colPRShared:            sharedVal,
 		})
 		if rerr != nil {
 			return rerr
@@ -1082,6 +1097,9 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 				return badRequest("non-local openai_compatible endpoints require an API key")
 			}
 			moved = b != rec.String(colPRBaseURL)
+			if p.AddressStepUp != nil && moved && p.APIKey == nil && rec.String(colPRSecretRef) != "" {
+				return p.AddressStepUp
+			}
 			movedFrom, movedTo = rec.String(colPRBaseURL), b
 			resetProbe = resetProbe || moved
 			rec[colPRBaseURL] = b

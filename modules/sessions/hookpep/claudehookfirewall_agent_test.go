@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -200,11 +201,75 @@ func (g agentStopGuard) KillSwitchState(context.Context, model.TenantID) (govern
 	return governance.StopState{AgentRefs: map[string]model.ID{g.stopped: model.ID("stop-agent")}}, nil
 }
 
-// agentBlockingNHI reports one agent as blocked by its lifecycle.
-type agentBlockingNHI struct{ blocked string }
+// agentBlockingNHI reports one agent as blocked by its lifecycle, one as stopped by somebody,
+// and one whose lifecycle cannot be read.
+type agentBlockingNHI struct{ blocked, stopped, quarantined, unreadable string }
 
 func (n agentBlockingNHI) NHIEnforcementForAgentRef(_ context.Context, _ model.TenantID, agentRef string) (bool, string, error) {
 	return agentRef == n.blocked, "offboarded", nil
+}
+
+func (n agentBlockingNHI) AgentStopped(_ context.Context, _ model.TenantID, agentRef string) (string, error) {
+	switch agentRef {
+	case "":
+		return "", nil
+	case n.unreadable:
+		return "", errors.New("lifecycle store down")
+	case n.stopped:
+		return "is offboarded", nil
+	case n.quarantined:
+		return "is quarantined", nil
+	}
+	return "", nil
+}
+
+// Somebody stopped the agent, so a tool-call that declares it is refused without the tenant's
+// enforce_nhi_lifecycle. A block that the lifecycle sets by itself still asks for it.
+func TestHookRefusesADeclaredAgentThatWasStopped(t *testing.T) {
+	for _, tc := range []struct{ name, declared, want string }{
+		{"stopped", "agent-stopped", "the agent is offboarded"},
+		{"quarantined", "agent-quarantined", "the agent is quarantined"},
+		{"unreadable", "agent-unreadable", "NHI lifecycle enforcement check failed"},
+		{"blocked", "agent-blocked", ""},
+		{"active", "agent-active", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHookAgentFixture(t, "")
+			f.dec.Inspector = nil
+			f.dec.NHIEnforcer = agentBlockingNHI{blocked: "agent-blocked", stopped: "agent-stopped", quarantined: "agent-quarantined", unreadable: "agent-unreadable"}
+			decision, reason := f.call(t, tc.declared)
+			if tc.want == "" && decision != claude.DecisionAllow {
+				t.Fatalf("got %q (%s), want it allowed", decision, reason)
+			}
+			if tc.want != "" && (decision != claude.DecisionDeny || !strings.Contains(reason, tc.want)) {
+				t.Fatalf("got %q (%s), want a deny naming %q", decision, reason, tc.want)
+			}
+		})
+	}
+}
+
+// The credential of a session whose agent somebody stopped is refused before a tenant resolves.
+// The session's tool-calls are told why, as they are told of an emergency stop; a lifecycle that
+// cannot be read, and any other refusal, keep the words of every refused credential.
+func TestHookSaysWhyTheSessionOfAStoppedAgentIsRefused(t *testing.T) {
+	for _, tc := range []struct{ name, agent, want string }{
+		{"stopped", "agent-stopped", "the agent is offboarded"},
+		{"quarantined", "agent-quarantined", "the agent is quarantined"},
+		{"unreadable", "agent-unreadable", withheldHookInput},
+		{"refused for something else", "agent-active", withheldHookInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHookAgentFixture(t, "")
+			f.dec.Authr = &covSessionAuthn{resolveFn: func(context.Context, string) (auth.Principal, auth.SessionScope, error) {
+				return auth.Principal{}, auth.SessionScope{TenantID: f.tenant, SessionRef: "ses-refused", RunRef: "run-refused", AgentRef: tc.agent}, auth.ErrSessionAccessEnded
+			}}
+			f.dec.NHIEnforcer = agentBlockingNHI{stopped: "agent-stopped", quarantined: "agent-quarantined", unreadable: "agent-unreadable"}
+			decision, reason := hookCallDeclaringAgent(t, f.pep, SessionTokenPrefix+"refused", f.tenant.String(), "")
+			if decision != claude.DecisionDeny || !strings.Contains(reason, tc.want) {
+				t.Fatalf("got %q (%s), want a deny that says %q", decision, reason, tc.want)
+			}
+		})
+	}
 }
 
 // The checks that can only add a denial — the agent-scoped emergency stop and the NHI

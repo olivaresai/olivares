@@ -546,6 +546,34 @@ describe('QueryErrorState: host SELinux folder refusal (403 / 424 folder_selinux
     expect(screen.getByRole('button', { name: /retry/i })).toBeVisible()
   })
 
+  it('says that a folder of another service is not to be relabeled, and gives no command', () => {
+    renderIntel(
+      <QueryErrorState
+        error={
+          new ApiError(
+            403,
+            'folder_selinux_denied',
+            'SELinux denied adding /srv/www',
+            'req-taken',
+            {
+              folder: '/srv/www',
+              selinux_type: 'httpd_sys_content_t',
+              required_type: 'olivares_workspace_t',
+              command: '',
+              action: 'add',
+            },
+          )
+        }
+      />,
+    )
+    const alert = screen.getByTestId('selinux-folder-refusal')
+    expect(alert).toHaveTextContent('/srv/www')
+    expect(alert).toHaveTextContent('httpd_sys_content_t')
+    expect(alert).toHaveTextContent('Use another folder.')
+    expect(alert).not.toHaveTextContent('Label it on the server')
+    expect(alert).not.toHaveTextContent('semanage')
+  })
+
   it('renders the SELinux refusal alert on 403 folder_selinux_denied instead of ForbiddenState', () => {
     renderIntel(
       <QueryErrorState

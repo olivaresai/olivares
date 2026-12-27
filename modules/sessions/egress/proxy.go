@@ -32,21 +32,29 @@ import (
 	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
 	"github.com/stripe/smokescreen/pkg/smokescreen/conntrack"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	coreegress "github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // ReadinessTimeout bounds how long a session's network boundary may take to report that
-// it is ready: the helper's confined stages each start a copy of the engine, so a slow
-// host takes seconds, and a helper that never answers is refused at this bound. The
-// Codex sandbox check, which runs inside the same boundary, waits as long.
-const ReadinessTimeout = 15 * time.Second
+// it is ready. It is there for a helper that never answers: one that fails closes its pipe
+// and is refused at once, so a longer bound costs a healthy host nothing. The helper's
+// confined stages each start a copy of the engine and need processor time, which a busy or
+// overcommitted host may not give for many seconds: 15 s refused sessions there that were
+// only slow. The Codex sandbox check, which runs inside the same boundary, waits as long.
+const ReadinessTimeout = 60 * time.Second
+
+// readinessTimeout is ReadinessTimeout. A variable so a test can shorten it.
+var readinessTimeout = ReadinessTimeout
 
 const destinationDeniedMessage = "session request denied: the session proxy takes no client-selected upstream proxy, " +
 	"and a request it decrypted for the bound provider stays with the bound provider."
 
 const offlineMessage = "session destination denied: this session has no network now (it is not running)."
+
+const listedOnlyMessage = "session destination denied: this program reaches only the hosts listed for it."
 
 // Policy is resolved by the engine, never from a child's proxy environment.
 // Controls are existing authenticated HTTP hook/MCP URLs. They grant only
@@ -79,27 +87,36 @@ type Policy struct {
 	// stay out of reach. It needs no provider; what it declares are the engine's own
 	// endpoints its tool calls (Controls, Tunnels, an http inference gateway in Providers).
 	Open bool `json:",omitempty"`
+	// ListedOnly holds the child to the endpoints this policy names. Its proxy refuses every other
+	// destination, and its network namespace gets no route (a container, no network), so what does
+	// not go through the proxy reaches nothing. It is for a program that was given a list of hosts,
+	// such as a local MCP server with egress hosts. A session's own policy leaves it unset: its
+	// network is the organisation's (proxy_open.go).
+	ListedOnly bool `json:",omitempty"`
 	// Tunnels are https endpoints of this engine (its inference gateway) that the session
 	// reaches as an opaque tunnel to the address pinned at the proxy's start: never
 	// decrypted, so the tool checks the endpoint's certificate itself, as it did on this
 	// server's network, and never refused as this server's own address. Only the engine
 	// names them, never a child.
 	Tunnels []string `json:",omitempty"`
+	// Listeners are services of the engine that this session alone reaches, each at its own
+	// address on the loopback of the session's network (Policy.Listen, listener.go). They are
+	// not endpoints of this server, so they take no room of MaxEndpoints. A copy of the policy
+	// for another process (a terminal, a tool's helper) leaves them out.
+	Listeners []*Listener `json:",omitempty"`
 	// ManagedToolsRoot is the configured root directory owning Olivares-managed tool
 	// installations. Container exec stages unwrap managed launchers only under this root.
 	ManagedToolsRoot string `json:",omitempty"`
 	// RefuseLauncherMismatch makes container exec stages refuse launch with an actionable
 	// error when an Olivares launcher points to an unrecognized vendor script.
 	RefuseLauncherMismatch bool `json:",omitempty"`
-	// LoopbackPorts are ports on 127.0.0.1, in the session's own network, that the
-	// tool reaches directly: the proxy environment's NO_PROXY names exactly them. A
-	// tool that calls its own local server (OpenCode's ACP mode) needs one.
+	// LoopbackPorts and Loopback chose, up to 1.0.5, which sessions reached their own
+	// loopback without the proxy. Every session does now (sessionLoopback), and nothing sets
+	// or reads them. They stay because an engine of those releases that still runs while an
+	// update replaces its binary sends them, and this binary knows every field such an engine
+	// sends (CheckHelperSpec); the supervisor itself would ignore them.
 	LoopbackPorts []int `json:",omitempty"`
-	// Loopback: the tool reaches every port of the loopback of the session's own network
-	// directly, and NO_PROXY names 127.0.0.1, localhost and ::1. The session's network
-	// namespace has a loopback of its own, so only the session's own listeners are there: a
-	// tool whose local server takes a port it picks at start (OpenCode 2) needs it.
-	Loopback bool `json:",omitempty"`
+	Loopback      bool  `json:",omitempty"`
 	// CredentialSHA256 is the digest of the one credential the session presents to
 	// its bound endpoint: its session token when ProviderKey is set, else the key it
 	// holds. All zero means no credential is checked. Only the first provider, the
@@ -139,6 +156,15 @@ type Policy struct {
 	// ControlDial, when set, carries only the declared Controls addresses. A remote
 	// node uses it for central PEP/MCP relay connections; providers never use it.
 	ControlDial func(context.Context, string, string) (net.Conn, error) `json:"-"`
+	// Relayed are the Providers and PublicProviders that a session on another node reaches
+	// through the server that started it, never from its node (RelayProvider): that server puts
+	// its key in place of the session's token and decides on each request. The bound provider is
+	// one of them, or there is none.
+	Relayed []string `json:",omitempty"`
+	// ProviderDial connects a session on another node to the proxy that relays its Relayed
+	// hosts. The server that starts the session gets it from RelayProvider, and its node sets
+	// one that reaches that server over the node's own connection to it.
+	ProviderDial func(context.Context) (net.Conn, error) `json:"-"`
 	// KeyFile is where PrepareContainer writes the proxy's key for the container's relay, which
 	// reads it there: a file that does not exist yet, in a directory no other session is
 	// granted (the run's own directory under the data directory), which the caller mounts in
@@ -188,9 +214,23 @@ type Policy struct {
 	ResponseInspector ResponseStreamInspector `json:"-"`
 }
 
+// OpensNetwork reports whether a child under p reaches the organisation's network and not only the
+// endpoints p names: through its proxy (proxy_open.go), and by the route of its own namespace
+// (route_linux.go) or of its container. Whatever gives a child a network asks it here.
+func (p Policy) OpensNetwork() bool { return !p.Offline && !p.ListedOnly }
+
 // OriginHeader is the header a session's proxy stamps with its run's Origin on a request to
 // the engine's control endpoints (the session MCP endpoint among them).
 const OriginHeader = "Olivares-Session-Origin"
+
+// Closed reports whether the policy names the hosts its session is for: its provider's or its
+// vendor's, and what the launch adds to them. A session with no policy, an Open one, and one that
+// keeps a network this policy does not give it have no such list. Every caller that asks whether a
+// session's network is closed asks here: that a policy exists says nothing, since every session on
+// this server has one. What becomes of a destination off the list is the proxy's (proxy_open.go).
+func (p *Policy) Closed() bool {
+	return p != nil && !p.Open && !p.OwnNetwork && !p.PassThrough
+}
 
 // VendorPolicy holds a session on a tool's own sign-in to its vendor's hosts: the
 // first is the tool's API, the rest the hosts it also calls. They are public names,
@@ -217,6 +257,7 @@ type destination struct {
 	provider   bool // declared in Policy.Providers (never receives a granted secret)
 	public     bool
 	listed     bool // an administrator-listed host (Policy.PublicProviders)
+	relayed    bool // reached through the server that started the session (Policy.Relayed)
 	keyed      bool // only the session's own key is forwarded here
 	secret     bool // a secret's stand-in is replaced by its value here (Policy.Secrets)
 	secretOnly bool // a destination only because a secret declares it
@@ -226,6 +267,9 @@ type destination struct {
 func (d destination) address() string { return net.JoinHostPort(d.host, d.port) }
 
 func destinations(p Policy) ([]destination, error) {
+	if p.ListedOnly && (p.Open || p.OwnNetwork || p.PassThrough) {
+		return nil, errors.New("session egress held to its listed hosts cannot have another network")
+	}
 	declared := len(p.Providers) + len(p.PublicProviders) + len(p.Controls) + len(p.Tunnels)
 	if p.Offline {
 		if declared != 0 {
@@ -267,7 +311,8 @@ func destinations(p Policy) ([]destination, error) {
 				return nil, errors.New("session egress endpoint port is invalid")
 			}
 			d := destination{host: host, port: strconv.Itoa(n), scheme: u.Scheme, control: group.control, provider: group.bound, public: group.public, listed: group.listed,
-				keyed: group.bound && i == 0 && p.CredentialSHA256 != ([sha256.Size]byte{})}
+				relayed: !group.control && slices.Contains(p.Relayed, raw),
+				keyed:   group.bound && i == 0 && p.CredentialSHA256 != ([sha256.Size]byte{})}
 			if group.control {
 				// The owned PEP listener is plaintext loopback; opening TLS CONNECT
 				// here would lose the HTTP path boundary.
@@ -297,6 +342,7 @@ func destinations(p Policy) ([]destination, error) {
 				}
 				out[i].keyed = out[i].keyed || d.keyed
 				out[i].provider = out[i].provider || d.provider
+				out[i].relayed = out[i].relayed || d.relayed
 				merged = true
 			}
 			if !merged {
@@ -364,22 +410,10 @@ func withGrants(out []destination, grants []string, room int) []destination {
 	return out
 }
 
-// metadataServices are the fixed addresses of cloud instance-metadata and host-control
-// services that are not link-local, so the address classes below do not name them: a grant
-// there would hand a session the engine host's instance credentials. The link-local ones
-// (169.254.169.254, and the IPv6 equivalents in fe80::/10) are refused by class.
-var metadataServices = []net.IP{
-	net.ParseIP("100.100.100.200"), // Alibaba Cloud ECS, in the shared (CGNAT) range
-	net.ParseIP("fd00:ec2::254"),   // AWS EC2 IPv6 metadata, a unique local address
-	net.ParseIP("fd20:ce::254"),    // Google Compute Engine IPv6 metadata
-	net.ParseIP("168.63.129.16"),   // Azure wire server, a public address
-	net.ParseIP("192.0.0.192"),     // Oracle Cloud's earlier metadata address
-}
-
 // GrantRefused says why a destination that resolves to ips is never granted, or
 // "" when it may be: loopback, link-local, an address that names no single host,
-// a cloud metadata service, or an address of this server itself (the engine's own
-// listeners). Private LAN addresses may be granted. When the server's own addresses
+// a cloud metadata service (metadataAddrs), or an address of this server itself (the
+// engine's own listeners). Private LAN addresses may be granted. When the server's own addresses
 // cannot be listed, nothing is granted: it cannot be shown not to be one of them.
 func GrantRefused(ips []net.IP) string { return grantRefused(ips, net.InterfaceAddrs) }
 
@@ -389,6 +423,7 @@ func grantRefused(ips []net.IP, inventory func() ([]net.Addr, error)) string {
 	var ownErr error
 	listed := false
 	for _, ip := range ips {
+		a, _ := netip.AddrFromSlice(ip)
 		switch {
 		case ip.IsLoopback():
 			return "it resolves to the loopback interface"
@@ -396,7 +431,7 @@ func grantRefused(ips []net.IP, inventory func() ([]net.Addr, error)) string {
 			return "it resolves to a link-local address"
 		case ip.IsUnspecified() || ip.IsMulticast():
 			return "it resolves to an address that names no single host"
-		case slices.ContainsFunc(metadataServices, ip.Equal):
+		case slices.Contains(metadataAddrs, a.Unmap()):
 			return "it resolves to a cloud metadata service"
 		}
 		if !listed {
@@ -439,6 +474,12 @@ type proxy struct {
 	openOnce sync.Once
 	openRT   http.RoundTripper
 	open     bool
+	// unlisted answers a destination the policy does not list when the network is not open.
+	unlisted string
+	// listeners are the engine's services for this session, by address (Policy.Listeners).
+	listeners map[string]*Listener
+	// relayRT carries the requests to the relayed destinations (provider_relay.go).
+	relayRT http.RoundTripper
 	// destinations are those the proxy serves: the policy's, with the grants
 	// whose pinned addresses GrantRefused names left out.
 	destinations []destination
@@ -530,8 +571,8 @@ func withResponseInspector(inspector ResponseStreamInspector) proxyOption {
 	return func(p *proxy) { p.responseInspector = inspector }
 }
 
-// withOpenNetwork passes the destinations the policy does not list (proxy_open.go). Every policy
-// but Offline takes it: the network is the organisation's.
+// withOpenNetwork passes the destinations the policy does not list (proxy_open.go), for a policy
+// that opens the organisation's network (Policy.OpensNetwork).
 func withOpenNetwork(open bool) proxyOption {
 	return func(p *proxy) { p.open = open }
 }
@@ -578,10 +619,41 @@ func UseRuntimeRoot(root string) (release func()) {
 	return func() { runtimeRoot.CompareAndSwap(mine, before) }
 }
 
+// working are the working directories of this process's proxies: a sweep of their root leaves them
+// alone. Its lock is held while one is made, so no sweep meets one whose name is not here yet.
+var working = struct {
+	sync.Mutex
+	dirs map[string]bool
+}{dirs: map[string]bool{}}
+
+func makeWorkingDir(base string) (string, error) {
+	working.Lock()
+	defer working.Unlock()
+	dir, err := os.MkdirTemp(base, "eg-")
+	if err == nil {
+		working.dirs[filepath.Clean(dir)] = true
+	}
+	return dir, err
+}
+
+func removeWorkingDir(dir string) {
+	_ = os.RemoveAll(dir)
+	working.Lock()
+	defer working.Unlock()
+	delete(working.dirs, filepath.Clean(dir))
+}
+
+func workingHere(dir string) bool {
+	working.Lock()
+	defer working.Unlock()
+	return working.dirs[filepath.Clean(dir)]
+}
+
 // SweepRuntimeRoot removes the proxies' working directories (eg-*) a previous engine left in the root
 // UseRuntimeRoot names, when that root is where this process's proxies go: an engine that ended
 // without closing its proxies leaves their sockets and relay keys there, where no age cleaner
-// reaches. The engine calls it before it starts any session, while it holds the data directory.
+// reaches. The engine calls it while it holds the data directory. A session the engine resumed as it
+// started may already have its proxy there, and keeps it.
 func SweepRuntimeRoot() error {
 	root := runtimeRoot.Load()
 	if root == nil || runtimeBase() != *root {
@@ -596,8 +668,9 @@ func SweepRuntimeRoot() error {
 	}
 	var errs []error
 	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "eg-") { // ReadDir's type is the entry's own: a link is no directory
-			errs = append(errs, os.RemoveAll(filepath.Join(*root, e.Name())))
+		dir := filepath.Join(*root, e.Name())
+		if e.IsDir() && strings.HasPrefix(e.Name(), "eg-") && !workingHere(dir) { // ReadDir's type is the entry's own: a link is no directory
+			errs = append(errs, os.RemoveAll(dir))
 		}
 	}
 	return errors.Join(errs...)
@@ -635,6 +708,15 @@ func startPolicyProxy(ctx context.Context, policy Policy, ds []destination, opts
 	if policy.ResponseInspector != nil {
 		opts = append(opts, withResponseInspector(policy.ResponseInspector))
 	}
+	if policy.ListedOnly {
+		opts = append(opts, func(p *proxy) { p.unlisted = listedOnlyMessage })
+	}
+	if policy.ProviderDial != nil {
+		opts = append(opts, withProviderDial(policy.ProviderDial))
+	} else if len(policy.Relayed) > 0 {
+		return nil, errors.New("session egress has no connection to the server that relays its provider")
+	}
+	opts = append(opts, withListeners(policy.Listeners))
 	if policy.Resolver != nil {
 		return startProxyWithResolver(ctx, ds, policy.Resolver, opts...)
 	}
@@ -680,10 +762,23 @@ func withOpenDial(dial func(ctx context.Context, network, address string) (net.C
 }
 
 func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokescreen.Resolver, dial func(context.Context, string, string, time.Duration) (net.Conn, error), opts ...proxyOption) (*proxy, error) {
+	// In air-gap mode the fence decides every address this proxy connects to: the provider the
+	// session is bound to and the hosts its policy lists as much as any other.
+	direct := dial
+	dial = func(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
+		return airgap.GuardDialer(func(ctx context.Context, network, address string) (net.Conn, error) {
+			return direct(ctx, network, address, timeout)
+		})(ctx, network, address)
+	}
 	pins := pinnedResolver{}
 	var hosts, local []string
 	kept := make([]destination, 0, len(ds))
 	for _, d := range ds {
+		if d.relayed {
+			// Its server resolves it and decides on its addresses.
+			kept = append(kept, d)
+			continue
+		}
 		ips, ok := pins[d.host]
 		if !ok {
 			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -708,14 +803,13 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 			// what it was, and no secret is added there.
 			d.secret = false
 		}
-		if d.scheme == schemeTunnel {
-			// A tunnel is an endpoint of the engine, which may be on this server itself; it never
-			// opens a cloud metadata service or the server's own link, whatever its name resolves to.
-			for _, ip := range ips {
-				if a, ok := netip.AddrFromSlice(ip); ok {
-					if why := (networkGuard{}).refuses(a); why == refusedMetadata || why == refusedLinkLocal {
-						return nil, fmt.Errorf("session egress tunnel %s resolves to %s", d.host, why)
-					}
+		// Nothing the policy names opens a cloud metadata service, whatever its name resolves to. A
+		// tunnel is an endpoint of the engine, which may be on this server itself; it never opens the
+		// server's own link either.
+		for _, ip := range ips {
+			if a, ok := netip.AddrFromSlice(ip); ok {
+				if why := (networkGuard{}).refuses(a); why == refusedMetadata || why == refusedLinkLocal && d.scheme == schemeTunnel {
+					return nil, fmt.Errorf("session egress endpoint %s resolves to %s", d.host, why)
 				}
 			}
 		}
@@ -747,19 +841,20 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 			return nil, err
 		}
 	}
-	dir, err := os.MkdirTemp(base, "eg-")
+	dir, err := makeWorkingDir(base)
 	if err != nil {
 		return nil, err
 	}
-	p := &proxy{dir: dir, socket: filepath.Join(dir, "proxy.sock"), destinations: ds, connections: make(map[*trackedConn]bool), done: make(chan struct{})}
+	p := &proxy{dir: dir, socket: filepath.Join(dir, "proxy.sock"), destinations: ds, unlisted: offlineMessage, connections: make(map[*trackedConn]bool), done: make(chan struct{})}
 	p.openDial = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return dial(ctx, network, address, openDialTimeout)
 	}
 	for _, opt := range opts {
 		opt(p)
 	}
+	p.openDial = airgap.GuardDialer(p.openDial)
 	if p.key, err = newKey(); err != nil {
-		_ = os.RemoveAll(dir)
+		removeWorkingDir(dir)
 		return nil, err
 	}
 	var l net.Listener
@@ -769,14 +864,14 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		// port; the credential every request presents is what keeps other processes out.
 		tcp, err := netbind.Listen(ctx, "tcp", "127.0.0.1:0", netbind.Policy{Component: "sessions", Purpose: "pass-through session egress proxy"})
 		if err != nil {
-			_ = os.RemoveAll(dir)
+			removeWorkingDir(dir)
 			return nil, fmt.Errorf("session proxy: %w", err)
 		}
 		l, p.addr, p.socket = tcp, tcp.Addr().String(), ""
 	} else {
 		unixL, route, err := listenUnix(ctx, p.socket, "private egress proxy")
 		if err != nil {
-			_ = os.RemoveAll(dir)
+			removeWorkingDir(dir)
 			var tooLong *unixsock.TooLong
 			if errors.As(err, &tooLong) {
 				err = fmt.Errorf("session proxy %w", err)
@@ -786,7 +881,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		l, closeRoute = unixL, route
 	}
 	p.closeRoute = closeRoute
-	fail := func() { _ = l.Close(); closeRoute(); _ = os.RemoveAll(dir) }
+	fail := func() { _ = l.Close(); closeRoute(); removeWorkingDir(dir) }
 	if !p.passThrough {
 		if err := os.Chmod(p.socket, 0o600); err != nil {
 			fail()
@@ -971,8 +1066,9 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				p.serveOpen(w, r)
 				return
 			}
-			// An offline session (a stopped session's own Git) reaches nothing.
-			http.Error(w, offlineMessage, http.StatusForbidden)
+			// An offline session (a stopped session's own Git) reaches nothing, and a program held
+			// to its listed hosts nothing else.
+			http.Error(w, p.unlisted, http.StatusForbidden)
 			return
 		}
 		if r.Header.Get("Upgrade") != "" {
@@ -993,6 +1089,10 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 			p.serveConnect(w, r, http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
 				serve(w, inner, true)
 			}))
+			return
+		}
+		if d.relayed {
+			p.serveRelayed(w, r)
 			return
 		}
 		// A secret that agents use: its stand-in is replaced by the value at the secret's
@@ -1143,11 +1243,21 @@ func serveUpstream(upstream http.Handler, w http.ResponseWriter, r *http.Request
 	}
 }
 
+// informational reports a status that comes before the answer: any 1xx but 101, which is an
+// answer. The writers that carry an answer to the session drop it. They settle what they read,
+// redact and flush at the first status they are given, so that has to be the answer's.
+func informational(status int) bool {
+	return status >= 100 && status <= 199 && status != http.StatusSwitchingProtocols
+}
+
 // goproxy copies HTTP response bodies without flushing; model and MCP event
 // streams must reach the client before the upstream closes the response.
 type streamingWriter struct{ http.ResponseWriter }
 
 func (w streamingWriter) WriteHeader(status int) {
+	if informational(status) {
+		return
+	}
 	w.ResponseWriter.WriteHeader(status)
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
 }
@@ -1213,7 +1323,7 @@ type keyAnswerWriter struct {
 var errAnswerRefused = errors.New("session answer refused: it carried the provider key")
 
 func (w *keyAnswerWriter) WriteHeader(status int) {
-	if w.wroteHeader {
+	if w.wroteHeader || informational(status) {
 		return
 	}
 	w.wroteHeader = true
@@ -1408,7 +1518,7 @@ func (p *proxy) close() {
 	<-p.done // Serve has closed the listener
 	p.closeRoute()
 	p.guard.forget()
-	_ = os.RemoveAll(p.dir)
+	removeWorkingDir(p.dir)
 }
 
 // listenUnix binds a unix socket at socket, through unixsock.Route when its path is over the

@@ -761,7 +761,7 @@ describe('shared vaults in the Community personal vault', () => {
         await screen.findByText('Main account')
         expect(
           await screen.findByText(
-            /Shared vaults is part of Olivares AI Business/,
+            /Shared vaults are part of Olivares AI Business/,
           ),
         ).toBeVisible()
         expect(

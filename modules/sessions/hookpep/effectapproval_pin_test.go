@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/connectors/claude"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
 )
@@ -81,7 +82,7 @@ func TestPinHookHITLApprovalOutcomes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Decider{Bridge: tc.bridge}
 			in := claude.HookDecisionInput{Tool: "Bash", ResourceKind: "shell", ResourceRef: "rm -rf build", PlanHash: "plan-1", ToolUseID: tc.toolUseID}
-			res := d.gateViaHITL(context.Background(), model.TenantID("t"), in, hookDisposition{}, "agent:a", "firm", "v7")
+			res := d.gateViaHITL(context.Background(), model.TenantID("t"), auth.Principal{}, in, hookDisposition{}, "agent:a", "firm", "v7")
 			if res.Permission != tc.permission || res.Reason != tc.reason {
 				t.Fatalf("decision = %s %q, want %s %q", res.Permission, res.Reason, tc.permission, tc.reason)
 			}
@@ -102,7 +103,7 @@ func TestPinHookHITLApprovalOutcomes(t *testing.T) {
 			}
 		})
 	}
-	res := (&Decider{}).gateViaHITL(context.Background(), model.TenantID("t"), claude.HookDecisionInput{Tool: "Bash", PlanHash: "plan-1"}, hookDisposition{}, "agent:a", "firm", "v7")
+	res := (&Decider{}).gateViaHITL(context.Background(), model.TenantID("t"), auth.Principal{}, claude.HookDecisionInput{Tool: "Bash", PlanHash: "plan-1"}, hookDisposition{}, "agent:a", "firm", "v7")
 	if res.Permission != claude.DecisionDeny || res.Reason != "human approval required but the HITL bridge is not wired (deny-closed)" {
 		t.Fatalf("unwired bridge = %s %q", res.Permission, res.Reason)
 	}

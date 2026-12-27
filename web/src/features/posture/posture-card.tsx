@@ -20,6 +20,7 @@ import { localeTag } from '@/lib/i18n'
 import {
   postureApi,
   postureKeys,
+  readPosture,
   type EnforcementPoint,
   type SecurityPosture,
 } from './api'
@@ -81,41 +82,23 @@ export function PostureCard() {
   return <PostureRows posture={posture.data} />
 }
 
-/** An object, as each section of a JSON answer must be before it is read. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-/** The answer as the rows read it. A malformed one (a stub, a proxy's page, another build's
- * shape) reads each section it lacks as not known: the card never throws on it and never
- * shows a state it was not told. */
-function readPosture(posture: unknown) {
-  const p = (isRecord(posture) ? posture : {}) as Partial<SecurityPosture>
-  const { confinement, sign_in: signIn, audit, enforcement } = p
-  return {
-    confinement:
-      isRecord(confinement) &&
-      Array.isArray(confinement.available) &&
-      isRecord(confinement.folder)
-        ? confinement
-        : null,
-    signIn:
-      isRecord(signIn) && typeof signIn.admin_step_up_asks === 'string'
-        ? signIn
-        : null,
-    audit: isRecord(audit) && typeof audit.ok === 'boolean' ? audit : null,
-    enforcement:
-      isRecord(enforcement) && Array.isArray(enforcement.points)
-        ? enforcement
-        : null,
-  }
-}
-
 function PostureRows({ posture }: { posture: SecurityPosture }) {
   const { t } = useTranslation('posture')
   const { confinement, signIn, audit, enforcement } = readPosture(posture)
   const container = confinement?.available.includes('container') === true
   const folder = confinement?.folder.mode === 'landlock'
+  // Said only where a session can start at all (confinement.launches_refused comes first).
+  const mounts = confinement?.mounts?.state
+  const mountsLimited = mounts === 'refused' || mounts === 'unanswered'
+  // On a server of two or more people no session starts without it.
+  const viewRefused = confinement?.process_view?.state === 'refused'
+  // What allows them; one setting often allows both, and is then said once.
+  const remedies = [
+    ...new Set([
+      mountsLimited ? confinement?.mounts.remedy : '',
+      viewRefused ? confinement?.process_view.remedy : '',
+    ]),
+  ].filter(Boolean)
   const asks = signIn?.admin_step_up_asks
   // Confinement, in the order a person needs it: whether a session can start at all,
   // then what holds it (its folder, a container).
@@ -127,6 +110,24 @@ function PostureRows({ posture }: { posture: SecurityPosture }) {
         : [
             folder ? t('confinement.folder') : t('confinement.unconfined'),
             container ? t('confinement.container') : t('confinement.native'),
+            ...(mountsLimited
+              ? [
+                  t(
+                    mounts === 'refused'
+                      ? 'confinement.mountsRefused'
+                      : 'confinement.mountsUnanswered',
+                    { reason: confinement.mounts.reason },
+                  ),
+                ]
+              : []),
+            ...(viewRefused
+              ? [
+                  t('confinement.processViewRefused', {
+                    reason: confinement.process_view.reason,
+                  }),
+                ]
+              : []),
+            ...remedies.map((remedy) => t('hostRefusal.remedy', { remedy })),
           ].join(' ')
   const ssoSentence = !signIn?.sso_configured
     ? t('signIn.passwordOnly')
@@ -168,7 +169,7 @@ function PostureRows({ posture }: { posture: SecurityPosture }) {
               ? 'neutral'
               : confinement.launches_refused
                 ? 'danger'
-                : folder || container
+                : (folder || container) && !mountsLimited && !viewRefused
                   ? 'success'
                   : 'warning'
           }

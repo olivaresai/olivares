@@ -29,6 +29,8 @@ import (
 	"github.com/go-acme/lego/v4/lego"
 	legolog "github.com/go-acme/lego/v4/log"
 	"github.com/go-acme/lego/v4/registration"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // Lego can log upstream challenge errors before returning them to the caller.
@@ -107,6 +109,8 @@ func (a *ACME) Obtain(ctx context.Context, host string, now time.Time) (*ValidTL
 	}
 	if a.HTTPClient != nil {
 		cfg.HTTPClient = a.HTTPClient
+	} else if own, ok := cfg.HTTPClient.Transport.(*http.Transport); ok {
+		airgap.GuardTransport(own) // lego's client has a transport and a dialer of its own
 	}
 	cfg.Certificate.KeyType = certcrypto.EC256
 	client, err := lego.NewClient(cfg)
@@ -155,6 +159,13 @@ func (a *ACME) IssueInto(ctx context.Context, certPath, keyPath, host string, no
 // ACMERenewDue reports whether the served leaf is within ACMERenewBefore of its end.
 func ACMERenewDue(leaf *x509.Certificate, now time.Time) bool {
 	return leaf == nil || leaf.NotAfter.Sub(now) <= ACMERenewBefore
+}
+
+// ACMERenewOverdue reports whether the certificate at certPath has been due (ACMERenewDue) for longer
+// than grace. A file that is not there, or holds no certificate, has been.
+func ACMERenewOverdue(certPath string, grace time.Duration, now time.Time) bool {
+	leaf, err := readLeaf(certPath)
+	return err != nil || ACMERenewDue(leaf, now.Add(-grace))
 }
 
 // RenewInto serves a new certificate for host from certPath and keyPath when the one there is due

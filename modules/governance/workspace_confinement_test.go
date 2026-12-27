@@ -142,6 +142,16 @@ func TestWorkspaceConfinementBlocksCollectionCreate(t *testing.T) {
 	if r := h.do("POST", "/v1/agents", uTok, map[string]any{"name": "x", "kind": "claude-code"}, hdr); r.code != http.StatusForbidden {
 		t.Errorf("a confined admin must not create an agent via the collection route, got %d %s", r.code, r.raw)
 	}
+	// Nor is it given a new link of an invitation, which is the organization's: 403 before the id is
+	// looked up, where a caller who may ask gets 404 for an id that names none.
+	link := "/v1/invites/" + model.NewID().String() + "/resend?delivery=link"
+	if r := h.do("POST", link, uTok, nil, hdr); r.code != http.StatusForbidden || errCode(r) != "forbidden" {
+		t.Errorf("a confined admin asks for an invitation's new link = %d %s, want 403 forbidden", r.code, r.raw)
+	}
+	_, wideTok := h.roleUser(admin, tenant, "wide@createco.io", "admin")
+	if r := h.do("POST", link, wideTok, nil, hdr); r.code != http.StatusNotFound {
+		t.Errorf("an administrator of the organization asks for a link of no invitation = %d %s, want 404", r.code, r.raw)
+	}
 }
 
 // ADVERSARIAL-REVIEW FIX (medium): the agent list is row-filtered for a confined caller — no

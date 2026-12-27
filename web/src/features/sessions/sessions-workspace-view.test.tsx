@@ -107,6 +107,7 @@ vi.mock('@/features/agentops/run-create-dialog', async () => {
 })
 vi.mock('@/features/first-hour/first-hour', () => ({
   WorkStart: () => <textarea aria-label="First message (optional)" />,
+  SetupPath: () => <ol aria-label="Before the first session" />,
   NewSessionDialog: ({
     open,
     onAdvanced,
@@ -161,6 +162,7 @@ import { agentOpsApi } from '@/lib/api/sessions/api'
 import { sessionsApi } from './api'
 import { NewSessionHost } from '@/features/first-hour/new-session-host'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
+import { postureApi, type SecurityPosture } from '@/features/posture/api'
 import { SessionsWorkspaceView } from './sessions-workspace-view'
 
 vi.mock('@/lib/notify', () => ({
@@ -1418,6 +1420,10 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     ).toBeInTheDocument()
     const pill = within(state).getByRole('button', { name: 'New session' })
     expect(pill.className).toMatch(/rounded-full/)
+    // What a new server still needs is said here, before New session is asked for.
+    expect(
+      await screen.findByRole('list', { name: 'Before the first session' }),
+    ).toBeInTheDocument()
     // The one New session of the screen: the header does not repeat it.
     expect(
       screen.getAllByRole('button', { name: /New session/i }),
@@ -1430,6 +1436,38 @@ describe('SessionsWorkspaceView — an empty estate', () => {
       screen.queryByRole('textbox', { name: 'First message (optional)' }),
     ).toBeNull()
     expect(screen.getByTestId('sessions-list-menu')).toBeInTheDocument()
+  })
+
+  // The first page after setup: a container without the image's seccomp profile starts no
+  // session, and the page says so before one is refused.
+  it('says above the empty state that no session can start here', async () => {
+    perms.add('audit:read')
+    const posture = vi.spyOn(postureApi, 'get').mockResolvedValue({
+      confinement: {
+        available: ['native'],
+        folder: { mode: 'landlock', abi: 7, reason: '' },
+        launches_refused: false,
+        mounts: {
+          state: 'unanswered',
+          reason: 'operation not permitted',
+          remedy: 'start the container with the seccomp profile',
+        },
+      },
+    } as SecurityPosture)
+    renderEmpty()
+    const notice = await screen.findByText(
+      'Sessions cannot start on this server yet',
+    )
+    expect(
+      screen.getByText(
+        'To allow it: start the container with the seccomp profile.',
+      ),
+    ).toBeVisible()
+    expect(
+      notice.compareDocumentPosition(await emptyState()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    posture.mockRestore()
   })
 
   it('the pill brings the start composer forward, and the list header carries New session then', async () => {
@@ -1965,17 +2003,23 @@ describe('SessionsWorkspaceView — the foot counts, and Show finished', () => {
     renderView({ table: false })
     const footer = await screen.findByTestId('rail-footer')
     expect(screen.queryByText('old-report')).toBeNull()
-    expect(within(footer).getByTestId('rail-footer-note')).toHaveTextContent(
-      'Every session has finished.',
-    )
+    // Said where the rows would be, never as a line at the foot of an empty page.
+    const note = await screen.findByTestId('rail-all-finished')
+    expect(note).toHaveTextContent('Every session has finished.')
+    expect(footer).not.toHaveTextContent('Every session has finished.')
     await userEvent.click(
-      within(footer).getByRole('checkbox', { name: 'Show finished' }),
+      within(note).getByRole('button', { name: 'Show finished' }),
     )
     expect(await screen.findByText('old-report')).toBeInTheDocument()
-    expect(within(footer).queryByTestId('rail-footer-note')).toBeNull()
+    expect(screen.queryByTestId('rail-all-finished')).toBeNull()
+    // The button left with its message: the keyboard is on the first session.
+    expect(screen.getAllByTestId('rail-row')[0]).toHaveFocus()
+    expect(
+      within(footer).getByRole('checkbox', { name: 'Show finished' }),
+    ).toBeChecked()
   })
 
-  it('does not call an idle observed session finished: it stays listed, uncounted, and the foot does not say every session finished', async () => {
+  it('does not call an idle observed session finished: it stays listed, uncounted, and the list does not say every session finished', async () => {
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [{ ...observed, cc_state: 'idle' }],
       has_more: false,
@@ -1990,7 +2034,7 @@ describe('SessionsWorkspaceView — the foot counts, and Show finished', () => {
     expect(within(footer).getByTestId('rail-footer-counts')).toHaveTextContent(
       '1 session · 0 finished',
     )
-    expect(within(footer).queryByTestId('rail-footer-note')).toBeNull()
+    expect(screen.queryByTestId('rail-all-finished')).toBeNull()
   })
 })
 

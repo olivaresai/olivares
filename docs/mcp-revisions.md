@@ -39,6 +39,25 @@ Limits:
 - A stdio server that speaks both eras is used at 2025-11-25.
 - A credential found in an answer ends the connection; it never falls back.
 
+## Questions in the middle of a call
+
+In 2025-11-25 a server can send its client a request before it answers a call: a form for the person
+(`elicitation/create`) or a text for the client's model (`sampling/createMessage`). Both gateways, of the
+configuration file and of the managed servers, relay these two during a `tools/call` to a client that
+accepts `text/event-stream`. The answer to the call is then an event stream: the question, under an id of
+the gateway, and later the result. The client answers the question with a POST of its own. In 2026-07-28
+there are no such requests: a server asks in its result.
+
+Limits:
+
+- A question waits ten minutes for its answer. That time does not count as time of the server.
+- A call has at most 16 questions open at a time.
+- The gateway answers `ping` itself and any other request of a server with `-32601`. Progress and log
+  notifications do not reach the client.
+- A client that does not accept an event stream is not asked, and neither is the AI tool of a session. The
+  server gets `-32601` and can still answer the call.
+- A client cannot open a stream with GET (405), so a server cannot ask outside a call.
+
 ## Wire check against the published specification
 
 Checked on 2026-11-04 against `modelcontextprotocol/modelcontextprotocol`:

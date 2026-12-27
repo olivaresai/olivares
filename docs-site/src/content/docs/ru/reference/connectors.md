@@ -116,12 +116,12 @@ description: >-
 | `claude-console` | IAM организации Claude → находки о состоянии SSO/SCIM (реестр идентичностей + источник) | Olivares AI Business: Identity & Scale;  |
 | `claude-wif` | Реестр нечеловеческих идентичностей / рабочих идентичностей Anthropic + рёбра разрешённой области | Olivares AI Business: Identity & Scale; Моделирует объявленную оператором федерацию; помечает риски статических ключей |
 | `claude-managed-agents` | Инвентарь управляемых агентов Claude + события потоков (приёмник webhook + GET-опросчики) | Потоковый источник (`poll_seconds: 0`); в офлайне no-op |
-| `claude-projects` | Инвентарь проектов организации Claude (участники / API-ключи) + объявленная оператором политика проектов | Admin API только для чтения; в офлайне no-op |
+| `claude-projects` | Инвентарь проектов организации Claude (участники / API-ключи) + объявленная оператором политика проектов | В этой версии не работает с публичным API Anthropic; переработка запланирована. Admin API только для чтения; в офлайне no-op |
 | `claude-apps-gateway` | Состояние Claude apps gateway, объявленные гранты моделей и ingest событий аудита → топология + находки | Читает существующий `gateway.yaml` и необязательный JSONL-экспорт аудита |
-| `claude-batch` | Инвентарь Anthropic Message Batches + Files API, принуждение batch-политик, истечение хранения загрузок | Никогда не читает payload или содержимое файла; без admin-ключа выдаёт честную offline-находку |
-| `claude-routines` | Инвентарь Claude Code Routines (плановые триггеры) → рёбра + находки по cadence/review | Только GET; содержимое prompt только хешируется; потоковый (`poll_seconds: 0`) |
+| `claude-batch` | Инвентарь Anthropic Message Batches + Files API, лимит строк в batch, истечение хранения загрузок | Никогда не читает payload или содержимое файла. В `admin_key` нужен ключ Claude API этого workspace: Admin-ключ не может получить список batch и файлов |
+| `claude-routines` | Инвентарь Claude Code Routines (плановые триггеры) → рёбра + находки по cadence/review | Anthropic пока документирует только запуск routine и не предоставляет публичного API для их списка. Только GET; содержимое prompt только хешируется; потоковый (`poll_seconds: 0`) |
 | `cowork` | Приёмник журналов Claude Cowork OTLP/HTTP → свидетельства активности | Внепроцессный плагин (изоляция зависимости OTel-proto) |
-| `cowork-analytics` | Аналитика вовлечённости Claude Cowork | В процессе (только клиент modelprovider) |
+| `cowork-analytics` | Аналитика вовлечённости Claude Cowork за последний готовый день | Нужен ключ Claude Enterprise с правом `read:analytics` |
 | `codex` | Образцы стоимости OpenAI Codex, свидетельства usage/auth/admin-аудита, находки adoption | Admin API только для чтения; закрытые тарифом поверхности деградируют до находки состояния |
 | `cursor` | Стоимость по счетам Cursor Admin API, журналы аудита команды, инвентарь участников, состояние бюджета | Закрытые тарифом `403`/`404` деградируют до находки, никогда не приводят к сбою |
 
@@ -537,6 +537,8 @@ blueprint, поставщики учётных данных, агенты на �
 }
 ```
 
+Удалите комментарии `//` перед сохранением файла: в JSON нет комментариев, и движок не запускается с файлом, который не может прочитать.
+
 ## Пункты назначения вывода (не покрытие)
 
 Коннекторы вывода **доставляют** находки и уведомления; они ничего не наблюдают и не имеют
@@ -581,6 +583,10 @@ lock на уведомление) и `teamsbot` (Olivares AI Business: Regulated
   эквивалентен root; включайте намеренно, в идеале через прокси сокета с allowlist на GET)
   и/или Kubernetes API (по умолчанию внутрикластерный ServiceAccount). Монтируйте только то,
   что вы включаете.
+- **`cloudqueue`** с `provider=gcp` принимает в `access_token` JSON-файл ключа сервисного
+  аккаунта Google и сам продлевает доступ. Токен доступа тоже подходит, но действует только час,
+  который даёт ему Google. Источнику нужна роль `roles/pubsub.viewer`, получателю —
+  `roles/pubsub.publisher`.
 - **`gcp-audit`** аутентифицируется как служебная учётная запись GCP (JSON-ключ или выданный
   WIF/ADC `access_token`) и нуждается только в ролях **только для чтения management**:
   `roles/resourcemanager.organizationViewer` + `roles/iam.serviceAccountViewer` +

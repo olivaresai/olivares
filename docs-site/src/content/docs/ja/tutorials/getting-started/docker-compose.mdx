@@ -23,8 +23,8 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 対してエンドツーエンドで検証されたものと同じです。
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.5">
-本番環境にデプロイする前に、公開済みの Olivares AI `1.0.5` コンテナーイメージとダイジェストを検証してください。
+<Aside type="note" title="Olivares AI 1.0.6">
+本番環境にデプロイする前に、公開済みの Olivares AI `1.0.6` コンテナーイメージとダイジェストを検証してください。
 </Aside>
 {/* /release */}
 
@@ -42,7 +42,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
 
-   `printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
+   `printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前です。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
    設計上、得られるもの：
 
@@ -94,6 +94,9 @@ Docker の適格性は未測定です。** チェックインされたワーク�
 docker compose -f deploy/compose/docker-compose.yml exec olivares \
   olivares first-boot --new-token
 ```
+
+最初の起動の前に、[セットアップトークンを自分で決める](/ja/how-to/docker-deployment/#セットアップトークンを自分で決める)
+こともできます。
 </Aside>
 
 <Aside type="tip" title="4 つのコマンドと、それぞれに `-f` が要る理由">
@@ -116,6 +119,10 @@ docker compose -f deploy/compose/docker-compose.yml down
 起動してしまいます。
 </Aside>
 
+
+ホスティングプラットフォームのように、コンテナで動くリバースプロキシが TLS を終端する場合は、
+`docker-compose.yml` の代わりに `docker-compose.proxy.yml` を使ってください。
+[プロキシをコンテナで動かす](/ja/how-to/docker-deployment/#プロキシをコンテナで動かす) を参照してください。
 
 ## 2. ソースを配線する
 

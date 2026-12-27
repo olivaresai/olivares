@@ -35,9 +35,10 @@
 // the ext_proc Process ALWAYS returns CONTINUE with no header/body mutation. The
 // operator deploys the filters with `failure_mode_allow: true`, so if this collector
 // is down, production is unaffected — a collector failure must never break the agent
-// data path. Inline enforcement, if ever wanted, is a separate governed (HITL)
-// decision, never this connector's default. A test asserts the never-deny /
-// never-mutate invariant.
+// data path. Nor does an answer wait for an engine that is slow or away: what the
+// filters observe is queued (connectors/internal/backlog). Inline enforcement, if ever
+// wanted, is a separate governed (HITL) decision, never this connector's default.
+// A test asserts the never-deny / never-mutate invariant.
 //
 // # Topology & privilege (ARCHITECTURE.md, docs/SECURITY-HARDENING.md)
 //

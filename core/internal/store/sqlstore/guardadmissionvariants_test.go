@@ -212,14 +212,45 @@ func TestGuardAdmissionHistoryAvoidsRepeatedAncestorWork(t *testing.T) {
 	}
 }
 
-// A refusal names every compiled variant the ledger failed to match, in walk order. The
-// memo must not change which variants exist or the order they are named in, whichever way
-// the ledger is wrong: a receipt missing at the start or in the middle of the bootstrap, or
-// the history of another compiled edition.
-func TestGuardAdmissionRefusalNamesEveryFreshVariant(t *testing.T) {
+// A refusal reports a bounded, deterministic diagnostic naming what the store holds
+// and every base variant of the current edition (including the v9-completed ones),
+// without expanding the full DAG. Repeated calls through the compiled cache must
+// agree verbatim, and no compiled fresh variant may match any refused ledger.
+func TestGuardAdmissionRefusalIsBoundedAndDeterministic(t *testing.T) {
 	manifest, graph := guardAdmissionBusinessGraph(t)
 	fixture := guardAdmissionCurrentFixture(t, manifest, graph)
 	wrongEdition := guardAdmissionOtherEditionReceipts(t, graph)
+
+	currentNode, ok := graph.node(graph.Current)
+	if !ok {
+		t.Fatalf("missing current edition %d", graph.Current)
+	}
+	currentBases, err := guardBootstrapVariantsAtNode(currentNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	currentFresh, err := guardAdmissionFreshVariants(graph, graph.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var eligibleParentFresh []guardBootstrapReceiptVariant
+	for _, parent := range guardAdmissionParentEpochs(graph, graph.Current) {
+		edge, err := guardAdmissionEdge(graph, parent, graph.Current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources, err := guardAdmissionFreshVariants(graph, parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range sources {
+			if guardEditionSealEligible(edge, source) {
+				eligibleParentFresh = append(eligibleParentFresh, source)
+			}
+		}
+	}
+	const wantPrefix = "sqlstore: the guard control plane's bootstrap receipts are not the ones this migration writes: bootstrap history is not an exact compiled current, predecessor, or transitioned variant ("
+
 	for _, tc := range []struct {
 		name     string
 		receipts []guardReceipt
@@ -230,55 +261,44 @@ func TestGuardAdmissionRefusalNamesEveryFreshVariant(t *testing.T) {
 		{"another compiled edition's history", wrongEdition},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			for _, v := range currentFresh {
+				if guardBootstrapReceiptSetDifference(tc.receipts, v.Receipts) == "" {
+					t.Fatalf("refused ledger unexpectedly matched current fresh variant %s/path-%s", v.State, v.Path)
+				}
+			}
+			for _, v := range eligibleParentFresh {
+				if guardBootstrapReceiptSetDifference(tc.receipts, v.Receipts) == "" {
+					t.Fatalf("refused ledger unexpectedly matched eligible predecessor fresh variant %s/path-%s", v.State, v.Path)
+				}
+			}
+
 			db, dia := guardEmptyEditionSQLiteDB(t)
 			seedGuardEditionVariant(t, db, dia, manifest, "52", tc.receipts)
 			ctx := context.Background()
-			actual, err := readGuardBootstrapReceiptHistory(ctx, db, dia)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var differences []string
-			current, err := guardAdmissionFreshVariants(graph, graph.Current)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, variant := range current {
-				diff := guardBootstrapReceiptSetDifference(actual, variant.Receipts)
-				if diff == "" {
-					t.Fatalf("%s/path-%s matches a ledger that must be refused", variant.State, variant.Path)
-				}
-				differences = append(differences, fmt.Sprintf("%s/path-%s: %s", variant.State, variant.Path, diff))
-			}
-			for _, parent := range guardAdmissionParentEpochs(graph, graph.Current) {
-				edge, err := guardAdmissionEdge(graph, parent, graph.Current)
-				if err != nil {
-					t.Fatal(err)
-				}
-				sources, err := guardAdmissionFreshVariants(graph, parent)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, source := range sources {
-					if !guardEditionSealEligible(edge, source) {
-						continue
-					}
-					diff := guardBootstrapReceiptSetDifference(actual, source.Receipts)
-					if diff == "" {
-						t.Fatalf("predecessor %d matches a ledger that must be refused", parent)
-					}
-					differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s", parent, source.Path, diff))
-				}
-			}
-			want := fmt.Sprintf("%s: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
-				ErrGuardBootstrapReceiptsInvalid, strings.Join(differences, "; "))
-			// The second call reads the variants the first one cached.
+			// The second call reads through the compiled cache.
+			var firstMsg string
 			for call := 1; call <= 2; call++ {
-				_, _, err = guardAdmissionClassifyReceipts(ctx, db, dia, manifest)
+				_, _, err := guardAdmissionClassifyReceipts(ctx, db, dia, manifest)
 				if !errors.Is(err, ErrGuardBootstrapReceiptsInvalid) {
 					t.Fatalf("call %d: error = %v, want %v", call, err, ErrGuardBootstrapReceiptsInvalid)
 				}
-				if err.Error() != want {
-					t.Fatalf("call %d: refusal differs from the fresh walk's\n got: %.300s\nwant: %.300s", call, err.Error(), want)
+				msg := err.Error()
+				if !strings.HasPrefix(msg, wantPrefix) {
+					t.Fatalf("call %d: unexpected refusal prefix:\n got: %.300s\nwant: %s", call, msg, wantPrefix)
+				}
+				for _, base := range currentBases {
+					label := fmt.Sprintf("%s/path-%s:", base.State, base.Path)
+					if !strings.Contains(msg, label) {
+						t.Fatalf("call %d: refusal missing base variant %q:\n%s", call, label, msg)
+					}
+				}
+				if strings.Contains(msg, "omitted") {
+					t.Fatalf("call %d: refusal unexpectedly reports omitted count:\n%s", call, msg)
+				}
+				if call == 1 {
+					firstMsg = msg
+				} else if msg != firstMsg {
+					t.Fatalf("call 2 refusal differs from call 1:\ncall 1: %s\ncall 2: %s", firstMsg, msg)
 				}
 			}
 		})

@@ -1637,7 +1637,7 @@ func verifyReservedGuardEventFence(
 		// A READING THAT FAILED IS NOT AN ABSENCE, and it is not an installation either. The
 		// family is present, so its provenance is exactly what this admission cannot skip.
 		return fmt.Errorf(
-			"%w: the reserved %s family is present and could not be read, so whether it is the fence this build declares was not established: %v. Nothing has been created or altered",
+			"%w: the reserved %s family is present and could not be read, so whether it is the fence this build declares was not established: %w. Nothing has been created or altered",
 			ErrGuardManifestNoEdge, guardEventFenceFamily, err)
 	}
 	status := judgeGuardEventFence(obs)

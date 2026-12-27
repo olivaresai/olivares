@@ -19,7 +19,7 @@ import (
 func TestConfluenceDescriptorCloseAndOpenValidation(t *testing.T) {
 	s := New()
 	desc := s.Descriptor()
-	if desc.Name != Name || desc.Type != sdk.TypeContentSource || len(desc.ConfigFields) != 5 {
+	if desc.Name != Name || desc.Type != sdk.TypeContentSource || len(desc.ConfigFields) != 6 {
 		t.Fatalf("unexpected descriptor: %+v", desc)
 	}
 	if err := s.Close(context.Background()); err != nil {

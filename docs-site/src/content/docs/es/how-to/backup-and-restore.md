@@ -43,6 +43,16 @@ restauración lo indica. Una licencia que el despliegue aporta con
 `OLIVARES_LICENSE_PATH` u `OLIVARES_LICENSE` sigue siendo del despliegue: la copia
 la nombra entre lo que deja fuera.
 
+## Qué incluye una copia de seguridad y qué deja fuera
+
+Cada entrada del directorio de datos tiene una regla: el bundle la incluye o la deja fuera por un motivo declarado.
+
+- **Incluido:** el almacén principal (`VACUUM INTO` en SQLite, `pg_dump` en PostgreSQL) y todos los almacenes de módulos declarados en el directorio de datos — incluido `session-cockpit` en Olivares AI Engineer y Business (instantánea con `VACUUM INTO` en SQLite; en PostgreSQL la base de datos lleva las filas y `session-cockpit` la clave y el certificado del nodo); claves de firma y sellado, keyrings locales de comunicación, `execution-environment-id`, archivos TLS del directorio de datos, archivos de renovación ACME (`acme.json`, `acme-account.key`, `acme-credential-namespace`), clave de host SFTP (`sftp-host-key`), diarios de auditoría de activación sin conexión (`enterprise-activation.audit.jsonl`, `enterprise-activation.audit.draining.jsonl`), registro de auditoría de retroceso forzado (`upgrade-audit.log`) y custodia de licencia; los árboles de datos (`profile-homes`, `tool-logins`, `tools`, `tools.jobs`, `session-skill-homes`, `accounts`, `gitpublish`, `skills`, `enterprise-activation.d`, `session-checkpoints`, `outside-stores`, `session-cockpit`); y cada carpeta registrada salvo las marcadas con `backup: false`.
+- **Excluido por regla (nombrado en `not_included`):** adjuntos de mensajes (`session-attachments`), worktrees Git de sesión incluido el trabajo sin confirmar (`session-worktrees`), historial de terminal (`terminal-history`), el directorio de vinculación de licencia `connect/` (sus archivos de identidad viajan mediante la custodia de licencia en el mismo host, mientras los bloqueos ligados al host quedan fuera; en otro host reactiva para vincular), carpetas de sesiones ejecutadas sin carpeta registrada (`session-workspaces` y, en Engineer y Business, `local-node-workspaces`: ejecuta las sesiones en una carpeta registrada o copia esas carpetas junto a cada respaldo), archivos temporales, de ejecución, bloqueos, registros (`olivares.log`) y métricas del host, modelos descargados (`ollama`, `model-servers`), `backups/` y `dr-recovery.key`, lápidas de borrado (`erasure-tombstones.jsonl`, `erasure-tombstone.key`, que nunca salen del host) y entradas de puntos de montaje (`lost+found`, archivos de cuotas, `.snapshots`, `.snapshot`, `.zfs`).
+- **Enlaces simbólicos:** una carpeta registrada cuya ruta o directorio padre pasó a ser un enlace simbólico se rechaza y aparece en `not_included` (regístrala de nuevo en su ruta real o usa un bind mount). Un subárbol del directorio de datos cuya raíz sea un enlace simbólico (`profile-homes`, `session-cockpit`, etc.) se sigue al hacer la copia y se restaura como un directorio real (los enlaces internos se conservan como enlaces). Los archivos regulares de custodia y estado (`*.key`, TLS, ACME, `sftp-host-key`, `upgrade-audit.log`) se abren con `O_NOFOLLOW`: un archivo enlazado simbólicamente no se copia y figura en `not_included`.
+- **Archivos o carpetas desconocidos (CLI salida `7`, API `failed`):** cada archivo o carpeta de primer nivel se decide individualmente (ningún comodín omite un archivo en silencio). Si el directorio de datos contiene una entrada que ninguna versión del servidor declara, tanto la CLI como la API escriben y conservan el bundle sin ella y listan cada ruta en `not_included` (tipo `unknown`). `olivares dr backup`, `dr verify` y `dr drill --from` salen con `7`; las copias desde consola, programadas y verificaciones programadas terminan como `failed` con `failure_reason: "unknown_content"` y las rutas omitidas. Saca tus archivos del directorio de datos o indícalos en `OLIVARES_DR_LEAVE_OUT` (nombres de primer nivel separados por comas) para registrarlos como excluidos y salir con `0`. Los nombres que gestiona el servidor nunca se omiten así. Una carpeta que contiene una carpeta registrada y algo más junto a ella se decide igual, y su motivo nombra lo que hay junto a ella.
+- **Bundles de 1.0.0<!-- release-fixed --> a 1.0.5<!-- release-fixed -->:** siguen restaurándose. Como esos bundles no registran `edition`, `dr restore` y `dr verify` en Engineer o Business avisan antes de escribir cuando falta `session-cockpit` (tanto en SQLite como para la clave y el certificado del nodo en PostgreSQL). Los bundles más recientes registran `edition`, por lo que restaurar un bundle de Community en Business no produce falsos avisos. Los bundles de 1.0.0<!-- release-fixed --> a 1.0.5<!-- release-fixed --> no incluían `acme.json`, `acme-account.key`, `acme-credential-namespace`, `sftp-host-key`, `upgrade-audit.log` ni `session-cockpit`; en 1.0.5<!-- release-fixed --> guarda copias junto a cada copia de seguridad y devuélvelas a `/var/lib/olivares/` (modo `0600` en archivos, propietario `olivares:olivares` y `restorecon` en SELinux) después de `dr restore` y antes del primer arranque. `dr restore`, `dr verify` y las notas de una restauración desde la consola nombran estos archivos en un único aviso, salvo `session-cockpit`, que tiene su propio aviso en Olivares AI Engineer y Olivares AI Business. Una restauración sobre un servidor que tiene sus propios archivos de ACME los deja en su sitio, porque el bundle no contiene otros que los sustituyan.
+
 ## Hacer la copia de seguridad
 
 Mientras el motor está en ejecución, `olivares dr backup` registra la copia en el
@@ -315,7 +325,7 @@ En Postgres, restaurar en una base de datos que ya contiene un estate se rechaza
 
 ## En un contenedor
 
-Un servidor arrancado con `docker run` como muestra el README guarda sus datos en
+Un servidor arrancado con `docker run` como muestra el [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) guarda sus datos en
 el volumen `olivares-data` y se ejecuta con el usuario propio de la imagen, UID
 65532. Haz la copia y la restauración con contenedores de un solo uso de la misma
 imagen sobre ese volumen, para que cada archivo se escriba como ese usuario, y
@@ -347,7 +357,7 @@ Copia `/srv/olivares-backups/olivares-dr.drbundle` fuera del servidor y guarda
 `/srv/olivares-dr/passphrase` aparte.
 
 Para restaurar en una segunda máquina, arranca allí un servidor como muestra el
-README (un servidor nuevo y vacío en su propio volumen `olivares-data`). Copia en
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) (un servidor nuevo y vacío en su propio volumen `olivares-data`). Copia en
 ella el bundle y la frase de paso y déjalos donde los lee el usuario de ese
 servidor:
 

@@ -165,7 +165,7 @@ func TestActivateAnswersAndTheRequestOnTheWire(t *testing.T) {
 
 func TestBaseURL(t *testing.T) {
 	get := func(v string) func(string) string { return func(string) string { return v } }
-	for in, want := range map[string]string{"": DefaultBaseURL, "https://licenses-sandbox.olivares.ai/": "https://licenses-sandbox.olivares.ai", "http://127.0.0.1:9000": "http://127.0.0.1:9000", "http://[::1]:9000": "http://[::1]:9000"} {
+	for in, want := range map[string]string{"": DefaultBaseURL, "https://licenses-sandbox.test/": "https://licenses-sandbox.test", "http://127.0.0.1:9000": "http://127.0.0.1:9000", "http://[::1]:9000": "http://[::1]:9000"} {
 		if got, err := BaseURL(get(in)); err != nil || got != want {
 			t.Fatalf("BaseURL(%q) = %q, %v", in, got, err)
 		}

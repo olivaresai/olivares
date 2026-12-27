@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // Reader resolves a backend locator to the live secret value. It matches the
@@ -138,7 +139,7 @@ func defaultClient(doer httpx.Doer) httpx.Doer {
 	if doer != nil {
 		return doer
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return &http.Client{Timeout: defaultTimeout, Transport: keyguard.Transport(nil)}
 }
 
 // firstEnv returns the first non-empty environment value among keys.

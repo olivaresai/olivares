@@ -3,9 +3,9 @@
 
 // Package claudebatch is the Olivares AI read-only governance connector for the
 // Anthropic Message Batches API and Files API. It inventories active batches
-// (status, model, request counts, creator), tracks uploaded files (size, purpose,
-// PII-in-filename scan), enforces operator-declared batch policy (allowed models,
-// line limits, allowed creators), and signals upload retention expiry (TTL-based).
+// (status, request counts), tracks uploaded files (size, PII-in-filename scan), checks
+// batches against an operator-declared line limit, and signals upload retention expiry
+// (TTL-based). The batch list does not say a batch's models or creator.
 //
 // READ-ONLY AND MINIMAL-DATA (docs/SECURITY-HARDENING.md §0-3): every call is a GET via the shared
 // GET-only modelprovider client. The connector never reads batch request payloads,
@@ -95,15 +95,15 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		APIVersion:  sdk.APIVersion,
 		Type:        sdk.TypeSource,
 		Title:       "Claude Batch & Files Governance",
-		Description: "Read-only: inventories Anthropic Message Batches and Files API uploads, enforces operator-declared batch policy (allowed models, line limits, allowed creators), and signals upload retention expiry. Never reads batch payloads or file content (minimal-data).",
+		Description: "Read-only: inventories Anthropic Message Batches and Files API uploads, checks batches against a line limit, and signals upload retention expiry. Never reads batch payloads or file content (minimal-data).",
 		ConfigFields: []sdk.ConfigField{
-			{Key: "admin_key", Type: sdk.FieldString, Secret: true, Description: "Anthropic Admin API key reference (read-only; never persisted). Empty = offline (no inventory emitted)."},
+			{Key: "admin_key", Type: sdk.FieldString, Secret: true, Description: "Reference to a Claude API key of the workspace to read (read-only; never persisted). Batches and files belong to a workspace; an Admin API key cannot list them. Empty = offline (no inventory emitted)."},
 			{Key: "base_url", Type: sdk.FieldString, Default: defaultBaseURL, Description: "Anthropic API base URL."},
 			{Key: "anthropic_version", Type: sdk.FieldString, Default: defaultAnthropicVersion, Description: "anthropic-version header value."},
 			{Key: "org_ref", Type: sdk.FieldString, Default: "anthropic-org", Description: "Stable reference for the governed org (the finding subject)."},
 			{Key: "max_pages", Type: sdk.FieldInt, Default: strconv.Itoa(defaultMaxPages), Description: "Pagination safety bound per gather."},
 			{Key: "upload_ttl", Type: sdk.FieldDuration, Default: "720h", Description: "TTL for uploaded files. Files older than this emit a retention-expired finding. Default 30 days."},
-			{Key: "batch_policy", Type: sdk.FieldString, Default: "", Description: "JSON object with batch governance policy: {\"allowed_models\":[\"claude-opus-4-8\"],\"max_lines\":10000,\"allowed_creators\":[\"user_abc\"]}. Empty = no policy enforcement."},
+			{Key: "batch_policy", Type: sdk.FieldString, Default: "", Description: "JSON object with batch governance policy: {\"allowed_models\":[\"claude-opus-4-8\"],\"max_lines\":10000,\"allowed_creators\":[\"user_abc\"]}. Only max_lines is checked: Anthropic's list of batches does not say the model or the creator, and a finding says so when you set them. Empty = no policy enforcement."},
 		},
 	}
 }
@@ -151,6 +151,11 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 		return err
 	}
 	if s.policy != nil {
+		if f, ok := s.uncheckedPolicyFinding(s.clock().UTC()); ok {
+			if err := sink.Emit(ctx, f); err != nil {
+				return err
+			}
+		}
 		if err := s.gatherBatchPolicy(ctx, sink, batches); err != nil {
 			return err
 		}
@@ -198,27 +203,28 @@ func (s *Source) fetchBatches(ctx context.Context) ([]batchEntry, error) {
 	return all, nil
 }
 
-// fetchFiles paginates GET /v1/files and returns all entries.
+// fetchFiles paginates GET /v1/files and returns all entries. Without the retired beta
+// header the list is followed with page and next_page, and after_id is refused.
 func (s *Source) fetchFiles(ctx context.Context) ([]fileEntry, error) {
 	var all []fileEntry
-	afterID := ""
+	page := ""
 	for i := 0; i < s.maxPages; i++ {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		var resp fileListResponse
 		q := url.Values{"limit": {defaultPageLimit}}
-		if afterID != "" {
-			q.Set("after_id", afterID)
+		if page != "" {
+			q.Set("page", page)
 		}
 		if err := s.client.GetJSON(ctx, filesPath, q, &resp); err != nil {
 			return nil, err
 		}
 		all = append(all, resp.Data...)
-		if !resp.HasMore || resp.LastID == "" {
+		if resp.NextPage == "" {
 			break
 		}
-		afterID = resp.LastID
+		page = resp.NextPage
 	}
 	return all, nil
 }
@@ -253,7 +259,7 @@ func (s *Source) gatherFileInventory(ctx context.Context, sink sdk.Sink, files [
 			continue
 		}
 		sev := model.SeverityInfo
-		title := "File " + fi.ID + " [" + fi.Purpose + "] " + redact.Clean(fi.Filename) + " (" + formatBytes(fi.SizeBytes) + ")"
+		title := "File " + fi.ID + " " + redact.Clean(fi.Filename) + " (" + formatBytes(fi.SizeBytes) + ")"
 		if redact.ContainsSecret(fi.Filename) {
 			sev = model.SeverityMedium
 			title = "File " + fi.ID + " — filename contains possible secret/PII: " + redact.Clean(fi.Filename)
@@ -264,8 +270,10 @@ func (s *Source) gatherFileInventory(ctx context.Context, sink sdk.Sink, files [
 			SubjectKind: "claude_file",
 			SubjectRef:  fi.ID,
 			Title:       title,
-			DetailHash:  redact.Hash(strings.Join([]string{fi.ID, fi.Filename, fi.Purpose, fi.CreatedAt, strconv.FormatInt(fi.SizeBytes, 10)}, "|")),
-			OccurredAt:  parseTime(fi.CreatedAt, s.clock()),
+			// The empty part was a purpose Anthropic never sent; it stays so that a known
+			// file keeps its hash.
+			DetailHash: redact.Hash(strings.Join([]string{fi.ID, fi.Filename, "", fi.CreatedAt, strconv.FormatInt(fi.SizeBytes, 10)}, "|")),
+			OccurredAt: parseTime(fi.CreatedAt, s.clock()),
 		}
 		if err := sink.Emit(ctx, f); err != nil {
 			return err
@@ -292,6 +300,31 @@ func (s *Source) gatherCompliancePosture(ctx context.Context, sink sdk.Sink, bat
 		DetailHash:  redact.Hash(s.orgRef + "|posture|" + at.Format(time.RFC3339)),
 		OccurredAt:  at,
 	})
+}
+
+// uncheckedPolicyFinding names the policy rules that nothing can check from the batch
+// list, so a rule the operator wrote is never silently ignored.
+func (s *Source) uncheckedPolicyFinding(at time.Time) (model.FindingReport, bool) {
+	var rules []string
+	if len(s.policy.AllowedModels) > 0 {
+		rules = append(rules, "allowed_models")
+	}
+	if len(s.policy.AllowedCreators) > 0 {
+		rules = append(rules, "allowed_creators")
+	}
+	if len(rules) == 0 {
+		return model.FindingReport{}, false
+	}
+	names := strings.Join(rules, ", ")
+	return model.FindingReport{
+		Kind:        findingKindPosture,
+		Severity:    model.SeverityMedium,
+		SubjectKind: "claude_batch_files",
+		SubjectRef:  s.orgRef,
+		Title:       "batch_policy rules not checked: " + names + ". Anthropic's list of batches does not say a batch's models or creator",
+		DetailHash:  redact.Hash(s.orgRef + "|policy-unchecked|" + names),
+		OccurredAt:  at,
+	}, true
 }
 
 // offlineFinding is emitted when no admin_key is configured.

@@ -75,9 +75,9 @@ const (
 // Options composes the module. The composition root supplies the production
 // ports; tests supply fakes.
 type Options struct {
-	// ScanSecrets returns only paths containing credentials in the exact commit.
+	// ScanSecrets finds the credentials a publication would let out.
 	// Nil refuses publication; the composition root binds the existing classifier.
-	ScanSecrets func(context.Context, string, string) ([]string, error)
+	ScanSecrets SecretScanner
 	Custody     Custody
 	Git         Git
 	Authority   Authority
@@ -216,6 +216,6 @@ func (m *Module) admissionContext(ctx context.Context) (context.Context, context
 }
 
 // UseSecretScanner binds the composition root's deterministic credential scan.
-func (m *Module) UseSecretScanner(scan func(context.Context, string, string) ([]string, error)) {
+func (m *Module) UseSecretScanner(scan SecretScanner) {
 	m.opts.ScanSecrets = scan
 }

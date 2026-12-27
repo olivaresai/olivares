@@ -16,6 +16,8 @@ import (
 var testCatalog = []Permission{
 	"sessions:own-account:write",
 	"sessions:profile:write",
+	"sessions:provider:write",
+	"sessions:provider:admin",
 	"rrw:access_path:write",
 	"rrw:access_path:read",
 	"rrw:access_path:admin",
@@ -142,8 +144,8 @@ func TestEffectivePermissionsUnknownRoleIsEmpty(t *testing.T) {
 
 // TestEffectivePermissionsConfinedRemovesExactlyWhatConfinementRemoves is the F2/Q4 closure
 // and its BOUNDARY: confinement removes what the engine refuses a confined principal whatever
-// the action targets (ConfinementRemoves: the tenant-wide access-MATRIX reads and the own
-// provider account) and NOTHING ELSE. Removing more would hide actions a confined principal
+// the action targets (ConfinementRemoves: the reads of the whole organization, the profile
+// set-up and the organization's keys) and NOTHING ELSE. Removing more would hide actions a confined principal
 // may legitimately perform inside its own workspace.
 func TestEffectivePermissionsConfinedRemovesExactlyWhatConfinementRemoves(t *testing.T) {
 	for _, role := range []string{RoleMember, RoleViewer, RoleEditor, RoleAdmin, RoleOwner} {
@@ -179,43 +181,57 @@ func TestEffectivePermissionsConfinedRemovesExactlyWhatConfinementRemoves(t *tes
 		}
 	}
 	// Each kind of removal must actually have had something to lose, or every assertion
-	// above is satisfied by an empty removal set: an admin holds a recon read, and a member
-	// holds the own provider account.
+	// above is satisfied by an empty removal set: an admin holds a read of the whole
+	// organization and the organization's keys, and an editor holds the profile set-up.
 	adminOpen := setOf(EffectivePermissions(RoleAdmin, testCatalog, false))
 	n := 0
 	for p := range adminOpen {
-		if IsAccessGraphReconPerm(p) {
+		if IsOrganizationWideRead(p) {
 			n++
 		}
 	}
 	if n == 0 {
-		t.Fatal("precondition: an unconfined admin holds no recon read, so the removal assertions are vacuous")
+		t.Fatal("precondition: an unconfined admin holds no read of the whole organization, so the removal assertions are vacuous")
 	}
-	if _, ok := setOf(EffectivePermissions(RoleMember, testCatalog, false))["sessions:own-account:write"]; !ok {
-		t.Fatal("precondition: an unconfined member does not hold sessions:own-account:write, so its removal is vacuous")
+	if _, ok := adminOpen["sessions:provider:admin"]; !ok {
+		t.Fatal("precondition: an unconfined admin does not hold sessions:provider:admin, so its removal is vacuous")
 	}
 	if _, ok := setOf(EffectivePermissions(RoleEditor, testCatalog, false))["sessions:profile:write"]; !ok {
 		t.Fatal("precondition: an unconfined editor does not hold sessions:profile:write, so its removal is vacuous")
 	}
 }
 
-// TestConfinementRemovesTheOwnAccountAndTheProfileSetUp: a person placed in a department is
-// offered no account of their own and no profile set-up, because every route that asks them
-// refuses them; the department's profiles and the session launch they serve stay.
-func TestConfinementRemovesTheOwnAccountAndTheProfileSetUp(t *testing.T) {
-	for _, p := range []Permission{"sessions:own-account:write", "sessions:profile:write"} {
+// TestConfinementKeepsWhatIsOnesOwn: a person placed in a department keeps their own provider
+// account and key, which are everyone's to add in every edition, and is offered neither the
+// profile set-up nor the organization's keys, which act on what belongs to the whole
+// organization; the department's profiles and the session launch they serve stay.
+func TestConfinementKeepsWhatIsOnesOwn(t *testing.T) {
+	for p := range confinedOwnPerms {
+		if ConfinementRemoves(p) || !ConfinementKeepsOwn(p) || p.Verb() == VerbRead {
+			t.Errorf("%q must be a write a confined person keeps for what is their own", p)
+		}
+	}
+	for _, p := range []Permission{"sessions:own-account:write", "sessions:provider:write"} {
+		if !ConfinementKeepsOwn(p) {
+			t.Errorf("%q must stay with a confined person", p)
+		}
+	}
+	for _, p := range []Permission{"sessions:profile:write", "sessions:provider:admin"} {
+		if ConfinementKeepsOwn(p) {
+			t.Errorf("%q reaches more than what is one's own", p)
+		}
 		if !ConfinementRemoves(p) {
 			t.Errorf("%q must be removed from a confined grant", p)
 		}
 	}
-	for _, p := range []Permission{"sessions:run:write", "sessions:profile:read", "sessions:workspace:read", "sessions:account:read", "agent:write"} {
+	for _, p := range []Permission{"sessions:run:write", "sessions:profile:read", "sessions:provider:read", "sessions:workspace:read", "sessions:account:read", "agent:write"} {
 		if ConfinementRemoves(p) {
 			t.Errorf("%q must NOT be removed from a confined grant (over-denial)", p)
 		}
 	}
-	for p := range accessGraphReconPerms {
+	for p := range organizationWideReads {
 		if !ConfinementRemoves(p) {
-			t.Errorf("recon read %q must be removed from a confined grant", p)
+			t.Errorf("read of the whole organization %q must be removed from a confined grant", p)
 		}
 	}
 }

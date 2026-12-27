@@ -34,7 +34,9 @@ func TestLifecycleStateFor(t *testing.T) {
 		{"claude-opus-4-8", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
 		{"claude-sonnet-4-6", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
 		{"claude-haiku-4-5", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
-		{"claude-sonnet-4-5", model.GatewayDirect, day(2026, 6, 10), LifecycleActive}, // carve-out (not on the page)
+		{"claude-opus-5-6", model.GatewayDirect, day(2026, 12, 22), LifecycleActive},
+		{"claude-sonnet-5", model.GatewayDirect, day(2026, 12, 22), LifecycleActive},
+		{"claude-haiku-4-5-20251001", model.GatewayDirect, day(2026, 12, 22), LifecycleActive},
 		{"claude-fable-5", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
 		{"claude-mythos-5", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
 		{"gpt-4o", model.GatewayDirect, day(2026, 6, 10), LifecycleActive},
@@ -45,14 +47,25 @@ func TestLifecycleStateFor(t *testing.T) {
 		{"claude-opus-4-0", model.GatewayDirect, day(2026, 6, 14), LifecycleDeprecated},
 		{"claude-opus-4-1-20250805", model.GatewayDirect, day(2026, 6, 10), LifecycleDeprecated}, // retires 2026-08-05
 		{"claude-opus-4-1-20250805", model.GatewayDirect, day(2026, 8, 5), LifecycleRetired},
-		// Vertex divergence: Sonnet 4 is retired first-party but still deprecated on
-		// Vertex until 2026-09-14.
+		// Sonnet 4.5 and Opus 4.5 have their own entries, not Sonnet 4's or Opus 4's: on
+		// 2026-12-22 Sonnet 4.5 is gone from Anthropic and Google and AWS still serves it.
+		{"claude-sonnet-4-5", model.GatewayDirect, day(2026, 11, 29), LifecycleDeprecated},
+		{"claude-sonnet-4-5-20250929", model.GatewayDirect, day(2026, 12, 22), LifecycleRetired},
+		{"claude-sonnet-4-5@20250929", model.GatewayVertex, day(2026, 12, 22), LifecycleRetired},
+		{"claude-sonnet-4-5-20250929", model.GatewayBedrockLegacy, day(2026, 12, 22), LifecycleDeprecated},
+		{"claude-opus-4-5-20251101", model.GatewayDirect, day(2026, 12, 22), LifecycleDeprecated},
+		{"claude-opus-4-5-20251101", model.GatewayDirect, day(2027, 1, 22), LifecycleRetired},
+		{"claude-opus-4-5-20251101", model.GatewayBedrockLegacy, day(2027, 1, 22), LifecycleDeprecated},
+		// Sonnet 4 is retired first-party, on Vertex from 2026-09-14 and on Bedrock from
+		// 2026-10-14.
 		{"claude-sonnet-4-20250514", model.GatewayDirect, day(2026, 7, 1), LifecycleRetired},
 		{"claude-sonnet-4-20250514", model.GatewayVertex, day(2026, 7, 1), LifecycleDeprecated},
 		{"claude-sonnet-4-20250514", model.GatewayVertex, day(2026, 9, 14), LifecycleRetired},
+		{"claude-sonnet-4-20250514", model.GatewayBedrockLegacy, day(2026, 10, 13), LifecycleDeprecated},
+		{"claude-sonnet-4-20250514", model.GatewayBedrockLegacy, day(2026, 10, 14), LifecycleRetired},
 		// Deny-closed: a hit with NO date for the queried surface is deprecated, never
-		// a guessed retired (Bedrock's Sonnet-4 date is unpublished).
-		{"claude-sonnet-4-20250514", model.GatewayBedrockMantle, day(2027, 1, 1), LifecycleDeprecated},
+		// a guessed retired (no Google date was found for Opus 4.1).
+		{"claude-opus-4-1", model.GatewayVertex, day(2027, 6, 1), LifecycleDeprecated},
 		// Retired generation on the Anthropic-operated surfaces.
 		{"claude-3-5-sonnet-20241022", model.GatewayDirect, day(2026, 6, 10), LifecycleRetired},
 		{"claude-3-5-sonnet-20240620", model.GatewayClaudePlatformAWS, day(2026, 6, 10), LifecycleRetired},
@@ -60,7 +73,7 @@ func TestLifecycleStateFor(t *testing.T) {
 		{"claude-3-haiku-20240307", model.GatewayDirect, day(2026, 4, 20), LifecycleRetired},
 		// Announced with no published retirement date: deprecated, never retired.
 		{"claude-mythos-preview", model.GatewayDirect, day(2027, 1, 1), LifecycleDeprecated},
-		{"claude-2.1", model.GatewayDirect, day(2027, 1, 1), LifecycleDeprecated}, // dateless (to-confirm) — deny-closed
+		{"claude-2.1", model.GatewayDirect, day(2027, 1, 1), LifecycleRetired},
 	}
 	for _, c := range cases {
 		got, _ := LifecycleStateFor(c.id, c.surface, c.now)
@@ -87,8 +100,34 @@ func TestRetirementsFor_CarriesDeprecationAndReplacement(t *testing.T) {
 			t.Errorf("opus-4 schedule on %s missing AsOf stamp", r.Surface)
 		}
 	}
-	// Mythos preview: retirement announced ("after claude-mythos-5 becomes
-	// available"), date unpublished — entries carry an EMPTY RetiresOn, never a guess.
+	// A partner's row carries the partner's own deprecation date, or none when it
+	// published none: AWS put Sonnet 4.5 in Legacy eight days after Anthropic
+	// deprecated it, and Google published only the day Sonnet 4 stopped.
+	for _, c := range []struct {
+		id                 string
+		surface            model.Gateway
+		deprecated, retire string
+	}{
+		{"claude-sonnet-4-5", model.GatewayDirect, "2026-09-30", "2026-11-30"},
+		{"claude-sonnet-4-5", model.GatewayBedrockLegacy, "2026-10-08", "2027-04-08"},
+		{"claude-sonnet-4-5", model.GatewayVertex, "2026-09-29", "2026-12-08"},
+		{"claude-sonnet-4", model.GatewayVertex, "", "2026-09-14"},
+	} {
+		found := false
+		for _, r := range RetirementsFor(c.id) {
+			if r.Surface != c.surface {
+				continue
+			}
+			found = true
+			if r.DeprecatedOn != c.deprecated || r.RetiresOn != c.retire {
+				t.Errorf("%s on %s = dep %q ret %q, want %q/%q", c.id, c.surface, r.DeprecatedOn, r.RetiresOn, c.deprecated, c.retire)
+			}
+		}
+		if !found {
+			t.Errorf("%s has no schedule on %s", c.id, c.surface)
+		}
+	}
+	// Mythos preview: retirement announced, date unpublished — entries carry an EMPTY RetiresOn, never a guess.
 	prev := RetirementsFor("claude-mythos-preview")
 	if len(prev) == 0 {
 		t.Fatal("claude-mythos-preview has no schedule")
@@ -107,16 +146,15 @@ func TestRetirementsFor_CarriesDeprecationAndReplacement(t *testing.T) {
 	}
 }
 
-// TestRejectsSamplingParams_FableMythos pins the Fable 5 / Mythos 5 extension
-// (launch page 2026-06-09: sampling params rejected like Opus 4.7+) and that the
-// unverified mythos-preview stays false (fail-closed).
+// TestRejectsSamplingParams_FableMythos pins the rest of the page's sentence: Fable 5 and
+// Mythos 5 are later than Claude 4.7, and Mythos Preview is named on its own.
 func TestRejectsSamplingParams_FableMythos(t *testing.T) {
 	cases := map[string]bool{
 		"claude-fable-5":        true,
 		"claude-mythos-5":       true,
-		"claude-mythos-preview": false,
+		"claude-mythos-preview": true,
 		"claude-haiku-4-5":      false,
-		"claude-opus-4-8":       true, // unchanged Opus 4.7+ floor
+		"claude-opus-4-8":       true,
 	}
 	for id, want := range cases {
 		if got := RejectsSamplingParams(id); got != want {
@@ -184,7 +222,7 @@ func TestGather_DeprecatedModelInUseFindings(t *testing.T) {
 	if retired.SubjectKind != subjectModelLifecycle {
 		t.Errorf("retired subject kind = %q, want %q", retired.SubjectKind, subjectModelLifecycle)
 	}
-	wantRetiredTitle := "Retired model still in use: claude-3-5-sonnet-20241022 retired 2025-10-28 on direct (replacement: claude-sonnet-4-6)"
+	wantRetiredTitle := "Retired model still in use: claude-3-5-sonnet-20241022 retired 2025-10-28 on direct (replacement: claude-sonnet-5-5)"
 	if retired.Title != wantRetiredTitle {
 		t.Errorf("retired title = %q, want %q", retired.Title, wantRetiredTitle)
 	}

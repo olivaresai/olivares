@@ -32,10 +32,15 @@ type diagnostic struct {
 	remedy    string
 }
 
+// standby is what core/api's /readyz handler says for a server that is up while another
+// one of its database leads.
+var standby = readinessFacts{status: "standby"}
+
 // readinessDiagnostics maps the <status, code> pairs core/api's /readyz handler
-// emits for a first-boot problem onto sentences that live in this binary. Only
-// these three are recognized: an installation blocked on cross-tenant admin
-// enumeration, a failed setup-capability probe, and an unreadable setup state.
+// emits for a first-boot problem, and for a server that stands by, onto sentences
+// that live in this binary. Only these four are recognized: an installation blocked
+// on cross-tenant admin enumeration, a failed setup-capability probe, an unreadable
+// setup state, and a standby.
 // Every other answer — including a future one — keeps the bare status verdict,
 // because inventing a remedy for a state this build does not understand is how
 // an operator is sent to repair the wrong thing.
@@ -60,6 +65,22 @@ var readinessDiagnostics = map[readinessFacts]diagnostic{
 		remedy: "Read the engine log for the failed setup-state read and confirm the store is reachable. " +
 			"Readiness recovers on its own once the state can be read.",
 	},
+	standby: {
+		diagnosis: "the engine is running and stands by: another server on the same database leads and answers people.",
+		remedy:    "None is needed. This server takes over when the one that leads stops.",
+	},
+}
+
+// StandsBy reports whether a not-ready body is the one of a server that is up while another one of
+// its database leads. Such a server answers 503 so that a load balancer leaves it out, and it is
+// healthy: whoever asks whether an engine started, and not where to send people, counts it as up.
+func StandsBy(body io.Reader) bool {
+	raw, ok := readBounded(body)
+	if !ok {
+		return false
+	}
+	facts, ok := parseReadiness(raw)
+	return ok && facts == standby
 }
 
 // diagnose returns the fixed local sentence pair for a recognized not-ready

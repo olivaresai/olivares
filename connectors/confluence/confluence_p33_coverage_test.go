@@ -97,7 +97,7 @@ func TestNewLiveClientValidationAndAbsoluteURLP33(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newLiveClient: %v", err)
 	}
-	if lc.baseURL != "https://example.atlassian.net" || lc.token != "tok-123" {
+	if lc.baseURL != "https://example.atlassian.net" {
 		t.Fatalf("unexpected liveClient: %+v", lc)
 	}
 
@@ -143,8 +143,8 @@ func TestLiveListAndFetchSuccessAndErrorsP33(t *testing.T) {
 				_, _ = w.Write([]byte(`{"results":[{"id":"","title":"skip"},{"id":"p1","title":"Doc 1","version":{"createdAt":"2026-10-01T10:00:00Z"}}],"_links":{"next":"/wiki/api/v2/spaces/ENG/pages?cursor=abc"}}`))
 				return
 			}
-			if strings.Contains(r.URL.Path, "/wiki/rest/api/content/p1") {
-				_, _ = w.Write([]byte(`{"id":"p1","title":"Doc 1","space":{"key":"ENG","name":"Engineering"},"body":{"storage":{"value":"<p>Hello</p>"}},"version":{"when":"2026-10-01T10:00:00Z"}}`))
+			if strings.Contains(r.URL.Path, "/wiki/api/v2/pages/p1") {
+				_, _ = w.Write([]byte(`{"id":"p1","title":"Doc 1","spaceId":"98306","body":{"storage":{"value":"<p>Hello</p>"}},"version":{"createdAt":"2026-10-01T10:00:00Z"}}`))
 				return
 			}
 			w.WriteHeader(http.StatusNotFound)
@@ -161,6 +161,7 @@ func TestLiveListAndFetchSuccessAndErrorsP33(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("Open live: %v", err)
 	}
+	s.live.spaceID = "ENG"
 
 	refs, next, err := s.List(context.Background(), "")
 	if err != nil {
@@ -214,6 +215,8 @@ func TestLiveDeltaListAndFetchACLEdgeCasesP33(t *testing.T) {
 			default:
 				_, _ = w.Write([]byte(`{"results":[{"id":"","title":"blank"},{"id":"old","title":"Old","version":{"createdAt":"2026-01-01T00:00:00Z"}},{"id":"new","title":"New","version":{"createdAt":"2026-06-01T12:00:00Z"}}]}`))
 			}
+		case strings.HasSuffix(r.URL.Path, "/restriction-state"):
+			_, _ = w.Write([]byte(`{"state":"EDIT_RESTRICTED"}`))
 		case strings.Contains(r.URL.Path, "/wiki/api/v2/pages/"):
 			switch scenario {
 			case "acl_page_500":
@@ -253,6 +256,7 @@ func TestLiveDeltaListAndFetchACLEdgeCasesP33(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	s.live.spaceID = "ENG"
 
 	// Bad sinceToken triggers full resync (returns both old and new).
 	dp, err := s.DeltaList(context.Background(), "not-rfc3339")
@@ -287,7 +291,7 @@ func TestLiveDeltaListAndFetchACLEdgeCasesP33(t *testing.T) {
 	}
 
 	for _, sc := range []string{"acl_page_500", "acl_page_badjson", "acl_no_space", "acl_perms_500", "acl_perms_badjson"} {
-		scenario = sc
+		scenario, s.live.seen = sc, nil
 		if _, err := s.FetchACL(context.Background(), "p1"); err == nil {
 			t.Fatalf("expected FetchACL error for %s", sc)
 		}

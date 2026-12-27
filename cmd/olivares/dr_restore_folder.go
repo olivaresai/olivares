@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -55,7 +55,7 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 	}
 	opts.sf.dataDir = resolvedDataDir
 
-	scr, err := drScratch(cmd.Context(), "olivares-dr-restore-folder-", drFileBytes(opts.in), opts.sf.dataDir)
+	scr, err := drRestoreScratch(cmd.Context(), "olivares-dr-restore-folder-", drFileBytes(opts.in), opts.sf.dataDir)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 	if err := dr.CheckRestoreRoom(needs); err != nil {
 		var short *dr.NoRoomError
 		if errors.As(err, &short) {
-			msg := short.Error() + "\nfree that much space there, then run this restore again; or restore the folder under a directory on a filesystem with room: olivares dr restore --folder " + opts.folder + " … --files-root <directory>"
+			msg := short.Error() + "\nfree that much space there, then run this restore again; or restore the folder under a directory on a filesystem with room: olivares dr restore --folder " + shellQuote(opts.folder) + " … --files-root <directory>"
 			return exitcode.New(exitcode.Conflict, errors.New(msg))
 		}
 		return err
@@ -187,9 +187,9 @@ func relabelRestoredSingleFolder(cmd *cobra.Command, dataDir, dest string, resul
 		}
 	}
 	paths := []string{dest}
-	on, err := restoreSELinuxLabels(dataDir, paths)
+	on, err := restoreSELinuxLabels(paths)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("give the restored folder the SELinux labels of this host's policy: %w; until it has them the engine may be refused it: run restorecon -R %s", err, strings.Join(paths, " ")))
+		errs = append(errs, fmt.Errorf("give the restored folder the SELinux labels of this host's policy: %w; until it has them the engine may be refused it: run restorecon -R %s", err, hostcmd.Words(paths...)))
 	}
 	if len(errs) > 0 {
 		return errors.Join(append([]error{result}, errs...)...)
@@ -198,7 +198,7 @@ func relabelRestoredSingleFolder(cmd *cobra.Command, dataDir, dest string, resul
 		if labeled {
 			drNote(cmd, "SELinux: the restored folder outside the data directory has the workspaces' type ("+sessions.FolderSELinuxType+", semanage fcontext): "+dest)
 		}
-		drNote(cmd, "SELinux: the restored folder has the labels of this host's policy (restorecon -R "+dest+")")
+		drNote(cmd, "SELinux: the restored folder has the labels of this host's policy (restorecon -R "+shellQuote(dest)+")")
 	}
 	return result
 }

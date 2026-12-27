@@ -423,7 +423,7 @@ func (m *Module) accountSnapshot(ctx context.Context, tenant model.TenantID, dri
 		return ProviderSnapshot{}, false
 	}
 	if driver == "antigravity" || driver == "grok" {
-		return m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef)
+		return m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef, env)
 	}
 	snap, _ := m.providerSnapshotRead(ctx, providerInstance{id: accountRef, driver: driver, configDir: configDir, env: env}, !wait)
 	return snap, snap.State == stateReady && snap.Error == ""

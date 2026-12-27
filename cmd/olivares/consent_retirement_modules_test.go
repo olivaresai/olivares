@@ -95,14 +95,19 @@ func (e *consentEstate) provisionExternal(tenant model.TenantID, email, external
 	return id.String()
 }
 
-// rosterHuman writes a human identity with externalID into tenant's roster.
-func (e *consentEstate) rosterHuman(tenant model.TenantID, externalID string) {
+// rosterHuman writes a human identity with externalID into tenant's roster. accounts are the
+// external ids the person's account may carry when it is not externalID.
+func (e *consentEstate) rosterHuman(tenant model.TenantID, externalID string, accounts ...string) {
 	e.t.Helper()
 	ctx := context.Background()
+	meta := map[string]any{"principal_type": "human"}
+	if len(accounts) > 0 {
+		meta["attr_account_refs"] = strings.Join(accounts, " ")
+	}
 	if err := e.eng.store.Mutate(ctx, tenant, func(sc store.Scope) error {
 		_, err := sc.Identities().Create(ctx, model.Identity{
 			Name: externalID, Kind: "human", ExternalID: externalID,
-			Metadata: map[string]any{"principal_type": "human"},
+			Metadata: meta,
 		})
 		return err
 	}); err != nil {
@@ -306,5 +311,29 @@ func TestNHISponsorshipBlocksReadmissionUntilReassigned(t *testing.T) {
 		}
 		e.runPump()
 		e.wantRetired(t, user, e.tT)
+	})
+}
+
+// TestASponsorTheDirectoryNamesOtherwiseBlocksRetirement: an LDAP directory names a person by DN,
+// and their account carries another external id. What the person sponsors or owns holds the removal
+// of that account all the same, and of no other account.
+func TestASponsorTheDirectoryNamesOtherwiseBlocksRetirement(t *testing.T) {
+	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
+		e.requireRetirementCompletion(t, "an account that is held needs one that is not to compare with")
+		const (
+			dn, account             = "uid=ana,ou=people,dc=consent,dc=test", "entryUUID:6b1f0f6e-3c55-4a8e-9a53-0f5f8a0c1d11"
+			otherDN, anotherAccount = "uid=eve,ou=people,dc=consent,dc=test", "entryUUID:11111111-2222-4333-8444-555555555555"
+		)
+		user := model.ID(e.provisionExternal(e.tT, "ana@consent.test", account))
+		other := model.ID(e.provisionExternal(e.tT, "eve@consent.test", anotherAccount))
+		e.rosterHuman(e.tT, dn, "objectGUID:0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", account)
+		e.rosterHuman(e.tT, otherDN, anotherAccount)
+		e.seedFenced(e.tT, "governance.nhi_lifecycle", nhiRecord("agent-sponsored", "sponsor_ref", dn), user)
+		e.seedFenced(e.tT, "governance.nhi_lifecycle", nhiRecord("account-owned", "owner_ref", dn), user)
+		e.deprovision(e.tT, user)
+		e.deprovision(e.tT, other)
+		e.runPump()
+		e.wantBlocked(t, user, e.tT, "agent-sponsored", "account-owned")
+		e.wantRetired(t, other, e.tT)
 	})
 }

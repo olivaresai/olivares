@@ -1,110 +1,122 @@
 ---
 title: "Recette : approbations human-in-the-loop"
 description: >-
-  Mettre les actions destructrices derrière des approbations gouvernées : ouvrir
-  une demande liée au plan exact, laisser des humains autorisés décider avec
-  séparation des tâches et expiration imposées côté serveur, et obtenir la
-  décision enregistrée dans le ledger.
+  Répondez à ce que demande une session, faites attendre une action jusqu'à la réponse d'une personne,
+  et voyez qui peut approuver quoi.
 sidebar:
   order: 3
 ---
 
-**Objectif :** « un apply de déploiement (ou un déclenchement d'orchestration,
-ou une ouverture de session vocale) n'a pas lieu tant qu'un humain qui n'est
-*pas* le demandeur ne l'approuve pas — et la décision est un fait enregistré. »
+Une approbation fait attendre une action jusqu'à ce qu'une personne réponde. D'ici là, le serveur n'exécute
+pas l'action. Le registre signé garde chaque réponse. Toutes les éditions ont les approbations.
 
-Le moteur d'approbation est actif dans le binaire par défaut ; le
-[modèle de gouvernance](/fr/how-to/govern-and-approve/#la-posture-human-in-the-loop)
-explique la posture. Cette recette est le câblage opérationnel.
+## Répondre à une demande
 
-## 1. Câbler la barrière d'approbation
+La demande apparaît dans la session, avec la commande ou le fichier. Choisissez une réponse :
 
-Les actions de module qui muteraient l'infrastructure passent par le pont
-human-in-the-loop. Il est activé par configuration — sans lui, ces actions
-restent deny-closed :
+| Réponse | Ce qu'elle fait |
+|---|---|
+| **Approuver une fois** | Cette action s'exécute. La suivante demande de nouveau. |
+| **Approuver pour cette session** | La même commande, ou le même outil sur le même fichier, ne demande plus dans cette session. Pour une modification, le nouveau contenu doit aussi être le même. |
+| **Rejeter** | L'action ne s'exécute pas. Vous pouvez aussi écrire ce que l'agent doit faire à la place. |
 
-```bash
-OLIVARES_APPROVAL_BRIDGE_CONFIG=/etc/olivares/approval-bridge.json
+Une session attend la réponse 15 minutes. Ensuite, le serveur refuse l'action.
+
+**Approuver pour cette session** n'est pas proposé pour tous les outils, ni quand une politique
+d'approbation couvre l'action. Cette autorisation prend fin à l'arrêt de la session. Un administrateur peut
+y mettre fin plus tôt : ouvrez le volet **Détails** de la session et sélectionnez **Révoquer** sous
+**Autorisations de cette session**.
+
+**Règles > Approbations** affiche les demandes que vous pouvez lire. Vous pouvez aussi répondre dans un
+terminal :
+
+```sh
+olivares session approve '<session>' '<demande>'
+olivares session deny '<session>' '<demande>' --note "Utilise la base de test"
+
+olivares governance approvals ls --status pending
+olivares governance approvals approve '<demande>' --note "J'ai lu la commande"
 ```
 
-Exécutez le composant qui *ouvre* les approbations sous son **propre compte de
-service, jamais membre du pool d'approbateurs**. La séparation des tâches est
-imposée côté moteur (l'ouvreur ne peut pas décider de sa propre demande, et un
-token système ne peut pas approuver du tout) — si le compte de l'ouvreur est
-aussi approbateur, vous avez construit un blocage de vivacité, pas un contrôle.
+## Qui peut répondre
 
-## 2. Ouvrir une demande
+Un administrateur est une personne qui a le rôle Administrateur ou Propriétaire.
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/approvals" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "subject_kind": "deployment",
-    "subject_ref": "deploy:payments-api",
-    "action": "deploy.apply",
-    "reason": "rollout v2.4.1",
-    "expires_in_seconds": 3600
-  }'
+| Ce qui attend | Qui peut l'approuver |
+|---|---|
+| Un appel d'outil, un push ou une pull request d'une session | La personne qui a démarré la session. Dans un dossier partagé, un administrateur aussi |
+| La même chose dans un dossier partagé, quand une politique d'approbation la couvre | Un administrateur |
+| Une action critique | Deux administrateurs différents |
+
+- Personne ne peut approuver sa propre demande. Une session demande en son propre nom : la personne qui l'a
+  démarrée peut donc approuver.
+- Une personne compte une seule fois.
+- Sont critiques, par exemple, le redémarrage des agents après le
+  [coupe-circuit](/fr/how-to/cookbook/kill-switch-drill/) et la réparation du registre signé. Si votre
+  serveur exige une vérification supplémentaire avant les actions d'administration, il l'exige aussi ici.
+
+## Faire attendre une action
+
+La permission d'une session décide de ce qu'elle demande. **Supervisé** demande avant chaque action qui
+n'est pas une lecture. Voir [Permissions de session](/fr/reference/permission-modes/).
+
+Une politique d'approbation fait attendre une action dans toutes les sessions, quelle que soit leur
+permission :
+
+1. Ouvrez **Règles > Permissions > Politiques** et sélectionnez **Nouveau seuil d'approbation**.
+2. Saisissez un nom. Remplissez **Action à faire correspondre** et **Type de sujet à faire correspondre**
+   d'après ce tableau, et laissez **Approbations requises** vide.
+3. Sélectionnez **Créer la politique**. Elle s'applique aussitôt, y compris aux sessions ouvertes.
+
+| Ce qui attend | Action à faire correspondre | Type de sujet à faire correspondre |
+|---|---|---|
+| Chaque appel d'outil de Claude Code, lectures comprises | `claude.tool.use` | `claude.tool` |
+| Chaque action pour laquelle un autre outil d'IA interroge le serveur | `sessions.provider.approval` | `session_run` |
+
+Un administrateur approuve ce qu'une politique couvre. Démarrez dans un dossier partagé les sessions qui
+ont besoin de cette approbation.
+
+Dans un terminal :
+
+```sh
+cat > policy.json <<'EOF'
+{
+  "name": "Vérifier Claude Code",
+  "kind": "approval",
+  "enabled": true,
+  "spec": { "match": { "action": "claude.tool.use", "subject_kind": "claude.tool" } }
+}
+EOF
+olivares policy create --data @policy.json
 ```
 
-La demande s'ouvre **deny-closed et limitée dans le temps**, liée au plan exact
-qu'elle couvre. Si une *politique* d'approbation activée correspond à
-`(action, subject_kind)`, le `required_approvals` de la politique fait foi — un
-demandeur ne peut pas abaisser la barre depuis le côté demande.
+`olivares policy ls` affiche les politiques et `olivares policy rm` en supprime une.
 
-## 3. Décider
+## Demander depuis un script
 
-```bash
-# The queue (filter by status / action):
-curl -ks "$BASE/v1/m/governance/approvals?status=pending" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT"
+Un script peut aussi attendre une personne, par exemple avant de publier une version. Créez un jeton avec
+`olivares tokens issue --name ci --role editor`. Le fichier `ci.header` contient la ligne
+`Authorization: Bearer <jeton>`, et `olivares-ca.crt` est
+[l'autorité de certification de votre serveur](/fr/how-to/install-on-your-network/#3-faire-confiance-à-lautorité-du-serveur-depuis-la-seconde-machine).
 
-# The decision (approval-admin permission):
-curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"decision":"approve","note":"reviewed the plan hash"}'
+```sh
+curl --cacert olivares-ca.crt -H @ci.header -H 'Content-Type: application/json' \
+  -d '{"action":"release.publish","subject_kind":"release","subject_ref":"payments 2.4.1","reason":"Publier la version 2.4.1","expires_in_seconds":3600}' \
+  https://<nom>:8443/v1/m/governance/approvals
 ```
 
-Ce que le moteur impose côté serveur — rien de tout cela n'est une convention
-client :
+La réponse contient l'`id` de la demande. Lisez `/v1/m/governance/approvals/<id>` jusqu'à ce que `status` ne
+soit plus `pending`, et ne continuez que si la valeur est `approved`. La demande compte comme une demande de
+la personne qui a créé le jeton : un autre administrateur doit donc l'approuver.
 
-- **Séparation des tâches :** le décideur est clé sur l'identifiant
-  utilisateur stable ; le demandeur ne peut pas décider, et le même humain ne
-  peut pas décider deux fois (un index unique, pas une règle d'UI).
-- **Expiration :** une demande expirée ne peut jamais recevoir de décision
-  liante, même avant que le balayeur ne matérialise l'état.
-- **Plancher par palier de risque :** les actions pré-classées CRITICAL (la
-  famille kill-switch, la finalisation de credential et leurs pairs) exigent
-  **au moins deux approbateurs humains distincts avec authentification forte
-  (AAL3) par décision** — et le plancher est structurel : une politique
-  d'approbation qui tente d'abaisser le palier est ramenée au plancher au point de
-  décision.
+## Ce qu'ajoute Olivares AI Business
 
-## 4. L'enregistrement
+- Des politiques d'approbation qui demandent plus de personnes, changent la liste des actions critiques,
+  dépendent des fichiers touchés par une modification ou excluent la personne qui a démarré la session.
+- Une durée limite pour une approbation.
+- Un autre groupe qui reçoit une demande restée sans réponse.
+- L'accès d'urgence : une personne agit sans l'approbation, avec un motif écrit et pour une durée limitée,
+  et une autre personne l'examine ensuite.
 
-Chaque décision est ajoutée à l'audit ledger avec l'acteur réel dans la même
-transaction — `GET /v1/m/governance/approvals/{id}/decisions` est la piste
-immuable, et l'export par pull (Olivares AI Business) la
-transporte vers votre SIEM. Vous ne pouvez pas effectuer un changement gouverné
-que le ledger oublie silencieusement.
-
-## Notes
-
-**Approuver pour cette session** autorise la même commande, ou le même outil et chemin, pendant cette session. Une autre action ou une nouvelle session demande une nouvelle approbation. **Approuver une fois** reste à usage unique. Les autorisations figurent dans le panneau Contexte de la session, où un administrateur peut les révoquer. Une politique d’approbation applicable exige un examen à chaque demande et masque cette option.
-
-Pour Edit et Write, toute l’entrée effective de l’outil doit aussi correspondre, y compris le contenu. Ces autorisations n’ont pas de limite de temps distincte : elles prennent fin à la révocation, à l’arrêt de la session ou au changement de son processus. MultiEdit ne propose pas d’autorisation de session.
-
-L’API accepte `{"decision":"approve","scope":"session"}` uniquement si la demande indique `session_scope_allowed: true`. Chaque décision, réutilisation et révocation est auditée. Le fournisseur reçoit des réponses à usage unique pour conserver les contrôles de politique et la révocation.
-
-- `escalate_in_seconds` notifie l'équipe SoD si une demande reste indécise —
-  utilisez-le pour les actions critiques en production.
-- L'annulation (`POST …/{id}/cancel`) est destinée au demandeur ou à un admin
-  sur une demande en attente ; elle est enregistrée elle aussi.
-- Ce qui est encore en maturation, c'est la **console** de revue plus riche ;
-  les garanties côté moteur ci-dessus sont actives
-  ([périmètre honnête](/fr/how-to/govern-and-approve/)).
-
-## Éditions et approbations (0.1)
-
-Olivares AI Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Olivares AI Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Olivares AI Community ni autoriser un accès d’urgence.
+Si vous revenez à Olivares AI Community, les politiques qui demandent plus continuent de s'appliquer. Celles
+qui demandent moins ne s'appliquent plus.

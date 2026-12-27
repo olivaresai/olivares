@@ -61,7 +61,7 @@
     "architectural": "Architetturale"
   },
   "hash": {
-    "hint": "Un'impronta unidirezionale, mai un payload (dati minimi).",
+    "hint": "Un'impronta del contenuto. Dal suo valore non si può risalire al contenuto.",
     "copy": "Copia il valore completo"
   },
   "notices": {

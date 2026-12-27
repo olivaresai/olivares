@@ -31,7 +31,8 @@ const drPGFoldersMaxBytes = 64 << 20
 // --snapshot-file made by `pg_dump ... | ...`) records no data offsets, so pg_restore
 // reads through the archive's data blocks until it reaches the table. The limit
 // allows that whole pass at 25 MiB/s, the slow end of a spinning disk or network
-// storage, plus two minutes: 2 minutes for an empty dump, about 70 for 100 GiB.
+// storage, plus two minutes: 2 minutes for an empty dump, about 70 for 100 GiB. The
+// engine's own reader (drNoPGRestore) always makes that whole pass.
 func pgFoldersReadLimit(size int64) time.Duration {
 	return 2*time.Minute + time.Duration(size/(25<<20))*time.Second
 }
@@ -40,7 +41,8 @@ func pgFoldersReadLimit(size int64) time.Duration {
 // PostgreSQL bundle carries, as registeredFolders reads them from a SQLite
 // snapshot: the folders are those of the very store the bundle restores. pg_restore
 // prints the rows of the registry table as COPY text; nothing connects to a
-// database, and no DSN is involved.
+// database, and no DSN is involved. With drNoPGRestore the engine reads those rows
+// from the dump itself, and refuses a dump that is not whole.
 //
 // A dump without the table (the sessions module never ran) has no folders. Any
 // other answer that cannot be read refuses the backup: a backup that cannot say
@@ -57,37 +59,59 @@ func pgDumpFolders(ctx context.Context, pgRestore, dump string) ([]sessions.Back
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	started := time.Now()
-	// pg_restore reads the dump on its standard input, the file opened here (a regular file, so it still seeks to the
-	// table's data): under SELinux it runs in a domain of its own (runPgClient), which opens no file of the backups.
-	archive, err := os.Open(dump)
-	if err != nil {
-		return nil, fmt.Errorf("open the PostgreSQL dump to read its folder registry: %w", err)
-	}
-	defer func() { _ = archive.Close() }()
-	cmd := exec.CommandContext(ctx, pgRestore, "--data-only", "--schema=public", "--table="+sessions.BackupFolderTable, "--file=-") // #nosec G204 -- operator-selected native client; fixed arguments, no shell or DSN
-	cmd.WaitDelay = time.Second
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	out := &drBoundedBuffer{limit: drPGFoldersMaxBytes}
-	errOut := &drBoundedBuffer{limit: 4 << 10}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = archive, out, errOut
-	if err := runPgClient(cmd); err != nil {
+	if err := printPGFolders(ctx, pgRestore, dump, out); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("pg_restore did not finish reading the folder registry from the %d-byte PostgreSQL dump before its deadline "+
-				"(it ran %s; the limit is %s, one pass over the dump at 25 MiB/s plus two minutes). A dump written through a pipe has no "+
-				"data offsets, so pg_restore reads through all of it to find the table: write the dump with pg_dump --file, or back up from faster storage",
-				size, time.Since(started).Round(time.Second), limit)
+			why := "A dump written through a pipe has no data offsets, so all of it is read to find the table: write the dump with pg_dump --file, or back up from faster storage"
+			if pgRestore == drNoPGRestore {
+				why = "Without pg_restore the server reads all of the dump, to see that it is whole: back up from faster storage"
+			}
+			return nil, fmt.Errorf("the backup did not finish reading the folder registry from the %d-byte PostgreSQL dump before its deadline "+
+				"(it ran %s; the limit is %s, one pass over the dump at 25 MiB/s plus two minutes). %s",
+				size, time.Since(started).Round(time.Second), limit, why)
 		}
-		detail := strings.TrimSpace(strings.SplitN(errOut.buffer.String(), "\n", 2)[0])
-		if detail != "" {
-			detail = ": " + detail
-		}
-		return nil, fmt.Errorf("read the registered folders from the PostgreSQL dump with %s: %w%s", pgRestore, err, detail)
+		return nil, err
 	}
 	folders, err := parsePGCopyFolders(&out.buffer)
 	if err != nil {
 		return nil, fmt.Errorf("read the registered folders from the PostgreSQL dump: %w", err)
 	}
 	return folders, nil
+}
+
+// printPGFolders writes the folder registry of the dump as pg_restore prints it.
+func printPGFolders(ctx context.Context, pgRestore, dump string, out io.Writer) error {
+	if pgRestore == drNoPGRestore {
+		archive, err := openPGArchive(ctx, dump)
+		if err == nil {
+			defer archive.close()
+			err = archive.printTable("public", sessions.BackupFolderTable, out)
+		}
+		if err != nil {
+			return fmt.Errorf("read the registered folders from the PostgreSQL dump: %w", err)
+		}
+		return nil
+	}
+	// pg_restore reads the dump on its standard input, the file opened here (a regular file, so it still seeks to the
+	// table's data): under SELinux it runs in a domain of its own (runPgClient), which opens no file of the backups.
+	archive, err := os.Open(dump)
+	if err != nil {
+		return fmt.Errorf("open the PostgreSQL dump to read its folder registry: %w", err)
+	}
+	defer func() { _ = archive.Close() }()
+	cmd := exec.CommandContext(ctx, pgRestore, "--data-only", "--schema=public", "--table="+sessions.BackupFolderTable, "--file=-") // #nosec G204 -- operator-selected native client; fixed arguments, no shell or DSN
+	cmd.WaitDelay = time.Second
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	errOut := &drBoundedBuffer{limit: 4 << 10}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = archive, out, errOut
+	if err := runPgClient(cmd); err != nil {
+		detail := strings.TrimSpace(strings.SplitN(errOut.buffer.String(), "\n", 2)[0])
+		if detail != "" {
+			detail = ": " + detail
+		}
+		return fmt.Errorf("read the registered folders from the PostgreSQL dump with %s: %w%s", pgRestore, err, detail)
+	}
+	return nil
 }
 
 // drBoundedBuffer keeps what a child writes, up to limit bytes, and fails the write
@@ -109,7 +133,6 @@ func (b *drBoundedBuffer) Write(p []byte) (int, error) {
 // the header. The backup column is optional, as it is in a SQLite store written by
 // an older binary.
 func parsePGCopyFolders(r io.Reader) ([]sessions.BackupFolder, error) {
-	header := "COPY public." + sessions.BackupFolderTable + " ("
 	br := bufio.NewReader(r)
 	var (
 		out      []sessions.BackupFolder
@@ -131,7 +154,11 @@ func parsePGCopyFolders(r io.Reader) ([]sessions.BackupFolder, error) {
 		if strings.HasPrefix(line, "INSERT INTO ") {
 			return nil, errors.New("the dump holds the folder registry as INSERT statements; take it with pg_dump's default COPY data (no --inserts)")
 		}
-		if !strings.HasPrefix(line, header) {
+		columns, ok := pgCopyOf(line, "public", sessions.BackupFolderTable)
+		if !ok {
+			if strings.HasPrefix(line, "COPY ") { // not passed over: these rows may be the folders
+				return nil, fmt.Errorf("the dump names the folder registry in a way that this version does not read: %q", line)
+			}
 			if err == io.EOF {
 				break
 			}
@@ -141,7 +168,7 @@ func parsePGCopyFolders(r io.Reader) ([]sessions.BackupFolder, error) {
 			return nil, errors.New("the dump holds the folder registry twice")
 		}
 		found = true
-		cols, ok := pgCopyColumns(strings.TrimPrefix(line, header))
+		cols, ok := pgCopyColumns(columns)
 		if !ok {
 			return nil, fmt.Errorf("unreadable COPY header %q", line)
 		}
@@ -185,6 +212,15 @@ func parsePGCopyFolders(r io.Reader) ([]sessions.BackupFolder, error) {
 		}
 	}
 	return out, nil
+}
+
+// pgCopyOf returns what follows "COPY schema.table (" in that table's statement. pg_dump --quote-all-identifiers
+// writes the two names in quotes.
+func pgCopyOf(statement, schema, table string) (string, bool) {
+	if rest, ok := strings.CutPrefix(statement, "COPY "+schema+"."+table+" ("); ok {
+		return rest, true
+	}
+	return strings.CutPrefix(statement, `COPY "`+schema+`"."`+table+`" (`)
 }
 
 // pgCopyColumns reads "a, b, "c d") FROM stdin;", the rest of a COPY header.

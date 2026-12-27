@@ -104,13 +104,14 @@ func buildGrokHookPEPServer(eng *engine, sess *sessions.Module, log *slog.Logger
 		return nil, fmt.Errorf("grok hook PEP: the session identity plane is not wired; refusing to mount an endpoint that cannot attribute its decisions")
 	}
 	dec := &grokHookDecider{
-		tenant:   tid,
-		authr:    eng.authr,
-		eval:     eng.policyEval,
-		sessions: sess,
-		store:    eng.store,
-		clock:    time.Now,
-		log:      log,
+		tenant:    tid,
+		authr:     eng.authr,
+		eval:      eng.policyEval,
+		suspended: suspendedBy(eng.circuitBreaker),
+		sessions:  sess,
+		store:     eng.store,
+		clock:     time.Now,
+		log:       log,
 	}
 	// envconfig.Get supplies the event when a truncated body cannot be parsed. Without
 	// that fallback, an unknown event would receive the strictest denial response.

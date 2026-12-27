@@ -131,7 +131,8 @@
     "selectable": true,
     "published_26100": false,
     "config_defaults": {},
-    "console_entries": []
+    "console_entries": [],
+    "retirement_order": 9
   },
   {
     "namespace": "compliance",
@@ -721,6 +722,7 @@
       "communicationsAdministration",
       "estate",
       "work",
+      "sessionSchedules",
       "agentops",
       "providers",
       "providerProfiles",

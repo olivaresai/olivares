@@ -19,15 +19,16 @@
     "kind": "Type",
     "key": "Clé",
     "lastRotated": "Dernière rotation",
-    "usedBy": "Utilisée par",
-    "usedByUnread": "Impossible de lire quels profils utilisent chaque clé.",
-    "usedByPartial": "Certains profils n’ont pas été lus : une clé peut servir à plus de profils qu’affiché.",
+    "usedBy": "Comptes",
+    "usedByUnread": "Impossible de lire quels comptes utilisent chaque clé.",
+    "usedByPartial": "Certains comptes n’ont pas été lus : une clé peut servir à plus de comptes qu’affiché.",
     "state": "État",
     "connection": "Connexion",
     "actions": "Actions",
     "spend": "Dépenses, 30 jours",
     "spendUnread": "Ce que chaque clé a dépensé n’a pas pu être lu.",
-    "spendOwn": "Vos dépenses, 30 jours"
+    "spendOwn": "Vos dépenses, 30 jours",
+    "usedByNone": "Aucun"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,20 @@
     "okHint": "Le fournisseur a répondu et a accepté cet identifiant.",
     "refusedHint": "Le fournisseur a répondu et a rejeté cet identifiant. Faites-le tourner.",
     "unreachableHint": "Le point de terminaison n'a pas répondu. Cela ne dit rien sur l'identifiant.",
-    "models": "{{n}} modèles",
     "latency": "{{ms}} ms",
     "at": "Testé {{when}}",
     "cause": "Cause : {{detail}}",
     "local": {
       "neverHint": "Ce point de terminaison n’a pas été testé. Son enregistrement ne prouve pas qu’il fonctionne.",
       "okHint": "Le point de terminaison local a répondu et listé ses modèles.",
+      "noModel": "Aucun modèle",
+      "noModelHint": "Ollama a répondu, mais il n’a encore aucun modèle. Sur l’ordinateur où il s’exécute, téléchargez-en un avec « ollama pull » et le nom du modèle, puis testez la connexion.",
       "refusedHint": "Le point de terminaison a refusé la demande de métadonnées. Vérifiez ses paramètres d’accès.",
       "unreachableHint": "Le point de terminaison local n’a pas répondu. Vérifiez son adresse et sa disponibilité."
-    }
+    },
+    "models_one": "{{count}} modèle",
+    "models_many": "{{count}} modèles",
+    "models_other": "{{count}} modèles"
   },
   "actions": {
     "test": "Tester la connexion",
@@ -220,13 +225,13 @@
     }
   },
   "spend": {
-    "notReported": "Non communiqué",
+    "notReported": "Coût non communiqué",
     "none": "Aucune session",
     "ownNone": "Aucune de vous"
   },
   "organization": {
     "choice": "Clé de l'organisation",
-    "choiceHint": "N'appartient à personne : seuls les administrateurs y accèdent jusqu'à ce que vous la partagiez avec tous ou l'attribuiez. Non cochée, la clé n'est qu'à vous.",
+    "choiceHint": "N'appartient à personne : partagée par défaut avec tout le monde sur ce serveur ; vous pouvez arrêter le partage à tout moment. Non cochée, la clé n'est qu'à vous.",
     "share": "Partager avec tous",
     "unshare": "Arrêter le partage",
     "sharedDone": "Partagée avec tout le monde sur le serveur",
@@ -235,7 +240,11 @@
     "departmentBadge": "Du département",
     "sharedBadge": "Partagé",
     "departmentChoice": "Fournisseur du département",
-    "departmentChoiceHint": "Sans propriétaire unique : seuls les administrateurs et le support le gèrent jusqu’à son partage ou son attribution à un département."
+    "departmentChoiceHint": "Sans propriétaire unique : partagé par défaut avec tout le monde sur ce serveur jusqu’à son attribution à un département ou l’arrêt du partage. Décoché, le fournisseur n’appartient qu’à vous.",
+    "unsharedNotice": "Ces fournisseurs d’organisation restent réservés aux administrateurs jusqu’à un premier partage : {{names}}.",
+    "sharedOpenNotice": "Ces clés sont partagées avec tout le monde sur le serveur : {{names}} ; attribuez-en une à un département pour la restreindre.",
+    "sharedOpenNoticeEngineer": "Ces clés sont partagées avec tout le monde sur le serveur : {{names}} ; arrêtez le partage d’une clé pour la réserver aux administrateurs.",
+    "dismissNotice": "Ignorer"
   },
   "ownerless": {
     "note": "Dans Olivares AI Community, une clé de fournisseur sans propriétaire n'est utilisée que par les administrateurs ; chaque personne ajoute ici son propre fournisseur, et Olivares AI Engineer partage une clé avec tout le monde.",

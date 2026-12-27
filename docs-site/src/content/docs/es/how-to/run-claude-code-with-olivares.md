@@ -256,6 +256,12 @@ elimina `podman-docker` (es el dueño del comando `docker`) y define
 `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Reinicia el motor; `olivares doctor` muestra el
 runtime que encontró.
 
+**podman rootless en una instalación por paquete.** El servicio del paquete tiene `NoNewPrivileges=true`, así que
+podman rootless no puede preparar su espacio de nombres de usuario desde dentro: responde
+`cannot set user namespace` y la sesión en contenedor no arranca. Se midió en Debian 13. Conserva ese ajuste,
+que protege el servidor, e inicia la sesión sin `--isolation container`: las sesiones nativas no están
+afectadas. Un Olivares AI Server trae podman ya preparado.
+
 **Dónde empiezan las sesiones en contenedor.** El primer proceso del contenedor es el
 programa del propio motor: comprueba que cada carpeta montada en el contenedor es la carpeta
 que el motor verificó (el mismo dispositivo y el mismo inodo) y solo entonces inicia la
@@ -275,7 +281,14 @@ instalan la receta; construye la imagen una vez, desde el paquete o desde una co
 código fuente (`docker build` acepta los mismos argumentos). Desde el paquete:
 
 ```bash
-podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+cd /
+sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+**Si instalaste podman después de Olivares AI,** reinicia una vez el gestor de usuario de la cuenta `olivares` antes de construir la imagen. Si no, la construcción se detiene en su primer paso `RUN` y podman avisa con `couldn't determine address of session bus`. Las sesiones se ejecutan bajo ese gestor, así que hazlo cuando no haya ninguna en marcha. Reiniciar el servidor hace lo mismo.
+
+```bash
+sudo systemctl restart "user@$(id -u olivares).service"
 ```
 
 Desde una copia del código fuente:
@@ -306,13 +319,15 @@ ejecución se montan en solo lectura, los managed settings de Claude Code del ho
 donde el contenedor los lee (`/etc/claude-code`), y un hook que no puede ejecutarse en la
 imagen (otra arquitectura, sin `/bin/sh`) bloquea la llamada de herramienta en lugar de
 dejarla pasar. Los hooks llaman al motor en su dirección de loopback. Una sesión vinculada a
-un proveedor en Proveedores, incluido un endpoint local de Ollama, se ejecuta sin red externa
-de contenedor. Un proxy del lado del motor impone el endpoint y la credencial vinculados; los
-relays de loopback transportan las peticiones de proveedor y de hook. La herramienta no puede
-eludir el proxy con una conexión externa directa ni con un socket Unix del host. Si no se
-puede establecer esta frontera, la sesión no se inicia. Un contenedor sin vincular que nombra
-un endpoint de loopback del motor usa la red del host; en caso contrario conserva la red
-predeterminada del runtime.
+un proveedor en Proveedores, incluido un endpoint local de Ollama, lo alcanza a través de un
+proxy del lado del motor que guarda la clave de la organización y la añade solo a las
+peticiones al endpoint vinculado; los relays de loopback transportan las peticiones de
+proveedor y de hook. Si no se pueden preparar, la sesión no se inicia. Vinculado o no, el
+contenedor conserva la red propia de su runtime, también en hosts con SELinux: un programa de
+la sesión puede conectarse directamente, sin ese proxy, a la red de tu organización y a
+Internet, pero nunca al loopback de este servidor. Limita sus demás destinos, incluidas las
+direcciones de metadatos de tu nube, en el cortafuegos del servidor, y deja abierto el puerto
+53 en una dirección que el servidor use también para la resolución DNS.
 
 **Requisitos de la imagen.** Una herramienta que es un único archivo de programa funciona;
 una que necesita su propio directorio a su lado, o un runtime como Node, necesita una imagen

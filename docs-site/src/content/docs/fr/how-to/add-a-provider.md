@@ -66,6 +66,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # Ou depuis une variable d'environnement de votre propre shell :
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# Un Ollama local n'a pas de clé. Sans --base-url, son adresse est http://127.0.0.1:11434.
+olivares provider add --kind ollama
 ```
 
 ## 2. Testez la connexion
@@ -115,6 +118,9 @@ option de démarrage. Si aucun appel d'outil exploitable n'est observé, vérifi
 Aucune fonction renvoyée n'est exécutée.
 
 ## 3. Enregistrez un profil et liez le fournisseur
+
+Sans `--config-home` ni `--user-home`, le serveur crée les répertoires propres au profil.
+Seul un administrateur de l'organisation peut les indiquer par leur chemin.
 
 Les chemins de répertoires que vous indiquez doivent déjà exister sur la machine
 qui exécute le serveur. Le serveur les valide là-bas et ne crée pas les
@@ -233,10 +239,10 @@ propre console.
 Sur le serveur Olivares AI (l'appliance, SELinux en mode enforcing), une session liée à un fournisseur sur une adresse de bouclage ne peut l'atteindre que sur un port que la politique étiquette pour les runtimes de modèles locaux : 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) et 8080 (`llama-server` de llama.cpp). Pour un runtime sur un autre port, étiquetez-le une fois, en root :
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+Si la commande affiche une ligne, le port a déjà une étiquette et rien n'est modifié. Si cette étiquette appartient à un autre service, utilisez un autre port : la changer pourrait priver ce service du sien.
 
 Tant que ce n'est pas fait, la session ne démarre pas, et son erreur nomme cette commande.
 

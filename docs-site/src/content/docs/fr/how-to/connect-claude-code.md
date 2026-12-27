@@ -159,8 +159,8 @@ redémarrez le moteur pour que la racine de composition le relise.
 Avec Claude Code en train d'exporter et la source déclarée, exécutez une session
 Claude Code qui touche une ressource (lire un fichier, exécuter une commande,
 appeler un outil MCP), puis regardez l'access map. Consulter le graphe d'accès est
-une **action privilégiée, restreinte au tenant et auditée** (rôle editor et plus —
-jamais le viewer le plus bas), donc utilisez un jeton avec le bon rôle :
+une **action privilégiée, restreinte au tenant et auditée** (rôle admin et plus
+pour le graphe, rôle editor et plus pour le drift ; jamais le viewer le plus bas), donc utilisez un jeton avec le bon rôle :
 
 - Le graphe d'accès est servi sur la route de module `/v1/m/accessmap/graph`.
 - Le résultat permitted-vs-observed — le **drift** de least-privilege — est sur

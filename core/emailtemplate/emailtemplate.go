@@ -236,9 +236,10 @@ func RenderInvite(locale Locale, in Invite) (Message, error) {
 // that opens it. Nothing else: the mail is read away from the console and may be
 // forwarded, so it says which session and where, and no tenant or account detail.
 type Session struct {
-	// Name is how the person knows the session. Never blank.
+	// Name is how the person knows the session, or for an approval they are asked to decide
+	// the group they are asked for. Never blank.
 	Name string
-	// URL opens the session on the console. Must be http or https.
+	// URL opens the session, or that approval, on the console. Must be http or https.
 	URL string
 }
 
@@ -248,6 +249,7 @@ var sessionTemplates = map[string]string{
 	"approval": "sessionApproval",
 	"finished": "sessionFinished",
 	"failed":   "sessionFailed",
+	"asked":    "sessionAsked",
 }
 
 // RenderSession renders the mail of one session event in the given locale. An

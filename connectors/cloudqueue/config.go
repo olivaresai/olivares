@@ -184,7 +184,7 @@ func configFields() []sdk.ConfigField {
 		{Key: cfgEvBridgeEndpt, Type: sdk.FieldString, Description: "EventBridge endpoint base URL override (default https://events.<region>.amazonaws.com)"},
 
 		{Key: cfgProject, Type: sdk.FieldString, Description: "GCP project id (gcp)"},
-		{Key: cfgAccessToken, Type: sdk.FieldString, Secret: true, Description: "GCP OAuth2 bearer access token (gcp)"},
+		{Key: cfgAccessToken, Type: sdk.FieldString, Secret: true, Description: "JSON key file of a service account, which renews its access by itself, or an OAuth2 access token, which Google ends after an hour (gcp)"},
 		{Key: cfgPubSubEndpoint, Type: sdk.FieldString, Description: "Pub/Sub endpoint base URL override (default https://pubsub.googleapis.com)"},
 
 		{Key: cfgOTel, Type: sdk.FieldBool, Default: "false", Description: "opt-in OTel messaging-semconv instrumentation (default off)"},

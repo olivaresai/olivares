@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 )
 
@@ -31,7 +32,12 @@ func LoadOrCreateSigningKey(path string) (ed25519.PrivateKey, bool, error) {
 		return nil, false, fmt.Errorf("secure: generate signing key: %w", err)
 	}
 	enc := base64.StdEncoding.EncodeToString(priv)
-	if err := writeSecret(path, []byte(enc+"\n")); err != nil {
+	// Created once, on the disk before anything is signed with it, and never over a key that
+	// is there: a process that minted at the same moment wins, and this one signs with its key.
+	if err := CreateSecretFile(path, []byte(enc+"\n")); errors.Is(err, fs.ErrExist) {
+		k, err := LoadExistingSigningKey(path)
+		return k, false, err
+	} else if err != nil {
 		return nil, false, err
 	}
 	return priv, true, nil

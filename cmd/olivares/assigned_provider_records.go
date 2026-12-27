@@ -57,47 +57,6 @@ func listAssignedProviderRecordRefs(ctx context.Context, data api.ModuleData, te
 	return refs, err
 }
 
-// tenantHoldsProviderGrant reports whether a tenant holds a provider grant: an allow binding
-// (enabled or not, live or past its end) on a provider profile, a provider key or an AI tool.
-// Writing one is Olivares AI Business (modules/sourcescope profile_assignment.go), so a
-// tenant that holds one stored it under the Business rule, which then keeps holding from the
-// store (modules/sessions provider_assignment_fact.go). A store without the binding table
-// holds none.
-func tenantHoldsProviderGrant(ctx context.Context, data api.ModuleData, tenant model.TenantID) (bool, error) {
-	if data == nil {
-		return false, nil
-	}
-	ctx = api.EngineAuthority(ctx)
-	held := false
-	err := data.View(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(schemasourcescope.BindingKind)
-		if errors.Is(err, store.ErrUnknownEntity) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		errFound := errors.New("found")
-		err = store.WalkPages(ctx, repo.List, model.Query{
-			Filters: []model.Filter{{Column: schemasourcescope.ColSourceType, Op: model.OpIn, Value: []string{schemasourcescope.SourceProfile, schemasourcescope.SourceTool}}},
-			Limit:   200,
-		}, store.UnboundedRows, func(page []model.Record) error {
-			for _, rec := range page {
-				if rec.String(schemasourcescope.ColEffect) != schemasourcescope.EffectForbid {
-					return errFound
-				}
-			}
-			return nil
-		})
-		if errors.Is(err, errFound) {
-			held = true
-			return nil
-		}
-		return err
-	})
-	return held, err
-}
-
 // providersEditionLive reports whether the live license covers Olivares AI Business, the
 // edition that assigns the organization's providers: the running edition
 // covers Business and the edition's providers rule is on. In the paid build both read the
@@ -108,10 +67,9 @@ func providersEditionLive() bool {
 		thisEdition.providersGranted != nil && thisEdition.providersGranted()
 }
 
-// providersRuleOn is the providers rule the guard asks when a tenant stored no fact: Business by
-// either answer (the running edition covers it, or the edition's providers rule is on) keeps
-// the rule on, so two reads that disagree across a license change never open a tenant's
-// providers. Writing the fact and refusing the lift keep providersEditionLive, both answers.
+// providersRuleOn is the rule an upgrade carries over for a tenant that stored no row: Business
+// by either answer (the running edition covers it, or the edition's providers rule is on), so
+// two reads that disagree across a license change open nothing.
 func providersRuleOn() bool {
 	return (thisEdition.providersGranted != nil && thisEdition.providersGranted()) ||
 		(thisEdition.grantEdition != nil && license.EditionCovers(thisEdition.grantEdition(), license.EditionBusiness))

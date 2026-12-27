@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"reflect"
 	"strings"
 	"testing"
@@ -725,5 +726,79 @@ func TestSourcesTestHidesTheConnectorErrorUnlessAsked(t *testing.T) {
 	}
 	if strings.Contains(quiet, "connector detail") {
 		t.Fatalf("the connector's own message must not be printed unless asked:\n%s", quiet)
+	}
+}
+
+// TestSourcesTestSaysWhenNothingWasContacted: GitLab's Open only takes its settings, so
+// `test` succeeds whatever is behind the address. It said ANSWERED for a source it never
+// called; it must say what it did, and keep the exit code and the published JSON fields.
+func TestSourcesTestSaysWhenNothingWasContacted(t *testing.T) {
+	dir := initialisedDataDir(t)
+	if out, err := runCLIStdin(t, "fixture-gitlab-token", "secrets", "put", "--name", "probe/gitlab", "--value-file", "-",
+		"--data-dir", dir, "--actor", "ana@corp.example", "--reason", "synthetic connector check"); err != nil {
+		t.Fatalf("seal the fixture token: %v\n%s", err, out)
+	}
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = target.Close() }()
+	called := make(chan struct{}, 1)
+	go func() {
+		if c, aerr := target.Accept(); aerr == nil {
+			_ = c.Close()
+			called <- struct{}{}
+		}
+	}()
+	seedRoster(t, dir, model.SourceDef{
+		Name: "gitlab-prod", Kind: "gitlab", Tenant: planTenantA, Enabled: true,
+		Config: map[string]string{
+			"api_base": "http://" + target.Addr().String(), "group": "team-a",
+			"token": "store:probe/gitlab", "webhook_secret": "store:probe/gitlab",
+		},
+	})
+	text, err := runCLI(t, "sources", "test", "--data-dir", dir, "--name", "gitlab-prod")
+	if err != nil {
+		t.Fatalf("complete settings must exit 0: %v\n%s", err, text)
+	}
+	if !strings.Contains(text, "SETTINGS COMPLETE") || !strings.Contains(text, "nothing was contacted") || strings.Contains(text, "ANSWERED") {
+		t.Fatalf("a test that contacted nothing must say so and claim no answer:\n%s", text)
+	}
+	raw, err := runCLI(t, "sources", "test", "--data-dir", dir, "--name", "gitlab-prod", "-o", "json")
+	if err != nil {
+		t.Fatalf("complete settings must exit 0: %v\n%s", err, raw)
+	}
+	if !strings.Contains(raw, `"answered": true`) || !strings.Contains(raw, `"contacted": false`) {
+		t.Fatalf("the JSON must keep answered and say contacted=false:\n%s", raw)
+	}
+	select {
+	case <-called:
+		t.Fatal("the connector was contacted: this test no longer measures what it says")
+	default:
+	}
+}
+
+// TestSourcesTestWordsEachOutcome: one line per outcome, and only a contacted source ANSWERED.
+func TestSourcesTestWordsEachOutcome(t *testing.T) {
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		rep  sourceTestReport
+		want string
+	}{
+		"contacted":     {sourceTestReport{Answered: true, Contacted: &yes}, "ANSWERED — the source was contacted"},
+		"not contacted": {sourceTestReport{Answered: true, Contacted: &no}, "SETTINGS COMPLETE — "},
+		"names nothing": {sourceTestReport{Answered: true, Contacted: &no, Reason: "root is not set"}, "NOTHING TO READ — root is not set; "},
+		"cannot know":   {sourceTestReport{Answered: true}, "OPENED — "},
+		"failed":        {sourceTestReport{Reason: "no address"}, "DID NOT ANSWER — no address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := writeSourceTest(&out, tc.rep); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), "): "+tc.want) {
+				t.Fatalf("got:\n%s\nwant the line to say %q", out.String(), tc.want)
+			}
+		})
 	}
 }

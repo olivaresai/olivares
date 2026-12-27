@@ -20,11 +20,6 @@ func TestAssignedProviderRecordsNilData(t *testing.T) {
 	if err != nil || refs != nil {
 		t.Fatalf("listAssignedProviderRecordRefs(nil) = (%v, %v), want (nil, nil)", refs, err)
 	}
-
-	held, err := tenantHoldsProviderGrant(ctx, nil, tenant)
-	if err != nil || held {
-		t.Fatalf("tenantHoldsProviderGrant(nil) = (%v, %v), want (false, nil)", held, err)
-	}
 }
 
 func TestProvidersEditionLiveAndRuleOnTable(t *testing.T) {

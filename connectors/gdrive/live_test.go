@@ -5,6 +5,7 @@ package gdrive
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,17 +47,12 @@ func TestGDriveDeltaListParsesChanges(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		// Dispatch: startPageToken request vs. changes request.
-		if strings.HasSuffix(r.URL.Path, "/changes/startPageToken") {
-			_, _ = w.Write([]byte(`{"startPageToken":"page-1"}`))
-			return
-		}
 		_, _ = w.Write(fixture)
 	})
 	s, cleanup := openLiveGDriveSource(t, handler)
 	defer cleanup()
 
-	page, err := s.DeltaList(context.Background(), "")
+	page, err := s.DeltaList(context.Background(), "gdrive:page-1")
 	if err != nil {
 		t.Fatalf("DeltaList: %v", err)
 	}
@@ -92,18 +88,14 @@ func TestGDriveDeltaListParsesChanges(t *testing.T) {
 	if page.NextToken != "" {
 		t.Errorf("NextToken = %q, want empty final-page pagination token", page.NextToken)
 	}
-	if page.ResumeToken != "next-sync-token-456" {
-		t.Errorf("ResumeToken = %q, want next-sync-token-456", page.ResumeToken)
+	if page.ResumeToken != "gdrive:next-sync-token-456" {
+		t.Errorf("ResumeToken = %q, want gdrive:next-sync-token-456", page.ResumeToken)
 	}
 }
 
 func TestGDriveDeltaListSplitsNextAndResumeTokens(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/changes/startPageToken") {
-			_, _ = w.Write([]byte(`{"startPageToken":"page-1"}`))
-			return
-		}
 		if r.URL.Query().Get("pageToken") == "page-2" {
 			_, _ = w.Write([]byte(`{"newStartPageToken":"resume-2","changes":[{"fileId":"file-2","file":{"id":"file-2","name":"second.txt"}}]}`))
 			return
@@ -113,19 +105,19 @@ func TestGDriveDeltaListSplitsNextAndResumeTokens(t *testing.T) {
 	s, cleanup := openLiveGDriveSource(t, handler)
 	defer cleanup()
 
-	page1, err := s.DeltaList(context.Background(), "")
+	page1, err := s.DeltaList(context.Background(), "gdrive:page-1")
 	if err != nil {
 		t.Fatalf("DeltaList page1: %v", err)
 	}
-	if page1.NextToken != "page-2" || page1.ResumeToken != "" {
-		t.Fatalf("page1 NextToken/ResumeToken = %q/%q, want page-2/empty", page1.NextToken, page1.ResumeToken)
+	if page1.NextToken != "gdrive:page-2" || page1.ResumeToken != "" {
+		t.Fatalf("page1 NextToken/ResumeToken = %q/%q, want gdrive:page-2/empty", page1.NextToken, page1.ResumeToken)
 	}
 	page2, err := s.DeltaList(context.Background(), page1.NextToken)
 	if err != nil {
 		t.Fatalf("DeltaList page2: %v", err)
 	}
-	if page2.NextToken != "" || page2.ResumeToken != "resume-2" {
-		t.Fatalf("page2 NextToken/ResumeToken = %q/%q, want empty/resume-2", page2.NextToken, page2.ResumeToken)
+	if page2.NextToken != "" || page2.ResumeToken != "gdrive:resume-2" {
+		t.Fatalf("page2 NextToken/ResumeToken = %q/%q, want empty/gdrive:resume-2", page2.NextToken, page2.ResumeToken)
 	}
 }
 
@@ -204,19 +196,21 @@ func TestGDriveLiveFetchExportsNativeAndDownloadsBinary(t *testing.T) {
 
 func TestGDriveDeltaListExpiredToken(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/changes/startPageToken" {
+			_, _ = w.Write([]byte(`{"startPageToken":"today"}`))
+			return
+		}
 		http.Error(w, "gone", http.StatusGone)
 	})
 	s, cleanup := openLiveGDriveSource(t, handler)
 	defer cleanup()
 
-	// Pass an existing token so DeltaList goes straight to the changes endpoint
-	// (skips the startPageToken fetch) and gets the 410 directly.
-	page, err := s.DeltaList(context.Background(), "existing-token")
+	page, err := s.DeltaList(context.Background(), "gdrive:existing-token")
 	if err != nil {
 		t.Fatalf("DeltaList: %v", err)
 	}
-	if !page.Expired {
-		t.Error("expected Expired=true on HTTP 410")
+	if !page.Expired || page.ResumeToken != "gdrive:today" {
+		t.Errorf("page = %+v, want Expired with today's position", page)
 	}
 }
 
@@ -299,5 +293,35 @@ func TestGDriveExternalLabelsFromAppProperties(t *testing.T) {
 	doc := toDocument(df)
 	if len(doc.ExternalLabels) != 1 || doc.ExternalLabels[0] != "gdrive:internal" {
 		t.Errorf("ExternalLabels = %v, want [gdrive:internal]", doc.ExternalLabels)
+	}
+}
+
+// Drive exports each type of its own files to its own formats, and some to no text.
+func TestGDriveLiveFetchExportsByType(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, export := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/files/"), "/export")
+		if !export {
+			_, _ = w.Write([]byte(`{"id":"` + id + `","name":"n","mimeType":"application/vnd.google-apps.` + id + `"}`))
+			return
+		}
+		want := map[string]string{"document": "text/plain", "presentation": "text/plain", "spreadsheet": "text/csv"}[id]
+		if want == "" || r.URL.Query().Get("mimeType") != want {
+			http.Error(w, "not supported", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte("text"))
+	})
+	s, cleanup := openLiveGDriveSource(t, handler)
+	defer cleanup()
+
+	for id, contentType := range map[string]string{"document": "text/plain", "presentation": "text/plain", "spreadsheet": "text/csv"} {
+		if doc, err := s.Fetch(context.Background(), id); err != nil || doc.Body != "text" || doc.ContentType != contentType {
+			t.Errorf("%s = %+v, %v", id, doc, err)
+		}
+	}
+	for _, id := range []string{"folder", "shortcut", "form"} {
+		if _, err := s.Fetch(context.Background(), id); !errors.Is(err, contentsource.ErrSkipDocument) {
+			t.Errorf("%s: %v, want a skip", id, err)
+		}
 	}
 }

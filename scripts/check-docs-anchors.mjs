@@ -149,6 +149,9 @@ function headingSlugs(src) {
       continue
     }
     if (/^#{1,6}\s+/.test(line)) slugs.add(slug(headingText(line)))
+    // A heading written in HTML keeps the id it states; the slugger never sees it.
+    const html = line.match(/^<h[1-6]\s[^>]*\bid="([^"]+)"/)
+    if (html) slugs.add(html[1])
   }
   return slugs
 }

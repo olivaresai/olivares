@@ -809,6 +809,29 @@ func (a *auditLog) WalkFilteredCanonical(ctx context.Context, fromSeq int64, f s
 	return a.walkFiltered(ctx, "seq >= ?", fromSeq, "ASC", f, fn)
 }
 
+// WalkAction implements store.ActionWalker. Both equalities and the order are those of the
+// (tenant_id, action, occurred_at, seq) index, so neither engine reads the tenant's other
+// events or sorts.
+func (a *auditLog) WalkAction(ctx context.Context, action string, fn func(ev model.AuditEvent, metaCanonical string) error) error {
+	q := a.dia.Rebind("SELECT " + columnList(auditColumns) + " FROM " + a.relation(auditTable) +
+		" WHERE tenant_id = ? AND action = ? ORDER BY occurred_at ASC, seq ASC")
+	rows, err := a.tx.QueryContext(ctx, q, a.tenant.String(), action)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		ev, meta, _, err := scanAudit(rows)
+		if err != nil {
+			return err
+		}
+		if err := fn(ev, meta); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // WalkFilteredDesc implements store.FilteredReverseWalker: WalkFiltered's predicates
 // and Q rule unchanged, over seq <= toSeq, newest first.
 func (a *auditLog) WalkFilteredDesc(ctx context.Context, toSeq int64, f store.AuditFilter, fn func(model.AuditEvent) error) error {
@@ -1181,6 +1204,7 @@ func (a *auditLog) ReadVerifiedAuditAnchor(
 
 // Compile-time proof the ledger exposes the canonical-walk and connection-use capabilities.
 var _ store.CanonicalWalker = (*auditLog)(nil)
+var _ store.ActionWalker = (*auditLog)(nil)
 var _ store.VerifiedAuditAnchorReader = (*auditLog)(nil)
 var _ store.ConnectionUseReader = (*auditLog)(nil)
 var _ store.WorkspaceConnectionUseReader = (*auditLog)(nil)

@@ -92,6 +92,7 @@ function Queue({
   runs,
   ...props
 }: Omit<ComponentProps<typeof NowQueue>, 'flag' | 'needs'> & {
+  approvals?: readonly ApprovalDTO[]
   sessions?: LiveDTO[]
   sessionsReadable?: boolean
   state: TileState
@@ -716,16 +717,15 @@ describe('NowQueue — what needs a person', () => {
     )
   })
 
-  it('a request this person may not decide is a quiet row, never the flag', () => {
+  it('a request this person may not decide needs nothing of them, never the flag', () => {
     auth.actor = 'user:marc'
     renderIntel(<Queue state="ready" sessions={[]} approvals={[MIGRATION]} />)
     expect(screen.queryByTestId('now-flagged-request')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
-    expect(screen.getByTestId('now-approval-row')).toHaveAttribute(
-      'href',
-      '/permissions?tab=approvals&approval=ap-migrate',
-    )
+    // It waits for somebody else, in the approval queue: no row stands here for it.
+    expect(screen.queryByTestId('now-approval-row')).toBeNull()
+    expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument()
   })
 
   it('flags the first request this person may decide, not the first in the queue', async () => {
@@ -743,9 +743,8 @@ describe('NowQueue — what needs a person', () => {
     )
     const flagged = screen.getByTestId('now-flagged-request')
     expect(flagged).toHaveTextContent('registry.terraform.io')
-    expect(screen.getByTestId('now-approval-row')).toHaveTextContent(
-      'make release',
-    )
+    // Their own waits for somebody else, in the approval queue: it asks nothing of them.
+    expect(screen.queryByText('make release')).toBeNull()
     await armed()
     await user.click(
       within(flagged).getByRole('button', { name: 'Approve once' }),
@@ -908,16 +907,40 @@ describe('NowQueue — what needs a person', () => {
     ).toBeInTheDocument()
   })
 
-  it('a request the engine says this person may not decide is a quiet row, whatever their role', () => {
+  it('a request the engine says this person may not decide needs nothing of them, whatever their role', () => {
     const refused = { ...MIGRATION, may_decide: false }
     renderIntel(<Queue state="ready" sessions={[]} approvals={[refused]} />)
     expect(screen.queryByTestId('now-flagged-request')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
-    expect(screen.getByTestId('now-approval-row')).toHaveAttribute(
-      'href',
-      '/permissions?tab=approvals&approval=ap-migrate',
+    expect(screen.queryByTestId('now-approval-row')).toBeNull()
+    const needs = screen.getByTestId('now-needs')
+    expect(
+      within(needs).getByRole('heading', { name: 'Needs you' })
+        .nextElementSibling?.textContent,
+    ).toBe('0')
+    expect(within(needs).getByText('Nothing waits for you.')).toBeVisible()
+  })
+
+  it('a session held by a request of somebody else’s is not listed in its place', () => {
+    const held = { ...MIGRATION, may_decide: false }
+    const run = {
+      run_ref: 'run-held',
+      tenant_id: 'demo',
+      state: 'waiting_approval',
+      approval_ref: 'ap-migrate',
+      live_ref: live().live_ref,
+      name: 'Prepare the release',
+      created_at: '2026-09-17T18:47:59Z',
+    } as unknown as RunDTO
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[live()]}
+        runs={[run]}
+        approvals={[held]}
+      />,
     )
+    expect(screen.queryByText('Prepare the release')).toBeNull()
+    expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument()
   })
 
   it('a request another person decided while the card was open offers no Approve once it is read again', async () => {
@@ -951,7 +974,7 @@ describe('NowQueue — what needs a person', () => {
 
   it.each([
     ['with the permission that decides, flags the request', true],
-    ['without it, leaves a quiet row', false],
+    ['without it, asks nothing', false],
   ])('where the engine does not answer, the role decides: %s', (_, role) => {
     if (!role) auth.can = (p) => p !== 'governance:approval:admin'
     expect(MIGRATION.may_decide).toBeUndefined()

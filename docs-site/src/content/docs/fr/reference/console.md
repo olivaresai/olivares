@@ -75,7 +75,7 @@ Sécurité & identité, Livraison, Supervision, puis Système & paramètres.
 
 <!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-La console publie **73 routes**. Elles figurent toutes dans les tableaux ci-dessous, avec la
+La console publie **74 routes**. Elles figurent toutes dans les tableaux ci-dessous, avec la
 permission requise et la page de référence ouverte par leur lien d'aide dans le produit.
 Un écran marqué Engineer ou Business appartient à cette édition et aux éditions supérieures ;
 une console Community répond à son adresse en nommant l’édition.
@@ -133,6 +133,7 @@ une console Community répond à son adresse en nommant l’édition.
 | Nouveau canal · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | Créez un canal et choisissez qui peut l'utiliser | `sessions:channel:write` | [reference/modules/ii-sessions](/fr/reference/modules/ii-sessions/) |
 | Liaisons de protocole · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | Connectez des agents à d'autres agents et à des serveurs MCP, et vérifiez si chaque connexion fonctionne | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/fr/reference/modules/ii-sessions/) |
 | Cockpit · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | Vos sessions en cours d'un coup d'œil, d'abord celles qui ont besoin de vous | `sessions:run:read` | [reference/modules/ii-sessions](/fr/reference/modules/ii-sessions/) |
+| Planifications de sessions · **[Engineer](https://olivares.ai/pricing)** | `/sessions/schedules` | Des sessions qui démarrent à une cadence au nom de leur propriétaire, et pourquoi un démarrage a été refusé | `sessions:schedule:read` | [reference/modules/ii-sessions](/fr/reference/modules/ii-sessions/) |
 | Travail · **[Engineer](https://olivares.ai/pricing)** | `/work` | Travail partagé : unités, dépendances, acceptation et décisions | `sessions:work:read` | [reference/modules/ii-sessions](/fr/reference/modules/ii-sessions/) |
 
 ### Automatisation
@@ -179,7 +180,7 @@ une console Community répond à son adresse en nommant l’édition.
 | Portée · **[Engineer](https://olivares.ai/pricing)** | `/reach` | Voyez quelles destinations chaque outil peut atteindre et lesquelles attendent une approbation. | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | Conservation · **[Business](https://olivares.ai/pricing)** | `/retention` | Durée de conservation de chaque classe d’enregistrements, balayage qui l’applique et ses certificats scellés | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | Budgets · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | Consommation par rapport à chaque limite enregistrée. La capacité réservée compte dans la limite. | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
-| Usage · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Les limites officielles sur 5 heures et à la semaine de chaque compte, la plus proche d'abord, et les jetons et le coût du jour. | `sessions:account:read` | [reference/console](/fr/reference/console/) |
+| Usage · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Ce que les sessions ont utilisé sur les jours choisis, à côté des limites de 5 heures et hebdomadaires de chaque compte. | `sessions:run:read` | [reference/console](/fr/reference/console/) |
 
 ### Système & paramètres
 

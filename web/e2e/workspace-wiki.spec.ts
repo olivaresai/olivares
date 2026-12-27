@@ -202,8 +202,9 @@ test('workspace wiki: create, browse, ingest, ask and lint in the real console',
     await wiki
       .getByRole('textbox', { name: /Question/ })
       .fill('Which sources agree?')
+    // The four starts and the upload each leave a message, and the last one can come late on a busy host.
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, {
-      timeout: 10_000,
+      timeout: 30_000,
     })
     for (const theme of ['light', 'dark']) {
       await page.evaluate(

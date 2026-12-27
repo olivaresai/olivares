@@ -537,6 +537,17 @@ func FingerprintOf(machineID []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// ServerID names a server on disk and in a backup, from the fingerprint the license service knows
+// it by: hashed again under a label of its own, so that neither repeats the fingerprint.
+func ServerID(fingerprint string) string {
+	fingerprint = strings.TrimSpace(fingerprint)
+	if fingerprint == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("olivares.dr.license-server.v1\x00" + fingerprint))
+	return hex.EncodeToString(sum[:])
+}
+
 // KeyShape reports whether s looks like a license key worth sending: printable, no spaces, of a
 // sane length. It catches a paste of the wrong thing (a license file, a sentence) before any call.
 func KeyShape(s string) bool {

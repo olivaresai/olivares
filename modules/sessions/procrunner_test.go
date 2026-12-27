@@ -134,10 +134,11 @@ func TestProcRunner_EnvIsAllowlisted(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-should-not-leak")
 	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
 	t.Setenv("OLIVARES_AUDIT_SIGNING_KEY", "ed25519-root-of-trust-must-not-leak")
+	t.Setenv("OLIVARES_SETUP_TOKEN", "the-deployments-setup-token-must-not-leak")
 	t.Setenv("MY_PROJECT_FLAG", "ok-to-forward")
 
 	env := sanitizedEnv(
-		[]string{"MY_PROJECT_FLAG", "OLIVARES_AUDIT_SIGNING_KEY", "ANTHROPIC_API_KEY"},
+		[]string{"MY_PROJECT_FLAG", "OLIVARES_AUDIT_SIGNING_KEY", "OLIVARES_SETUP_TOKEN", "ANTHROPIC_API_KEY"},
 		[]EnvVar{{Name: "ANTHROPIC_AUTH_TOKEN", Value: "tok"}},
 	)
 

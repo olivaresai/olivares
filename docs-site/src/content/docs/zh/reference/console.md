@@ -46,7 +46,7 @@ description: >-
 
 <!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-控制台发布 **73 条路由**。以下表格列出了每一条路由、所需权限，以及产品内帮助链接
+控制台发布 **74 条路由**。以下表格列出了每一条路由、所需权限，以及产品内帮助链接
 打开的参考页面。
 标有 Engineer 或 Business 的屏幕属于该版本及更高版本；Community 控制台在访问其地址时
 会指明所属版本。
@@ -104,6 +104,7 @@ description: >-
 | 新建频道 · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | 创建频道并选择谁可以使用它 | `sessions:channel:write` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 协议绑定 · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | 将智能体连接到其他智能体和 MCP 服务器，并查看每个连接是否正常工作 | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 驾驶舱 · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | 一次查看你进行中的会话，需要你处理的排在最前 | `sessions:run:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
+| 会话计划 · **[Engineer](https://olivares.ai/pricing)** | `/sessions/schedules` | 代表所有者按节奏启动的会话，以及启动被拒绝的原因 | `sessions:schedule:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 工作 · **[Engineer](https://olivares.ai/pricing)** | `/work` | 共享工作：工作项、依赖关系、验收和决定 | `sessions:work:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 
 ### 自动化
@@ -150,7 +151,7 @@ description: >-
 | 覆盖范围 · **[Engineer](https://olivares.ai/pricing)** | `/reach` | 查看每个工具可以访问哪些目标，以及哪些正在等待批准。 | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | 保留策略 · **[Business](https://olivares.ai/pricing)** | `/retention` | 每类记录的保留期限、执行保留的清理以及已封存的证书 | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | 预算 · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | 针对每个已保存限额的消耗情况。预留容量计入限额。 | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
-| 用量 · **[Engineer](https://olivares.ai/pricing)** | `/usage` | 每个账户的官方 5 小时和每周限额（最接近限额的在前），以及今天的令牌和费用。 | `sessions:account:read` | [reference/console](/zh/reference/console/) |
+| 用量 · **[Engineer](https://olivares.ai/pricing)** | `/usage` | 所选日期内会话的用量，与每个账户的 5 小时和每周限额并列显示。 | `sessions:run:read` | [reference/console](/zh/reference/console/) |
 
 ### 系统与设置
 

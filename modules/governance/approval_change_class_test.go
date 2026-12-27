@@ -6,8 +6,10 @@ package governance_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -129,62 +131,173 @@ func TestApprovalPolicyCanExcludeTheLauncher(t *testing.T) {
 	}
 }
 
-// The tenant's sensitive globs are the sensitive_paths of its policies, else
-// the defaults; a policy that lists none changes nothing.
-func TestChangeClassPolicyActiveAndTheTenantsSensitiveGlobs(t *testing.T) {
+// One decision names the policy that governs a publication, a person's or an agent's. It reads
+// the changed paths only when a policy that governs the publication decides by them, and once.
+func TestReviewPublicationDecidesByWhatTheChangeTouches(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
-	tenant := h.createOrg(admin, "class-globs")
+	tenant := h.createOrg(admin, "class-review")
 	service := h.gov.EngineApprovals()
-	ctx := context.Background()
-	active := func() bool {
+	const push, pull, merge = "gitpublish.push", "gitpublish.pull_request", "gitpublish.merge"
+	const target, folder = "gitpublish.target", "gitpublish.folder"
+	expect := func(what, action, subject string, paths []string, policy, class string, decided []string, reads int) {
 		t.Helper()
-		on, err := service.ChangeClassPolicyActive(ctx, tenant, "gitpublish.push")
+		read := 0
+		got, err := service.ReviewPublication(context.Background(), tenant, governance.Publication{Action: action, SubjectKind: subject,
+			Changes: func(context.Context) ([]string, error) { read++; return paths, nil }})
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", what, err)
 		}
-		return on
-	}
-	classify := func(paths ...string) governance.ChangeClassification {
-		t.Helper()
-		out, err := service.ClassifyChange(ctx, tenant, "gitpublish.push", paths)
-		if err != nil {
-			t.Fatal(err)
+		if got.Policy != policy || got.Change.Class != class || !reflect.DeepEqual(got.Change.Paths, decided) || read != reads {
+			t.Fatalf("%s = policy %q class %q paths %q, read %d times; want policy %q class %q paths %q, read %d times",
+				what, got.Policy, got.Change.Class, got.Change.Paths, read, policy, class, decided, reads)
 		}
-		return out
 	}
-	if active() {
-		t.Fatal("a tenant with no policy reports a class policy")
-	}
-	storePolicy(t, h, tenant, "plain quorum", map[string]any{"required_approvals": 2, "match": map[string]any{"action": "gitpublish.push"}})
-	if active() {
-		t.Fatal("a policy that names no class reports a class policy")
-	}
-	if got := classify("infra/main.tf"); got.Class != "code" {
-		t.Fatalf("infra/main.tf by default = %+v, want code", got)
-	}
-	storePolicy(t, h, tenant, "exclusion alone", map[string]any{"require_other_than_launcher": true, "match": map[string]any{"action": "gitpublish.pull_request"}})
-	if on, err := service.ChangeClassPolicyActive(ctx, tenant, "gitpublish.pull_request"); err != nil || !on {
-		t.Fatalf("a policy that excludes the launcher is active = %v %v, want true", on, err)
-	}
-	storePolicy(t, h, tenant, "infra is sensitive", map[string]any{
-		"required_approvals": 2, "match": map[string]any{"action": "gitpublish.push", "change_class": "sensitive"},
-		"sensitive_paths": []string{"infra/**"},
-	})
-	if !active() {
-		t.Fatal("a class policy is not reported")
-	}
-	if got := classify("infra/main.tf", "README.md"); got.Class != "sensitive" || !reflect.DeepEqual(got.Paths, []string{"infra/main.tf"}) {
-		t.Fatalf("infra/main.tf with a tenant glob = %+v, want sensitive [infra/main.tf]", got)
-	}
+	infra := []string{"infra/main.tf", "README.md"}
+	expect("no policy", push, target, infra, "", "", nil, 0)
+	quorum := storePolicy(t, h, tenant, "plain quorum", map[string]any{"required_approvals": 2, "match": map[string]any{"action": push}})
+	expect("a policy that does not look at the change", push, target, infra, quorum, "", nil, 0)
+
+	folders := storePolicy(t, h, tenant, "folders alone", map[string]any{
+		"required_approvals": 2, "match": map[string]any{"action": pull, "subject_kind": folder, "change_class": "sensitive"}})
+	expect("a class policy of another subject", pull, target, []string{"go.mod"}, "", "", nil, 0)
+	expect("a class policy of this subject", pull, folder, []string{"go.mod"}, folders, "sensitive", []string{"go.mod"}, 1)
+	exclusion := storePolicy(t, h, tenant, "exclusion alone", map[string]any{"require_other_than_launcher": true, "match": map[string]any{"action": merge}})
+	expect("a policy that excludes the launcher", merge, target, []string{"main.go"}, exclusion, "code", []string{"main.go"}, 1)
+
+	two := storePolicy(t, h, tenant, "infra is sensitive", map[string]any{
+		"required_approvals": 2, "match": map[string]any{"action": push, "change_class": "sensitive"}, "sensitive_paths": []string{"infra/**"}})
+	expect("a path the tenant names", push, target, infra, two, "sensitive", []string{"infra/main.tf"}, 1)
 	// A tenant's globs are added to the defaults, never taken from them.
-	if got := classify("go.mod"); got.Class != "sensitive" {
-		t.Fatalf("go.mod with tenant globs = %+v, want sensitive by default", got)
+	expect("a path of the defaults", push, target, []string{"go.mod"}, two, "sensitive", []string{"go.mod"}, 1)
+	expect("a change of another class", push, target, []string{"README.md"}, quorum, "docs_only", []string{"README.md"}, 1)
+	expect("a change of no path", push, target, nil, quorum, "docs_only", []string{}, 1)
+	// The tenant's globs belong to the action their policy governs.
+	expect("a path the tenant names for another action", merge, target, infra, exclusion, "code", []string{"infra/main.tf"}, 1)
+}
+
+// A publication a policy decides by its paths has no answer while they cannot be read. The
+// weaker policy that names no class is there to be chosen, and never is.
+func TestReviewPublicationRefusesPathsItCannotRead(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "class-unread")
+	service := h.gov.EngineApprovals()
+	storePolicy(t, h, tenant, "one approval", map[string]any{"required_approvals": 1, "match": map[string]any{"action": "gitpublish.push"}})
+	storePolicy(t, h, tenant, "sensitive two", map[string]any{"required_approvals": 2, "match": map[string]any{"action": "gitpublish.push", "change_class": "sensitive"}})
+	refused := func(what string, want error, changes func(context.Context) ([]string, error)) {
+		t.Helper()
+		got, err := service.ReviewPublication(context.Background(), tenant, governance.Publication{
+			Action: "gitpublish.push", SubjectKind: "gitpublish.target", Changes: changes})
+		if err == nil || (want != nil && !errors.Is(err, want)) || !reflect.DeepEqual(got, governance.PublicationReview{}) {
+			t.Fatalf("%s = %+v, %v; want no review and the error %v", what, got, err, want)
+		}
 	}
-	// The tenant globs belong to the action their policy governs.
-	other, err := service.ClassifyChange(ctx, tenant, "gitpublish.pull_request", []string{"infra/main.tf"})
-	if err != nil || other.Class != "code" {
-		t.Fatalf("infra/main.tf for an action the globs do not govern = %+v %v, want code", other, err)
+	unread := errors.New("the host did not answer")
+	refused("paths that cannot be read", unread, func(context.Context) ([]string, error) { return []string{"README.md"}, unread })
+	refused("paths nothing reads", nil, nil)
+	storePolicy(t, h, tenant, "unreadable", map[string]any{"required_approvals": "invalid integer"})
+	refused("a policy that cannot be read", nil, func(context.Context) ([]string, error) {
+		t.Error("the paths were read for policies that cannot be")
+		return nil, nil
+	})
+}
+
+// The policies are those of the person the approval request is for: a session's publication is
+// governed by its launcher's.
+func TestReviewPublicationSelectsTheLaunchersPolicies(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "class-person")
+	launcher, err := h.authr.Authenticate(context.Background(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := &launcherPolicy{user: launcher.UserID.String(), action: "gitpublish.push"}
+	governance.WithPolicyResolver(resolver)(h.gov)
+	principal := cancellationSession(t, h, tenant, admin, "person")
+	service := h.gov.EngineApprovals()
+	got, err := service.ReviewPublication(context.Background(), tenant, governance.Publication{
+		Action: "gitpublish.push", SubjectKind: "gitpublish.target", SessionRef: principal.SessionIdentity, LaunchedBy: launcher.Actor()})
+	if err != nil || got.Policy == "" {
+		t.Fatalf("review of the launcher's session = %+v, %v; want the launcher's policy", got, err)
+	}
+	if asked := requestPublication(t, service, tenant, principal, "person", launcher.Actor(), governance.ChangeClassification{}); asked.PolicyRef == "" {
+		t.Fatalf("the request that follows is governed by %q, want the launcher's policy too", asked.PolicyRef)
+	}
+	for _, user := range resolver.asked {
+		if user != resolver.user {
+			t.Fatalf("policies selected for %q, want the launcher %q", user, resolver.user)
+		}
+	}
+}
+
+// An automation has no person behind it, so every policy of the organization governs what it
+// publishes, also when the change comes from a person's session: neither the review, nor the
+// request, nor its decision looks at that person's policies alone.
+func TestReviewPublicationOfAnAutomationAsksEveryPolicy(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "class-automation")
+	_, other := h.roleUser(admin, tenant, "other@x.io", "admin")
+	launcher, err := h.authr.Authenticate(context.Background(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyone := storePolicy(t, h, tenant, "two for a sensitive change", map[string]any{
+		"required_approvals": 2, "match": map[string]any{"action": "gitpublish.push", "change_class": "sensitive"},
+	})
+	resolver := &launcherPolicy{user: launcher.UserID.String(), action: "gitpublish.push"}
+	governance.WithPolicyResolver(resolver)(h.gov)
+	service := h.gov.EngineApprovals()
+	got, err := service.ReviewPublication(context.Background(), tenant, governance.Publication{
+		Action: "gitpublish.push", SubjectKind: "gitpublish.target", LaunchedBy: launcher.Actor(),
+		Changes: func(context.Context) ([]string, error) { return []string{"go.mod"}, nil }})
+	if err != nil || got.Policy != everyone || got.Change.Class != "sensitive" {
+		t.Fatalf("review of an automation's publication = %+v, %v; want the policy %q and a sensitive change", got, err, everyone)
+	}
+	asked := requestPublication(t, service, tenant, auth.Principal{}, "a", launcher.Actor(), got.Change)
+	if asked.PolicyRef != everyone || asked.RequiredApprovals != 2 || asked.LaunchedBy != launcher.Actor() {
+		t.Fatalf("the request that follows = policy %q, %d approvals, launched by %q; want %q, 2 and %q", asked.PolicyRef, asked.RequiredApprovals, asked.LaunchedBy, everyone, launcher.Actor())
+	}
+	if r := h.decide(other, tenant, asked.ID, "approve"); r.code != http.StatusOK || r.body["status"] != "pending" {
+		t.Fatalf("the first of two approvals = %d %s, want pending", r.code, r.raw)
+	}
+	for _, user := range resolver.asked {
+		if user != "" {
+			t.Fatalf("policies selected for %q, want nobody's alone (all: %q)", user, resolver.asked)
+		}
+	}
+}
+
+// A classified publication keeps who launched the session it comes from even when a person asks
+// for it, so a policy that requires someone else holds there too. A request nothing classified
+// names no session's launcher.
+func TestAClassifiedRequestOfAPersonNamesTheLauncher(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "class-person-launcher")
+	_, other := h.roleUser(admin, tenant, "other@x.io", "admin")
+	launcher, err := h.authr.Authenticate(context.Background(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storePolicy(t, h, tenant, "not the launcher", map[string]any{
+		"require_other_than_launcher": true, "match": map[string]any{"action": "gitpublish.push", "change_class": "sensitive"},
+	})
+	service := h.gov.EngineApprovals()
+	sensitive := requestPublication(t, service, tenant, auth.Principal{}, "a", launcher.Actor(), governance.ChangeClassification{Class: "sensitive", Paths: []string{"go.mod"}})
+	if sensitive.SessionRef != "" || sensitive.LaunchedBy != launcher.Actor() {
+		t.Fatalf("classified request = session %q launched by %q, want no session and %q", sensitive.SessionRef, sensitive.LaunchedBy, launcher.Actor())
+	}
+	if r := h.decide(admin, tenant, sensitive.ID, "approve"); r.code != http.StatusForbidden || !strings.Contains(r.raw, "launched this session") {
+		t.Fatalf("the launcher approving their session's change = %d %s, want the 403 that names who launched the session", r.code, r.raw)
+	}
+	if r := h.decide(other, tenant, sensitive.ID, "approve"); r.code != http.StatusOK || r.body["status"] != "approved" {
+		t.Fatalf("another person approving = %d %s, want approved", r.code, r.raw)
+	}
+	if plain := requestPublication(t, service, tenant, auth.Principal{}, "b", launcher.Actor(), governance.ChangeClassification{}); plain.LaunchedBy != "" {
+		t.Fatalf("an unclassified request that names no session was launched by %q, want nobody", plain.LaunchedBy)
 	}
 }
 

@@ -308,7 +308,7 @@ test('area directories are read from NAV_AREAS as authenticated routes', (t) => 
   assert.equal(absent.stdout, '', 'no partial roster')
 })
 
-test('a view that yields to a view the tree holds is dropped; one whose target is not held keeps its yieldsTo', (t) => {
+test('a view that yields its path to a view the tree holds is dropped; one on its own path, or whose target is not held, keeps its yieldsTo', (t) => {
   const f = fixture(t)
   f.write(
     'web/src/features/extensions.ts',
@@ -317,12 +317,14 @@ test('a view that yields to a view the tree holds is dropped; one whose target i
   f.registry(
     "{ id: 'placed', path: '/placed', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } },\n" +
       "{ id: 'yieldsHere', path: '/placed', yieldsTo: 'placed', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } },\n" +
+      "{ id: 'yieldsFromItsOwn', path: '/own', yieldsTo: 'placed', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } },\n" +
       "{ id: 'yieldsElsewhere', path: '/withheld', yieldsTo: 'withheld', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } }",
   )
   const dumped = f.dump()
   assert.equal(dumped.status, 0, dumped.stderr)
   const views = JSON.parse(dumped.stdout).views
   assert.equal(views.filter((v) => v.path === '/placed').map((v) => v.id).join(), 'placed')
+  assert.equal(views.find((v) => v.path === '/own').yieldsTo, 'placed')
   // The view it yields to is a row of the edition table in a tree without its folder
   // (scripts/console-guide-editions.tsv): stage 2 applies the same rule there.
   assert.equal(views.find((v) => v.id === 'yieldsElsewhere').yieldsTo, 'withheld')

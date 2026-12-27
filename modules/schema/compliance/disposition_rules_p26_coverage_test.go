@@ -97,13 +97,32 @@ func TestValidateMaterialP26(t *testing.T) {
 		t.Errorf("ValidateMaterial(RiskKind valid) = %v, want nil", err)
 	}
 
-	// PreservesMaterialOnUpdate is only allowed on recording.session.
-	if err := d.ValidateMaterial(model.EntityDescriptor{
-		Kind:                      RiskKind,
-		Preservation:              model.PreservationMaterial,
-		PreservesMaterialOnUpdate: func(old, next model.Record) bool { return true },
-	}); !errors.Is(err, store.ErrInvalidDescriptor) {
-		t.Errorf("ValidateMaterial(PreservesMaterialOnUpdate on non-recording) = %v, want ErrInvalidDescriptor", err)
+	// PreservesMaterialOnUpdate is allowed only on the audited kinds
+	// (recording.session, sessions.live and sessions.template) and rejected on every other kind.
+	for _, kind := range []model.Kind{
+		"recording.session", "sessions.live", "sessions.template",
+	} {
+		if err := d.ValidateMaterial(model.EntityDescriptor{
+			Kind:                      kind,
+			Preservation:              model.PreservationMaterial,
+			PreservesMaterialOnUpdate: func(old, next model.Record) bool { return true },
+		}); err != nil {
+			t.Errorf("ValidateMaterial(PreservesMaterialOnUpdate on %s) = %v, want nil", kind, err)
+		}
+	}
+	for _, kind := range []model.Kind{
+		RiskKind, "sessions.timeline", "voice.session",
+		"finops.cost_sample", "knowledge.base", "knowledge.chunk",
+		"knowledge.document", "knowledge.access_history", "knowledge.memory", "knowledge.memory_scoped",
+		"reporting.schedule_run", "reporting.schedule_delivery",
+	} {
+		if err := d.ValidateMaterial(model.EntityDescriptor{
+			Kind:                      kind,
+			Preservation:              model.PreservationMaterial,
+			PreservesMaterialOnUpdate: func(old, next model.Record) bool { return true },
+		}); !errors.Is(err, store.ErrInvalidDescriptor) {
+			t.Errorf("ValidateMaterial(PreservesMaterialOnUpdate on %s) = %v, want ErrInvalidDescriptor", kind, err)
+		}
 	}
 
 	// Unclassified mutable kind in protected namespace is rejected with ErrUnknownEntity.

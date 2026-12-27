@@ -6,6 +6,7 @@ package dr
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -221,6 +222,9 @@ func readBundle(r io.Reader, destDir string, manifestOnly bool) (*Manifest, KDFP
 			if parsed.Format != ManifestFormat && parsed.Format != ManifestFormatV1 {
 				return nil, KDFParams{}, fmt.Errorf("dr: unknown manifest format %q (want %q or %q)", parsed.Format, ManifestFormat, ManifestFormatV1)
 			}
+			if bytes.Contains(b, escapedName) {
+				parsed.written = b
+			}
 			m = &parsed
 			if manifestOnly {
 				return m, KDFParams{}, nil
@@ -327,12 +331,22 @@ func extractTo(dst string, r io.Reader) error {
 	return f.Close()
 }
 
-// safeJoin joins a tar entry name onto root, refusing absolute paths and any
+// safeJoin joins the name of a bundle's member onto root, refusing absolute paths and any
 // component that would escape root (path traversal hardening).
 func safeJoin(root, name string) (string, error) {
 	// TAR paths use '/'. Reject a backslash rather than normalizing it: accepting
 	// both spellings would let two distinct headers target one extracted path.
-	if name == "" || strings.Contains(name, `\`) || path.IsAbs(name) {
+	if strings.Contains(name, `\`) {
+		return "", fmt.Errorf("dr: unsafe bundle entry %q", name)
+	}
+	return joinTreeEntry(root, name)
+}
+
+// joinTreeEntry is safeJoin for an entry of a sealed tree, which has the name of a file that was backed
+// up: a backslash is a byte of that name like any other, and the second one of many Shift JIS, GBK and
+// Big5 characters. Only a system that takes it for a separator refuses it.
+func joinTreeEntry(root, name string) (string, error) {
+	if name == "" || path.IsAbs(name) || os.PathSeparator == '\\' && strings.Contains(name, `\`) {
 		return "", fmt.Errorf("dr: unsafe bundle entry %q", name)
 	}
 	clean := path.Clean(name)

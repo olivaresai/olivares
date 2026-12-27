@@ -55,10 +55,12 @@ func newManagedEpochFixture(t *testing.T) *managedEpochFixture {
 		t.Fatal(err)
 	}
 	return &managedEpochFixture{
-		m:        m,
-		st:       st,
-		tenant:   tenant,
-		actor:    auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: true},
+		m:      m,
+		st:     st,
+		tenant: tenant,
+		// Stepped up: a module context no server made admits a grant that administers at that
+		// strength alone (api.ModuleContext.AdminChangeStepUp).
+		actor:    auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: true, AAL: auth.AAL3},
 		standing: auth.NewAuthenticator(st, nil),
 	}
 }

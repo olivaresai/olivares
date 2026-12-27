@@ -111,12 +111,6 @@ func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, 
 		if err != nil {
 			return err
 		}
-		// Rotated on-box generations also signed past CHECKPOINTS (the
-		// on-box default signs both); without the priors as candidates, a
-		// healthy rotated chain would report checkpoint-sig-invalid.
-		for _, p := range eng.auditPriors {
-			cpVerifier.AddEd25519(p)
-		}
 	}
 
 	// Pins REPLACE the advisory on-box default. Fenced pins (--event-pubkey
@@ -158,18 +152,16 @@ func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, 
 		}
 		// Build the epoch-fenced event key set. Advisory: the current key
 		// (unbounded) plus each prior generation FENCED to the boundary its
-		// in-chain audit.key.rotation marker declares (0 = unfenced when no marker
-		// names it — honestly advisory). Pinned: exactly the caller's fenced pins.
+		// in-chain audit.key.rotation marker declares, or to the next generation's
+		// when no marker names it (unfenced when none follows — honestly advisory).
+		// Pinned: exactly the caller's fenced pins.
 		eventKeys := pinnedEventKeys
 		if advisoryEvents {
 			fences, ferr := audit.LocateKeyFences(cmd.Context(), ledger, cpVerifier)
 			if ferr != nil {
 				return ferr
 			}
-			eventKeys = []audit.FencedKey{{Key: eng.signer.PublicKey()}}
-			for _, p := range eng.auditPriors {
-				eventKeys = append(eventKeys, audit.FencedKey{Key: p, LastSeq: fences[audit.KeyFingerprint(p)]})
-			}
+			eventKeys = append(audit.FenceGenerations(eng.auditPriors, fences), audit.FencedKey{Key: eng.signer.PublicKey()})
 		}
 		// Per-event signatures: every non-checkpoint event must verify against
 		// the key whose epoch owns its sequence (signing is on by default).
@@ -311,6 +303,13 @@ func auditVerifyOnlyTenant(cmd *cobra.Command, ledger store.AuditReader) (model.
 		return "", errTenantRequired()
 	}
 	orgs, err := lister.ListOrgs(cmd.Context())
+	return onlyTenant(cmd, "Verifying", orgs, err)
+}
+
+// onlyTenant is the only organization of orgs, an offline listing and its error, for a command
+// that was given no --tenant. doing says on stderr what the command does to it. With none, or
+// several, the refusal asks for --tenant and names them.
+func onlyTenant(cmd *cobra.Command, doing string, orgs []model.Org, err error) (model.TenantID, error) {
 	if errors.Is(err, store.ErrEnumerationNotAuthoritative) {
 		return "", exitcode.New(exitcode.Usage, errors.New(
 			"tenant required: a PostgreSQL installation cannot list its organizations offline; pass --tenant or set $OLIVARES_TENANT"))
@@ -328,8 +327,8 @@ func auditVerifyOnlyTenant(cmd *cobra.Command, ledger store.AuditReader) (model.
 	}
 	switch len(found) {
 	case 1:
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Verifying %s (%s), the only organization on this installation.\n",
-			termSafe(found[0].Name), found[0].TenantID)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s (%s), the only organization on this installation.\n",
+			doing, termSafe(found[0].Name), found[0].TenantID)
 		return found[0].TenantID, nil
 	case 0:
 		return "", exitcode.New(exitcode.Usage, errors.New(

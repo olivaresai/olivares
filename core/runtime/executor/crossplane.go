@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -213,19 +214,26 @@ func crossplaneDesiredSpec(d Desired) map[string]any {
 // crossplaneApplyBody builds the Server-Side Apply document: a fully-specified XR
 // object (apiVersion, kind, metadata.name, spec) — SSA requires the object to carry
 // its own identity. The result is marshaled to JSON (valid YAML under the
-// apply-patch+yaml content type).
-func (c *CrossplaneBackend) crossplaneApplyBody(d Desired) ([]byte, error) {
+// apply-patch+yaml content type). uid, on an update, is the XR the plan looked at: the
+// API server refuses the apply when another one has taken the name since.
+func (c *CrossplaneBackend) crossplaneApplyBody(d Desired, uid string) ([]byte, error) {
+	md := map[string]any{"name": crossplaneXRName(d)}
+	if d.Tenant != "" {
+		md["labels"] = map[string]any{ownerMark: d.Tenant}
+	}
+	if uid != "" {
+		md["uid"] = uid
+	}
+	if c.cfg.Namespaced {
+		md["namespace"] = c.cfg.Namespace
+	}
 	obj := map[string]any{
 		"apiVersion": c.cfg.APIGroup + "/" + c.cfg.APIVersion,
-		"metadata":   map[string]any{"name": crossplaneXRName(d)},
+		"metadata":   md,
 		"spec":       crossplaneDesiredSpec(d),
 	}
 	if c.cfg.Kind != "" {
 		obj["kind"] = c.cfg.Kind
-	}
-	if c.cfg.Namespaced {
-		md := obj["metadata"].(map[string]any)
-		md["namespace"] = c.cfg.Namespace
 	}
 	body, err := json.Marshal(obj)
 	if err != nil {
@@ -234,11 +242,13 @@ func (c *CrossplaneBackend) crossplaneApplyBody(d Desired) ([]byte, error) {
 	return body, nil
 }
 
-// crossplaneXR is the minimal slice of an XR the backend reads: metadata.name, the
+// crossplaneXR is the minimal slice of an XR the backend reads: its identity and owner, the
 // observed .spec (for drift), and .status.conditions (for observe).
 type crossplaneXR struct {
 	Metadata struct {
-		Name string `json:"name"`
+		Name   string            `json:"name"`
+		UID    string            `json:"uid"`
+		Labels map[string]string `json:"labels"`
 	} `json:"metadata"`
 	Spec   map[string]any `json:"spec"`
 	Status struct {
@@ -256,8 +266,9 @@ type crossplaneCondition struct {
 
 // crossplaneGetXR GETs the XR by name. found=false on a 404; observable=false on an
 // unreachable apiserver (an honest gap, never faked). A non-2xx, non-404 status is a
-// surfaced error.
-func (c *CrossplaneBackend) crossplaneGetXR(ctx context.Context, cred Credential, name string) (xr crossplaneXR, found, observable bool, err error) {
+// surfaced error. Plan, DestroyPlan and Observe all read here, so here one that is not
+// d's organization's is refused.
+func (c *CrossplaneBackend) crossplaneGetXR(ctx context.Context, cred Credential, name string, d Desired) (xr crossplaneXR, found, observable bool, err error) {
 	client, cerr := c.resolveClient()
 	if cerr != nil {
 		return crossplaneXR{}, false, false, cerr
@@ -285,6 +296,9 @@ func (c *CrossplaneBackend) crossplaneGetXR(ctx context.Context, cred Credential
 		if jerr := json.Unmarshal(body, &parsed); jerr != nil {
 			return crossplaneXR{}, false, false, errors.New("executor: crossplane XR response is malformed JSON")
 		}
+		if oerr := checkOwner(d, "composite resource "+strconv.Quote(name), parsed.Metadata.Labels[ownerMark]); oerr != nil {
+			return crossplaneXR{}, false, false, oerr
+		}
 		return parsed, true, true, nil
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return crossplaneXR{}, false, false, fmt.Errorf("executor: crossplane apiserver denied the request (status %d)", status)
@@ -299,7 +313,7 @@ func (c *CrossplaneBackend) Plan(ctx context.Context, d Desired, cred Credential
 	if name == "" {
 		return Plan{}, errors.New("executor: crossplane Desired has no XR name (SubjectRef/Name)")
 	}
-	xr, found, observable, err := c.crossplaneGetXR(ctx, cred, name)
+	xr, found, observable, err := c.crossplaneGetXR(ctx, cred, name, d)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -315,7 +329,7 @@ func (c *CrossplaneBackend) Plan(ctx context.Context, d Desired, cred Credential
 	// plan's Handle so Apply executes EXACTLY this spec (anti-blind-apply). The Handle
 	// is opaque, internal to one apply call, never persisted, and non-secret — the body
 	// carries only non-sensitive params and secret REFERENCES (crossplaneDesiredSpec).
-	handle, herr := c.crossplaneEncodeHandle(name, d)
+	handle, herr := c.crossplaneEncodeHandle(name, d, xr.Metadata.UID)
 	if herr != nil {
 		return Plan{}, herr
 	}
@@ -342,8 +356,8 @@ type crossplaneHandle struct {
 }
 
 // crossplaneEncodeHandle builds and JSON-encodes the forward-apply handle.
-func (c *CrossplaneBackend) crossplaneEncodeHandle(name string, d Desired) (string, error) {
-	body, err := c.crossplaneApplyBody(d)
+func (c *CrossplaneBackend) crossplaneEncodeHandle(name string, d Desired, uid string) (string, error) {
+	body, err := c.crossplaneApplyBody(d, uid)
 	if err != nil {
 		return "", err
 	}
@@ -369,7 +383,7 @@ func (c *CrossplaneBackend) DestroyPlan(ctx context.Context, d Desired, cred Cre
 	if name == "" {
 		return Plan{}, errors.New("executor: crossplane Desired has no XR name (SubjectRef/Name)")
 	}
-	_, found, observable, err := c.crossplaneGetXR(ctx, cred, name)
+	xr, found, observable, err := c.crossplaneGetXR(ctx, cred, name, d)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -382,7 +396,7 @@ func (c *CrossplaneBackend) DestroyPlan(ctx context.Context, d Desired, cred Cre
 	}
 	item := ChangeItem{Action: "delete", Kind: crossplaneKind, Ref: name, Detail: "delete composite resource (provider tears down backing managed resources)", Destructive: true}
 	diff := NewDiff(nil, nil, []ChangeItem{item}, false, "recreate the XR from a prior revision to restore", "crossplane plan: 1 delete")
-	return Plan{Runtime: c.Kind(), Intent: IntentDestroy, Diff: diff, Handle: name}, nil
+	return Plan{Runtime: c.Kind(), Intent: IntentDestroy, Diff: diff, Handle: name, payload: xr.Metadata.UID}, nil
 }
 
 // Apply executes a SAVED plan. A forward apply is a Server-Side Apply PATCH of the
@@ -442,12 +456,15 @@ func (c *CrossplaneBackend) crossplaneDelete(ctx context.Context, client *http.C
 	if perr != nil {
 		return Result{}, perr
 	}
+	body, contentType := kubeDeleteBody(p, "")
 	status, _, derr := doAPI(ctx, client, apiRequest{
-		method:  http.MethodDelete,
-		baseURL: c.cfg.APIServer,
-		path:    path,
-		bearer:  cred.Token,
-		accept:  "application/json",
+		method:      http.MethodDelete,
+		baseURL:     c.cfg.APIServer,
+		path:        path,
+		bearer:      cred.Token,
+		body:        body,
+		contentType: contentType,
+		accept:      "application/json",
 	}, maxAPIBody)
 	if derr != nil {
 		return Result{}, fmt.Errorf("executor: crossplane XR delete failed: %w", derr)
@@ -468,13 +485,17 @@ func (c *CrossplaneBackend) Rollback(ctx context.Context, p Plan, cred Credentia
 // Observe reads the REAL state: GET the XR and read .status.conditions[]. The provider
 // reconciles CONTINUOUSLY; this only reads the MR/XR status it rolls up and never
 // mutates. Synced=True & Ready=True => InSync; otherwise Drift names the unready
-// condition; 404 => Exists:false; unreachable => Observable:false (an honest gap).
+// condition; 404 => Exists:false; unreachable => Observable:false (an honest gap). An XR
+// that is not d's organization's is refused.
 func (c *CrossplaneBackend) Observe(ctx context.Context, d Desired, cred Credential) (RealState, error) {
 	name := crossplaneXRName(d)
 	if name == "" {
 		return RealState{Observable: false, Detail: "crossplane Desired has no XR name"}, nil
 	}
-	xr, found, observable, err := c.crossplaneGetXR(ctx, cred, name)
+	xr, found, observable, err := c.crossplaneGetXR(ctx, cred, name, d)
+	if errors.Is(err, ErrNotOwned) {
+		return RealState{}, err
+	}
 	if err != nil {
 		// Auth/protocol error reading status — an honest gap, never a faked in-sync.
 		return RealState{Observable: false, Detail: "crossplane XR status could not be read"}, nil

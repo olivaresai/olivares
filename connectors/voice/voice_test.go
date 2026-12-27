@@ -149,6 +149,30 @@ func TestOpenAIMintSession(t *testing.T) {
 		"OpenAI ExpiresAt must be derived from policy.MaxDuration, not the creation-only client-secret TTL")
 }
 
+// A browser that may reach only the server has its offer passed to the configured address with
+// the session's short-lived credential, never with the master key.
+func TestOpenAIExchangeOffer(t *testing.T) {
+	tr := &stubTransport{status: http.StatusCreated, respBody: "v=0\r\nanswer"}
+	p := NewOpenAI(OpenAIConfig{APIKey: masterKey, BaseURL: "https://api.example.test", Transport: tr})
+	answer, err := p.ExchangeOffer(context.Background(), "ek_ephemeral_abc", "v=0\r\noffer")
+	require.NoError(t, err)
+	assert.Equal(t, "v=0\r\nanswer", answer)
+	assert.Equal(t, http.MethodPost, tr.gotMethod)
+	assert.Equal(t, "https://api.example.test/v1/realtime/calls", tr.gotURL)
+	assert.Equal(t, "Bearer ek_ephemeral_abc", tr.gotHeaders.Get("Authorization"))
+	assert.Equal(t, "application/sdp", tr.gotHeaders.Get("Content-Type"))
+	assert.Equal(t, "v=0\r\noffer", string(tr.gotBody))
+
+	for _, bad := range []*stubTransport{
+		{status: http.StatusUnauthorized, respBody: "v=0"},
+		{status: http.StatusOK, respBody: `{"error":"x"}`},
+	} {
+		_, err := NewOpenAI(OpenAIConfig{APIKey: masterKey, Transport: bad}).ExchangeOffer(context.Background(), "ek", "v=0")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), masterKey)
+	}
+}
+
 func TestOpenAIDefaultModel(t *testing.T) {
 	tr := &stubTransport{respBody: `{"value":"ek","session":{"id":"s"}}`}
 	p := NewOpenAI(OpenAIConfig{APIKey: masterKey, Transport: tr})

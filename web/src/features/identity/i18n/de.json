@@ -7,8 +7,8 @@
     "federation": "Single Sign-On"
   },
   "seam": {
-    "badge": "Backend ausstehend",
-    "body": "{{what}} ist ein deklarierter Vertrag — der Backend-Endpunkt ist noch nicht aktiv, daher gibt es nichts anzuzeigen. Dieses Panel befüllt sich, sobald er bereitsteht; es erfindet niemals Daten."
+    "badge": "Noch nicht verfügbar",
+    "body": "{{what}} ist auf diesem Server noch nicht verfügbar."
   },
   "assurance": {
     "address": {

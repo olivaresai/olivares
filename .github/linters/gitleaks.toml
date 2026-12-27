@@ -25,6 +25,9 @@ useDefault = true
 # passed the check in development but would have failed its first staging and public scans.
 # For findings that travel with the content, record the path, applicable rule and reason.
 
+# This file is scanned too (scripts/scan-secrets.py). Write a value here so that no rule reads it as a secret: one of its
+# characters in brackets in an expression ('''^gh[p]_...$'''), and not whole in a comment.
+
 # Keep separate allowlist blocks. The credential_sha256 field below needs the full
 # match because the capture contains only the value. Changing the target for this
 # shared block broke 72 existing exceptions in a full-history scan on 2026-08-16
@@ -48,7 +51,7 @@ paths = [
   '''web/src/.*\.test\.tsx?$''',      # web unit-test fixtures (decoy tokens/creds)
   # Licence-worker unit tests (TypeScript). Same class as the three entries above and added
   # for the same reason, not as a widening: these files carry NO secret. What trips the
-  # generic-api-key rule is a variable NAME — `const SIGNING_KEY = VECTORS.private_key_b64`
+  # generic-api-key rule is a variable NAME — `const SIGNING_KEY`, set to `VECTORS.private_key_b64`
   # — whose value is read at runtime from core/license/testdata/wireformat_vectors.json.
   # That testdata path is NO LONGER path-exempt (A-04); the vector's exact Secret
   # is in the A-04 regex block. Measured on 2026-08-11, when two such lines
@@ -291,8 +294,8 @@ regexes = [
     '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3OCJ9\.dBjftJeZ4CVPmB92K27uhb$''',
     '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N$''',
     '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3OCJ9\.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk$''',
-    '''^-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ\\n-----END PRIVATE KEY-----$''',
-    '''^-----BEGIN PRIVATE KEY-----\\n" \+ body \+ "\\n-----END PRIVATE KEY-----\\n"\n\n	if !ContainsSecretOrPII\(in\) \{\n		t\.Fatal\("ContainsSecretOrPII did not recognize a complete private-key block"\)\n	\}\n	out, redactions := RedactText\(in\)\n	for _, leaked := range \[\]string\{"-----BEGIN PRIVATE KEY-----$''',
+    '''^-----BEGIN[ ]PRIVATE KEY-----\\n[M]IIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ\\n-----END PRIVATE KEY-----$''',
+    '''^-----BEGIN[ ]PRIVATE KEY-----\\n" \+ body \+ "\\n-----END PRIVATE KEY-----\\n"\n\n	if !ContainsSecretOrPII\(in\) \{\n		t\.Fatal\("ContainsSecretOrPII did not recognize a complete private-key block"\)\n	\}\n	out, redactions := RedactText\(in\)\n	for _, leaked := range \[\]string\{"-----BEGIN[ ]PRIVATE KEY-----$''',
     '''^olvOccurredAt=$''',
     '''^AIzaSyA1234567890abcdefghijklmnopqrstuv$''',
     '''^14m9cf91wfsesv1kkhevg12cdywm2wvqy6s8sk53z1ngtazp1t9tykc-secret$''',
@@ -426,13 +429,13 @@ regexes = [
 # That is what exact anchoring is for, not a defect.
 
 # 1 · modules/sessions/communication_handoff_read_test.go — the assertion
-#     `strings.HasPrefix(token, communicationIncomingHandoffNavigationPrefix+".")`. The keyword
+#     `strings.HasPrefix(token, <communicationIncomingHandoffNavigationPrefix+".")`. The keyword
 #     `token,` is followed by a Go IDENTIFIER (the h3n1 token-family prefix constant); the `+`
 #     of the concatenation rides along in the capture because the rule's second alternative
 #     admits base64 characters. The token itself is minted six lines earlier from a keyring the
 #     test builds in-process; nothing literal is on this line.
 [[allowlists]]
-  description = "h3n1 token-domain test: the captured match is the Go identifier expression `token, communicationIncomingHandoffNavigationPrefix+`, not a credential"
+  description = "h3n1 token-domain test: the captured match is the Go identifier expression communicationIncomingHandoffNavigationPrefix, not a credential"
   targetRules = ["generic-api-key"]
   condition = "AND"
   paths = ['''^modules/sessions/communication_handoff_read_test\.go$''']
@@ -467,7 +470,7 @@ regexes = [
   condition = "AND"
   paths = ['''^cmd/olivares/internal/toolinstall/claude_key\.go$''']
   regexTarget = "match"
-  regexes = ['''^claudeReleaseKeySHA256 = "bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"$''']
+  regexes = ['''^claudeReleaseKeySHA256 = "[b]d70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"$''']
 
 # The access-evidence classifier's two v7 start labels are public enum values,
 # not credentials. CI R16 captured them via the identifier's "access" prefix.
@@ -496,7 +499,7 @@ regexes = [
   condition = "AND"
   paths = ['''^core/auth/route_evidence_digest_internal_test\.go$''']
   regexTarget = "match"
-  regexes = ['''^vectorCompleteReadToken    = "578d177303130d054346291dfe8e5025187e9801e998ff580ab2c14302e3202e"$''']
+  regexes = ['''^vectorCompleteReadToken    = "[5]78d177303130d054346291dfe8e5025187e9801e998ff580ab2c14302e3202e"$''']
 # End R41 route-evidence fixed digest vector.
 
 # ── 2026-09-08 · the pre-verify diagnostic canary: the ONE github-pat reachable from the R18/R19
@@ -527,7 +530,7 @@ regexes = [
   condition = "AND"
   paths = ['''^scripts/test-pre-verify-tanda\.sh$''']
   regexTarget = "secret"
-  regexes = ['''^ghp_SENUELOdelDIAGNOSTICOquenodebeSALIR0$''']
+  regexes = ['''^gh[p]_SENUELOdelDIAGNOSTICOquenodebeSALIR0$''']
 
 # ── 2026-09-12 · the three findings of a history scan's `secrets` job that were reachable
 #    from the branch being merged ─────────────────────────────────────────────────────────
@@ -575,7 +578,7 @@ regexes = [
   condition = "AND"
   paths = ['''^cmd/olivares/support_bundle_http_wiring_test\.go$''']
   regexTarget = "secret"
-  regexes = ['''^AKIASUPPORTBUNDLEWIT$''']
+  regexes = ['''^AKI[A]SUPPORTBUNDLEWIT$''']
 
 # ── generic-api-key · cmd/olivares/inferenceproxy_contentfirewall_test.go:195
 # The 16-byte capture is the password of a second test user that the content-firewall fixture
@@ -616,7 +619,7 @@ regexes = [
 
 # ── generic-api-key · core/internal/store/sqlstore/finopscustodynul_test.go:61
 # The detector captures the Go identifier on the right-hand side of
-# `nulSuffixKeyRef = custodyKeyRefG1 + "\x00" + "evil"` (15-byte Secret, sha256 420ea708322c…).
+# `nulSuffixKeyRef`, set to `custodyKeyRefG1 + "\x00" + "evil"` (15-byte Secret, sha256 420ea708322c…).
 # That identifier names the 30-byte sequential key-ref fixture declared in the sibling
 # migration test; this line concatenates a NUL and a suffix to prove SQLite TEXT length
 # stops at NUL. It is not a credential. A different identifier or a quoted token on this
@@ -692,7 +695,7 @@ regexes = [
   condition = "AND"
   paths = ['''^core/license/connectv1/testdata/canonical-vectors\.b-c04256a\.json$''']
   regexTarget = "match"
-  regexes = ['''^Olivares-Connect-New-Key-Proof": "oQ4kdmdnB_Gi2fhgBHh58xEB1ApsBu-OT2nKiMyzv-0SRCxj-2UEMRVNYWdAeX6Sa1U6uO62J5btnULWNdexCg"$''']
+  regexes = ['''^Olivares-Connect-New-Key-Proof": "[o]Q4kdmdnB_Gi2fhgBHh58xEB1ApsBu-OT2nKiMyzv-0SRCxj-2UEMRVNYWdAeX6Sa1U6uO62J5btnULWNdexCg"$''']
 
 # The license Worker's retained-capture pin lists the SHA-256 of each retained vendor capture by its
 # path. One capture's file name contains `secreto` ("secret" in Spanish), so `generic-api-key`
@@ -718,10 +721,10 @@ regexes = [
   condition = "AND"
   paths = ['''^commercial/license-worker/src/connect/canonical-vectors\.json$''']
   regexTarget = "match"
-  regexes = ['''^Olivares-Connect-New-Key-Proof": "oQ4kdmdnB_Gi2fhgBHh58xEB1ApsBu-OT2nKiMyzv-0SRCxj-2UEMRVNYWdAeX6Sa1U6uO62J5btnULWNdexCg"$''']
+  regexes = ['''^Olivares-Connect-New-Key-Proof": "[o]Q4kdmdnB_Gi2fhgBHh58xEB1ApsBu-OT2nKiMyzv-0SRCxj-2UEMRVNYWdAeX6Sa1U6uO62J5btnULWNdexCg"$''']
 
 # ── 2026-09-24 · generic-api-key · commercial/license-worker/test/d1-sandbox-settlement.worker.ts:103
-# `const ACCESS_AUDIENCE = "s706-settlement-probe"` names the Cloudflare Access audience of the
+# `const ACCESS_AUDIENCE`, set to `"s706-settlement-probe"` names the Cloudflare Access audience of the
 # settlement probe's own test identity. The probe generates that identity's RSA key pair inside
 # its isolate at run time (`generateProbeAccess`, :820) and mints tokens for this audience only
 # there, so the string authorizes nothing and there is nothing to rotate. The detector captures
@@ -742,7 +745,7 @@ regexes = [
   condition = "AND"
   regexTarget = "match"
   paths = ['''^connectors/claude-api/contentscan\.go$''']
-  regexes = ['''^key, "arguments/key"$''']
+  regexes = ['''^key, "[a]rguments/key"$''']
 
 # Public repository signing identifiers, pinned by production-key-descriptor.json
 # and the appliance AlmaLinux repository metadata. They identify public keys and
@@ -771,7 +774,7 @@ regexes = [
   ]
 
 # ── 2026-10-02 · generic-api-key · cmd/olivares/cli_error_safety_invalid_json_test.go:32,79
-# Two CLI refusal tests declare `const token = "sr-synthetic-effective-bearer-01234567"`, send it as
+# Two CLI refusal tests declare `const token`, set to `"sr-synthetic-effective-bearer-01234567"`, send it as
 # the request bearer to `fixture.invalid` or to an in-process httptest server, and assert that no
 # refusal output shows it, in plain or in JSON-escaped form. The value names itself as synthetic,
 # occurs in this one tracked file only, and authenticates nothing outside the test process. The
@@ -802,9 +805,9 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^olvs_abcdefgh$''']
 
-# ── 2026-10-02 · curl-auth-user · cmd/olivares/providerapproval_secret_test.go:50
+# ── 2026-10-02 · the curl user rule · cmd/olivares/providerapproval_secret_test.go:50
 # A provider-approval test builds the command line of its request as
-# "curl --user user:" + secret + " https://example.invalid", where `secret` is a constant canary
+# curl, its user option, "user:" + secret + " https://example.invalid", where `secret` is a constant canary
 # that the test then asserts never reaches the ledger. The detector captures the Go concatenation
 # `user:" + secret + "`: source text around an identifier, not a value. Rule-specific AND
 # exact-path AND exact-Secret: a literal user and password on this path, this expression on another
@@ -833,7 +836,7 @@ regexes = [
 # Other values, other paths, and other rules remain findings. The unchanged
 # admission wrapper consumes these rules; no commit or file is exempted.
 
-# Release-test coverage prose, not a credential: "API failure, published/existing"
+# Release-test coverage prose, not a credential: "API failure", then "published/existing"
 # describes tag cases. The generic rule captures the slash-joined words after
 # "API". Match only those complete bytes on this path; export rewrites commit IDs.
 [[allowlists]]
@@ -908,12 +911,12 @@ regexes = [
   paths = ['''^connectors/gitpublish/plaingit_test\.go$''']
   regexTarget = "secret"
   regexes = [
-    '''^-----BEGIN OPENSSH PRIVATE KEY-----"\)\}, f\.x\)\n\tif err != nil \{\n\t\tt\.Fatal\(err\)\n\t\}\n\tu, scheme, hdr = ssh\.PushTarget\(tok\)\n\tif u != "ssh://git@lan\.example:2222/srv/git/tools\.git" \|\| scheme != "ssh" \|\| !hdr\.IsZero\(\) \{\n\t\tt\.Fatalf\("ssh target = %q %q %v", u, scheme, hdr\)\n\t\}\n\}\n\nfunc TestNewPlainGitRefusesBadBindings\(t \*testing\.T\) \{\n\tf := newGitFixture\(t\)\n\tkey := NewSecret\("-----BEGIN OPENSSH PRIVATE KEY-----$''',
+    '''^-----BEGIN[ ]OPENSSH PRIVATE KEY-----"\)\}, f\.x\)\n\tif err != nil \{\n\t\tt\.Fatal\(err\)\n\t\}\n\tu, scheme, hdr = ssh\.PushTarget\(tok\)\n\tif u != "ssh://git@lan\.example:2222/srv/git/tools\.git" \|\| scheme != "ssh" \|\| !hdr\.IsZero\(\) \{\n\t\tt\.Fatalf\("ssh target = %q %q %v", u, scheme, hdr\)\n\t\}\n\}\n\nfunc TestNewPlainGitRefusesBadBindings\(t \*testing\.T\) \{\n\tf := newGitFixture\(t\)\n\tkey := NewSecret\("-----BEGIN[ ]OPENSSH PRIVATE KEY-----$''',
   ]
 
 # private-key · web/eslint-rules/hardcoded-text-allowed.json
 # The lint allowlist of hardcoded JSX text keys each allowed string by its text, and two of those
-# texts are the placeholder headers of PEM fields («-----BEGIN PRIVATE KEY-----» of
+# texts are the placeholder headers of PEM fields (of a private key of
 # server-certificate-settings.tsx, «-----BEGIN PUBLIC KEY-----» further down). The rule's lazy
 # match runs from the first marker, through 104 lines of JSON entries, to the next «KEY-----».
 # There is no key body: every line between is a "reason" or a "files" list. Matched as the
@@ -929,8 +932,8 @@ regexes = [
   paths = ['''^web/eslint-rules/hardcoded-text-allowed\.json$''']
   regexTarget = "secret"
   regexes = [
-    '''^-----BEGIN PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "ci-deploy": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/api-keys-tab\.tsx"\]\n  \},\n  "vault-prod": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/connectors-tab\.tsx"\]\n  \},\n  "eyJ\.\.\.license-blob\.\.\.=": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/license-tab\.tsx"\]\n  \},\n  "npx": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "https://tools\.example/mcp": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "gdrive/token": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/secrets-tab\.tsx"\]\n  \},\n  "\{\\"team\\": \\"data-eng\\"\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\{\\"type\\": \\"object\\", \\"properties\\": \{\.\.\.\}\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\[\{\\"source\\": \\"github\\", \\"repo\\": \\"your-org/\*\\"\}\]": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/claude-policy/schema-form\.tsx"\]\n  \},\n  "https://github\.com/owner/skills": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "HEAD": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "sha256": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/datasets\.tsx"\]\n  \},\n  "sha256:…": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/catalog/admission-panel\.tsx"\]\n  \},\n  "user": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/compliance/holds-view\.tsx"\]\n  \},\n  "agents/": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/gitpublish/target-form\.tsx"\]\n  \},\n  "/home/you/project": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/first-hour/first-hour\.tsx"\]\n  \},\n  "https://": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \[\n      "features/eventing/eventing-view\.tsx",\n      "features/first-hour/secret-grants\.tsx",\n      "features/vault/item-form\.tsx"\n    \]\n  \},\n  "GITHUB_TOKEN=env/github": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "connector-a, connector-b": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "user@host": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["app/pages/settings\.tsx"\]\n  \},\n  "bank": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/vault/item-form\.tsx"\]\n  \},\n  "hf\.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_K_M": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/agent-tools/model-installer\.tsx"\]\n  \},\n  "-y @modelcontextprotocol/server-everything": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/admission\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
-    '''^-----BEGIN PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
+    '''^-----BEGIN[ ]PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "ci-deploy": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/api-keys-tab\.tsx"\]\n  \},\n  "vault-prod": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/connectors-tab\.tsx"\]\n  \},\n  "eyJ\.\.\.license-blob\.\.\.=": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/license-tab\.tsx"\]\n  \},\n  "npx": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "https://tools\.example/mcp": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "gdrive/token": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/secrets-tab\.tsx"\]\n  \},\n  "\{\\"team\\": \\"data-eng\\"\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\{\\"type\\": \\"object\\", \\"properties\\": \{\.\.\.\}\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\[\{\\"source\\": \\"github\\", \\"repo\\": \\"your-org/\*\\"\}\]": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/claude-policy/schema-form\.tsx"\]\n  \},\n  "https://github\.com/owner/skills": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "HEAD": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "sha256": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/datasets\.tsx"\]\n  \},\n  "sha256:…": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/catalog/admission-panel\.tsx"\]\n  \},\n  "user": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/compliance/holds-view\.tsx"\]\n  \},\n  "agents/": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/gitpublish/target-form\.tsx"\]\n  \},\n  "/home/you/project": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/first-hour/first-hour\.tsx"\]\n  \},\n  "https://": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \[\n      "features/eventing/eventing-view\.tsx",\n      "features/first-hour/secret-grants\.tsx",\n      "features/vault/item-form\.tsx"\n    \]\n  \},\n  "GITHUB_TOKEN=env/github": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "connector-a, connector-b": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "user@host": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["app/pages/settings\.tsx"\]\n  \},\n  "bank": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/vault/item-form\.tsx"\]\n  \},\n  "hf\.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_K_M": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/agent-tools/model-installer\.tsx"\]\n  \},\n  "-y @modelcontextprotocol/server-everything": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/admission\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
+    '''^-----BEGIN[ ]PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
   ]
 
 # generic-api-key · modules/sessions/provider_profile_seat_p5_test.go
@@ -966,10 +969,10 @@ regexes = [
 # `folderRemoteToken` is the credential the folder-remote tests store for a folder's own Git
 # remote, through the in-process engine's API (a GitLab-shaped `glpat-` value). The tests assert
 # that the API's answers, the folder's record and the session launch spec never carry it, and
-# that the vault opens it back. It is self-describing (`glpat-FOLDER-REMOTE-CANARY-7171`), the
+# that the vault opens it back. It is self-describing (`glpat-`, `FOLDER-REMOTE-CANARY-7171`), the
 # literal is on one line of one tracked file, and the remotes it is given are `.test` hosts: it
 # authenticates nothing anywhere. The rule captures `glpat-` and the 20 characters after it, so
-# the Secret is `glpat-FOLDER-REMOTE-CANARY` (26 bytes; measured with gitleaks 8.30.1, RuleID
+# the Secret is `glpat-`, `FOLDER-REMOTE-CANARY` (26 bytes; measured with gitleaks 8.30.1, RuleID
 # gitlab-pat, line 22), and the value below is that capture.
 # No `commits` key: the Community export re-commits this live source under new SHAs. A different
 # value on this path, or this value on another path or for another rule, remains a finding.
@@ -1002,7 +1005,7 @@ regexes = [
   regexes = ['''^limits\-person\-pass1$''']
 
 # ── generic-api-key · scripts/inspect-package-channel.py:24
-# Module docstring prose: `tampered immutable packages or keys, corrupted/foreign/missing RPM OpenPGP`.
+# Module docstring prose: `tampered immutable packages or keys`, then `corrupted/foreign/missing RPM OpenPGP`.
 # `generic-api-key` joins the word `keys` to the slash-joined English adjectives
 # `corrupted/foreign/missing` (25 bytes). It is plain English documentation prose, not a credential.
 # No `commits` key: the Community export re-commits this live source under new SHAs. A different
@@ -1086,7 +1089,7 @@ regexes = [
 # credential or different value on these paths remains a finding.
 
 # ── generic-api-key · core/release/verify_evidence_p17_coverage_test.go:216,228,234
-# Go tuple-assignment identifier expression (`artifactVerifyKeyB64, nightlyVerifyKeyB64 = ...`).
+# Go tuple-assignment identifier expression (`artifactVerifyKeyB64`, then `nightlyVerifyKeyB64 = ...`).
 # `generic-api-key` joins `Key` in the first package-var name to the second Go identifier
 # `nightlyVerifyKeyB64`, which is a variable name, not a credential.
 # No `commits` key: the Community export re-commits live source under new SHAs. A different value
@@ -1100,7 +1103,7 @@ regexes = [
   regexes = ['''^nightlyVerifyKeyB64$''']
 
 # ── generic-api-key · connectors/claude-config/authposture_helpers_p47_coverage_test.go:173
-# Go boolean expression (`findingAuthPosture || f1.SubjectKind != ...`). `generic-api-key` joins
+# Go boolean expression (`findingAuthPosture`, `||`, then `f1.SubjectKind != ...`). `generic-api-key` joins
 # `Auth` in the constant name across `||` to the Go field selector `f1.SubjectKind`, not a credential.
 # No `commits` key: the Community export re-commits live source under new SHAs.
 [[allowlists]]
@@ -1112,7 +1115,7 @@ regexes = [
   regexes = ['''^f1\.SubjectKind$''']
 
 # ── generic-api-key · connectors/tak/posture_ingest_p45_coverage_test.go:145
-# Go boolean expression (`findingAPIUnreachable || f503.Severity != ...`). `generic-api-key` joins
+# Go boolean expression (`findingAPIUnreachable`, `||`, then `f503.Severity != ...`). `generic-api-key` joins
 # `API` in the constant name across `||` to the Go field selector `f503.Severity`, not a credential.
 # No `commits` key: the Community export re-commits live source under new SHAs.
 [[allowlists]]

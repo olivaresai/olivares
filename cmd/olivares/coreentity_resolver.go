@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -26,7 +27,13 @@ import (
 //
 // A module cannot construct one: the type is unexported and reaches the server only
 // through api.Options at boot.
-type coreEntityResolver struct{ st store.Store }
+//
+// people answers who belongs to an organization: an account is a row of the auth partition,
+// which no tenant View reaches.
+type coreEntityResolver struct {
+	st     store.Store
+	people auth.StandingReader
+}
 
 var _ api.CoreEntityAuthorizationResolver = coreEntityResolver{}
 
@@ -51,6 +58,23 @@ func (r coreEntityResolver) ResolveCoreEntity(
 	}
 	facts := api.CoreEntityFacts{ID: id, Tenant: tenant}
 	switch kind {
+	case api.CoreKindUser:
+		if r.people == nil {
+			return api.CoreEntityFacts{}, fmt.Errorf("core-entity resolver: no standing reader wired")
+		}
+		standing, err := r.people.Standing(ctx, tenant, []model.ID{id})
+		if err != nil {
+			return api.CoreEntityFacts{}, err
+		}
+		facts.Exists = standing[id].Member
+		return facts, nil
+	case api.CoreKindUserGroup:
+		groups, err := userGroups(ctx, r.st, tenant, []string{id.String()})
+		if err != nil {
+			return api.CoreEntityFacts{}, err
+		}
+		facts.Exists = len(groups) == 1
+		return facts, nil
 	case api.CoreKindAgentGroup, api.CoreKindAgent:
 		err := r.st.View(ctx, tenant, func(sc store.Scope) error {
 			var workspace model.ID
@@ -136,4 +160,28 @@ func lineageWorkspace(ctx context.Context, sc store.Scope, id model.ID) (model.I
 		return model.ID(""), err
 	}
 	return def.ID, nil
+}
+
+// userGroups reads the groups of people among ids that are tenant's. A group is a row of the
+// auth partition, which holds every organization's: its own tenant column says whose it is,
+// and one of another organization is left out as an unknown one is.
+func userGroups(ctx context.Context, st store.Store, tenant model.TenantID, ids []string) ([]model.UserGroup, error) {
+	var out []model.UserGroup
+	err := st.AuthView(ctx, func(as store.AuthScope) error {
+		out = nil
+		for _, id := range ids {
+			group, err := as.Groups().Get(ctx, model.ID(id))
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if group.TargetTenantID == tenant {
+				out = append(out, group)
+			}
+		}
+		return nil
+	})
+	return out, err
 }

@@ -88,8 +88,10 @@ func TestValidateCoreEntityRefAcceptsAWellFormedRoute(t *testing.T) {
 // the point: widening what a module may authorize against is a decision, not a constant.
 func TestCoreKindValidIsClosed(t *testing.T) {
 	// Workspace is an explicitly registered stored core entity. It carries its
-	// own ID as workspace lineage; the facts surface stays unchanged.
-	valid := map[CoreKind]bool{CoreKindSession: true, CoreKindWorkspace: true, CoreKindAgentGroup: true, CoreKindAgent: true}
+	// own ID as workspace lineage; the facts surface stays unchanged. User is a member of
+	// the request's tenant, and UserGroup one of its groups of people, with no lineage; an
+	// account or a group of another tenant is absent.
+	valid := map[CoreKind]bool{CoreKindSession: true, CoreKindWorkspace: true, CoreKindAgentGroup: true, CoreKindAgent: true, CoreKindUser: true, CoreKindUserGroup: true}
 	for k := CoreKind(0); k < 32; k++ {
 		if got, want := k.valid(), valid[k]; got != want {
 			t.Errorf("CoreKind(%d).valid() = %v, want %v — if a kind was added, add it to this map "+

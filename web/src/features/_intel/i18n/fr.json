@@ -61,7 +61,7 @@
     "architectural": "Architectural"
   },
   "hash": {
-    "hint": "Une empreinte à sens unique : jamais une charge utile (données minimales).",
+    "hint": "Une empreinte du contenu. Le contenu ne peut pas en être déduit.",
     "copy": "Copier la valeur complète"
   },
   "notices": {

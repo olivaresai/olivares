@@ -1,70 +1,26 @@
 ---
 title: "解説"
-description: "Olivares AI のアーキテクチャ、アクセスマップ、セキュリティ、デプロイとライセンス。"
+description: "Olivares AI の仕組み、データの守り方、確認の方法、費用。"
 ---
 
-アーキテクチャ、セキュリティ、ライセンスの解説はここにあります。
-手順は[チュートリアル](/ja/tutorials/getting-started/single-node/)または
-[ハウツーガイド](/ja/how-to/connect-claude-code/)を使ってください。インターフェースの詳細は
-[リファレンス](/ja/reference/)にあり、ページの種類は
-[ドキュメントの構成](/ja/start/how-the-docs-are-organized/)で説明しています。
+Olivares AI を理解するためのページです。作業の手順は [ハウツーガイド](/ja/how-to/)、仕様の確認は [リファレンス](/ja/reference/) を参照してください。
 
-:::note[制限]
-一部の機能は部分的または計画中です。使う前に各ページと
-[制限](/ja/start/honesty-and-limits/)を確認してください。
-:::
+## 仕組み
 
-## モジュール型プラットフォーム: エンジン + モジュール + コネクタ
+- [アーキテクチャ概要](/ja/explanation/architecture/overview/)：サーバー、モジュール、コネクター、データ。
+- [システム管理者のためのサーバー解説](/ja/explanation/the-server-for-the-sysadmin/)：サーバーがマシン上で行うこと。ファイル、ユーザー、ポート、プロセス。
+- [ID プロバイダー](/ja/explanation/architecture/where-it-fits-with-your-idp/)：組織のアイデンティティでサインインする方法。Olivares AI Business。
 
-Go バイナリ `olivares` はコンソールを内蔵し、API と同じオリジンから配信します。
-エンジンは、取り込み、プロセス内のイベントバス、コネクタ SDK、モジュールのランタイム、マルチテナントの
-ストレージ、REST と gRPC の API、認証、認可、追記専用の監査台帳を提供します。モジュールはこれらの
-サービスを使い、コネクタは SDK を通してデータを渡し、コアを import しません。
+## セキュリティ
 
-SQLite は単一ノードとエアギャップ環境の既定のストアです。PostgreSQL はマルチテナントのデプロイ向けに
-行レベルセキュリティを加えます。NATS はイベントバスの任意のバインディングです。33 のモジュールは成熟度が
-それぞれ異なり、自社モデルのレジストリとファインチューニングは計画中です。
+- [セキュリティモデル](/ja/explanation/security/security-model/)：サーバーが人、キー、セッションをどのように分離するか。
+- [脅威モデル](/ja/explanation/security/threat-model/)：サーバーを攻撃しうるものと、それを防ぐ仕組み。
+- [サプライチェーン](/ja/explanation/supply-chain-and-verifiable-builds/)：リリースが本物であることを確認する方法。
+- [信頼と調達](/ja/explanation/security/trust-and-procurement/)：セキュリティ審査や購入のための回答。
+- [EU AI Act](/ja/explanation/eu-ai-act-evidence/)：サーバーが記録する内容を条文ごとに示します。
 
-[アーキテクチャの概要](/ja/explanation/architecture/overview/)では、エンジン、データモデル、デプロイの
-トポロジーを説明しています。
+## ライセンスとプロジェクト
 
-## アクセスマップ: read-first、minimal-data、Permitted-vs-Observed
-
-R/RW アクセスマップは、どのエージェントがどのリソースを読み書きするかを示します。
-
-- **Read-first.** マップはテレメトリー、ネイティブの監査ログ、カーネルの eBPF バックストップを通して
-  観測します。データ経路の外にあり、経路の中には入りません。ライブのトラフィックをプロキシせず、
-  傍受せず、止めません。
-- **Minimal-data.** 保存するのは関係 (エージェント → リソース、読み取りまたは書き込み) と、シグナルの
-  出所と信頼度だけです。ペイロード、シークレット、個人情報は保存しません。
-
-Permitted-vs-Observed の差分は、宣言されたアクセスと観測されたアクティビティを比較します。協力的で
-高精度な経路は、OpenTelemetry と MCP のイントロスペクションによる Claude Code で、ストアのネイティブ監査
-(たとえば読み書きを分類する pgAudit や、オブジェクトストレージの読み取り専用アクセスを示す CloudTrail)
-で裏付けます。協力しない経路のバックストップはカーネルの eBPF です。MCP のアノテーションは MCP の仕様
-どおり信頼できないものとして扱い、裏付けを取り、それだけでは信用しません。
-
-:::caution[カバレッジは段階的です]
-精度はソースによります。SQL データベース、オブジェクトストア、データウェアハウスでは明確で、
-ドキュメントデータベースやベクトルデータベースのようなシステムでは欠落があり、一部のストア
-(たとえば Redis、SQLite、D1) では受動的には得られません。マップは持っていない帰属をでっち上げず、
-信頼度を示します。
-:::
-
-→ 姿勢については[セキュリティモデル](/ja/explanation/security/security-model/)を、前提と限界については
-[脅威モデル](/ja/explanation/security/threat-model/)を読んでください。
-
-## セルフホストとオープンコア
-
-コレクターは顧客のインフラストラクチャで動作します。エンジンは 1 つのバイナリとしてデプロイし、gRPC と
-mTLS に PostgreSQL を加えた分散コレクター構成にも、オフラインライセンスによるエアギャップ構成にも
-できます。マネージド版は今後の課題です。
-
-エンジン、モジュール、コンソールは AGPL-3.0-only です。SDK とコネクタは Apache-2.0 で、商用モジュールは
-別になっています。境界は[オープンコアとライセンス](/ja/explanation/open-core-and-licensing/)で説明しています。
-
-## アーキテクチャの決定
-
-## 規制
-
-[EU AI Act の証拠](/ja/explanation/eu-ai-act-evidence/)では、技術文書のための実行時の証拠を説明しています。
+- [オープンコアとライセンス](/ja/explanation/open-core-and-licensing/)：オープンソースの範囲と各エディションの価格。
+- [プロジェクトの支援](/ja/explanation/supporting-the-project/)：協力の方法。
+- [限界](/ja/start/honesty-and-limits/)：Olivares AI が行わないこと。

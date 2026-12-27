@@ -34,12 +34,14 @@ import {
 } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useUrlState } from '@/lib/hooks/use-url-state'
+import { moduleEnabled, useModulesStore } from '@/stores/modules'
 import { useTranslation } from 'react-i18next'
 import { DataTable, type TableColumn } from '@/components/data/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Tag } from '@/components/ui/tag'
 import { MonoMark } from '@/components/ui/mono-mark'
 import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
 import { withInlineCommands } from '@/components/ui/inline-commands'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -61,7 +63,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Spinner } from '@/components/ui/spinner'
 import { ListTruncationBadge } from '@/features/_intel'
-import { useLicensedCapability } from '@/features/console/commercial-edition'
+import {
+  useLicensedCapability,
+  useListedAtEdition,
+} from '@/features/console/commercial-edition'
 import { useAuth } from '@/lib/auth/context'
 import { consoleReturnPath } from '@/lib/auth/return-path'
 import { formatDateTime, formatMicroUsd } from '@/lib/format'
@@ -125,7 +130,17 @@ function toolsOnKind(kind: string): EngineTool[] {
     )
 }
 
+/** An Ollama that answers with no model downloaded: no session can start on it yet. */
+function hasNoModel(record: ProviderRecordDTO) {
+  return (
+    record.kind === 'ollama' &&
+    record.probe_state === 'ok' &&
+    !record.models?.length
+  )
+}
+
 function probeHintKey(record: ProviderRecordDTO) {
+  if (hasNoModel(record)) return 'probe.local.noModelHint'
   const state = ['ok', 'refused', 'unreachable'].includes(
     record.probe_state ?? '',
   )
@@ -210,6 +225,14 @@ function Inner({
   const aiAccessView = viewById('group-access')
   const aiAccess =
     aiAccessView && navigable(aiAccessView) ? aiAccessView : undefined
+  // The page is the edition's, and only its module being off keeps it closed: below that
+  // edition no switch opens it, so none is named.
+  const editionHolds = useListedAtEdition()
+  const modulesOff = useModulesStore((s) => s.off)
+  const aiAccessOff =
+    !!aiAccessView &&
+    editionHolds(aiAccessView) &&
+    !moduleEnabled(modulesOff, aiAccessView.permission, aiAccessView.id)
   const phone = useIsPhone()
   const boundary = useProviderBoundary()
   const canRead = can('sessions:provider:read')
@@ -328,9 +351,9 @@ function Inner({
     enabled: canRead,
   })
   // Which profiles run on each key: the profile list AI tools reads, for whoever
-  // may read the accounts (without that tier there is no column). A dash says only
-  // "no profile": while the read is out, or when it failed or was cut, a cell claims
-  // nothing and a line under the table says why.
+  // may read the accounts (without that tier there is no column). «None» says only that
+  // no account is set to the key: while the read is out, or when it failed or was cut, a
+  // cell claims nothing and a line under the table says why.
   const accountsRead = canRead && can('sessions:account:read')
   const profiles = useProfileList(accountsRead)
   const fullAnswer = profiles.isSuccess && !profiles.data.truncated
@@ -339,7 +362,7 @@ function Inner({
       .filter((a) => a.provider_record_ref === ref)
       .map((a) => a.name)
   const usersLine = (ref: string) =>
-    usersOf(ref).join(', ') || (fullAnswer ? '—' : '')
+    usersOf(ref).join(', ') || (fullAnswer ? t('columns.usedByNone') : '')
   const usersNote = profiles.isError
     ? 'columns.usedByUnread'
     : profiles.data?.truncated
@@ -380,10 +403,14 @@ function Inner({
     successMessage: (record) =>
       [t(probeHintKey(record)), probeCause(record)].filter(Boolean).join(' '),
     successIntent: (record) =>
-      record.probe_state === 'ok' ? 'success' : 'warning',
+      record.probe_state === 'ok' && !hasNoModel(record)
+        ? 'success'
+        : 'warning',
     onDone: (tested, ref) => {
       setTesting(null)
       if (ref !== created.current || tested.probe_state !== 'ok') return
+      // Nothing is ready without a model; the next test of this row goes on from here.
+      if (hasNoModel(tested)) return
       const driver = SESSION_TOOL[tested.kind]
       if (driver && canPrepare) {
         if (prepare.isPending || prepare.stepUpRequest) return
@@ -450,6 +477,10 @@ function Inner({
     },
   })
 
+  const [dismissedSharedKey, setDismissedSharedKey] = useState<string>('')
+  // Assigning a shared key to a department is Business's; Engineer stops sharing it.
+  const { canAuthor: assignsKeys } = useLicensedCapability('business')
+
   if (!canRead) {
     return (
       <ForbiddenState
@@ -474,6 +505,54 @@ function Inner({
   const addingBlocked =
     test.isPending || prepare.isPending || !!prepare.stepUpRequest
   const rows = listQ.data?.items ?? []
+  const isProviderAdmin = can('sessions:provider:admin')
+  const canShareOrgKeys =
+    isProviderAdmin && !!EDITION_SLOTS.useProviderShareAction
+  const unsharedOrgRows = canShareOrgKeys
+    ? rows.filter((r) => !r.own && !r.shared && r.state === 'active')
+    : []
+  const sharedOrgRows = canShareOrgKeys
+    ? rows.filter(
+        (r) =>
+          !r.own &&
+          r.shared === true &&
+          r.state === 'active' &&
+          r.open_to_everyone === true,
+      )
+    : []
+  const sharedNoticeKey =
+    sharedOrgRows.length > 0
+      ? `olivares:providers:shared-open-notice:${activeTenant ?? ''}:${sharedOrgRows
+          .map((r) => r.provider_ref)
+          .sort()
+          .join(',')}`
+      : ''
+  const sharedNoticeDismissed = (() => {
+    if (!sharedNoticeKey) return true
+    if (dismissedSharedKey === sharedNoticeKey) return true
+    try {
+      return window.localStorage.getItem(sharedNoticeKey) === '1'
+    } catch {
+      return false
+    }
+  })()
+  const dismissSharedNotice = () => {
+    if (!sharedNoticeKey) return
+    try {
+      window.localStorage.setItem(sharedNoticeKey, '1')
+    } catch {
+      // Ignore storage errors in restricted browser contexts.
+    }
+    setDismissedSharedKey(sharedNoticeKey)
+  }
+  // The name is what a person and the command line use; the reference tells two providers of
+  // one name apart, so only those show it.
+  const sharesName = (record: ProviderRecordDTO) =>
+    rows.some(
+      (r) =>
+        r.provider_ref !== record.provider_ref &&
+        r.display_name === record.display_name,
+    )
 
   const usedBy: TableColumn<ProviderRecordDTO> = {
     id: 'usedBy',
@@ -481,7 +560,7 @@ function Inner({
     accessorFn: (r) => usersOf(r.provider_ref).join(' '),
     cell: ({ row }) => {
       const names = usersOf(row.original.provider_ref)
-      if (!names.length) return fullAnswer ? '—' : null
+      if (!names.length) return fullAnswer ? t('columns.usedByNone') : null
       return (
         <span className="flex flex-wrap gap-1">
           {names.map((name) => (
@@ -520,9 +599,11 @@ function Inner({
                 </span>
                 {ScopeBadge ? <ScopeBadge record={row.original} /> : null}
               </div>
-              <span className="font-mono text-xs text-muted-foreground">
-                {row.original.provider_ref}
-              </span>
+              {sharesName(row.original) ? (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {row.original.provider_ref}
+                </span>
+              ) : null}
             </div>
           </div>
         )
@@ -793,9 +874,9 @@ function Inner({
           </h2>
           <p className="text-caption text-text-2">{t('subtitle')}</p>
           {/* Business: a key reaches nobody but its administrators until it is assigned, and
-              it is assigned on AI access. Where that page is in the build but its module is
+              it is assigned on AI access. Where the edition opens that page but its module is
               off, the administrator is told how to assign, not left with a key nobody uses. */}
-          {aiAccessView && !aiAccess && canAdmin ? (
+          {aiAccessOff && canAdmin ? (
             <p className="text-caption text-text-2">{t('assignOff')}</p>
           ) : null}
         </div>
@@ -820,6 +901,62 @@ function Inner({
       {can('sessions:profile:admin') && (
         <StoredRestrictionNotice kind="providers" />
       )}
+
+      {unsharedOrgRows.length > 0 ? (
+        <Notice
+          tone="neutral"
+          icon={<KeyRound className="size-4" aria-hidden />}
+          action={
+            <div className="flex flex-wrap gap-2">
+              {unsharedOrgRows.map((record) => {
+                const action = shareAction(record)
+                if (!action) return null
+                return (
+                  <Button
+                    key={record.provider_ref}
+                    size="sm"
+                    variant="secondary"
+                    onClick={action.run}
+                  >
+                    {unsharedOrgRows.length === 1
+                      ? action.label
+                      : `${action.label}: ${record.display_name || record.provider_ref}`}
+                  </Button>
+                )
+              })}
+            </div>
+          }
+        >
+          {t('organization.unsharedNotice', {
+            names: unsharedOrgRows
+              .map((r) => r.display_name || r.provider_ref)
+              .join(', '),
+          })}
+        </Notice>
+      ) : null}
+
+      {sharedOrgRows.length > 0 && !sharedNoticeDismissed ? (
+        <Notice
+          tone="neutral"
+          icon={<KeyRound className="size-4" aria-hidden />}
+          action={
+            <Button size="sm" variant="ghost" onClick={dismissSharedNotice}>
+              {t('organization.dismissNotice')}
+            </Button>
+          }
+        >
+          {t(
+            assignsKeys
+              ? 'organization.sharedOpenNotice'
+              : 'organization.sharedOpenNoticeEngineer',
+            {
+              names: sharedOrgRows
+                .map((r) => r.display_name || r.provider_ref)
+                .join(', '),
+            },
+          )}
+        </Notice>
+      ) : null}
 
       {addReason && (
         <p
@@ -908,9 +1045,11 @@ function Inner({
                         <EDITION_SLOTS.ProviderScopeBadge record={record} />
                       ) : null}
                     </div>
-                    <p className="break-all font-mono text-xs text-muted-foreground">
-                      {record.provider_ref}
-                    </p>
+                    {sharesName(record) ? (
+                      <p className="break-all font-mono text-xs text-muted-foreground">
+                        {record.provider_ref}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <dl className="grid min-w-0 grid-cols-2 gap-3 text-xs">
@@ -1186,8 +1325,10 @@ function Inner({
 
   function ConnectionCell({ record }: { record: ProviderRecordDTO }) {
     const state: ProbeState = record.probe_state ?? ''
-    const label =
-      state === 'ok'
+    const noModel = hasNoModel(record)
+    const label = noModel
+      ? t('probe.local.noModel')
+      : state === 'ok'
         ? t('probe.ok')
         : state === 'refused'
           ? t('probe.refused')
@@ -1199,7 +1340,11 @@ function Inner({
     // answered, and the answer was no. `unreachable` is neutral for the same
     // reason in reverse — it is not a verdict about the credential at all.
     const variant =
-      state === 'ok' ? 'success' : state === 'refused' ? 'warning' : 'outline'
+      noModel || state === 'refused'
+        ? 'warning'
+        : state === 'ok'
+          ? 'success'
+          : 'outline'
     return (
       <div className="flex flex-col gap-0.5">
         <Badge variant={variant} title={hint}>
@@ -1207,10 +1352,15 @@ function Inner({
         </Badge>
         {state === 'ok' && record.models?.length ? (
           <span className="text-xs text-muted-foreground">
-            {t('probe.models', { n: record.models.length })}
+            {t('probe.models', { count: record.models.length })}
             {record.probe_latency_ms
               ? ` · ${t('probe.latency', { ms: record.probe_latency_ms })}`
               : ''}
+          </span>
+        ) : null}
+        {noModel ? (
+          <span className="text-xs text-muted-foreground break-words">
+            {hint}
           </span>
         ) : null}
         {probeCause(record) ? (

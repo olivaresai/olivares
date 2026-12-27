@@ -219,8 +219,6 @@ export function DialogContent({
           // (a command), and the dialog then scrolls sideways; this way that line scrolls alone.
           'fixed inset-0 z-50 m-auto grid h-fit grid-cols-1 w-[calc(100%-2rem)] max-w-[35rem] max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto',
           'rounded-panel border-0 bg-raised p-6 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
-          // The answers' band reaches the dialog's foot when nothing but the close follows it.
-          'has-[>[data-slot=dialog-footer]:last-child]:pb-0 has-[>[data-slot=dialog-footer]+[data-slot=dialog-close]:last-child]:pb-0',
           'transition-opacity duration-[var(--duration-panel)] ease-out',
           'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',
           className,
@@ -305,6 +303,9 @@ export function DialogFooter({
         // The answers sit on their own band behind a hairline, edge to edge under the
         // body's padding.
         '-mx-6 mt-2 flex flex-col-reverse gap-2 border-t border-line bg-frame/30 px-6 py-3.5 *:min-w-22 sm:flex-row sm:justify-end',
+        // And down to the dialog's foot when nothing of the body follows: as the dialog's own
+        // last part, or as the last part of the form (or page) that is.
+        'has-[+[data-slot=dialog-layer]]:-mb-6 [:has(+[data-slot=dialog-layer])>&:last-child]:-mb-6',
         className,
       )}
       {...props}

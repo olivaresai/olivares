@@ -163,6 +163,9 @@ func TestSSOCallbackRefusalLandsOnTheSignInPage(t *testing.T) {
 		{name: "the account is not active", fed: &callbackFed{identity: person}, query: answer,
 			prepare: func(t *testing.T, h *harness) { inactiveAccount(t, h, person.Email) },
 			reason:  "account_unavailable", cause: "not active"},
+		{name: "a new account under an id of the directory sync", query: answer,
+			fed:    &callbackFed{identity: auth.FederatedIdentity{Subject: "idpsync:okta:rocio.sanz@", Email: person.Email, EmailVerified: true}},
+			reason: "account_unavailable", cause: "which only the directory sync gives"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

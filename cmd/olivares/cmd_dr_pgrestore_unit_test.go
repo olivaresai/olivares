@@ -116,12 +116,12 @@ func TestScratchRoleDSNInheritsOnlyTransportParameters(t *testing.T) {
 }
 
 func TestSafetyDumpPostgresNeedsAnAdminRoleAndLeavesNothingOnFailure(t *testing.T) {
-	prev := pgDumpRunner
-	t.Cleanup(func() { pgDumpRunner = prev })
+	prev := pgDumpIntoRunner
+	t.Cleanup(func() { pgDumpIntoRunner = prev })
 	dir := t.TempDir()
 
 	t.Run("no admin role: refused before anything is written", func(t *testing.T) {
-		pgDumpRunner = func(context.Context, string, string, string) error {
+		pgDumpIntoRunner = func(context.Context, string, string, *os.File) error {
 			t.Fatal("pg_dump ran without an admin role")
 			return nil
 		}
@@ -132,11 +132,12 @@ func TestSafetyDumpPostgresNeedsAnAdminRoleAndLeavesNothingOnFailure(t *testing.
 	})
 
 	t.Run("a copy is a 0600 file named for the restore", func(t *testing.T) {
-		pgDumpRunner = func(_ context.Context, _, dsn, out string) error {
+		pgDumpIntoRunner = func(_ context.Context, _, dsn string, out *os.File) error {
 			if dsn != "postgres://admin@h/db" {
 				t.Errorf("the safety copy must be dumped through the admin role, got %q", dsn)
 			}
-			return os.WriteFile(out, []byte("dump"), 0o644)
+			_, err := out.WriteString("dump")
+			return err
 		}
 		out, err := safetyDumpPostgres(context.Background(), drFlags{adminDSN: "postgres://admin@h/db"}, "pg_dump", dir, "20261025-000000")
 		if err != nil {
@@ -155,7 +156,7 @@ func TestSafetyDumpPostgresNeedsAnAdminRoleAndLeavesNothingOnFailure(t *testing.
 		if err := os.WriteFile(filepath.Join(existing, "database.pgcustom.pre-restore-20261025-000002"), []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		pgDumpRunner = func(context.Context, string, string, string) error {
+		pgDumpIntoRunner = func(context.Context, string, string, *os.File) error {
 			t.Fatal("pg_dump ran over an existing safety copy")
 			return nil
 		}
@@ -167,17 +168,18 @@ func TestSafetyDumpPostgresNeedsAnAdminRoleAndLeavesNothingOnFailure(t *testing.
 
 	t.Run("the dump is written under a .partial name and the final name appears only on success", func(t *testing.T) {
 		seen := t.TempDir()
-		pgDumpRunner = func(_ context.Context, _, _, out string) error {
-			if !strings.HasSuffix(out, ".partial") {
-				t.Errorf("pg_dump must write to a .partial name, got %s", out)
+		pgDumpIntoRunner = func(_ context.Context, _, _ string, out *os.File) error {
+			if !strings.HasSuffix(out.Name(), ".partial") {
+				t.Errorf("pg_dump must write to a .partial name, got %s", out.Name())
 			}
-			if _, err := os.Lstat(strings.TrimSuffix(out, ".partial")); err == nil {
+			if _, err := os.Lstat(strings.TrimSuffix(out.Name(), ".partial")); err == nil {
 				t.Errorf("the final name exists while pg_dump is still writing")
 			}
-			if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0o600 {
+			if info, err := os.Stat(out.Name()); err != nil || info.Mode().Perm() != 0o600 {
 				t.Errorf("the file must exist with mode 0600 before pg_dump writes: %v %v", info, err)
 			}
-			return os.WriteFile(out, []byte("dump"), 0o600)
+			_, err := out.WriteString("dump")
+			return err
 		}
 		out, err := safetyDumpPostgres(context.Background(), drFlags{adminDSN: "postgres://admin@h/db"}, "pg_dump", seen, "20261025-000003")
 		if err != nil {
@@ -190,8 +192,8 @@ func TestSafetyDumpPostgresNeedsAnAdminRoleAndLeavesNothingOnFailure(t *testing.
 
 	t.Run("a failed dump leaves no file and says nothing was changed", func(t *testing.T) {
 		failDir := t.TempDir()
-		pgDumpRunner = func(_ context.Context, _, _, out string) error {
-			_ = os.WriteFile(out, []byte("partial"), 0o600)
+		pgDumpIntoRunner = func(_ context.Context, _, _ string, out *os.File) error {
+			_, _ = out.WriteString("partial")
 			return os.ErrPermission
 		}
 		_, err := safetyDumpPostgres(context.Background(), drFlags{adminDSN: "postgres://admin@h/db"}, "pg_dump", failDir, "20261025-000001")

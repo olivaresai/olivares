@@ -8,7 +8,7 @@ import starlight from '@astrojs/starlight'
 import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi'
 import sitemap from '@astrojs/sitemap'
 import { localizeSidebar } from './src/sidebar-i18n.mjs'
-import { ARCHIVED_SLUGS, LOCALES, OPENAPI_BASES } from './src/site-locales.mjs'
+import { ARCHIVED_SLUGS, LOCALES, OPENAPI_BASES, isApiOperation } from './src/site-locales.mjs'
 import { satteri } from '@astrojs/markdown-satteri'
 import { corePathsPlugin } from './src/core-paths-plugin.mjs'
 import { noPlaceholderAutolinksPlugin } from './src/no-placeholder-autolinks-plugin.mjs'
@@ -107,8 +107,9 @@ export default defineConfig({
   // packages already installed in node_modules — the SAME packages and the same ^5.3.0 the
   // console pins (web/package.json:36-38, imported at web/src/main.tsx:12-14). `remote: false`
   // means the build never reaches a CDN: no Google Fonts, no jsDelivr, nothing fetched at build
-  // or at render. Parsing the package's own index.css also keeps every subset it ships with its
-  // unicode-range, so the Cyrillic of the /ru locale still resolves.
+  // or at render. Parsing the package's own index.css keeps every subset listed in `subsets` with
+  // its unicode-range (unifont 1 defaults to ['latin'], so each family declares every subset its
+  // package ships so the Cyrillic of the /ru locale and extended scripts still resolve).
   // Use display: 'optional' for all three font families (measured 2026-09-01).
   // Chromium on the built site at 100 ms latency / 6 Mbit/s measured baseline
   // CLS of 0.1552, 0.1344, 0.1160 and 0.0988 on quickstart, troubleshooting,
@@ -129,6 +130,7 @@ export default defineConfig({
       name: 'Inter Variable',
       cssVariable: '--olv-font-sans',
       options: { package: '@fontsource-variable/inter' },
+      subsets: ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese'],
       display: 'optional',
       optimizedFallbacks: true,
       fallbacks: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
@@ -138,6 +140,7 @@ export default defineConfig({
       name: 'JetBrains Mono Variable',
       cssVariable: '--olv-font-mono',
       options: { package: '@fontsource-variable/jetbrains-mono' },
+      subsets: ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'vietnamese'],
       display: 'optional',
       optimizedFallbacks: true,
       fallbacks: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', 'monospace'],
@@ -147,6 +150,7 @@ export default defineConfig({
       name: 'Space Grotesk Variable',
       cssVariable: '--olv-font-display',
       options: { package: '@fontsource-variable/space-grotesk' },
+      subsets: ['latin', 'latin-ext', 'vietnamese'],
       display: 'optional',
       optimizedFallbacks: true,
       fallbacks: ['Inter Variable', 'system-ui', 'sans-serif'],
@@ -158,7 +162,8 @@ export default defineConfig({
     // localized Markdown pages, double-escaping the serialized store exceeds V8's
     // 512 MiB NAPI string ceiling in Vite 8 / Rolldown ("Failed to convert rust
     // `&str` into napi `string`"), while `experimental.collectionStorage: 'chunked'`
-    // stalls in Astro 7.3.3's character-by-character TextEncoder loop. Because this
+    // stalled in Astro 7.3.3's character-by-character TextEncoder loop. Astro 7.4.2
+    // removed that loop; chunked storage has not been tried here since. Because this
     // site is 100% static (`output: 'static'`), the prerender bundle runs only in
     // Node.js at build time and can read the store directly from disk instead of
     // inlining hundreds of MiB into Rolldown.
@@ -207,19 +212,14 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const path = new URL(page).pathname
-        if (
-          path.startsWith('/reference/api/operations/') ||
-          path.startsWith('/reference/api-beta/operations/')
-        ) {
-          return false
-        }
+        if (isApiOperation(path)) return false
         return !ARCHIVED_SLUGS.some((slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`))
       },
     }),
     starlight({
       title: 'Olivares AI docs',
       description:
-        'Product documentation for Olivares AI. Every AI tool. One server. Any browser. Run the official AI tools (Claude Code, Codex, Antigravity, OpenCode, Grok Build, Cursor CLI and the agents of the ACP Registry) and local models on a Linux server you own, and work with them from any browser. Community is free software under AGPL-3.0.',
+        'Documentation of Olivares AI, one AI server for several people. Install it once on a Linux machine, and each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser.',
       // The Olivares "Ledger O" mark (brandv4) beside the title. Theme-aware so the
       // ink follows Starlight's light/dark toggle; the flagged-WRITE row stays brand
       // orange in both. Favicon is the same mark, adaptive to the browser chrome.
@@ -251,6 +251,9 @@ export default defineConfig({
         Head: './src/components/Head.astro',
         // Avoid WCAG 2.5.3 label-content-name-mismatch on the desktop Search trigger button.
         Search: './src/components/Search.astro',
+        // The generated API operation pages come last in the site's own search.
+        PageTitle: './src/components/PageTitle.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
       },
       // Pagefind: local, client-side search built into Starlight. No external
       // search service — consistent with the self-hosted / data-stays-home ADN.
@@ -350,7 +353,7 @@ export default defineConfig({
           },
         },
       },
-      customCss: ['./src/styles/brand.css', './src/styles/type.css', './src/styles/motion.css'],
+      customCss: ['./src/styles/brand.css', './src/styles/type.css', './src/styles/motion.css', './src/styles/home.css'],
       // The site ships from the public repository: every page links to its own
       // source for edits and contributions.
       editLink: {
@@ -408,6 +411,7 @@ export default defineConfig({
                 { label: 'Verify a release', slug: 'how-to/verify-a-release' },
                 { label: 'Harden a deployment', slug: 'how-to/security-hardening' },
                 { label: 'Back up and restore', slug: 'how-to/backup-and-restore' },
+                { label: 'High availability', slug: 'how-to/high-availability' },
                 //there was no upgrade guide of any kind, with `olivares upgrade`
                 // already shipping. It sits after the backup entry on purpose.
                 { label: 'Upgrade and roll back', slug: 'how-to/upgrade-and-rollback' },

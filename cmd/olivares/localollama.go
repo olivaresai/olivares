@@ -56,8 +56,13 @@ func registerLocalOllama(rt *sessions.Module, st store.Store) func(context.Conte
 			}
 		}
 		if ref == "" {
+			var shared *bool
+			if organizationKeysEdition() == nil {
+				yes := true
+				shared = &yes
+			}
 			rec, err := rt.CreateProviderRecord(ctx, tenant, sessions.CreateProviderRecordInput{
-				Kind: sessions.ProviderKindOllama, DisplayName: localOllamaName, BaseURL: endpoint, Actor: actor,
+				Kind: sessions.ProviderKindOllama, DisplayName: localOllamaName, BaseURL: endpoint, Actor: actor, Shared: shared,
 			})
 			if errors.Is(err, sessions.ErrProviderNameTaken) {
 				return nil

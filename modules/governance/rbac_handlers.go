@@ -149,9 +149,13 @@ func asConflict(err error) (string, bool) {
 }
 
 // writeRBACError maps a write-path error to its HTTP status: validation → 400, ceiling
-// → 403, in-use conflict → 409, otherwise the store mapping (not-found → 404, unique
-// conflict → 409, else 500).
+// → 403, in-use conflict → 409, a refused administrative step-up → 403 (or 503 when it
+// could not be read), otherwise the store mapping (not-found → 404, unique conflict → 409,
+// else 500).
 func writeRBACError(w http.ResponseWriter, err error) {
+	if api.WriteStepUpRefusal(w, err) {
+		return
+	}
 	if msg, ok := asValidation(err); ok {
 		writeJSON(w, http.StatusBadRequest, errorBody(msg))
 		return
@@ -730,6 +734,8 @@ func (m *Module) handleRevokeScopedGrant(w http.ResponseWriter, r *http.Request,
 	}
 	if reloadManaged {
 		m.reloadTenantGrantsLogged(r.Context(), mc.Tenant, reloadFreshness)
+	} else {
+		m.afterFolderRightsChanged(r.Context(), mc.Tenant)
 	}
 	m.afterSessionSecretRevoked(r.Context(), mc.Tenant, revokedSecret)
 	w.WriteHeader(http.StatusNoContent)

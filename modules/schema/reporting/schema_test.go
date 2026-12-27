@@ -218,13 +218,15 @@ func TestSQLiteCRUDTenantIsolationAndMaterialPreservation(t *testing.T) {
 	// PreservationMaterial tables allow Create/Get, but fail closed on destructive
 	// Update/Delete when no disposition authority is registered on the store.
 	materialCases := []struct {
-		name string
-		kind model.Kind
-		rec  model.Record
+		name   string
+		kind   model.Kind
+		status string // the stored column the update replaces
+		rec    model.Record
 	}{
 		{
-			name: "schedule_run",
-			kind: ScheduleRunKind,
+			name:   "schedule_run",
+			kind:   ScheduleRunKind,
+			status: ColRunStatus,
 			rec: model.Record{
 				ColRunScheduleID: "sched-1", ColRunReportType: "executive",
 				ColRunFormat: "pdf", ColRunRanAt: ts, ColRunStatus: "ok",
@@ -232,8 +234,9 @@ func TestSQLiteCRUDTenantIsolationAndMaterialPreservation(t *testing.T) {
 			},
 		},
 		{
-			name: "schedule_delivery",
-			kind: DeliveryKind,
+			name:   "schedule_delivery",
+			kind:   DeliveryKind,
+			status: ColDlvStatus,
 			rec: model.Record{
 				ColDlvRunID: "run-1", ColDlvScheduleID: "sched-1", ColDlvStatus: "sent",
 				ColDlvRecipients: int64(2), ColDlvSent: int64(2), ColDlvFailed: int64(0), ColDlvAttempts: int64(1),
@@ -272,6 +275,7 @@ func TestSQLiteCRUDTenantIsolationAndMaterialPreservation(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				created[tc.status] = "failed"
 				_, err = repo.Update(ctx, created)
 				return err
 			}); !errors.Is(err, store.ErrInvalidDescriptor) {

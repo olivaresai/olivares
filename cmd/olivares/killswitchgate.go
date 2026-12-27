@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -212,25 +213,47 @@ type killSwitchUpstream struct {
 }
 
 func (u killSwitchUpstream) Forward(ctx context.Context, req mcpc.UpstreamRequest) (mcpc.UpstreamResult, error) {
+	if state, err := u.stopped(ctx, req); err != nil {
+		return mcpc.UpstreamResult{State: state}, err
+	}
+	if ask := req.Ask; ask != nil {
+		req.Ask = func(ctx context.Context, q mcpc.UpstreamQuestion) (withdraw func()) {
+			answer := q.Answer
+			q.Answer = func(ctx context.Context, result json.RawMessage, refusal *mcpc.StrictRPCError) (mcpc.DispatchState, error) {
+				// The answer to a question of the server is a forward of its own, and may come
+				// minutes after the call was admitted. Under a stop the server gets a refusal in
+				// its place, as tasks/cancel passes one: its call ends instead of waiting.
+				if state, err := u.stopped(ctx, req); err != nil {
+					_, _ = answer(ctx, nil, &mcpc.StrictRPCError{Code: -32603, Message: "the request was canceled"})
+					return state, err
+				}
+				return answer(ctx, result, refusal)
+			}
+			return ask(ctx, q)
+		}
+	}
+	return u.inner.Forward(ctx, req)
+}
+
+// stopped returns the refusal of a forward under a stop, or while the stops cannot be read.
+func (u killSwitchUpstream) stopped(ctx context.Context, req mcpc.UpstreamRequest) (mcpc.DispatchState, error) {
 	st, err := u.guard.KillSwitchState(ctx, u.tenant)
 	if err != nil {
 		// Deny-closed before any transport write: a definitively not-sent dispatch
 		// (classification), never an ambiguous one.
-		return mcpc.UpstreamResult{State: mcpc.DispatchNotSent}, fmt.Errorf("mcp gateway: kill-switch state unreadable; forward denied (deny-closed)")
+		return mcpc.DispatchNotSent, fmt.Errorf("mcp gateway: kill-switch state unreadable; forward denied (deny-closed)")
 	}
 	subject := strings.TrimSpace(req.Subject)
-	if stopID, stopped := st.Stopped(subject); stopped {
-		if req.Method == "tasks/cancel" {
-			return u.inner.Forward(ctx, req)
-		}
-		// Record the agent subject (not the method) as the deny subject, attributed
-		// to the agent; an empty subject under an estate stop falls back to system.
-		u.rec.record(ctx, u.tenant, stopID, "mcp-forward", subject, subject)
-		// A stop is a policy block AFTER the claim anchored: settlement state
-		// "blocked" — the effect was stopped, nothing reached the upstream.
-		return mcpc.UpstreamResult{State: mcpc.DispatchBlocked}, fmt.Errorf("mcp gateway: kill switch active (%s); the forward is denied until a dual-control re-enable", stopID.String())
+	stopID, stopped := st.Stopped(subject)
+	if !stopped || req.Method == "tasks/cancel" {
+		return "", nil
 	}
-	return u.inner.Forward(ctx, req)
+	// Record the agent subject (not the method) as the deny subject, attributed
+	// to the agent; an empty subject under an estate stop falls back to system.
+	u.rec.record(ctx, u.tenant, stopID, "mcp-forward", subject, subject)
+	// A stop is a policy block AFTER the claim anchored: settlement state
+	// "blocked": the effect was stopped, nothing reached the upstream.
+	return mcpc.DispatchBlocked, fmt.Errorf("mcp gateway: kill switch active (%s); the forward is denied until a dual-control re-enable", stopID.String())
 }
 
 type killSwitchSubscriptionUpstream struct {

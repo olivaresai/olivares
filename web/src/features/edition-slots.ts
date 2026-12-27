@@ -360,7 +360,7 @@ export interface EditionSlots {
   }
   /** The local tool's managed files (R7, Engineer). */
   readonly PermissionsManagedFiles?: ComponentType
-  /** Fleet publication, revisions and workstation distribution are Business (R24). The surface
+  /** Fleet publication and workstation distribution are Business (R24). The surface
    *  is a managed file of the tool (claude-policy/schema PolicySurface, written out here because
    *  this Community file cannot import the Engineer folder; a slot fill typed with a different
    *  set does not compile). */
@@ -369,9 +369,6 @@ export interface EditionSlots {
       surface: 'managed-settings' | 'hooks' | 'managed-mcp' | 'sandbox'
       content: string
       invalid: boolean
-    }>
-    readonly Versions: ComponentType<{
-      surface: 'managed-settings' | 'hooks' | 'managed-mcp' | 'sandbox'
     }>
     readonly Distribution: ComponentType<{
       surface: 'managed-settings' | 'hooks' | 'managed-mcp' | 'sandbox'
@@ -469,6 +466,9 @@ export interface EditionSlots {
     foldersFailed?: FoldersFailed
     onClose: () => void
   }>
+  /** People › Roles (P5, Engineer): who has the helpdesk, below Olivares AI Business, whose
+   * ready-made and custom roles are drawn instead. */
+  readonly HelpdeskSection?: ComponentType<{ canAdmin: boolean }>
 }
 
 /** A failed read of the folders, as a form that offers them shows it. */

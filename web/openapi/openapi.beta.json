@@ -2108,6 +2108,9 @@
                           "driver": {
                             "type": "string"
                           },
+                          "organization": {
+                            "type": "boolean"
+                          },
                           "version": {
                             "maxLength": 128,
                             "type": "string"
@@ -2132,7 +2135,7 @@
                 }
               }
             },
-            "description": "Stored workspace and agent version selections"
+            "description": "Stored version selections"
           },
           "400": {
             "content": {
@@ -2219,7 +2222,7 @@
         "x-stability": "beta"
       },
       "put": {
-        "description": "Saves or clears a version selection for a tenant's workspace or agent.",
+        "description": "Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -2233,6 +2236,9 @@
                   },
                   "driver": {
                     "type": "string"
+                  },
+                  "organization": {
+                    "type": "boolean"
                   },
                   "tenant_id": {
                     "format": "uuid",
@@ -2356,7 +2362,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Saves or clears a version selection for a tenant's workspace or agent.",
+        "summary": "Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.",
         "x-olivares-request-body-disposition": "schema-published",
         "x-olivares-scope": "system",
         "x-required-permission": "system:admin",
@@ -7748,6 +7754,9 @@
                           },
                           "type": "array"
                         },
+                        "closed_by_restart": {
+                          "type": "boolean"
+                        },
                         "consumed": {
                           "type": "boolean"
                         },
@@ -7762,6 +7771,9 @@
                         },
                         "escalated": {
                           "type": "boolean"
+                        },
+                        "escalated_to": {
+                          "type": "string"
                         },
                         "expires_at": {
                           "type": "string"
@@ -8308,6 +8320,9 @@
                           },
                           "type": "array"
                         },
+                        "closed_by_restart": {
+                          "type": "boolean"
+                        },
                         "consumed": {
                           "type": "boolean"
                         },
@@ -8322,6 +8337,9 @@
                         },
                         "escalated": {
                           "type": "boolean"
+                        },
+                        "escalated_to": {
+                          "type": "string"
                         },
                         "expires_at": {
                           "type": "string"
@@ -9256,6 +9274,11 @@
                                 "minimum": 0,
                                 "type": "integer"
                               },
+                              "fallback_group": {
+                                "description": "Olivares AI Business. The directory group, by its id or its name, asked to decide a request nobody has decided once escalate_in_seconds have passed.",
+                                "maxLength": 128,
+                                "type": "string"
+                              },
                               "match": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -10014,6 +10037,11 @@
                                 "maximum": 31536000,
                                 "minimum": 0,
                                 "type": "integer"
+                              },
+                              "fallback_group": {
+                                "description": "Olivares AI Business. The directory group, by its id or its name, asked to decide a request nobody has decided once escalate_in_seconds have passed.",
+                                "maxLength": 128,
+                                "type": "string"
                               },
                               "match": {
                                 "additionalProperties": false,
@@ -11650,7 +11678,7 @@
         "x-stability": "beta"
       },
       "put": {
-        "description": "Replaces one permission group; the caller must be a tenant admin and every permission is validated. Requires Olivares AI Business; Community returns 501.",
+        "description": "Replaces one permission group; the caller must be a tenant admin and every permission is validated; a signed-in person also needs the administrative step-up. Requires Olivares AI Business; Community returns 501.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -12651,7 +12679,7 @@
         "x-stability": "beta"
       },
       "put": {
-        "description": "Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together. Requires Olivares AI Business; Community returns 501.",
+        "description": "Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together; a signed-in person also needs the administrative step-up. Requires Olivares AI Business; Community returns 501.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -14605,6 +14633,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -14627,6 +14658,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -14928,6 +14962,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -14950,6 +14987,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -16741,6 +16781,24 @@
                           "mode": {
                             "type": "string"
                           },
+                          "model_ref": {
+                            "type": "string"
+                          },
+                          "posture": {
+                            "type": "string"
+                          },
+                          "previous_model_ref": {
+                            "type": "string"
+                          },
+                          "previous_posture": {
+                            "type": "string"
+                          },
+                          "previous_project": {
+                            "type": "string"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
                           "resource_ref": {
                             "type": "string"
                           },
@@ -17179,6 +17237,24 @@
                           "mode": {
                             "type": "string"
                           },
+                          "model_ref": {
+                            "type": "string"
+                          },
+                          "posture": {
+                            "type": "string"
+                          },
+                          "previous_model_ref": {
+                            "type": "string"
+                          },
+                          "previous_posture": {
+                            "type": "string"
+                          },
+                          "previous_project": {
+                            "type": "string"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
                           "resource_ref": {
                             "type": "string"
                           },
@@ -17297,7 +17373,7 @@
     },
     "/v1/m/sessions/network-folders": {
       "get": {
-        "description": "Lists stored network folders registered in the caller's tenant.",
+        "description": "Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out. helper_available says whether this server mounts a network folder itself.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -17400,14 +17476,14 @@
             "browserSession": []
           }
         ],
-        "summary": "Lists stored network folders registered in the caller's tenant.",
+        "summary": "Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out.",
         "x-required-permission": "sessions:workspace:read",
         "x-stability": "beta"
       }
     },
     "/v1/m/sessions/network-folders/{name}": {
       "delete": {
-        "description": "Removes a registered network folder record by name in the caller's tenant.",
+        "description": "Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -17426,6 +17502,33 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "true removes the folder although sessions run in it; without it the answer is 409.",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "true keeps the folder registered; without it its registration is removed too.",
+            "in": "query",
+            "name": "keep_workspace",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "true says the host no longer mounts the folder, so the server does not unmount it.",
+            "in": "query",
+            "name": "host_handled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -17519,13 +17622,13 @@
             "browserSession": []
           }
         ],
-        "summary": "Removes a registered network folder record by name in the caller's tenant.",
+        "summary": "Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.",
         "x-olivares-request-body-disposition": "bodyless",
         "x-required-permission": "sessions:workspace:admin",
         "x-stability": "beta"
       },
       "get": {
-        "description": "Returns one registered network folder by name in the caller's tenant.",
+        "description": "Returns one network folder of the caller's organization by name, with the number of sessions working in it.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -17637,7 +17740,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Returns one registered network folder by name in the caller's tenant.",
+        "summary": "Returns one network folder of the caller's organization by name, with the number of sessions working in it.",
         "x-required-permission": "sessions:workspace:read",
         "x-stability": "beta"
       }
@@ -17909,6 +18012,35 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the bindings of this profile.",
+            "in": "query",
+            "name": "profile_ref",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -22161,7 +22293,7 @@
                 }
               }
             },
-            "description": "The stored restriction of the organization's providers reached only by the people they were assigned to: whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom"
+            "description": "The stored restriction of the legacy tenant-wide provider assignment row (provider access is now decided per key, profile and tool from stored bindings, so this preview lists nothing to open and lifting clears any legacy row left from an earlier release): whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom"
           },
           "400": {
             "content": {
@@ -22259,7 +22391,7 @@
     },
     "/v1/m/sessions/restrictions/providers/lift": {
       "post": {
-        "description": "Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "description": "Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -22442,7 +22574,7 @@
                 }
               }
             },
-            "description": "The restriction of the organization's providers reached only by the people they were assigned to is lifted below Olivares AI Business; the audit log records it under the administrator"
+            "description": "The restriction of the legacy tenant-wide provider assignment row (provider access is now decided per key, profile and tool from stored bindings, so this preview lists nothing to open and lifting clears any legacy row left from an earlier release) is lifted below Olivares AI Business; the audit log records it under the administrator"
           },
           "400": {
             "content": {
@@ -22533,7 +22665,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "summary": "Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.",
         "x-olivares-request-body-disposition": "schema-published",
         "x-required-permission": "sessions:profile:admin",
         "x-stability": "beta"
@@ -23634,6 +23766,24 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "The https address of the GitHub issue or pull request.",
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The registered folder whose approved repository binding reads it.",
+            "in": "query",
+            "name": "workspace_ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -23767,6 +23917,33 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the rows of this external session id that name no provider profile.",
+            "in": "query",
+            "name": "ref",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this row of GET /live; 404 when the caller reads no such row.",
+            "in": "query",
+            "name": "live_ref",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the rows of this session of GET /runs; 404 when the caller reads no such session. The stream ends when the session does.",
+            "in": "query",
+            "name": "run_ref",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }

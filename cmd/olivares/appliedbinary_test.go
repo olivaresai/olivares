@@ -535,7 +535,7 @@ func TestAppliedProbeTarget(t *testing.T) {
 			if tc.wantSlot {
 				want = appliedBinaryPath(dataDir)
 			}
-			if got := appliedProbeTarget(dataDir, tc.pub, image); got != want {
+			if got := probedPath(appliedProbeTarget(dataDir, tc.pub, image)); got != want {
 				t.Fatalf("appliedProbeTarget = %q, want %q", got, want)
 			}
 		})
@@ -1060,7 +1060,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	version = "1.0.0"
 	t.Cleanup(func() { version = oldVer })
 
-	if got := appliedProbeTargetWithKeys(dataDir, stablePub, nightlyPub, image); got != slot {
+	if got := probedPath(appliedProbeTargetWithKeys(dataDir, stablePub, nightlyPub, image)); got != slot {
 		t.Fatalf("appliedProbeTargetWithKeys(1.0.0 image, nightly.1 applied) = %q, want %q", got, slot)
 	}
 
@@ -1125,4 +1125,17 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "ignoring the applied release") {
 		t.Fatalf("nightly manifest signed by stable key MUST be ignored: code=%d execed=%q stderr=%q", code, execed, stderr.String())
 	}
+}
+
+// probedPath is the path of an appliedProbeTarget, whose open file it closes: held exactly when it is
+// the applied binary.
+func probedPath(target string, held *os.File) string {
+	if held == nil {
+		return target
+	}
+	defer func() { _ = held.Close() }()
+	if filepath.Base(filepath.Dir(target)) != appliedDirName {
+		return "held, and not the applied binary: " + target
+	}
+	return target
 }

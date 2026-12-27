@@ -66,6 +66,9 @@ type OnboardInput struct {
 	Password string
 	// Invite selects invite mode (mint a single-use token) instead of a password.
 	Invite bool
+	// Link says that the invitation's token goes to the actor's own screen, and not to the
+	// invitee's mail.
+	Link bool
 }
 
 // OnboardResult is the outcome of OnboardMember.
@@ -122,7 +125,7 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 		inviteCred   Credential
 	)
 	if !in.Invite {
-		h, err := HashPassword(in.Password)
+		h, err := hashPassword(ctx, in.Password)
 		if err != nil {
 			return OnboardResult{}, err
 		}
@@ -157,7 +160,7 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			if err != nil {
 				return err
 			}
-			member, custodian, err := joinOrConsent(ctx, as, u, tenant)
+			member, custodian, err := joinOrReadmit(ctx, as, actor, u, tenant)
 			if err != nil {
 				return err
 			}
@@ -186,6 +189,11 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 				// invitation through which the person chooses her own. One that signs
 				// in through the organization's single sign-on comes back to that
 				// sign-on alone, with no link to set a password.
+				if u.SsoSubject == "" && (!in.Invite || in.Link) {
+					if err := checkDirectoryPerson(actor, tenant, u, actGiveWayIn); err != nil {
+						return err
+					}
+				}
 				u, m, err := readmitWithPassword(ctx, as, actor, u, tenant, in.Role, "", passwordHash)
 				if err != nil {
 					return err
@@ -233,7 +241,7 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			}
 		}
 		// Onboarding grants a tenant-wide membership (no workspace confinement).
-		m, act, err := grantMembershipTx(ctx, as, actor, res.User.ID, tenant, in.Role, model.ID(""))
+		m, act, err := grantMembershipTx(ctx, as, actor, res.User, tenant, in.Role, model.ID(""))
 		if err != nil {
 			return err
 		}
@@ -243,6 +251,7 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 	if err != nil {
 		return OnboardResult{}, err
 	}
+	a.forgetPasskeys(res.User.ID)
 	// The organization reads who was added to it on its own ledger, as for any grant.
 	if !res.Membership.ID.IsZero() {
 		a.recordMembership(ctx, actor, res.Membership, action)
@@ -321,7 +330,7 @@ func (a *Authenticator) AcceptInvite(ctx context.Context, token, password, ip st
 	// The invitation proves identity before password-policy evaluation. Hashing is
 	// outside the write transaction, like password Login, and invalid tokens never
 	// reach it. Both decisive records are revalidated before their first mutation.
-	hash, err := HashPassword(password)
+	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return "", model.AuthSession{}, err
 	}
@@ -495,8 +504,10 @@ func (a *Authenticator) ListPendingInvites(ctx context.Context, tenant model.Ten
 
 // ResendInvite rotates a pending invitation's secret and restarts its expiry,
 // so only the new token redeems it. It returns the invitation and the new token
-// for its one path (see OnboardResult.InviteToken).
-func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID) (model.UserInvite, string, error) {
+// for its one path (see OnboardResult.InviteToken): with toActor the actor's own
+// screen, which takes the ceiling of the invited person (checkInvitedCeiling),
+// else the invitee's mail.
+func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID, toActor bool) (model.UserInvite, string, error) {
 	cred, err := NewCredential(PrefixInvite)
 	if err != nil {
 		return model.UserInvite{}, "", err
@@ -517,6 +528,11 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 		if inv.AcceptedAt != nil {
 			return ErrInviteInvalid
 		}
+		if toActor {
+			if err := checkInvitedCeiling(ctx, as, actor, inv); err != nil {
+				return err
+			}
+		}
 		inv.Selector, inv.SecretHash = cred.Selector, cred.SecretHash
 		policy, err := invitationPolicyIn(ctx, as)
 		if err != nil {
@@ -532,6 +548,33 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 		return model.UserInvite{}, "", err
 	}
 	return out, cred.Token, nil
+}
+
+// checkInvitedCeiling refuses actor the link of a person above their role, or of a person
+// of the directory unless actor is an owner: whoever holds it chooses the account's
+// password and signs in as that person. The role is the one the person has now, which can
+// have changed since the invitation gave it. An actor confined to a workspace gets no link,
+// as in OnboardMember: the HTTP PEP refuses the request already, this is the service-layer
+// backstop.
+func checkInvitedCeiling(ctx context.Context, as store.AuthScope, actor Principal, inv model.UserInvite) error {
+	if _, confined := actor.ConfinedWorkspaceIn(inv.TargetTenantID); confined {
+		return ErrWorkspaceConfined
+	}
+	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
+	if err != nil {
+		return err
+	}
+	if len(users) == 0 {
+		return ErrInviteInvalid // as at its redemption (pendingInvite): it is nobody's
+	}
+	grants, _, _, err := loadGrants(ctx, as, users[0].ID, users[0].IsSuperadmin)
+	if err != nil {
+		return err
+	}
+	if err := checkPersonCeiling(actor, inv.TargetTenantID, grants[inv.TargetTenantID], actNewLink); err != nil {
+		return err
+	}
+	return checkDirectoryPerson(actor, inv.TargetTenantID, users[0], actNewLink)
 }
 
 // RevokeInvite deletes a pending invitation. It is bound to tenant so a caller

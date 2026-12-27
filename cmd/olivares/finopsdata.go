@@ -12,8 +12,9 @@ import (
 )
 
 // finopsData is the composition-root-only extension FinOps needs for preventive
-// user_group budgets: tenant spend reads still go through ModuleData, while group
-// membership fan-out can read the auth partition through Store.AuthView.
+// user_group budgets and for the limits of an API token's person: tenant spend reads
+// still go through ModuleData, while who is in a group and whose a token is are read
+// in the auth partition through Store.AuthView.
 type finopsData struct {
 	api.ModuleData
 	st store.Store

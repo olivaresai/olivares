@@ -1192,7 +1192,7 @@ export function WorkSurface({
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className="group/surface relative flex min-h-0 min-w-0 flex-1 flex-col"
       data-testid={embedded ? undefined : 'work-surface'}
     >
       {listHeader}
@@ -1212,6 +1212,11 @@ export function WorkSurface({
           detailsBeside
             ? 'grid-cols-[minmax(0,1fr)_min(var(--ctx-w),35%)]'
             : 'grid-cols-1',
+          // Under a terminal that covers the session (terminal-drawer.tsx) nothing is seen,
+          // pressed or focused, and the conversation keeps its size and scroll position.
+          split && address.pane === 'beside'
+            ? 'min-[1280px]:group-has-[[data-covers]]/surface:invisible'
+            : 'group-has-[[data-covers]]/surface:invisible',
         )}
       >
         <div className={cn('flex min-h-0 min-w-0 flex-col overflow-clip')}>

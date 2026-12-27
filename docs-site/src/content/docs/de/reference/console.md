@@ -77,7 +77,7 @@ Einstellungen.
 
 <!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-Die Konsole veröffentlicht **73 Routen**. Jede steht mit der erforderlichen
+Die Konsole veröffentlicht **74 Routen**. Jede steht mit der erforderlichen
 Berechtigung und der vom Hilfe-Link geöffneten Referenzseite in den Tabellen unten.
 Ein Bildschirm mit der Markierung Engineer oder Business gehört zu dieser Edition und zu den
 Editionen darüber; eine Community-Konsole beantwortet seine Adresse, indem sie die Edition nennt.
@@ -135,6 +135,7 @@ Editionen darüber; eine Community-Konsole beantwortet seine Adresse, indem sie 
 | Neuer Kanal · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | Einen Kanal erstellen und festlegen, wer ihn nutzen darf | `sessions:channel:write` | [reference/modules/ii-sessions](/de/reference/modules/ii-sessions/) |
 | Protokollbindungen · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | Agenten mit anderen Agenten und mit MCP-Servern verbinden und sehen, ob jede Verbindung funktioniert | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/de/reference/modules/ii-sessions/) |
 | Cockpit · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | Ihre laufenden Sitzungen auf einen Blick, zuerst die, die Sie brauchen | `sessions:run:read` | [reference/modules/ii-sessions](/de/reference/modules/ii-sessions/) |
+| Sitzungszeitpläne · **[Engineer](https://olivares.ai/pricing)** | `/sessions/schedules` | Sitzungen, die in einem Takt im Namen ihres Eigentümers starten, und warum ein Start abgelehnt wurde | `sessions:schedule:read` | [reference/modules/ii-sessions](/de/reference/modules/ii-sessions/) |
 | Work · **[Engineer](https://olivares.ai/pricing)** | `/work` | Gemeinsame Arbeit: Einheiten, Abhängigkeiten, Abnahme und Entscheidungen | `sessions:work:read` | [reference/modules/ii-sessions](/de/reference/modules/ii-sessions/) |
 
 ### Automatisierung
@@ -181,7 +182,7 @@ Editionen darüber; eine Community-Konsole beantwortet seine Adresse, indem sie 
 | Reichweite · **[Engineer](https://olivares.ai/pricing)** | `/reach` | Sehen Sie, welche Ziele jedes Werkzeug erreichen kann und welche auf Genehmigung warten. | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | Aufbewahrung · **[Business](https://olivares.ai/pricing)** | `/retention` | Wie lange jede Datenklasse aufbewahrt wird, der Lauf, der das umsetzt, und seine versiegelten Zertifikate | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | Budgets · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | Verbrauch gegenüber jedem gespeicherten Limit. Reservierte Kapazität wird auf das Limit angerechnet. | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
-| Nutzung · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Die offiziellen 5-Stunden- und Wochenlimits jedes Kontos, das nächste zuerst, und die Tokens und Kosten von heute. | `sessions:account:read` | [reference/console](/de/reference/console/) |
+| Nutzung · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Was Sitzungen an den gewählten Tagen verbraucht haben, neben den 5-Stunden- und Wochenlimits jedes Kontos. | `sessions:run:read` | [reference/console](/de/reference/console/) |
 
 ### System & Einstellungen
 

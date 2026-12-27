@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -162,7 +163,7 @@ func (m *Module) handleCreateProviderAccount(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		if err := m.refuseOwnedRecordBinding(r.Context(), mc, addressed, ""); err != nil {
-			if err == ErrProfileNotAssigned {
+			if errors.Is(err, ErrProfileNotAssigned) {
 				writeRunErr(w, r, ErrProviderRecordNotFound)
 				return
 			}
@@ -171,6 +172,17 @@ func (m *Module) handleCreateProviderAccount(w http.ResponseWriter, r *http.Requ
 		}
 		recordRef = addressed
 		shared = body.Shared == nil || *body.Shared
+		if shared {
+			rec, gerr := m.GetProviderRecord(r.Context(), mc.Tenant, recordRef)
+			if gerr != nil {
+				writeRunErr(w, r, gerr)
+				return
+			}
+			if rec.OwnerRef == "" && rec.OwnerAccountRef == "" && !rec.Shared {
+				writeRunErr(w, r, conflictErr("cannot create a shared account on an unshared organization provider; share the provider key first or pass shared: false"))
+				return
+			}
+		}
 	} else {
 		if err := m.requireNamedTool(r.Context(), mc, body.Driver); err != nil {
 			writeRunErr(w, r, err)

@@ -186,8 +186,8 @@ func tokensIssueCmd(client bootstrapClient) *cobra.Command {
 				if err != nil {
 					return redactCoded(err, client.flags.effectiveToken())
 				}
-				if strings.TrimSpace(resolved.Tenant) == "" {
-					return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+				if resolved, err = client.flags.target(cmd, resolved); err != nil {
+					return err
 				}
 				body["tenant"] = resolved.Tenant
 			}

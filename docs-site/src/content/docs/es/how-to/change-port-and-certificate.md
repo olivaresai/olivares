@@ -177,6 +177,13 @@ exactamente las cabeceras que fija este archivo. En el servidor:
    activa esta opción solo si el aislamiento de red o las reglas de acceso
    permiten que únicamente nginx se conecte al puerto.
 
+Si el inicio de sesión dice que este servidor no confía en el proxy inverso, el log del servidor
+nombra la dirección desde la que se conecta el proxy. Añádela a `OLIVARES_LOGIN_TRUSTED_PROXIES` y
+reinicia el servidor.
+
+Un proxy en un contenedor también puede conectarse al servidor por HTTP sin cifrar: consulta
+[El proxy se ejecuta en un contenedor](/es/how-to/docker-deployment/#el-proxy-se-ejecuta-en-un-contenedor).
+
 No cambies el puerto del servidor cuando hay un proxy delante: cambia el proxy.
 
 ## Si la consola deja de responder

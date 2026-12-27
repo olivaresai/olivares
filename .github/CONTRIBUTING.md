@@ -1,7 +1,8 @@
 # Contributing to Olivares AI
 
-Olivares AI is in beta; the architecture, data model, SDK and API are still stabilizing.
-Discuss non-trivial changes in an issue before sending a pull request.
+Olivares AI does not break its users: commands, exit codes, API routes, configuration and stored
+data stay compatible from one version to the next. Discuss a change that is not trivial in an issue
+before you send a pull request.
 
 ## Development setup
 
@@ -44,7 +45,9 @@ of `NOT_RELEASES` in `scripts/check-release-version.sh` names what it versions.
 In Markdown documentation, a bare `N.N` with no release word near it (release,
 version, tag, the product's name, in any locale) is a measurement or a label, not
 a release claim; any other file, and anything under `deploy/`, `packaging/` or
-`operator/`, is judged by the number alone.
+`operator/`, is judged by the number alone. A number that no release of ours has
+or could next have (today, one above 1.x that is not 2.0) is another project's
+and needs nothing, unless the text gives it to the product.
 Attach `<!-- release-fixed -->` immediately after a fixed historical version
 (such as a deprecation date); it stays fixed and must not exceed the release
 baseline. The annotation applies only to that token, not to other versions on

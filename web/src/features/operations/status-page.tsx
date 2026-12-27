@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import {
+  isFault,
   operationsApi,
   operationsKeys,
   type ComponentStatus,
@@ -39,7 +40,17 @@ export function StatusPage() {
   // No answer is NOT an answer. Until /status replies, the banner claims
   // nothing: defaulting to 'operational' painted "All Systems Operational" over
   // an engine the console could not even reach.
-  const overallStatus = data?.status
+  // The server's own verdict leaves out what it watches, so an agent or an MCP server that
+  // is down is said here: "all systems operational" over a red row would be false.
+  const name = (c: ComponentStatusDTO) =>
+    t(`statusPage.component.${c.name}`, { defaultValue: c.name })
+  const watchedFaults =
+    data && !isFault({ name: 'server', status: data.status })
+      ? data.components.filter(
+          (c) => c.open_incidents !== undefined && isFault(c),
+        )
+      : []
+  const overallStatus = watchedFaults.length > 0 ? 'degraded' : data?.status
 
   return (
     // The shell every public single-card page uses: its `main` landmark and skip link (this
@@ -81,7 +92,11 @@ export function StatusPage() {
                 className="mx-auto mb-2 size-8"
               />
               <div className="font-display text-title">
-                {overallStatus ? (
+                {watchedFaults.length > 0 ? (
+                  t('status.attention', {
+                    list: watchedFaults.map(name).join(', '),
+                  })
+                ) : overallStatus ? (
                   t(`statusPage.overall.${overallStatus}`)
                 ) : query.isLoading ? (
                   <span className="mx-auto block h-5 w-48 rounded bg-muted" />
@@ -148,6 +163,11 @@ function ComponentRow({ component }: { component: ComponentStatusDTO }) {
         {t(`statusPage.component.${component.name}`, {
           defaultValue: component.name,
         })}
+        {!!component.open_incidents && (
+          <span className="block text-caption font-normal text-muted-foreground">
+            {t('statusPage.openIncidents', { count: component.open_incidents })}
+          </span>
+        )}
       </span>
       <div className="flex items-center gap-2">
         <StatusIcon status={component.status} className="size-4" />

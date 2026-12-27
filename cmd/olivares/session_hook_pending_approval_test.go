@@ -25,13 +25,32 @@ type approvalProjectionProcess struct {
 	output chan sessions.OutputFrame
 	done   chan struct{}
 	once   sync.Once
+	// answering is held while Send writes to output, so Stop does not close it meanwhile.
+	answering sync.Mutex
 }
 
-func (p *approvalProjectionProcess) Send(ctx context.Context, _ []byte) error { return ctx.Err() }
-func (p *approvalProjectionProcess) Output() <-chan sessions.OutputFrame      { return p.output }
-func (p *approvalProjectionProcess) Wait() (int, error)                       { <-p.done; return 0, nil }
+// Send confirms the registration of the engine's hooks and gives no answer to anything else.
+func (p *approvalProjectionProcess) Send(ctx context.Context, line []byte) error {
+	if answer := claudeConfirmation(line); answer != nil {
+		p.answering.Lock()
+		defer p.answering.Unlock()
+		select {
+		case <-p.done:
+		default:
+			p.output <- sessions.OutputFrame{Stream: "stdout", Data: answer}
+		}
+	}
+	return ctx.Err()
+}
+func (p *approvalProjectionProcess) Output() <-chan sessions.OutputFrame { return p.output }
+func (p *approvalProjectionProcess) Wait() (int, error)                  { <-p.done; return 0, nil }
 func (p *approvalProjectionProcess) Stop(context.Context) error {
-	p.once.Do(func() { close(p.output); close(p.done) })
+	p.once.Do(func() {
+		p.answering.Lock()
+		defer p.answering.Unlock()
+		close(p.output)
+		close(p.done)
+	})
 	return nil
 }
 func (p *approvalProjectionProcess) PID() int { return 0 }
@@ -55,12 +74,14 @@ func (g approvalProjectionLaunchGate) Authorize(ctx context.Context, tenant mode
 // and session projection are the production implementations.
 func TestSessionToolApprovalAppearsAndClearsOnTerminalWait(t *testing.T) {
 	for _, family := range []string{"claude", "provider"} {
-		for _, outcome := range []string{"approve", "reject", "cancel"} {
+		for _, outcome := range []string{"approve", "reject", "cancel", "restart"} {
 			t.Run(family+"/"+outcome, func(t *testing.T) {
 				h := newHarness(t)
 				tenant := model.TenantID(h.tenantA)
 				m := h.set.sessions
 				sessions.WithRunner(approvalProjectionRunner{})(m)
+				h.set.sessionDependencies.CutSessionApprovals = h.set.gov.CutSessionApprovals // as wireSessionGovernance binds them
+				h.set.sessionDependencies.CutApproval = h.set.gov.CutApproval
 				m.UseExecutionEnvironmentRef("pending-approval-test")
 				credentials := newSessionHookCredentials(h.authr, h.st, m, h.set.gov)
 				var token string
@@ -210,6 +231,8 @@ func TestSessionToolApprovalAppearsAndClearsOnTerminalWait(t *testing.T) {
 				}
 				if outcome == "cancel" {
 					cancel()
+				} else if outcome == "restart" {
+					m.BeginStop(t.Context())
 				} else if code, _ := h.req(http.MethodPost, "/v1/m/governance/approvals/"+ref+"/decisions", h.adminToken, h.tenantA, map[string]any{"decision": outcome, "note": "use pnpm instead"}); code != http.StatusCreated && code != http.StatusOK {
 					t.Fatalf("decision=%d", code)
 				}
@@ -226,8 +249,22 @@ func TestSessionToolApprovalAppearsAndClearsOnTerminalWait(t *testing.T) {
 						t.Fatalf("the approved call did not spend its approval: %+v %v", again, err)
 					}
 				}
+				if outcome == "restart" {
+					// The request the approver had open says what closed it, and a late approval
+					// answers that; the call it was for was refused.
+					var closed map[string]any
+					if code := h.reqInto(http.MethodGet, "/v1/m/governance/approvals/"+ref, h.adminToken, h.tenantA, nil, &closed); code != http.StatusOK || closed["status"] != "canceled" || closed["closed_by_restart"] != true {
+						t.Fatalf("request after the restart=%d %v", code, closed)
+					}
+					if code, body := h.req(http.MethodPost, "/v1/m/governance/approvals/"+ref+"/decisions", h.adminToken, h.tenantA, map[string]any{"decision": "approve"}); code != http.StatusConflict || !bytes.Contains(body, []byte("the server restarted while this request waited")) {
+						t.Fatalf("late approval=%d %s", code, body)
+					}
+					if bytes.Contains(rec.Body.Bytes(), []byte(`"allow"`)) {
+						t.Fatalf("the restart let the call run: %s", rec.Body.String())
+					}
+				}
 				if family == "provider" {
-					if providerAnswer.Allow != (outcome == "approve") || providerErr != nil && outcome != "cancel" {
+					if providerAnswer.Allow != (outcome == "approve") || providerErr != nil && outcome != "cancel" && outcome != "restart" {
 						t.Fatalf("provider answer=%+v err=%v outcome=%s", providerAnswer, providerErr, outcome)
 					}
 					if outcome == "reject" && providerAnswer.Reason != "human review rejected" {
@@ -251,6 +288,9 @@ func TestSessionToolApprovalAppearsAndClearsOnTerminalWait(t *testing.T) {
 				}[outcome]
 				if outcome == "approve" {
 					want = "allow"
+				}
+				if outcome == "restart" {
+					reason = reply.HookSpecificOutput.Reason
 				}
 				if reply.HookSpecificOutput.Decision != want || reply.HookSpecificOutput.Reason != reason {
 					t.Fatalf("decision=%s %q, want=%s %q", reply.HookSpecificOutput.Decision, reply.HookSpecificOutput.Reason, want, reason)

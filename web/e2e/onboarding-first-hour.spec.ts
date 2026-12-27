@@ -131,8 +131,8 @@ test('first hour: the setup wizard asks only for what the first session needs', 
   const main = page.getByRole('main')
   await expect(main.getByText('0 of 3 done')).toBeVisible()
   await expect(main.getByRole('heading', { level: 2 })).toHaveText([
-    'Install an agent tool',
-    'Sign it in',
+    'Install an AI tool',
+    'Sign in to it',
     'Start a session',
     'Next, when you need them',
   ])
@@ -141,7 +141,7 @@ test('first hour: the setup wizard asks only for what the first session needs', 
   )
 
   // A key or a local model is offered before any install.
-  const install = main.getByRole('region', { name: 'Install an agent tool' })
+  const install = main.getByRole('region', { name: 'Install an AI tool' })
   await expect(
     install.getByRole('link', { name: 'Add an API key' }),
   ).toHaveAttribute(

@@ -24,6 +24,8 @@ Benutzer, ist also kein Übernahmeweg. Die Engine gibt einen Token nur dort aus,
 kein Log ist, das andere Konten lesen: im Terminal oder im Container-Log bei Docker/Kubernetes.
 Unter systemd ist ihre Ausgabe das Journal, das die Gruppen `adm` und `wheel` lesen; dort gibt
 sie keinen aus, und ihr Startfenster nennt den Befehl oben.
+Wie Sie den Token stattdessen selbst wählen, steht unter
+[Das Setup-Token wählen](/de/how-to/docker-deployment/#das-setup-token-wählen).
 
 ### Setup antwortet mit `setup_token_unreadable` (HTTP 503)
 
@@ -44,6 +46,24 @@ sudo olivares first-boot --data-dir /var/lib/olivares --new-token
 In diesem Datenverzeichnis existieren bereits Benutzer — Sie befinden sich nicht im ersten
 Start. Melden Sie sich entweder mit dem vorhandenen Administrator an oder verwenden Sie für
 einen wirklich frischen Start ein frisches `--data-dir`.
+
+### Die Anmeldung meldet, dass der Server dem Reverse-Proxy nicht vertraut
+
+Der Proxy verbindet sich von einer Adresse, die der Server nicht kennt; der Server kann daher nicht
+bestätigen, dass die Anfrage von seiner eigenen Konsole kommt. Das Log des Servers nennt die Adresse
+in der Zeile, die mit `refused a request of this server's console` beginnt. Gehört die Adresse zu
+Ihrem Proxy, fügen Sie sie zu `OLIVARES_LOGIN_TRUSTED_PROXIES` hinzu (zum Beispiel `127.0.0.1/32`)
+und starten Sie den Server neu.
+
+Meldet die Seite, dass der Proxy die im Browser geöffnete Adresse nicht weitergegeben hat, stellen
+Sie den Proxy so ein, dass er sie in `X-Forwarded-Proto` und `X-Forwarded-Host` sendet, wie unter
+[Hinter einem Reverse Proxy](/de/how-to/change-port-and-certificate/#hinter-einem-reverse-proxy).
+
+### Im Container startet ein Terminal oder eine Tool-Sitzung nicht
+
+Der Container wurde ohne eine Option gestartet, die eine Sitzung braucht. Die Ablehnung nennt sie,
+und [Wenn Terminals und Tool-Sitzungen nicht starten](/de/how-to/docker-deployment/#wenn-terminals-und-tool-sitzungen-nicht-starten)
+sagt, was zu ändern ist.
 
 ### Die Engine warnt beim ersten Start vor Schlüsseln
 

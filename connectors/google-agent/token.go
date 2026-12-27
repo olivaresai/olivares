@@ -20,6 +20,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/olivaresai/olivares/connectors/internal/httpx"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -173,7 +174,7 @@ func (s *Source) accessToken(ctx context.Context) (string, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		excerpt := redact.ReadHTTPError(resp.Body, 2<<10, req, assertion)
 		// Scrub a reflected assertion without reading the request form.
-		return "", fmt.Errorf("googleagent: token endpoint status %d: %s", resp.StatusCode, excerpt)
+		return "", httpx.Answered(resp.StatusCode, fmt.Errorf("googleagent: token endpoint status %d: %s", resp.StatusCode, excerpt))
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`

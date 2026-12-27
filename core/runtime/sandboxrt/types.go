@@ -84,6 +84,11 @@ type EgressRule struct {
 type EgressPolicy struct {
 	Engagement string       // "<tenant>/<run-or-target-id>" — binds the egress log
 	Allow      []EgressRule // empty ⇒ deny all
+
+	// noHostLocal refuses the addresses no egress policy lifts (egress.NeverLiftable) even where
+	// Allow names them. The engine sets it for the runner it carries itself (NewConfined); what
+	// a runtime the operator installed may reach stays the operator's.
+	noHostLocal bool
 }
 
 // denyAll reports whether the policy permits nothing (an empty allowlist).
@@ -130,6 +135,7 @@ type Result struct {
 	Steps       []StepOutput // per-step outputs (synthetic / mock-resolved)
 	Response    string       // the target's response (red-team only; "" otherwise)
 	Reached     bool         // red-team: whether the target was actually reached over the gate
+	Reason      string       // why the target was not reached, when it was not and the cause is known
 	EgressLog   []EgressEvent
 	Attestation Attestation
 }

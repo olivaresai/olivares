@@ -59,12 +59,50 @@ type Mounts struct {
 	// read-only, in the child's mount namespace, applied in order before the other mounts
 	// (Pin, ReadOnly, ...). A program the child would run by Target's path runs Source.
 	Over []BindOver `json:",omitempty"`
+	// Own are regular files the child sees as copies of its own, each at its file's path. A program
+	// may set the mode of a file that is read-only for it before it runs it (npm does, for the
+	// programs of a package it links): the change works on the copy and stays there. Landlock
+	// decides what the child may write at that path, as for any other file.
+	Own []OwnCopy `json:",omitempty"`
+	// Rest, when set, makes everything the child may not write read-only (KeepRestReadOnly).
+	Rest *RestReadOnly `json:",omitempty"`
+}
+
+// RestReadOnly makes every mount of the child's namespace read-only except the paths it names, so
+// what the child may not write is read-only at every Landlock ABI, by the mounts as well as by
+// Landlock. A write there answers EROFS. It is applied before the other mounts.
+type RestReadOnly struct {
+	// Writable are the paths the child may write, with what is mounted inside them.
+	Writable []string `json:",omitempty"`
+	// Judged are the ones of Writable the caller judged (Policy.Folder, Policy.JudgedDirs): each is
+	// that very directory, or the child is not started.
+	Judged []ReadFile `json:",omitempty"`
+	// ReadOnly are paths kept read-only inside a writable one.
+	ReadOnly []string `json:",omitempty"`
+	// Files are trees kept as Mounts.ReadOnlyFiles keeps them, file by file.
+	Files []string `json:",omitempty"`
+	// OwnTempSource names the tmpfs of the launch's own /tmp and /var/tmp (Policy.OwnTempSource),
+	// which stays writable.
+	OwnTempSource string `json:",omitempty"`
+	// Unanswering are network mounts whose server did not answer when the child was started. They
+	// are left as they are: reaching them would wait for the server.
+	Unanswering []string `json:",omitempty"`
 }
 
 // BindOver binds the regular file Source onto the regular file Target, read-only.
 type BindOver struct {
 	Source string
 	Target string
+}
+
+// OwnCopy is a file of Mounts.Own.
+type OwnCopy struct {
+	// File is the file as the caller judged it (ReadFileOf): when another one is at its path, the
+	// child is not started.
+	File ReadFile
+	// In is a directory the child may write. The copy is made there, and its name is gone before
+	// the child starts: only the file's path leads to it.
+	In string
 }
 
 // DirIsolate is a directory tree whose sibling entries are removed from the child's mount
@@ -131,6 +169,15 @@ const (
 	// mountsCoverProbeArg covers the directory it names, as a run covers a folder of people's
 	// homes (ProbeCover): the directory is a real one, not the probe's own.
 	mountsCoverProbeArg = "--mounts-probe-cover-v1"
+
+	// mountsRestProbeArg makes the read-only mounts of a child (RestReadOnly), with the directory it
+	// names as what is to be kept read-only; the network mounts named after it are left as they are.
+	mountsRestProbeArg = "--mounts-probe-rest-v1"
+
+	// mountRefusedExit is that probe's exit code when it runs in its own user and mount namespace
+	// and the kernel answers the mount call itself with EPERM or EACCES. Every other failure exits
+	// with another code, or never starts the probe.
+	mountRefusedExit = 123
 )
 
 // ReadOnlyFilesLimit is the number of regular files a launch binds one by one

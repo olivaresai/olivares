@@ -32,21 +32,38 @@ const CMD_INSTALL = 'olivares license install olivares-license.key'
 const CMD_INSTALL_STDIN = 'olivares license install -'
 const CMD_VERIFY = 'olivares license verify "$(cat olivares-license.key)"'
 
-// Stage 2 one-command activation (prompts for key without echo; never passed on argv).
+// One-command activation (prompts for the key without echo; the key is never passed on argv). One command per
+// install kind, each under its translated label, so a command block still holds commands and nothing else.
 // The container line is one for Docker Compose and docker run: `olivares` is the container's name in the
 // documented Compose file (container_name) and docker run line, and `docker exec` runs from any folder.
-const V2_ACTIVATE_COMMANDS = [
-  'sudo olivares activate',
-  'docker exec -it olivares olivares activate',
-  'olivares activate',
-].join('\n')
+const V2_ACTIVATE_KINDS = [
+  { note: 'kindPackage', cmd: 'sudo olivares activate' },
+  { note: 'kindContainer', cmd: 'docker exec -it olivares olivares activate' },
+  { note: 'kindBinary', cmd: 'olivares activate' },
+]
+const V2_TRANSFER_COMMAND = 'sudo olivares activate --transfer'
 
-// Kubernetes (the Helm chart; the operator's ControlPlane names the same Secret in spec.activation): the key
-// goes into a Secret, and the engine activates from it at its next start and renews by itself.
-const V2_KUBERNETES_COMMANDS = [
-  'kubectl -n NAMESPACE create secret generic olivares-activation --from-file=activation-key=./activation-key.txt',
-  'helm upgrade RELEASE CHART -n NAMESPACE --reuse-values --set license.activationKeySecret=olivares-activation',
-].join('\n')
+// Where a buyer without a running server starts, and the guide for the installs the one command does not cover
+// (a 1.0.0 server, Kubernetes, Windows). They are public pages and permanent addresses, each with one page per
+// language: the English one at the root, the others under their language.
+const inLanguage = (c) => (c.$locale === 'en' ? '' : `${c.$locale}/`)
+const downloadPage = (c) => `https://olivares.ai/${inLanguage(c)}download`
+const pricingPage = (c) => `https://olivares.ai/${inLanguage(c)}pricing`
+const installGuide = (c) => `https://docs.olivares.ai/${inLanguage(c)}how-to/install-a-license/`
+
+// A restart puts a changed plan to work at once; without it the server follows at its next license renewal.
+const RESTART_KINDS = [
+  { note: 'kindPackage', cmd: 'sudo systemctl restart olivares' },
+  { note: 'kindContainer', cmd: 'docker restart olivares' },
+]
+
+/** One label and one command block for each install kind. */
+function commandKinds(copy, kinds) {
+  return kinds.flatMap((k) => [
+    { t: 'small', text: copy[k.note] },
+    { t: 'pre', text: k.cmd },
+  ])
+}
 
 // Activation commands for each supported install kind. Identifiers come from the issued credential.
 const CONNECT_IDS = '--business-id {{BUSINESS_ID}} --holder-id {{HOLDER_ID}} --license-id {{LICENSE_ID}}'
@@ -127,28 +144,12 @@ const MAGIC_LINK_MINUTES = '15'
 // The real fix is still to make incomplete download configuration a RETRYABLE
 // FULFILMENT FAILURE instead of an acknowledged delivery; that lives in
 // commercial/ and is owned there.
-function licenseBlocks(c, { download, portal, activate, v2 }) {
+function licenseBlocks(c, { download, portal, activate }) {
   return [
     { t: 'h1', text: activate ? c.license.headingActivate : c.license.heading },
     { t: 'p', text: c.license.greeting },
-    { t: 'p', text: v2 ? c.licenseV2.intro : c.license.intro },
+    { t: 'p', text: c.license.intro },
     { t: 'p', text: '{{EXPIRY_STATUS}}' },
-    ...(v2
-      ? [
-          { t: 'rule' },
-          { t: 'h2', text: c.licenseV2.keyHeading },
-          { t: 'p', text: c.licenseV2.keyOnceNote },
-          { t: 'pre', text: '{{ACTIVATION_KEY}}' },
-          { t: 'h2', text: c.licenseV2.consoleHeading },
-          { t: 'p', text: c.licenseV2.consoleNote },
-          { t: 'h2', text: c.licenseV2.terminalHeading },
-          { t: 'p', text: c.licenseV2.terminalNote },
-          { t: 'pre', text: V2_ACTIVATE_COMMANDS },
-          { t: 'small', text: c.licenseV2.stdinNote },
-          { t: 'p', text: c.licenseV2.kubernetesNote },
-          { t: 'pre', text: V2_KUBERNETES_COMMANDS },
-        ]
-      : []),
     { t: 'rule' },
     ...(download
       ? [
@@ -200,7 +201,7 @@ function licenseBlocks(c, { download, portal, activate, v2 }) {
         ]
       : []),
     { t: 'rule' },
-    ...(activate ? activationBlocks(c, v2) : [
+    ...(activate ? activationBlocks(c) : [
       { t: 'h2', text: c.license.installHeading },
       { t: 'p', text: c.license.installNote },
       { t: 'pre', text: CMD_INSTALL },
@@ -226,9 +227,9 @@ function licenseBlocks(c, { download, portal, activate, v2 }) {
 
 // Install, activate, keep activated: the three steps a self-serve key needs before its paid
 // capabilities open and to keep them open, then the same three commands for each install kind.
-function activationBlocks(c, v2 = false) {
+function activationBlocks(c) {
   return [
-    { t: 'h2', text: v2 ? c.licenseV2.legacyActivateHeading : c.license.activateHeading },
+    { t: 'h2', text: c.license.activateHeading },
     { t: 'p', text: c.license.stepInstall },
     { t: 'p', text: c.license.stepActivate },
     { t: 'p', text: c.license.stepKeep },
@@ -265,13 +266,6 @@ const LICENSE_SHAPES = [
   { id: 'licenseActivateNoPortal', download: true, portal: false, activate: true },
   { id: 'licenseActivateNoDownload', download: false, portal: true, activate: true },
   { id: 'licenseActivateNoDownloadNoPortal', download: false, portal: false, activate: true },
-  // Stage 2 one-key activation shapes: carry the shown-once OAI-... activation key,
-  // Web Console + one-command terminal instructions (never key on argv), and retain the
-  // legacy 1.0.0 CLI commands and attached olivares-license.key for backward compatibility.
-  { id: 'licenseActivateV2', download: true, portal: true, activate: true, v2: true },
-  { id: 'licenseActivateV2NoPortal', download: true, portal: false, activate: true, v2: true },
-  { id: 'licenseActivateV2NoDownload', download: false, portal: true, activate: true, v2: true },
-  { id: 'licenseActivateV2NoDownloadNoPortal', download: false, portal: false, activate: true, v2: true },
 ]
 
 function licenseVariants() {
@@ -291,16 +285,79 @@ function licenseVariants() {
   return out
 }
 
+// --- the purchase message of a key a server activates with -------------------
+//
+// ONE PURCHASE IS ONE MESSAGE: the key in the text, the license file attached for a 1.0.0 server, and
+// what to do first. The key is stored nowhere, so a second try carries a new key and says that only this one
+// works (`replaces`). Two axes, four finished templates, for the reason given above for the license shapes.
+const KEY_SHAPES = [
+  { id: 'licenseActivateV2', portal: true, replaces: false },
+  { id: 'licenseActivateV2NoPortal', portal: false, replaces: false },
+  { id: 'licenseActivateV2Again', portal: true, replaces: true },
+  { id: 'licenseActivateV2AgainNoPortal', portal: false, replaces: true },
+]
+
+function keyBlocks(c, { portal, replaces }) {
+  const k = c.licenseV2
+  return [
+    { t: 'h1', text: k.heading },
+    { t: 'p', text: c.license.greeting },
+    ...(replaces ? [{ t: 'p', text: k.replaces }] : []),
+    { t: 'p', text: k.intro },
+    { t: 'pre', text: '{{ACTIVATION_KEY}}' },
+    { t: 'p', text: portal ? k.keep : k.keepNoPortal },
+    { t: 'rule' },
+    { t: 'h2', text: k.runHeading },
+    { t: 'link', intro: k.runNote, href: downloadPage(c) },
+    { t: 'h2', text: k.activateHeading },
+    { t: 'p', text: k.consoleNote },
+    { t: 'p', text: k.terminalNote },
+    ...commandKinds(k, V2_ACTIVATE_KINDS),
+    { t: 'p', text: k.changes },
+    { t: 'h2', text: k.checkHeading },
+    { t: 'p', text: k.checkNote },
+    { t: 'rule' },
+    { t: 'h2', text: k.goodHeading },
+    { t: 'p', text: '{{EXPIRY_STATUS}}' },
+    { t: 'p', text: k.oneServer },
+    { t: 'pre', text: V2_TRANSFER_COMMAND },
+    { t: 'p', text: k.renews },
+    { t: 'link', intro: k.otherInstalls, href: installGuide(c) },
+    ...(portal
+      ? [
+          { t: 'rule' },
+          { t: 'h2', text: k.portalHeading },
+          { t: 'link', intro: k.portalNote, href: '{{PORTAL_URL}}' },
+          { t: 'p', text: k.portalSignin },
+        ]
+      : []),
+  ]
+}
+
+function keyVariants() {
+  const out = {}
+  for (const shape of KEY_SHAPES) {
+    out[shape.id] = {
+      runtime: 'worker',
+      subject: (c) => c.licenseV2.subject,
+      build: (c) => ({ preheader: c.licenseV2.preheader, blocks: keyBlocks(c, shape) }),
+    }
+  }
+  return out
+}
+
 // --- the session mail: one template per event kind ----------------------------
 //
 // A subject is never substituted (build.mjs refuses a marker there), so each kind is its
 // own finished template: the engine picks one by the event and fills the session's name
 // and its console link (cmd/olivares/sessionmail.go). The keys are the engine's event
-// kinds (modules/sessions/push.go).
+// kinds (modules/sessions/push.go). «asked» names no session: it fills the name of the
+// group whose people are asked to decide an approval, and links to the request.
 const SESSION_KINDS = [
   { id: 'sessionApproval', kind: 'approval' },
   { id: 'sessionFinished', kind: 'finished' },
   { id: 'sessionFailed', kind: 'failed' },
+  { id: 'sessionAsked', kind: 'asked' },
 ]
 
 function sessionVariants() {
@@ -314,7 +371,11 @@ function sessionVariants() {
         blocks: [
           { t: 'h1', text: c.session[kind].heading },
           { t: 'p', text: c.session[kind].line },
-          { t: 'button', label: c.session.cta, href: '{{SESSION_URL}}' },
+          {
+            t: 'button',
+            label: c.session[kind].cta ?? c.session.cta,
+            href: '{{SESSION_URL}}',
+          },
           { t: 'link', intro: c.common.fallbackIntro, href: '{{SESSION_URL}}', htmlOnly: true },
           { t: 'rule' },
           { t: 'small', text: c.session.why },
@@ -323,6 +384,22 @@ function sessionVariants() {
     }
   }
   return out
+}
+
+/** One plan-change notice: its copy, then the address of the plan page. */
+function planChange(copy, lines) {
+  return {
+    runtime: 'worker',
+    subject: (c) => c[copy].subject,
+    build: (c) => ({
+      preheader: c[copy].preheader,
+      blocks: [
+        { t: 'h1', text: c[copy].heading },
+        ...lines(c[copy]).map((text) => ({ t: 'p', text })),
+        { t: 'link', intro: c.planChange.portal, href: '{{PLAN_URL}}' },
+      ],
+    }),
+  }
 }
 
 /**
@@ -357,6 +434,7 @@ export const TEMPLATES = {
   },
 
   ...licenseVariants(),
+  ...keyVariants(),
 
   // ⛔ A RENEWAL IS NOT A SECOND PURCHASE. A renewing subscription
   // keeps the installed license valid: the activated server picks the new paid-through date up by
@@ -388,6 +466,86 @@ export const TEMPLATES = {
         { t: 'p', text: c.license.greeting },
         { t: 'p', text: c.licenseRefunded.ended },
         { t: 'p', text: c.licenseRefunded.dataIntact },
+      ],
+    }),
+  },
+
+  // A paid change of plan: a renewal notice («nothing to do») hid that the new edition starts at the
+  // next license renewal, or at once after a restart.
+  licensePlanChanged: {
+    runtime: 'worker',
+    subject: (c) => c.licensePlanChanged.subject,
+    build: (c) => ({
+      preheader: c.licensePlanChanged.preheader,
+      blocks: [
+        { t: 'h1', text: c.licensePlanChanged.heading },
+        { t: 'p', text: c.license.greeting },
+        { t: 'p', text: c.licensePlanChanged.paidThrough },
+        { t: 'p', text: c.licensePlanChanged.restart },
+        ...commandKinds(c.licensePlanChanged, RESTART_KINDS),
+        { t: 'p', text: c.licensePlanChanged.nothingElse },
+      ],
+    }),
+  },
+
+  // A refund that leaves an earlier paid license in force: until when it works, that we end the subscription
+  // (the refund's operator alert asks for it), and how to continue. «Your license has ended» would be false.
+  licenseRestored: {
+    runtime: 'worker',
+    subject: (c) => c.licenseRestored.subject,
+    build: (c) => ({
+      preheader: c.licenseRestored.preheader,
+      blocks: [
+        { t: 'h1', text: c.licenseRestored.heading },
+        { t: 'p', text: c.license.greeting },
+        { t: 'p', text: c.licenseRestored.recorded },
+        { t: 'p', text: c.licenseRestored.now },
+        { t: 'p', text: c.licenseRestored.updates },
+        { t: 'p', text: c.licenseRestored.after },
+        { t: 'link', intro: c.licenseRestored.keep, href: pricingPage(c) },
+      ],
+    }),
+  },
+
+  // The renewal charge failed: how long the server keeps its edition, and that a late payment needs us.
+  renewalFailed: {
+    runtime: 'worker',
+    subject: (c) => c.renewalFailed.subject,
+    build: (c) => ({
+      preheader: c.renewalFailed.preheader,
+      blocks: [
+        { t: 'h1', text: c.renewalFailed.heading },
+        { t: 'p', text: c.license.greeting },
+        { t: 'p', text: c.renewalFailed.failed },
+        { t: 'p', text: c.renewalFailed.until },
+        { t: 'link', intro: c.renewalFailed.fix, href: '{{PORTAL_URL}}' },
+        { t: 'p', text: c.renewalFailed.late },
+      ],
+    }),
+  },
+
+  // The five plan-change notices. A change made in two charges confirms the first one without naming a plan,
+  // because the plan it leads to is not in force yet: that is the shape without the plan line.
+  changeConfirmed: planChange('changeConfirmed', (c) => [c.took, c.plan, c.update]),
+  changeConfirmedNoPlan: planChange('changeConfirmed', (c) => [c.took, c.update]),
+  changeScheduled: planChange('changeScheduled', (c) => [c.takes, c.plan, c.cancel]),
+  changeScheduledNoPlan: planChange('changeScheduled', (c) => [c.takes, c.cancel]),
+  changeCanceled: planChange('changeCanceled', (c) => [c.canceled]),
+  changePaymentFailed: planChange('changePaymentFailed', (c) => [c.failed, c.retry]),
+  changeWithdrawn: planChange('changeWithdrawn', (c) => [c.cleared, c.again]),
+
+  // Our answer to a support ticket. The answer is preformatted so its lines survive in both bodies.
+  ticketReply: {
+    runtime: 'worker',
+    subject: (c) => c.ticketReply.subject,
+    build: (c) => ({
+      preheader: c.ticketReply.preheader,
+      blocks: [
+        { t: 'h1', text: c.ticketReply.heading },
+        { t: 'p', text: c.ticketReply.about },
+        { t: 'pre', text: '{{REPLY}}', indent: false },
+        { t: 'button', label: c.ticketReply.cta, href: '{{TICKET_URL}}' },
+        { t: 'small', text: c.ticketReply.howToReply },
       ],
     }),
   },
@@ -493,6 +651,12 @@ export const RUNTIME_FRAGMENT_MARKERS = {
   statusPerpetual: [],
   statusUntil: ['DATE'],
   statusPaidThrough: ['DATE'],
+  statusPaidThroughKey: ['DATE'],
+  unnamedServer: [],
+  planMonthly: ['PLAN'],
+  planYearly: ['PLAN'],
+  planModules: ['PLAN', 'MODULES'],
+  planNoModules: ['PLAN'],
 }
 
 export const RUNTIME_STRINGS = {
@@ -504,6 +668,15 @@ export const RUNTIME_STRINGS = {
     // The activate shapes' status: the paid period, and that the capabilities wait for activation.
     // «valid until <paid_through>» is not said of a key whose capabilities are still closed.
     statusPaidThrough: c.license.statusPaidThrough,
+    // The key message states only the paid period: its own steps say how to activate.
+    statusPaidThroughKey: c.licenseV2.statusPaidThrough,
+    // A server that gave no name of its own, in the activation and move notices.
+    unnamedServer: c.common.unnamedServer,
+    // The {{PLAN}} value of the plan-change notices: the edition, how it is billed, and its modules.
+    planMonthly: c.planChange.monthly,
+    planYearly: c.planChange.yearly,
+    planModules: c.planChange.modules,
+    planNoModules: c.planChange.noModules,
   }),
   core: () => ({}),
 }
@@ -535,10 +708,22 @@ function licensePlaceholders() {
       'LICENSE_SERIAL',
       'KEY_FINGERPRINT',
       ...(shape.activate ? ['EDITION', 'BUSINESS_ID', 'HOLDER_ID', 'LICENSE_ID'] : []),
-      ...(shape.v2 ? ['ACTIVATION_KEY'] : []),
     ]
   }
+  for (const shape of KEY_SHAPES) {
+    out[shape.id] = ['LICENSEE', 'EDITION', 'ACTIVATION_KEY', 'EXPIRY_STATUS', ...(shape.portal ? ['PORTAL_URL'] : [])]
+  }
   return out
+}
+
+/**
+ * The markers a SUBJECT may carry. Only the Worker's renderer substitutes a subject, and only these: the
+ * edition's own name, from a closed set in the signed license, never anything a customer or a request typed.
+ */
+export const SUBJECT_PLACEHOLDERS = {
+  ...Object.fromEntries(KEY_SHAPES.map(({ id }) => [id, ['EDITION']])),
+  licensePlanChanged: ['EDITION'],
+  licenseRestored: ['EDITION'],
 }
 
 export const ALLOWED_PLACEHOLDERS = {
@@ -546,6 +731,17 @@ export const ALLOWED_PLACEHOLDERS = {
   ...licensePlaceholders(),
   licenseRenewed: ['LICENSEE', 'PAID_THROUGH'],
   licenseRefunded: ['LICENSEE', 'REFUND_DATE'],
+  licensePlanChanged: ['LICENSEE', 'EDITION', 'PAID_THROUGH'],
+  licenseRestored: ['LICENSEE', 'EDITION', 'REFUND_DATE', 'PAID_THROUGH'],
+  renewalFailed: ['LICENSEE', 'EDITION', 'PAID_THROUGH', 'WORKS_UNTIL', 'PORTAL_URL'],
+  changeConfirmed: ['EFFECTIVE_DATE', 'PLAN', 'PLAN_URL'],
+  changeConfirmedNoPlan: ['EFFECTIVE_DATE', 'PLAN_URL'],
+  changeScheduled: ['EFFECTIVE_DATE', 'PLAN', 'PLAN_URL'],
+  changeScheduledNoPlan: ['EFFECTIVE_DATE', 'PLAN_URL'],
+  changeCanceled: ['EFFECTIVE_DATE', 'PLAN_URL'],
+  changePaymentFailed: ['EFFECTIVE_DATE', 'PLAN_URL'],
+  changeWithdrawn: ['EFFECTIVE_DATE', 'PLAN_URL'],
+  ticketReply: ['TICKET_SUBJECT', 'REPLY', 'TICKET_URL'],
   v2ActivationAlert: ['LICENSEE', 'EDITION', 'HOSTNAME', 'ACTIVATED_AT', 'PORTAL_URL'],
   v2TransferAlert: ['LICENSEE', 'EDITION', 'OLD_HOSTNAME', 'NEW_HOSTNAME', 'TRANSFERRED_AT', 'PORTAL_URL'],
   invite: ['ACCEPT_URL', 'EXPIRES_AT'],

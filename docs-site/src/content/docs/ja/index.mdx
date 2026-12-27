@@ -1,183 +1,58 @@
 ---
 title: Olivares AI ドキュメント
 description: >-
-  Olivares AI をインストールし、AI ツールとセッションを実行し、リソースを接続して、権限と予算を自分のインフラストラクチャ上で設定します。
+  Linux サーバーに Olivares AI をインストールし、Claude Code などの AI ツールで最初のセッションを始め、チーム用に設定します。
 template: splash
 hero:
-  tagline: "AI ツールとセッションを自分のインフラストラクチャで実行します。"
-  actions:
-    - text: ここから始める
-      link: /ja/start/what-is-olivares-ai/
-      icon: right-arrow
-      variant: primary
-    - text: 自分に合うパスを探す
-      link: /ja/start/paths-by-role/
-      icon: open-book
-      variant: minimal
+  tagline: "Olivares AI は、家族、小さなチーム、会社など、複数の人で使う 1 台の AI サーバーです。Linux マシンに一度インストールすれば、一人ひとりがブラウザーから Claude Code、Antigravity、OpenCode、Codex、ローカルモデルを使えます。"
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
+import { LinkCard } from '@astrojs/starlight/components'
 
-チュートリアルから始めるか、タスクごとのガイドに従うか、リファレンスでインターフェースを調べてください。
+<div class="olv-doors">
+  <LinkCard title="インストール" href="/ja/start/quickstart/" description="Linux サーバーで 2 つのコマンド。" />
+  <LinkCard title="最初のセッション" href="/ja/start/quickstart/#3-ツールにサインインする" description="ツールにサインインし、フォルダーを選んで始めます。" />
+  <LinkCard title="チームで使う" href="/ja/how-to/install-on-your-network/" description="名前、証明書、最初のメンバー。" />
+</div>
 
-[対応ツールとセッションのレシピ](/ja/reference/supported-tools/).
+## 調べる
 
-<CardGrid>
-  <LinkCard
-    title="チュートリアル"
-    href="/ja/tutorials/zero-to-graph/"
-    description="バイナリを起動し、最初の管理者を作成して、最初のセッションを実行します。"
-  />
-  <LinkCard
-    title="ハウツーガイド"
-    href="/ja/how-to/self-hosting/"
-    description="ソースの接続、デプロイ、リリースの検証、Splunk への監査の転送。"
-  />
-  <LinkCard
-    title="リファレンス"
-    href="/ja/reference/"
-    description="REST API、イベントバス (AsyncAPI)、モジュール、CLI と設定。"
-  />
-  <LinkCard
-    title="解説"
-    href="/ja/explanation/"
-    description="アーキテクチャ、アクセスグラフ、セキュリティ、脅威モデルとライセンス。"
-  />
-</CardGrid>
+- [Olivares AI とは](/ja/start/what-is-olivares-ai/)
+- [各ツールでできること](/ja/reference/supported-tools/)
+- [コマンドライン、API、設定](/ja/reference/)
+- [仕組みとセキュリティ](/ja/explanation/)
+- [エディションとライセンス](/ja/explanation/open-core-and-licensing/)
+- [制限](/ja/start/honesty-and-limits/)
+- [すべてのガイド](/ja/how-to/)
 
-## これは何か？
+## コンソールの画面
 
-Olivares AI は、Claude Code、Codex、Grok Build などの AI ツールを、共有セッション、リソースへのアクセス、権限、
-ポリシー、予算、監査の証拠とともに実行します。バイナリにはコンソールが含まれ、自分のインフラストラクチャで
-動作します。アクセスマップは、許可されたアクセスと観測された読み書きを比較します。
-
-Olivares AI に必須のテレメトリーはありません。モデル API の呼び出し、SIEM と webhook への出力、外部の埋め込み
-プロバイダーは、設定で選びます。一部の機能は部分的または計画中です。文書化された制限を確認してください。
-
-<CardGrid>
-  <Card title="限界" icon="approve-check">
-    使う前に、各機能の状態と限界を確認してください。
-    [限界](/ja/start/honesty-and-limits/)を参照してください。
-  </Card>
-  <Card title="オープンコア" icon="open-book">
-    製品（エンジン、モジュール、Web）は AGPL-3.0-only です。SDK とコネクタは
-    Apache-2.0 です。Olivares AI Engineer と Olivares AI Business の利用には商用ライセンスが必要です。
-    [オープンコアとライセンス](/ja/explanation/open-core-and-licensing/) を参照してください。
-  </Card>
-</CardGrid>
+実際のコンソールにサンプルデータを入れた画面です。人物、数値、ツールの回答は架空のものです。
 
 {/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
 
 <figure>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1680" height="1050" />
-  <img src="/overview/01-hero-now-light.webp" alt="Now: 承認待ちの操作とそれぞれが実行する内容、各ツールの最近のセッション、支出、アカウントごとの使用量上限。" width="1680" height="1050" decoding="async" loading="lazy" />
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
+  <img src="/overview/03-session-light.webp" alt="セッション：会話、実行したコマンドと変更、変更されたファイル。" width="1440" height="900" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Now</strong>（Olivares AI Community。利用上限は Olivares AI Engineer） — 承認待ちの操作とそれぞれが実行する内容、各ツールの最近のセッション、支出、アカウントごとの使用量上限。</figcaption>
+<figcaption><strong>セッション</strong>：会話、実行したコマンドと変更、変更されたファイル。</figcaption>
 </figure>
 
 <figure>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/02-cockpit-dark.webp" width="1680" height="1050" />
-  <img src="/overview/02-cockpit-light.webp" alt="コックピット: 各ワークスペースで今すべてのエージェントが行っていること。コスト、アカウントごとの使用量上限、報告中のマシン、その場で判断できる承認、今日の変更も表示します。" width="1680" height="1050" decoding="async" loading="lazy" />
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
+  <img src="/overview/01-hero-now-light.webp" alt="概要：回答を待っているもの、実行中のもの、自分のアカウント。" width="1440" height="900" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>コックピット</strong>（Olivares AI Engineer） — 各ワークスペースで今すべてのエージェントが行っていること。コスト、アカウントごとの使用量上限、報告中のマシン、その場で判断できる承認、今日の変更も表示します。</figcaption>
+<figcaption><strong>概要</strong>：回答を待っているもの、実行中のもの、自分のアカウント。</figcaption>
 </figure>
 
 <figure>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1680" height="1050" />
-  <img src="/overview/03-session-light.webp" alt="セッション: 実行中のセッション。会話の横に、使用量上限、コンテキスト、エージェント、バックグラウンドタスク、計画、変更されたファイルを表示します。" width="1680" height="1050" decoding="async" loading="lazy" />
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
+  <img src="/overview/04-ai-tools-light.webp" alt="AI ツール：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。" width="1440" height="900" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>セッション</strong>（Olivares AI Community。利用上限は Olivares AI Engineer） — 実行中のセッション。会話の横に、使用量上限、コンテキスト、エージェント、バックグラウンドタスク、計画、変更されたファイルを表示します。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1680" height="1050" />
-  <img src="/overview/04-ai-tools-light.webp" alt="AI ツール: インストール済みのツール、それぞれにサインインしているアカウントとそのプラン、まだサインインが必要なアカウントのための 1 つの操作。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>AI ツール</strong>（Olivares AI Community） — インストール済みのツール、それぞれにサインインしているアカウントとそのプラン、まだサインインが必要なアカウントのための 1 つの操作。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/05-connect-account-dark.webp" width="1680" height="1050" />
-  <img src="/overview/05-connect-account-light.webp" alt="ツールにサインイン: Claude Code は自身のサインインページでサインインします。ページを開いて表示されたコードを貼り付けるか、同じ手順をターミナルで実行します。Olivares AI がパスワードを見ることはありません。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>ツールにサインイン</strong>（Olivares AI Community） — Claude Code は自身のサインインページでサインインします。ページを開いて表示されたコードを貼り付けるか、同じ手順をターミナルで実行します。Olivares AI がパスワードを見ることはありません。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/06-identity-dark.webp" width="1680" height="1050" />
-  <img src="/overview/06-identity-light.webp" alt="ID とアクセス: サインインに使うユーザーソース、グループとロール付きの全ユーザー、ロールに対応付けたグループ。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>ID とアクセス</strong>（ユーザーソースとグループのマッピングは Olivares AI Business。ローカルユーザーはどのエディションにもあります） — サインインに使うユーザーソース、グループとロール付きの全ユーザー、ロールに対応付けたグループ。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/07-permissions-dark.webp" width="1680" height="1050" />
-  <img src="/overview/07-permissions-light.webp" alt="権限: 各ロールにできること、有効なポリシーとそのルール。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>権限</strong>（ロールは Olivares AI Community、ルーチンポリシーは Olivares AI Engineer、カスタムポリシーは Olivares AI Business） — 各ロールにできること、有効なポリシーとそのルール。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/08-access-map-dark.webp" width="1680" height="1050" />
-  <img src="/overview/08-access-map-light.webp" alt="アクセスマップ: 各エージェントが何を読み書きするかを付与された権限と照らし合わせ、誰も許可していない書き込みをレビュー対象として示します。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>アクセスマップ</strong>（Olivares AI Engineer） — 各エージェントが何を読み書きするかを付与された権限と照らし合わせ、誰も許可していない書き込みをレビュー対象として示します。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/09-budgets-finops-dark.webp" width="1680" height="1050" />
-  <img src="/overview/09-budgets-finops-light.webp" alt="予算と支出: 今月の支出、日別とツール別の支出、通知・減速・ブロックする予算（うち 1 つは上限超過）。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>予算と支出</strong>（Olivares AI Business。自分の上限と保存済み予算は Olivares AI Engineer） — 今月の支出、日別とツール別の支出、通知・減速・ブロックする予算（うち 1 つは上限超過）。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/10-audit-dark.webp" width="1680" height="1050" />
-  <img src="/overview/10-audit-light.webp" alt="監査: 承認、許可・拒否されたツール呼び出し、サインイン、ポリシー変更の署名付き記録。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>監査</strong>（Olivares AI Community。記録のエクスポートは Olivares AI Business） — 承認、許可・拒否されたツール呼び出し、サインイン、ポリシー変更の署名付き記録。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/11-integrations-dark.webp" width="1680" height="1050" />
-  <img src="/overview/11-integrations-light.webp" alt="連携: 接続済みの MCP サーバーとそのアクセスモード、許可されたツール、利用するアカウント、そして証跡・アラート・イベントのコネクタ。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>連携</strong>（Olivares AI Engineer） — 接続済みの MCP サーバーとそのアクセスモード、許可されたツール、利用するアカウント、そして証跡・アラート・イベントのコネクタ。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/12-executive-overview-dark.webp" width="1680" height="1050" />
-  <img src="/overview/12-executive-overview-light.webp" alt="エグゼクティブ概要: 30 日間の支出とセッション、ツール別の支出、エージェントの実行場所、コンプライアンスの証跡、エージェント別のリスク。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>エグゼクティブ概要</strong>（Olivares AI Business） — 30 日間の支出とセッション、ツール別の支出、エージェントの実行場所、コンプライアンスの証跡、エージェント別のリスク。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/13-cockpit-parallel-dark.webp" width="1680" height="1050" />
-  <img src="/overview/13-cockpit-parallel-light.webp" alt="並列セッション: 6 つのライブセッションを並べて表示。それぞれ専用のワークツリーブランチで動き、最新の出力、変更ファイル、コスト、使用量上限を示し、1 つはあなたの承認を待っています。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>並列セッション</strong>（Olivares AI Engineer） — 6 つのライブセッションを並べて表示。それぞれ専用のワークツリーブランチで動き、最新の出力、変更ファイル、コスト、使用量上限を示し、1 つはあなたの承認を待っています。</figcaption>
-</figure>
-
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/14-agents-lineage-dark.webp" width="1680" height="1050" />
-  <img src="/overview/14-agents-lineage-light.webp" alt="セッションのエージェント: セッションのエージェントを 1 つのツリーで表示。セッションから、それが起動したサブエージェント、さらにそれらが起動したサブエージェントまでをたどり、選んだエージェントの状態、所要時間、ツール呼び出し、トークンを示します。" width="1680" height="1050" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>セッションのエージェント</strong> （Olivares AI Community） — セッションのエージェントを 1 つのツリーで表示。セッションから、それが起動したサブエージェント、さらにそれらが起動したサブエージェントまでをたどり、選んだエージェントの状態、所要時間、ツール呼び出し、トークンを示します。</figcaption>
+<figcaption><strong>AI ツール</strong>：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。</figcaption>
 </figure>
 
 {/* GALERIA-CONSOLA:FIN */}

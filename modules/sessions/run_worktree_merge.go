@@ -5,6 +5,7 @@
 package sessions
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -68,7 +69,7 @@ func (m *Module) handleRunWorktreeMerge(w http.ResponseWriter, r *http.Request, 
 		fail(conflictErr("commit the session's changes before keeping its branch"))
 		return
 	}
-	g.dir = g.workspace.rootReal
+	g.dir, g.git = g.workspace.rootReal, nil // the registered folder, with its own Git layout
 	target, err := g.status(r.Context())
 	if err != nil {
 		fail(err)
@@ -103,14 +104,27 @@ func (m *Module) handleRunWorktreeMerge(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	intent := map[string]string{"branch": branch, "commit": head, "target": target.Branch}
-	if err := m.beginRunGitWrite(r.Context(), mc.Tenant, rec, g, mc.Principal, "merge", intent, nil); err != nil {
-		writeRuntimeControlErr(w, r, err)
+	var beginErr error
+	err = m.underLegalHolds(r.Context(), mc.Tenant, "git-worktree-merge", func(ctx context.Context) error {
+		if herr := m.recheckRunGitHold(ctx, mc.Tenant, rec, g); herr != nil {
+			beginErr = herr
+			return herr
+		}
+		if berr := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "merge", intent, nil); berr != nil {
+			beginErr = berr
+			return berr
+		}
+		holdWindow("git-worktree-merge", "destroy")
+		// A full immutable object id is the only variable merge argument. The runner
+		// disables hooks and transports and confines every child, including a filter
+		// introduced by another writer after status inspected the configuration.
+		_, merr := g.exec(ctx, []string{"-c", "submodule.recurse=false", "-c", "merge.autostash=false", "-c", "branch." + target.Branch + ".mergeOptions=", "merge", "--ff-only", "--no-squash", "--no-verify-signatures", "--no-autostash", "--no-overwrite-ignore", "--no-edit", "--no-stat", "--no-verify", "--no-gpg-sign", "--", head}, "", nil)
+		return merr
+	})
+	if beginErr != nil {
+		writeRuntimeControlErr(w, r, beginErr)
 		return
 	}
-	// A full immutable object id is the only variable merge argument. The runner
-	// disables hooks and transports and confines every child, including a filter
-	// introduced by another writer after status inspected the configuration.
-	_, err = g.exec(r.Context(), []string{"-c", "submodule.recurse=false", "-c", "merge.autostash=false", "-c", "branch." + target.Branch + ".mergeOptions=", "merge", "--ff-only", "--no-squash", "--no-verify-signatures", "--no-autostash", "--no-overwrite-ignore", "--no-edit", "--no-stat", "--no-verify", "--no-gpg-sign", "--", head}, "", nil)
 	if err != nil {
 		fail(err)
 		return

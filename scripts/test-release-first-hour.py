@@ -50,7 +50,9 @@ elif name == 'pnpm':
     pathlib.Path(os.environ['RUNNER_TEMP'], 'base-url').write_text(os.environ['PLAYWRIGHT_BASE_URL'])
     if case == 'browser': sys.exit(7)
 elif name == 'docker':
-    if args[0] == 'create':
+    if args[0] == 'info':
+        print('[' + os.environ['FAKE_APPARMOR'] + 'name=seccomp,profile=builtin]')
+    elif args[0] == 'create':
         assert args[args.index('--name') + 1] == 'first-hour-123-1-browser'
         assert args[args.index('--network') + 1] == 'container:container'
         assert '--privileged' not in args and '--ipc=host' not in args
@@ -350,9 +352,9 @@ class ReleaseFirstHourTest(unittest.TestCase):
                    OLIVARES_LICENSE_PUBKEY='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
                    OLIVARES_OTA_PUBKEY='AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=')
         env['FIRST_HOUR_LOCK'] = f'{tmp}/lock'
-        # A host whose kernel does not mediate userns_create, unless a case says otherwise; never the
-        # host's own AppArmor files.
-        env['FIRST_HOUR_APPARMOR_MASK'] = f'{tmp}/apparmor-mask'
+        # A Docker that uses no AppArmor, unless a case says otherwise; never the host's own AppArmor
+        # files.
+        env['FAKE_APPARMOR'] = ''
         env['FIRST_HOUR_APPARMOR_PROFILE'] = f'{tmp}/apparmor.d/olivares-sessions'
         (root / 'apparmor.d').mkdir()
         # The host leg's engine directory and the kernel's user namespace switch: a host that does not
@@ -463,12 +465,12 @@ class ReleaseFirstHourTest(unittest.TestCase):
         self.run_case('', 0)
 
     def apparmor_run(self, host_profile: str | None) -> tuple[subprocess.CompletedProcess[str], Path, list[list[str]]]:
-        """A run on a host whose kernel mediates userns_create (deploy/compose/README.md: load the
+        """A run on a host whose Docker uses AppArmor (deploy/compose/README.md: load the
         image's session profile and select it before up), with or without a profile of its own."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         root, env = self.prepare(tmp, '')
-        Path(env['FIRST_HOUR_APPARMOR_MASK']).write_text('userns_create\n')
+        env['FAKE_APPARMOR'] = 'name=apparmor '
         profile = Path(env['FIRST_HOUR_APPARMOR_PROFILE'])
         if host_profile is not None:
             profile.write_text(host_profile)
@@ -477,7 +479,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
         return result, profile, calls
 
-    def test_a_host_that_mediates_user_namespaces_runs_the_candidates_session_profile(self) -> None:
+    def test_a_host_whose_docker_uses_apparmor_runs_the_candidates_session_profile(self) -> None:
         result, profile, calls = self.apparmor_run(None)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         root = profile.parents[1]
@@ -508,7 +510,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         root, env = self.prepare(tmp, 'apparmor-sudo')
-        Path(env['FIRST_HOUR_APPARMOR_MASK']).write_text('userns_create\n')
+        env['FAKE_APPARMOR'] = 'name=apparmor '
         profile = Path(env['FIRST_HOUR_APPARMOR_PROFILE'])
         if host_profile is not None:
             profile.write_text(host_profile)
@@ -516,7 +518,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                                 env=env, capture_output=True, text=True, timeout=30)
         return result, root, profile
 
-    def test_a_host_that_mediates_user_namespaces_without_sudo_or_a_profile_stops_before_up(self) -> None:
+    def test_a_host_whose_docker_uses_apparmor_without_sudo_or_a_profile_stops_before_up(self) -> None:
         result, root, _ = self.run_without_sudo(None)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('loading the session AppArmor profile as the Compose README does needs sudo', result.stderr)

@@ -89,6 +89,75 @@ func TestResolveManagedLauncherUnwrapsNativeBinaryWrapperAndStaging(t *testing.T
 	}
 }
 
+// Antigravity's ACP server starts a second program for every session and looks for it beside
+// its own name, which is /dev/fd/<n> when it is started through a descriptor. It is told
+// where that program is, in the release it was itself judged in.
+func TestResolveManagedLauncherNamesAntigravitysSecondProgram(t *testing.T) {
+	const name = "agy_acp_server.par"
+	for _, tc := range []struct {
+		label  string
+		place  func(t *testing.T, harness string)
+		env    []string
+		wantIn bool
+	}{
+		{"beside the server", func(t *testing.T, harness string) {
+			if err := os.WriteFile(harness, []byte("\x7fELFharness"), 0o575); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, true},
+		{"never another one", func(t *testing.T, harness string) {
+			if err := os.WriteFile(harness, []byte("\x7fELFharness"), 0o575); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"ANTIGRAVITY_HARNESS_PATH=/tmp/other"}, true},
+		{"absent", func(*testing.T, string) {}, nil, false},
+		{"a link", func(t *testing.T, harness string) {
+			if err := os.Symlink("/bin/sh", harness); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			toolsRoot := t.TempDir()
+			relDir := managedRelease(t, toolsRoot, "antigravity", "1.5.0-linux-x86_64")
+			binPath := filepath.Join(relDir, "bin", name)
+			libDir := filepath.Join(relDir, "lib", name)
+			for _, dir := range []string{filepath.Dir(binPath), libDir} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wrapper := "#!/bin/sh\nexec \"$(dirname \"$0\")/../lib/" + name + "/" + name + "\" \"$@\"\n"
+			if err := os.WriteFile(binPath, []byte(wrapper), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(libDir, name), []byte("\x7fELFserver"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			harness := filepath.Join(libDir, "localharness_external")
+			tc.place(t, harness)
+			res, err := ResolveManagedLauncher(binPath, []string{binPath, "--uid="}, append([]string{"HOME=/tmp/h"}, tc.env...), ManagedLauncherOptions{
+				ManagedToolsRoot: toolsRoot,
+				RefuseOnMismatch: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Close()
+			if res.ExecFD < 0 {
+				t.Fatalf("ExecFD = %d, want the server started through its descriptor", res.ExecFD)
+			}
+			want := ""
+			if tc.wantIn {
+				want = harness
+			}
+			if got := envValue(res.Env, "ANTIGRAVITY_HARNESS_PATH"); got != want {
+				t.Fatalf("ANTIGRAVITY_HARNESS_PATH = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestResolveManagedLauncherRequiresConfiguredManagedToolsRoot(t *testing.T) {
 	stubCursorProbe(t, func([]string) bool { return true })
 

@@ -180,12 +180,78 @@ type componentStatusDTO struct {
 	GuardProfile        string `json:"guard_profile,omitempty"`
 	GuardWarning        string `json:"guard_warning,omitempty"`
 	GuardDowngradeCount int    `json:"guard_downgrade_count,omitempty"`
+	// OpenIncidents is set only on a component a module adds (StatusComponent).
+	OpenIncidents *int `json:"open_incidents,omitempty"`
+	// Database is on the store component only: what the last check of the server's own
+	// database file found. Absent when the server keeps no such file.
+	Database *databaseStateDTO `json:"database,omitempty"`
+}
+
+// StatusComponent is one component a module of the licensed edition adds to GET /status: how
+// many subjects it watches, how many of them are down or degraded, and how many incidents are
+// open. The page is public, so it carries counts and no name.
+type StatusComponent struct {
+	Name                                    string
+	Subjects, Down, Degraded, OpenIncidents int
+}
+
+// dto words the counts as the connector fleet is worded: all down is an outage, any fault a
+// degradation.
+func (c StatusComponent) dto() componentStatusDTO {
+	out := componentStatusDTO{Name: c.Name, Status: statusOperational, OpenIncidents: &c.OpenIncidents}
+	switch {
+	case c.Down == c.Subjects:
+		out.Status = statusOutage
+	case c.Down+c.Degraded > 0:
+		out.Status = statusDegraded
+	}
+	return out
+}
+
+// DataDirectoryNotice is what a server has to say about its data directory when several servers
+// serve one database: they share one, because it holds what the database does not. The zero value
+// is nothing to say.
+type DataDirectoryNotice string
+
+const (
+	// DataDirectoryInUse: this server leads and another one still uses the data directory, so no
+	// session starts here until that one gives it back.
+	DataDirectoryInUse DataDirectoryNotice = "in_use"
+	// DataDirectoryUnlocked: this server leads and cannot lock the data directory, so it cannot tell
+	// whether another one uses it, and no session starts here until it can.
+	DataDirectoryUnlocked DataDirectoryNotice = "unlocked"
+	// DataDirectoryApart: this server has another data directory than the one that leads, or led
+	// before it.
+	DataDirectoryApart DataDirectoryNotice = "apart"
+)
+
+// component is the row of the public status, and false while there is nothing to say. Servers with a
+// data directory each run as they always did, so theirs is a gap in the installation and no fault.
+func (n DataDirectoryNotice) component() (componentStatusDTO, bool) {
+	c := componentStatusDTO{Name: "data_directory"}
+	switch n {
+	case DataDirectoryInUse:
+		c.Status = statusDegraded
+		c.Reason = "another server still uses the data directory; no session starts here until it gives it back"
+	case DataDirectoryUnlocked:
+		c.Status = statusOutage
+		c.Reason = "this server cannot lock the data directory, so it cannot tell whether another server uses it; no session starts here until it can, and its log says why"
+	case DataDirectoryApart:
+		c.Status = statusNotConfigured
+		c.Reason = "this server's data directory is not the one of the server that leads, or led before it: files, transcripts, tool sign-ins and keys kept there are missing here"
+	default:
+		return componentStatusDTO{}, false
+	}
+	return c, true
 }
 
 // publicStatusResponse is the unauthenticated aggregate status returned by
 // GET /status — the honest external availability signal. It exposes ONLY
-// component-level operational/not_configured/degraded/outage state; no tenant
-// data, no connector names, no error details.
+// component-level operational/not_configured/degraded/outage state and, for a
+// component a module adds, its number of open incidents; no tenant data, no
+// connector names, no error details. Status is this server's own: a component a
+// module adds is not in it, so a probe of the server does not fail because
+// something the server watches went down.
 type publicStatusResponse struct {
 	Status              string               `json:"status"`
 	Components          []componentStatusDTO `json:"components"`
@@ -274,17 +340,26 @@ func (s *Server) publicStatusProjection(ctx context.Context) publicStatusRespons
 	})
 
 	// Store: ping with a short timeout.
-	storeStatus := statusOperational
+	storeStatus, storeReason := statusOperational, ""
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := s.st.Ping(pingCtx); err != nil {
 		storeStatus = statusOutage
 		overallWorst = worst(overallWorst, statusOutage)
 	} else if !s.st.Leader().Active() {
-		storeStatus = statusDegraded
+		storeStatus, storeReason = statusDegraded, "this server stands by: it does not lead, and only the server that leads writes"
 		overallWorst = worst(overallWorst, statusDegraded)
 	}
-	components = append(components, componentStatusDTO{Name: "store", Status: storeStatus})
+	storeComponent := componentStatusDTO{Name: "store", Status: storeStatus, Reason: storeReason, Database: s.databaseState()}
+	if storeComponent.Database != nil {
+		storeComponent.Database.Damage = "" // what the check reported is the administrator's
+		if storeComponent.Database.State == databaseDamaged {
+			storeComponent.Status = worst(storeStatus, statusDegraded)
+			storeComponent.Reason = "database_damaged"
+			overallWorst = worst(overallWorst, statusDegraded)
+		}
+	}
+	components = append(components, storeComponent)
 
 	// Connectors: aggregate fleet status (no names/details).
 	connStatus := statusOperational
@@ -351,6 +426,23 @@ func (s *Server) publicStatusProjection(ctx context.Context) publicStatusRespons
 			}
 			overallWorst = worst(overallWorst, spoolStatus)
 			components = append(components, componentStatusDTO{Name: "audit_spool", Status: spoolStatus, Reason: reason})
+		}
+	}
+
+	// The data directory: present only when there is something to say about it, which takes
+	// several servers on one database.
+	if s.dataDirectory != nil {
+		if c, said := s.dataDirectory().component(); said {
+			overallWorst = worst(overallWorst, c.Status)
+			components = append(components, c)
+		}
+	}
+
+	if s.statusComponents != nil {
+		for _, c := range s.statusComponents(ctx) {
+			if c.Subjects > 0 {
+				components = append(components, c.dto())
+			}
 		}
 	}
 

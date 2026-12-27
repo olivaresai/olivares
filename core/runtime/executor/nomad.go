@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -128,15 +129,41 @@ func (b *NomadBackend) Plan(ctx context.Context, d Desired, cred Credential) (Pl
 
 	// 1) Existence probe: a 404 on GET is the unambiguous "new job => create" signal,
 	//    independent of how the plan endpoint classifies a brand-new job.
-	exists, _, err := b.getJob(ctx, d, id, cred)
+	exists, live, err := b.getJob(ctx, d, id, cred)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	// 2) Native plan: ask Nomad for the structured diff.
-	reqBody, mErr := json.Marshal(nomadPlanRequest{Job: jobBody.Job, Diff: true})
+	// 2) Native plan: ask Nomad for the structured diff. A job from before 1.0.6 names no
+	//    owner, and writing one restarts its allocations: a missing owner alone is no
+	//    change, and it is written with the next one.
+	job := jobBody.Job
+	if exists && live.Meta[ownerMark] == "" {
+		job.Meta = nil
+	}
+	diff, err := b.planJob(ctx, d, id, exists, job, cred)
+	if err == nil && job.Meta == nil && !diff.Empty() {
+		diff, err = b.planJob(ctx, d, id, exists, jobBody.Job, cred)
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	p := Plan{Runtime: nomadKind, Intent: IntentApply, Diff: diff}
+	if !diff.Empty() {
+		// The saved handle is the exact job JSON Apply will register (anti-blind-apply).
+		// It carries NO secret: env is referenced via templates only. The index is the job's
+		// that was read above (0 for a new one): Nomad refuses the register when it moved since.
+		jobBody.EnforceIndex, jobBody.JobModifyIndex = true, live.JobModifyIndex
+		p.Handle = string(b.registerBody(jobBody))
+	}
+	return p, nil
+}
+
+// planJob asks Nomad what registering the job would change.
+func (b *NomadBackend) planJob(ctx context.Context, d Desired, id string, exists bool, job nomadJob, cred Credential) (Diff, error) {
+	reqBody, mErr := json.Marshal(nomadPlanRequest{Job: job, Diff: true})
 	if mErr != nil {
-		return Plan{}, errors.New("executor: cannot encode nomad plan request")
+		return Diff{}, errors.New("executor: cannot encode nomad plan request")
 	}
 	status, body, err := b.call(ctx, d, apiRequest{
 		method:      "POST",
@@ -146,24 +173,16 @@ func (b *NomadBackend) Plan(ctx context.Context, d Desired, cred Credential) (Pl
 		accept:      "application/json",
 	}, cred)
 	if err != nil {
-		return Plan{}, err
+		return Diff{}, err
 	}
 	if !ok2xx(status) {
-		return Plan{}, fmt.Errorf("executor: nomad plan rejected (status %d)", status)
+		return Diff{}, fmt.Errorf("executor: nomad plan rejected (status %d)", status)
 	}
 	var pr nomadPlanResponse
 	if jErr := json.Unmarshal(body, &pr); jErr != nil {
-		return Plan{}, errors.New("executor: nomad plan response is malformed")
+		return Diff{}, errors.New("executor: nomad plan response is malformed")
 	}
-
-	diff := b.mapPlanDiff(id, exists, pr)
-	p := Plan{Runtime: nomadKind, Intent: IntentApply, Diff: diff}
-	if !diff.Empty() {
-		// The saved handle is the exact job JSON Apply will register (anti-blind-apply).
-		// It carries NO secret: env is referenced via templates only.
-		p.Handle = string(b.registerBody(jobBody))
-	}
-	return p, nil
+	return b.mapPlanDiff(id, exists, pr), nil
 }
 
 // DestroyPlan computes the teardown diff: a present job => one Destructive delete.
@@ -225,7 +244,7 @@ func (b *NomadBackend) applyForward(ctx context.Context, p Plan, cred Credential
 	if mErr != nil {
 		return Result{}, errors.New("executor: cannot encode nomad register request")
 	}
-	status, _, err := b.call(ctx, d, apiRequest{
+	status, answer, err := b.call(ctx, d, apiRequest{
 		method:      "POST",
 		path:        b.path("/v1/job/"+id, d),
 		body:        body,
@@ -236,6 +255,9 @@ func (b *NomadBackend) applyForward(ctx context.Context, p Plan, cred Credential
 		return Result{}, err
 	}
 	if !ok2xx(status) {
+		if strings.Contains(string(answer), nomadIndexMoved) {
+			return Result{}, errors.New("executor: the nomad job changed since the plan, so nothing was registered; plan and apply again")
+		}
 		return Result{}, fmt.Errorf("executor: nomad register failed (status %d)", status)
 	}
 	return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
@@ -271,13 +293,17 @@ func (b *NomadBackend) Rollback(_ context.Context, _ Plan, _ Credential) (Result
 	return Result{}, errors.New("executor: nomad rollback is a re-register of a prior job version (deploy module revision history / nomad job revert), not handled as a state operation here")
 }
 
-// Observe reads the REAL state of the job. An unreachable API is an honest gap.
+// Observe reads the REAL state of the job. An unreachable API is an honest gap; a job that is
+// not d's organization's is refused.
 func (b *NomadBackend) Observe(ctx context.Context, d Desired, cred Credential) (RealState, error) {
 	if b.clientErr != nil {
 		return RealState{Observable: false, Detail: "nomad client unavailable (TLS/CA misconfigured)"}, nil
 	}
 	id := nomadJobID(d)
 	exists, job, err := b.getJob(ctx, d, id, cred)
+	if errors.Is(err, ErrNotOwned) {
+		return RealState{}, err
+	}
 	if err != nil {
 		// A transport/non-404 error is an honest gap — never a faked in-sync.
 		return RealState{Observable: false, Detail: "nomad job unreadable: " + err.Error()}, nil
@@ -309,7 +335,8 @@ func (b *NomadBackend) Observe(ctx context.Context, d Desired, cred Credential) 
 // --- HTTP helpers ----------------------------------------------------------------
 
 // getJob fetches /v1/job/<id>. Returns exists=false on 404 (and on an empty/null body,
-// which some Nomad versions return for an unknown id).
+// which some Nomad versions return for an unknown id). Plan, DestroyPlan and Observe all
+// read here, so here one that is not d's organization's is refused.
 func (b *NomadBackend) getJob(ctx context.Context, d Desired, id string, cred Credential) (bool, nomadJob, error) {
 	status, body, err := b.call(ctx, d, apiRequest{
 		method: "GET",
@@ -335,6 +362,9 @@ func (b *NomadBackend) getJob(ctx context.Context, d Desired, id string, cred Cr
 	}
 	if strings.TrimSpace(job.ID) == "" {
 		return false, nomadJob{}, nil
+	}
+	if oErr := checkOwner(d, "nomad job "+strconv.Quote(id), job.Meta[ownerMark]); oErr != nil {
+		return false, nomadJob{}, oErr
 	}
 	return true, job, nil
 }
@@ -423,6 +453,9 @@ func (b *NomadBackend) buildJobJSON(d Desired) (nomadJobBody, error) {
 			Tasks: []nomadTask{task},
 		}},
 	}
+	if d.Tenant != "" {
+		job.Meta = map[string]string{ownerMark: d.Tenant}
+	}
 	return nomadJobBody{Job: job}, nil
 }
 
@@ -477,21 +510,27 @@ func (b *NomadBackend) mapPlanDiff(id string, exists bool, pr nomadPlanResponse)
 // --- nomad wire types ------------------------------------------------------------
 
 // nomadJobBody is the {"Job":{...}} envelope used by register and carried as the plan
-// handle. It is the canonical Nomad job submission shape.
+// handle. It is the canonical Nomad job submission shape. With EnforceIndex, Nomad registers
+// the job only while its JobModifyIndex is still this one (0: while there is none).
 type nomadJobBody struct {
-	Job nomadJob `json:"Job"`
+	Job            nomadJob `json:"Job"`
+	EnforceIndex   bool     `json:"EnforceIndex,omitempty"`
+	JobModifyIndex uint64   `json:"JobModifyIndex,omitempty"`
 }
 
-// nomadJob is the minimal Nomad job structure we build and read back.
+// nomadJob is the minimal Nomad job structure we build and read back. JobModifyIndex is only
+// read: Nomad numbers the job's versions.
 type nomadJob struct {
-	ID          string           `json:"ID"`
-	Name        string           `json:"Name,omitempty"`
-	Type        string           `json:"Type,omitempty"`
-	Status      string           `json:"Status,omitempty"`
-	Namespace   string           `json:"Namespace,omitempty"`
-	Region      string           `json:"Region,omitempty"`
-	Datacenters []string         `json:"Datacenters,omitempty"`
-	TaskGroups  []nomadTaskGroup `json:"TaskGroups,omitempty"`
+	ID             string            `json:"ID"`
+	Name           string            `json:"Name,omitempty"`
+	Type           string            `json:"Type,omitempty"`
+	Status         string            `json:"Status,omitempty"`
+	Namespace      string            `json:"Namespace,omitempty"`
+	Region         string            `json:"Region,omitempty"`
+	Datacenters    []string          `json:"Datacenters,omitempty"`
+	Meta           map[string]string `json:"Meta,omitempty"`
+	TaskGroups     []nomadTaskGroup  `json:"TaskGroups,omitempty"`
+	JobModifyIndex uint64            `json:"JobModifyIndex,omitempty"`
 }
 
 type nomadTaskGroup struct {
@@ -530,7 +569,9 @@ type nomadPlanRequest struct {
 
 // nomadRegisterRequest is the body of POST /v1/job/<id> (register).
 type nomadRegisterRequest struct {
-	Job nomadJob `json:"Job"`
+	Job            nomadJob `json:"Job"`
+	EnforceIndex   bool     `json:"EnforceIndex,omitempty"`
+	JobModifyIndex uint64   `json:"JobModifyIndex,omitempty"`
 }
 
 // nomadPlanResponse is the subset of Nomad's JobPlanResponse we use.
@@ -717,4 +758,6 @@ const (
 	nomadKind        = "nomad"
 	nomadJobKind     = "nomad.job"
 	nomadTokenHeader = "X-Nomad-Token"
+	// nomadIndexMoved is how Nomad starts its refusal of a register whose index is not current.
+	nomadIndexMoved = "Enforcing job modify index"
 )

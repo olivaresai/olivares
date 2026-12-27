@@ -46,6 +46,7 @@
     "withheld": "Shown to target administrators only",
     "noMergeBases": "None",
     "bindingHint": "Pushes stay under the push prefix, and pull requests and merges go only into the merge bases. The engine checks that both bindings are approved in the workspace each time a request is sent.",
+    "networkHint": "When this repository is on HTTP or HTTPS, a session of this workspace whose network is limited can reach its whole server on that port, not only this repository.",
     "actions": "Actions",
     "administration": "Target administration",
     "notHeld": "Not held",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "The repository is outside the owners the credential binding allows.",
     "runtime_credential_refused": "A session’s runtime credential cannot publish. Act with your own credential.",
     "scoped_grant_required": "This action needs a scoped grant on this target.",
-    "secret_detected": "The commit contains what looks like a credential, so nothing was sent. Remove it from the commit, then make the request again.",
+    "secret_detected": "What would be sent contains what looks like a credential, so nothing was sent.",
     "secret_scan_unavailable": "The commit could not be checked for credentials, so nothing was published.",
     "separation_of_duty": "You launched the session that authored this change. Ask another person to review and merge it.",
     "session_source_refused": "The session run is not in this target’s workspace, or its folder is not a repository the engine can fetch from.",
@@ -230,6 +231,10 @@
     "session_required": "A publication to a folder's own remote comes from a session: name the session run it publishes.",
     "invalid_pull_request_url": "The link is not the address of a pull request of an approved repository.",
     "pull_request_not_found": "The host has no such pull request, or the approved credential cannot see it."
+  },
+  "secret": {
+    "amend": "It is in {{path}}. Remove it from the file, amend the commit (git commit --amend) and try again.",
+    "rewrite": "Commit {{commit}} adds it in {{path}}. Rewrite that commit without it (git rebase -i {{commit}}~1, or git rebase -i --root when it is the first commit) and try again. Removing it in a later commit leaves it in the history. If the remote has that commit already, leave it as it is: bring the branch up to date with the remote and try again."
   },
   "commitRefused": {
     "read_only": "The session’s folder is read-only, or your access to it is restricted, so the commit cannot be written there.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Open the pull request",
     "awaitingTitle": "Waiting for another person’s approval",
     "awaitingBody": "Your changes are committed. Another person has to approve the push (approval {{id}}) before it goes out. When they have, ship again.",
+    "awaitingSecret": "The push waits because it contains what looks like a credential. An approval sends it as it is.",
     "again": "Ship again",
     "incompleteTitle": "The ship did not finish",
     "incompletePush": "The push of <branch /> did not apply ({{state}}). Check this target’s intents, then ship again.",
@@ -386,6 +392,8 @@
     "pushTruncated": "More commits are already on the branch than this list shows."
   },
   "refusalReasons": {
+    "base_not_in_folder": "The branch this change goes into has commits on the Git host that the session’s folder does not have, so the two cannot be compared. Fetch and merge that branch (or rebase onto it) in the folder, then ship again.",
+    "branch_not_in_folder": "The branch on the Git host already holds commits that the session’s folder does not have. Nothing was overwritten. Fetch and merge that branch in the folder, or work on a branch with another name, then ship again.",
     "nothing_of_this_session": "Nothing this session changed is left to commit. The folder’s other changes were not made by this session and stay uncommitted."
   }
 }

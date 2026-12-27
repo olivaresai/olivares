@@ -25,16 +25,16 @@ import (
 // workspace root. It maps to 403 (a refusal, never a clamp).
 var errTraversal = errors.New("sessions: path escapes the workspace root (denied)")
 
-// errFileNotExist is returned when a path that MUST exist (read/stat/list/delete)
-// is absent. It maps to 404.
+// errFileNotExist is returned when a path that MUST exist (read/stat/list, and the
+// directory of an entry to remove or rename) is absent. It maps to 404.
 var errFileNotExist = errors.New("sessions: path does not exist")
 
 // resolveWithin canonicalizes rel against the workspace root and returns the SAFE
 // absolute path, refusing any escape. mustExist selects the resolution mode:
 //
-//   - mustExist=true  (read/stat/list/delete): the target must exist; its FULLY
+//   - mustExist=true  (read/stat/list): the target must exist; its FULLY
 //     symlink-resolved real path must lie within the canonical root.
-//   - mustExist=false (write/mkdir/move-dest): the target may not exist yet; the
+//   - mustExist=false (write/mkdir): the target may not exist yet; the
 //     DEEPEST EXISTING ANCESTOR must resolve within the root (so a write cannot land
 //     through a symlinked parent that points outside), and the lexical target path is
 //     returned for creation.
@@ -50,11 +50,11 @@ func resolveWithin(root, rel string, mustExist bool) (string, error) {
 	return resolveBeneath(rootReal, rel, mustExist)
 }
 
-// resolveBeneath is resolveWithin for rootReal, a root already canonical and held by the
-// caller: the root's name is never resolved again, so a root swapped for a link since it was
-// judged resolves outside it and is refused.
-func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
-	rel = strings.TrimSpace(rel)
+// cleanRel is rel as the jail takes a name: exactly as it was given, a leading or trailing
+// space included (a file may be named so, and trimming it would name another file), with
+// its lexical traversal folded. A NUL byte, an absolute path and a path that climbs to or
+// above the root are refused, never clamped. "" is the root itself.
+func cleanRel(rel string) (string, error) {
 	if strings.IndexByte(rel, 0) >= 0 {
 		return "", errTraversal // NUL byte: reject outright
 	}
@@ -70,6 +70,40 @@ func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
 	}
 	if cleaned == "." {
 		cleaned = ""
+	}
+	return cleaned, nil
+}
+
+// resolveEntryBeneath is resolveBeneath for a request that acts on a directory entry itself
+// (remove, rename) and not on what the entry leads to. It returns the canonical path of the
+// directory that holds the entry, which resolves beneath rootReal like every path the jail
+// admits (a link in it that leaves the root is refused; with mustExist a directory that is
+// not there is errFileNotExist), and the entry's name there, as given. The name is never
+// resolved: an entry that is a link is the link, wherever it leads and whether or not it
+// leads anywhere. base is "" when rel names the root itself.
+func resolveEntryBeneath(rootReal, rel string, mustExist bool) (dir, base string, err error) {
+	cleaned, err := cleanRel(rel)
+	if err != nil {
+		return "", "", err
+	}
+	if cleaned == "" {
+		return rootReal, "", nil
+	}
+	if dir, err = resolveBeneath(rootReal, filepath.Dir(cleaned), mustExist); err != nil {
+		return "", "", err
+	}
+	return dir, filepath.Base(cleaned), nil
+}
+
+// resolveBeneath is resolveWithin for rootReal, a root already canonical and held by the
+// caller: the root's name is never resolved again, so a root swapped for a link since it was
+// judged resolves outside it and is refused. The final name is resolved like every other:
+// the path returned is where a read or a write of rel lands. A request that removes or
+// renames the entry rel names uses resolveEntryBeneath.
+func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
+	cleaned, err := cleanRel(rel)
+	if err != nil {
+		return "", err
 	}
 	abs := filepath.Join(rootReal, cleaned)
 	if !within(rootReal, abs) {

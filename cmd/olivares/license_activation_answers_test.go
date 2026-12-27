@@ -190,6 +190,19 @@ func TestActivateTransferSaysWhatTheServiceAnswered(t *testing.T) {
 	})
 }
 
+// A person writing a script learns from the help, not from exit 2, that the key is needed.
+func TestDeactivateHelpSaysTheKeyIsRequired(t *testing.T) {
+	cmd := newDeactivateCmd()
+	for _, want := range []string{"activation key", "is required", "--key-file", "standard input"} {
+		if !strings.Contains(strings.ReplaceAll(cmd.Long, "\n", " "), want) {
+			t.Errorf("deactivate help does not say %q:\n%s", want, cmd.Long)
+		}
+	}
+	if !strings.Contains(cmd.Example, "--key-file") {
+		t.Errorf("no example gives the key in a file:\n%s", cmd.Example)
+	}
+}
+
 // `olivares deactivate`: only the service's release removes the license; a malformed key, a key the
 // service refuses, a malformed request, an unknown answer and an unreachable service keep it and say
 // which of them happened.

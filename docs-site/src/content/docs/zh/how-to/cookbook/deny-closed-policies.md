@@ -2,20 +2,21 @@
 title: "实战手册：默认拒绝（deny-closed）策略（Cedar / OPA）"
 description: >-
   接入仅做限制的策略决策点（PDP）：一份 Cedar forbid 叠加策略，或一份
-  默认放行的 OPA 策略，在发布前完成校验与试运行（dry-run）——这些策略
-  只能收紧访问，永远无法放宽。
+  默认放行的 OPA 策略，在发布前完成校验与试运行（dry-run）：这些规则
+  只收回访问权限。
 sidebar:
   order: 1
 ---
 
 **版本：** 创建或编辑自定义 Cedar 策略（包括 permit 和 forbid）需要 Olivares AI Business。Olivares AI Community 继续执行已存储的策略、自定义角色和限定范围的授权，并允许查看和撤销。`DELETE /v1/m/governance/pdp/active?engine=cedar` 仅停用自行编写的 Cedar 策略，保留历史记录、托管授权和已采用的策略。内置角色、原生拒绝规则和紧急停止仍属于 Olivares AI Community。本示例的外部 PDP 只能限制访问；自行编写的 Cedar permit 可以在其范围内授予访问权限。 选择该外部引擎（`OLIVARES_PDP_ENGINE`，Cedar 文件或 OPA）需要 Olivares AI Business：选择了引擎时，Olivares AI Community 拒绝启动。
 
-**目标：** 在默认拒绝（deny-by-default）的 RBAC 之上叠加基于属性的限制——
-例如，"无论角色如何规定，任何人都不能触碰标记为 `secret` 的资源。"
+**目标：** 在默认拒绝（deny-by-default）的 RBAC 之上叠加基于属性的限制，
+例如，"无论角色如何规定，任何人都不能列出提供商密钥。"
 
-需要牢记的唯一不变量：PDP **只做限制**。决策按 RBAC ∩ 原生 ABAC ∩ 外部 PDP
-组合而成——策略永远无法授予角色模型所拒绝的权限
+需要牢记的唯一不变量：服务器的 PDP **只做限制**。决策按 RBAC ∩ 原生 ABAC ∩
+外部 PDP 组合而成：它永远无法授予角色模型所拒绝的权限
 （[该模型](/zh/how-to/govern-and-approve/#策略接缝abacpdp只能收紧)）。
+**已发布**的策略则不同：它的 `permit` 规则会授予访问权限，因此这里只编写 `forbid` 规则。
 
 ## Cedar（内嵌，首选）
 
@@ -26,30 +27,33 @@ OLIVARES_PDP_ENGINE=cedar
 OLIVARES_PDP_CEDAR_FILE=/etc/olivares/policy.cedar
 ```
 
-一份 Cedar 策略是一层 **forbid 叠加**——基础 permit 代表"RBAC 已经做出决定"，
-而你的 `forbid` 规则在其上做减法：
+编写一层 **forbid 叠加**：RBAC 已经做出决定，而你的 `forbid` 规则在其上做减法：
 
 ```cedar
-permit(principal, action, resource);
+// 无论角色如何，任何人都不能列出提供商密钥。
+forbid(principal, action == Action::"models:keys:read", resource);
 
-forbid(principal, action, resource)
-  when { resource.kind == "credential" && resource.sensitivity == "secret" };
+// Claude Code 不会运行这些命令。命令以其第一个单词命名：
+// 这也会拦截 "terraform plan"，但不会拦截 "cd infra && terraform apply"。
+forbid(principal, action == Action::"claude.tool.use:use", resource)
+  when { [Resource::"terraform", Resource::"kubectl"].contains(resource) };
 ```
 
-两条经对照适配器验证过的编写要点：`resource.kind` 与 `resource.sensitivity`
-始终存在于决策输入中（可无条件引用）；任何其他属性都必须用 `has()` 守卫，
-否则规则无法匹配。你所写的 `permit` 永远无法放宽决策。
+两条编写要点：
+
+- 不需要 `permit` 规则：在服务器的策略文件中它不起作用，而在已发布的策略中，它会把其中的操作授予所指的每个人，无论其角色如何。`permit(principal, action, resource);` 会让所有人拥有全部权限。
+- `resource.kind` 始终存在于决策输入中。任何其他属性都必须用 `has` 保护，例如 `resource has tool`：如果 `forbid` 读取了请求中没有的属性，该请求会被拒绝。
 
 ## OPA（通过 HTTP）
 
 ```bash
 OLIVARES_PDP_ENGINE=opa
 OLIVARES_PDP_OPA_URL=http://opa.internal:8181
-OLIVARES_PDP_OPA_PATH=/v1/data/olivares/decision
+OLIVARES_PDP_OPA_PATH=olivares/allow
 OLIVARES_PDP_OPA_TOKEN=<bearer-reference>     # optional
 ```
 
-按 **默认放行（permit-by-default）** 编写 Rego：
+`OLIVARES_PDP_OPA_PATH` 填写包名和规则名：服务器会向 OPA 请求 `/v1/data/olivares/allow`。按 **默认放行（permit-by-default）** 编写 Rego：
 
 ```rego
 package olivares
@@ -57,8 +61,7 @@ package olivares
 default allow := true
 
 allow := false if {
-  input.resource.sensitivity == "secret"
-  endswith(input.permission, ":read")
+  input.permission == "models:keys:read"
 }
 ```
 
@@ -79,7 +82,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/validate" \
 # Pre-flight a decision WITHOUT audit side effects:
 curl -ks -X POST "$BASE/v1/m/governance/pdp/dry-run" \
   -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}' \
+  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}' \
         '{engine:"cedar",$source,$request}')"
 
 # Then publish (policy-admin permission):
@@ -91,8 +94,8 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 ## 验证安全特性
 
-- 用一份 **无效的** 策略文件重启：引擎仅禁用外部 PDP 并记录日志——RBAC 与原生
-  ABAC 照常治理；服务器不会宕机。
+- 用一份 **无效的** 策略文件重启：服务器拒绝启动，并在日志中记录原因，
+  绝不会在缺少已配置策略的情况下运行。
 - PDP 施加的每一项限制都会 **被审计**——在一次被拒绝的请求之后检查审计账本
   （ledger）。
 

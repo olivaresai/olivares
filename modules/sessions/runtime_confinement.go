@@ -73,7 +73,7 @@ func (m *Module) ProtectServerFiles(paths []string) {
 func WithCredentialDataDir(dataDir string) Option {
 	return func(m *Module) {
 		m.rt.credentialDataDir = ""
-		if dataDir = strings.TrimSpace(dataDir); filepath.IsAbs(dataDir) {
+		if filepath.IsAbs(dataDir) { // as the engine takes it, spaces included
 			m.rt.credentialDataDir = filepath.Clean(dataDir)
 		}
 	}
@@ -116,32 +116,28 @@ func (m *Module) ConfinementPolicy(readWrite, readOnly []string) *confine.Policy
 // overlaps the folder (above it, the same directory or inside it): Landlock
 // grants add up, so a writable home there would reopen the folder.
 func (m *Module) sessionConfinement(dir string, home *ProviderHomeSnapshot, preset string) *confine.Policy {
-	return m.confinementWithLayout(dir, home, preset, gitlayout.Read)
+	layout, _ := gitlayout.Read(dir)
+	return m.confinementWithLayout(dir, home, preset, layout)
 }
 
-// folderConfinement is sessionConfinement for a launch in dir. In the registered folder ws
-// holds (dir is the path where it was judged), the folder's Git layout is read at that path
-// and never resolved again: a name swapped for a link while the launch is built grants no
-// other folder's Git directories. A linked worktree's Git directories lie outside the
-// folder, so its handle does not hold them: they are returned as judged directories
-// (LaunchSpec.ConfinementJudgedDirs), granted only while they are the directories read here.
-func (m *Module) folderConfinement(ws *resolvedWorkspace, dir string, home *ProviderHomeSnapshot, preset string) (*confine.Policy, []confine.ReadFile) {
-	if ws != nil && ws.rootReal != "" && dir == ws.rootReal {
-		var judged []confine.ReadFile
-		policy := m.confinementWithLayout(dir, home, preset, func(root string) (gitlayout.Layout, bool) {
-			layout, ok := gitlayout.ReadReal(root)
-			if ok && layout.Linked() {
-				judged = linkedGitDirsJudged(root, layout)
-			}
-			return layout, ok
-		})
-		return policy, judged
+// folderConfinement is sessionConfinement for a launch in dir, whose Git layout is layout
+// (gitLayout). In the registered folder ws holds (dir is the path where it was judged), the
+// layout was read at that path and is never resolved again: a name swapped for a link while the
+// launch is built grants no other folder's Git directories. A linked worktree's Git directories
+// lie outside the folder, so its handle does not hold them: they are returned as judged
+// directories (LaunchSpec.ConfinementJudgedDirs), granted only while they are the directories
+// found here.
+func (m *Module) folderConfinement(ws *resolvedWorkspace, dir string, layout gitlayout.Layout, home *ProviderHomeSnapshot, preset string) (*confine.Policy, []confine.ReadFile) {
+	policy := m.confinementWithLayout(dir, home, preset, layout)
+	if policy == nil || ws == nil || ws.rootReal == "" || dir != ws.rootReal || !layout.Linked() {
+		return policy, nil
 	}
-	return m.sessionConfinement(dir, home, preset), nil
+	return policy, linkedGitDirsJudged(dir, layout)
 }
 
-// confinementWithLayout is sessionConfinement with dir's Git layout read by readLayout.
-func (m *Module) confinementWithLayout(dir string, home *ProviderHomeSnapshot, preset string, readLayout func(string) (gitlayout.Layout, bool)) *confine.Policy {
+// confinementWithLayout is sessionConfinement for a folder whose Git layout is layout, the zero
+// Layout for one that is no Git folder.
+func (m *Module) confinementWithLayout(dir string, home *ProviderHomeSnapshot, preset string, layout gitlayout.Layout) *confine.Policy {
 	readOnly := preset == PresetReadOnly
 	rw, ro := []string{dir}, []string(nil)
 	if readOnly {
@@ -171,37 +167,10 @@ func (m *Module) confinementWithLayout(dir string, home *ProviderHomeSnapshot, p
 	if p == nil {
 		return nil
 	}
-	// A linked worktree needs its own index/HEAD and the repository's shared
-	// objects, refs and logs; a normal clone's metadata is already in its folder.
-	var linked []string
-	gitNamed := false
-	if layout, ok := readLayout(dir); ok && layout.Linked() {
-		linked = []string{layout.GitDir, layout.CommonDir}
-		gitNamed = strings.HasSuffix(filepath.Base(layout.CommonDir), ".git")
-	}
-	// Inferred grants must not reopen a named directory beneath Protect for a
-	// session outside it. A worktree below protected data still gets only its
-	// own Git directory and its repository's common directory, and only when
-	// that is a Git directory by name (.git, or name.git for a bare one): the
-	// pointer files are the session's own, so the name is what keeps a forged
-	// entry from naming the data directory or any other ancestor.
-	// ponytail: a common directory with another name (--separate-git-dir, a bare
-	// repository without the suffix) stays closed beneath Protect, as it always
-	// was; upgrade when sessionConfinement can check it against the registered
-	// workspace's own repository.
-gitDirs:
-	for _, path := range linked {
-		for _, protected := range p.Protect {
-			protected = resolvedPath(protected)
-			if pathWithin(path, protected) && (!gitNamed || !pathWithin(dir, protected)) {
-				continue gitDirs
-			}
-		}
-		if readOnly {
-			p.ReadOnly = append(p.ReadOnly, path)
-		} else {
-			p.ReadWrite = append(p.ReadWrite, path)
-		}
+	if linked := grantedGitDirs(dir, layout, p.Protect); readOnly {
+		p.ReadOnly = append(p.ReadOnly, linked...)
+	} else {
+		p.ReadWrite = append(p.ReadWrite, linked...)
 	}
 	if readOnly {
 		// Sealed: any other writable grant that would reopen the folder (the
@@ -209,6 +178,33 @@ gitDirs:
 		p.Sealed = []string{dir}
 	}
 	return p
+}
+
+// grantedGitDirs are the Git directories a program in dir is granted outside dir, whose Git layout
+// is layout. A linked worktree needs its own index/HEAD and the repository's shared
+// objects, refs and logs; a normal clone's metadata is already in its folder.
+//
+// Inferred grants must not reopen a named directory beneath Protect for a
+// session outside it. A worktree below protected data still gets only its
+// own Git directory and its repository's common directory, and only when
+// that is a Git directory by name (.git, or name.git for a bare one): the
+// pointer files are the session's own, so the name is what keeps a forged
+// entry from naming the data directory or any other ancestor.
+// ponytail: a common directory with another name (--separate-git-dir, a bare
+// repository without the suffix) stays closed beneath Protect, as it always
+// was; upgrade when sessionConfinement can check it against the registered
+// workspace's own repository.
+func grantedGitDirs(dir string, layout gitlayout.Layout, protect []string) []string {
+	if !layout.Linked() {
+		return nil
+	}
+	gitNamed := strings.HasSuffix(filepath.Base(layout.CommonDir), ".git")
+	return slices.DeleteFunc([]string{layout.GitDir, layout.CommonDir}, func(path string) bool {
+		return slices.ContainsFunc(protect, func(protected string) bool {
+			protected = resolvedPath(protected)
+			return pathWithin(path, protected) && (!gitNamed || !pathWithin(dir, protected))
+		})
+	})
 }
 
 // homeGrantAllowedUnderProtect reports whether a profile home path may be granted into a child
@@ -323,24 +319,22 @@ func withoutDelete(p *confine.Policy, dir string) []string {
 // the launch does not start.
 // Not covered: that, a sibling worktree's entry, a submodule's Git directory, a
 // repository nested in the folder and a folder that has no .git yet.
-func (m *Module) GitMounts(dir string) (confine.Mounts, string) { return m.gitMounts(nil, dir) }
+func (m *Module) GitMounts(dir string) (confine.Mounts, string) {
+	layout, _ := gitlayout.Read(dir)
+	return m.gitMounts(nil, dir, layout)
+}
 
-// gitMounts is GitMounts for a launch in dir of the registered folder ws holds (nil: none).
-// The folder's Git layout is then read where the folder was judged, and each node the guard
+// gitMounts is GitMounts for a launch in dir of the registered folder ws holds (nil: none),
+// whose Git layout is layout, the one the launch is granted (gitLayout). Each node the guard
 // makes is made in its directory as the held folder has it (Node.In): a name that leads
 // elsewhere by then gets nothing made, and the launch is refused.
-func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, string) {
+func (m *Module) gitMounts(ws *resolvedWorkspace, dir string, layout gitlayout.Layout) (confine.Mounts, string) {
 	var mounts confine.Mounts
 	var skipped []string
 	if dir == "" {
 		return mounts, "" // no folder: a relative ".git" would name the engine's own
 	}
-	readLayout := gitlayout.Read
-	if ws != nil && ws.rootReal != "" && dir == ws.rootReal {
-		readLayout = gitlayout.ReadReal
-	}
-	layout, ok := readLayout(dir)
-	if !ok {
+	if layout.GitDir == "" {
 		dotgit := filepath.Join(resolvedPath(dir), ".git")
 		info, err := os.Lstat(dotgit)
 		switch {

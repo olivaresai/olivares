@@ -17,6 +17,7 @@ func TestGovernanceClosureRequirednessMatchesDecoders(t *testing.T) {
 		http.MethodPost + " /nhi/{ref}/rotate":            true,
 		http.MethodPost + " /nhi/{ref}/offboard":          true,
 		http.MethodPost + " /nhi/{ref}/offboard/finalize": true,
+		http.MethodPost + " /nhi/{ref}/quarantine/lift":   true,
 	}
 	for _, route := range []operation{
 		{method: http.MethodPost, pattern: "/pdp/validate"},
@@ -33,6 +34,7 @@ func TestGovernanceClosureRequirednessMatchesDecoders(t *testing.T) {
 		{method: http.MethodPost, pattern: "/nhi/{ref}/rotate"},
 		{method: http.MethodPost, pattern: "/nhi/{ref}/offboard"},
 		{method: http.MethodPost, pattern: "/nhi/{ref}/offboard/finalize"},
+		{method: http.MethodPost, pattern: "/nhi/{ref}/quarantine/lift"},
 		{method: http.MethodPost, pattern: "/killswitch"},
 		{method: http.MethodPost, pattern: "/killswitch/{id}/reenable"},
 		{method: http.MethodPost, pattern: "/killswitch/{id}/review"},

@@ -189,7 +189,7 @@ func fenceWriters(collector string) []fenceWriter {
 		{name: "a Cedar permit naming the account", kind: "governance.policy_revision", column: "content",
 			prepare: admin("POST", "/v1/m/governance/pdp/publish", func(s fenceSubject) map[string]any {
 				return map[string]any{
-					"engine": "cedar", "source": `permit(principal == User::"` + s.id.String() + `", action == Action::"agent:read", resource);`,
+					"engine": "cedar", "source": `permit(principal in User::"` + s.id.String() + `", action == Action::"agent:read", resource);`,
 				}
 			})},
 		{name: "a managed document naming the account", kind: "governance.policy_revision", column: "content",

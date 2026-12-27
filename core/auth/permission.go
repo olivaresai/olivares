@@ -117,7 +117,8 @@ func knownPermissions() []Permission {
 // every edition). Not the terminal
 // (sessions:terminal:write), not Git (sessions:git:write), no admin verb, and not the
 // organization's provider accounts (sessions:account:*): administrators add and manage
-// every shared provider, so Tools and Usage are not a member's places.
+// every shared provider, so Tools is not a member's place, and Usage says a member what
+// their own sessions used without what they cost (modules/sessions, run_money.go).
 var memberModulePerms = map[Permission]struct{}{
 	"sessions:workspace:read": {}, "sessions:workspace-content:read": {}, "sessions:workspace:write": {},
 	"sessions:run:read": {}, "sessions:run:write": {}, "sessions:stop:write": {},
@@ -245,55 +246,87 @@ var coreReadWriteResources = []string{
 // but still the most content-like fact on the bus, so it never flows to a
 // viewer-tier consumer. No HTTP route uses it today; the eventing module's
 // per-event RBAC filter is its consumer.
-// accessGraphReconPerms are the tenant-wide access-MATRIX reads a workspace-confined
-// principal must be DENIED (F2): the access graph, its permitted-vs-observed drift, the
-// attack-path views and the who-can-access reverse query all reconstruct the FULL
-// cross-workspace matrix and cannot be row-filtered to one workspace (AccessEdge has no
-// workspace_id; origins may be identities/sessions). A confined operator has no scoped view of
-// them, so the scoped-authz engine forbids these perms when the principal is confined — which
-// covers every route that uses them (the core /v1/access-edges, the access-map module's
-// /graph|/neighbors|/drift|/attack-paths, and the authz reverse query) in one place.
-var accessGraphReconPerms = map[Permission]struct{}{
+
+// organizationWideReads are the reads that cover the whole organization and have no
+// department's part to show, so a workspace-confined principal is denied them whatever the
+// question names, an administrator included:
+//
+//   - the access MATRIX: the access graph, its permitted-vs-observed drift, the
+//     attack-path views and the who-can-access reverse query all reconstruct the FULL
+//     cross-workspace matrix and cannot be row-filtered to one workspace (AccessEdge has no
+//     workspace_id; origins may be identities/sessions).
+//   - "audit:read": the audit record with its blocks, its export and its verification, and
+//     the security posture, which shows the record's blocks and its verdict. One signed chain
+//     holds the acts of every department and verifies only as a whole.
+//   - "token:read": the organization's API tokens. A token acts in the whole organization and
+//     names no department, so its name, its account, its role and its last use are the
+//     organization's.
+//
+// The scoped-authz engine forbids them when the principal is confined, which covers every
+// route, event and in-process question that asks them in one place: the core
+// /v1/access-edges, /v1/audit, /v1/security/posture and /v1/tokens, the gRPC VerifyAudit, the
+// access-map module's /graph|/neighbors|/drift|/attack-paths, and the authz reverse query.
+var organizationWideReads = map[Permission]struct{}{
 	"accessgraph:read":     {},
 	"accessmap:graph:read": {},
 	"accessmap:drift:read": {},
 	"authz:read":           {},
+	"audit:read":           {},
+	"token:read":           {},
 }
 
-// IsAccessGraphReconPerm reports whether perm is a tenant-wide access-matrix recon read a
-// workspace-confined principal must not perform (F2).
-func IsAccessGraphReconPerm(perm Permission) bool {
-	_, ok := accessGraphReconPerms[perm]
+// IsOrganizationWideRead reports whether perm is a read of the whole organization that a
+// workspace-confined principal must not perform (organizationWideReads).
+func IsOrganizationWideRead(perm Permission) bool {
+	_, ok := organizationWideReads[perm]
 	return ok
 }
 
-// confinedRefusedPerms are the module permissions every route that asks them refuses a
-// workspace-confined person, whatever the action targets: each is asked only by collection
-// routes of the sessions module and by its collection-level checks, whose verb is write, so
-// the scoped engine cannot see that the action targets the person's department and refuses it
-// (an indeterminate-target write).
+// confinedRefusedPerms are the module permissions refused to a workspace-confined person
+// whatever the action targets: each acts on what belongs to the whole organization, on
+// collection routes and checks of the sessions module that name no department.
 //
-//   - sessions:own-account:write, a person's OWN provider account: making it, listing it,
-//     signing in to it, signing it out, claiming one and taking the engine's key as one. A
-//     person placed in a department has none: an administrator provides the department's
-//     accounts, and the list and the create also refuse such a person in the handler
-//     (workspace_confined_account_writer).
 //   - sessions:profile:write, setting a provider profile up: making one, changing one and
 //     the set-up of a launch (POST /provider-profiles/resolve). A person placed in a
-//     department starts on the profile an administrator prepared for it.
+//     department starts on the profile an administrator prepared for it, or on a provider
+//     of their own, whose profile the launch makes.
+//   - sessions:provider:admin, the keys nobody owns: adding, sharing and revoking an
+//     organization key. The handlers refuse such a person too (mayAdministerProviders).
 var confinedRefusedPerms = map[Permission]struct{}{
+	"sessions:profile:write":  {},
+	"sessions:provider:admin": {},
+}
+
+// confinedOwnPerms are the module permissions a workspace-confined person keeps although
+// their routes name no department: for such a person each acts only on what is their own,
+// which is in every edition theirs to add. Their handlers address nobody else's row and the
+// person's store scope admits no other (store.ConfineWorkspaceFor), so a missing department
+// is no unproven reach. An authored rule still refuses them.
+//
+//   - sessions:own-account:write, their own account of a tool: making it, listing it,
+//     signing it in and out.
+//   - sessions:provider:write, their own key or endpoint: adding, changing, testing and
+//     revoking it. An organization key also needs sessions:provider:admin.
+var confinedOwnPerms = map[Permission]struct{}{
 	"sessions:own-account:write": {},
-	"sessions:profile:write":     {},
+	"sessions:provider:write":    {},
+}
+
+// ConfinementKeepsOwn reports whether perm, held by a workspace-confined person, reaches only
+// what is that person's own, so the scoped engine does not refuse it for naming no department.
+func ConfinementKeepsOwn(perm Permission) bool {
+	_, ok := confinedOwnPerms[perm]
+	return ok
 }
 
 // ConfinementRemoves reports whether a workspace-confined principal never holds perm,
 // whatever the action targets, so /v1/auth/whoami leaves it out of a confined grant's set
-// and the console offers no door the engine refuses every time: the access-matrix recon
-// reads (IsAccessGraphReconPerm), which the scoped engine forbids a confined principal, and
-// confinedRefusedPerms.
+// and the console offers no door the engine refuses every time: the reads of the whole
+// organization (IsOrganizationWideRead), which the scoped engine forbids a confined
+// principal, and confinedRefusedPerms.
 func ConfinementRemoves(perm Permission) bool {
 	_, refused := confinedRefusedPerms[perm]
-	return refused || IsAccessGraphReconPerm(perm)
+	return refused || IsOrganizationWideRead(perm)
 }
 
 var privilegedReadPerms = map[Permission]struct{}{

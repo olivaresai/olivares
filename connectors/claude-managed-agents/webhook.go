@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,7 @@ const evtRefreshFailed = "vault_credential.refresh_failed"
 // are read — never a payload body.
 type webhookEnvelope struct {
 	Type      string `json:"type"` // "event"
-	ID        string `json:"id"`   // event_... (unique per event, stable across retries)
+	ID        string `json:"id"`   // whe_... (unique per event, stable across retries)
 	CreatedAt string `json:"created_at"`
 	Data      struct {
 		Type        string `json:"type"` // e.g. session.status_idled, vault_credential.refresh_failed
@@ -103,7 +104,8 @@ func (r *webhookReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "cannot read body", http.StatusBadRequest)
 		return
 	}
-	if !verifyWebhookSignature(r.key, body, req.Header.Get(webhookSigHeader)) {
+	signedAt, standard, ok := r.authenticate(req.Header, body)
+	if !ok {
 		http.Error(w, "invalid signature", http.StatusUnauthorized) // fail closed
 		return
 	}
@@ -116,16 +118,21 @@ func (r *webhookReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "unrecognized webhook", http.StatusBadRequest)
 		return
 	}
-	// Freshness: reject a delivery whose envelope created_at is unparseable, older than the
-	// skew window (the documented unwrap() rejects payloads >5 min old), or implausibly in
-	// the future. The check is unconditional — a missing/zero timestamp already failed above.
+	// Freshness: reject a delivery signed longer ago than the skew window (the documented
+	// unwrap() rejects payloads >5 min old) or implausibly in the future. The clock is the
+	// signed webhook-timestamp of this attempt, NOT the event's created_at: a retry arrives
+	// later than its event and is stamped again. The body-only signature has no timestamp of
+	// its own, so there created_at is the only clock.
 	created := parseTime(ev.CreatedAt)
 	if created.IsZero() {
 		http.Error(w, "bad timestamp", http.StatusBadRequest)
 		return
 	}
+	if !standard {
+		signedAt = created
+	}
 	now := r.now()
-	if now.Sub(created) > r.maxSkew || created.Sub(now) > r.maxSkew {
+	if now.Sub(signedAt) > r.maxSkew || signedAt.Sub(now) > r.maxSkew {
 		http.Error(w, "stale webhook", http.StatusUnauthorized)
 		return
 	}
@@ -156,6 +163,25 @@ func (r *webhookReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// authenticate verifies the signature of a delivery. standard reports that it carried the
+// documented webhook-* headers, and signedAt is then their signed timestamp. A delivery with a
+// webhook-signature is judged by it alone: a wrong one is never retried as the older form.
+func (r *webhookReceiver) authenticate(h http.Header, body []byte) (signedAt time.Time, standard, ok bool) {
+	signatures := h.Get(webhookSignatureHeader)
+	if signatures == "" {
+		return time.Time{}, false, verifyWebhookSignature(r.key, body, h.Get(webhookSigHeader))
+	}
+	stamp := h.Get(webhookTimestampHeader)
+	if !verifyStandardWebhook(r.key, h.Get(webhookIDHeader), stamp, body, signatures) {
+		return time.Time{}, true, false
+	}
+	secs, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return time.Time{}, true, false
+	}
+	return time.Unix(secs, 0), true, true
+}
+
 // alreadySeen reports whether the event id was delivered within the retention window.
 // It evicts lazily so the map stays bounded.
 func (r *webhookReceiver) alreadySeen(id string) bool {
@@ -180,9 +206,10 @@ func (r *webhookReceiver) remember(id string) {
 
 // mapWebhookEvent maps a verified webhook envelope to observations (structural only, never a
 // payload body). A vault_credential.refresh_failed is the high-signal governance event (an
-// mcp_oauth credential can no longer refresh → agents lose access); other vault.* events are
-// governance Info; session.* events are forensic Info session-lifecycle facts. An
-// unrecognized family is dropped.
+// mcp_oauth credential can no longer refresh → agents lose access); other vault.* events and
+// the lifecycle of agents, environments and memory stores are governance Info; session.*
+// events are forensic Info session-lifecycle facts. An unrecognized family (deployments
+// included: the connector has no such resource) is acknowledged and dropped.
 func mapWebhookEvent(ev webhookEnvelope, at time.Time) []model.Observation {
 	dataType := ev.Data.Type
 	resID := redact.Clean(ev.Data.ID)
@@ -223,6 +250,23 @@ func mapWebhookEvent(ev webhookEnvelope, at time.Time) []model.Observation {
 			OccurredAt:  at,
 		}}
 	default:
-		return nil
+		family, _, _ := strings.Cut(dataType, ".")
+		subj := map[string]string{
+			"agent":        kindAgentDef,
+			"environment":  kindEnvironment,
+			"memory_store": kindMemoryStore,
+		}[family]
+		if subj == "" {
+			return nil
+		}
+		return []model.Observation{model.FindingReport{
+			Kind:        findingGovernance,
+			Severity:    model.SeverityInfo,
+			SubjectKind: subj,
+			SubjectRef:  labelRef(resID, family),
+			Title:       "CMA " + strings.ReplaceAll(family, "_", " ") + " webhook: " + dataType,
+			DetailHash:  redact.Hash("webhook " + dataType + " id=" + resID + " ws=" + ev.Data.WorkspaceID),
+			OccurredAt:  at,
+		}}
 	}
 }

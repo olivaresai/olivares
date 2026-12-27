@@ -19,7 +19,7 @@ awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
 sha256sum --check --strict selected-image.sha256
 ```
 
-仅当 `sha256sum` 输出 `OK` 时继续。桌面版 ISO、QCOW2 和 OVA 的校验表见[验证发布包](/zh/how-to/verify-a-release/#verifying-a-server-image)。
+仅当 `sha256sum` 输出 `OK` 时继续。桌面版 ISO、QCOW2 和 OVA 的校验表见[验证发布包](/zh/how-to/verify-a-release/#验证-server-镜像)。
 
 ## 2. 交互式或通过应答文件载体部署
 
@@ -64,8 +64,10 @@ rpm -q olivares-selinux
 - 回环地址上的本地模型运行时默认允许端口 `11434`（Ollama）、`1234`（LM Studio）、`8000`（vLLM）和 `8080`（`llama-server`）。若使用其他端口，请以 root 身份标注一次：
 
   ```sh
-  sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
+  sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
   ```
+
+  如果命令输出一行内容，说明该端口已有标签，此时不会做任何更改。如果该标签属于其他服务，请改用另一个端口：改动标签可能会让那个服务失去它的端口。
 
 以 root 身份运行 `olivares doctor`，确认 SELinux、Landlock 会话隔离、密钥存储库主密钥以及主机防火墙规则：
 
@@ -102,6 +104,8 @@ sudo olivares doctor --data-dir /var/lib/olivares
 ```sh
 sudo olivares activate
 ```
+
+退出码 `0` 表示许可证已在此服务器上就位。在软件包通道提供已授权软件包之前，服务器继续运行 **Olivares AI Community**：输出会说明这一点、原因以及下一条命令，`olivares-edition.service` 每六小时重试一次。切换失败时，命令以其他退出码结束并说明原因；许可证仍然就位。
 
 如需稍后退回 **Olivares AI Community**，请释放许可证（`sudo olivares deactivate`）并运行设备的版本切换服务：
 
@@ -151,4 +155,4 @@ sudo systemctl start olivares-edition.service
    curl -fsS --cacert /var/lib/olivares/tls.crt https://127.0.0.1:8443/readyz
    ```
 
-4. 如果升级失败且需要在 Olivares AI Server 上回滚，请运行 `olivares upgrade rollback`（仅限授权版本，使用 `olivares-appliance-update.service` 创建的快照） 将软件包和数据恢复至更新前状态，或按照[升级与回滚](/zh/how-to/upgrade-and-rollback/#rolling-back)和[备份与恢复](/zh/how-to/backup-and-restore/)使用上一版本的二进制文件还原升级前 DR 备份包。
+4. 如果升级失败且需要在 Olivares AI Server 上回滚，请运行 `olivares upgrade rollback`（仅限授权版本，使用 `olivares-appliance-update.service` 创建的快照） 将软件包和数据恢复至更新前状态，或按照[升级与回滚](/zh/how-to/upgrade-and-rollback/#回滚)和[备份与恢复](/zh/how-to/backup-and-restore/)使用上一版本的二进制文件还原升级前 DR 备份包。

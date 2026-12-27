@@ -122,6 +122,9 @@
   "Health, SLA & uptime": {
     "zh-CN": "健康状况、SLA 与可用性"
   },
+  "High availability": {
+    "zh-CN": "高可用"
+  },
   "Limits": {
     "zh-CN": "局限"
   },

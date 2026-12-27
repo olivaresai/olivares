@@ -64,7 +64,7 @@ func toolReads(t *testing.T) map[string]toolRead {
 			return m.requireClaudeCatalogLogin(ctx, claude, tool)
 		}},
 		"the stored-conversation reader": {home: stored.UserHome, args: "--pure export ses_fixture", run: func() error {
-			return m.withStoredReader(ctx, tenant, model.Record{}, stored, []string{"--pure", "export", "ses_fixture"}, 10*time.Second,
+			return m.withStoredReader(ctx, tenant, model.Record{}, stored, func(release string) []string { return openCodeExportArgs(release, "ses_fixture") }, 10*time.Second,
 				func(_ context.Context, proc Process) error {
 					for range proc.Output() {
 					}

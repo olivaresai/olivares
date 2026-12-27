@@ -1,266 +1,177 @@
 ---
 title: Integrar Claude Code
 description: >-
-  Incorpora Claude Code bajo el gobierno de Olivares AI: el conector, los managed settings,
-  el hook PEP gobernado y lo que muestra la consola una vez en funcionamiento.
+  Para un Claude Code que una persona inicia fuera de Olivares AI: registra en tu servidor lo
+  que hace y haz que pregunte al servidor antes de cada llamada a una herramienta.
 ---
 
-Esta integración incorpora Claude Code bajo el gobierno de Olivares AI sin convertir Olivares AI en un
-proxy obligatorio. El conector `claude` recibe telemetría OTLP y eventos de hooks, correlaciona
-sesiones y materializa accesos R/RW, costes y hallazgos. Cuando se necesita control preventivo,
-el hook administrado `olivares claude-hook` consulta el PEP local de Olivares AI antes de cada uso
-de herramienta. Ambos planos son independientes: recibir telemetría no implica estar imponiendo
-política.
+Una sesión que inicias en Olivares AI no necesita nada de esta página. Consulta
+[Ejecutar Claude Code con Olivares AI](/es/how-to/run-claude-code-with-olivares/).
 
-## Agregar Claude Code
+Esta página es para un Claude Code que una persona inicia en su propio terminal, en el ordenador
+donde se ejecuta el servidor. Tiene dos partes. Cada una funciona sin la otra y todas las ediciones
+incluyen las dos.
 
-### Requisitos previos
-
-- Un binario de Olivares AI que incluya el conector de primera parte `claude`.
-- El identificador UUID del tenant empresarial al que se atribuirán las observaciones.
-- Claude Code instalado en los equipos que se van a gobernar. El receptor local no necesita una
-  clave de la API de Anthropic.
-- Conectividad local desde Claude Code al receptor de Olivares AI. Los valores predeterminados son
-  `127.0.0.1:4317` para OTLP/gRPC y `127.0.0.1:4318` para OTLP/HTTP y hooks cooperativos.
-- Una ruta temporal ejecutable para el servicio de Olivares AI. `claude` se ejecuta como plugin
-  aislado; en sistemas con `/tmp` montado con `noexec`, configure `TMPDIR` en la unidad del
-  servicio hacia un directorio dedicado, propiedad del usuario de Olivares AI.
-
-No exponga los receptores OTLP o el endpoint cooperativo fuera de loopback. No autentican al
-emisor y una máquina alcanzable podría fabricar telemetría. El PEP gobernado es otra superficie:
-usa su propio socket local, autentica cada petición y registra la decisión.
-
-1. Entre en **Administration** (`/console`) y abra la pestaña **Connectors**. El roster de
-   conectores es global: se necesita una cuenta superadmin. Guardar, probar y recargar siguen
-   la política de verificación adicional administrativa (`admin_step_up`, `none` por defecto).
-2. Añada una fuente con tipo `claude`, un nombre operativo estable —por ejemplo,
-   `claude-code-prod`—, el tenant correspondiente, modo `live`, intervalo `0` y estado habilitado.
-   Un intervalo cero es correcto: este conector mantiene receptores, no realiza sondeos por lotes.
-3. Guarde y ejecute **Reload**. La fila confirma nombre, tipo, modo y estado. El botón de prueba
-   de la consola no está disponible para `claude` porque es un conector fuera de proceso; la
-   validación ocurre al guardar y la prueba completa se hace con `olivares sources test`, que sí
-   lanza el plugin.
-
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
-
-## Configurar Claude Code
-
-Hay dos configuraciones que conviene distribuir juntas: la fuente de observación y la política
-administrada del agente.
-
-### 1. Receptor y minimización de datos
-
-La configuración segura inicial es la predeterminada:
-
-| Ajuste de la fuente | Valor inicial | Efecto |
-|---|---:|---|
-| `enable_grpc` | `true` | Sirve OTLP/gRPC en `grpc_addr` (`127.0.0.1:4317`). |
-| `enable_http` | `true` | Sirve OTLP/HTTP y el hook cooperativo en `http_addr` (`127.0.0.1:4318`). |
-| `hook_path` | `/hooks` | Ruta del hook cooperativo dentro del receptor HTTP. |
-| `content_capture` | vacío | Conserva estructura, no prompts, cuerpos de herramientas ni cuerpos de API. El razonamiento extendido siempre se redacta. |
-| `enforcement` | vacío | Observa hooks; no devuelve decisiones preventivas desde esta fuente. |
-| `allow_public_bind` | `false` | Rechaza el bind fuera de loopback. |
-
-Si hay varios receptores OTLP en el mismo host, asigne a cada uno una dirección de loopback
-distinta y use el mismo valor en el agente. Claude, Codex y Grok comparten `4318` como valor
-predeterminado en algunas modalidades y no pueden reservar el mismo socket simultáneamente.
-
-### 2. Managed settings y PEP gobernado
-
-Genere el fichero de sistema de Claude Code con el propio binario de Olivares AI:
-
-```sh
-olivares agent managed-settings \
-  --otel-endpoint http://127.0.0.1:4317 \
-  --out /etc/claude-code/managed-settings.json
-```
-
-El generador instala `allowManagedHooksOnly: true`, un `PreToolUse` que ejecuta
-`olivares claude-hook`, y el `PostToolUse` de redacción. También activa OTLP con protocolo
-`grpc`; por eso el endpoint anterior usa el receptor `4317`, no el receptor HTTP `4318`.
-El fichero vive en la capa administrada del sistema y no en el `HOME` de la sesión.
-
-El servidor PEP se habilita al arrancar Olivares AI mediante un fichero indicado por
-`OLIVARES_HOOK_PEP_CONFIG`. Esta es una política de ejemplo válida para un tenant:
-
-```json
-{
-  "listen": "127.0.0.1:8447",
-  "tenants": [
-    {
-      "tenant": "11111111-1111-4111-8111-111111111111",
-      "require_firm_identity": true,
-      "enforcement": "enforce",
-      "policy": {
-        "version": "claude-prod-v1",
-        "default": "allow",
-        "rules": [
-          {
-            "tool": "Bash",
-            "decision": "ask",
-            "reason": "Shell commands require human confirmation"
-          }
-        ]
-      }
-    }
-  ]
-}
-```
-
-Las sesiones lanzadas por Olivares AI reciben de forma efímera
-`OLIVARES_HOOK_PEP_URL`, `OLIVARES_HOOK_PEP_TOKEN`, `OLIVARES_HOOK_PEP_TENANT` y la atribución
-del agente. En un lanzamiento independiente, el operador debe suministrar esos valores por su
-canal de secretos; no los escriba en `managed-settings.json`. Si el endpoint falta o no responde,
-`olivares claude-hook` devuelve `deny`.
-
-Para desplegar primero sin bloqueo, use el modo `observe` con un `observe_until` RFC3339 futuro.
-Ese permiso es temporal; una fecha ausente, inválida o vencida resuelve a `enforce`. Las
-invariantes de plataforma —identidad, tenant, kill switch, firewall y errores fail-closed— siguen
-imponiéndose incluso durante la observación de reglas de negocio.
-
-Una sesión a la que se sigue denegando se entrega a una persona. Cuando una ejecución acumula 3
-denegaciones seguidas, o 20 en total, por política, firewall o reglas de plataforma, Olivares AI
-interrumpe su turno si alguien la está observando y la detiene si no hay nadie. La ejecución pasa
-entonces a `needs_person` con los últimos motivos, y se escribe en el ledger una entrada
-`sessions.run.denial_budget`. Que una persona rechace una revisión no cuenta, y una llamada a
-herramienta permitida reinicia el recuento de denegaciones seguidas. La entrada de una persona
-inicia un presupuesto nuevo. Cambie los límites por tenant con `"denial_budget": {"consecutive": 3,
-"total": 20}`; un campo omitido conserva su valor por defecto.
-
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
-
-## Uso por CLI
-
-Los fragmentos de salida siguientes se midieron con el binario construido desde este worktree el
-30 de agosto de 2026. Se omiten los mensajes generales de arranque del motor.
-
-### Registrar la fuente
-
-En SQLite, detenga el motor antes de mutar el roster por CLI: es un perfil de escritor único. Con
-PostgreSQL puede ejecutar la operación junto al motor. Para cambios en vivo sobre SQLite, use la
-consola.
-
-```sh
-sudo -u olivares olivares sources set \
-  --data-dir /var/lib/olivares \
-  --name claude-code-prod \
-  --kind claude \
-  --tenant 11111111-1111-4111-8111-111111111111 \
-  --poll-seconds 0 \
-  --config mode=live \
-  --actor platform-operator \
-  --reason integration-guide-rollout
-```
-
-```text
-created source "claude-code-prod" (kind "claude", tenant "11111111-1111-4111-8111-111111111111", enabled true)
-  kind: - → claude
-  tenant: - → 11111111-1111-4111-8111-111111111111
-  poll_seconds: - → 0
-  enabled: - → true
-  config.mode: - → live
-→ reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
-```
-
-`--actor` y `--reason` son obligatorios porque el cambio altera la procedencia de datos y queda
-registrado en el ledger de auditoría.
-
-### Validar y abrir el conector
-
-```sh
-sudo -u olivares olivares sources validate \
-  --data-dir /var/lib/olivares \
-  --name claude-code-prod
-
-sudo -u olivares olivares sources test \
-  --data-dir /var/lib/olivares \
-  --name claude-code-prod \
-  --timeout 20s
-```
-
-```text
-source "claude-code-prod"
-configuration: VALID (everything that can be decided without the network)
-  ? not checked here: the "claude" connector runs out-of-process, so its connector identity is only known once the binary is launched (`olivares sources test` launches it)
-configuration: VALID (everything that can be decided without the network)
-  ? not checked here: the "claude" connector runs out-of-process, so its connector identity is only known once the binary is launched (`olivares sources test` launches it)
-source "claude-code-prod" (claude): ANSWERED — the connector opened with this configuration and was closed again
-NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
-```
-
-`validate` no abre sockets. `test` ejecuta `Open` y `Close`, pero no llama a `Gather`, no conecta
-la fuente al motor y no demuestra que Claude Code ya esté enviando telemetría. Si el plugin falla
-con `permission denied` aun teniendo bit de ejecución, revise si el `TMPDIR` del proceso está en
-un volumen `noexec`.
-
-### Comprobar el comportamiento fail-closed del hook
-
-Con el endpoint deliberadamente sin configurar, el cliente produce una negativa en el formato
-que Claude Code entiende:
-
-```sh
-printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/repo/README.md"}}' | olivares claude-hook
-```
-
-```json
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"governed PEP endpoint not configured (deny-closed)"}}
-```
-
-Esta sonda comprueba el cliente local, no una decisión de política remota. En producción, pruebe
-además una regla permitida, una regla denegada y una solicitud `ask` con identidad firme antes de
-ampliar el despliegue.
-
-## Panel de control
-
-Una fuente añadida no crea datos históricos por sí sola. Después de recargar y recibir el primer
-evento, el operador encuentra:
-
-| Dónde | Qué se ve | Cómo interpretar el estado |
+| Parte | Qué hace | Qué no hace |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Nombre, tipo `claude`, modo, configuración no secreta y estado del roster; acciones de guardar y recargar. | “Guardado” prueba persistencia. No prueba que haya llegado un evento. |
-| **Health > Connectors** (`/health`) | Salud del conector, mensaje operativo, tendencia y último sondeo/actividad conocidos. | Un receptor abierto puede estar sano aunque el agente todavía esté silencioso. |
-| **Observability > Ingestion** (`/observability`) | Registros por fuente, tipos `edge`, `cost` y `finding`, señal, primer y último evento. | Son contadores globales del proceso desde el arranque; se reinician al reiniciar y no son una vista por tenant. |
-| **Sessions** (`/sessions`) | Sesión, estado, acción, modelo, tokens, coste, última actividad y postura `enforced` u `observed`. | La postura resume la evidencia de eventos; no se deduce del mero alta del conector. |
-| **Access map** (`/access-map`) | Aristas R/RW atribuidas desde herramientas, MCP y recursos observados. | Una arista observada describe actividad; no equivale a una autorización previa. |
-| **Budgets** (`/stored-budgets`) | Consumo frente a cada límite de presupuesto guardado, calculado a partir de muestras de coste y tokens derivadas de la telemetría recibida. | Solo cubre lo exportado por la flota; no reconstruye llamadas que nunca emitieron OTLP. |
-| **Security** (`/security`) | Brechas de telemetría, postura de sandbox/MCP y otros hallazgos emitidos. | Un hallazgo ausente no convierte una superficie no observada en conforme. |
-| **Claude Policy** (`/claude-policy`) | Validación y vista previa de las superficies administradas de Claude Code; Olivares AI Business añade publicación, distribución, versiones y check-in. | La distribución y la verificación de drift son hechos distintos y se muestran por separado. |
+| El conector `claude` | Registra cada sesión: las herramientas, los archivos leídos y escritos, los tokens y el coste. | No detiene nada. |
+| El hook `olivares claude-hook` | Pregunta al servidor antes de cada llamada a una herramienta. Sin respuesta, la herramienta no se ejecuta. | No sigue a un programa que Claude Code ha iniciado. |
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Operación de agentes en vivo: qué hace cada sesión ahora mismo, sus tokens, coste y cadencia, actualizado por un flujo en directo.">
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Operación de agentes en vivo: qué hace cada sesión ahora mismo, sus tokens, coste y cadencia, actualizado por un flujo en directo.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+## Registrar lo que hace Claude Code
 
-## Uso profesional
+1. En la consola, abre **Personas > Administración > Conectores** y selecciona **Añadir conector**. Necesitas
+   una cuenta que administre toda la instalación.
+2. Elige el conector `claude`, escribe un nombre y elige tu organización en **Organización**. Deja el
+   resto como está.
+3. Selecciona **Guardar conector**. El conector se inicia sin reiniciar el servidor.
+4. Cada persona añade esto a `settings.json` en `~/.claude`, dentro de su propia carpeta personal. Si
+   el archivo ya tiene un bloque `env`, añade las líneas a ese bloque.
 
-- **Despliegue gradual:** empiece con contenido estructural y reglas en modo observado con fecha
-  de caducidad; revise falsos positivos, después promocione a `enforce` por tenant.
-- **Administración de flota:** distribuya `/etc/claude-code/managed-settings.json` mediante RPM,
-  imagen inmutable, Ansible, Salt o el gestor corporativo equivalente. Compruebe el fichero vivo
-  con una segunda fuente de tipo `managed-settings` para detectar ausencia o drift.
-- **Separación de funciones:** el equipo de plataforma mantiene receptores y disponibilidad; el
-  equipo de seguridad versiona reglas; los propietarios del tenant revisan solicitudes `ask` y
-  hallazgos. Todas las mutaciones privilegiadas quedan atribuidas.
-- **Mínimo dato:** mantenga `content_capture` vacío salvo que exista una necesidad forense
-  aprobada, con residencia y retención definidas. Para adopción y coste suelen bastar los datos
-  estructurales.
-- **Hosts endurecidos:** preserve loopback, un directorio temporal ejecutable mínimo para el
-  plugin y permisos de solo lectura sobre la política. No relaje `noexec` globalmente para resolver
-  el arranque del conector.
+   ```json
+   {
+     "env": {
+       "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+       "OTEL_METRICS_EXPORTER": "otlp",
+       "OTEL_LOGS_EXPORTER": "otlp",
+       "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
+       "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4317"
+     }
+   }
+   ```
 
-## Qué impone y qué solo observa
+5. Inicia Claude Code y dale una tarea. Un administrador ve la sesión en **Sesiones** como
+   **Observada**.
 
-| Superficie | Resultado real |
+El conector guarda nombres de herramientas, rutas, cantidades de tokens y costes. No guarda prompts,
+salidas de herramientas ni contenidos de la API.
+
+Solo escucha en este ordenador: `127.0.0.1:4317` para gRPC y `127.0.0.1:4318` para HTTP. Dos casos
+necesitan más ajustes, que escribes con **Añadir ajuste**:
+
+- **También usas el conector de Codex o el de Grok.** También pueden usar el puerto 4318. Da a cada
+  conector su propia dirección: `http_addr` en este, `otlp_http_addr` en esos dos.
+- **Claude Code se ejecuta en otros ordenadores.** Pon en `grpc_addr` una dirección de este servidor,
+  en `allow_public_bind` el valor `true` y en `auth_token` un secreto. Cada Claude Code envía el secreto
+  en `OTEL_EXPORTER_OTLP_HEADERS`. El receptor no cifra los datos, así que pon delante una VPN o un
+  proxy con TLS.
+
+## Preguntar al servidor antes de cada llamada a una herramienta
+
+Estos pasos son para los paquetes de Linux. Ejecuta los comandos en el servidor, con la sesión
+iniciada como administrador mediante `olivares login`.
+
+1. Escribe las reglas en `/etc/olivares/claude-rules.json`. El ID de tu organización está en la línea
+   `TENANT` de `olivares auth status`. Este ejemplo rechaza las páginas web y permite lo demás:
+
+   ```json
+   {
+     "listen": "127.0.0.1:8447",
+     "tenants": [
+       {
+         "tenant": "<id-de-la-organización>",
+         "require_firm_identity": true,
+         "policy": {
+           "version": "1",
+           "default": "allow",
+           "rules": [
+             {
+               "tool": "WebFetch",
+               "decision": "deny",
+               "reason": "Aquí no se permiten páginas web"
+             }
+           ]
+         }
+       }
+     ]
+   }
+   ```
+
+2. Indica el archivo al servidor y reinícialo. Si el archivo falta o no es correcto, el servidor no se
+   inicia y `journalctl -u olivares` dice por qué.
+
+   ```sh
+   echo 'OLIVARES_HOOK_PEP_CONFIG=/etc/olivares/claude-rules.json' | sudo tee -a /etc/olivares/olivares.env
+   sudo systemctl restart olivares
+   ```
+
+3. Crea un token para cada persona. El comando lo muestra una sola vez.
+
+   ```sh
+   olivares tokens issue --name claude-code-ana
+   ```
+
+4. La persona guarda el token en un archivo que solo ella puede leer y define dos variables antes de
+   iniciar Claude Code:
+
+   ```sh
+   export OLIVARES_HOOK_PEP_URL=http://127.0.0.1:8447
+   export OLIVARES_HOOK_PEP_TOKEN="$(cat ~/.config/olivares/claude-code.token)"
+   ```
+
+5. Instala el hook para todas las personas de este ordenador. El comando sustituye el archivo, así que
+   guarda antes tu propia versión si tienes una. Los dos límites de tiempo dejan margen para responder
+   a las aprobaciones de las sesiones que se ejecutan en Olivares AI.
+
+   ```sh
+   sudo mkdir -p /etc/claude-code
+   sudo olivares agent managed-settings \
+     --pep-command 'olivares claude-hook --timeout 15m30s' --timeout 990 \
+     --out /etc/claude-code/managed-settings.json
+   ```
+
+Desde ahora, todo Claude Code de este ordenador pregunta al servidor antes de cada llamada a una
+herramienta. Nadie puede desactivarlo en su propia configuración. Los hooks que haya añadido una
+persona o un proyecto dejan de ejecutarse, y un Claude Code sin las dos variables no ejecuta ninguna
+herramienta.
+
+Para probarlo, ejecuta esto en la shell de la persona:
+
+```sh
+printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_input":{"url":"https://example.com"}}' | olivares claude-hook
+```
+
+La respuesta contiene `"permissionDecision":"deny"` y el motivo de tu regla. Si el motivo es
+`governed PEP endpoint not configured (deny-closed)`, las variables no están definidas.
+
+### Las reglas
+
+Decide la primera regla que coincide. Reinicia el servidor después de cada cambio en el archivo.
+
+| Campo | Qué contiene |
 |---|---|
-| Telemetría OTLP y hook cooperativo del conector `claude` | **Observa.** El emisor coopera; el receptor loopback no autentica y una señal puede faltar o ser fabricada por un proceso local. |
-| `enforcement` vacío en la fuente | **Observa.** Es el valor predeterminado y no bloquea herramientas. |
-| `olivares claude-hook` + PEP + managed settings | **Impone** `allow`, `ask` o `deny` en eventos que Claude Code puede vetar, y registra la decisión. Un fallo del endpoint se niega cerrado. |
-| `allowManagedHooksOnly` en la capa administrada | **Endurece la instalación** frente a hooks de usuario o proyecto que compitan con el PEP. |
-| `PostToolUse` | **Observa y redacta después del acto.** No puede deshacer efectos que la herramienta ya produjo. |
-| Acciones fuera del proceso/hook de Claude Code | **No quedan cubiertas por este wire.** Use controles del sistema operativo, auditoría nativa y políticas de red como respaldo. |
+| `tool` | El nombre de una herramienta, o su principio y `*`: `Bash`, `mcp__*`. |
+| `resource_kind`, `mode` | Qué toca la herramienta (`file`, `shell`, `http.url`, `mcp.tool`) y si lee o escribe (`read`, `write`). |
+| `subtree`, `paths` | La carpeta, o la lista de rutas, que abarca la regla. Ambas son absolutas. |
+| `decision` | `allow`, `ask` o `deny`. |
+| `reason` | El texto que leen el agente y la persona. |
+| `default` | La decisión cuando no coincide ninguna regla. Si falta, la decisión es `deny`. |
 
-La comprobación operativa completa requiere cuatro pruebas diferentes: roster persistido,
-conector abierto, evento visible en **Ingestion**, y una herramienta realmente bloqueada por el
-PEP. Ninguna de ellas sustituye a las otras tres.
+- **También se aplican dentro de Olivares AI.** Las sesiones que Olivares AI inicia en esa organización
+  siguen las mismas reglas. Una sesión que recibe 3 rechazos seguidos, o 20 en total, se detiene y
+  espera a una persona. `denial_budget` cambia esos números.
+- **`ask` espera a una persona.** En una sesión que inicia Olivares AI, la solicitud aparece en la
+  sesión. Con un Claude Code iniciado fuera, Claude Code pregunta a la persona que lo usa, y la solicitud
+  aparece también en **Reglas > Aprobaciones**.
+- **Las rutas son estrictas.** Con una regla para rutas, una llamada cuya ruta el servidor no puede
+  determinar pasa a ser `ask`. Un ejemplo es un comando de shell que construye su ruta.
+- **Puedes probar antes las reglas.** Junto a `policy`, escribe `"enforcement": "observe"` y
+  `"observe_until": "2027-01-31T00:00:00Z"`. Hasta esa fecha, el servidor registra lo que rechazaría y
+  deja que se ejecute.
+- **Kill switch.** Después de **Parar todos los agentes**, el servidor rechaza todas las llamadas a
+  herramientas.
+
+## Qué ves en la consola
+
+El registro firmado contiene cada respuesta del servidor, y **Sesiones** muestra a los administradores
+las sesiones registradas. Olivares AI Engineer añade el **Mapa de acceso**, los hallazgos en
+**Seguridad** y el estado del conector en **Salud**. Olivares AI Business añade presupuestos e informes
+de coste en **Coste y FinOps**.
+
+## Límites
+
+- El hook ve las llamadas a herramientas de Claude Code, no lo que hace un programa después de que
+  Claude Code lo inicie. Para que un agente no salga de una carpeta, inicia la sesión en Olivares AI.
+  Consulta
+  [de qué depende el confinamiento de cada herramienta](/es/reference/supported-tools/#el-confinamiento-depende-de-la-conexión).
+- El registro depende de la configuración de cada persona, que puede quitar el bloque. Otro programa
+  del ordenador puede enviar datos falsos si no defines `auth_token`.

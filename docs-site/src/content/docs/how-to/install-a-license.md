@@ -34,19 +34,20 @@ binary never calls Olivares AI and never reads a license to turn anything on or 
 | You bought | What arrives | What you do with it |
 |---|---|---|
 | Olivares AI Community | nothing to install | already running: nothing on this page applies |
-| Olivares AI Engineer or Olivares AI Business, self-hosted | an **activation key** (`OAI-…`) in an email of its own, and a second email with the license file `olivares-license.key` and the link to your customer portal | [activate with your key](#activate-with-your-key); the license file is for the [license-file route](#the-license-file-route) |
+| Olivares AI Engineer or Olivares AI Business, self-hosted | one email with your **activation key** (`OAI-…`), the license file `olivares-license.key` attached, and the link to your customer portal | [activate with your key](#activate-with-your-key); the license file is for the [license-file route](#the-license-file-route) |
 | Olivares AI Business under an Olivares AI Enterprise contract | a **license file** (`olivares-license.key`) under the contract's terms | the [license-file route](#the-license-file-route) |
 
-The activation key is shown once. If you lose it, open **Licenses** in your customer portal and select **Rotate
-activation key**: the portal shows a new key once, and the old one stops working. The server the license is active on
+The activation key is only in that email, and we cannot send it again. If you lose it, open **Licenses** in your
+customer portal and select **Rotate activation key**: the portal shows a new key once, and the old one stops working. The server the license is active on
 keeps it, unless you also select **Also release active server**. Never pass the key on a command line or keep it in a file you do not need: the
 commands below ask for it without echo.
 
 ## Activate with your key
 
-`olivares activate` arrives with Olivares AI Community 1.0.2<!-- release-fixed -->. On an older server, update Olivares AI Community first
-([Install from a package](/how-to/install-from-packages/#6-upgrading)), or use the
-[license-file route](#the-license-file-route). The server needs outbound HTTPS to `licenses.olivares.ai`, which also
+`olivares activate` arrives with Olivares AI Community 1.0.2<!-- release-fixed -->. A server on an older version, including 1.0.0<!-- release-fixed -->, uses the
+[license-file route](#the-license-file-route). If your package repository already offers 1.0.2<!-- release-fixed --> or later, you can
+update Olivares AI Community first ([Install from a package](/how-to/install-from-packages/#6-upgrading)) and
+activate with your key. The server needs outbound HTTPS to `licenses.olivares.ai`, which also
 serves the licensed package channel.
 
 On the server:
@@ -179,6 +180,17 @@ licensed build:
   `docker exec -it olivares olivares activate`). No container restart is needed: the command restarts the server inside
   the container on the licensed build automatically (if no server process is running, it starts on the licensed build
   at the next start). The release is kept in the data volume, as [Docker and Compose](#docker-and-compose) describes.
+- **Kubernetes**, with the Helm chart of Olivares AI Business: you do not run `olivares activate`. Put the key in a Secret
+  and name it in `license.activationKeySecret`. The server activates on its first start, as
+  [Get started on Kubernetes](/tutorials/getting-started/kubernetes/) shows.
+- **Olivares AI Server**: it refreshes the licensed package channel and starts `olivares-edition.service`, which
+  installs `olivares-business`. It ends with `Olivares AI Business is active on this Olivares AI Server.` (or
+  Engineer). When the channel does not give the package yet, it says that the server still runs Olivares AI Community,
+  why, and the next command; the license is in place, and the server tries again every six hours.
+
+Exit code `0` means that the license is in place on this server. When the licensed build still has to follow, the
+output names the next step. A switch that fails ends with another exit code and the reason; the license stays in place,
+and `sudo olivares activate` needs no key the next time.
 
 From the console instead: sign in as a system administrator, open **Settings › Edition**, paste the key under
 **Activate with a license key** and select **Activate and switch** (with a step-up confirmation when your
@@ -200,15 +212,18 @@ Business license, turn the modules on (`starter`, `regulated`, or `full`; see
 When the license is already active on another server, `activate` changes nothing and says so: release it there, or
 move it here with `--transfer` ([Move the license to another server](#move-the-license-to-another-server)).
 
-If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community) to create the two local key files.
+If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community), which covers the two local key files.
 
 ## Modules to turn on when you add the license later
 
-A server that has its Olivares AI Engineer or Olivares AI Business license at its first start selects the modules of its
-edition by itself. A server first installed without a license, such as an Olivares AI Community server you activate
-later, keeps the modules it had, so modules of your new edition can still be off. Among them are `capabilities`,
-`skills`, `claude-policy` (managed policy files) and `eventing` (webhooks; Channels, Inbox and Handoffs need it too).
-While a module is off, the console does not show its pages.
+A server turns on the modules of its edition by itself: at its first start when the license is already there and, for
+a server first installed without one, such as an Olivares AI Community server you activate later, when it takes the
+license, by `olivares activate`, a reload or a restart. It does so once for each edition and only adds modules. A
+module you turn off afterwards stays off through restarts and renewals.
+
+Some can still be off: a server that already had its license on 1.0.5<!-- release-fixed --> or earlier keeps the selection an
+administrator had changed, and `eventing` (webhooks; Channels, Inbox and Handoffs need it too) waits for the next start
+when a session is running. While a module is off, the console does not show its pages.
 
 Sign the CLI in to the server as an administrator and list the modules; `off` under `RUNNING` marks the ones that are
 off:
@@ -274,6 +289,28 @@ snapshot, and leaves a stopped one stopped; `systemctl status olivares` shows th
 on a package install (exit 2): `/usr/bin/olivares` belongs to the package manager. On a binary or container install,
 `olivares upgrade --edition business` takes the update, with the activation's own credential and no download token.
 
+No update installs itself on a system as shipped, a security release included. To turn that on, see
+[Automatic updates](/how-to/install-from-packages/#automatic-updates).
+
+The licensed package channel keeps the current release and the one before it. The earlier release is left out when it
+must no longer be offered. To go back to it, use the line for your system, in the same order as above:
+
+```sh
+sudo apt-get install --allow-downgrades olivares-business=<previous-version>
+```
+
+```sh
+sudo dnf downgrade olivares-business-<previous-version>
+```
+
+```sh
+sudo zypper install --oldpackage olivares-business=<previous-version>
+```
+
+The older release does not start on a database that a later one has migrated. Once it is installed, restore the backup
+from before the upgrade, as [Rolling back](/how-to/upgrade-and-rollback/#rolling-back) describes. These steps are not
+for Olivares AI Server, which has its own recovery procedure.
+
 ## Move the license to another server
 
 A license is active on one server at a time.
@@ -309,11 +346,15 @@ within 10 minutes). A portal release does not count against the 3-in-30-days `--
 ## Return to Olivares AI Community
 
 `sudo olivares deactivate` (above) — or `sudo olivares license uninstall --data-dir /var/lib/olivares --yes` on the
-license-file route — is the way back: the server keeps running with Olivares AI Community features, and the paid pages
-and routes answer `403 edition_required` while your data stays where it is. Both commands turn off the add-ons the
-license turned on (`licensed-defaults`) automatically and journal the release to the audit log at the next start.
-If `/etc/olivares/olivares.env` sets `OLIVARES_LICENSE` or `OLIVARES_LICENSE_PATH`, `olivares license uninstall` refuses
-until you remove that line.
+license-file route — is the way back: the server keeps running with Olivares AI Community features, and the paid routes
+answer `403 edition_required` to a create or a change while your data stays where it is. Both commands turn off the
+add-ons the license turned on (`licensed-defaults`) automatically and journal the release to the audit log at the next
+start. If `/etc/olivares/olivares.env` sets `OLIVARES_LICENSE` or `OLIVARES_LICENSE_PATH`, `olivares license uninstall`
+refuses until you remove that line.
+
+While the server still runs the licensed build, a page of the paid edition that stores data opens at its own address: it
+names the edition, shows what is stored and lets you delete it. A page that only computes its answer, such as the access
+map, shows the name of its edition alone.
 
 Any add-on you enabled, promoted or configured by hand stays on, and Olivares AI Community refuses to start while one of
 them is configured, so that nobody believes a protection is in force when it is not. The refusal names each add-on,
@@ -322,7 +363,11 @@ where it is set (the environment, `/etc/olivares/olivares.env` or the activation
 `sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes` to turn off all five self-serve packs,
 including hand-enabled self-serve add-ons, not Enterprise-pack add-ons). That command needs no license, keeps staged
 configuration, and finishes in seconds without stopping the service or starting an engine; if interrupted mid-write, the
-manifest stays readable by the service.
+manifest stays readable by the service. The Olivares AI Community binary has `olivares enterprise disable` too, so an
+add-on still on after the package swap is turned off with the binary the server then has. There it takes the add-on
+keys the refusal names, or `full`, which turns off every add-on in the activation manifest, Enterprise-pack add-ons
+included; it takes no preset or pack names (a name that is not on is reported as `not on`), and it never turns
+anything on.
 
 On Olivares AI Server, `sudo systemctl start olivares-edition.service` performs the swap back after the license is
 removed, refusing before replacing `olivares-business` if `/etc/olivares/olivares.env` still sets a license variable, if
@@ -334,14 +379,17 @@ repository the server was installed from:
 ```sh
 sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
 sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
 ```
 
-The first line is for Debian and Ubuntu, the second for AlmaLinux, Rocky Linux, RHEL and Fedora. On openSUSE Leap, where
-Olivares AI Community is installed from the verified release `.rpm` files rather than a public `zypper` repository,
-remove the paid package with `sudo zypper remove olivares-business` and install the verified `olivares` release `.rpm`
-at the same version ([Install from packages](/how-to/install-from-packages/)). The data directory and configuration
-stay (on openSUSE Leap a changed `/etc/olivares/olivares.env` is saved as `/etc/olivares/olivares.env.rpmsave`); to
-activate again later, run `sudo olivares activate`, which turns the license's default add-ons on again.
+The first line is for Debian and Ubuntu, the second for AlmaLinux, Rocky Linux, RHEL and Fedora, and the third for
+openSUSE Leap. On an openSUSE Leap server that was installed from the release files and has no public repository, remove
+the paid package with `sudo zypper remove olivares-business` and install the verified `olivares` release `.rpm` at the
+same version ([Install from packages](/how-to/install-from-packages/)). The data directory and configuration stay. On
+openSUSE Leap, `zypper` first saves an `/etc/olivares/olivares.env` that you changed as
+`/etc/olivares/olivares.env.rpmsave`, and the `olivares` package moves it back; if it is still there afterwards, copy
+your settings from it. To activate again later, run `sudo olivares activate`, which turns the license's default add-ons
+on again.
 
 ## Uninstall
 
@@ -356,10 +404,10 @@ Linux, RHEL and Fedora, `sudo zypper remove olivares-business` on openSUSE Leap.
 the package keeps `/var/lib/olivares`, its configuration, audit ledger and keys, and stops and disables the service;
 [Uninstall or migrate without guessing paths](/how-to/install-from-packages/#7-uninstall-or-migrate-without-guessing-paths)
 erases them when that is the intent; on the rpm systems (including openSUSE Leap) a configuration file you changed is
-kept as `/etc/olivares/olivares.env.rpmsave`, to copy your settings back from. Installing the package again later on
-Debian and Ubuntu leaves the service stopped, and `sudo systemctl enable --now olivares` starts it on the data that was
-kept; on the rpm systems (including openSUSE Leap) the package enables and starts it on that data, as on a first
-install.
+kept as `/etc/olivares/olivares.env.rpmsave`. Installing the package again later puts that file back, and enables and
+starts the service on the data that was kept, as on a first install. On Debian and Ubuntu a service you had
+disabled stays disabled, and stopped if it was not running, until you purge the package; on the rpm systems the removal
+ends that choice, as for every package there.
 
 ## The license-file route
 
@@ -420,21 +468,27 @@ curl -X POST .../v1/console/runtime/reload
 
 …or the console's own reload control. The Alpine command restarts the service; the others reload the license in place.
 
-On a server that already runs the licensed build and still has its default module selection, the reload also selects the
-modules of your edition. If that turns `eventing` on, the server restarts itself once when no session is running; with a
-session running, nothing stops, and the added modules start the next time the server starts. Restarting the service also
-applies the license, but does not select those modules: see
+On a server that already runs the licensed build, the reload also turns on the modules of your edition. For `eventing`
+the server restarts itself once when no session is running; with a session running, nothing stops: the other modules
+turn on now and `eventing` starts the next time the server starts. Restarting the service turns them on too: see
 [Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later).
 
 ### Where the engine looks, in order
 
-If you already inject the license some other way, know that the data-dir file is the
-**lowest** of four sources. The engine resolves, highest first:
+If you already inject the license some other way, know which source wins. The engine resolves,
+highest first:
 
-1. `--license <path>` (or `LicenseFile` in the config file)
-2. `OLIVARES_LICENSE_PATH=<path>`
-3. `OLIVARES_LICENSE=<blob>`: the license inline in the environment
-4. `<data-dir>/license.key`: what `license install` writes
+1. `--license <path>` on the command that starts the engine
+2. `<data-dir>/license.key` on a server activated with its key (`olivares activate`), which renews
+   that file itself
+3. `OLIVARES_LICENSE_PATH=<path>`
+4. `OLIVARES_LICENSE=<blob>`: the license inline in the environment
+5. `<data-dir>/license.key` on any other server: what `license install` writes
+
+Only `--license` outranks an activation. `olivares activate` asks the running server which license
+it uses. If its service starts with `--license`, the activation is stored but not used: the command
+says so, names that license file and ends with exit code 7. Remove `--license` from the command that
+starts the server and restart it. You do not need the key again.
 
 `license install` **refuses** when it can see that an override outranks the file it is about
 to write: installing under one would leave a file the engine never reads, and you would see
@@ -443,7 +497,7 @@ the legitimate case being an override you are about to remove.
 
 :::caution[What that refusal can and cannot see]
 It reads `OLIVARES_LICENSE_PATH` and `OLIVARES_LICENSE` **from its own environment**. It
-cannot see a `--license` flag (or a `LicenseFile` config entry) given to an engine that is
+cannot see a `--license` flag given to an engine that is
 already running as a separate process: `install` and `uninstall` do not take a `--license`
 flag at all. So on a host where the service was started with an explicit path, both commands
 can succeed while changing nothing the engine reads.
@@ -512,8 +566,9 @@ sentence in `renewal_note`. **Settings › Edition** shows the same as **Renewal
   subscription reaches it with no new file, no reinstall and no restart. There is nothing to do.
 - `file`: nothing on this server renews the license. It does not connect to the license service,
   or the license comes from an override outside the data directory. The installed file ends on its
-  **Expires** date, and each new term is a new license file, which the renewal email carries.
-  Install it before that date. From 30 days before, every administrator sees a notice saying so.
+  **Expires** date. The renewal email of a license bought online carries no file:
+  [activate this server with your key](#activate-with-your-key) before that date, and it renews the license itself.
+  Under a contract, each new term is a new license file; install it before that date. From 30 days before, every administrator sees a notice saying so.
 
 ## 3 · Community → Business, in place
 
@@ -741,13 +796,13 @@ It fetches the signed commercial build for your platform, **verifies the signatu
 offline**, a tampered artifact aborts the upgrade with the running binary untouched, and
 swaps it in atomically, keeping a backup of the previous one. The licensed build has the same version
 number as Olivares AI Community, so this also works when you already run that version. `--check` first if
-you want to see the plan without taking it; it names the move as `edition: community -> enterprise`:
+you want to see the plan without taking it; it names the move as `edition: Community -> Business`:
 
 ```sh
 olivares upgrade --edition business --check
 ```
 
-Restart the service. Then turn on the modules that are still off: see
+Restart the service. It turns on the modules of your edition at that start. If one is still off, see
 [Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later).
 
 ### Turn the Business modules on
@@ -766,9 +821,11 @@ not editions and do not map one to one to the four Olivares AI Business capabili
 Activation is governed and audited: it shows you a diff first, and stages any module that
 needs a secret or a review rather than half-enabling it. `olivares enterprise status` reports
 what is active; on the engine's host without a sign-in, name the service's data directory, as for the license
-commands: `sudo olivares enterprise status --data-dir /var/lib/olivares` on a deb or rpm install. These commands exist **only in the commercial binary**, if
-`olivares enterprise` is not a command, you are still running the Olivares AI Community build and the
-swap above has not happened yet.
+commands: `sudo olivares enterprise status --data-dir /var/lib/olivares` on a deb or rpm install.
+`olivares enterprise enable` and `olivares enterprise status` exist **only in the commercial binary**: if
+`olivares enterprise status` is not a command, you are still running the Olivares AI Community build and the
+swap above has not happened yet. (The Community binary has only `olivares enterprise disable`, which turns add-ons
+off.)
 
 The console does the same for each family: the **Settings › Edition** view lists every family
 with how many of its modules are on. **Turn on** shows the same diff before it applies, and
@@ -842,7 +899,8 @@ before it serves. Later starts do not use the file.
 If the activation is refused, nothing changes: the data volume and the running server stay as they
 were, and the command says why:
 
-- **The key was not recognized.** Check the key in your license email or in the customer portal.
+- **The key was not recognized.** Check the key in your license email. If you lost it or replaced it,
+  create a new one with **Rotate activation key** under **Licenses** in your customer portal.
 - **The license is active on another server.** Run `olivares deactivate` on the other server, or run
   `olivares activate --transfer` here (at most 3 transfers in 30 days).
 - **The license service could not be reached.** The container needs a route to
@@ -861,7 +919,7 @@ To release the license on this server, run `docker exec -it olivares olivares de
 server then serves the Olivares AI Community capabilities, and your data stays readable. To run the
 image's own build again, remove `ota/` from the data volume and restart the container.
 
-If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community) to create the two local key files.
+If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community), which covers the two local key files.
 
 ## Removing a license
 
@@ -875,9 +933,14 @@ removing it would change nothing) and with the same blind spot: a flag passed to
 separately running engine is invisible to it. This is the offline half of the console's own
 `DELETE /v1/console/license`.
 
-Removing the license does **not** disable anything you were running. It withdraws the
-attestation; the commercial binary keeps behaving as the commercial binary until you swap it
-back.
+On a server activated with its key, use `sudo olivares deactivate` instead: after
+`license uninstall`, the server gets its license again from the license service within about an
+hour. `license uninstall` ends with exit code `7` when the license is removed but an add-on it
+turned on could not be turned off.
+
+Without the license, the server keeps running with Olivares AI Community features: the paid pages
+and routes answer `403 edition_required`, and your data stays where it is. The licensed build
+stays installed until you [swap it back](#return-to-olivares-ai-community).
 
 ### What your organization stored keeps holding
 
@@ -908,96 +971,25 @@ refused, and the restriction is changed grant by grant.
 
 ## Channels, Inbox and Handoffs after converting from Community
 
-On a new SQLite store, the Engineer and Business build creates two key files for Channels, Inbox and Handoffs. A SQLite store first created on Olivares AI Community does not have them, and the engine never adds them to an existing store: the three modules stay off while sessions still start. While the `eventing` module is on, the log says so at each start, and `sudo olivares doctor` shows the warning `communication-keyrings`. This section creates the two files once. The commands are for a deb or rpm package install.
+Channels, Inbox and Handoffs need two key files in the data directory (`/var/lib/olivares` on a package install): `communication-content-keyring.json` and `communication-cursor-keyring.json`. A server first installed as Olivares AI Community does not have them. Olivares AI Engineer and Olivares AI Business create both on SQLite, at the first start with the `eventing` module on. There is nothing to create by hand. Older versions do not create them: update the server first.
 
-**Turn the `eventing` module on first**, in **Settings › Modules** or, signed in as an administrator, with `olivares modules on eventing`. The three modules need it, and while it is off neither the log nor `olivares doctor` says that the files are missing. See [Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later) for when it starts.
+**1. Turn the `eventing` module on**, in **Settings › Modules** or, signed in as an administrator, with `olivares modules on eventing`. The three modules need it. See [Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later) for when it starts.
 
-**Create new keys only if all of this is true:**
-
-- the store is SQLite, and it was first created on Olivares AI Community;
-- Channels have never worked on this server, in any edition or version;
-- both `communication-content-keyring.json` and `communication-cursor-keyring.json` are missing from the data directory (`/var/lib/olivares` on a package install);
-- `/etc/olivares/olivares.env` sets no `OLIVARES_COMMUNICATION_...` variable and no `OLIVARES_KEY_WRAP`: with either, the engine does not use files in the data directory.
-
-In every other case, or if you are not sure, do not create keys. Messages sealed with the old keys cannot be read with new ones. Restore the missing file from a backup instead (see the end of this section).
-
-Then run `sudo journalctl -u olivares | grep 'staged and not activated'`. If it prints a line, do not create keys: this store needs an activation first, and with the keys in place the server would refuse every session. Contact Olivares AI support.
-
-**1. Stop the service and take a backup.** Keep the backup passphrase in a file that only root can read, apart from the bundle.
+**2. Check the server.**
 
 ```bash
-sudo systemctl stop olivares
-sudo install -d -m 0700 /var/backups/olivares
-sudo olivares dr backup \
-  --data-dir /var/lib/olivares \
-  --out /var/backups/olivares/before-channel-keys.drbundle \
-  --passphrase-file <passphrase-file>
-```
-
-**2. Create both files as the `olivares` account.** The script needs only coreutils. It stops without changing anything if either file exists, and it never prints a key. It writes each keyring into its own `mktemp` staging file (`.communication-content-keyring.XXXXXX` and `.communication-cursor-keyring.XXXXXX`) with mode `0600`, hard-links each to its final name, and removes both staging files in its `EXIT` trap.
-
-```bash
-sudo -u olivares bash -euo pipefail <<'EOF'
-umask 077
-cd /var/lib/olivares
-if [ -e communication-content-keyring.json ] || [ -e communication-cursor-keyring.json ]; then
-  echo "ERROR: a communication keyring file already exists in /var/lib/olivares" >&2
-  exit 1
-fi
-ver="manual-$(date -u +%Y%m%d)-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
-tmp_content="$(mktemp ./.communication-content-keyring.XXXXXX)"
-tmp_cursor="$(mktemp ./.communication-cursor-keyring.XXXXXX)"
-cleanup_tmp() { rm -f "$tmp_content" "$tmp_cursor"; }
-trap cleanup_tmp EXIT
-{
-  printf '{\n  "format": "olivares.communication-content-keyring.v1",\n'
-  printf '  "current_seal_version": "%s-seal",\n' "$ver"
-  printf '  "current_digest_version": "%s-digest",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "version": "%s-seal", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" },\n'
-  printf '    { "version": "%s-digest", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_content"
-{
-  printf '{\n  "format": "olivares.communication-cursor-keyring.v1",\n'
-  printf '  "current_kid": "%s-cursor",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "kid": "%s-cursor", "key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_cursor"
-chmod 0600 "$tmp_content" "$tmp_cursor"
-ln "$tmp_content" communication-content-keyring.json
-if ! ln "$tmp_cursor" communication-cursor-keyring.json; then
-  rm -f communication-content-keyring.json
-  exit 1
-fi
-EOF
-sudo stat -c '%n mode=%a owner=%U:%G' \
-  /var/lib/olivares/communication-content-keyring.json \
-  /var/lib/olivares/communication-cursor-keyring.json
-```
-
-Both lines must end with `mode=600 owner=olivares:olivares`.
-
-**3. Start the service and check it.**
-
-```bash
-sudo systemctl start olivares
 sudo olivares doctor
 ```
 
 The engine needs a moment before it answers. If `livez`, `readyz` or `store` fails, wait and run `sudo olivares doctor` again; its answer about `communication-keyrings` counts only when those three pass.
 
-`olivares doctor` must no longer show `communication-keyrings`. Then open Channels, send a message and read it back, and start a session. Always start a session: if the files are there but the engine cannot use them, it refuses every session.
+`olivares doctor` must not show `communication-keyrings`. Then open Channels, send a message and read it back, and start a session.
 
-**4. Take and verify a new backup.** It now holds both key files. Keep it: if you lose the files and have no backup of them, the messages they sealed cannot be read again.
+**3. Take and verify a new backup.** It now holds both key files. Keep it: if you lose the files and have no backup of them, the messages they sealed cannot be read again. Keep the backup passphrase in a file that only root can read, apart from the bundle.
 
 ```bash
 sudo systemctl stop olivares
+sudo install -d -m 0700 /var/backups/olivares
 sudo olivares dr backup \
   --data-dir /var/lib/olivares \
   --out /var/backups/olivares/after-channel-keys.drbundle \
@@ -1008,9 +1000,19 @@ sudo olivares dr verify \
 sudo systemctl start olivares
 ```
 
+**When the server creates no keys.** Messages sealed with one set of keys cannot be read with another. So the server creates both files or neither, and never replaces one. It creates none when:
+
+- one of the two files is already there: restore the other from a backup;
+- this server already holds channels, even of an organization that was deleted: restore both files from a backup;
+- `/etc/olivares/olivares.env` sets an `OLIVARES_COMMUNICATION_...` variable or `OLIVARES_KEY_WRAP`: the engine then does not use key files in the data directory;
+- the store is PostgreSQL, or the server serves one data region;
+- the store is not ready for channels: with keys in place, the server would refuse every session. Contact Olivares AI support.
+
+If neither file is there and no such variable is set, the log says why: `sudo journalctl -u olivares -b | grep 'were not created'`. `sudo olivares doctor` then shows the warning `communication-keyrings`.
+
 **If sessions are refused after this.** The engine starts, but Channels, Inbox and Handoffs stay off and every new session fails with HTTP `503` and `session communication readiness is not effective; launch denied`. This happens when only one of the two files is there, when the `olivares` account cannot read one, when its permissions are not `0400`, `0440`, `0600` or `0640`, or when it is empty or not a valid keyring. `sudo olivares doctor` then fails with exit code 1 and names the file and the reason. The cause is also in the log: `sudo journalctl -u olivares -b | grep 'custody is unavailable'`. If `olivares doctor` only warns that the files are valid but not ready, and the log says `staged and not activated`, undo the change as described below and contact Olivares AI support.
 
-**To undo, only while no channel exists:** stop the service, move both files out of `/var/lib/olivares`, and start the service. Sessions start again and Channels stay off.
+**To undo, only while no channel exists:** stop the service, move both files out of `/var/lib/olivares`, and start the service. Sessions start again and Channels stay off. On a store that is ready for channels, that start creates both files again.
 
 **To restore a missing key file from a backup,** use the newest backup that holds it. The commands unpack the backup into a separate directory and copy back only a file that is missing; they do not replace a key file that is there. If a file is there but damaged, move it out of `/var/lib/olivares` first. The disk needs room for a second copy of the store and of the registered folders.
 

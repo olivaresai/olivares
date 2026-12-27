@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,7 +36,7 @@ var (
 	// ErrInvalidEmail refuses an address that cannot identify a bare mailbox.
 	ErrInvalidEmail = errors.New("Enter a valid email address.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	// ErrAccountExists reports a native account collision without storage details.
-	ErrAccountExists = errors.New("An account with that email already exists in this organization.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+	ErrAccountExists = errors.New("An account with that email already exists on this server. To add the person to an organization: People › Invite a person, or olivares members grant.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	// ErrInvalidRole means a role name is not a built-in role.
 	ErrInvalidRole = errors.New("auth: invalid role")
 	// ErrRoleUnavailable means a built-in role this server does not give.
@@ -264,7 +265,7 @@ func (a *Authenticator) BootstrapSuperadminNamed(ctx context.Context, email, dis
 		// tenant a human is granted a role in.
 		return model.User{}, model.Membership{}, ClientErrorf(ErrInvalidToken, "invalid tenant")
 	}
-	hash, err := HashPassword(password)
+	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return model.User{}, model.Membership{}, err
 	}
@@ -376,7 +377,7 @@ func (a *Authenticator) CreateUserWithMembership(ctx context.Context, actor Prin
 	}
 	var hash string
 	if in.Password != "" {
-		h, err := HashPassword(in.Password)
+		h, err := hashPassword(ctx, in.Password)
 		if err != nil {
 			return model.User{}, model.Membership{}, err
 		}
@@ -416,7 +417,7 @@ func (a *Authenticator) CreateUserWithMembership(ctx context.Context, actor Prin
 		if in.Tenant.IsZero() {
 			return nil
 		}
-		mem, action, err = grantMembershipTx(ctx, as, actor, u.ID, in.Tenant, in.Role, in.WorkspaceID)
+		mem, action, err = grantMembershipTx(ctx, as, actor, u, in.Tenant, in.Role, in.WorkspaceID)
 		return err
 	})
 	if err != nil {
@@ -447,7 +448,7 @@ func (a *Authenticator) SetPassword(ctx context.Context, actor Principal, userID
 	if len(password) < MinPasswordLen {
 		return ErrWeakPassword
 	}
-	hash, err := HashPassword(password)
+	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return err
 	}
@@ -493,24 +494,26 @@ func setPasswordTx(ctx context.Context, as store.AuthScope, actor Principal, u m
 	return nil
 }
 
-// revokeAccountSessions ends every session of the account, in the caller's
-// transaction, and returns how many were still live: after a password change
-// the person, and the bearers derived from their sessions, authenticate again.
-func revokeAccountSessions(ctx context.Context, as store.AuthScope, user model.ID) (int, error) {
-	ids, err := revokeAccountSessionsIDs(ctx, as, user)
+// revokeAccountSessions ends every session of the account but those begun with a
+// method in keep, in the caller's transaction, and returns how many were still
+// live: after a password change the person, and the bearers derived from their
+// sessions, authenticate again.
+func revokeAccountSessions(ctx context.Context, as store.AuthScope, user model.ID, keep ...sessionLoginMethod) (int, error) {
+	ids, err := revokeAccountSessionsIDs(ctx, as, user, keep...)
 	return len(ids), err
 }
 
 // revokeAccountSessionsIDs revokes every non-revoked session (including pending
-// pairing rows) of user in the caller's transaction and returns their IDs.
-func revokeAccountSessionsIDs(ctx context.Context, as store.AuthScope, user model.ID) ([]model.ID, error) {
+// pairing rows) of user but those begun with a method in keep, in the caller's
+// transaction, and returns their IDs.
+func revokeAccountSessionsIDs(ctx context.Context, as store.AuthScope, user model.ID, keep ...sessionLoginMethod) ([]model.ID, error) {
 	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", user.String(), 0))
 	if err != nil {
 		return nil, err
 	}
 	var ended []model.ID
 	for _, session := range sessions {
-		if session.Revoked {
+		if session.Revoked || slices.ContainsFunc(keep, func(m sessionLoginMethod) bool { return slices.Contains(session.AMR, string(m)) }) {
 			continue
 		}
 		session.Revoked = true
@@ -545,10 +548,14 @@ func (a *Authenticator) GrantMembership(ctx context.Context, actor Principal, us
 	if confinedWS, confined := actor.ConfinedWorkspaceIn(tenant); confined && workspaceID != confinedWS {
 		return model.Membership{}, ErrWorkspaceConfined
 	}
+	if err := a.requireAccount(ctx, userID); err != nil {
+		return model.Membership{}, err
+	}
 	var (
 		out    model.Membership
 		action string
 	)
+	defer a.forgetPasskeys(userID)
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// A grant never joins an account that is not already a member: a member
 		// takes the re-grant path, an account this tenant created and removed is
@@ -561,7 +568,7 @@ func (a *Authenticator) GrantMembership(ctx context.Context, actor Principal, us
 		if err != nil {
 			return err
 		}
-		member, custodian, err := joinOrConsent(ctx, as, u, tenant)
+		member, custodian, err := joinOrReadmit(ctx, as, actor, u, tenant)
 		if err != nil {
 			return err
 		}
@@ -573,7 +580,7 @@ func (a *Authenticator) GrantMembership(ctx context.Context, actor Principal, us
 		if !member {
 			return ErrConsentRequired
 		}
-		out, action, err = grantMembershipTx(ctx, as, actor, userID, tenant, role, workspaceID)
+		out, action, err = grantMembershipTx(ctx, as, actor, u, tenant, role, workspaceID)
 		return err
 	})
 	if err == nil {
@@ -636,15 +643,15 @@ func (a *Authenticator) recordMembershipAs(ctx context.Context, subject string, 
 	}
 }
 
-// grantMembershipTx upserts a (user, tenant) membership at role and audits it,
+// grantMembershipTx upserts u's membership of tenant at role and audits it,
 // INSIDE the caller's auth transaction. It is the shared core of GrantMembership
 // and the onboarding path (OnboardMember), so a user created and granted access in
-// one transaction shares its atomicity. The caller is responsible for the role
-// validity / ceiling checks (GrantMembership does them up front; OnboardMember
-// does them before opening its transaction).
-func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal, userID model.ID, tenant model.TenantID, role string, workspaceID model.ID) (model.Membership, string, error) {
+// one transaction shares its atomicity. The caller is responsible for the validity
+// of role and for its ceiling (GrantMembership checks them up front; OnboardMember
+// before opening its transaction); the ceiling on the person is checked here.
+func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal, u model.User, tenant model.TenantID, role string, workspaceID model.ID) (model.Membership, string, error) {
 	existing, _, err := as.Memberships().List(ctx, model.Query{Filters: []model.Filter{
-		{Column: "user_id", Op: model.OpEq, Value: userID.String()},
+		{Column: "user_id", Op: model.OpEq, Value: u.ID.String()},
 		{Column: "target_tenant_id", Op: model.OpEq, Value: tenant.String()},
 	}, Limit: 1})
 	if err != nil {
@@ -653,23 +660,38 @@ func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal,
 	if len(existing) > 0 {
 		m := existing[0]
 		// Guard the TARGET's current role too: a non-superadmin actor may not modify
-		// (e.g. demote) a member who already outranks the actor — checking only the
-		// NEW role would let an admin overwrite an owner's membership.
-		if err := checkPersonCeiling(actor, tenant, m.Role, actChangeRole); err != nil {
-			return model.Membership{}, "", err
+		// (e.g. demote or confine) a member who already outranks the actor — checking only
+		// the NEW role would let an admin overwrite an owner's membership. It is the role the
+		// person holds now, which a group may give them, as for their removal
+		// (checkMemberRemovable). A re-grant that changes nothing takes nothing from them.
+		if m.Role != role || m.WorkspaceID != workspaceID {
+			grants, _, _, err := loadGrants(ctx, as, u.ID, u.IsSuperadmin)
+			if err != nil {
+				return model.Membership{}, "", err
+			}
+			ceiling, act := grants[tenant], actChangeRole
+			if u.IsSuperadmin {
+				ceiling = RoleOwner
+			}
+			if m.Role == role {
+				act = actConfine
+			}
+			if err := checkPersonCeiling(actor, tenant, ceiling, act); err != nil {
+				return model.Membership{}, "", err
+			}
 		}
 		// A person's role is changed by another administrator, never by themselves: one
 		// who lowered their own role could not take it back, and one who raised it would
 		// grant themselves what nobody gave them. A re-grant at the same role, which may
 		// change the workspace confinement, is not a role change.
-		if actor.Kind == KindUser && actor.UserID == userID && m.Role != role {
+		if actor.Kind == KindUser && actor.UserID == u.ID && m.Role != role {
 			return model.Membership{}, "", ErrSelfRoleChange
 		}
 		// The organization keeps an active owner: a re-grant that takes a tenant-wide
 		// owner out of that role, by a lower role or a workspace confinement, needs
 		// another one.
 		if m.Role == RoleOwner && m.WorkspaceID.IsZero() && (role != RoleOwner || !workspaceID.IsZero()) {
-			if err := keepsAnActiveOwner(ctx, as, tenant, userID); errors.Is(err, ErrLastOwner) {
+			if err := keepsAnActiveOwner(ctx, as, tenant, u.ID); errors.Is(err, ErrLastOwner) {
 				return model.Membership{}, "", lastOwnerRoleChange{}
 			} else if err != nil {
 				return model.Membership{}, "", err
@@ -684,6 +706,10 @@ func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal,
 		if m.Role != role {
 			action = "membership.role_change"
 		}
+		// A new owner keeps nothing they were given to sign in with and have not made their own.
+		if err := endGivenWaysIn(ctx, as, actor, m.UserID, tenant, role); err != nil {
+			return model.Membership{}, "", err
+		}
 		m.Role = role
 		m.WorkspaceID = workspaceID
 		updated, err := as.Memberships().Update(ctx, m)
@@ -692,7 +718,7 @@ func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal,
 		}
 		return updated, action, auditAct(ctx, as, actor, action, "core.membership", updated.ID)
 	}
-	created, err := as.Memberships().Create(ctx, model.Membership{UserID: userID, TargetTenantID: tenant, Role: role, WorkspaceID: workspaceID})
+	created, err := as.Memberships().Create(ctx, model.Membership{UserID: u.ID, TargetTenantID: tenant, Role: role, WorkspaceID: workspaceID})
 	if err != nil {
 		return model.Membership{}, "", err
 	}
@@ -710,11 +736,17 @@ type TokenSpec struct {
 
 // IssueToken mints an API token and returns the secret token string (shown once)
 // plus the stored record (without the secret). A superadmin token must be
-// unbound; a bound token must name a tenant and a valid role.
+// unbound; a bound token must name a tenant and a valid role. A token an agent
+// issues acts as that agent, and ends with it.
 func (a *Authenticator) IssueToken(ctx context.Context, actor Principal, spec TokenSpec) (string, model.APIToken, error) {
 	if err := a.checkTokenSpec(actor, spec, true); err != nil {
 		return "", model.APIToken{}, err
 	}
+	agentRef, err := a.registeredAgentOf(ctx, actor, spec.BoundTenant)
+	if err != nil {
+		return "", model.APIToken{}, err
+	}
+	binding := agentBinding(actor, spec.Role, agentRef)
 	cred, err := NewCredential(PrefixToken)
 	if err != nil {
 		return "", model.APIToken{}, err
@@ -722,7 +754,7 @@ func (a *Authenticator) IssueToken(ctx context.Context, actor Principal, spec To
 	var stored model.APIToken
 	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		var err error
-		stored, err = createToken(ctx, as, actor, spec, cred)
+		stored, err = createToken(ctx, as, actor, spec, cred, binding)
 		return err
 	})
 	if err != nil {
@@ -732,10 +764,10 @@ func (a *Authenticator) IssueToken(ctx context.Context, actor Principal, spec To
 }
 
 // RotateToken replaces the stored token old with a new one of the same name, tenant,
-// role and expiry, and revokes old with its exchanged subtree, in one transaction: the
-// replacement exists exactly when the old token is gone. The role is carried, not given
-// anew, so the member role gate is not asked: a member token stored on a server that no
-// longer gives the role (Community) still rotates. The actor's ceiling and
+// role, expiry and delegation binding, and revokes old with its exchanged subtree, in one
+// transaction: the replacement exists exactly when the old token is gone. The role is
+// carried, not given anew, so the member role gate is not asked: a member token stored on a
+// server that no longer gives the role (Community) still rotates. The actor's ceiling and
 // confinement are asked as at issue.
 func (a *Authenticator) RotateToken(ctx context.Context, actor Principal, old model.APIToken) (string, model.APIToken, error) {
 	spec := TokenSpec{
@@ -743,6 +775,10 @@ func (a *Authenticator) RotateToken(ctx context.Context, actor Principal, old mo
 		Role: old.Role, Superadmin: old.IsSuperadmin, ExpiresAt: old.ExpiresAt,
 	}
 	if err := a.checkTokenSpec(actor, spec, false); err != nil {
+		return "", model.APIToken{}, err
+	}
+	binding, err := a.rotatedBinding(ctx, actor, old)
+	if err != nil {
 		return "", model.APIToken{}, err
 	}
 	cred, err := NewCredential(PrefixToken)
@@ -758,7 +794,7 @@ func (a *Authenticator) RotateToken(ctx context.Context, actor Principal, old mo
 		if current.Revoked {
 			return fmt.Errorf("%w: the token is revoked", ErrInvalidToken)
 		}
-		if stored, err = createToken(ctx, as, actor, spec, cred); err != nil {
+		if stored, err = createToken(ctx, as, actor, spec, cred, binding); err != nil {
 			return err
 		}
 		return revokeTokenTree(ctx, as, actor, old.ID)
@@ -795,18 +831,72 @@ func (a *Authenticator) checkTokenSpec(actor Principal, spec TokenSpec, give boo
 	if err := checkRoleCeiling(actor, spec.BoundTenant, spec.Role); err != nil {
 		return err
 	}
-	// a workspace-confined principal cannot mint a token — a bound token is
-	// tenant-wide in its bound tenant (tokens carry no workspace confinement), so issuing
-	// one would launder the confined principal into unconfined tenant-wide authority
-	// (deny-closed; the Scoped forbid cannot see this tenant-level issuance path).
+	// A workspace-confined principal cannot mint a token. The token stores no confinement
+	// of its own: it follows its owner's while that lasts, and would be tenant-wide once it
+	// is lifted (deny-closed; no scoped policy sees this tenant-level issuance path).
 	if _, confined := actor.ConfinedWorkspaceIn(spec.BoundTenant); confined {
 		return ErrWorkspaceConfined
 	}
 	return nil
 }
 
+// tokenBinding is what a token is bound to beside its tenant and role: the agent it acts
+// as and what its exchange narrowed it to. The zero value binds nothing.
+type tokenBinding struct {
+	agentRef, scope, audience string
+	actAs, parent             model.ID
+}
+
+// agentBinding binds a token of role that holder makes to the agent holder acts as, for the
+// same person, in the form an exchange stores, so it is read as the same thing: one agent
+// acting as itself (principalEvidenceAgentOBOToken).
+func agentBinding(holder Principal, role, agentRef string) tokenBinding {
+	if agentRef == "" {
+		return tokenBinding{}
+	}
+	actAs, _ := holder.ActAs()
+	return tokenBinding{agentRef: agentRef, scope: canonicalAgentScope(role), actAs: actAs}
+}
+
+// rotatedBinding is what the replacement of old is bound to: what old was. Only the agent
+// old acts as, or that agent's sponsor, may hold a token that acts as it. A token of no
+// agent that an agent rotates is that agent's from then on, like one it issues.
+func (a *Authenticator) rotatedBinding(ctx context.Context, actor Principal, old model.APIToken) (tokenBinding, error) {
+	holder, err := a.registeredAgentOf(ctx, actor, old.BoundTenantID)
+	if err != nil {
+		return tokenBinding{}, err
+	}
+	if old.Purpose != "" || !tokenCarriesDelegationBinding(old) {
+		return agentBinding(actor, old.Role, holder), nil
+	}
+	kept := tokenBinding{
+		agentRef: old.AgentRef, scope: old.Scope, audience: old.Audience,
+		actAs: old.ActAsUserID, parent: old.ParentTokenID,
+	}
+	switch {
+	case kept.agentRef == holder:
+		if kept.actAs.IsZero() {
+			kept.actAs, _ = actor.ActAs()
+		}
+		return kept, nil
+	case kept.agentRef == "":
+		kept.agentRef = holder
+		return kept, nil
+	case holder != "":
+		return tokenBinding{}, ClientErrorf(ErrInvalidToken, "only agent %q or its sponsor can rotate it", kept.agentRef)
+	}
+	why, err := a.checkAgentSponsor(ctx, old.BoundTenantID, kept.agentRef, actor.UserID)
+	if err != nil {
+		return tokenBinding{}, err
+	}
+	if why != "" {
+		return tokenBinding{}, ClientErrorf(ErrInvalidToken, "only agent %q or its sponsor can rotate it, and the agent %s", kept.agentRef, why)
+	}
+	return kept, nil
+}
+
 // createToken stores the token cred names for spec, owned by actor, with its audit entry.
-func createToken(ctx context.Context, as store.AuthScope, actor Principal, spec TokenSpec, cred Credential) (model.APIToken, error) {
+func createToken(ctx context.Context, as store.AuthScope, actor Principal, spec TokenSpec, cred Credential, binding tokenBinding) (model.APIToken, error) {
 	groupDerived := false
 	if !spec.Superadmin && !actor.Superadmin {
 		direct, found, err := directMembershipRole(ctx, as, actor.UserID, spec.BoundTenant)
@@ -819,11 +909,17 @@ func createToken(ctx context.Context, as store.AuthScope, actor Principal, spec 
 		Name: spec.Name, UserID: actor.UserID, Selector: cred.Selector, SecretHash: cred.SecretHash,
 		BoundTenantID: spec.BoundTenant, Role: spec.Role, GroupDerivedRole: groupDerived, IsSuperadmin: spec.Superadmin,
 		ExpiresAt: spec.ExpiresAt,
+		AgentRef:  binding.agentRef, Scope: binding.scope, Audience: binding.audience,
+		ActAsUserID: binding.actAs, ParentTokenID: binding.parent,
 	})
 	if err != nil {
 		return model.APIToken{}, err
 	}
-	return t, auditAct(ctx, as, actor, "token.issue", "core.api_token", t.ID)
+	var meta map[string]any
+	if binding.agentRef != "" {
+		meta = map[string]any{"agent_ref": binding.agentRef}
+	}
+	return t, metaAudit(ctx, as, actor, "token.issue", "core.api_token", t.ID, meta)
 }
 
 // GetToken returns a stored API token by id (so a caller can authorize against

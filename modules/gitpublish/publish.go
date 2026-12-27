@@ -95,6 +95,9 @@ type Receipt struct {
 	// tenant's approval policy waits for a person: Approval names that approval.
 	Answer   string
 	Approval string
+	// Secret is where a publication that waits gives what looks like a credential, zero for
+	// none.
+	Secret FoundSecret
 }
 
 var (
@@ -121,10 +124,13 @@ type spec struct {
 	session      string                // push: the session run whose folder feeds the server repository
 	proposal     Proposal
 	from         string // the session the publication came from when session is not set: recorded only
+	launcher     string // who launched the session from names: recorded only
 	digest       string
-	ship         string // a ship's operation id: the approval is the ship's
-	reason       string // what the approval request says, when the caller words it
-	approved     bool   // the ship's push already asked the approval policy for this effect
+	ship         string   // a ship's operation id: the approval is the ship's
+	published    []string // push: what the remote has already, when the ship has read it
+	pullBase     string   // a ship's push: the base of the pull request it opens next, "" for none
+	reason       string   // what the approval request says, when the caller words it
+	approved     bool     // the ship's push already asked the approval policy for this effect
 }
 
 // Validate reports the push's own shape refusal, or nil: the checks Push
@@ -264,6 +270,26 @@ type releaser struct {
 	host gp.Host
 	tok  gp.Token
 	done bool
+}
+
+// open opens the target's host with a capability for one effect. The caller releases it on
+// every path.
+func (m *Module) open(ctx, actx context.Context, c Caller, tg Target, cb CredentialBinding, rb RepositoryBinding, effect gp.Effect) (*releaser, *Error) {
+	host, err := m.opts.Custody.OpenHost(actx, c.Tenant, cb, rb)
+	if err != nil {
+		return nil, refuse("host_unavailable", http.StatusBadGateway)
+	}
+	tok, err := host.Mint(actx, effect)
+	if err != nil {
+		if errors.Is(err, gp.ErrTokenScope) && errors.Is(err, gp.ErrHostUnavailable) {
+			m.recordReleaseFailure(ctx, c, "", tg.ID, hostCode(err))
+		}
+		if errors.Is(err, gp.ErrCredentialRefused) || errors.Is(err, gp.ErrTokenScope) {
+			return nil, refuse("host_credential_refused", http.StatusBadGateway)
+		}
+		return nil, refuse("host_unavailable", http.StatusBadGateway)
+	}
+	return &releaser{host: host, tok: tok}, nil
 }
 
 func (r *releaser) release(ctx context.Context) string {
@@ -415,54 +441,62 @@ func (m *Module) publish(ctx context.Context, c Caller, s spec) (Receipt, error)
 			return Receipt{}, refuse("content_mismatch", http.StatusUnprocessableEntity)
 		}
 	}
-	var secrets []string
-	if s.effect == effectPush || s.effect == effectPullRequest {
-		if secrets, err = m.secretPaths(actx, rb.LocalPath, s.req.Commit); err != nil {
-			return Receipt{}, err
-		}
-		// Only a ship asks a person to approve a commit holding a credential.
-		if len(secrets) > 0 && s.proposal == (Proposal{}) && s.ship == "" {
-			return Receipt{}, &Error{Code: "secret_detected", Status: http.StatusForbidden, Path: secrets[0], Class: "secret.credential"}
-		}
-	}
-	// The tenant's approval policy, asked once per publication before the host
-	// is opened. A session's proposal carries the approval it already spent.
-	if s.proposal.Approval == "" && !s.approved {
-		decision, e := m.approve(actx, c, tg, s, secrets, launcher)
-		if e != nil {
-			return Receipt{}, e
-		}
-		if decision.State == GatePending {
-			return Receipt{Answer: ShipAwaitingApproval, Approval: decision.Ref}, nil
-		}
-		if decision.Ref != "" && s.session != "" {
-			s.proposal = Proposal{SessionRun: s.session, Workspace: tg.Workspace, Approval: decision.Ref}
-		}
-	}
-	if len(secrets) > 0 && s.proposal == (Proposal{}) {
-		return Receipt{}, &Error{Code: "secret_detected", Status: http.StatusForbidden, Path: secrets[0], Class: "secret.credential"}
-	}
 	// The record names who the publication's credential is opened for.
 	session := s.session
 	if session == "" {
 		session = c.Principal.SessionRunRef
 	}
 	use := auth.SecretUse{Kind: auth.SecretUsePublish, Person: c.Principal.UserID, Session: session}
-	host, err := m.opts.Custody.OpenHost(auth.WithSecretUse(actx, use), c.Tenant, cb, rb)
-	if err != nil {
-		return Receipt{}, refuse("host_unavailable", http.StatusBadGateway)
-	}
-	tok, err := host.Mint(actx, s.host)
-	if err != nil {
-		if errors.Is(err, gp.ErrTokenScope) && errors.Is(err, gp.ErrHostUnavailable) {
-			m.recordReleaseFailure(ctx, c, "", tg.ID, hostCode(err))
+	uctx := auth.WithSecretUse(actx, use)
+	var secrets []FoundSecret
+	if s.effect == effectPush || s.effect == effectPullRequest {
+		// A push sends every commit the remote does not have. A pull request sends none, for its
+		// commit is on the host, and that one is read alone.
+		if s.effect == effectPush && s.published == nil {
+			if s.published, err = m.published(ctx, uctx, c, tg, cb, rb); err != nil {
+				return Receipt{}, err
+			}
 		}
-		if errors.Is(err, gp.ErrCredentialRefused) || errors.Is(err, gp.ErrTokenScope) {
-			return Receipt{}, refuse("host_credential_refused", http.StatusBadGateway)
+		if secrets, err = m.findSecrets(actx, rb.LocalPath, s.req.Commit, s.published); err != nil {
+			return Receipt{}, err
 		}
-		return Receipt{}, refuse("host_unavailable", http.StatusBadGateway)
+		// Only a ship asks a person to approve a commit holding a credential, and only its
+		// approval names the file: any other, a session's own proposal included, was given
+		// without it. approved is the ship's pull request, decided at its push.
+		if len(secrets) > 0 && s.ship == "" && !s.approved {
+			return Receipt{}, secretDetected(secrets)
+		}
 	}
-	rel := &releaser{host: host, tok: tok}
+	// The tenant's approval policy, asked once per publication before the host
+	// is opened. A session's proposal carries the approval it already spent.
+	if s.proposal.Approval == "" && !s.approved {
+		by, err := m.changeLauncher(actx, c.Tenant, rb.RepoID, s, launcher)
+		if err != nil {
+			return Receipt{}, err
+		}
+		decision, e := m.approve(actx, c, tg, s, secrets, by, m.publicationChanges(ctx, uctx, c, tg, cb, rb, s))
+		if e != nil {
+			return Receipt{}, e
+		}
+		if decision.State == GatePending {
+			held := Receipt{Answer: ShipAwaitingApproval, Approval: decision.Ref}
+			if len(secrets) > 0 {
+				held.Secret = secrets[0]
+			}
+			return held, nil
+		}
+		if decision.Ref != "" && s.session != "" {
+			s.proposal = Proposal{SessionRun: s.session, Workspace: tg.Workspace, Approval: decision.Ref}
+		}
+	}
+	if len(secrets) > 0 && s.proposal == (Proposal{}) {
+		return Receipt{}, secretDetected(secrets)
+	}
+	rel, e := m.open(ctx, uctx, c, tg, cb, rb, s.host)
+	if e != nil {
+		return Receipt{}, e
+	}
+	host, tok := rel.host, rel.tok
 	var ownIntent model.ID
 	defer func() {
 		if code := rel.release(ctx); code != "" {
@@ -494,7 +528,7 @@ func (m *Module) publish(ctx context.Context, c Caller, s spec) (Receipt, error)
 		Effect: s.effect, OperationID: s.op, ScopeKey: s.scope, Digest: digest,
 		SubjectActor: sub.Actor, SubjectActorKind: sub.ActorKind, AgentIdentity: sub.AgentIdentity,
 		Attempt: 1, State: StateDispatching, Receipt: ReceiptNone, Requested: s.req, AcknowledgeIntent: s.ack.String(), Proposal: s.proposal,
-		SessionLauncher: launcher.String(), SessionRun: cmp.Or(s.session, s.proposal.SessionRun, s.from),
+		SessionLauncher: cmp.Or(launcher.String(), s.launcher), SessionRun: cmp.Or(s.session, s.proposal.SessionRun, s.from),
 	}
 	if !sub.UserID.IsZero() {
 		in.SubjectUser = sub.UserID.String()
@@ -747,7 +781,7 @@ func (m *Module) preflight(ctx context.Context, host gp.Host, tok gp.Token, tg T
 	workflows := func(from, to string) *Error {
 		changed, err := m.opts.Git.PathsChanged(ctx, rb.LocalPath, from, to, s.capabilities.CIPaths)
 		if err != nil {
-			return refuse("content_mismatch", http.StatusUnprocessableEntity)
+			return m.mismatch(ctx, rb, tg, s, from)
 		}
 		if changed {
 			return refuse("workflow_change_refused", http.StatusUnprocessableEntity)
@@ -820,21 +854,12 @@ func (m *Module) preflight(ctx context.Context, host gp.Host, tok gp.Token, tg T
 			return preflight{adopt: true, observed: Observed{Present: true, CommentID: comment.ID, CommentURL: comment.URL, Source: "preflight", At: now}}, nil
 		}
 	case effectMerge:
-		ch, err := host.GetChange(ctx, tok, s.req.Number)
-		if err != nil {
-			return preflight{}, incomplete(err)
+		ch, e := changeToMerge(ctx, host, tok, tg, s)
+		if e != nil {
+			return preflight{}, e
 		}
 		if !ch.Open {
-			if ch.Merged && ch.HeadSHA == s.req.ExpectedHead {
-				return preflight{adopt: true, head: ch.HeadRef, observed: Observed{Present: true, Merged: true, HeadSHA: ch.HeadSHA, Number: ch.Number, MergeCommitSHA: ch.MergeCommitSHA, Source: "preflight", At: now}}, nil
-			}
-			return refused("not_mergeable", http.StatusConflict)
-		}
-		if !contains(tg.MergeBases, ch.BaseRef) {
-			return refused("base_not_allowed", http.StatusUnprocessableEntity)
-		}
-		if ch.HeadSHA != s.req.ExpectedHead {
-			return refused("head_mismatch", http.StatusConflict)
+			return preflight{adopt: true, head: ch.HeadRef, observed: Observed{Present: true, Merged: true, HeadSHA: ch.HeadSHA, Number: ch.Number, MergeCommitSHA: ch.MergeCommitSHA, Source: "preflight", At: now}}, nil
 		}
 		sha, e := baseHead(ch.BaseRef)
 		if e != nil {
@@ -918,12 +943,13 @@ func (m *Module) claim(ctx context.Context, c Caller, adm Admission, in Intent, 
 				cur.State, cur.Receipt, cur.Observed = in.State, in.Receipt, in.Observed
 			}
 			cur.TargetVersion, cur.CredentialVersion, cur.RepositoryVersion = in.TargetVersion, in.CredentialVersion, in.RepositoryVersion
+			cur.SessionLauncher = in.SessionLauncher
 			cur.ClaimedAt, cur.DispatchDeadline = now, now.Add(m.opts.DispatchTimeout)
 			out, err = update(ctx, sc, cur)
 			if err != nil {
 				return err
 			}
-			out.SessionLauncher, won = in.SessionLauncher, true
+			won = true
 			if err := auditIntent(ctx, sc, out, "admitted"); err != nil {
 				return err
 			}
@@ -955,7 +981,6 @@ func (m *Module) claim(ctx context.Context, c Caller, adm Admission, in Intent, 
 			return errLostClaim
 		}
 		out, won = intentFrom(rec), true
-		out.SessionLauncher = in.SessionLauncher
 		if err := auditIntent(ctx, sc, out, "admitted"); err != nil {
 			return err
 		}

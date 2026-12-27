@@ -62,14 +62,34 @@ func doctorSELinuxNamedHomes(ctx context.Context, deps doctorDeps, dataDir strin
 	}
 	homes, err := doctorNamedHomes(ctx, dataDir)
 	if len(homes) > 0 {
-		var said, commands []string
+		var said, commands, unnamable, taken []string
 		for _, h := range homes {
 			said = append(said, fmt.Sprintf("provider profile %s (organization %s): its HOME %s has the SELinux type %s, so SELinux refuses every session on it",
 				h.Profile, h.Tenant, h.Home, h.Type))
+			if h.Taken {
+				taken = append(taken, h.Home)
+				continue
+			}
+			if h.Command == "" {
+				unnamable = append(unnamable, h.Home)
+				continue
+			}
 			commands = append(commands, h.Command)
 		}
 		c.Status, c.Detail = "fail", strings.Join(said, "; ")
-		c.Remediation = "label each HOME, as root: " + strings.Join(commands, "; ")
+		var steps []string
+		if len(commands) > 0 {
+			steps = append(steps, "label each HOME, as root: "+strings.Join(commands, "; "))
+		}
+		if len(unnamable) > 0 {
+			steps = append(steps, "SELinux cannot label a shared profile's HOME whose path holds a space ("+strings.Join(unnamable, ", ")+
+				"): use a HOME at a path without spaces for that profile")
+		}
+		if len(taken) > 0 {
+			steps = append(steps, "the SELinux type of "+strings.Join(taken, ", ")+" belongs to another service or to the system: "+
+				"do not change that label, and use a HOME in another folder for that profile")
+		}
+		c.Remediation = strings.Join(steps, "; ")
 		return c
 	}
 	if err != nil {

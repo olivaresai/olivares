@@ -77,6 +77,7 @@ func buildClaudeHookPEPServer(eng *engine, log *slog.Logger) (*http.Server, erro
 		NHIEnforcer:   eng.nhiEnforcer,
 		Stops:         eng.killSwitch,
 		StopDeny:      eng.stopDeny.record,
+		Suspended:     suspendedBy(eng.circuitBreaker),
 		Store:         eng.store,
 		Approvals:     eng.engineApprovals,
 		// Hook content firewall: the real inspector under -tags enterprise WITH a config,
@@ -92,6 +93,7 @@ func buildClaudeHookPEPServer(eng *engine, log *slog.Logger) (*http.Server, erro
 		dec.RedactSecrets = eng.sessionsMod.RedactSessionSecretsWithSpans
 		dec.SessionObservation = eng.sessionsMod.RecordSessionObservation
 		dec.SessionDecision = eng.sessionsMod.RecordToolDecision
+		dec.ToolHook = eng.sessionsMod.BeginToolHook
 	}
 	// Assign the bridge only when one is configured: storing a nil *approvalBridge in the
 	// interface would make d.Bridge != nil (typed-nil) and defeat the deny-closed guard.

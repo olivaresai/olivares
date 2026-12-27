@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"syscall"
 
@@ -97,3 +98,10 @@ func slotLeaseHolds(f *os.File) bool {
 
 // openFilePath names the open file f itself, so an exec of it resolves no path.
 func openFilePath(f *os.File) string { return "/proc/self/fd/" + strconv.Itoa(int(f.Fd())) }
+
+// probeOpenFile makes cmd run the open file f. The child gets it as descriptor 3, open across the
+// exec, so a script's interpreter finds it too.
+func probeOpenFile(cmd *exec.Cmd, f *os.File) {
+	cmd.ExtraFiles = []*os.File{f}
+	cmd.Path = "/proc/self/fd/3"
+}

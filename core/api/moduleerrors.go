@@ -7,10 +7,12 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -62,6 +64,10 @@ import (
 //
 // It holds no request, so nothing it answers is abandoned: a cancellation is answered
 // as what else it is. A mapper that answers a request asks StoreErrorStatusForRequest.
+//
+// The Status forms only ask, and log nothing: a mapper that reads ok has an answer of its
+// own for an error this family does not know, and says there why. The Body forms are the
+// answer, so they log that error themselves (StoreErrorBodyForRequest).
 func StoreErrorStatus(err error) (status int, message string, ok bool) {
 	return StoreErrorStatusForRequest(context.Background(), err)
 }
@@ -82,14 +88,26 @@ func StoreErrorStatusForRequest(ctx context.Context, err error) (status int, mes
 // (addon_requires_license) from a role refusal (forbidden) by the code, without
 // reading the sentence. The fallback is 500 with the code "internal", as on
 // core/api. ok is StoreErrorStatus's.
+//
+// It names no request, so the line it logs for an unknown error has no id to find it by.
+// No module calls it (scripts/check-error-mappers).
 func StoreErrorBody(err error) (status int, body map[string]any, ok bool) {
 	return StoreErrorBodyForRequest(context.Background(), err)
 }
 
 // StoreErrorBodyForRequest is StoreErrorBody for the mapper that answers a request, as
 // StoreErrorStatusForRequest is StoreErrorStatus's.
+//
+// A fault is logged here, where it becomes the answer (LogRequestFailed): the answer says
+// «internal error» and no more, and most mappers drop ok, so nothing else would say why. A
+// fault is an error this family does not know, or a database that cannot be reached, which
+// writeError logs at ERROR too, and on the same condition. Every other refusal is one the
+// family gives on purpose, and logs nothing.
 func StoreErrorBodyForRequest(ctx context.Context, err error) (status int, body map[string]any, ok bool) {
 	status, code, message, ok := storeErrorAnswer(ctx, err)
+	if !ok || code == "request_abandoned" || code == "store_unavailable" && !auth.DecisionAbandoned(ctx) {
+		LogRequestFailed(ctx, err)
+	}
 	switch code {
 	case "edition_required":
 		return status, EditionRefusalBody(editionRefusal(err)), ok
@@ -99,6 +117,42 @@ func StoreErrorBodyForRequest(ctx context.Context, err error) (status int, body 
 		return status, addonRefusalBody(err, message), ok
 	}
 	return status, ErrorBody(code, message), ok
+}
+
+// errNoError is what LogRequestFailed says of a mapper that was handed no error.
+var errNoError = errors.New("the answer of an error was asked for with no error")
+
+// LogRequestFailed writes the one line that says why a request was answered as a fault of
+// the server: the error, at ERROR, with the request id the answer carries. The answer
+// itself never says it, so this line is where an administrator who copied the id finds the
+// reason. It is writeError's line, with its message and its keys, for a handler outside
+// this package; ctx is the request's (r.Context(), or RequestContext of its writer).
+//
+// The text may be a dependency's, so it is written as the console's log page would show it:
+// without a credential (RedactLogFloor and the catalog) and bounded.
+//
+// A caller who left is no fault, as in writeError: only what failed beside their own
+// cancellation is logged, at WARN. Outside a request (auth.InRequest) there is no id, and a
+// cancellation is the end of the work: it writes no line.
+func LogRequestFailed(ctx context.Context, err error) {
+	level, message, id := slog.LevelError, "api: request failed", requestID(ctx)
+	switch {
+	case err == nil:
+		err = errNoError
+	case auth.CanceledByCaller(ctx, err):
+		if err = faultBesideEndedRequest(err); err == nil {
+			return
+		}
+		level, message = slog.LevelWarn, "api: abandoned request met a fault"
+	case !auth.InRequest(ctx) && errors.Is(err, context.Canceled):
+		return
+	}
+	line, _ := ctx.Value(ctxKeyRequestLog).(requestLog)
+	if line.log == nil {
+		line.log = slog.Default()
+	}
+	text, _ := sensitivity.RedactCredentials(RedactLogFloor(err.Error()))
+	line.log.Log(ctx, level, message, "err", clampLogText(text), "path", line.path, "request_id", id)
 }
 
 // storeErrorAnswer is the one decision behind StoreErrorStatus and StoreErrorBody. ctx is

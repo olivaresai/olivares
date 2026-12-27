@@ -252,7 +252,7 @@ import (
 )
 
 func writeGood(w http.ResponseWriter, err error) {
-	s, _, _ := api.StoreErrorStatus(err)
+	s, _, _ := api.StoreErrorBodyForRequest(api.RequestContext(w), err)
 	w.WriteHeader(s)
 }
 
@@ -272,5 +272,63 @@ func writeCycleB(w http.ResponseWriter, err error) { writeCycleA(w, err) }
 	}
 	if strings.Contains(report, "writeTransitive") {
 		t.Fatalf("writeTransitive should not be reported as offending:\n%s", report)
+	}
+}
+
+// The second rule reads every way a third result can be dropped, and every declaration.
+func TestLostReasonsReadsEveryDeclaration(t *testing.T) {
+	t.Parallel()
+
+	src := `package m
+
+import (
+	"context"
+	"net/http"
+
+	"` + canonicalPkg + `"
+)
+
+var ask = api.StoreErrorBody
+
+func dropsByVar(err error) int {
+	var status, _, _ = api.StoreErrorStatus(err)
+	return status
+}
+
+func dropsAll(err error) { api.StoreErrorStatus(err) }
+
+func todo(w http.ResponseWriter, err error) {
+	func() { _, _, _ = api.StoreErrorBodyForRequest(context.TODO(), err) }()
+}
+
+func reads(r *http.Request, err error) bool {
+	_, _, ok := api.StoreErrorStatusForRequest(r.Context(), err)
+	return ok
+}
+
+func shadowed(err error) {
+	api := struct{ StoreErrorBody func(error) }{}
+	api.StoreErrorBody(err)
+}
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "sample.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var got []string
+	for _, l := range lostReasons(f, canonicalAlias(f), importAlias(f, "context")) {
+		got = append(got, l.fn+": "+l.why)
+	}
+	want := []string{
+		"(package level): api.StoreErrorBody names no request",
+		"dropsByVar: api.StoreErrorStatus drops its third result, so nobody logs an unknown error",
+		"dropsAll: api.StoreErrorStatus drops its third result, so nobody logs an unknown error",
+		"todo: api.StoreErrorBodyForRequest is given a context of no request",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("lostReasons:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if lost := lostReasons(f, "", "context"); lost != nil {
+		t.Fatalf("a file that does not import core/api has nothing to lose, got %v", lost)
 	}
 }

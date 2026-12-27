@@ -32,6 +32,8 @@ CI パイプライン、テレメトリコレクター、社内ガバナンス�
 3. **クロステナント存在オラクル防止**: 権限外のトークン ID に対するローテーションや失効要求は `403 Forbidden` ではなく `404 Not Found` を返し、他テナントのトークン存在を推測させません。
 4. **ワークロード単位の専用アイデンティティ**: 複数エージェントで 1 つのトークンを共有せず、サービスやコレクターごとに個別発行します。共有は帰属情報を劣化させ、失効時の影響範囲を拡大します。
 
+[管理ステップアップ](/ja/how-to/configure-hardware-passkeys-and-step-up-assurance/)が適用される場合、サインイン中の人は、管理権限を持つトークン（`admin`、`owner`、スーパー管理者）を発行またはローテーションする前にステップアップを完了します。自身のロール上限内で別のトークンを発行・ローテーションする API トークンには求められません。
+
 ## ステップ 1: 最小権限の API トークンを発行する
 
 ワークロードに必要な最小ロール（読み取り専用レポートには `viewer`、設定更新には `editor`、テナント管理には `admin`）を選択します。標準エラー出力の一度限り警告が自動シークレット取得に混ざらないよう、標準出力に JSON を出力します。
@@ -126,6 +128,7 @@ olivares tokens ls --tenant "<tenant-id>" --include-revoked
 |---|---|---|
 | API トークンのシークレットを紛失 | エンジンはセレクターとハッシュのみ保持し、シークレットは復元不可 | `olivares tokens issue` で新規発行・展開し、紛失したトークン ID を失効させる |
 | `tokens issue` で `403 Forbidden` | `token:write` 不足、要求ロールが自身のロール上限を超過、またはワークスペース閉じ込め状態 | 対象ロール以上を持つ非閉じ込めのテナント `admin`/`owner` から発行する |
+| `tokens issue` または `tokens rotate` で `403 step_up_required` | 対象のトークンが管理権限を持ち、セッションが管理ステップアップを完了していない | コンソールでステップアップを完了してそこでトークンを作成するか、より低いロールを要求する |
 | `tokens rotate` / `tokens revoke` で `404 Not Found` | トークン ID が存在しない、または呼び出し元の権限外テナントに属している | `olivares tokens ls --include-revoked` でトークン ID と対象テナントコンテキストを確認する |
 | `400 Bad Request`（`cannot rotate a revoked token`） | すでに失効済みのトークン ID をローテーションしようとした | 代わりに `olivares tokens issue` で新しいトークンを発行する |
 | `--superadmin` と `--tenant` / `--role` の併用エラー | superadmin トークンはテナント横断・非紐付け | `--superadmin` 使用時は `--tenant` と `--role` を省略し、テナント紐付け時は `--superadmin` を省略する |

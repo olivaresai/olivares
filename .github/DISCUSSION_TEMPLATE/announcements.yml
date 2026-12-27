@@ -2,12 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 title: ""
-labels: []
 body:
-  - type: markdown
+  - type: textarea
+    id: announcement
     attributes:
-      value: |
-        Official announcements from the Olivares AI maintainers — releases,
-        security advisories, deprecations, and roadmap updates.
-
-        **This category is restricted to maintainers.**
+      label: Announcement
+    validations:
+      required: true

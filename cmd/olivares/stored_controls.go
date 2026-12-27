@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	schemarecording "github.com/olivaresai/olivares/modules/schema/recording"
 	schemasourcescope "github.com/olivaresai/olivares/modules/schema/sourcescope"
@@ -430,6 +432,24 @@ func (p *storedToolPins) VerifyToolPin(ctx context.Context, server, tool, legacy
 	}
 }
 
+// HoldsPin implements mcpc.KeptToolPins: a pin this build can hold a session's tool to, or
+// cannot read, while stored pins are in force.
+func (p *storedToolPins) HoldsPin(ctx context.Context, server, tool string) (bool, error) {
+	pin, found, err := p.pinned(ctx, server, tool)
+	if err != nil || !found {
+		return false, err
+	}
+	if _, state := decodeStoredToolPinFingerprint(pin); state != mcpc.PinStateDefinition && state != mcpc.PinStateUnreadable {
+		return false, nil
+	}
+	return p.PinStored(ctx, server, tool)
+}
+
+// VerifyKeptPin implements mcpc.KeptToolPins.
+func (p *storedToolPins) VerifyKeptPin(ctx context.Context, server, tool, fingerprint string) (mcpc.ToolPinDecision, error) {
+	return p.VerifyToolPin(ctx, server, tool, "", fingerprint)
+}
+
 // Verify allows a call whose fingerprint is the stored pin's, and refuses another while the
 // stored pins are in force. An error refuses (the gateway is deny-closed).
 func (p *storedToolPins) Verify(ctx context.Context, server, tool, fingerprint string) (bool, string, error) {
@@ -549,8 +569,9 @@ func departmentPolicyRefusal(ctx context.Context, sc store.Scope, userID, source
 }
 
 // departmentPolicyReaches refuses userID when one of the assignments rows reaches them: p is
-// the person, when known (the request is theirs); otherwise a group, role or department
-// assignment is taken to reach them.
+// the person or an API token of theirs, when known (the request is theirs); otherwise a group,
+// role or department assignment is taken to reach them. Their groups are the ones that bind the
+// credential (auth.Principal.RestrictingGroupsIn), which hold the ids of their departments too.
 func departmentPolicyReaches(ctx context.Context, sc store.Scope, rows []model.Record, userID string, p auth.Principal, known bool) error {
 	tenant := sc.Tenant()
 	if known && isTenantAdministrator(p, tenant) {
@@ -567,6 +588,7 @@ func departmentPolicyReaches(ctx context.Context, sc store.Scope, rows []model.R
 		}
 	}
 	role, _ := p.RoleIn(tenant)
+	groups := p.RestrictingGroupsIn(tenant)
 	for _, rec := range rows {
 		ref := rec.String(schemasourcescope.ColScopeRef)
 		reached := false
@@ -574,14 +596,15 @@ func departmentPolicyReaches(ctx context.Context, sc store.Scope, rows []model.R
 		case schemasourcescope.ScopeUser:
 			reached = ref == userID
 		case schemasourcescope.ScopeUserGroup:
-			reached = !known || slices.Contains(p.GroupsIn(tenant), ref)
+			reached = !known || slices.Contains(groups, ref)
 		case schemasourcescope.ScopeRole:
 			reached = !known || ref == role
 		case schemasourcescope.ScopeWorkspace:
 			if ref == "" {
 				ref = model.DefaultWorkspaceSlug
 			}
-			reached = !known || slices.Contains(lineage, ref)
+			reached = !known || slices.Contains(lineage, ref) ||
+				slices.Contains(groups, rec.String(schemasourcescope.ColWorkspaceID))
 		default:
 			// A scope this build cannot place (an agent, a session, a folder): it cannot tell.
 			reached = true
@@ -731,18 +754,23 @@ func (*storedRecordingGate) Record(context.Context, api.RecordedCall, api.Record
 
 // doctorDecoysCheck reports a configured decoy file this build plants nothing from, until a
 // superadmin lifts it (olivares governance restrictions lift decoys) or Olivares AI Business
-// is installed.
+// is installed, and one that a build which plants them cannot use.
 func doctorDecoysCheck(ctx context.Context, o doctorOptions) doctorCheck {
 	c := doctorCheck{Name: "decoy-credentials"}
 	getenv, _ := environmentWithActivationManifest(o.dataDir)
+	// What the service is given is in its own environment file, not in the shell doctor runs in.
+	if o.config != "" {
+		if service, err := readServerEnvFile(o.config); err == nil && strings.TrimSpace(service[envDecoyCredentialsConfig]) != "" {
+			getenv = func(name string) string { return service[name] }
+		}
+	}
 	items := decoyConfigItems(getenv)
 	switch {
 	case len(items) == 0:
 		c.Status, c.Detail = "not_applicable", "no decoy credentials are configured"
 		return c
 	case thisEdition.sessionDecoys != nil:
-		c.Status, c.Detail = "pass", "this build plants the configured decoy credentials"
-		return c
+		return doctorDecoyFile(ctx, o, c, getenv, items[0].Ref)
 	}
 	lifted, err := readStoredControlLifted(ctx, o.dataDir, auth.ControlDecoys, items)
 	switch {
@@ -755,6 +783,30 @@ func doctorDecoysCheck(ctx context.Context, o doctorOptions) doctorCheck {
 		c.Status, c.Detail = "warn", auth.StoredRestrictionRefusal(auth.ControlDecoys)
 		c.Remediation = "install Olivares AI Business, or lift it: olivares governance restrictions lift decoys --yes"
 	}
+	return c
+}
+
+// doctorDecoyFile asks of the configured file what the server asks at its start: that the
+// account it runs as can read it, and that this build's decoy engine accepts what it holds.
+// A server that cannot use it refuses every session start.
+func doctorDecoyFile(ctx context.Context, o doctorOptions, c doctorCheck, getenv func(string) string, path string) doctorCheck {
+	c.Required = true
+	var err error
+	if o.mode == "system" {
+		err = serviceCanRead(path, 0o444)
+	}
+	// A sealed file opens with the server's key service, which this command does not ask.
+	if raw, rerr := os.ReadFile(path); err == nil && (rerr != nil || !secure.IsSealedEnvelope(raw)) {
+		// With no home named there is nothing to plant: the answer is whether the engine can work.
+		_, err = thisEdition.sessionDecoys(getenv, sessionDecoyDeps{}, slog.New(slog.DiscardHandler)).
+			PlantSessionDecoys(ctx, "", "", "", "")
+	}
+	if err != nil {
+		c.Status, c.Detail = "fail", "no session starts on this server: "+err.Error()
+		c.Remediation = "repair the file, then restart the server: it reads the file when it starts"
+		return c
+	}
+	c.Status, c.Detail = "pass", "this build plants the configured decoy credentials"
 	return c
 }
 

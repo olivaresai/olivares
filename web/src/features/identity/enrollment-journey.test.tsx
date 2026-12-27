@@ -817,7 +817,7 @@ describe('registration outcomes and independent factors', () => {
         }
         if (failure === 'not served')
           expect(
-            screen.getByText(/backend endpoint is not live yet/i),
+            screen.getByText(/is not available on this server yet/i),
           ).toBeVisible()
       })
     }
@@ -881,7 +881,7 @@ describe('registration outcomes and independent factors', () => {
         await within(dialog).findByText(
           status === 401
             ? /sign in again/i
-            : /backend endpoint is not live yet/i,
+            : /is not available on this server yet/i,
         ),
       ).toBeVisible()
       if (status === 401)

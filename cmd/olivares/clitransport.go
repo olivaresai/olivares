@@ -342,7 +342,19 @@ func transportWriter(w io.Writer) io.Writer {
 // The two failures a new user meets first (a certificate this computer does not
 // trust, an engine that is not running) read as a sentence with the next step
 // (transportHint); the exit code is the same 6.
+//
+// A request that named no organization and is refused for it goes again in the only
+// organization of the sign-in (inOnlyOrganization).
 func cliDo(client *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := cliSend(client, req)
+	if err != nil {
+		return nil, err
+	}
+	return inOnlyOrganization(client, req, resp)
+}
+
+// cliSend is cliDo's one request.
+func cliSend(client *http.Client, req *http.Request) (*http.Response, error) {
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, redactCodedServer(exitcode.New(exitcode.Server, transportHint(req.URL, err)), cliRequestSecrets(req)...)
@@ -358,19 +370,19 @@ func cliDo(client *http.Client, req *http.Request) (*http.Response, error) {
 // that one was active, or which one.
 // notSignedIn is the one sentence for a command with nothing to reach: no engine and no
 // sign-in are configured, so the person has not signed in yet (exit 2, like every
-// refusal of the invocation). It names the one command that fixes it, and for scripts the
-// flag and variable; the config file's path is not part of it.
+// refusal of the invocation). It names the one command that fixes it, `sudo olivares login`
+// under sudo (signInCommand), and for scripts the flag and variable; the config file's path is not part of it.
 func notSignedIn(flag, env string) error {
-	return sentence(exitcode.Usage, "Not signed in. Sign in first: olivares login (scripts: %s or %s)", flag, env)
+	return sentence(exitcode.Usage, "Not signed in. Sign in first: %s (scripts: %s or %s)", signInCommand("", true), flag, env)
 }
 
 // notSignedInTo is notSignedIn for a server that was named and has no sign-in: it names
 // the command that signs in to that server, and that on the engine's own host the account
 // that owns its data directory needs neither --server nor a sign-in.
 func notSignedInTo(server, flag, env string) error {
-	return sentence(exitcode.Usage, "Not signed in to %s. Sign in first: olivares login --server %s (scripts: %s or %s). "+
+	return sentence(exitcode.Usage, "Not signed in to %s. Sign in first: %s (scripts: %s or %s). "+
 		"On the engine's own host, the account that owns its data directory needs neither --server nor a sign-in",
-		server, server, flag, env)
+		server, signInCommand(server, false), flag, env)
 }
 
 func missingCLIValueError(what, flag, env string, resolved cliResolvedConfig) error {

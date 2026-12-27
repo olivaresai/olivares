@@ -427,12 +427,13 @@ for (const { el, source } of entries) {
 }
 // A view that yields its path to a view of a higher edition (`yieldsTo`, features/registry.tsx)
 // is not mounted where the tree holds that view: the registry drops it, and so does this dump.
+// A view that yields from a path of its own stays mounted there.
 // A view that stays keeps its yieldsTo: in a tree without the edition folders the view it
 // yields to is a row of scripts/console-guide-editions.tsv, which stage 2 reads (fromTable).
 {
-  const held = new Set(views.map((v) => v.id))
+  const held = new Map(views.map((v) => [v.id, v.path]))
   for (let i = views.length - 1; i >= 0; i--) {
-    if (views[i].yieldsTo && held.has(views[i].yieldsTo)) views.splice(i, 1)
+    if (views[i].yieldsTo && held.get(views[i].yieldsTo) === views[i].path) views.splice(i, 1)
   }
   for (const v of views) if (!v.yieldsTo) delete v.yieldsTo
 }

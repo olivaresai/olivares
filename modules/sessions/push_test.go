@@ -367,7 +367,7 @@ func TestAStopNotRequestedByTheLauncherPushes(t *testing.T) {
 				if !ok {
 					t.Fatal("run is not supervised")
 				}
-				if !h.m.stopOwnedRun(lr, "max session duration reached") {
+				if !h.m.stopOwnedRun(lr, "max session duration reached", "") {
 					t.Fatal("policy stop refused")
 				}
 			} else {

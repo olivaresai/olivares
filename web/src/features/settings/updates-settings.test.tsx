@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { renderIntel, screen, waitFor, within } from '@/test/intel'
 import { ApiError } from '@/lib/api/errors'
-import { formatDateTime } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { authApi } from '@/lib/api/endpoints'
+import { consoleApi, type HealthSummaryDTO } from '@/features/console/api'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -47,6 +48,10 @@ const available: EngineUpdate = {
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  // The engine's automatic check (health summary): none has run unless a test says so.
+  vi.spyOn(consoleApi, 'healthSummary').mockResolvedValue(
+    {} as HealthSummaryDTO,
+  )
 })
 
 describe('Settings > Updates', () => {
@@ -501,5 +506,133 @@ describe('Settings > Updates: the channel is asked only on request', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(told)
     expect(get).toHaveBeenLastCalledWith({ check: true })
     expect(screen.getByText('Not checked yet')).toBeInTheDocument()
+  })
+})
+
+// Operations announces the release the engine's automatic check found (the health
+// summary's update status), and opening Updates said "Not checked yet": two checks, and
+// the page read only its own. It names that release with the time of that check.
+describe('Settings > Updates: the automatic check', () => {
+  const running: EngineUpdate = {
+    edition: 'community',
+    version: '1.0.4',
+    update_available: false,
+    running_sessions: 0,
+  }
+  const autoCheck = (
+    over: Partial<NonNullable<HealthSummaryDTO['update']>> = {},
+  ) =>
+    vi.spyOn(consoleApi, 'healthSummary').mockResolvedValue({
+      update: {
+        enabled: true,
+        channel: 'stable',
+        current_version: '1.0.4',
+        available: true,
+        up_to_date: false,
+        latest_version: '1.0.5',
+        checked_at: '2026-12-17T09:00:00Z',
+        ...over,
+      },
+    } as HealthSummaryDTO)
+  const FOUND = `The automatic check on ${formatDateTime('2026-12-17T09:00:00Z')} found 1.0.5. Use Check again to see what's new and install it.`
+
+  it('names the release the automatic check found, with the time of that check', async () => {
+    const get = vi.spyOn(updatesApi, 'get').mockResolvedValue(running)
+    autoCheck()
+    renderIntel(<UpdatesSettings />)
+    expect(await screen.findByText('1.0.5 is available')).toBeInTheDocument()
+    expect(screen.getByText('Update available')).toBeInTheDocument()
+    expect(screen.getByText(FOUND)).toBeInTheDocument()
+    expect(screen.queryByText('Not checked yet')).toBeNull()
+    // Still nothing asked of the channel: the automatic check is the engine's own.
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get.mock.calls[0]).toEqual([])
+  })
+
+  it('keeps a later check from this page over an older automatic one', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...running,
+      channel: 'stable',
+      available: '1.0.4',
+      checked_at: '2026-12-17T10:00:00Z',
+    })
+    const summary = autoCheck()
+    renderIntel(<UpdatesSettings />)
+    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+    await waitFor(() => expect(summary).toHaveBeenCalled())
+    await act(async () => {
+      await summary.mock.results[0]?.value
+    })
+    expect(screen.getByText('Up to date')).toBeInTheDocument()
+    expect(screen.queryByText(FOUND)).toBeNull()
+  })
+
+  it('does not name a release found for a version this engine no longer runs', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...running,
+      version: '1.0.5',
+    })
+    const summary = autoCheck({ current_version: '1.0.4' })
+    renderIntel(<UpdatesSettings />)
+    expect(await screen.findByText('Not checked yet')).toBeInTheDocument()
+    await waitFor(() => expect(summary).toHaveBeenCalled())
+    await act(async () => {
+      await summary.mock.results[0]?.value
+    })
+    expect(screen.getByText('Not checked yet')).toBeInTheDocument()
+    expect(screen.queryByText(/The automatic check/)).toBeNull()
+  })
+
+  it('hides stale release details from an earlier manual check when the automatic one is newer', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...running,
+      channel: 'stable',
+      available: '1.0.4',
+      checked_at: '2026-12-17T08:00:00Z',
+      released_at: '2026-12-10T00:00:00Z',
+      manifest_verified: true,
+      security: true,
+      advisories: ['CVE-2026-0001'],
+      notes: 'Previous release note.',
+    })
+    autoCheck()
+    renderIntel(<UpdatesSettings />)
+    expect(await screen.findByText('1.0.5 is available')).toBeInTheDocument()
+    expect(screen.getByText('Update available')).toBeInTheDocument()
+    expect(screen.getByText(FOUND)).toBeInTheDocument()
+    expect(
+      screen.queryByText(`Checked ${formatDateTime('2026-12-17T08:00:00Z')}`),
+    ).toBeNull()
+    expect(screen.queryByText('Security release')).toBeNull()
+    const facts = screen.getByRole('list', { name: 'Release' })
+    expect(within(facts).queryByText('Newest release')).toBeNull()
+    expect(
+      within(facts).queryByText(formatDate('2026-12-10T00:00:00Z')),
+    ).toBeNull()
+    expect(within(facts).queryByText('Signed')).toBeNull()
+    expect(within(facts).getAllByText('Not reported')).toHaveLength(2)
+    expect(
+      screen.queryByRole('region', { name: 'Before this update' }),
+    ).toBeNull()
+    expect(screen.queryByText('CVE-2026-0001')).toBeNull()
+    expect(screen.queryByText('Previous release note.')).toBeNull()
+  })
+
+  it('prefers a newer automatic finding over an earlier failed manual check', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...running,
+      checked_at: '2026-12-17T08:00:00Z',
+      check_error: 'fetch manifest: 404 Not Found',
+    })
+    autoCheck()
+    renderIntel(<UpdatesSettings />)
+    expect(await screen.findByText('1.0.5 is available')).toBeInTheDocument()
+    expect(screen.getByText('Update available')).toBeInTheDocument()
+    expect(screen.getByText(FOUND)).toBeInTheDocument()
+    expect(screen.queryByText('Could not check for updates')).toBeNull()
+    expect(screen.queryByText('fetch manifest: 404 Not Found')).toBeNull()
+    expect(
+      screen.queryByText(`Checked ${formatDateTime('2026-12-17T08:00:00Z')}`),
+    ).toBeNull()
   })
 })

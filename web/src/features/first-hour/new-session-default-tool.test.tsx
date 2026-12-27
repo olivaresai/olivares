@@ -12,6 +12,7 @@ import { renderWithProviders } from '@/test/intel'
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 vi.mock('./api', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),

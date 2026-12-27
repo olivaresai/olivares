@@ -18,7 +18,8 @@ import (
 //     and a property both describe is overlaid in turn (a list's rows too);
 //   - where either side is an anyOf (a nullable value), the alternatives are overlaid one by
 //     one; a hand-written null alternative over a value the type never leaves null is kept
-//     (looser, not contradictory);
+//     (looser, not contradictory). A hand-written type list with null in it, such as
+//     ["object", "null"], also describes a nullable value, and keeps its properties on it;
 //   - the required list is what the type always writes: a hand-written required name the type
 //     marks omitempty, or does not write, is not added. Over a type with no properties (a value
 //     with its own MarshalJSON) the hand-written list stands;
@@ -82,6 +83,9 @@ func overlayProperty(name string, derived, handwritten any) any {
 		if len(dShapes) != len(hShapes) {
 			panic(fmt.Sprintf("oas: the hand-written %q has %d shapes, the type %d", name, len(hShapes), len(dShapes)))
 		}
+		if hNull && !hAlternatives { // its type list holds the null
+			return overlayProperty(name, dShapes[0], h)
+		}
 		out := maps.Clone(h)
 		overlaid := make([]any, 0, len(hShapes)+1)
 		for i := range hShapes {
@@ -107,7 +111,8 @@ func overlayProperty(name string, derived, handwritten any) any {
 func alternatives(schema map[string]any) (shapes []any, null, anyOf bool) {
 	list, ok := schema["anyOf"].([]any)
 	if !ok {
-		return []any{schema}, schema["type"] == "null", false
+		types, _ := schema["type"].([]any)
+		return []any{schema}, schema["type"] == "null" || slices.Contains(types, any("null")), false
 	}
 	for _, alternative := range list {
 		if a, _ := alternative.(map[string]any); a["type"] == "null" {

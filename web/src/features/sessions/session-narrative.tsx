@@ -33,6 +33,7 @@ import {
   sessionFolder,
   sessionPlace,
   isEngineStoppedRun,
+  restartClosedApproval,
   runAwaitedApproval,
   sessionReference,
   sessionShortId,
@@ -241,6 +242,14 @@ export function SessionNarrative({
               ? 'card.engineCutApprovalStopped'
               : 'card.engineCutStopped',
           )}
+        </p>
+      ) : null}
+      {run && restartClosedApproval(run) ? (
+        <p
+          role="status"
+          className="border-b border-line px-3 py-2 text-body-sm text-text-2"
+        >
+          {t('card.engineCutApprovalClosed')}
         </p>
       ) : null}
 

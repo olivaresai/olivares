@@ -66,6 +66,9 @@ type tplBody struct {
 	Mission    *tplMission  `json:"mission,omitempty"`
 }
 
+// givesSecrets says whether a session started from the template is given secrets.
+func (b tplBody) givesSecrets() bool { return b.Settings != nil && len(b.Settings.SecretEnv) > 0 }
+
 // Mission template bounds and delivery modes.
 const (
 	maxMissionPromptBytes    = 16 * 1024 // 16 KiB

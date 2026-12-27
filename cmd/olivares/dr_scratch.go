@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/dr"
@@ -31,6 +32,23 @@ func drScratch(ctx context.Context, prefix string, need uint64, dataDir string) 
 		return nil, exitcode.New(exitcode.Conflict, err)
 	}
 	return s, err
+}
+
+// drFolderOwner is dr.AnotherAccounts; a test replaces it, to be root.
+var drFolderOwner = dr.AnotherAccounts
+
+// drRestoreScratch is drScratch for a restore into dataDir, which writes over the live data what it has in its
+// scratch folder. Root does not make it in the data directory's tmp when that is another account's: the account
+// could put a link in its place and choose where root writes.
+func drRestoreScratch(ctx context.Context, prefix string, need uint64, dataDir string) (*dr.Scratch, error) {
+	for _, dir := range []string{dataDir, filepath.Join(dataDir, "tmp")} {
+		if info, err := os.Stat(dir); err == nil {
+			if _, is := drFolderOwner(info); is {
+				return drScratch(ctx, prefix, need, "")
+			}
+		}
+	}
+	return drScratch(ctx, prefix, need, dataDir)
 }
 
 // drScratchRoom refuses, as drScratch does, when the scratch folder dir has no room for need

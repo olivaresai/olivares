@@ -24,6 +24,6 @@ func (m *Module) StopSessionForPolicy(principal auth.Principal, detail string) e
 	if !ok || lr.claim.SID != principal.SessionIdentity || lr.claim.Fence != principal.SessionFence {
 		return auth.ErrUnauthenticated
 	}
-	go m.stopOwnedRun(lr, detail)
+	go m.stopOwnedRun(lr, detail, RevokedByPolicy)
 	return nil
 }

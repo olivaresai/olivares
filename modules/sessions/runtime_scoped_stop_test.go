@@ -6,12 +6,16 @@ package sessions
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth/authtest"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // providerStopGate stops, once engaged, every session whose provider references hold ref:
@@ -82,6 +86,73 @@ func TestRuntime_ScopedStopSweepEndsTheSessionsOfItsSubject(t *testing.T) {
 	}
 	if !asked {
 		t.Fatalf("the sweep never asked about the run's provider: %+v", gate.seen)
+	}
+}
+
+// What a person starts with an API token is asked about with the groups they are in, as what they
+// start signed in is: its launch, for the limits of those groups, and a stop of one of them, which
+// ends what runs and lets nothing more start. A colleague's session goes on.
+func TestASessionStartedWithATokenIsHeldToTheGroupsOfItsPerson(t *testing.T) {
+	d := newDepartmentFolders(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	ctx := t.Context()
+	crew := authtest.Group(t, d.st, d.tenant, "Crew", "", d.ids["ned"]).Group.ID.String()
+	var (
+		mu    sync.Mutex
+		asked = map[string][]string{} // the groups a launch was asked about with, by who starts it
+	)
+	WithLaunchGate(launchGateFunc(func(_ context.Context, _ model.TenantID, launch LaunchIntent) (LaunchDecision, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked[launch.Actor] = launch.UserGroupRefs
+		return LaunchDecision{Allowed: true}, nil
+	}))(d.m)
+	var engaged atomic.Bool
+	WithStopGate(stopGateFunc(func(_ context.Context, _ model.TenantID, session StopDims) (StopDecision, error) {
+		if engaged.Load() && slices.Contains(session.GroupRefs, crew) {
+			return StopDecision{Stopped: true, StopRef: "ks-crew", Scope: "group"}, nil
+		}
+		return StopDecision{}, nil
+	}))(d.m)
+	WithKillSwitchSweep(20 * time.Millisecond)(d.m)
+	if err := d.m.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	d.tokens["ned's token"] = authtest.Exchange(t, d.authr, d.tokens["ned"], "write")
+
+	runs := map[string]string{}
+	for who, member := range map[string]bool{"noah": false, "ned": true, "ned's token": true} {
+		started := d.start(who, d.engShared)
+		runs[who], _ = started.body["run_ref"].(string)
+		if started.code != http.StatusCreated || runs[who] == "" {
+			t.Fatalf("%s starts a session = %d %s", who, started.code, started.raw)
+		}
+		p, err := d.authr.Authenticate(ctx, d.tokens[who])
+		if err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		if groups := asked[p.Actor()]; slices.Contains(groups, crew) != member {
+			t.Errorf("the launch of %s was asked about with the groups %v, want the crew among them = %t", who, groups, member)
+		}
+		mu.Unlock()
+	}
+	state := func(who string) string {
+		run, err := d.m.getRun(ctx, d.tenant, runs[who])
+		if err != nil {
+			t.Errorf("read the session of %s: %v", who, err)
+		}
+		return run.State
+	}
+	engaged.Store(true)
+	for _, who := range []string{"ned", "ned's token"} {
+		waitFor(t, "the session started by "+who+" ended", func() bool { return state(who) == stateStopped })
+	}
+	if got := state("noah"); got != stateRunning {
+		t.Errorf("the session of a colleague outside the group is %s, want it running", got)
+	}
+	signedIn, byToken := d.start("ned", d.engShared), d.start("ned's token", d.engShared)
+	if signedIn.code < http.StatusBadRequest || byToken.code != signedIn.code {
+		t.Errorf("under the stop a session starts with %d signed in and %d with a token, want one refusal: %s", signedIn.code, byToken.code, byToken.raw)
 	}
 }
 

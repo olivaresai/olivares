@@ -68,7 +68,7 @@ Every `olivares airgap` subcommand accepts `-o json` or `-o text` for change-con
 Key bundle options:
 
 - `--ota-dir <dir>`: Local OTA directory containing `manifest.json`, `manifest.json.sig`, and engine binary archives.
-- `--rpm-dir <dir>` and `--deb-dir <dir>` (with `--rpm-gpg <file>` and `--apt-gpg <file>`): Signed local DNF/RPM and APT/DEB package repositories for Linux hosts and Olivares AI Server appliances. For an offline Server edition switch, `--rpm-dir` must contain the complete signed entitled RPM channel with its original signed metadata (`repodata/repomd.xml` and `repodata/repomd.xml.asc`), including `olivares-business` and `olivares-selinux` (`1.0.0-62` or newer when upgrading from an older policy); regenerated metadata is refused at the repository key pin.
+- `--rpm-dir <dir>` and `--deb-dir <dir>` (with `--rpm-gpg <file>` and `--apt-gpg <file>`): Signed local DNF/RPM and APT/DEB package repositories for Linux hosts and Olivares AI Server appliances. For an offline Server edition switch, `--rpm-dir` must contain the complete signed entitled RPM channel with its original signed metadata (`repodata/repomd.xml` and `repodata/repomd.xml.asc`), including `olivares-business` and `olivares-selinux` (`1.0.0-69` or newer when upgrading from an older policy); regenerated metadata is refused at the repository key pin.
 - `--image <ref>`, `--fips-image <ref>`, `--stig-image <ref>`, `--collector-image <ref>`: Repeatable digest-pinned OCI images saved as offline OCI layouts.
 - `--tools-dir <dir>`: Directory containing `tools-index.v1.json` (`schema_version: 1`) and pinned official AI tool tarballs.
 - `--expires-in <duration>`: Anti-freeze expiry window (default `2160h` / 90 days).
@@ -346,7 +346,9 @@ Set `OLIVARES_AIRGAP=1` (parsed as a Go boolean: `1`, `true`, `TRUE`) on every d
 - `olivares-entitled-repo` skips online `olivares license connect dnf-refresh`, verifies the root-owned local `file://` RPM repository, and keeps the online `olivares.repo` disabled.
 - `olivares agent tool` installs from `OLIVARES_TOOL_MIRROR_DIR` with zero vendor CDN calls and fails closed if a requested tool is absent.
 - Enterprise offline leases (`olivares airgap lease`) evaluate locally against the configured hardware or contract-flagged anchor without contacting the licensing service.
-- A fail-closed transport dial guard wraps `http.DefaultTransport` and every custom outbound `http.Transport` across the engine, CLI, modules, and connectors, explicitly disabling `HTTP_PROXY` and `HTTPS_PROXY` resolution so proxies cannot tunnel past the guard. Only loopback (`127.0.0.0/8`, `::1/128`), Unix domain sockets, and explicitly configured local/LAN targets listed in `OLIVARES_AIRGAP_ALLOW_CIDRS` (such as an internal inference server or local LDAP/OIDC identity provider) are permitted. Any blocked dial fails closed, writes an `airgap.egress.blocked` warning to the engine log, and increments the in-process `egress_blocked_total` counter reported by `olivares airgap status -o json`.
+- A fail-closed transport dial guard wraps `http.DefaultTransport` and every custom outbound `http.Transport` across the engine, CLI, modules, and connectors, explicitly disabling `HTTP_PROXY` and `HTTPS_PROXY` resolution so proxies cannot tunnel past the guard. Only loopback (`127.0.0.0/8`, `::1/128`), Unix domain sockets, and explicitly configured local/LAN targets listed in `OLIVARES_AIRGAP_ALLOW_CIDRS` (such as an internal inference server or a local OIDC identity provider) are permitted. Any blocked dial fails closed, writes an `airgap.egress.blocked` warning to the engine log, and increments the in-process `egress_blocked_total` counter reported by `olivares airgap status -o json`.
+- A connector that runs as a program of its own, such as the cloud queue connectors, starts with the same list and applies the same guard to its HTTP connections. The engine log names each connection that such a connector refuses; `egress_blocked_total` does not count them. A third-party connector does the same once it is rebuilt with the current Go SDK.
+- The server asks for its own certificate only at an ACME authority and a DNS provider that are on the server or in `OLIVARES_AIRGAP_ALLOW_CIDRS`. The DNS services of Alibaba Cloud, AWS, Azure, Baidu AI Cloud, Huawei Cloud, Selectel, Volcano Engine, and Yandex Cloud are refused whatever the list holds; `olivares certificate acme show` says so.
 
 Verify the zero-egress posture on the running service and local kit health at any time:
 
@@ -357,6 +359,26 @@ OLIVARES_AIRGAP=1 olivares doctor --airgap
 ```
 
 *(Run `airgap status` with `sudo` on packaged installs so staged tools and the revocation list are readable. Note that `olivares doctor --airgap` checks the CLI process's own environment, not `olivares.service`; use the `/proc/<MainPID>/environ` check above to verify the running service.)*
+
+### Connections the fence does not check
+
+The fence checks HTTP, HTTPS, and WebSocket connections. `OLIVARES_AIRGAP=1` neither refuses nor counts the connections below, which use another protocol or belong to another program:
+
+| Connection | What makes it |
+|---|---|
+| PostgreSQL | The server's database, the PostgreSQL content source, and the `pgvector` index |
+| Message brokers | Kafka, AMQP, MQTT, and NATS, including NATS as the event bus |
+| Email | The SMTP destination |
+| LDAP and KMIP | Sign-in and sync with a directory, the LDAP connector, and the KMIP connector |
+| Logs, telemetry, and network flows | Syslog, OTLP over gRPC (the default of `OLIVARES_OTEL_PROTOCOL`), and Cilium Hubble |
+| Industrial protocols | Modbus TCP and OPC UA |
+| Links between nodes | An edge collector or a fleet node, to its server |
+| Network folders | NFS and SMB shares |
+| DNS | The host's resolver, and the name servers of a zone when a certificate is proved by DNS |
+| Programs that the server starts | Git, OpenTofu, the package manager, the container engine when it pulls an image, Ollama when it downloads a model, and an MCP server that runs as a command without a list of egress hosts |
+| Sessions | What a tool or a command opens without the session's proxy, such as Git over SSH or a database client |
+
+On a disconnected site, make the host or network firewall refuse every destination that is not yours. See [Network destinations per tool](/reference/network-destinations/).
 
 ## FIPS / STIG variants
 

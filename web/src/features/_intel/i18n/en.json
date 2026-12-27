@@ -61,7 +61,7 @@
     "architectural": "Architectural"
   },
   "hash": {
-    "hint": "A one-way fingerprint — never a payload (minimal data).",
+    "hint": "A fingerprint of the content. The content cannot be read from it.",
     "copy": "Copy full value"
   },
   "notices": {

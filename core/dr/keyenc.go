@@ -5,6 +5,7 @@
 package dr
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -14,7 +15,7 @@ import (
 	"fmt"
 	"io"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/olivaresai/olivares/core/internal/kdf"
 )
 
 // The DR bundle carries the ledger SIGNING KEYS, which are the most sensitive
@@ -89,7 +90,10 @@ func NewPassphraseCipher(passphrase []byte) (*KeyCipher, error) {
 		KDF: kdfArgon2id, AEAD: aeadAESGCM, Salt: hex.EncodeToString(salt),
 		Time: argonTime, Memory: argonMemory, Threads: argonThreads, KeyLen: kekLen,
 	}
-	kek := argon2.IDKey(passphrase, salt, p.Time, p.Memory, p.Threads, p.KeyLen)
+	kek, err := kdf.Argon2id(context.Background(), passphrase, salt, p.Time, p.Memory, p.Threads, p.KeyLen)
+	if err != nil {
+		return nil, fmt.Errorf("dr: derive the key: %w", err)
+	}
 	return &KeyCipher{kek: kek, params: p}, nil
 }
 
@@ -129,7 +133,10 @@ func OpenCipher(secret []byte, p KDFParams) (*KeyCipher, error) {
 		if p.Time == 0 || p.Time > argonTime || p.Memory == 0 || p.Memory > argonMemory || p.Threads == 0 || p.Threads > argonThreads {
 			return nil, fmt.Errorf("dr: KDF cost outside supported bounds (t=1..%d, m=1..%d KiB, p=1..%d)", argonTime, argonMemory, argonThreads)
 		}
-		kek := argon2.IDKey(secret, salt, p.Time, p.Memory, p.Threads, p.KeyLen)
+		kek, err := kdf.Argon2id(context.Background(), secret, salt, p.Time, p.Memory, p.Threads, p.KeyLen)
+		if err != nil {
+			return nil, fmt.Errorf("dr: derive the key: %w", err)
+		}
 		return &KeyCipher{kek: kek, params: p}, nil
 	case kdfRaw:
 		return NewRawKeyCipher(secret)

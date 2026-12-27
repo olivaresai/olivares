@@ -85,6 +85,7 @@ func ChannelFilesForOrigin(manager, base, username, password string, allowLoopba
 			// A credential that lapsed, or a license service out of reach, must not stop the host's other repositories:
 			// dnf skips a section it cannot read. The edition switch requires these sections on its own command line.
 			b.WriteString("enabled=1\nskip_if_unavailable=1\ngpgcheck=1\npkg_gpgcheck=1\nrepo_gpgcheck=1\n")
+			b.WriteString(dnfCost)
 			fmt.Fprintf(&b, "gpgkey=file://%s\n", DNFKey)
 			b.WriteString("metadata_expire=6h\ntype=rpm-md\n")
 		}

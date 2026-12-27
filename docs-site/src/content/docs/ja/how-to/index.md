@@ -17,6 +17,7 @@ description: "インストール、運用、AI ツール接続、セッション
 - [エアギャップインストール](/ja/how-to/air-gap-install/)
 - [デプロイのハードニング](/ja/how-to/security-hardening/)
 - [バックアップと復元](/ja/how-to/backup-and-restore/)
+- [高可用性](/ja/how-to/high-availability/)
 - [アップグレードとロールバック](/ja/how-to/upgrade-and-rollback/)
 - [Prometheus による監視](/ja/how-to/monitor-with-prometheus/)
 - [トラブルシューティング](/ja/how-to/troubleshooting/)

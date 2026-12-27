@@ -162,7 +162,8 @@ func installGitGuard(root string) (*gitGuardFiles, error) {
 	if root == "" {
 		return nil, errors.New("this server has no tools directory to keep the Git guard in")
 	}
-	self, err := os.Executable()
+	// Read from the image this engine runs, whatever its path names by now.
+	self, err := confine.SelfImage()
 	if err != nil {
 		return nil, err
 	}

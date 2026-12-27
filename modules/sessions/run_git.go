@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,24 @@ type sessionGit struct {
 	workspace   *resolvedWorkspace
 	tenant      model.TenantID
 	record      model.Record
+	// held are the folders a legal hold covers that this Git works in: the registered folder's
+	// (resolveLaunchWorkspace) or the session's own folder (runFolderHeld).
+	held []string
+	// git is dir's Git layout as it was read when this Git was opened (openRunGit); nil reads it
+	// at each use (layout).
+	git *gitlayout.Layout
+	// gitDirs are the Git directories of that layout outside dir and outside the registered
+	// folder (gitDirsOutside). gitUnderHold are those of them that a legal hold covers: dir is a linked
+	// worktree of a held repository, which this Git only reads.
+	gitDirs, gitUnderHold []string
+}
+
+// layout is dir's Git layout: the one read when this Git was opened, whatever dir's .git says now.
+func (g sessionGit) layout() (gitlayout.Layout, bool) {
+	if g.git == nil {
+		return g.workspace.gitLayout(g.dir)
+	}
+	return *g.git, g.git.GitDir != ""
 }
 
 type runGitStatus struct {
@@ -72,7 +91,7 @@ type runGitOperation struct {
 // state files Git keeps for it in the folder's Git directory, as Git's own status
 // reads them. Nothing is written or executed.
 func (g sessionGit) operation() string {
-	layout, ok := gitlayout.Read(g.dir)
+	layout, ok := g.layout()
 	if !ok {
 		return ""
 	}
@@ -98,7 +117,7 @@ func (g sessionGit) operation() string {
 // is not built into Git. The engine continues only what Git replays itself. State it
 // cannot read counts as such a program.
 func (g sessionGit) runsPrograms(kind string) bool {
-	layout, ok := gitlayout.Read(g.dir)
+	layout, ok := g.layout()
 	if !ok {
 		return true
 	}
@@ -251,8 +270,28 @@ func (g sessionGit) head(ctx context.Context) (*runGitHead, error) {
 	return h, nil
 }
 
+// writeRefusal is why g may not change its folder, nil when it may: a folder a legal hold
+// covers is refused with the hold's 423 (a branch switch, a commit, a rewind or a merge
+// rewrites files the hold keeps), and so is a linked worktree of a held repository (its index, a
+// commit and a branch are written there); any other folder g may not write, with 403 and why.
+func (g sessionGit) writeRefusal(why string) error {
+	if len(g.held) > 0 {
+		return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; its files cannot be changed through Git until the hold is released"}, "legal_hold"}
+	}
+	if len(g.gitUnderHold) > 0 {
+		return heldGitErr(noHeldGitWrite)
+	}
+	if !g.writable() {
+		return &runErr{http.StatusForbidden, why}
+	}
+	return nil
+}
+
+// noHeldGitWrite is what the console's Git answers in a linked worktree of a held repository.
+const noHeldGitWrite = "nothing can be changed through Git until the hold is released"
+
 func (g sessionGit) writable() bool {
-	return g.preset != PresetReadOnly && (g.workspace == nil ||
+	return g.preset != PresetReadOnly && len(g.gitUnderHold) == 0 && (g.workspace == nil ||
 		(g.workspace.mountMode != mountRO && len(g.workspace.allowSubpaths) == 0 && len(g.workspace.readOnlyFolders) == 0))
 }
 func (g sessionGit) status(ctx context.Context) (runGitStatus, error) {
@@ -327,8 +366,8 @@ func fileLines(root *os.Root, rel string) (int, bool) {
 	return n, true
 }
 func (g sessionGit) stage(ctx context.Context, paths []string, unstage bool) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder is read-only or has restricted folder access; Git changes are unavailable"}
+	if err := g.writeRefusal("this session folder is read-only or has restricted folder access; Git changes are unavailable"); err != nil {
+		return err
 	}
 	return g.local().Stage(ctx, paths, unstage)
 }
@@ -350,8 +389,8 @@ func (g sessionGit) hunks(ctx context.Context, rel string) (gitpublish.LocalHunk
 // stageHunk stages, or unstages, the one hunk of rel that id names. The patch is
 // built from Git's own diff of rel and applied to the index only.
 func (g sessionGit) stageHunk(ctx context.Context, rel, id string, unstage bool) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder is read-only or has restricted folder access; Git changes are unavailable"}
+	if err := g.writeRefusal("this session folder is read-only or has restricted folder access; Git changes are unavailable"); err != nil {
+		return err
 	}
 	err := g.local().StageHunk(ctx, rel, id, unstage)
 	if errors.Is(err, gitpublish.ErrHunkChanged) {
@@ -408,8 +447,8 @@ func (g sessionGit) conflict(ctx context.Context, rel string) (gitpublish.LocalC
 
 // resolve settles one conflicted file by a side or by the person's text.
 func (g sessionGit) resolve(ctx context.Context, rel, side string, content *string) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
 	if err := g.allowedPath(rel); err != nil {
 		return err
@@ -431,8 +470,8 @@ func (g sessionGit) resolve(ctx context.Context, rel, side string, content *stri
 
 // continueOperation finishes the paused merge, rebase or cherry-pick as the person.
 func (g sessionGit) continueOperation(ctx context.Context, p auth.Principal) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
 	if p.Kind != auth.KindUser {
 		return badRequest("sign in with your user profile to continue")
@@ -449,8 +488,8 @@ func (g sessionGit) continueOperation(ctx context.Context, p auth.Principal) err
 
 // abortOperation ends the paused merge, rebase or cherry-pick.
 func (g sessionGit) abortOperation(ctx context.Context) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
 	kind := g.operation()
 	if kind == "" {
@@ -604,8 +643,8 @@ func (g sessionGit) allowedPath(rel string) error {
 }
 
 func (g sessionGit) commit(ctx context.Context, message string, p auth.Principal) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
 	if p.Kind != auth.KindUser {
 		return badRequest("sign in with your user profile to commit")
@@ -620,8 +659,8 @@ func (g sessionGit) commit(ctx context.Context, message string, p auth.Principal
 	return g.local().Commit(ctx, message, p.DisplayName, p.Email)
 }
 func (g sessionGit) branch(ctx context.Context, name string, create bool) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
 	return g.local().Branch(ctx, name, create)
 }
@@ -630,10 +669,10 @@ func (g sessionGit) branch(ctx context.Context, name string, create bool) error 
 // main): the one session Git write that runs where no repository is yet, under the same
 // confinement, environment and offline boundary as every other.
 func (g sessionGit) initialize(ctx context.Context) error {
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	if err := g.writeRefusal("this session folder does not permit Git changes"); err != nil {
+		return err
 	}
-	if _, ok := gitlayout.Read(g.dir); ok {
+	if _, ok := g.layout(); ok {
 		return conflictErr("this session folder is already a Git repository")
 	}
 	_, err := g.run(ctx, nil, nil, []string{"init", "--quiet", "--initial-branch=main"}, "", nil)
@@ -649,7 +688,7 @@ var errFolderNotGit = &codedRunErr{&runErr{http.StatusNotFound, "this session fo
 const sessionGitOutputLimit = 1024 * 1024
 
 func (g sessionGit) exec(ctx context.Context, args []string, input string, identity []string) (string, error) {
-	layout, ok := gitlayout.Read(g.dir)
+	layout, ok := g.layout()
 	if !ok {
 		return "", errFolderNotGit
 	}
@@ -660,7 +699,7 @@ func (g sessionGit) exec(ctx context.Context, args []string, input string, ident
 // stream is exec for a command whose input or answer grows with the folder: stdin is read
 // from in and stdout handed to out as Git prints it, with no limit but what out accepts.
 func (g sessionGit) stream(ctx context.Context, args []string, in io.Reader, out io.Writer, identity []string) error {
-	layout, ok := gitlayout.Read(g.dir)
+	layout, ok := g.layout()
 	if !ok {
 		return errFolderNotGit
 	}
@@ -685,10 +724,11 @@ func (g sessionGit) local() gitpublish.LocalRepository {
 // Git directories inside the registered folder are granted as the held folder has them
 // (judgedDirs). A folder the run holds no workspace for is read by its name, as before.
 func (g sessionGit) confinement() (*confine.Policy, []confine.ReadFile) {
+	layout, _ := g.layout()
 	if g.workspace == nil {
-		return g.module.sessionConfinement(g.dir, nil, g.preset), nil
+		return g.module.confinementWithLayout(g.dir, nil, g.preset, layout), nil
 	}
-	policy, judged := g.module.folderConfinement(g.workspace, g.dir, nil, g.preset)
+	policy, judged := g.module.folderConfinement(g.workspace, g.dir, layout, nil, g.preset)
 	if policy == nil || g.dir == g.workspace.rootReal {
 		// In the registered folder, a linked worktree's Git directories as they were judged.
 		return policy, judged
@@ -740,10 +780,11 @@ func (g sessionGit) runIO(ctx context.Context, repo []string, repoEnv []EnvVar, 
 	defer endFor(nil)
 	ctx, cancel := context.WithTimeout(ctx, worktreeGitTimeout)
 	defer cancel()
+	held := slices.Concat(g.held, g.gitUnderHold)
 	// Local Git needs no provider or host endpoint. This also confines a filter
 	// introduced by a concurrent writer between the config check and execution.
 	spec := LaunchSpec{Program: program, Args: append(fixed, args...), Dir: g.dir, Env: env, Confinement: policy, ConfinementRequired: true,
-		ConfinementRequireTruncateProtection: g.preset == PresetReadOnly, NetworkPolicy: &egress.Policy{Offline: true}}
+		ConfinementRequireTruncateProtection: g.preset == PresetReadOnly || len(held) > 0, HeldFolders: held, NetworkPolicy: &egress.Policy{Offline: true}}
 	if g.workspace != nil {
 		spec.ConfinementFiles = g.workspace.readOnlyHandles
 		spec.ConfinementJudgedDirs = judged
@@ -759,13 +800,13 @@ func (g sessionGit) runIO(ctx context.Context, repo []string, repoEnv []EnvVar, 
 	spec.ConfinementMounts.Isolate = g.module.personalFilesIsolation(keepDir)
 	cmd, childEnv, state, release, err := g.module.confinedCommand(ctx, &procRunner{}, &spec)
 	if err != nil {
-		return err
+		return childStartRefusal(held, "Git", err)
 	}
 	defer release()
 	// A confined child like every other: on a server of two or more people it sees only its
 	// own processes, or is refused where the host cannot give it that view.
 	if state, childEnv, err = withPrivateProcesses(ctx, cmd, spec, childEnv, state); err != nil {
-		return err
+		return childStartRefusal(held, "Git", err)
 	}
 	if hostProcessView(state) {
 		defer g.module.endWhenSecondPerson(func() { endFor(errGitSecondPerson) })()
@@ -905,18 +946,39 @@ func (m *Module) openRunGitUnder(ctx context.Context, key string, tenant model.T
 		}
 		dir = ws.rootReal // the folder that was judged, granted through its held handle
 	}
+	layout, _ := ws.gitLayout(dir)
 	if ws != nil && rec.String(colRunWorktreeBranch) != "" {
-		linked, linkedOK := gitlayout.Read(dir)
-		registered, registeredOK := gitlayout.Read(ws.rootReal)
-		if !linkedOK || !registeredOK || !linked.Linked() || linked.CommonDir != registered.CommonDir {
+		registered, registeredOK := ws.gitLayout(ws.rootReal)
+		if !registeredOK || !layout.Linked() || layout.CommonDir != registered.CommonDir {
 			return g, nil, nil, &runErr{http.StatusConflict, "this session worktree no longer belongs to its workspace"}
 		}
 	}
 	preset := (LaunchIntent{PermissionMode: rec.String(colPermissionMode)}).Preset()
-	if ws != nil && ws.mountMode == mountRO {
+	heldFolders := ws.heldFiles()
+	gitDirs, gitUnderHold := m.gitDirsOutside(ws, dir, layout), ws.heldGitDirs()
+	if ws == nil || dir != ws.rootReal {
+		// The resolution of the registered folder judged that folder's; these are the session's
+		// own folder's or its worktree's.
+		if gitUnderHold, err = m.heldAmong(ctx, tenant, gitDirs); err != nil {
+			return g, nil, nil, err
+		}
+	}
+	if ws == nil {
+		// The session's own folder: a hold on the session, its person, its agent or the
+		// organization covers it as it covers a registered folder.
+		ownHeld, err := m.runFolderHeld(ctx, tenant, rec, runRef)
+		if err != nil {
+			return g, nil, nil, err
+		}
+		if ownHeld {
+			heldFolders = []string{resolvedPath(dir)}
+		}
+	}
+	if heldOrReadOnly(ws, len(heldFolders) > 0) {
 		preset = PresetReadOnly
 	}
-	return sessionGit{module: m, dir: dir, preset: preset, workspace: ws, tenant: tenant, record: rec}, rec, held, nil
+	return sessionGit{module: m, dir: dir, preset: preset, workspace: ws, tenant: tenant, record: rec, held: heldFolders,
+		git: &layout, gitDirs: gitDirs, gitUnderHold: gitUnderHold}, rec, held, nil
 }
 
 // beginRunGitWrite admits one change of the run's folder: no unfenced active
@@ -934,8 +996,8 @@ func (m *Module) beginRunGitWrite(ctx context.Context, tenant model.TenantID, re
 	if err != nil {
 		return err
 	}
-	if !g.writable() {
-		return &runErr{http.StatusForbidden, "this session folder is read-only or has restricted folder access; Git changes are unavailable"}
+	if err := g.writeRefusal("this session folder is read-only or has restricted folder access; Git changes are unavailable"); err != nil {
+		return err
 	}
 	payload, _ := json.Marshal(request)
 	hash := sha256.Sum256(payload)
@@ -971,12 +1033,14 @@ func (m *Module) handleRunGit(w http.ResponseWriter, r *http.Request, mc api.Mod
 	}
 	defer release()
 	if r.Method == http.MethodGet {
-		// One file's hunks and conflict sides are what it holds; the status lists names.
-		if r.URL.Query().Has("path") {
-			if err := m.readsRunFolder(r.Context(), mc, g.workspace); err != nil {
-				writeRunErr(w, r, err)
-				return
-			}
+		// The status lists names; one file's hunks and conflict sides are what it holds.
+		err := m.listsRunFolder(r.Context(), mc, g.workspace)
+		if err == nil && r.URL.Query().Has("path") {
+			err = m.readsRunFolder(r.Context(), mc, g.workspace)
+		}
+		if err != nil {
+			writeRunErr(w, r, err)
+			return
 		}
 		status, err := runGitStatusRead(g, r.Context())
 		if errors.Is(err, errFolderNotGit) {
@@ -1049,31 +1113,45 @@ func (m *Module) handleRunGit(w http.ResponseWriter, r *http.Request, mc api.Mod
 	if action == "resolve" && body.Path != "" {
 		writePaths = []string{body.Path}
 	}
-	if err := m.beginRunGitWrite(r.Context(), mc.Tenant, rec, g, mc.Principal, action, body, body.WorkLeaseFence, writePaths...); err != nil {
-		writeRuntimeControlErr(w, r, err)
-		return
-	}
-	switch action {
-	case "stage", "unstage":
-		if body.Hunk != nil {
-			err = g.stageHunk(r.Context(), body.Hunk.Path, body.Hunk.ID, action == "unstage")
-		} else {
-			err = g.stage(r.Context(), body.Paths, action == "unstage")
+	var gitErr error
+	var beginErr error
+	err = m.underLegalHolds(r.Context(), mc.Tenant, "git-write", func(ctx context.Context) error {
+		if herr := m.recheckRunGitHold(ctx, mc.Tenant, rec, g); herr != nil {
+			beginErr = herr
+			return herr
 		}
-	case "commit":
-		err = g.commit(r.Context(), body.Message, m.committer(r.Context(), mc.Tenant, mc.Principal))
-	case "branch":
-		err = g.branch(r.Context(), body.Name, body.Create)
-	case "init":
-		err = g.initialize(r.Context())
-	case "resolve":
-		err = g.resolve(r.Context(), body.Path, body.Side, body.Content)
-	case "continue":
-		err = g.continueOperation(r.Context(), m.committer(r.Context(), mc.Tenant, mc.Principal))
-	case "abort":
-		err = g.abortOperation(r.Context())
-	default:
-		err = badRequest("unknown Git action")
+		if berr := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, action, body, body.WorkLeaseFence, writePaths...); berr != nil {
+			beginErr = berr
+			return berr
+		}
+		holdWindow("git-write", "destroy")
+		switch action {
+		case "stage", "unstage":
+			if body.Hunk != nil {
+				gitErr = g.stageHunk(ctx, body.Hunk.Path, body.Hunk.ID, action == "unstage")
+			} else {
+				gitErr = g.stage(ctx, body.Paths, action == "unstage")
+			}
+		case "commit":
+			gitErr = g.commit(ctx, body.Message, m.committer(ctx, mc.Tenant, mc.Principal))
+		case "branch":
+			gitErr = g.branch(ctx, body.Name, body.Create)
+		case "init":
+			gitErr = g.initialize(ctx)
+		case "resolve":
+			gitErr = g.resolve(ctx, body.Path, body.Side, body.Content)
+		case "continue":
+			gitErr = g.continueOperation(ctx, m.committer(ctx, mc.Tenant, mc.Principal))
+		case "abort":
+			gitErr = g.abortOperation(ctx)
+		default:
+			gitErr = badRequest("unknown Git action")
+		}
+		return gitErr
+	})
+	if beginErr != nil {
+		writeRuntimeControlErr(w, r, beginErr)
+		return
 	}
 	if err != nil {
 		writeSessionGitErr(w, r, err)
@@ -1081,6 +1159,22 @@ func (m *Module) handleRunGit(w http.ResponseWriter, r *http.Request, mc api.Mod
 	}
 	// colRunWorktreeBranch records the branch cleanup owns, not today's checkout.
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// recheckRunGitHold re-evaluates legal holds inside the disposition barrier right before a
+// console Git write runs, closing any race with a concurrent POST /holds.
+func (m *Module) recheckRunGitHold(ctx context.Context, tenant model.TenantID, rec model.Record, g sessionGit) error {
+	held, err := m.folderUnderHold(ctx, tenant, g.workspace)
+	if g.workspace == nil {
+		held, err = m.runFolderHeld(ctx, tenant, rec, rec.String(colRunRef))
+	}
+	if err != nil {
+		return err
+	}
+	if held {
+		return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; its files cannot be changed through Git until the hold is released"}, "legal_hold"}
+	}
+	return m.refuseHeldGit(ctx, tenant, g.gitDirs, nil, noHeldGitWrite)
 }
 
 // CommitRun commits this session's changes in its folder, and nothing else, as the
@@ -1158,20 +1252,45 @@ func (m *Module) CommitRun(ctx context.Context, p auth.Principal, tenant model.T
 			}
 			return gitpublish.LocalHead{}, commitRefused(reason, err)
 		}
-		if err := m.beginRunGitWrite(ctx, tenant, rec, g, p, "ship", runGitRequest{Message: message}, nil); err != nil {
-			return gitpublish.LocalHead{}, commitRefused(writeRefusalReason(err), err)
+		var refusal error
+		err = m.underLegalHolds(ctx, tenant, "git-ship", func(ctx context.Context) error {
+			if herr := m.recheckRunGitHold(ctx, tenant, rec, g); herr != nil {
+				refusal = commitRefused(writeRefusalReason(herr), herr)
+				return refusal
+			}
+			if berr := m.beginRunGitWrite(ctx, tenant, rec, g, p, "ship", runGitRequest{Message: message}, nil); berr != nil {
+				refusal = commitRefused(writeRefusalReason(berr), berr)
+				return refusal
+			}
+			step("after-begin-write")
+			var serr error
+			spec, closeBatch, serr = buildCommitSpec(ctx, local, own, message, p.DisplayName, p.Email)
+			if serr != nil {
+				refusal = commitRefused(gitpublish.CommitRefusedGit, serr)
+				return refusal
+			}
+			defer closeBatch()
+			step("after-build-spec")
+			holdWindow("git-ship", "destroy")
+			var cerr error
+			head, cerr = local.CommitEntries(ctx, spec)
+			if cerr != nil {
+				refusal = commitRefused(gitpublish.CommitRefusedGit, cerr)
+				return refusal
+			}
+			return nil
+		})
+		if refusal != nil {
+			return head, refusal
 		}
-		step("after-begin-write")
-		spec, closeBatch, err = buildCommitSpec(ctx, local, own, message, p.DisplayName, p.Email)
 		if err != nil {
-			return gitpublish.LocalHead{}, commitRefused(gitpublish.CommitRefusedGit, err)
+			return head, commitRefused(writeRefusalReason(err), err)
 		}
-		defer closeBatch()
-		step("after-build-spec")
-	}
-	head, err = local.CommitEntries(ctx, spec)
-	if err != nil {
-		return head, commitRefused(gitpublish.CommitRefusedGit, err)
+	} else {
+		head, err = local.CommitEntries(ctx, spec)
+		if err != nil {
+			return head, commitRefused(gitpublish.CommitRefusedGit, err)
+		}
 	}
 	step("after-commit")
 	if head.Committed {
@@ -1227,12 +1346,13 @@ func commitRefused(reason string, err error) error {
 	return &gitpublish.CommitRefusal{Reason: reason, Err: err}
 }
 
-// writeRefusalReason is why beginRunGitWrite refused: a folder that is read-only (403),
-// or work that still holds the session (an active work lease, 409).
+// writeRefusalReason is why beginRunGitWrite refused: a folder that is read-only (403, or
+// 423 for a folder a legal hold keeps read-only), or work that still holds the session (an
+// active work lease, 409).
 func writeRefusalReason(err error) string {
 	var re *runErr
 	switch {
-	case errors.As(err, &re) && re.status == http.StatusForbidden:
+	case errors.As(err, &re) && (re.status == http.StatusForbidden || re.status == http.StatusLocked):
 		return gitpublish.CommitRefusedReadOnly
 	case errors.As(err, &re) && re.status == http.StatusConflict, asWorkError(err) != nil:
 		return gitpublish.CommitRefusedStillWorking

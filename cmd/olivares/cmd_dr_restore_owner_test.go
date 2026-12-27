@@ -346,9 +346,9 @@ func TestDRRestoreGivesWhatItWroteTheHostsSELinuxLabels(t *testing.T) {
 	var calls [][]string
 	prev := restoreSELinuxLabels
 	t.Cleanup(func() { restoreSELinuxLabels = prev })
-	restoreSELinuxLabels = func(dataDir string, paths []string) (bool, error) {
-		calls = append(calls, append([]string{dataDir}, paths...))
-		if _, err := os.Stat(filepath.Join(dataDir, "olivares.db")); err != nil {
+	restoreSELinuxLabels = func(paths []string) (bool, error) {
+		calls = append(calls, paths)
+		if _, err := os.Stat(filepath.Join(paths[0], "olivares.db")); err != nil {
 			t.Errorf("relabeled before the store was restored: %v", err)
 		}
 		return true, nil
@@ -358,21 +358,21 @@ func TestDRRestoreGivesWhatItWroteTheHostsSELinuxLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v\n%s", err, out)
 	}
-	if len(calls) != 1 || calls[0][0] != e.target || len(calls[0]) < 2 || calls[0][1] != e.target {
+	if len(calls) != 1 || calls[0][0] != e.target {
 		t.Fatalf("relabeled %v, want the data directory %s once", calls, e.target)
 	}
 	if !strings.Contains(out, "SELinux: what the restore wrote has the labels of this host's policy") {
 		t.Errorf("the restore does not say it relabeled:\n%s", out)
 	}
 
-	restoreSELinuxLabels = func(string, []string) (bool, error) { return true, errors.New("restorecon failed") }
+	restoreSELinuxLabels = func([]string) (bool, error) { return true, errors.New("restorecon failed") }
 	e = newRestoreEstate(t)
 	out, err = runDR(t, e.howToRestore(t)...)
 	if err == nil || !strings.Contains(err.Error(), "restorecon failed") || !strings.Contains(err.Error(), "restorecon -R "+e.target) {
 		t.Fatalf("a failed relabel: %v\n%s; want the restore to fail naming the command", err, out)
 	}
 
-	restoreSELinuxLabels = func(string, []string) (bool, error) { return false, nil }
+	restoreSELinuxLabels = func([]string) (bool, error) { return false, nil }
 	e = newRestoreEstate(t)
 	out, err = runDR(t, e.howToRestore(t)...)
 	if err != nil || strings.Contains(out, "SELinux:") {

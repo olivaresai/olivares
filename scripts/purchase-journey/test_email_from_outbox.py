@@ -30,7 +30,7 @@ KEY_TEXT = "yyyyyyyyyyyyyyyyyyy\nsecond line\n"
 BUYER = "Buyer.One+t1@Example.Test"
 PAYMENT = "pay_0TESTpayment123"
 SENT_AT = "2026-11-15T21:40:03.512Z"
-TEXT = (f"Your commercial license\n\nDownload commercial binary:\nhttps://licenses-sandbox.olivares.ai/download?token={DL_TOKEN}\n"
+TEXT = (f"Your commercial license\n\nDownload commercial binary:\nhttps://licenses-sandbox.test/download?token={DL_TOKEN}\n"
         "\r\nA binary you installed yourself:\n  olivares license install --data-dir /var/lib/olivares olivares-license.key\n")
 
 

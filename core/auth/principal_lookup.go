@@ -138,6 +138,19 @@ func (a *Authenticator) PrincipalForToken(ctx context.Context, tokenID model.ID)
 	if verr != nil {
 		return Principal{}, false, verr
 	}
+	return a.standingToken(ctx, p, found)
+}
+
+// standingToken completes a stored token's principal once its auth view has closed: a
+// token whose agent may no longer act authenticates to nothing, so it is not found.
+func (a *Authenticator) standingToken(ctx context.Context, p Principal, found bool) (Principal, bool, error) {
+	err := a.agentsMayAct(ctx, p.agents)
+	if errors.Is(err, ErrUnauthenticated) {
+		return Principal{}, false, nil
+	}
+	if err != nil {
+		return Principal{}, false, err
+	}
 	return p, found, nil
 }
 
@@ -243,7 +256,26 @@ func (a *Authenticator) TenantPrincipals(ctx context.Context, tenant model.Tenan
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	// One question per agent, however many tokens it holds.
+	stopped := map[credentialAgent]bool{}
+	standing := out[:0]
+	for _, pr := range out {
+		acts := true
+		for _, agent := range pr.agents {
+			if _, asked := stopped[agent]; !asked {
+				err := a.agentsMayAct(ctx, []credentialAgent{agent})
+				if err != nil && !errors.Is(err, ErrUnauthenticated) {
+					return nil, err
+				}
+				stopped[agent] = err != nil
+			}
+			acts = acts && !stopped[agent]
+		}
+		if acts {
+			standing = append(standing, pr)
+		}
+	}
+	return standing, nil
 }
 
 // Person is one of a tenant's people as an administrator is shown them: the principal their
@@ -287,8 +319,24 @@ func (a *Authenticator) TenantPeople(ctx context.Context, tenant model.TenantID,
 // does (minus the secret check — the caller is enumerating, not authenticating) and
 // reports whether the token can authorize anything at all: a revoked, expired or
 // misconfigured (bound-but-no-tenant/role) token reports false. AAL stays 0. The
-// owner's standing applies exactly as on the authenticated path.
-func (a *Authenticator) principalFromToken(ctx context.Context, as store.AuthScope, t model.APIToken) (Principal, bool, error) {
+// owner's standing applies exactly as on the authenticated path. The agents behind the
+// token are named on the principal: the caller asks agentsMayAct once its view has closed.
+func (a *Authenticator) principalFromToken(ctx context.Context, as store.AuthScope, t model.APIToken) (p Principal, ok bool, err error) {
+	if p, ok, err = a.principalFromTokenRow(ctx, as, t); err != nil || !ok {
+		return Principal{}, false, err
+	}
+	p.agents, err = agentsBehindToken(ctx, as, t)
+	if errors.Is(err, ErrUnauthenticated) {
+		return Principal{}, false, nil
+	}
+	if err != nil {
+		return Principal{}, false, err
+	}
+	return p, true, nil
+}
+
+// principalFromTokenRow is principalFromToken for the token's own row, without its agents.
+func (a *Authenticator) principalFromTokenRow(ctx context.Context, as store.AuthScope, t model.APIToken) (Principal, bool, error) {
 	if t.Revoked {
 		return Principal{}, false, nil
 	}
@@ -325,6 +373,8 @@ func (a *Authenticator) principalFromToken(ctx context.Context, as store.AuthSco
 	case AgentLaunchCredentialPurpose:
 		p, ok := agentLaunchPrincipal(t)
 		return p, ok, nil
+	case ScheduleLaunchCredentialPurpose:
+		return a.scheduleLaunchPrincipal(ctx, as, t)
 	case "":
 		// Continue through ordinary token validation below.
 	default:
@@ -476,7 +526,7 @@ func (a *Authenticator) TenantEvaluationPrincipal(ctx context.Context, tenant mo
 	if err != nil || !found || out.ExcludedFrom(tenant) {
 		return Principal{}, false, err
 	}
-	return out, true, nil
+	return a.standingToken(ctx, out, true)
 }
 
 // EffectiveRightsPrincipal builds the standing principal of a subject an administrator
@@ -543,5 +593,5 @@ func (a *Authenticator) EffectiveRightsPrincipal(ctx context.Context, tenant mod
 	if (out.Superadmin && !deployment) || (!out.Superadmin && !out.IsMember(tenant)) {
 		return Principal{}, false, nil
 	}
-	return out, true, nil
+	return a.standingToken(ctx, out, true)
 }

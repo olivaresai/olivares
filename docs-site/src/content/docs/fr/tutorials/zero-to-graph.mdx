@@ -114,22 +114,55 @@ commandes ci-dessous utilisent.
 
 ## Vérifier l’enregistrement signé
 
-Ouvrez **Registre d’audit** dans la console pour lire l’enregistrement signé. Pour
-vérifier qu’il est intact, vérifiez-le depuis la ligne de commande. Sur un nouveau
-serveur, le rapport peut indiquer qu’aucun point de contrôle signé n’existe encore. Ce
-n’est pas une altération : le serveur écrit des points de contrôle selon un calendrier.
+Ouvrez **Registre d’audit** dans la console pour lire l’enregistrement signé. Pour vérifier qu’il est intact, vérifiez-le depuis la ligne de commande.
 
-Sur le serveur :
+Enregistrez d’abord l’autorité de certification du serveur. Les commandes ont besoin de `curl` et de `python3` :
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+Lisez ensuite l’identifiant de votre tenant. Saisissez votre e-mail, puis le mot de passe à l’invite. Les commandes fonctionnent dans bash et zsh :
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+Ensuite, sur le serveur, en tant qu’utilisateur qui l’exécute :
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-Le [démarrage rapide](/fr/start/quickstart/#7-vérifier-lenregistrement-signé) montre
-comment lire `$TENANT` et le rapport. La commande lit le répertoire de données qu’utilise
-`./bin/olivares quickstart`. Pour un serveur démarré depuis l’unité systemd fournie par
-les paquets, exécutez-la en tant qu’utilisateur `olivares` et ajoutez
-`--data-dir /var/lib/olivares`.
+Les deux commandes d’audit lisent le répertoire de données qu’utilise
+`./bin/olivares quickstart`. Un serveur démarré depuis l’unité systemd fournie par les paquets
+garde ses données dans `/var/lib/olivares`, que seul l’utilisateur `olivares` peut lire :
+exécutez-les en tant que cet utilisateur et ajoutez `--data-dir /var/lib/olivares`, par
+exemple `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+Le rapport est en JSON. `chain` et `event_sigs` couvrent chaque événement. `status` vaut
+`ok` quand un point de contrôle signé couvre la chaîne, et `latest_attested_at` indique
+quand ce point de contrôle a été signé. Le serveur en signe un à la fin de la
+configuration initiale, à chaque démarrage et selon un calendrier : un nouveau serveur
+indique donc déjà `ok`. `unattested` signifie qu’aucun point de contrôle signé n’existe
+encore. Ce n’est pas une altération. Les entrées écrites après le point de contrôle le
+plus récent sont couvertes par le suivant. Pour les couvrir maintenant, écrivez un point
+de contrôle et vérifiez de nouveau. Avec `--strict`, la commande se termine avec le
+statut 0 seulement quand le statut est `ok` :
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer : la carte d’accès
 

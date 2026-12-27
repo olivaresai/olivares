@@ -44,3 +44,23 @@ it('updates a ready engine to unreachable when it stops during use', async () =>
   view.unmount()
   client.clear()
 })
+
+it('says the database is damaged while the engine still answers', async () => {
+  vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
+    version: '1.0.0',
+    database_damaged: true,
+  } as Awaited<ReturnType<typeof authApi.serverInfo>>)
+  const client = createTestQueryClient()
+  const view = render(
+    <QueryClientProvider client={client}>
+      <EngineStatus />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('Database damaged')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveAttribute(
+    'data-engine-state',
+    'damaged',
+  )
+  view.unmount()
+  client.clear()
+})

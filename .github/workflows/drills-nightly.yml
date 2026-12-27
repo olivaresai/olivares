@@ -1,17 +1,15 @@
-# Purpose: Executes backup restoration, quickstart, console, advisory and point-in-time recovery drills, preserving each failure.
+# Purpose: Executes backup restoration, quickstart, console and point-in-time recovery drills, preserving each failure.
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Drills-nightly. The DR and PSIRT runbooks are only trustworthy if their
-# happy paths are exercised on a cadence — `task dr:drill` (DR-RUNBOOK.md §8) and
-# `task security:drill` (PSIRT-RUNBOOK.md §7) are CI-safe round trips that touch no
-# real data, yet NO workflow ran them: they were green in local dev and nowhere else.
-# A broken drill means the documented recovery/advisory path is broken, so a non-zero
+# Drills-nightly. The DR runbook is only trustworthy if its happy path is exercised
+# on a cadence: `task dr:drill` (DR-RUNBOOK.md §8) is a CI-safe round trip that touches no
+# real data. A broken drill means the documented recovery path is broken, so a non-zero
 # exit here is an OPERATIONAL INCIDENT and opens a tracking issue.
 #
-# Both drills run even if the first fails (independent steps capturing their own exit
-# code), so one incident never masks the other. The tracking issue is deduplicated
-# PER DRILL by a stable title: while an issue for `dr`/`security` stays open, later
+# Every drill runs even if an earlier one fails (independent steps capturing their own exit
+# code), so one incident never masks another. The tracking issue is deduplicated
+# PER DRILL by a stable title: while an issue for a drill stays open, later
 # nightly failures append a comment instead of spawning a new issue every night;
 # distinct drills get distinct issues; close the issue once the drill is green again.
 #
@@ -80,8 +78,8 @@ jobs:
           go-version-file: go.work
       - name: install go-task (pinned)
         uses: ./.github/actions/olivares-tool-cache
-      # Each drill runs in its own step and never aborts the job on failure, so a DR
-      # incident does not hide a PSIRT incident (and vice versa). pipefail makes the
+      # Each drill runs in its own step and never aborts the job on failure, so one
+      # incident does not hide another. pipefail makes the
       # task exit code — not tee's — decide `failed`.
       - name: resolve the PostgreSQL service port into the scratch DSN
         env:
@@ -107,8 +105,7 @@ jobs:
       # on a fresh install of the binary. It asserts no graph or drift counts.
       #
       # It was wired into mainline-ci, which is `on: workflow_dispatch` and nothing else, so a
-      # human has to press a button for it to happen. This file's own header names that defect
-      # for the other two drills: "green in local dev and nowhere else".
+      # human has to press a button for it to happen.
       #
       # A nightly is the cadence that fits: the pages are run every day without spending a
       # runner on every push, which is why mainline-ci is dispatch-only in the first place.
@@ -116,16 +113,20 @@ jobs:
       # OLIVARES_DOCS_CLEAN_SYSTEMS adds the install guide's key check, run as printed in a clean container of each host
       # system packaging/supported-systems.json lists, before any repository is configured (its prerequisites come from
       # the system's own, still empty, package index): check-docs-commands.py --clean-systems.
-      - name: quickstart contract drill (task smoke:quickstart)
+      # `-x`, as in the console walk below, keeps the drill's own answer: 1, a command of a page does not work as
+      # written; 2, the drill could not look, which says nothing about the pages.
+      - name: quickstart contract drill (task -x smoke:quickstart)
         id: quickstart
         env:
           OLIVARES_DOCS_CLEAN_SYSTEMS: "1"
         run: |
           set -uo pipefail
-          if task smoke:quickstart 2>&1 | tee "$RUNNER_TEMP/drill-quickstart.log"; then
+          if task -x smoke:quickstart 2>&1 | tee "$RUNNER_TEMP/drill-quickstart.log"; then
             echo "failed=false" >> "$GITHUB_OUTPUT"
           else
+            rc=${PIPESTATUS[0]}
             echo "failed=true" >> "$GITHUB_OUTPUT"
+            [ "$rc" != 2 ] || echo "blind=true" >> "$GITHUB_OUTPUT"
           fi
 
       # ⛔ THE CONSOLE WALK HAD NO CALLER (C15-P9), and it is the ONLY instrument in the
@@ -170,7 +171,7 @@ jobs:
             go build -o "$RUNNER_TEMP/olivares" ./cmd/olivares;
           } 2>&1 | tee "$RUNNER_TEMP/drill-console-walk.log"; then
             echo "::error::console-walk: console, browser, or engine build failed; nothing was measured."
-            echo "failed=true" >> "$GITHUB_OUTPUT"
+            printf 'failed=true\nblind=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/walk-estate"
@@ -220,28 +221,22 @@ jobs:
           else
             echo "console-walk exited $rc (1 findings; 2 unable to check)"
             echo "failed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: PSIRT advisory-pipeline drill (task security:drill)
-        id: sec
-        run: |
-          set -uo pipefail
-          if task security:drill 2>&1 | tee "$RUNNER_TEMP/drill-security.log"; then
-            echo "failed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "failed=true" >> "$GITHUB_OUTPUT"
+            [ "$rc" != 2 ] || echo "blind=true" >> "$GITHUB_OUTPUT"
           fi
 
       # Open (or update) one tracking issue PER failing drill, deduplicated by an
-      # exact stable title so recurring failures append rather than multiply.
+      # exact stable title so recurring failures append rather than multiply. A drill that could not look
+      # (`blind`) has a title of its own: it found no failure, and its issue does not say that it did. A console
+      # walk cut at its step's limit writes no `failed`: always() and its outcome bring it here.
       - name: open/update tracking issue on any drill failure
-        if: vars.CI_NIGHTLIES == 'true' && (steps.dr.outputs.failed == 'true' || steps.sec.outputs.failed == 'true' || steps.quickstart.outputs.failed == 'true' || steps.walk.outputs.failed == 'true')
+        if: always() && vars.CI_NIGHTLIES == 'true' && (steps.dr.outputs.failed == 'true' || steps.quickstart.outputs.failed == 'true' || steps.walk.outputs.failed == 'true' || steps.walk.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DR_FAILED: ${{ steps.dr.outputs.failed }}
-          SEC_FAILED: ${{ steps.sec.outputs.failed }}
           QUICKSTART_FAILED: ${{ steps.quickstart.outputs.failed }}
-          WALK_FAILED: ${{ steps.walk.outputs.failed }}
+          QUICKSTART_BLIND: ${{ steps.quickstart.outputs.blind }}
+          WALK_FAILED: ${{ steps.walk.outputs.failed == 'true' || steps.walk.outcome == 'failure' }}
+          WALK_BLIND: ${{ steps.walk.outputs.blind }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -256,21 +251,29 @@ jobs:
             curl -fsS -X POST -H "@$auth" -H 'Accept: application/vnd.github+json' \
               -H 'Content-Type: application/json' --data-binary @- "$1" >/dev/null
           }
+          # Into a file first: OpenSSF Scorecard reports `curl | python3` as running an unpinned download.
+          # `|| return`: errexit does not reach a function called in a command substitution.
           find_open_issue() {
+            local found="$RUNNER_TEMP/drill-open-issues.json"
             curl -fsS -H "@$auth" -H 'Accept: application/vnd.github+json' \
-              "$api/issues?labels=drills-nightly&state=open&per_page=100" \
-              | python3 -c 'import json,sys; t=sys.argv[1]; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == t and "pull_request" not in i), ""))' "$1"
+              "$api/issues?labels=drills-nightly&state=open&per_page=100" > "$found" || return
+            python3 -c 'import json,sys; t=sys.argv[1]; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == t and "pull_request" not in i), ""))' "$1" < "$found"
           }
           # printf (not a heredoc) builds the body so YAML block-scalar indentation
           # can never swallow a heredoc terminator; the backticks are literal.
           open_or_update() {
-            local key="$1" desc="$2" log="$3"
+            local key="$1" desc="$2" log="$3" blind="${4:-}"
             local title="drills-nightly: ${key} drill failed"
+            local answer="FAILED — a broken drill means the documented runbook path is broken (operational incident)."
             local tail_log body existing
+            if [ "$blind" = true ]; then
+              title="drills-nightly: ${key} drill could not look"
+              answer="COULD NOT LOOK: it ended before it had an answer, so this night says nothing about the path it checks. The log below says what stopped it."
+            fi
             tail_log="$(tail -40 "$log" 2>/dev/null || printf '(no log captured)')"
             # shellcheck disable=SC2016 # Backticks are literal Markdown in the issue body.
             body="$(printf '%s\n\n- Run: %s\n- Commit: `%s`\n\nLast 40 lines of drill output:\n\n```\n%s\n```\n\n_%s_\n' \
-              "The nightly **${desc}** FAILED — a broken drill means the documented runbook path is broken (operational incident)." \
+              "The nightly **${desc}** ${answer}" \
               "${RUN_URL}" "${COMMIT_SHA}" "${tail_log}" \
               "This issue is auto-deduplicated: while it stays open, subsequent nightly failures of this same drill append a comment instead of opening a new issue. Close it once the drill is green again.")"
             existing="$(find_open_issue "$title")"
@@ -287,21 +290,18 @@ jobs:
           if [ "${DR_FAILED}" = "true" ]; then
             open_or_update "dr" "Disaster-recovery drill (task dr:drill, DR-RUNBOOK.md §8)" "$RUNNER_TEMP/drill-dr.log"
           fi
-          if [ "${SEC_FAILED}" = "true" ]; then
-            open_or_update "security" "PSIRT advisory-pipeline drill (task security:drill, PSIRT-RUNBOOK.md §7)" "$RUNNER_TEMP/drill-security.log"
-          fi
           if [ "${QUICKSTART_FAILED}" = "true" ]; then
-            open_or_update "quickstart" "Quickstart contract drill (task smoke:quickstart: the commands of the Quickstart and first-hour pages)" "$RUNNER_TEMP/drill-quickstart.log"
+            open_or_update "quickstart" "Quickstart contract drill (task smoke:quickstart: the commands of the Quickstart and first-hour pages)" "$RUNNER_TEMP/drill-quickstart.log" "$QUICKSTART_BLIND"
           fi
           if [ "${WALK_FAILED}" = "true" ]; then
-            open_or_update "console-walk" "Console walk against a live engine (task -x console:walk: every route of the console's own navigation)" "$RUNNER_TEMP/drill-console-walk.log"
+            open_or_update "console-walk" "Console walk against a live engine (task -x console:walk: every route of the console's own navigation)" "$RUNNER_TEMP/drill-console-walk.log" "$WALK_BLIND"
           fi
 
       # Keep the run RED when any drill failed, after the issue is filed.
       - name: fail the run if any drill failed
-        if: steps.dr.outputs.failed == 'true' || steps.sec.outputs.failed == 'true' || steps.quickstart.outputs.failed == 'true' || steps.walk.outputs.failed == 'true'
+        if: steps.dr.outputs.failed == 'true' || steps.quickstart.outputs.failed == 'true' || steps.walk.outputs.failed == 'true'
         run: |
-          echo "::error::a nightly drill failed — see the tracking issue(s)"
+          echo "::error::a nightly drill failed or could not look — see the tracking issue(s)"
           exit 1
 
   profile-egress:
@@ -375,8 +375,11 @@ jobs:
           echo "OpenCode ${version} installed by the product's installer"
           echo "OLIVARES_TEST_OPENCODE_BIN=$bin" >> "$GITHUB_ENV"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-      - name: Start a real OpenCode session in a person's own home on a shared profile
-        timeout-minutes: 10
+          # A release of the 1.x line leaves the home that the newest one then opens.
+          "$RUNNER_TEMP/olivares" agent tool install --driver opencode --version 1.18.34 --root "$root-old" --yes -o json > "$RUNNER_TEMP/opencode-old.json"
+          echo "OLIVARES_TEST_OPENCODE_OLD_BIN=$(jq -er '.receipt.destination.executable' "$RUNNER_TEMP/opencode-old.json")" >> "$GITHUB_ENV"
+      - name: Start real OpenCode sessions, one in a person's own home and several at once in a new one
+        timeout-minutes: 12
         env:
           OLIVARES_TEST_REQUIRE_CONFINEMENT: '1'
         run: |
@@ -384,8 +387,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/exec"
           export TMPDIR="$RUNNER_TEMP/exec" GOTMPDIR="$RUNNER_TEMP/exec"
           report="$RUNNER_TEMP/opencode-real.jsonl"
-          go test -count=1 -json ./modules/sessions -run '^TestRealOpenCodeSessionStartsInTheLaunchersOwnHome$' | tee "$report"
-          jq -se 'any(.[]; .Test == "TestRealOpenCodeSessionStartsInTheLaunchersOwnHome" and .Action == "pass")' "$report"
+          go test -count=1 -json ./modules/sessions -run '^TestRealOpenCode(SessionStartsInTheLaunchersOwnHome|FirstStartsNeverShareAHome)$' | tee "$report"
+          for test in TestRealOpenCodeSessionStartsInTheLaunchersOwnHome TestRealOpenCodeFirstStartsNeverShareAHome; do
+            jq -se --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' "$report"
+          done
 
   report-opencode-real-failure:
     needs: opencode-real
@@ -539,7 +544,7 @@ jobs:
             "$dest" 2.1.275 2.1.341 latest stable >> "$GITHUB_ENV"
       - name: the real Claude Code acts under each access, every refusal holds, and it reads nothing of another person
         if: env.OLIVARES_TEST_CLAUDE_BINS != ''
-        timeout-minutes: 15
+        timeout-minutes: 22
         env:
           CGO_ENABLED: '0'
           OLIVARES_TEST_EGRESS_ENFORCE: '1'
@@ -549,8 +554,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/exec"
           export TMPDIR="$RUNNER_TEMP/exec" GOTMPDIR="$RUNNER_TEMP/exec"
           report="$RUNNER_TEMP/claude-code-real.jsonl"
-          go test -count=1 -json -timeout 12m ./modules/sessions -run '^TestRealClaudeCode' | tee "$report"
-          for test in TestRealClaudeCodeActsUnderEachAccess TestRealClaudeCodeSessionReadsNothingOfAnotherPerson; do
+          go test -count=1 -json -timeout 20m ./modules/sessions -run '^TestRealClaudeCode' | tee "$report"
+          # Every one of them passed: one that skipped looked at nothing.
+          go test -list '^TestRealClaudeCode' ./modules/sessions | grep '^Test' | while read -r test; do
             jq -se --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' "$report"
           done
       - name: every release was looked at

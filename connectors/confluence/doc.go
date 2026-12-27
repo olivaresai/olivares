@@ -5,9 +5,9 @@
 // ingests Confluence page CONTENT for module VIII, read-only, with each
 // page's space, read-restrictions and labels as provenance and source permissions.
 //
-// It implements contentsource.Source (NOT sdk.SourceConnector); it parses the
-// Confluence Content REST native shape (an exported JSON file/directory). The live
-// API transport is a follow-up behind the same interface. Credentials are by
+// It implements contentsource.LiveSource (NOT sdk.SourceConnector): it parses the
+// Confluence Content REST native shape (an exported JSON file/directory), or in live
+// mode reads a space through the Confluence Cloud REST API v2. Credentials are by
 // secret-store reference only; the page body is returned raw for the knowledge
 // module to redact (docs/SECURITY-HARDENING.md §3-4). Imports only the SDK + the shared content
 // helper, never /core.

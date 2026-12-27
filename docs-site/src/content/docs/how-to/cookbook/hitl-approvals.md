@@ -1,113 +1,118 @@
 ---
 title: "Recipe: human-in-the-loop approvals"
 description: >-
-  Gate destructive actions behind governed approvals: open a request bound to
-  the exact plan, let authorized humans decide with separation-of-duty and
-  expiry enforced server-side, and get the decision recorded in the ledger.
+  Answer what a session asks, make an action wait for a person, and see who can approve what.
 sidebar:
   order: 3
 ---
 
-**Goal:** "a deployment apply (or an orchestration fire, or a voice session
-open) does not happen until a human who is *not* the requester approves it,
-and the decision is a recorded fact."
+An approval makes an action wait until a person answers. Until then, the server does not run the
+action. The signed ledger records every answer. Every edition has approvals.
 
-The approval engine is live in the default binary; the
-[governance model](/how-to/govern-and-approve/#the-human-in-the-loop-posture)
-explains the posture. This recipe is the operational wiring.
+## Answer a request
 
-## 1. Wire the approval gate
+The request appears in the session, with the command or the file. Choose an answer:
 
-Module actions that would mutate infrastructure pass through the
-human-in-the-loop bridge. It is enabled by configuration, without it those
-actions stay deny-closed:
+| Answer | What it does |
+|---|---|
+| **Approve once** | This action runs. The next one asks again. |
+| **Allow for this session** | The same command, or the same tool on the same file, does not ask again in this session. For an edit, the new content must also be the same. |
+| **Deny** | The action does not run. You can also write what the agent must do instead. |
 
-```bash
-OLIVARES_APPROVAL_BRIDGE_CONFIG=/etc/olivares/approval-bridge.json
+A session waits 15 minutes for an answer. After that, the server refuses the action.
+
+**Allow for this session** is not offered for every tool, and it is not offered when an approval policy
+covers the action. It ends when the session stops. An administrator can end it earlier: open the
+**Details** pane of the session and select **Revoke** under **Session allowances**.
+
+**Rules > Approvals** lists the requests that you can read. You can also answer in a terminal:
+
+```sh
+olivares session approve '<session>' '<request>'
+olivares session deny '<session>' '<request>' --note "Use the test database"
+
+olivares governance approvals ls --status pending
+olivares governance approvals approve '<request>' --note "I read the command"
 ```
 
-Run the component that *opens* approvals as its **own service account that is
-never in the approver pool**. Separation of duty is enforced engine-side (the
-opener cannot decide its own request, and a system token cannot approve at
-all), if the opener's account is also an approver, you have built a liveness
-deadlock, not a control.
+## Who can answer
 
-## 2. Open a request
+An administrator is a person with the role Admin or Owner.
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/approvals" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "subject_kind": "deployment",
-    "subject_ref": "deploy:payments-api",
-    "action": "deploy.apply",
-    "reason": "rollout v2.4.1",
-    "expires_in_seconds": 3600
-  }'
+| What waits | Who can approve it |
+|---|---|
+| A tool call, a push or a pull request of a session | The person who started the session. In a shared folder, also an administrator |
+| The same in a shared folder, when an approval policy covers it | An administrator |
+| A critical action | Two different administrators |
+
+- Nobody can approve a request that they made. A session asks in its own name, so the person who
+  started it can approve.
+- One person counts once.
+- Critical actions include starting the agents again after a
+  [kill switch](/how-to/cookbook/kill-switch-drill/) and repairing the signed ledger. If your server
+  asks for an extra check before administrative actions, it asks for it here too.
+
+## Make an action wait
+
+The permission of a session decides what it asks. **Supervised** asks before every action that is not a
+read. See [Session permissions](/reference/permission-modes/).
+
+An approval policy makes an action wait in every session, whatever permission the session has:
+
+1. Open **Rules > Permissions > Policies** and select **New approval threshold**.
+2. Write a name. Fill **Match action** and **Match subject kind** from this table, and leave
+   **Required approvals** empty.
+3. Select **Create policy**. It applies at once, also to the sessions that are open.
+
+| What waits | Match action | Match subject kind |
+|---|---|---|
+| Every tool call of Claude Code, reads included | `claude.tool.use` | `claude.tool` |
+| Every action that another AI tool asks the server about | `sessions.provider.approval` | `session_run` |
+
+An administrator approves what a policy covers. Start the sessions that need this approval in a shared
+folder.
+
+In a terminal:
+
+```sh
+cat > policy.json <<'EOF'
+{
+  "name": "Review Claude Code",
+  "kind": "approval",
+  "enabled": true,
+  "spec": { "match": { "action": "claude.tool.use", "subject_kind": "claude.tool" } }
+}
+EOF
+olivares policy create --data @policy.json
 ```
 
-The request opens **deny-closed and time-boxed**, bound to the exact plan it
-covers. If an enabled approval *policy* matches `(action, subject_kind)`, the
-policy's `required_approvals` is authoritative: a requester cannot lower the
-bar from the request side.
+`olivares policy ls` shows the policies and `olivares policy rm` removes one.
 
-## 3. Decide
+## Ask from a script
 
-```bash
-# The queue (filter by status / action):
-curl -ks "$BASE/v1/m/governance/approvals?status=pending" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT"
+A script can also wait for a person, for example before it publishes a release. Create a token with
+`olivares tokens issue --name ci --role editor`. The file `ci.header` holds the line
+`Authorization: Bearer <token>`, and `olivares-ca.crt` is
+[the certificate authority of your server](/how-to/install-on-your-network/#3-trust-the-servers-authority-from-the-second-machine).
 
-# The decision (approval-admin permission):
-curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"decision":"approve","note":"reviewed the plan hash"}'
+```sh
+curl --cacert olivares-ca.crt -H @ci.header -H 'Content-Type: application/json' \
+  -d '{"action":"release.publish","subject_kind":"release","subject_ref":"payments 2.4.1","reason":"Publish version 2.4.1","expires_in_seconds":3600}' \
+  https://<name>:8443/v1/m/governance/approvals
 ```
 
-What the engine enforces server-side, none of this is client convention:
+The answer holds the `id` of the request. Read `/v1/m/governance/approvals/<id>` until `status` is no
+longer `pending`, and continue only if it is `approved`. The request counts as a request of the person
+who created the token, so another administrator must approve it.
 
-- **Separation of duty:** the decider is keyed on the stable user id; the
-  requester cannot decide, and the same human cannot decide twice (a unique
-  index, not a UI rule).
-- **Expiry:** an expired request can never receive a binding decision, even
-  before the sweeper materializes the state.
-- **Risk-tier floor:** actions pre-classified CRITICAL (the kill-switch
-  family, credential finalization and peers) require **at least two distinct
-  human approvers with strong (AAL3) authentication per decision**, and the
-  floor is structural: an approval policy that tries to downgrade the tier is
-  re-floored at the decision point.
+## What Olivares AI Business adds
 
-## 4. The record
+- Approval policies that ask for more people, change which actions are critical, depend on the files
+  that a change touches, or exclude the person who started the session.
+- A time limit for an approval.
+- Another group that receives a request that nobody answers.
+- Emergency access: one person acts without the approval, with a written reason and for a limited time,
+  and a different person reviews it afterwards.
 
-Every decision is appended to the audit ledger with the real actor in the
-same transaction: `GET /v1/m/governance/approvals/{id}/decisions` is the
-immutable trail, and the pull export (Olivares AI Business)
-carries it to your SIEM. You cannot make a governed change the ledger
-silently forgets.
-
-## Notes
-
-**Allow for this session** allows the same command, or the same tool and target
-path, for the rest of this session. A different action or a new session asks
-again. **Approve once** remains single-use. Session allowances appear in the
-session's Context pane, where an administrator can revoke each one. Matching
-approval policies require review every time and hide the session option.
-
-For Edit and Write, the entire effective tool input must also match, including the content. These allowances have no separate time limit: they end when revoked, when the session stops, or when its process changes. MultiEdit does not offer session allowances.
-
-API clients can send `{"decision":"approve","scope":"session"}` only when the
-request reports `session_scope_allowed: true`. Every decision, reuse and
-revocation is audited. Providers receive single-use replies so revocation and
-live policy checks remain effective.
-
-- `escalate_in_seconds` notifies the SoD team if a request sits undecided:
-  use it for production-critical actions.
-- Cancel (`POST …/{id}/cancel`) is for the requester or an admin on a
-  pending request; it is recorded too.
-- What is still maturing is the richer review **console**; the engine-side
-  guarantees above are live ([scope](/how-to/govern-and-approve/)).
-
-## Approval editions (0.1)
-
-Olivares AI Community retains the approval engine, the two-distinct-human CRITICAL floor, kill-switch dual control, and policies that require a review of an action. Approval policies that change the risk tier or the approval count, and break-glass, belong to the Olivares AI Business base line. Stored policies that raise the tier or the approval count keep applying; stored lowering policies and emergency grants remain readable/exportable, but cannot lower Olivares AI Community defaults or authorize emergency access.
+If you return to Olivares AI Community, the policies that ask for more continue to apply. The policies
+that ask for less do not.

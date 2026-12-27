@@ -1,7 +1,7 @@
 {
   "trust": {
     "title": "Confiar en este servidor",
-    "expected": "Compara estas huellas con las que te dio tu equipo de TI antes de confiar en este servidor.",
+    "expected": "Antes de confiar en este servidor, compara estas huellas con las que mostró junto a su token de configuración. Si lo instaló otra persona, pídeselas.",
     "what": "Una autoridad de certificación es la organización en la que un equipo confía para dar fe de un sitio web. Aquí es el propio servidor, así que hay que indicar una vez a cada equipo que confíe en él.",
     "download": "Descargar el certificado",
     "system": "Tu sistema",
@@ -28,8 +28,8 @@
         "s4": "Cierra la ventana e introduce tu contraseña."
       },
       "linux": {
-        "s1": "Pide a tu equipo de TI que añada el archivo descargado a los certificados de confianza del sistema.",
-        "s2": "Puede usar los comandos de Para el equipo de TI.",
+        "s1": "Añade el archivo descargado a los certificados de confianza del sistema. Si otra persona administra este equipo, pídeselo.",
+        "s2": "Los comandos están en Para el equipo de TI.",
         "s3": "Chrome y Chromium también guardan una lista en tu propia cuenta: ejecuta como tú el comando de Chrome y Chromium de Para el equipo de TI y reinicia el navegador."
       },
       "firefox": {
@@ -52,7 +52,7 @@
         "s4": "Activa la confianza total para el certificado."
       }
     },
-    "compare": "Estas son las huellas de este servidor. Tu equipo de TI lee las mismas en el panel de arranque del servidor; compara con las que te dio, nunca solo con esta página.",
+    "compare": "Estas son las huellas de este servidor. Compáralas con las que el servidor mostró en su propio terminal, nunca solo con esta página.",
     "limited": "Solo este servidor: {{names}}",
     "unlimited": "Emitida antes de esta versión y no limitada al nombre de este servidor.",
     "reload": "Después cierra el navegador y abre la dirección de nuevo. «No seguro» desaparece de la barra de direcciones. Una advertencia que ignoraste se recuerda hasta que cierras el navegador.",
@@ -70,9 +70,9 @@
     "noneBody": "Este servidor usa un certificado de otra autoridad, como la de tu empresa. Los ordenadores que confían en esa autoridad ya confían en este servidor.",
     "noneHttp": "Este servidor funciona sin HTTPS, así que no tiene ningún certificado que instalar.",
     "signIn": "Ir a iniciar sesión",
-    "check": "Tu sistema muestra aquí la huella SHA-256 del certificado. Debe coincidir con la SHA-256 que te dio tu equipo de TI. Si no coincide, detente y avísales.",
-    "checkSha1": "Windows muestra aquí solo la huella SHA-1. Debe coincidir con la SHA-1 que te dio tu equipo de TI. Si no coincide, detente y avísales.",
-    "checkAndroid": "Abre el certificado instalado en Credenciales de confianza y luego Usuario. Su huella SHA-256 debe coincidir con la que te dio tu equipo de TI. Si no coincide, quita el certificado y avísales."
+    "check": "Tu sistema muestra aquí la huella SHA-256 del certificado. Debe coincidir con la SHA-256 que mostró el servidor. Si no coincide, detente y avisa a quien instaló el servidor.",
+    "checkSha1": "Windows muestra aquí solo la huella SHA-1. Debe coincidir con la SHA-1 que mostró el servidor. Si no coincide, detente y avisa a quien instaló el servidor.",
+    "checkAndroid": "Abre el certificado instalado en Credenciales de confianza y luego Usuario. Su huella SHA-256 debe coincidir con la que mostró el servidor. Si no coincide, quita el certificado y avisa a quien instaló el servidor."
   },
   "address": {
     "description": "La dirección que se escribe para abrir este servidor.",
@@ -164,7 +164,7 @@
     "whereIntro": "En el servidor. Se muestra una sola vez y el servidor guarda solo un hash. Usa la línea de tu forma de instalación:",
     "wherePackage": "Un paquete .deb o .rpm: el diario nunca muestra el token, así que este comando, como root, crea uno y lo imprime una vez en tu terminal. Vuelve a crear uno nuevo mientras no haya administrador.",
     "whereOpenrc": "Un paquete OpenRC (Alpine): el primer arranque lo escribió en el registro del servidor, que solo lee root.",
-    "whereContainer": "Un contenedor: el registro de su primer arranque lo contiene. Con Compose, usa docker compose logs olivares en lugar de docker logs olivares.",
+    "whereContainer": "Un contenedor: el registro de su primer arranque lo contiene. Con Compose, usa docker compose logs olivares en lugar de docker logs olivares. Si el token se eligió al instalar, el registro nombra su ajuste: OLIVARES_SETUP_TOKEN u OLIVARES_SETUP_TOKEN_FILE.",
     "lost": "¿Perdiste el token de un contenedor? Mientras no haya administrador, este comando imprime otro:",
     "whereServer": "Olivares AI Server: como administrador del equipo, en la consola de la máquina o por SSH. Sin administrador del equipo, la pantalla de inicio de sesión muestra el token.",
     "emailPlaceholder": "tu@ejemplo.com",

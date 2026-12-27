@@ -107,6 +107,7 @@
     "denied": "Les notifications sont bloquées dans ce navigateur.",
     "unavailable": "Les notifications du navigateur ne sont pas disponibles ici.",
     "needsYou": "Cette session a besoin de vous.",
+    "asked": "Une demande attend l’approbation de ce groupe.",
     "finished": "Le tour est terminé.",
     "ended": "La session est terminée.",
     "failed": "La session s’est arrêtée sur une erreur.",
@@ -276,7 +277,13 @@
       "off": "Désactivé",
       "needsRestart": "Redémarrage requis",
       "willTurnOn": "Actif après Appliquer",
-      "willTurnOff": "Désactivé après Appliquer"
+      "willTurnOff": "Désactivé après Appliquer",
+      "unavailable": "Indisponible"
+    },
+    "unavailableReasons": {
+      "converter_missing": "Le convertisseur de documents n'est pas installé sur cet hôte. Installez le paquet olivares-documents ou utilisez l'image conteneur ou Olivares AI Server.",
+      "confinement_unavailable": "La conversion de documents nécessite le confinement Linux Landlock, que le noyau de cet hôte ne prend pas en charge. Activez Landlock ou utilisez un noyau Linux pris en charge.",
+      "unknown": "Ce module ne peut pas s'exécuter sur cet hôte. Exécutez olivares doctor sur le serveur pour plus de détails."
     },
     "names": {
       "accessmap": "Carte des accès",
@@ -312,7 +319,9 @@
       "sessions": "Sessions",
       "siemforward": "Transfert SIEM",
       "sourcescope": "Périmètre des sources",
-      "voice": "Voix"
+      "voice": "Voix",
+      "documents": "Documents",
+      "ocr": "Documents numérisés (OCR)"
     },
     "lines": {
       "accessmap": "Qui et quoi peut atteindre chaque ressource.",
@@ -348,7 +357,9 @@
       "sessions": "Sessions, exécutions et travail des agents.",
       "siemforward": "Envoie les événements d'audit à votre SIEM.",
       "sourcescope": "Quelles sources les agents peuvent lire.",
-      "voice": "Agents vocaux et appels."
+      "voice": "Agents vocaux et appels.",
+      "documents": "Convertit localement les documents PDF, Office, CSV et autres en Markdown.",
+      "ocr": "Lit les pages PDF numérisées et les images via un modèle OCR local."
     },
     "noChanges": "Aucune modification à appliquer. Activez ou désactivez d’abord un module.",
     "saving": "Enregistrement de la sélection des modules…",
@@ -547,6 +558,7 @@
     },
     "rollback": "Pour revenir en arrière, restaurez sur la version précédente la sauvegarde faite avant. Sur l'appliance Olivares AI, cette commande s'en charge et rétablit les données et paquets d'avant la dernière mise à jour :",
     "checkedAt": "Vérifié {{time}}",
+    "foundAutomatically": "La vérification automatique du {{time}} a trouvé {{version}}. Utilisez « Vérifier à nouveau » pour voir les nouveautés et l’installer.",
     "precheck": {
       "title": "Avant cette mise à jour",
       "clear": "La vérification n’a rien trouvé à corriger avant l’installation."

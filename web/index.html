@@ -71,20 +71,20 @@
     />
     <meta
       name="description"
-      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
+      content="One AI server for several people. Each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Olivares AI" />
     <meta
       property="og:description"
-      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
+      content="One AI server for several people. Each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser."
     />
     <meta property="og:site_name" content="Olivares AI" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Olivares AI" />
     <meta
       name="twitter:description"
-      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
+      content="One AI server for several people. Each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser."
     />
     <title>Olivares AI</title>
     <!--
@@ -124,7 +124,8 @@
       graph then never runs and the console stays blank, with no /v1 call. When the entry, a
       preloaded module or a lazy chunk fails to load, this says so in one line and reloads ONCE:
       a second failure within two minutes is left alone, so it can never loop. It runs before
-      any bundle, under the same per-response nonce as the theme bootstrap above.
+      any bundle, under the same per-response nonce as the theme bootstrap above. Once the
+      console runs, it reloads only if the server answers (recover, below).
     -->
     <script nonce="__CSP_NONCE__" data-load-guard>
       ;(function () {
@@ -157,6 +158,14 @@
           }
           return LINES[lang] || LINES.en
         }
+        function notice(wanted) {
+          try {
+            if (wanted) sessionStorage.setItem(NOTICE_KEY, '1')
+            else sessionStorage.removeItem(NOTICE_KEY)
+          } catch (e) {
+            /* The recovery matters; its note is best-effort. */
+          }
+        }
         function reloadOnce() {
           // Offline a reload cannot help: it would replace the running console with the
           // browser's error page. The failure stays with its caller (a language whose
@@ -171,13 +180,7 @@
           }
           /* After the first load, either resource-event order is the same
              reload-and-notice path. A first-load transport failure stays quiet. */
-          try {
-            if (document.readyState === 'complete') {
-              sessionStorage.setItem(NOTICE_KEY, '1')
-            }
-          } catch (e) {
-            /* The recovery already happened; its note is best-effort. */
-          }
+          if (document.readyState === 'complete') notice(true)
           var root = document.getElementById('root')
           if (root) {
             var p = document.createElement('p')
@@ -190,6 +193,30 @@
           window.location.reload()
           return true
         }
+        /* A console that is running may hold what a person is writing, and a server that
+           does not answer has no document to reload: the browser would show its own error
+           page instead. So it asks the server first, and reloads only when it answers. The
+           failed chunk stays with its caller until then. */
+        var asking = false
+        function recover() {
+          if (document.readyState !== 'complete') return reloadOnce()
+          if (asking || navigator.onLine === false) return false
+          asking = true
+          /* Said before the answer: the router reloads a page whose own chunk is gone. */
+          notice(true)
+          fetch('/readyz', { cache: 'no-store' })
+            .then(function (answer) {
+              return answer.ok && reloadOnce()
+            })
+            .catch(function () {
+              return false
+            })
+            .then(function (reloading) {
+              asking = false
+              if (!reloading) notice(false)
+            })
+          return false
+        }
         window.addEventListener(
           'error',
           function (event) {
@@ -197,17 +224,14 @@
             if (!el || el === window || !el.tagName) return
             var isModule = el.tagName === 'SCRIPT' && el.type === 'module'
             var isPreload = el.tagName === 'LINK' && el.rel === 'modulepreload'
-            if (isModule || isPreload) reloadOnce()
+            if (isModule || isPreload) recover()
           },
           true,
         )
         window.addEventListener('vite:preloadError', function (event) {
           /* A modulepreload error can win the race and start the reload first.
              Hold Vite's duplicate throw as well as the one that starts it. */
-          if (
-            reloadOnce() ||
-            document.querySelector('[data-load-guard-line]')
-          ) {
+          if (recover() || document.querySelector('[data-load-guard-line]')) {
             event.preventDefault()
           }
         })

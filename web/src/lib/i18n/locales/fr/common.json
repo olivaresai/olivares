@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (sur contrat)",
       "line": "{{capability}} fait partie de {{edition}}. Ajoutez une licence dans <0>Paramètres > Édition</0> ou consultez <1>{{destination}}</1>.",
+      "lineSeveral": "{{capability}} font partie de {{edition}}. Ajoutez une licence dans <0>Paramètres > Édition</0> ou consultez <1>{{destination}}</1>.",
       "lineUnnamed": "Ceci fait partie de {{edition}}. Ajoutez une licence dans <0>Paramètres > Édition</0> ou consultez <1>{{destination}}</1>.",
       "lineAsk": "{{capability}} fait partie de {{edition}}. Demandez à un administrateur.",
+      "lineAskSeveral": "{{capability}} font partie de {{edition}}. Demandez à un administrateur.",
       "lineUnnamedAsk": "Ceci fait partie de {{edition}}. Demandez à un administrateur.",
       "notActivated": "Cette licence est valide mais n’est pas activée sur ce serveur. Activez-la ici avec :",
       "notActivatedAsk": "Cette licence est valide mais n’est pas activée sur ce serveur. Demandez à un administrateur.",
       "readsBelow": "Ce qui est déjà enregistré reste lisible et exportable.",
-      "tag": "Fait partie de {{edition}}"
+      "tag": "Fait partie de {{edition}}",
+      "lineHeld": "{{capability}} : inclus dans {{edition}}. Ce serveur dispose de {{held}}. Consultez <1>{{destination}}</1>.",
+      "lineUnnamedHeld": "Ceci fait partie de {{edition}}. Ce serveur dispose de {{held}}. Consultez <1>{{destination}}</1>."
     },
     "capabilities": {
       "connections": "Enregistrer des connexions et les accorder",
@@ -84,6 +88,11 @@
     "learnMore": "En savoir plus",
     "openMenu": "Ouvrir le menu",
     "help": "Ouvrir la documentation de cette vue"
+  },
+  "kept": {
+    "unsent": "Le texte que vous aviez écrit ici n’a pas été envoyé.",
+    "restore": "Le récupérer",
+    "discard": "Abandonner"
   },
   "states": {
     "loading": "Chargement…",

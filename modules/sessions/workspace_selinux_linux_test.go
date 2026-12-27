@@ -9,6 +9,7 @@ package sessions
 import (
 	"encoding/binary"
 	"os"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -39,6 +40,21 @@ func TestSELinuxFolderRefusalRejectsEPERM(t *testing.T) {
 	eacces := &os.PathError{Op: "mkdir", Path: "/srv/var", Err: unix.EACCES}
 	if msg := selinuxFolderRefusal("/srv/var", "/srv/var", eacces, true, "add the folder again"); msg == "" {
 		t.Fatalf("EACCES under enforcing olivares_t should name SELinux")
+	}
+}
+
+// /srv has the free type var_t, and the command that labels it would relabel what every program keeps there: neither the
+// folder nor a link to it gets one.
+func TestSELinuxFolderRefusalGivesNoCommandForASystemFolder(t *testing.T) {
+	labeledHost(t, "var_t", true)
+	for name, want := range map[string]string{"/srv": "/srv", "/home/ana/shared": "/srv", "/": "/"} {
+		info, ok := selinuxFolderRefusalInfo(name, want, nil, true, "add", "add the folder again")
+		if !ok || info.Command != "" || strings.Contains(info.Message, "sudo") || !strings.Contains(info.Message, "a new one inside it") {
+			t.Errorf("the refusal of %s, which is %s = %+v, want no command and a folder inside it", name, want, info)
+		}
+	}
+	if info, ok := selinuxFolderRefusalInfo("/srv/team", "/srv/team", nil, true, "add", "add the folder again"); !ok || info.Command != FolderLabelCommand("/srv/team") {
+		t.Errorf("the refusal of /srv/team = %+v, want its command", info)
 	}
 }
 

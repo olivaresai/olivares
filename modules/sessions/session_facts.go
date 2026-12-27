@@ -300,8 +300,11 @@ func (m *Module) attachSourcedFacts(ctx context.Context, tenant model.TenantID, 
 	}
 	m.attachConfinedEngineFacts(ctx, tenant, items, recs)
 	users, usersErr := m.factUserNames(ctx, tenant, recs)
-	approved, approvedErr := m.factApproved(ctx, tenant, recs)
-	budgets, budgetsErr := m.factBudgets(ctx, tenant, recs)
+	// The approvals and the budgets that apply to these runs, which the caller may read, are
+	// the organization's: a person confined to a department is answered with them too.
+	engineCtx := api.EngineAuthority(ctx)
+	approved, approvedErr := m.factApproved(engineCtx, tenant, recs)
+	budgets, budgetsErr := m.factBudgets(engineCtx, tenant, recs)
 	if err := errors.Join(usersErr, approvedErr, budgetsErr); err != nil {
 		m.warnf("sessions: part of the session facts could not be read; each says why", "tenant", tenant.String(), "err", err)
 	}

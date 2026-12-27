@@ -8,7 +8,10 @@
     "unconfined": "在此主机上会话不受文件夹限制：它们可以读取引擎用户能读取的内容。",
     "refused": "此处无法启动会话：{{reason}}。请启用 Landlock，然后运行 olivares doctor。",
     "native": "会话以本主机的进程运行。未找到容器运行时，因此这里无法把会话放进容器。",
-    "container": "会话默认以本主机的进程运行，会话要求时则在自己的容器中运行。"
+    "container": "会话默认以本主机的进程运行，会话要求时则在自己的容器中运行。",
+    "mountsRefused": "此主机拒绝会话的只读挂载（{{reason}}），因此只有 Landlock 阻止会话更改它不可写入的内容。此服务器有两名或更多用户时，会话不会启动。",
+    "mountsUnanswered": "引擎无法尝试会话的只读挂载（{{reason}}）：在能够尝试之前，不会启动任何会话。",
+    "processViewRefused": "此主机不给会话只看到自己进程的视图（{{reason}}）：此服务器上有两人或更多人时，会话、终端和 SFTP 会话都不会启动。"
   },
   "ceilings": {
     "name": "会话上限",
@@ -94,5 +97,12 @@
     "unknown": "无法在此台账视图中列出拦截。",
     "by": "{{point}} · {{actor}}",
     "unnamed": "记录未注明名称的工具调用"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "此服务器上还无法启动会话",
+    "noSession": "引擎无法在此准备会话所需的内容（{{reason}}）。",
+    "secondPersonTitle": "有两人或更多人时，此服务器上不会启动任何会话",
+    "secondPerson": "其主机拒绝把一个人的程序与另一个人的程序隔开所需的内容（{{reason}}），因此会话、终端和 SFTP 会话都不会启动。",
+    "remedy": "允许的方法：{{remedy}}。"
   }
 }

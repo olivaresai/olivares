@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -41,8 +42,64 @@ type managedToolsFixture struct {
 	releases map[string]string // driver key -> release directory
 }
 
+// isolateHostPathFromSessionTools strips unmanaged session-tool executables from the test
+// process's PATH so a CLI installed globally on a CI runner (for example under setup-node's
+// toolcache bin) cannot masquerade as an engine-offered tool inside the terminal tests.
+func isolateHostPathFromSessionTools(t *testing.T) {
+	t.Helper()
+	toolNames := map[string]bool{}
+	for _, key := range driverfacts.SessionKeys() {
+		if facts, ok := driverfacts.Lookup(key); ok && facts.Program != "" {
+			toolNames[facts.Program] = true
+		}
+	}
+	var clean []string
+	var scrubRoot string
+	for i, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			continue
+		}
+		dirty := false
+		for prog := range toolNames {
+			if _, err := os.Lstat(filepath.Join(dir, prog)); err == nil {
+				dirty = true
+				break
+			}
+		}
+		if !dirty {
+			clean = append(clean, dir)
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		if scrubRoot == "" {
+			scrubRoot, err = filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		mirror := filepath.Join(scrubRoot, strconv.Itoa(i))
+		if err := os.MkdirAll(mirror, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if toolNames[e.Name()] {
+				continue
+			}
+			if err := os.Symlink(filepath.Join(dir, e.Name()), filepath.Join(mirror, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clean = append(clean, mirror)
+	}
+	t.Setenv("PATH", strings.Join(clean, string(os.PathListSeparator)))
+}
+
 func newManagedToolsFixture(t *testing.T) *managedToolsFixture {
 	t.Helper()
+	isolateHostPathFromSessionTools(t)
 	data, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -267,9 +324,9 @@ func TestManagedReleaseIsOnlyAToolsOwnRelease(t *testing.T) {
 
 // TestTerminalOffersTheFoldersPinnedRelease: a person's terminal offers the release a
 // session in that folder would run. Where the folder selects a version, `claude` typed in its
-// terminal is that release, not the node's newest; a folder with no selection gets the newest;
-// a folder that selects a release not installed here gets no `claude` at all, as a session
-// there would not start.
+// terminal is that release, not the node's newest; a folder with no selection gets the
+// organization's, or the newest when the organization has none; a folder that selects a
+// release not installed here gets no `claude` at all, as a session there would not start.
 func TestTerminalOffersTheFoldersPinnedRelease(t *testing.T) {
 	f := newManagedToolsFixture(t)
 	ctx := context.Background()
@@ -294,15 +351,21 @@ func TestTerminalOffersTheFoldersPinnedRelease(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name       string
-		folder     workspaceDTO
-		where, ran string
+		name         string
+		folder       workspaceDTO
+		organization string // what the organization selects before the terminal starts
+		where, ran   string
 	}{
-		{"the folder's pinned release", f.folder, filepath.Join(pinned, "bin", "claude"), "TOOL-claude-0.9.0-RAN"},
-		{"the newest release where nothing is pinned", newest, f.programs["claude"], "TOOL-claude-RAN"},
-		{"no release where the pinned one is not installed", missing, "none", "failed"},
+		{"the folder's pinned release", f.folder, "", filepath.Join(pinned, "bin", "claude"), "TOOL-claude-0.9.0-RAN"},
+		{"the newest release where nothing is pinned", newest, "", f.programs["claude"], "TOOL-claude-RAN"},
+		{"no release where the pinned one is not installed", missing, "", "none", "failed"},
+		{"the organization's release where the folder has none", newest, "0.9.0", filepath.Join(pinned, "bin", "claude"), "TOOL-claude-0.9.0-RAN"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			own := ToolVersionPin{Driver: "claude", Organization: true, Version: tc.organization}
+			if err := f.m.SetToolVersionPin(ctx, f.tenant, own, "user:admin", "user"); err != nil {
+				t.Fatal(err)
+			}
 			term := f.startIn(t, tc.folder)
 			if where := shellSays(t, term, "where", "$(command -v claude || echo none)"); where != tc.where {
 				t.Errorf("`command -v claude` = %q, want %q", where, tc.where)

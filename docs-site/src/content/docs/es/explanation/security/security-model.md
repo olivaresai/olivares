@@ -7,10 +7,7 @@ description: "La postura secure-by-design detrás de Olivares AI — por qué re
 La exportación de auditoría (`GET /v1/audit/export`, `olivares audit export`), las pruebas de árbol (`olivares audit tree verify`, `olivares audit tree prove`), los archivos en directorios y la verificación de archivos externos requieren Olivares AI Business. Todas las ediciones conservan el registro firmado, su lectura, `olivares dr backup` y la comprobación del propio registro (`olivares audit verify`, `GET /v1/audit/verify`); en las demás ediciones, las rutas y los comandos de Olivares AI Business devuelven HTTP 501 o código de salida 9. El reenvío de auditoría y las transferencias DDIL con segmentos de auditoría también requieren Olivares AI Business.
 :::
 
-Olivares AI corre **dentro de la propia infraestructura del cliente** y gestiona las herramientas de IA que usan sus equipos, con el mapa de acceso de lo que cada agente de IA puede alcanzar. Eso lo hace a la vez muy sensible y muy valioso para un atacante: un defecto
-en este producto es una brecha del estate del cliente. El listón es, por tanto, el más
-alto posible, y la postura está diseñada para **superar un pentest y una auditoría
-empresariales desde el principio** en lugar de endurecerse más tarde.
+Olivares AI se ejecuta **en tu propia infraestructura** y arranca las herramientas de IA que usan tus equipos. Un defecto suyo es una brecha en tus propios sistemas, y por eso sus decisiones de seguridad son públicas. Ningún tercero ha probado todavía el producto: [Confianza y compras](/es/explanation/security/trust-and-procurement/) dice qué está acreditado hoy y qué no.
 
 Esta página explica la **postura** — las decisiones de seguridad horneadas en el
 diseño y por qué son como son. Deliberadamente **no** repite el modelo de amenazas
@@ -106,22 +103,27 @@ loopback** para que nunca pueda convertirse en un punto de apoyo en producción.
 ## Autorización deny-by-default, una junta ABAC que solo restringe
 
 La autorización es **deny-by-default**. El control de acceso basado en roles no concede
-nada que no se le diga explícitamente que conceda. Por encima de RBAC se sitúa una
-junta de política basada en atributos — el operador puede correr un motor de política
-embebido en Go puro, un servicio de política externo sobre HTTP, o ninguno, todo
-detrás de una única interfaz — y el invariante crítico es que **la capa ABAC solo puede
-estrechar el acceso, nunca ampliarlo.** Una política puede quitar permiso; nunca puede
-conceder un permiso que RBAC no permitiera ya. Ese orden significa que una política mal
-configurada o demasiado permisiva no puede convertirse en una ruta de escalada de
-privilegios: lo peor que puede hacer una política mala es dejar fuera a la gente, no
-dejarla entrar.
+nada que no se le diga explícitamente que conceda. Por encima de RBAC se sitúa una junta
+de política basada en atributos — el operador puede correr un motor de política embebido
+en Go puro, un servicio de política externo sobre HTTP, o ninguno, todo detrás de una
+única interfaz — y el invariante crítico es que **esta capa solo puede estrechar el
+acceso, nunca ampliarlo.** Una política en ella puede quitar permiso; nunca puede
+conceder un permiso que RBAC no permitiera ya.
+
+Una política Cedar publicada en una organización (Olivares AI Business) se decide antes
+que los roles y puede hacer ambas cosas. Un `forbid` en ella prevalece sobre cualquier
+rol y cualquier concesión. Un `permit` en ella da su acción a todas las personas que
+nombra, sea cual sea su rol, aunque nunca en otra organización ni fuera del espacio de
+trabajo para un miembro confinado en uno. Publicar requiere el permiso
+`governance:policy:admin`: conviene revisar cada `permit` publicado como se revisaría la
+asignación de un rol.
 
 ## Ver el grafo es una acción privilegiada, con alcance de tenant y auditada
 
 Como el access map es una potente herramienta de reconocimiento, el diseño trata
-**leerlo como una acción privilegiada**, no como una capacidad por defecto. Se concede
-desde un rol de nivel editor hacia arriba y **nunca** está disponible para el rol de
-visor más bajo. Cada lectura tiene **alcance de tenant** — un cliente nunca puede ver
+**leerlo como una acción privilegiada**, no como una capacidad por defecto. El mapa se
+concede desde el rol admin hacia arriba, y su deriva desde el rol editor; **nunca** al
+rol de visor más bajo. Cada lectura tiene **alcance de tenant** — un cliente nunca puede ver
 el estate de otro — y **cada lectura queda registrada en el audit ledger**: quién miró
 el access map de qué agente, y cuándo. La defensa está estratificada aquí a propósito:
 privilegio, aislamiento de tenant y autoauditoría juntos, de modo que incluso el acceso
@@ -222,12 +224,13 @@ local, **cero egreso**, con Olivares AI Community o una licencia de contrato sin
 estates que deben correr sin ninguna red saliente en absoluto. Consulta las guías de
 [autoalojamiento](/es/how-to/self-hosting/) y [instalación air-gap](/es/how-to/air-gap-install/).
 
-:::tip[Diseña para auditoría, certifica después]
+:::tip[Pensado para auditorías, sin certificar]
 La arquitectura está construida para **mapearse sobre** los controles que buscan SOC 2,
-ISO 27001 y la EU AI Act — registro de auditoría, control de acceso, integridad,
-cifrado, gestión de cambios — de modo que supere la revisión cuando llegue el momento.
-La certificación formal es un paso posterior y separado; el diseño la habilita, no la
-reclama. La página de [Límites](/es/start/honesty-and-limits/) es el contrato
+ISO 27001 y la EU AI Act: registro de auditoría, control de acceso, integridad,
+cifrado y gestión de cambios. Eso no es un certificado: Olivares AI no tiene informe SOC 2
+ni certificado ISO 27001, no ha empezado ninguna auditoría y no hay fecha para ella.
+[Confianza y compras](/es/explanation/security/trust-and-procurement/) dice qué puedes
+comprobar tú. La página de [Límites](/es/start/honesty-and-limits/) es el contrato
 vinculante sobre lo que está construido hoy frente a lo que está diseñado.
 :::
 
@@ -237,9 +240,10 @@ La observación read-first limita los fallos del colector a huecos de visibilida
 el enforcement inline depende del motor y deniega ante fallos. Datos mínimos reduce lo que una
 brecha del producto podría siquiera exponer. Los tokens opacos, la ausencia de
 credenciales por defecto, el RBAC deny-by-default y una junta ABAC que solo restringe
-hacen que la autoridad sea pequeña, revocable e imposible de ampliar por accidente. El
-ledger hash-chained, firmado y exportado externamente hace que la propia honestidad del
-producto sea **verificable** en lugar de meramente prometida. Y el autoalojamiento implica que no hay telemetría obligatoria (Olivares AI Community nunca llama
+hacen que la autoridad sea pequeña y revocable. Solo crece con un acto explícito, como dar un rol o
+publicar un `permit`. El ledger hash-chained, firmado y exportado externamente hace que la propia
+honestidad del producto sea **verificable** en lugar de meramente prometida. Y el autoalojamiento
+implica que no hay telemetría obligatoria (Olivares AI Community nunca llama
 a Olivares AI, y las instalaciones de pago en autoservicio solo contactan `licenses.olivares.ai`
 para activación, renovación de concesión y actualizaciones explícitas): todo lo demás que cruza el
 perímetro del cliente es lo que este configura para que lo cruce: sus API de modelos, las salidas

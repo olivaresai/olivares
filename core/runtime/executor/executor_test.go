@@ -115,6 +115,21 @@ func TestNoBackendFailsClosed(t *testing.T) {
 	}
 }
 
+// A caller learns before an apply which backend id its Result will carry.
+func TestBackendIDIsTheResults(t *testing.T) {
+	e := New(WithBackend(&fakeBackend{kind: "k8s", planDiff: additiveDiff()}, "k8s", "kubernetes"), WithCredentialSource(mockCredSource(time.Hour)))
+	res, err := e.Apply(context.Background(), desired("kubernetes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.BackendID("kubernetes"); got != "k8s" || got != res.BackendID {
+		t.Fatalf("BackendID = %q, the result says %q, want k8s", got, res.BackendID)
+	}
+	if got := e.BackendID("nomad"); got != "" {
+		t.Fatalf("BackendID of a runtime without a backend = %q, want none", got)
+	}
+}
+
 // --- idempotency + blast radius --------------------------------------------------
 
 func TestApplyIdempotentNoop(t *testing.T) {

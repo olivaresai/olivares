@@ -8,8 +8,8 @@
 // does not report is not drawn: availability, requests per minute and the job queue come
 // from the health summary (what this engine process measured), and a host it cannot
 // read (501) gives none of its three. A system administrator
-// also gets the last backup, which opens Backups; a read that fails draws none, never a
-// made-up state. The update figure reads the engine's last update check, which the engine
+// also gets what the last check of the server's database file found, and the last backup,
+// which opens Backups; a read that fails draws none, never a made-up state. The update figure reads the engine's last update check, which the engine
 // keeps (the health summary's update status): opening this page asks the release channel
 // nothing, and an engine that checks no channel, or has not checked yet, gives no figure.
 import { useMemo } from 'react'
@@ -92,6 +92,7 @@ export function StatusFigures() {
       )
   }
 
+  cells.push(...useDatabaseCells(mayReadHost))
   cells.push(...useInstallationCells(mayReadHost))
   cells.push(...useBackupCells(mayReadHost))
   cells.push(...useUpdateCells(mayReadHost))
@@ -144,6 +145,40 @@ function useBackupCells(may: boolean) {
     )
   }
   return cells
+}
+
+/** What the engine's last check of its own database file found. An engine that keeps no such
+ *  file (PostgreSQL) reports nothing, and no figure is drawn. */
+function useDatabaseCells(may: boolean) {
+  const { t, i18n } = useTranslation('operations')
+  const lang = i18n.language
+  const summary = useQuery({
+    queryKey: consoleKeys.healthSummary(),
+    queryFn: () => consoleApi.healthSummary(),
+    enabled: may,
+  })
+  const database = may && summary.isSuccess ? summary.data.database : undefined
+  if (!database) return []
+  const word = {
+    intact: 'figures.databaseIntact',
+    damaged: 'figures.databaseDamaged',
+    unchecked: 'figures.databaseUnchecked',
+  } as const
+  return [
+    <MetricStat
+      key="database"
+      label={t('figures.database')}
+      value={t(word[database.state])}
+      caption={
+        database.checked_at
+          ? t('figures.updateChecked', {
+              time: formatRelativeTime(database.checked_at, lang),
+            })
+          : undefined
+      }
+      tone={database.state === 'damaged' ? 'danger' : 'default'}
+    />,
+  ]
 }
 
 /** The installation's own figures, from the health summary: what the engine

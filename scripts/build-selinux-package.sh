@@ -9,7 +9,9 @@
 # pinned almalinux:10 builder, the selinux-policy builds of its lock and its build tools' whole transaction on that
 # image (rpm-build, make, bzip2, checkpolicy and every package dnf installs or upgrades with them), which the Server's
 # build-rpm.sh installs too. dnf installs those files alone, with every repository disabled, so the package is built
-# from the lock alone and a build tool that is not pinned fails the build.
+# from the lock alone and a build tool that is not pinned fails the build. The files come from AlmaLinux's repository
+# or, once the next minor release has moved them out of it, from AlmaLinux's vault, by the same digest; one that neither
+# has stops the build by its name.
 # So this is the module the Server's packages carry. Writes DIST/olivares-selinux_VERSION_linux_noarch.rpm, the name
 # the release lists beside olivares_VERSION_linux_ARCH.rpm.
 #
@@ -20,13 +22,15 @@
 # the same spec, in the same rpmbuild, as the product's module, and that module must be SIGNED_RPM's in everything it
 # installs and does, or nothing is written: the caller authenticated SIGNED_RPM. The build time is SIGNED_RPM's and the
 # build host a fixed name, so the same release always gives the same bytes. DIR is the packaging/selinux of the release's
-# tag; without it, this tree's. Writes DIST/olivares-appliance-selinux_VERSION_community_noarch.rpm. Exit 65: refused.
+# tag; without it, this tree's. A tag whose packaging/selinux holds the product's module alone (1.0.5 and older) is
+# refused. Writes DIST/olivares-appliance-selinux_VERSION_community_noarch.rpm. Exit 65: DIR does not build SIGNED_RPM.
 #
 #   build-selinux-package.sh --check-inputs: check packaging/selinux and name what is missing; builds nothing.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 src=$root/packaging/selinux
-dist= version= check= signed=
+dist='' version='' check='' signed='' out=''
+trap 'rm -rf -- ${out:+"$out"}' EXIT
 while [ $# -gt 0 ]; do
   case $1 in
     --dist) dist=${2:?}; shift 2 ;;
@@ -79,14 +83,18 @@ engine=${OLIVARES_CONTAINER_ENGINE:-$(command -v docker || command -v podman || 
 [ -n "$engine" ] || { echo "build-selinux-package.sh: needs docker or podman" >&2; exit 1; }
 mkdir -p "$dist"
 out=$(mktemp -d "$dist/.selinux-XXXXXX")
-trap 'rm -rf -- "$out"' EXIT
 printf '%s\n' "$pins" | tail -n +2 > "$out/pins.txt"
 install_pins='
   set -euo pipefail
   mkdir -p /tmp/pins /tmp/rpmbuild
   while read -r sha url; do
-    curl -fsSL --retry 3 -o "/tmp/pins/${url##*/}" "$url"
-    echo "$sha  /tmp/pins/${url##*/}" | sha256sum -c - >/dev/null
+    file=/tmp/pins/${url##*/}
+    vault=https://vault.almalinux.org/${url#https://repo.almalinux.org/almalinux/}
+    for from in "$url" "$vault"; do
+      if curl -fsSL --retry 3 -o "$file" "$from" && echo "$sha  $file" | sha256sum -c - >/dev/null; then continue 2; fi
+    done
+    echo "build-selinux-package.sh: could not get ${url##*/} with sha256 $sha (why is above) from $url $vault" >&2
+    exit 1
   done < /out/pins.txt
   rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10
   dnf -y -q --disablerepo="*" --setopt=install_weak_deps=False --setopt=localpkg_gpgcheck=1 install /tmp/pins/*.rpm >/dev/null

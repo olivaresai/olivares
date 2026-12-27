@@ -31,7 +31,7 @@ import { InstallForm, InstallationFacts, LicenseFacts } from './edition-card'
 import { LicenseBuildGuidance } from './license-build-guidance'
 import { EditionSummary } from './edition-summary'
 import { AppLink } from '@/components/ui/app-link'
-import { MODULE_EDITIONS } from '@/features/module-spec.gen'
+import { PLACED_MODULES } from '@/features/module-spec.gen'
 import { modulesApi, modulesKey } from '@/features/settings/modules-settings'
 import { currentLanguage } from '@/lib/i18n'
 import { editionCovers } from './commercial-edition'
@@ -298,6 +298,12 @@ export function LicenseTab() {
               {lic?.licensee
                 ? t('console:license.removeBody', { licensee: lic.licensee })
                 : t('console:license.removeBodyGeneric')}
+              {/* The server renews a missing license while its key activation is in effect. */}
+              {lic?.key_activation && lic.key_activation.state !== 'stopped' ? (
+                <span className="mt-2 block">
+                  {t('console:license.removeBodyActivated')}
+                </span>
+              ) : null}
             </DialogDescription>
           </DialogHeader>
           {removeOpen && (
@@ -425,7 +431,7 @@ const IN_EFFECT = ['valid', 'grace', 'perpetual']
  * The modules the licence in effect includes that are off on this server. While off, their
  * pages are in no navigation, so this is where an administrator learns of them, with the
  * way to Settings › Modules, where each turns on. Which edition holds a module is the module
- * spec's (MODULE_EDITIONS), never this page's. Nothing is read or said on
+ * spec's (PLACED_MODULES), never this page's. Nothing is read or said on
  * Community, under a licence not in effect, or to a reader the engine refuses the list.
  */
 function IncludedModulesOff({ license }: { license: LicenseStatusDTO }) {
@@ -440,7 +446,7 @@ function IncludedModulesOff({ license }: { license: LicenseStatusDTO }) {
   })
   if (!inEffect || !modules.data) return null
   const off = modules.data.modules.filter((m) => {
-    const edition = MODULE_EDITIONS[m.name]
+    const edition = PLACED_MODULES[m.name]?.edition
     return (
       !!edition &&
       editionCovers(license.licensed_edition, edition) &&

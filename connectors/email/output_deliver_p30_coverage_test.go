@@ -288,11 +288,12 @@ func TestOutputDeliverWithInMemorySMTPP30(t *testing.T) {
 			return clientConn, nil
 		})
 		if err := o.Open(context.Background(), sdk.Config{Settings: map[string]string{
-			cfgSMTPHost:     "localhost",
-			cfgSMTPUsername: "user",
-			cfgSMTPPassword: "pw",
-			cfgFrom:         "sender@example.com",
-			cfgTo:           "rcpt@example.com",
+			cfgSMTPHost:      "localhost",
+			cfgSMTPUsername:  "user",
+			cfgSMTPPassword:  "pw",
+			cfgFrom:          "sender@example.com",
+			cfgTo:            "rcpt@example.com",
+			cfgInsecureNoTLS: "true",
 		}}); err != nil {
 			t.Fatalf("Open: %v", err)
 		}

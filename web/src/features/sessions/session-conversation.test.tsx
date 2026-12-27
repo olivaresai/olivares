@@ -24,7 +24,6 @@ import { toast } from '@/components/ui/toaster'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
-import { viewById } from '@/features/navigation/model'
 import { readDraftCitations, clearDraftCitations } from './citations'
 import { SessionConversation } from './session-conversation'
 import { OpenAgentContext } from './open-agent'
@@ -416,10 +415,10 @@ describe('SessionConversation', () => {
     }
   })
 
-  it('keeps the empty conversation prompt for a retryable failure', () => {
+  it('never says of a session that failed that it has no messages yet', () => {
     attachStatus.value = 'closed'
     wrap({ state: 'failed', reason: 'provider temporarily unavailable' })
-    expect(screen.getByText('No messages yet.')).toBeInTheDocument()
+    expect(screen.queryByText('No messages yet.')).toBeNull()
   })
   it('asks an idle session with no turn yet for its first message through the composer, not the thread', async () => {
     const onFirstMessage = vi.fn()
@@ -2049,8 +2048,7 @@ describe('SessionConversation — the thread reads as a thread', () => {
   it('keeps turn cost when Usage does not open for the person', async () => {
     // U1 includes this session cost even without access to the Engineer Usage page.
     // A tree without that page (features/usage) opens it for nobody: nothing to deny.
-    if (HOLDS_EDITION_FOLDERS)
-      deniedRight.value = viewById('usage')!.permission!
+    if (HOLDS_EDITION_FOLDERS) deniedRight.value = 'sessions:account:read'
     const userEv = userEvent.setup()
     wrap()
     await screen.findByTestId('session-conversation')

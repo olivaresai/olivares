@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/smtp"
 	"sort"
@@ -129,7 +130,7 @@ func (o *Output) Descriptor() sdk.Descriptor {
 			{Key: cfgDKIMKey, Type: sdk.FieldString, Secret: true, Description: "DKIM RSA private key (PEM, PKCS#1 or PKCS#8). Held in memory only, never logged."},
 			{Key: cfgUnsubURL, Type: sdk.FieldString, Description: "HTTPS one-click unsubscribe URL (RFC 8058); enables List-Unsubscribe-Post."},
 			{Key: cfgUnsubMailto, Type: sdk.FieldString, Description: "Optional mailto: unsubscribe address (fallback in List-Unsubscribe)."},
-			{Key: cfgInsecureNoTLS, Type: sdk.FieldBool, Default: "false", Description: "Send without TLS (DANGEROUS; localhost test relays only)."},
+			{Key: cfgInsecureNoTLS, Type: sdk.FieldBool, Default: "false", Description: "Allow a server that offers no TLS: the message then travels in clear. Only for a relay on your own network."},
 		},
 	}
 }
@@ -203,7 +204,7 @@ func (o *Output) buildMessage(n sdk.Notification, to []string) ([]byte, error) {
 	headers := []header{
 		{"From", o.fromHeader()},
 		{"To", strings.Join(to, ", ")},
-		{"Subject", subject(n)},
+		{"Subject", mime.QEncoding.Encode("utf-8", subject(n))},
 		{"Date", now.Format(time.RFC1123Z)},
 		{"Message-ID", o.messageID()},
 		{"MIME-Version", "1.0"},
@@ -240,9 +241,13 @@ func (o *Output) buildMessage(n sdk.Notification, to []string) ([]byte, error) {
 	return []byte(out.String()), nil
 }
 
-// deliver performs the real SMTP delivery: implicit TLS on port 465, STARTTLS on
-// 587/25 when the server offers it (as smtp.SendMail does), and PLAIN auth when a
-// username is set. The connection is opened through o.dial.
+// errNoTLS refuses a server that offers no encryption: nothing of the message was sent.
+var errNoTLS = fmt.Errorf("%w (STARTTLS), so the message was not sent; "+
+	"use a server or port with TLS or, for a relay on your own network, set \""+cfgInsecureNoTLS+"\": \"true\" on the destination in the operator file", sdk.ErrTLSRequired)
+
+// deliver performs the real SMTP delivery: implicit TLS on port 465, STARTTLS on any
+// other port, and PLAIN auth when a username is set. A server that offers no STARTTLS
+// is refused unless insecure_no_tls is set. The connection is opened through o.dial.
 func (o *Output) deliver(ctx context.Context, msg []byte, from string, to []string) error {
 	dial := o.dial
 	if dial == nil {
@@ -268,14 +273,21 @@ func (o *Output) deliver(ctx context.Context, msg []byte, from string, to []stri
 		return err
 	}
 	defer func() { _ = c.Close() }()
+	encrypted := implicitTLS
 	if !implicitTLS {
 		if ok, _ := c.Extension("STARTTLS"); ok {
 			if err := c.StartTLS(tlsCfg); err != nil {
 				return err
 			}
+			encrypted = true
+		} else if !o.insecureTLS {
+			return errNoTLS
 		}
 	}
 	if o.username != "" {
+		if !encrypted && !isLocalhost(o.host) {
+			return errPasswordNeedsTLS
+		}
 		if ok, _ := c.Extension("AUTH"); !ok {
 			return errors.New("smtp: server doesn't support AUTH")
 		}
@@ -306,10 +318,19 @@ func (o *Output) deliver(ctx context.Context, msg []byte, from string, to []stri
 	return c.Quit()
 }
 
+// errPasswordNeedsTLS refuses to give a password to a server without TLS that insecure_no_tls
+// allows: the setting covers the message, never the password.
+var errPasswordNeedsTLS = fmt.Errorf("smtp: the password is not sent: %w", sdk.ErrTLSRequired)
+
+// isLocalhost reports the hosts smtp.PlainAuth sends a password to without TLS.
+func isLocalhost(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
 // fromHeader returns the From header value with an optional display name.
 func (o *Output) fromHeader() string {
 	if o.fromName != "" {
-		return fmt.Sprintf("%s <%s>", o.fromName, o.fromAddr)
+		return fmt.Sprintf("%s <%s>", mime.QEncoding.Encode("utf-8", o.fromName), o.fromAddr)
 	}
 	return o.fromAddr
 }

@@ -12,6 +12,7 @@
     "figures": {
       "components": "Components",
       "componentsCaption": "The engine, its connectors, the session tools and this organization's MCP servers",
+      "componentsCaptionDepartment": "The engine, its connectors and the session tools",
       "signature": "Signature verified",
       "sbom": "With an SBOM",
       "vulnerabilities": "Vulnerabilities",
@@ -128,7 +129,7 @@
     "provenance": "Provenance",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "Remediation SLA",
+    "remediation": "Remediation targets",
     "airgap": "Air-gap"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "CVE remediation SLA",
-    "description": "Remediation targets from the moment a fix is available upstream for a vulnerability reachable in our shipped artifacts. These take effect at the first tagged release.",
+    "title": "CVE remediation targets",
+    "description": "Remediation targets from the moment a fix is available upstream for a vulnerability reachable in our shipped artifacts. They have been in effect since the first signed release. They are targets of our engineering practice, not an SLA.",
     "cadenceTitle": "Patch-velocity cadence",
     "schedule": "Schedule",
     "columns": {

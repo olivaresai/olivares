@@ -92,6 +92,7 @@ import { setKeyOverride } from '@/lib/keybindings/effective'
 import { stubViewportWidth } from '@/test/viewport'
 import { ApiError } from '@/lib/api/errors'
 import { queryKeys } from '@/lib/api/query'
+import { useStepUpStore } from '@/stores/step-up'
 import { sentTurnsOf, useSentTurns } from '@/features/sessions/sent-turns'
 import {
   CLIENT_SETTING_DEFAULTS,
@@ -866,6 +867,32 @@ describe('WorkComposer layout and disclosure', () => {
     expect(screen.getByTestId('composer-send').className).not.toMatch(
       /(^|\s)border-dashed/,
     )
+  })
+
+  it('shows the focus ring when the keyboard reaches its field, and stays calm under the pointer', async () => {
+    const user = userEvent.setup()
+    renderIntel(
+      <WorkComposer
+        inputId="ring-field"
+        attached={{ run: RUNNING, group: 'active', title: 'calc-review' }}
+      />,
+    )
+    const box = await screen.findByTestId('work-composer')
+    const field = screen.getByTestId('launcher-input')
+    await user.click(field)
+    expect(field).toHaveFocus()
+    expect(box).not.toHaveClass('focus-within-ring')
+    await user.tab()
+    expect(field).not.toHaveFocus()
+    // Another control of the card draws its own ring; the card draws none for it.
+    expect(box).not.toHaveClass('focus-within-ring')
+    await user.tab({ shift: true })
+    expect(field).toHaveFocus()
+    expect(box).toHaveClass('focus-within-ring')
+    // Pressed while it already has focus, the field is calm again.
+    await user.click(field)
+    expect(field).toHaveFocus()
+    expect(box).not.toHaveClass('focus-within-ring')
   })
 
   it('is a multi-line field of two to eight rows, addressed to the session', async () => {
@@ -2259,6 +2286,51 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
       { tenant: 'tnt-demo' },
     )
     expect(api.listRuns).not.toHaveBeenCalled()
+  })
+
+  // A session that holds secrets can ask for the administrative step-up before it goes on
+  // under another access (403 step_up_required). The words wait in the field meanwhile.
+  it('offers the step-up a changed access asks for, and sends the same message once it is done', async () => {
+    const user = userEvent.setup()
+    useStepUpStore.getState().clear()
+    api.resume
+      .mockRejectedValueOnce(
+        new ApiError(403, 'step_up_required', 'Complete the step-up first.'),
+      )
+      .mockResolvedValueOnce({ ...RUNNING, permission_mode: 'plan' })
+    renderIntel(<WorkComposer attached={attached} />)
+    await user.click(await screen.findByTestId('composer-access'))
+    await user.click(
+      within(await screen.findByTestId('composer-access-panel')).getByRole(
+        'button',
+        { name: 'Read only' },
+      ),
+    )
+    const field = () => screen.getByRole('textbox', { name: 'Session turn' })
+    await user.type(field(), 'Continue here')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request?.action).toBe('sessions'),
+    )
+    expect(toasts.error).not.toHaveBeenCalled()
+    expect(api.input).not.toHaveBeenCalled()
+    expect(field()).toHaveValue('Continue here')
+
+    await act(async () => {
+      useStepUpStore.getState().request?.retry?.()
+    })
+    await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+    expect(api.resume).toHaveBeenCalledTimes(2)
+    expect(api.resume).toHaveBeenLastCalledWith(RUNNING.run_ref, 'plan', {
+      tenant: 'tnt-demo',
+    })
+    expect(api.input).toHaveBeenCalledWith(
+      RUNNING.run_ref,
+      expect.stringContaining('Continue here'),
+      undefined,
+      { tenant: 'tnt-demo' },
+    )
+    await waitFor(() => expect(field()).toHaveValue(''))
   })
 
   //: a new session with different access keeps the current session's folder, not My files.

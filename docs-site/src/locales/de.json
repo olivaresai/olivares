@@ -122,6 +122,9 @@
   "Health, SLA & uptime": {
     "de": "Health, SLA & Verfügbarkeit"
   },
+  "High availability": {
+    "de": "Hochverfügbarkeit"
+  },
   "Limits": {
     "de": "Grenzen"
   },

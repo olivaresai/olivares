@@ -294,7 +294,8 @@ for file in "${files[@]}"; do
 	relatives+=("$rel")
 	case "$rel" in
 	# apt's Packages have one name in every release and the signed InRelease names their digests, so they change with it,
-	# after the packages: until then a client reads the live release whole.
+	# after the packages: until then a client reads the live release whole. Their by-hash copies, which apt reads since
+	# the InRelease says so, are content: they are there before it, and those of earlier releases stay.
 	*/apt/dists/*/Packages | */apt/dists/*/Packages.gz | \
 		*/apt/dists/*/InRelease | */apt/dists/*/Release | */apt/dists/*/Release.gpg | \
 		*/rpm/*/repodata/repomd.xml | */rpm/*/repodata/repomd.xml.asc | \
@@ -401,7 +402,7 @@ content_type() {
 	*.gz | *.tgz) printf '%s\n' application/gzip ;;
 	*.xml) printf '%s\n' application/xml ;;
 	*.asc | *.gpg | *.pub | */InRelease) printf '%s\n' application/pgp-keys ;;
-	*.deb | *.rpm | *.apk | *.pkg.tar.zst | */pacman/*/olivares.db | */pacman/*/olivares.files)
+	*.deb | *.rpm | *.apk | *.pkg.tar.zst | */pacman/*/olivares.db | */pacman/*/olivares.files | */by-hash/SHA256/*)
 		printf '%s\n' application/octet-stream ;;
 	*) printf '%s\n' text/plain ;;
 	esac
@@ -495,6 +496,8 @@ is_immutable_key() {
 	# A package signature is bound to immutable package bytes; pacman_sign dates it
 	# at the source date, so a rerun with the same key writes the same bytes.
 	*.deb | *.rpm | *.apk | *.pkg.tar.zst | *.pkg.tar.zst.sig | keys/* | olivares-packages.*) return 0 ;;
+	# An apt index at the name of its digest.
+	*/apt/dists/*/by-hash/SHA256/*) return 0 ;;
 	*) return 1 ;;
 	esac
 }

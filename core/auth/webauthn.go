@@ -445,9 +445,14 @@ func (a *Authenticator) FinishWebAuthnRegistration(ctx context.Context, actor Pr
 		if err := lockAuthTransaction(ctx, as, webAuthnUserLockKey(actor.UserID)); err != nil {
 			return err
 		}
-		// Under the same lock, the registering session must still be
-		// live. RecoverPasskeys takes this lock too, so an enrollment that was already in
-		// flight when its owner's passkeys were recovered ends here, unauthenticated.
+		// The registering session must still be live when the passkey is written. Every write
+		// that ends a session takes the directory writer lock, and so does Create below. It is
+		// taken before the session is read: an enrollment that was already in flight when its
+		// owner's passkeys and sessions were ended commits before that, and its passkey goes
+		// with them, or it ends here, unauthenticated.
+		if err := prepareUserAuthorityWrite(ctx, as, actor.UserID); err != nil {
+			return err
+		}
 		sess, err := as.Sessions().Get(ctx, actor.CredID)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && sess.UserID != actor.UserID) {
 			return ErrUnauthenticated

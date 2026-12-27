@@ -76,6 +76,9 @@ func TestAttestationDefaults(t *testing.T) {
 	}
 	if vcs := mapOf(bin["vcs_stamp"]); strOf(vcs["reason"]) == "" {
 		t.Fatalf("vcs_stamp must carry a reason: %v", bin["vcs_stamp"])
+	} else if strings.Contains(strOf(vcs["reason"]), "go.work") {
+		// A binary without the stamp cannot know why the toolchain left it out.
+		t.Fatalf("vcs_stamp names a cause the binary cannot know: %v", vcs)
 	}
 	if _, present := mapOf(bin["fips140"])["enabled"]; !present {
 		t.Fatalf("fips140 block missing: %v", bin["fips140"])

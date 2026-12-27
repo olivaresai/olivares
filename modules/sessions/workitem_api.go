@@ -5,15 +5,13 @@
 package sessions
 
 import (
-	"context"
 	"errors"
-	"log/slog"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/auth"
 )
 
 // singleQuerySelector preserves the presence of an invalid or repeated selector.
@@ -77,56 +75,27 @@ func writeWorkError(w http.ResponseWriter, r *http.Request, err error) {
 	// `validate` told you «blocked_code (or code)» answered you MUTE in `apply`: half of the
 	// three-phase path still forced you to guess. A cross-check uncovered it; my witness test
 	// did not see it because it only exercised the validate path.
-	campo := ""
+	campo, message := "", ""
 	if we := asWorkError(err); we != nil {
 		status, code, verdict = we.status, we.code, we.verdict
-		campo = we.field
+		campo, message = we.field, workErrorMessage(we)
 	} else if shared, _, ok := api.StoreErrorStatusForRequest(r.Context(), err); ok {
 		// A caller who left is answered 408 here, asked of the request; the code
 		// stays internal_error, as for the other shared statuses above.
 		status = shared
-	} else if auth.CanceledByCaller(r.Context(), err) || errors.Is(err, context.DeadlineExceeded) {
-		// Asked of the request, not of the error alone: a cancellation under a
-		// caller who is still there is the server's or a dependency's, and it is logged
-		// as the fault it is in the arm below. A caller who left reaches here only with a
-		// commit whose outcome is unknown, which keeps its 500.
-		//
-		// ⛔ A CLIENT THAT GOES AWAY IS NOT AN INCIDENT, and without this branch it was one.
-		//
-		// `classifyWorkStoreError` does not know these two (work_service.go), so they fell into
-		// the arm below and EVERY navigation that abandons a work-plane request wrote an ERROR
-		// line. It is the same noise defect that the third assertion of my own test exists to
-		// prevent for classified errors, and I introduced it in the previous commit. A review of
-		// my diff caught it.
-		//
-		// The module already treats these two separately elsewhere (work_outbox.go:971-973), so
-		// this follows its precedent instead of inventing one.
-		slog.Default().Debug("sessions: work-plane request abandoned by its caller",
-			"err", redactErr(err))
 	} else {
-		// ⛔ THE ERROR WAS DESTROYED HERE, AND IT WAS THE ONLY COPY THERE WAS.
-		//
-		// An error that is not classified goes out as `internal_error`, and toward the
-		// CLIENT that is correct and deliberate: the body leaks no internals. What cannot
-		// be is that it is not kept on the SERVER either. Measured on 2026-08-24 against
-		// a real engine: `POST …/lease/acquire?mode=apply` answered 500 and the request
-		// log said `status=500 dur_ms=7` and nothing more. The operator has nowhere to
-		// start, and neither does whoever wrote the code.
-		//
-		// There are 86 callers in four files of the work plane: the whole class
-		// was blind. `redactErr` bounds the message as in the rest of the module.
-		// `err.Error()` and NOT `redactErr`: this destination is the SERVER LOG, which has no
-		// disclosure limit. `redactErr` cuts at 160 bytes and at the first line (a
-		// budget written for a message that also travels in an API body), and a wrapped
-		// store string (`work item …: mutate …: exec …: <cause>`) runs past it: what was
-		// lost was exactly the root cause. The response body still carries nothing, which
-		// is where the limit DOES apply.
-		slog.Default().Error("sessions: unclassified work-plane error surfaced as internal_error",
-			"err", err.Error())
+		// The body says internal_error and no more; why goes to the server's log, with the
+		// request id. A caller who left (they reach here only with a commit whose outcome is
+		// unknown, which keeps its 500) is no fault and logs nothing. A deadline is the
+		// server's own budget, and is one.
+		api.LogRequestFailed(r.Context(), fmt.Errorf("unclassified work-plane error: %w", err))
+	}
+	if message == "" {
+		message = code
 	}
 	cuerpo := map[string]any{
 		"verdict": verdict, "code": code,
-		"error": map[string]string{"code": code, "message": api.RequestBodyErrorMessage(err, code)},
+		"error": map[string]string{"code": code, "message": api.RequestBodyErrorMessage(err, message)},
 	}
 	if campo != "" {
 		// Same key name as in `validate`/`plan`, so that the caller does not have to
@@ -134,4 +103,27 @@ func writeWorkError(w http.ResponseWriter, r *http.Request, err error) {
 		cuerpo["evidence_ref"] = campo
 	}
 	writeJSON(w, status, cuerpo)
+}
+
+// workAnswers is the sentence a person reads for each code these answers carry. The codes
+// here are the ones session code of every build writes; the work items add theirs in
+// work_answers.go.
+var workAnswers = map[string]string{
+	"invalid_command": "The request is not valid.",
+	"forbidden":       "You do not have permission to do this.",
+	"not_found":       "This does not exist, or you cannot open it.",
+}
+
+// workErrorMessage is the sentence of one refusal: its own when the handler wrote one, else
+// the one of its code, with the field at fault when the refusal names one. It is "" for a
+// code without a sentence, whose answer says the code as before.
+func workErrorMessage(e *workError) string {
+	message := e.message
+	if message == "" {
+		message = workAnswers[e.code]
+	}
+	if message != "" && e.message == "" && e.field != "" {
+		message += " Check " + e.field + "."
+	}
+	return message
 }

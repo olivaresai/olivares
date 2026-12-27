@@ -52,6 +52,12 @@ is recorded.
    ```
    The retiring key is taken from the envelope's most recent prior generation (override with
    `--prior-pubkey <base64>` for BYOK).
+
+   Run it right after the swap: before the engine starts, and before any other `olivares` command. What they write is
+   signed with the new key, and a boundary gives every entry before it to the retired one. Where a later key already
+   signed, the command records no boundary, leaves the ledger as it was and prints the `olivares audit verify` command
+   that pins each key to its own entries (path C). The next rotation, with its transition in time, holds both keys. Beside
+   an engine that still serves the data directory the command stops with exit code `5`.
 4. **Restart serving.** From here the new key signs every event (from each tenant's tail+1); the retired key
    is fenced to `(0, prior_last_seq]`.
 5. **Verify.** Advisory verification auto-derives the fences from the in-chain markers:
@@ -61,6 +67,13 @@ is recorded.
    # event_keys.fenced=true; key_rotation_markers.ok=true; a fresh checkpoint anchors the new tail
    olivares audit checkpoint                          # anchor the new key going forward
    ```
+
+**Verification fails after a transition recorded with 1.0.5<!-- release-fixed --> or earlier.** On a server that reads a
+stored secret when it starts, such as the address of a notification destination added in the console, those versions
+recorded that read with the new key just before the boundary, which gave the entry to the retired key. The report shows
+`key_rotation_markers.ok=true`, and an `event_sigs.FirstBadSeq` that is not after the marker's `prior_last_seq`. The
+boundary cannot be moved. Verify with each key pinned (path C), the retired one up to the entry before `FirstBadSeq`:
+when that passes, the current key signed those entries and nothing was altered.
 
 ## A2) Migrating custody to another KEK: another cloud, account, region or vault (engine STOPPED)
 
@@ -145,15 +158,62 @@ When there is no off-box signer (so no in-chain boundary can be sealed), or an e
 verify independently of the engine, pin every generation WITH its boundary. This is the load-bearing
 control per docs/SECURITY-HARDENING.md (the external pin, not the advisory on-box check):
 ```bash
+# The retired key is valid only up to last_seq; a bare key is the current generation, with no upper bound.
+# @<lo>:<hi> pins an explicit window.
 olivares audit verify --tenant <id> --strict \
   --pubkey  "<off-box-checkpoint-key>" \
-  --event-pubkey "<RETIRED_KEY_b64>@<last_seq>" \   # retired: valid only up to last_seq
-  --event-pubkey "<CURRENT_KEY_b64>"                # current: no upper bound
-# @<lo>:<hi> pins an explicit window; a bare key is the current generation
+  --event-pubkey "<RETIRED_KEY_b64>@<last_seq>" \
+  --event-pubkey "<CURRENT_KEY_b64>"
 ```
 The retired key's `last_seq` is the `prior_last_seq` of its `audit.key.rotation` marker (or, for BYOK
 without markers, the boundary you recorded off-box at rotation time). Without a boundary the retired key is
 trusted for **every** sequence. That is exactly F-07, so always pin the boundary.
+
+## D) The engine refuses to start: the audit signing key in use was retired
+After a key transition (path A, step 3) the retired key signs nothing more. A start with it, for example with an
+old envelope put back by mistake, is refused with exit code `15` before anything is signed: `olivares audit verify`
+rejects for good what a retired key signs, also once the current key is back. The systemd unit does not restart the
+engine on this code. Commands that write to the ledger are refused too. Among them are reports and listings, which
+record the secrets they open, `olivares dr backup` with the engine stopped, and `olivares dr drill --from` without
+`--no-record`. `olivares audit verify`, `olivares keys status` and `olivares keys rotate` still run.
+
+`olivares dr restore` runs too, because a backup restores with the key that was in use when it was taken. One case is
+refused: the engine went on with the retired key, so the ledger in its backup retires the key that this backup needs,
+and the restore would replace an installation, which it records in that ledger. Restore such a backup into an empty
+data directory (on PostgreSQL, also an empty database), where a restore records nothing. Then put the current key back
+before you start the engine. The restore leaves to that start what it would have recorded: it applies again the erasures
+that the backup predates, and records where the configuration files of the add-ons are now.
+
+The refusal names the ledger, the entry that retired the key, the fingerprint of the retired key and of the one that
+took its place, and where the engine reads its key.
+
+1. **Put the current key back** where the refusal says. `keys status` prints the fingerprint of the key in a sealed
+   file without calling the key service, so it finds the right one among several:
+   ```bash
+   olivares keys status --audit-envelope /path/to/file.sealed     # envelopes.audit.fingerprint
+   ```
+2. **Start the engine**, then verify (path A, step 5).
+
+The refusal says so when it could not check the signature of that entry: the off-box signer that recorded the
+transition is not configured now, or it did not answer. The way out is the same. If nobody ran a key transition here,
+configure the signer the refusal names and start again: an entry that this signer did not sign is ignored with a
+warning.
+
+**If the current key is lost**, retire it as well and go on with a new one:
+
+1. Find the public half of the lost key: a `keys status` report you kept, the keys an auditor pinned, or `keys.json`
+   in the audit archive.
+2. Make a new key from the envelope you still have, and put it in place:
+   ```bash
+   olivares keys rotate --in /path/to/old.sealed --out /var/lib/olivares/audit-signing.next.sealed
+   ```
+3. Record where the lost key stopped. Without `--prior-pubkey` the command would name the older key again, and refuses:
+   ```bash
+   olivares audit key-transition --data-dir /var/lib/olivares --prior-pubkey "<LOST_KEY_b64>"
+   ```
+4. Start the engine. The new envelope does not carry the lost key, so verify with every generation pinned (path C),
+   the lost one included: `--event-pubkey "<LOST_KEY_b64>@<last_seq>"`. Without that pin, verification reports the
+   entries it signed.
 
 ## Defense in depth (why the boundary is trustworthy)
 - **Off-box signer** (`OLIVARES_LEDGER_SIGNER`): the epoch boundary is signed by the KMS/HSM key, never an
@@ -168,10 +228,11 @@ trusted for **every** sequence. That is exactly F-07, so always pin the boundary
   resistant fence over an archived rotated chain comes from the operator PINNING each generation with its
   boundary, exactly as in path C, identical to the live external pin:
   ```bash
+  # The retired key is fenced to its epoch; the current key has no upper bound.
   olivares audit archive verify --dir /mnt/worm/audit/<id> --strict \
     --pubkey  "<off-box-checkpoint-key>" \
-    --event-pubkey "<RETIRED_KEY_b64>@<last_seq>" \   # retired: fenced to its epoch
-    --event-pubkey "<CURRENT_KEY_b64>"                # current: no upper bound
+    --event-pubkey "<RETIRED_KEY_b64>@<last_seq>" \
+    --event-pubkey "<CURRENT_KEY_b64>"
   ```
   A bare `audit archive verify` (advisory keys.json, no pins) verifies structure and signatures but does NOT
   fence retired keys. Treat it as advisory, never as the F-07-resistant proof.

@@ -26,6 +26,7 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/activation"
 	"github.com/olivaresai/olivares/core/license/entitledrepo"
@@ -101,13 +102,62 @@ func editionTitle(e string) string {
 	return "Olivares AI Community"
 }
 
+// activationInForce is the activation in dataDir that the license service has not ended, or nil.
+func activationInForce(dataDir string) *activation.RefreshState {
+	st, ok, err := activation.ReadRefreshState(dataDir)
+	if err != nil || !ok || st.State == activation.StateRefused {
+		return nil
+	}
+	return st
+}
+
+// licenseIdentity is the identity this server presents to the license service, and whether the
+// activation in dataDir was made on another server, which the license service renews for that server
+// only.
+//
+// A server is its machine id, or what its data directory or Secret says where it has none. Servers on
+// several machines that keep one data directory are one server to the license service under the identity
+// in OLIVARES_INSTANCE_ID_FILE, once the license is activated under it: an activation made before the
+// file was set keeps the server it was made on.
+func licenseIdentity(dataDir string) (fp string, others bool, err error) {
+	own, err := activation.Fingerprint(func() (string, error) { return instanceFingerprintFile(dataDir) })
+	if err != nil {
+		return "", false, err
+	}
+	st := activationInForce(dataDir)
+	if st != nil && (st.Server == "" || st.Server == activation.ServerID(own)) {
+		return own, false, nil
+	}
+	fp, given, err := instanceIDFromEnv(dataDir)
+	if err != nil {
+		return "", false, err
+	}
+	if !given {
+		fp = own
+	}
+	return fp, st != nil && st.Server != activation.ServerID(fp), nil
+}
+
+// activationIdentity is the identity the license is activated under here: licenseIdentity's, or with
+// --transfer the one in OLIVARES_INSTANCE_ID_FILE when it is set, so that an activation made before it
+// moves to it.
+func activationIdentity(dataDir string, transfer bool) (string, error) {
+	if transfer {
+		if fp, given, err := instanceIDFromEnv(dataDir); given {
+			return fp, err
+		}
+	}
+	fp, _, err := licenseIdentity(dataDir)
+	return fp, err
+}
+
 // instanceFingerprintFile is the fallback identity for containers or hosts without a machine-id:
 // a random 64-hex value stored in the data directory so it survives container recreation.
 func instanceFingerprintFile(dataDir string) (string, error) {
 	path := filepath.Join(dataDir, activation.InstanceFingerprintFile)
 	// The replicas of one deployment present the one identity their Secret holds (OLIVARES_INSTANCE_ID_FILE),
 	// except a server already activated under the identity its volume keeps: changing it would end that activation.
-	if fp, ok, err := instanceIDFromEnv(); ok && !activatedUnderVolumeIdentity(dataDir, path) {
+	if fp, ok, err := instanceIDFromEnv(dataDir); ok && !activatedUnderVolumeIdentity(dataDir, path) {
 		return fp, err
 	}
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) == 64 {
@@ -203,15 +253,20 @@ func newActivateCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
-		Use:         "activate",
+		Use:         "activate [-]",
 		Short:       "Activate a paid edition with one activation key and switch this server in place",
 		Long: "activate binds this server to your Olivares AI activation key, writes the verified signed\n" +
 			"license and compact channel credential into the data directory (never keeping the raw key\n" +
 			"on disk), and switches this installation to the licensed build in one step. Prompts without\n" +
-			"echo so the activation key never appears in shell history or process lists.\n\n" +
+			"echo so the activation key never appears in shell history or process lists; - reads the key\n" +
+			"from standard input, and --key-file from a file.\n\n" +
 			"When this server is already activated and the switch did not finish (the package manager,\n" +
 			"the network or the channel stopped it), run it again with no key: it finishes the switch\n" +
 			"from the stored activation.\n\n" +
+			"Exit code 0 means that the license is in place on this server. When the licensed build still has\n" +
+			"to follow, standard output says so and names the next step: a binary install needs a restart, and\n" +
+			"Olivares AI Server stays on Olivares AI Community until its package channel gives the licensed\n" +
+			"package. A switch that fails ends with another code and the reason; the license stays in place.\n\n" +
 			"In a container (Docker Compose, docker run, Podman), run it in the container; the server there\n" +
 			"restarts on the licensed build of the same version, kept in the data volume:\n" +
 			"  docker exec -it olivares olivares activate\n" +
@@ -238,12 +293,16 @@ func newDeactivateCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
-		Use:         "deactivate",
+		Use:         "deactivate [-]",
 		Short:       "Free this server's activation slot so the key can be used on another server",
 		Long: "deactivate releases this server's activation slot on the license service without counting\n" +
 			"against the 30-day transfer limit, removes the local license and channel credential, and\n" +
-			"returns this server to Olivares AI Community features while keeping all stored data readable.",
+			"returns this server to Olivares AI Community features while keeping all stored data readable.\n\n" +
+			"The activation key of this server's license is required. The command asks for it on a\n" +
+			"terminal; without one (a script, an automation), give it in a file with --key-file or on\n" +
+			"standard input.",
 		Example: "  sudo olivares deactivate\n" +
+			"  sudo olivares deactivate --key-file /root/olivares-key\n" +
 			"  docker exec -it olivares olivares deactivate",
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
@@ -318,6 +377,14 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 	}
 	defer func() { retErr = handover.Finish(func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), line) }, retErr) }()
 
+	// The licensed binary of an archive install runs from the data directory: one it cannot run from is
+	// refused before the license service gives this server the license.
+	if thisEdition.name == "community" && kind == installBinary {
+		if err := probeVolumeExec(dir); err != nil {
+			return fmt.Errorf("%w. Nothing was sent and nothing was changed", err)
+		}
+	}
+
 	// From the request until its answer is stored, no other activation, renewal or license change
 	// of this data directory runs: the service rotates the refresh token for each activation in the
 	// order it receives them, and this server must store them in that order. Computing the
@@ -331,7 +398,7 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		return requestLockSentence(err, "`sudo olivares activate`")
 	}
 	defer release()
-	fp, err := activation.Fingerprint(func() (string, error) { return instanceFingerprintFile(dir) })
+	fp, err := activationIdentity(dir, transfer)
 	if err != nil {
 		return err
 	}
@@ -377,7 +444,7 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		case errors.Is(err, activation.ErrUnexpectedAnswer):
 			return sentence(exitcode.Server, "%s gave an answer this version does not know (%v). %s", base, err, unchanged("Nothing was changed; try again later."))
 		case errors.Is(err, activation.ErrUnreachable):
-			return sentence(exitcode.Server, "Could not reach %s (%v). %s", base, err, unchanged("Nothing was changed on this server."+lostAnswer(dir, err, confirmed, "`sudo olivares activate`")))
+			return sentence(exitcode.Server, "Could not reach %s (%v). %s", base, err, unchanged("Nothing was changed on this server."+lostAnswer(dir, err, confirmed, "`sudo olivares activate`")+lostFirstAnswer(dir, err, "`sudo olivares activate`", licensePortalURL(base))))
 		default:
 			return err
 		}
@@ -388,22 +455,22 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 	// not installed when it has already ended here.
 	activateStep(ctx, "answered")
 	keys := stage2VerificationKeys(dir)
-	// A Community image refuses here, before anything is written, when its volume cannot run the
-	// licensed build or the license service does not offer the one of this image's version.
-	if thisEdition.name == "community" && (kind == installContainer || kind == installKubernetes) {
-		preflightEd := strings.ToLower(strings.TrimSpace(act.Edition))
-		if err := containerSwitchPreflight(ctx, dir, preflightEd, act.PackageCredential.Password); err != nil {
-			release()
-			return sentence(exitcode.Server, "%v. Nothing was changed on this server.", err)
-		}
-	}
-	acc, err := storeActivation(dir, act, keys, kind, time.Now().UTC())
+	acc, err := storeActivation(dir, act, fp, keys, kind, time.Now().UTC())
 	activateStep(ctx, "stored")
 	// Then one renewal with the token this server holds now, stored or not, under the same lock.
 	// An answer not stored leaves the token the service may have rotated away.
 	confirmed := confirmToken(ctx, dir, base, err != nil, nil, cliBootLogger(slog.LevelError))
+	// From here the license is this server's at the license service. An activation this server could not
+	// keep is given back, under the same lock, or `olivares deactivate` would not know it.
+	var given string
+	if err != nil || acc.Outcome == activation.AcceptUntrusted {
+		given = releaseUnkept(ctx, client, dir, key, act.InstanceID, fp, "`sudo olivares activate`", licensePortalURL(base))
+	}
 	release()
 	if err != nil {
+		if given != "" {
+			return sentence(exitcode.Server, "The license service activated this server, but storing its answer in %s failed (%v). %s", dir, err, given)
+		}
 		then := ""
 		switch confirmed.Outcome {
 		case activation.RefreshOutcomeRefused:
@@ -421,21 +488,21 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		if holdsActivation(dir, act.InstanceID) {
 			return sentence(exitcode.Server, "The license returned by %s failed signature verification against this build's key. This server keeps the license it has; its activation with the license service is stored and renews it.", base)
 		}
-		return sentence(exitcode.Server, "The license returned by %s failed signature verification against this build's key. Nothing was changed.", base)
+		return sentence(exitcode.Server, "The license returned by %s failed signature verification against this build's key, so this server did not store it. %s", base, given)
 	case activation.AcceptClockAhead:
-		reloadEngine(ctx, rootManaged)
+		reloadEngine(ctx, kind, dir, rootManaged)
 		return sentence(exitcode.Degraded, "The license service activated this server (instance %s), and this server stored the activation. %s", act.InstanceID, acc.Detail)
 	case activation.AcceptHeld:
 		wait := time.Until(acc.ValidFrom)
 		st, _, _ := activation.ReadRefreshState(dir)
 		if wait > activation.ClockSkew {
-			reloadEngine(ctx, rootManaged)
+			reloadEngine(ctx, kind, dir, rootManaged)
 			return sentence(exitcode.Degraded, "The license service activated this server (instance %s), and this server stored the activation. %s %s", act.InstanceID, activation.HeldSentence(st, time.Now().UTC()), heldNextStep(thisEdition.name, kind))
 		}
 		fmt.Fprintf(cmd.ErrOrStderr(), "This server's clock is about %s behind the license service's: waiting for the license to start. The activation is stored; interrupting the wait changes nothing.\n", activation.AboutDuration(wait))
 		activateStep(ctx, "waiting")
 		if err := activationSleep(ctx, wait+time.Second); err != nil {
-			reloadEngine(context.Background(), rootManaged)
+			reloadEngine(context.Background(), kind, dir, rootManaged)
 			return sentence(exitcode.Degraded, "Stopped waiting. The license service activated this server (instance %s), and this server stored the activation. %s %s", act.InstanceID, activation.HeldSentence(st, time.Now().UTC()), heldNextStep(thisEdition.name, kind))
 		}
 		// The wait ended: this clock reached the license's start. The engine installs it as well;
@@ -445,7 +512,7 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		}
 		if cur, ok, _ := activation.ReadRefreshState(dir); ok && stillHeld(cur, acc.ValidFrom) {
 			// The clock was stepped back during the wait: the license still starts later here.
-			reloadEngine(context.Background(), rootManaged)
+			reloadEngine(context.Background(), kind, dir, rootManaged)
 			return sentence(exitcode.Degraded, "The license service activated this server (instance %s), and this server stored the activation. %s %s", act.InstanceID, activation.HeldSentence(cur, activateNow().UTC()), heldNextStep(thisEdition.name, kind))
 		}
 		fmt.Fprintf(cmd.ErrOrStderr(), "This server's clock is about %s behind the license service's: waited for the license to start.\n", activation.AboutDuration(wait))
@@ -466,6 +533,7 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 	}
 	// Do not ring license.changed before runActivateEditionSwitch on Community package/WSL hosts:
 	// olivares-edition-switch.path watches license.changed and would race on /run/olivares-edition-switch.lock.
+	rang := time.Now()
 	if !willDirectSwitch {
 		if err := notifyLicenseChanged(dir); err != nil {
 			return err
@@ -476,17 +544,86 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 
 	// Already on a paid build, and on its own package where there is one? Reload service and finish cleanly.
 	if thisEdition.name != "community" && !willDirectSwitch {
-		if _, err := os.Stat("/run/systemd/system"); err == nil && rootManaged {
-			reloadEngine(ctx, rootManaged)
-		} else if os.Getenv(envActivateAtStart) == "" && (kind == installContainer || kind == installKubernetes) {
-			_ = signalServer(dir)
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s is active on this server.\n", editionTitle(entitledEd))
-		return nil
+		running := askRunningServerLicense(ctx, dir) // before the reload, which may restart it
+		reloadEngine(ctx, kind, dir, rootManaged)
+		err := activeHere(cmd, running, entitledEd)
+		// The package channel is the root switch's work, started by the ring above: say so when it did not run.
+		reportEditionSwitch(ctx, cmd.ErrOrStderr(), dir, rang)
+		return err
 	}
 
 	stored, _, _ := activation.ReadRefreshState(dir)
 	return switchToLicensedBuild(cmd, kind, dir, entitledEd, stored)
+}
+
+// runningLicense is what the server running on a data directory answered about the license it uses.
+type runningLicense struct {
+	// file is the license file its --license flag names, "" when it uses the one the activation stored.
+	file string
+	// silent: this data directory has a server, and it did not say.
+	silent bool
+}
+
+// askRunningServerLicense asks the server running on dir which license it uses. An activation stores
+// its license in the data directory; only a service started with --license reads another one, and
+// nothing this command can read says so. The flag does not change with the switch to the licensed
+// build, so the answer before it holds after.
+func askRunningServerLicense(ctx context.Context, dir string) runningLicense {
+	if os.Getenv(envActivateAtStart) != "" {
+		return runningLicense{} // the server of this container starts after this command
+	}
+	st, served := servedLicense(ctx, dir)
+	if st == nil {
+		return runningLicense{silent: served}
+	}
+	if st.Source != licenseSourceFlag || resolvePath(st.SourcePath) == resolvePath(licenseDataDirPath(dir)) {
+		return runningLicense{}
+	}
+	return runningLicense{file: st.SourcePath}
+}
+
+// servedLicense is the answer of the server running on dir about its license, asked with the
+// credential it leaves there for the host's own commands; nil when it gave none. served is false
+// when no server has run on this data directory yet.
+func servedLicense(ctx context.Context, dir string) (st *api.LicenseStatus, served bool) {
+	engine := servedEngineAt(dir, func(name string) ([]byte, error) {
+		return readDataDirFile(dir, name, accountFileNotWritable, anyDirOwner)
+	})
+	if engine.origin == "" {
+		return nil, false
+	}
+	raw, err := readDataDirFile(dir, localOperatorTokenFile, accountFilePrivate, anyDirOwner)
+	if err != nil {
+		return nil, true
+	}
+	resolved := cliResolvedConfig{Server: engine.origin, CACert: engine.caCert, ServerName: engine.serverName}
+	resolved.Token, resolved.Tenant = splitLocalOperatorFile(string(raw))
+	st = &api.LicenseStatus{}
+	if code, err := engineGet(ctx, resolved, "/v1/console/license", true, st, 10*time.Second); err != nil || code != http.StatusOK {
+		return nil, true
+	}
+	return st, true
+}
+
+// problem is what the person still has to do for the server to use the license just activated, or nil.
+func (r runningLicense) problem(cmd *cobra.Command) error {
+	if r.silent {
+		fmt.Fprintln(cmd.ErrOrStderr(), "This command could not ask the server which license it uses: it is stopped, or it has no administrator yet. Settings › Edition names the license.")
+	}
+	if r.file == "" {
+		return nil
+	}
+	return sentence(exitcode.Degraded, "The activation is stored, but the server does not use it: its service starts with --license and keeps the license in %s. "+
+		"Remove --license from the command that starts the server (on a package install, OLIVARES_EXTRA_ARGS in /etc/olivares/olivares.env or a systemd drop-in) and restart it. No key is needed again.", r.file)
+}
+
+// activeHere ends an activation on a server that runs the licensed build.
+func activeHere(cmd *cobra.Command, running runningLicense, edition string) error {
+	if err := running.problem(cmd); err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s is active on this server.\n", editionTitle(edition))
+	return nil
 }
 
 // switchToLicensedBuild is the second half of `olivares activate` on a Community build: the switch to the licensed
@@ -494,44 +631,63 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 // `olivares activate` finds the activation stored and the switch not finished.
 func switchToLicensedBuild(cmd *cobra.Command, kind, dir, entitledEd string, stored *activation.RefreshState) error {
 	ctx := cmd.Context()
+	running := askRunningServerLicense(ctx, dir)
 	switch kind {
 	case installPackage, installWSL:
 		fmt.Fprintln(cmd.ErrOrStderr(), "Switching package to olivares-business...")
 		res, err := runActivateEditionSwitch(ctx, dir, true)
 		if err != nil {
-			if res.Status.Phase == activation.SwitchPhaseFailed {
-				// The switch's own words, why it stopped and the one next step: the step `license status` and the
-				// console print for this state, from the same code.
-				if step, ok := keyActivationStepFrom(kind, stored, &res.Status); ok {
-					step = *withEdition(step, entitledEd)
-					return errors.New(step.Then + "\nNext step: " + step.Command)
-				}
+			const community = "has the Olivares AI Community package"
+			if res.Status.Phase != activation.SwitchPhaseFailed {
+				return licenseWithoutBuild(entitledEd, community, fmt.Errorf("%w. Once that is fixed, run `sudo olivares activate` again: it needs no key", err))
 			}
-			return err
+			// The switch's own words, why it stopped and the one next step: the step `license status` and the
+			// console print for this state, from the same code.
+			if step, ok := keyActivationStepFrom(kind, stored, &res.Status); ok {
+				step = *withEdition(step, entitledEd)
+				if waitsForPaidRelease(&res.Status) {
+					return errors.New(step.Then) // repeating the command cannot help before that release
+				}
+				return errors.New(step.Then + "\nNext step: " + step.Command)
+			}
+			// Alpine and Arch Linux have no licensed package: their step is the installation's own.
+			return licenseWithoutBuild(entitledEd, community, fmt.Errorf("%w %s", err, editionSwitchBase(kind).Then))
 		}
 		if res.Skipped {
 			return sentence(exitcode.Conflict, "Another edition switch is already running on this server. Wait for it to finish (inspect `sudo systemctl status olivares-edition-switch.service`); if it did not finish the switch, run `sudo olivares activate` again (it needs no key).")
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s is active on this server.\n", editionTitle(entitledEd))
-		return nil
+		return activeHere(cmd, running, entitledEd)
 
 	case installAppliance:
 		fmt.Fprintln(cmd.ErrOrStderr(), "Refreshing appliance repository and starting olivares-edition.service...")
-		if err := exec.CommandContext(ctx, "systemctl", "start", "olivares-entitled-repo.service").Run(); err != nil {
-			return fmt.Errorf("start olivares-entitled-repo.service: %w", err)
+		started := time.Now()
+		for _, unit := range []string{"olivares-entitled-repo.service", applianceEditionUnit} {
+			if err := startApplianceUnit(ctx, unit); err != nil {
+				return applianceUnitFailed(ctx, dir, entitledEd, unit, started, err)
+			}
 		}
-		if err := exec.CommandContext(ctx, "systemctl", "start", "olivares-edition.service").Run(); err != nil {
-			return fmt.Errorf("start olivares-edition.service: %w", err)
+		// The unit also succeeds when the step only waits for its next run (SuccessExitStatus=75): the package
+		// database says which edition this server has.
+		if !appliancePaidPackageInstalled(ctx) {
+			fmt.Fprint(cmd.OutOrStdout(), applianceStillCommunity(ctx, dir, entitledEd, started))
+			return running.problem(cmd)
+		}
+		if err := running.problem(cmd); err != nil {
+			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "%s is active on this Olivares AI Server.\n", editionTitle(entitledEd))
 		return nil
 
 	case installContainer, installKubernetes:
-		return containerActivateSwitch(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, entitledEd)
+		if err := containerActivateSwitch(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), dir, entitledEd); err != nil {
+			return err
+		}
+		return running.problem(cmd)
 
 	case installBinary:
+		const again = "Once that is fixed, run `olivares activate` again: it needs no key"
 		if err := probeVolumeExec(dir); err != nil {
-			return err
+			return licenseWithoutBuild(entitledEd, "runs Olivares AI Community", fmt.Errorf("%w. "+again, err))
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), "Downloading verified licensed binary...")
 		exe, err := os.Executable()
@@ -543,15 +699,105 @@ func switchToLicensedBuild(cmd *cobra.Command, kind, dir, entitledEd string, sto
 		upCmd.Stdout = cmd.OutOrStdout()
 		upCmd.Stderr = cmd.ErrOrStderr()
 		if err := upCmd.Run(); err != nil {
-			return fmt.Errorf("switch to licensed binary: %w", err)
+			return licenseWithoutBuild(entitledEd, "runs Olivares AI Community", fmt.Errorf("`olivares upgrade` failed for the reason above (%w). "+again, err))
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "%s is activated and staged. Restart the service or container to run the licensed build.\n", editionTitle(entitledEd))
-		return nil
+		return running.problem(cmd)
 
 	default:
-		fmt.Fprintf(cmd.OutOrStdout(), "License installed for %s. Roll your deployment image to the licensed build to complete the switch.\n", editionTitle(entitledEd))
-		return nil
+		fmt.Fprintf(cmd.OutOrStdout(), "License installed for %s. This server still runs Olivares AI Community: roll your deployment image to the licensed build to complete the switch.\n", editionTitle(entitledEd))
+		return running.problem(cmd)
 	}
+}
+
+// licenseWithoutBuild is the failure of `olivares activate` once the license is in place and the licensed build is not:
+// community is what this server has instead, and why is the cause, whose exit code stays, with what to do.
+func licenseWithoutBuild(edition, community string, why error) error {
+	return fmt.Errorf("the license for %s is installed, but this server still %s: %w", editionTitle(edition), community, why)
+}
+
+// applianceEditionUnit makes the edition installed on Olivares AI Server the one the license earns.
+const applianceEditionUnit = "olivares-edition.service"
+
+// startApplianceUnit, appliancePaidPackageInstalled and applianceUnitJournal are the server's systemd, package
+// database and journal. Tests replace them.
+var (
+	startApplianceUnit = func(ctx context.Context, unit string) error {
+		// #nosec G204 -- fixed systemctl verb and one of two constant unit names
+		said, err := exec.CommandContext(ctx, "systemctl", "start", unit).CombinedOutput()
+		if line := entitledrepo.OneLine(string(said)); err != nil && line != "" {
+			return fmt.Errorf("%w: %s", err, line)
+		}
+		return err
+	}
+	appliancePaidPackageInstalled = func(ctx context.Context) bool {
+		installed, err := isPaidPackageInstalled(ctx, entitledrepo.ManagerDNF)
+		return err == nil && installed
+	}
+	applianceUnitJournal = func(ctx context.Context, unit string, since time.Time) string {
+		// #nosec G204 -- fixed journalctl invocation: one of two constant unit names, the start time as a number
+		out, err := exec.CommandContext(ctx, "journalctl", "--no-pager", "-o", "cat", "-u", unit, fmt.Sprintf("--since=@%d", since.Unix())).Output()
+		if err != nil {
+			return ""
+		}
+		return string(out)
+	}
+)
+
+// applianceStillCommunity is what `olivares activate` says on Olivares AI Server when the edition step ran and left
+// Olivares AI Community installed: why, and the next command. A channel that cannot be read or renewed has its recorded
+// state, the one `olivares license status` prints. A channel that was read and does not give the package yet has none:
+// the step's own last journal line says why.
+func applianceStillCommunity(ctx context.Context, dir, entitledEd string, since time.Time) string {
+	reason, command, then := "", entitledrepo.RetryCommand, entitledrepo.RetryThen
+	if ch := entitledChannelStatus(dir); ch != nil {
+		reason, command, then = ch.Reason, ch.Command, ch.Then
+	} else {
+		reason = applianceUnitSaid(ctx, applianceEditionUnit, since)
+	}
+	if reason == "" {
+		reason = "the edition step gave none here; see `sudo " + entitledrepo.InspectCommand + "`"
+	}
+	return fmt.Sprintf("The license for %s is installed, but this Olivares AI Server still runs Olivares AI Community.\nReason: %s\n%s\nNext step: %s\n",
+		editionTitle(entitledEd), reason, then, command)
+}
+
+// applianceUnitFailed is what `olivares activate` says on Olivares AI Server when unit failed: which edition the server
+// has, why, and the next command. The channel state that this run recorded says why and what to do, as `olivares license
+// status` does. Any other reason is the unit's own last journal line or, without one, what systemctl said.
+func applianceUnitFailed(ctx context.Context, dir, entitledEd, unit string, since time.Time, cause error) error {
+	var exit *exec.ExitError
+	if ctx.Err() != nil || (errors.As(cause, &exit) && exit.ExitCode() < 0) {
+		// Ctrl-C or a closed terminal stopped systemctl, not the unit: systemd goes on with it.
+		return fmt.Errorf("start %s: %w", unit, cause)
+	}
+	has := fmt.Sprintf("The license for %s is installed, but %s failed, and this Olivares AI Server still runs Olivares AI Community.", editionTitle(entitledEd), unit)
+	then, command := "the command finishes the switch; it needs no key.", packageSwitchCommand
+	if appliancePaidPackageInstalled(ctx) {
+		// The edition step can fail after its swap, for example when the product does not start again.
+		has = fmt.Sprintf("%s is installed on this Olivares AI Server, but %s failed.", editionTitle(entitledEd), unit)
+		then, command = "run the command.", entitledrepo.RetryCommand
+	}
+	then = "See `sudo journalctl -u " + unit + "`. When the cause is fixed, " + then
+	reason := applianceUnitSaid(ctx, unit, since)
+	if reason == "" {
+		reason = cause.Error()
+	}
+	if ch := entitledChannelStatus(dir); ch != nil && ch.CheckedAt != nil && !ch.CheckedAt.Before(since.Truncate(time.Second)) {
+		reason, then, command = ch.Reason, ch.Then, ch.Command
+	}
+	return fmt.Errorf("%s\nReason: %s\n%s\nNext step: %s", has, reason, then, command)
+}
+
+// applianceUnitSaid is the last line that the server's helper wrote to the journal of unit since then, or "".
+func applianceUnitSaid(ctx context.Context, unit string, since time.Time) string {
+	said := ""
+	for _, line := range strings.Split(applianceUnitJournal(ctx, unit, since), "\n") {
+		if text, ok := strings.CutPrefix(line, "olivares-entitled-repo: "); ok {
+			said = entitledrepo.OneLine(text)
+		}
+	}
+	return said
 }
 
 // storedActivationToFinish is this server's activation by key, stored by an earlier `olivares activate` or Settings ›
@@ -707,12 +953,10 @@ func runDeactivateCmd(cmd *cobra.Command, args []string, flagDataDir, keyFile st
 			_ = os.Remove(p)
 		}
 	}
-	if _, err := os.Stat("/run/systemd/system"); err == nil && rootManaged {
-		_ = exec.CommandContext(ctx, "systemctl", "reload-or-restart", "olivares").Run()
-	}
+	told := reloadEngine(ctx, kind, dir, rootManaged)
 
 	fmt.Fprintln(cmd.OutOrStdout(), "Activation released: this key can now be activated on another server without using a transfer.")
-	fmt.Fprintln(cmd.OutOrStdout(), "This server now runs with Olivares AI Community features; all stored data remains readable, exportable, and removable.")
+	kept := afterDeactivation(ctx, cmd.OutOrStdout(), dir, told)
 	if s := licenseReleaseSentence(released); s != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), s)
 	}
@@ -723,16 +967,85 @@ func runDeactivateCmd(cmd *cobra.Command, args []string, flagDataDir, keyFile st
 		return exitcode.New(exitcode.Degraded, fmt.Errorf("the activation is released, but the add-ons the license turned on by itself could not be turned off (%w); "+
 			"Olivares AI Community refuses to start while they are on: turn them off with %s", relErr, enterpriseDisableCommand([]string{"full"}, dir)))
 	}
-	return nil
+	return kept
 }
 
-// reloadEngine reloads the engine of a root-managed install after its activation changed: it
-// applies the license and wakes its refresh loop, which installs a renewal held for this server's
-// clock at its start.
-func reloadEngine(ctx context.Context, rootManaged bool) {
-	if _, err := os.Stat("/run/systemd/system"); err == nil && rootManaged {
-		_ = exec.CommandContext(ctx, "systemctl", "reload-or-restart", "olivares").Run()
+// deactivateSettle is how long `olivares deactivate` waits for the running server to apply the release.
+var deactivateSettle = 20 * time.Second
+
+// afterDeactivation says what the running server answers once the activation is released: told, it
+// reads its license again in the background, so it is asked until it answers Community or the wait
+// ends. It returns an error when the server still uses a license.
+func afterDeactivation(ctx context.Context, out io.Writer, dir string, told bool) error {
+	const kept = "All stored data remains readable, exportable, and removable."
+	end := time.Now().Add(deactivateSettle)
+	st, served := servedLicense(ctx, dir)
+	// A server with no administrator yet leaves no credential to ask it with: waiting brings no answer.
+	if _, err := os.Lstat(filepath.Join(dir, localOperatorTokenFile)); errors.Is(err, os.ErrNotExist) {
+		served = false
 	}
+	for told && served && (st == nil || !runsCommunity(st)) && time.Now().Before(end) && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+		st, _ = servedLicense(ctx, dir)
+	}
+	switch {
+	case st == nil:
+		fmt.Fprintln(out, "This command could not ask the running server. If it is running, restart it: until then it can keep the license it has in memory. "+kept)
+		return nil
+	case runsCommunity(st):
+		fmt.Fprintln(out, "This server now runs with Olivares AI Community features; all stored data remains readable, exportable, and removable.")
+		return nil
+	}
+	fmt.Fprintln(out, kept)
+	name := editionTitle(st.LicensedEdition)
+	if st.LicensedEdition == "" {
+		name = "a paid edition this version does not know"
+	}
+	if st.Source == licenseSourceDataDir {
+		return sentence(exitcode.Degraded, "The activation is released, but the running server still answers %s. If Settings › Edition still shows it in a minute, restart the server: until then it keeps the license it has in memory.", name)
+	}
+	return sentence(exitcode.Degraded, "The activation is released, but the running server still answers %s, from another license (%s). Remove that setting where the server starts and restart it.", name, licenseSettingName(st))
+}
+
+func runsCommunity(st *api.LicenseStatus) bool {
+	return st.LicensedEdition == license.EditionCommunity
+}
+
+// licenseSettingName names the setting a server takes its license from, as an operator writes it.
+func licenseSettingName(st *api.LicenseStatus) string {
+	switch st.Source {
+	case licenseSourceFlag:
+		return "--license " + st.SourcePath
+	case licenseSourceEnvPath:
+		return "OLIVARES_LICENSE_PATH=" + st.SourcePath
+	case licenseSourceEnvInline:
+		return "OLIVARES_LICENSE"
+	}
+	return st.Source
+}
+
+// reloadEngine tells the running engine that its activation changed: it applies the license and wakes
+// its refresh loop, which installs a renewal held for this server's clock at its start. A root-managed
+// install is reloaded through systemd; a container, a pod or an archive has no service manager to ask,
+// so its server is signaled. It reports whether an engine was told.
+func reloadEngine(ctx context.Context, kind, dir string, rootManaged bool) bool {
+	if rootManaged {
+		if _, err := os.Stat("/run/systemd/system"); err != nil {
+			return false
+		}
+		return exec.CommandContext(ctx, "systemctl", "reload-or-restart", "olivares").Run() == nil
+	}
+	if os.Getenv(envActivateAtStart) != "" {
+		return false // the server of this container starts after this command
+	}
+	switch kind {
+	case installContainer, installKubernetes, installBinary:
+		return len(signalServer(dir)) > 0
+	}
+	return false
 }
 
 // heldNextStep says what completes an activation whose license waits for this server's clock.
@@ -772,6 +1085,39 @@ func lostAnswerSentence(dir string, err error, again string) string {
 		return " The license service answered, but its answer could not be read, so this server's stored activation may no longer renew. Activate again now with " + again + ": the license service answers again, and this server stores that answer."
 	}
 	return " If the license service received the request, this server's stored activation may no longer renew: activate again with " + again + " once the license service can be reached, and this server stores its answer."
+}
+
+// lostFirstAnswer is what a person needs to know when the answer of this server's first activation did
+// not arrive: the license service may have given this server the license, and this server holds nothing
+// that `olivares deactivate` could release. "" when the request never left or an activation is stored.
+func lostFirstAnswer(dir string, err error, again, portal string) string {
+	if _, ok, rerr := activation.ReadRefreshState(dir); rerr != nil || ok || !activation.Sent(err) {
+		return ""
+	}
+	return " If the license service received the request, it holds the license for this server: run " + again + " again (it answers this server again), or release this server at " + portal + "."
+}
+
+// releaseUnkept gives back an activation the license service made for this server, known to it as fp,
+// and this server did not keep, and says how that ended. It says nothing ("") when this server does hold
+// the activation: then `olivares deactivate` releases it. A state that cannot be read is not taken for an
+// absent one. The identity in OLIVARES_INSTANCE_ID_FILE is not this server's alone: another replica can
+// run on the same activation from its own data directory, so that one is not given back.
+func releaseUnkept(ctx context.Context, client *activation.Client, dir, key, instance, fp, again, portal string) string {
+	st, ok, err := activation.ReadRefreshState(dir)
+	if err == nil && ok && st.InstanceID == instance {
+		return ""
+	}
+	if id, given, _ := instanceIDFromEnv(dir); given && id == fp {
+		return fmt.Sprintf("The license stays active at the license service for every server with the identity in %s: this server did not release it, because another one can be running on it. Once this is solved, run %s again, or release it at %s.", envInstanceIDFile, again, portal)
+	}
+	if err == nil {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), confirmTimeout)
+		defer cancel()
+		if err = client.Deactivate(rctx, activation.DeactivateRequest{Key: key, InstanceID: instance}); err == nil {
+			return "The activation was released at the license service, so the license is free for any server. Once this is solved, run " + again + " again."
+		}
+	}
+	return fmt.Sprintf("The license is still active for this server at the license service: releasing it did not complete (%v). Run %s again (the license service answers this server again), or release this server at %s.", err, again, portal)
 }
 
 // requestLockSentence says why an activation, a deactivation or a license change did not start:

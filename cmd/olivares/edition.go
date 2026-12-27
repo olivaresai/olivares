@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // edition.go is how the CLI answers a Business capability that is not there: one
@@ -103,7 +104,7 @@ func editionRefusal(cmd *cobra.Command) error {
 // paidRefusal is that sentence for the feature called name: a paid command answers it whether
 // its file is built or withheld from the Community export (withheldCommandRefusal).
 func paidRefusal(name string) error {
-	return sentence(exitcode.Edition, "%s is part of Olivares AI Business: %s", name, pricingURL)
+	return sentence(exitcode.Edition, "%s: %s", license.PartOf(name, "Business"), pricingURL)
 }
 
 // businessSentence words errNotInEdition as editionRefusal and returns any other error unchanged.

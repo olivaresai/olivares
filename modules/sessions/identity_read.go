@@ -341,6 +341,7 @@ func (m *Module) AgentScheduledStart(ctx context.Context, tenant model.TenantID,
 	grant := AgentStartGrant{
 		ParentRunRef: rec.String(colRunRef), WorkspaceRef: rec.String(colWorkspaceRef), ProfileRef: rec.String(colRunProfileID),
 		PermissionMode: rec.String(colPermissionMode), Isolation: rec.String(colIsolation), Transport: rec.String(colTransport),
+		Ask: agentStartAskOf(rec),
 	}
 	if grant.secretEnv, err = decodeSecretEnv(rec.String(colRunSecretEnv)); err != nil {
 		return RunLaunchDefaults{}, AgentStartGrant{}, err

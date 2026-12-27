@@ -1707,6 +1707,13 @@
           "error": {
             "type": "string"
           },
+          "failure_reason": {
+            "description": "Machine-readable reason for a failed backup or restore test. unknown_content: the bundle was written and kept without the undeclared data-directory paths listed in unknown_content.",
+            "enum": [
+              "unknown_content"
+            ],
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -1733,7 +1740,21 @@
             "type": "string"
           },
           "status": {
+            "description": "pending, running, completed, or failed. When undeclared data-directory content is found, status is failed with failure_reason=\"unknown_content\" and unknown_content listing the omitted paths; the bundle is still written and kept at bundle_id.",
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed"
+            ],
             "type": "string"
+          },
+          "unknown_content": {
+            "description": "Paths of the data directory that no version of the server declares and that the bundle does not carry (present when failure_reason is unknown_content).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1938,14 +1959,28 @@
           "last_run_error": {
             "type": "string"
           },
+          "last_run_failure_reason": {
+            "description": "Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content).",
+            "enum": [
+              "unknown_content"
+            ],
+            "type": "string"
+          },
           "last_run_status": {
-            "description": "The most recent scheduled run's outcome, so a failing schedule is not a silent gap.",
+            "description": "The most recent scheduled run's outcome, so a failing schedule is not a silent gap. When undeclared data-directory content is found, last_run_status is failed with last_run_failure_reason=\"unknown_content\" and last_run_unknown_content listing the omitted paths while keeping the written bundle.",
             "enum": [
               "running",
               "completed",
               "failed"
             ],
             "type": "string"
+          },
+          "last_run_unknown_content": {
+            "description": "Paths of the data directory omitted from the last scheduled backup bundle because no version of the server declares them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "last_verify": {
             "format": "date-time",
@@ -1958,18 +1993,33 @@
           "last_verify_error": {
             "type": "string"
           },
+          "last_verify_failure_reason": {
+            "description": "Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths).",
+            "enum": [
+              "unknown_content"
+            ],
+            "type": "string"
+          },
           "last_verify_rto_ms": {
             "description": "How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified.",
             "minimum": 0,
             "type": "integer"
           },
           "last_verify_status": {
+            "description": "Outcome of the last scheduled restore test. When the bundle carries undeclared content, last_verify_status is failed with last_verify_failure_reason=\"unknown_content\" and last_verify_unknown_content listing the omitted paths.",
             "enum": [
               "running",
               "completed",
               "failed"
             ],
             "type": "string"
+          },
+          "last_verify_unknown_content": {
+            "description": "Paths of the data directory omitted from the last verified bundle because no version of the server declares them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "local_target": {
             "description": "Managed local backup disk mountpoint; absent uses the original backup directory.",
@@ -2083,6 +2133,33 @@
           "enabled",
           "cron",
           "retain_days"
+        ],
+        "type": "object"
+      },
+      "DatabaseState": {
+        "description": "What the last check of the server's own database file found. The server reads the whole file when it starts and once a day. Absent when it keeps no such file (PostgreSQL).",
+        "properties": {
+          "checked_at": {
+            "description": "When the last check ended; absent while unchecked.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "damage": {
+            "description": "What the check reported. Only on GET /v1/console/health-summary.",
+            "type": "string"
+          },
+          "state": {
+            "description": "unchecked: the file was not read to its end since the server started, so nothing is known about it.",
+            "enum": [
+              "intact",
+              "damaged",
+              "unchecked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -2834,6 +2911,9 @@
             "description": "Roster entries whose live status is running (same criterion as the running field of GET /v1/connectors/health).",
             "type": "integer"
           },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseState"
+          },
           "embedder_kind": {
             "enum": [
               "semantic",
@@ -3389,6 +3469,15 @@
             "description": "Non-secret KEK provider and key identifier",
             "type": "string"
           },
+          "lost": {
+            "description": "Sealer only: the start found its key file empty, cut short or missing while the store keeps values sealed under it, so the sealer is off",
+            "type": "boolean"
+          },
+          "lost_sealed": {
+            "description": "Sealer only, with lost: how many stored values were sealed under the lost key and cannot be opened; -1 when they could not be counted",
+            "minimum": -1,
+            "type": "integer"
+          },
           "origin": {
             "description": "Embedded license-key origin",
             "type": "string"
@@ -3413,8 +3502,13 @@
               "eventing",
               "sso",
               "secret-store",
+              "totp",
               "memory-portability"
             ],
+            "type": "string"
+          },
+          "recover": {
+            "description": "Sealer only, with lost: the command, run on the server with the engine stopped, that starts over with a new key",
             "type": "string"
           },
           "source": {
@@ -4238,6 +4332,18 @@
                 "selected": {
                   "description": "The administrator chose it.",
                   "type": "boolean"
+                },
+                "unavailable_code": {
+                  "description": "Machine-readable reason why this module cannot run on this host (converter_missing or confinement_unavailable). When present, running is false.",
+                  "enum": [
+                    "converter_missing",
+                    "confinement_unavailable"
+                  ],
+                  "type": "string"
+                },
+                "unavailable_reason": {
+                  "description": "Operator explanation of why this module cannot run on this host (for example, the packaged document converter is not installed). When present, running is false.",
+                  "type": "string"
                 }
               },
               "required": [
@@ -4249,6 +4355,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "restart_required": {
+            "description": "The change is saved and applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. No session was stopped.",
+            "type": "boolean"
           },
           "restarting": {
             "description": "The engine is restarting itself to apply the change.",
@@ -4684,6 +4794,9 @@
           "components": {
             "items": {
               "properties": {
+                "database": {
+                  "$ref": "#/components/schemas/DatabaseState"
+                },
                 "embedder_kind": {
                   "enum": [
                     "semantic",
@@ -4706,6 +4819,11 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "open_incidents": {
+                  "description": "The open incidents of what the server watches: the component counts them and names nothing. Absent on the server's own components.",
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "reason": {
                   "type": "string"
@@ -4748,6 +4866,7 @@
             "type": "boolean"
           },
           "status": {
+            "description": "Whether this server works. A component with open_incidents is something the server watches, and is not part of it.",
             "enum": [
               "operational",
               "not_configured",
@@ -4815,7 +4934,7 @@
             "type": "string"
           },
           "password_resettable": {
-            "description": "True when an administrator of this organization may reset the member's password (POST /v1/members/{id}/password): the organization holds the account's credentials and the person does not sign in through single sign-on.",
+            "description": "True when an administrator of this organization may reset the member's password (POST /v1/members/{id}/password): the organization holds the account's credentials and the person does not sign in through single sign-on. For a person whose role the organization's directory gives, only an owner may.",
             "type": "boolean"
           },
           "role": {
@@ -4944,6 +5063,14 @@
         "properties": {
           "sealer_available": {
             "type": "boolean"
+          },
+          "sealer_remedy": {
+            "description": "Why the sealer is off and what to do, when the server knows: its key is lost. Absent otherwise.",
+            "type": "string"
+          },
+          "sealer_remedy_key": {
+            "description": "The stable key of sealer_remedy, as an error's remedy_key: secret_store_key_lost.",
+            "type": "string"
           },
           "secrets": {
             "items": {
@@ -5453,6 +5580,22 @@
           },
           "communication_ready": {
             "type": "boolean"
+          },
+          "database_damaged": {
+            "description": "The last check of the server's own database file found damage: stop the server, keep a copy of the file and restore the last good backup. Absent otherwise.",
+            "type": "boolean"
+          },
+          "document_conversion_unavailable": {
+            "description": "Local document conversion is unavailable on this host: attaching a non-image document answers 422 until olivares-documents is installed or Landlock confinement is available. Absent when document conversion is available.",
+            "type": "boolean"
+          },
+          "document_conversion_unavailable_code": {
+            "description": "Machine-readable reason why document conversion is unavailable (converter_missing or confinement_unavailable). Carries no host path or installation layout. Absent when available.",
+            "enum": [
+              "converter_missing",
+              "confinement_unavailable"
+            ],
+            "type": "string"
           },
           "edition": {
             "type": "string"
@@ -6832,6 +6975,10 @@
             ],
             "type": "string"
           },
+          "only_tenant": {
+            "description": "The installation's only organization, for a superadmin that belongs to none: the one a client works in when nobody named another. Absent when the installation has several organizations or their list cannot be read.",
+            "type": "string"
+          },
           "password_change_required": {
             "description": "Present and true while the account holds a password someone else typed: every other request answers 403 password_change_required until POST /v1/account/password succeeds.",
             "type": "boolean"
@@ -7787,106 +7934,8 @@
                   "properties": {
                     "status": {
                       "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthenticated"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "408": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Request abandoned: the caller went away before the engine answered"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict / setup required"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Rate limited"
-          }
-        },
-        "security": [
-          {}
-        ],
-        "summary": "Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down",
-        "tags": [
-          "health"
-        ],
-        "x-stability": "stable"
-      }
-    },
-    "/readyz": {
-      "get": {
-        "description": "Answers 200 when the store is reachable, this node is the active writer, and, when the install is not yet set up, the first-boot setup read can run. HTTP 200 with setup_required true is an observation that setup can be attempted; POST /v1/setup still rechecks authority. Answers 503 when the store is down, this node is a standby, setup state cannot be observed (setup_required is omitted because it is unknown), first-boot enumeration is not authoritative (setup_blocked), or the setup capability probe fails. A 503 is not ready.",
-        "operationId": "readyz",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "status": {
+                    },
+                    "store": {
                       "type": "string"
                     }
                   },
@@ -7970,7 +8019,111 @@
         "security": [
           {}
         ],
-        "summary": "Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe",
+        "summary": "Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down. It names a damaged database file as readyz does",
+        "tags": [
+          "health"
+        ],
+        "x-stability": "stable"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Answers 200 when the store is reachable, this node is the active writer, and, when the install is not yet set up, the first-boot setup read can run. HTTP 200 with setup_required true is an observation that setup can be attempted; POST /v1/setup still rechecks authority. Answers 503 when the store is down, this node is a standby, setup state cannot be observed (setup_required is omitted because it is unknown), first-boot enumeration is not authoritative (setup_blocked), or the setup capability probe fails. A 503 is not ready.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "store": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Rate limited"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe. The store field says damaged, with HTTP 200, when the last check of the server's own database file found damage",
         "tags": [
           "health"
         ],
@@ -11440,7 +11593,7 @@
                           "type": "boolean"
                         },
                         "reason": {
-                          "description": "\"no-checkpoints\" for the empty case, else the first failure.",
+                          "description": "\"no-checkpoints\" for the empty case, \"checkpoint-key-unavailable\" when the chain is broken and the public half of the off-box key could not be read, else the first failure.",
                           "type": "string"
                         },
                         "status": {
@@ -13875,7 +14028,7 @@
     },
     "/v1/auth/token-exchange": {
       "post": {
-        "description": "Exchanges a subject token for a down-scoped, audience-bound delegated token (RFC 8693): a form in, OAuth JSON out, every answer with Cache-Control: no-store. The caller authenticates as for any route; the authority to down-scope comes from the subject token, which can only yield a lesser token. A browser caller passes subject_token=browser-session to exchange its own cookie session without handing its bearer to JavaScript.",
+        "description": "Exchanges a subject token for a down-scoped, audience-bound delegated token (RFC 8693): a form in, OAuth JSON out, every answer with Cache-Control: no-store. The caller authenticates as for any route; the authority to down-scope comes from the subject token, which can only yield a lesser token. A browser caller passes subject_token=browser-session to exchange its own cookie session without handing its bearer to JavaScript. A person's session exchanged for a token that administers also needs the administrative step-up (403 step_up_required).",
         "operationId": "exchangeToken",
         "requestBody": {
           "content": {
@@ -13924,7 +14077,7 @@
                     "type": "array"
                   },
                   "scope": {
-                    "description": "Space-separated scopes, each no wider than the subject token's.",
+                    "description": "Space-separated scopes, each no wider than the subject token's. Without one the token keeps the subject token's authority; a token that acts as an agent only reads.",
                     "type": "string"
                   },
                   "subject_token": {
@@ -14053,7 +14206,8 @@
                     "error": {
                       "enum": [
                         "access_denied",
-                        "agent_blocked"
+                        "agent_blocked",
+                        "step_up_required"
                       ],
                       "type": "string"
                     },
@@ -14070,7 +14224,7 @@
                 }
               }
             },
-            "description": "The subject or the agent may not be exchanged into this token"
+            "description": "The subject or the agent may not be exchanged into this token, or the person's session needs the administrative step-up before it is exchanged for a token that administers (step_up_required)"
           },
           "408": {
             "content": {
@@ -14134,7 +14288,7 @@
                 }
               }
             },
-            "description": "The store could not be read; try again"
+            "description": "The store, or what the administrative step-up asks, could not be read; try again after Retry-After"
           }
         },
         "security": [
@@ -17222,7 +17376,7 @@
     },
     "/v1/console/connectors/test": {
       "post": {
-        "description": "Tests connectivity for a candidate connector configuration without persisting it.",
+        "description": "Opens a candidate connector with its settings and closes it, without persisting it. A document source is also read, and the answer lists its first documents. No other connector is contacted, so its success means only that its settings are complete.",
         "operationId": "testConnector",
         "requestBody": {
           "content": {
@@ -17367,7 +17521,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Test connectivity for a connector configuration",
+        "summary": "Test the settings of a connector",
         "tags": [
           "console"
         ],
@@ -20753,7 +20907,7 @@
         "x-stability": "stable"
       },
       "put": {
-        "description": "Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs it answers 503 modules_restart_unavailable: the change is saved, applies at the next start, and no session is stopped. A change the running engine cannot follow for any other reason answers the same 503 and restarts nothing. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.",
+        "description": "Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs, or when it cannot restart itself, the change is saved for the next start: the reply says restart_required, and no session is stopped. When a module fails to follow a live change, the answer is 503 modules_restart_unavailable: the change is saved for the next start and nothing restarts. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.",
         "operationId": "selectModules",
         "requestBody": {
           "content": {
@@ -23835,7 +23989,7 @@
         "x-stability": "stable"
       },
       "put": {
-        "description": "Adds a person of the tenant to a group of the operator's own; idempotent. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
+        "description": "Adds a person of the tenant to a group of the operator's own; idempotent; a signed-in person also needs the administrative step-up. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
         "operationId": "addGroupMember",
         "parameters": [
           {
@@ -23962,7 +24116,7 @@
     },
     "/v1/groups/{id}/parent": {
       "put": {
-        "description": "Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409. Operator-only, never SCIM. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
+        "description": "Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409; a signed-in person also needs the administrative step-up to nest a group. Operator-only, never SCIM. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
         "operationId": "setGroupParent",
         "parameters": [
           {
@@ -24125,7 +24279,7 @@
     },
     "/v1/groups/{id}/role": {
       "put": {
-        "description": "Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited. Setting a role is Olivares AI Business: Community answers 403 edition_required and clears a stored mapping only.",
+        "description": "Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited; a signed-in person also needs the administrative step-up. Setting a role is Olivares AI Business: Community answers 403 edition_required and clears a stored mapping only.",
         "operationId": "setGroupRole",
         "parameters": [
           {
@@ -24286,7 +24440,7 @@
     },
     "/v1/groups/{id}/workspace": {
       "put": {
-        "description": "Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin. Membership, role mapping and group hierarchy are unchanged. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
+        "description": "Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin; a signed-in person also needs the administrative step-up to place a group. Membership, role mapping and group hierarchy are unchanged. Olivares AI Business edition: a Community build answers 501 departments_unavailable.",
         "operationId": "setGroupWorkspace",
         "parameters": [
           {
@@ -24958,7 +25112,7 @@
     },
     "/v1/invites/{id}/resend": {
       "post": {
-        "description": "Rotates a pending invitation's secret, voiding the old link, and mails the new link to the invitee (202); with delivery=link the new token comes back once in the response instead. 409 when no mailer is configured and delivery=link is not asked.",
+        "description": "Rotates a pending invitation's secret, voiding the old link, and mails the new link to the invitee (202); with delivery=link the new token comes back once in the response instead, for a caller whose role is at least the invited person's, and owner when the organization's directory gives that person their role (403 role_ceiling otherwise). 409 when no mailer is configured and delivery=link is not asked.",
         "operationId": "resendInvite",
         "parameters": [
           {
@@ -27742,6 +27896,12 @@
                           ],
                           "type": "object"
                         },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
+                        },
                         "state": {
                           "type": "string"
                         }
@@ -29127,6 +29287,12 @@
                             "target_version"
                           ],
                           "type": "object"
+                        },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
                         },
                         "state": {
                           "type": "string"
@@ -31246,6 +31412,12 @@
                           ],
                           "type": "object"
                         },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
+                        },
                         "state": {
                           "type": "string"
                         }
@@ -32524,6 +32696,12 @@
                             "target_version"
                           ],
                           "type": "object"
+                        },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
                         },
                         "state": {
                           "type": "string"
@@ -34011,6 +34189,12 @@
                           ],
                           "type": "object"
                         },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
+                        },
                         "state": {
                           "type": "string"
                         }
@@ -35289,6 +35473,12 @@
                           ],
                           "type": "object"
                         },
+                        "secret_commit": {
+                          "type": "string"
+                        },
+                        "secret_path": {
+                          "type": "string"
+                        },
                         "state": {
                           "type": "string"
                         }
@@ -36342,6 +36532,12 @@
                       ],
                       "type": "object"
                     },
+                    "secret_commit": {
+                      "type": "string"
+                    },
+                    "secret_path": {
+                      "type": "string"
+                    },
                     "state": {
                       "type": "string"
                     }
@@ -36800,6 +36996,12 @@
                       ],
                       "type": "object"
                     },
+                    "secret_commit": {
+                      "type": "string"
+                    },
+                    "secret_path": {
+                      "type": "string"
+                    },
                     "state": {
                       "type": "string"
                     }
@@ -36948,6 +37150,9 @@
                             },
                             "type": "array"
                           },
+                          "closed_by_restart": {
+                            "type": "boolean"
+                          },
                           "consumed": {
                             "type": "boolean"
                           },
@@ -37003,6 +37208,9 @@
                           },
                           "escalated": {
                             "type": "boolean"
+                          },
+                          "escalated_to": {
+                            "type": "string"
                           },
                           "expires_at": {
                             "type": "string"
@@ -37316,6 +37524,9 @@
                       },
                       "type": "array"
                     },
+                    "closed_by_restart": {
+                      "type": "boolean"
+                    },
                     "consumed": {
                       "type": "boolean"
                     },
@@ -37330,6 +37541,9 @@
                     },
                     "escalated": {
                       "type": "boolean"
+                    },
+                    "escalated_to": {
+                      "type": "string"
                     },
                     "expires_at": {
                       "type": "string"
@@ -37850,6 +38064,9 @@
                       },
                       "type": "array"
                     },
+                    "closed_by_restart": {
+                      "type": "boolean"
+                    },
                     "consumed": {
                       "type": "boolean"
                     },
@@ -37905,6 +38122,9 @@
                     },
                     "escalated": {
                       "type": "boolean"
+                    },
+                    "escalated_to": {
+                      "type": "string"
                     },
                     "expires_at": {
                       "type": "string"
@@ -38170,6 +38390,9 @@
                       },
                       "type": "array"
                     },
+                    "closed_by_restart": {
+                      "type": "boolean"
+                    },
                     "consumed": {
                       "type": "boolean"
                     },
@@ -38184,6 +38407,9 @@
                     },
                     "escalated": {
                       "type": "boolean"
+                    },
+                    "escalated_to": {
+                      "type": "string"
                     },
                     "expires_at": {
                       "type": "string"
@@ -38821,6 +39047,9 @@
                       },
                       "type": "array"
                     },
+                    "closed_by_restart": {
+                      "type": "boolean"
+                    },
                     "consumed": {
                       "type": "boolean"
                     },
@@ -38835,6 +39064,9 @@
                     },
                     "escalated": {
                       "type": "boolean"
+                    },
+                    "escalated_to": {
+                      "type": "string"
                     },
                     "expires_at": {
                       "type": "string"
@@ -39064,6 +39296,53 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Only the accounts of this execution environment.",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the accounts of this tool.",
+            "in": "query",
+            "name": "driver",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the accounts in this state; absent lists every state.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -39154,6 +39433,9 @@
                             },
                             "type": "object"
                           },
+                          "login_present": {
+                            "type": "boolean"
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -39176,6 +39458,9 @@
                             "type": "string"
                           },
                           "provider_record_ref": {
+                            "type": "string"
+                          },
+                          "provider_state": {
                             "type": "string"
                           },
                           "release_ref": {
@@ -39386,6 +39671,26 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -39476,6 +39781,9 @@
                             },
                             "type": "object"
                           },
+                          "login_present": {
+                            "type": "boolean"
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -39498,6 +39806,9 @@
                             "type": "string"
                           },
                           "provider_record_ref": {
+                            "type": "string"
+                          },
+                          "provider_state": {
                             "type": "string"
                           },
                           "release_ref": {
@@ -39833,6 +40144,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -39855,6 +40169,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -40036,6 +40353,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -40058,6 +40378,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -40359,6 +40682,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -40381,6 +40707,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -42087,6 +42416,9 @@
                       },
                       "type": "object"
                     },
+                    "login_present": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -42109,6 +42441,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "release_ref": {
@@ -42518,6 +42853,35 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Only the profiles in this state; absent lists every state.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -42602,6 +42966,9 @@
                             "type": "string"
                           },
                           "provider_record_ref": {
+                            "type": "string"
+                          },
+                          "provider_state": {
                             "type": "string"
                           },
                           "retired_at": {
@@ -42818,7 +43185,7 @@
         "x-stability": "stable"
       },
       "post": {
-        "description": "Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.",
+        "description": "Registers a provider profile on this node. Without config_home and user_home the server makes the profile's own homes; only an administrator of the organization names them, and named homes are validated on the server and must already exist.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -42854,8 +43221,7 @@
                     ]
                   },
                   "config_home": {
-                    "description": "Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored.",
-                    "minLength": 1,
+                    "description": "Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored. Only an administrator of the organization names it (403 otherwise). Leave it and user_home out, or both empty, and the server makes the profile's own.",
                     "type": "string"
                   },
                   "display_name": {
@@ -43038,15 +43404,12 @@
                     ]
                   },
                   "user_home": {
-                    "description": "Absolute path used as HOME for the launched process; validated like config_home.",
-                    "minLength": 1,
+                    "description": "Absolute path used as HOME for the launched process; named and validated like config_home, and with it.",
                     "type": "string"
                   }
                 },
                 "required": [
-                  "driver",
-                  "config_home",
-                  "user_home"
+                  "driver"
                 ],
                 "type": "object"
               }
@@ -43126,6 +43489,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "retired_at": {
@@ -43328,7 +43694,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.",
+        "summary": "Registers a provider profile on this node.",
         "x-olivares-request-body-disposition": "schema-published",
         "x-required-permission": "sessions:profile:write",
         "x-stability": "stable"
@@ -43668,6 +44034,9 @@
                           "type": "string"
                         },
                         "provider_record_ref": {
+                          "type": "string"
+                        },
+                        "provider_state": {
                           "type": "string"
                         },
                         "retired_at": {
@@ -44042,6 +44411,9 @@
                         "provider_record_ref": {
                           "type": "string"
                         },
+                        "provider_state": {
+                          "type": "string"
+                        },
                         "retired_at": {
                           "type": "string"
                         },
@@ -44382,6 +44754,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "retired_at": {
@@ -44986,6 +45361,9 @@
                       "type": "string"
                     },
                     "provider_record_ref": {
+                      "type": "string"
+                    },
+                    "provider_state": {
                       "type": "string"
                     },
                     "retired_at": {
@@ -46462,6 +46840,9 @@
                     "provider_record_ref": {
                       "type": "string"
                     },
+                    "provider_state": {
+                      "type": "string"
+                    },
                     "retired_at": {
                       "type": "string"
                     },
@@ -46820,6 +47201,9 @@
                             },
                             "type": "array"
                           },
+                          "open_to_everyone": {
+                            "type": "boolean"
+                          },
                           "own": {
                             "type": "boolean"
                           },
@@ -47074,7 +47458,7 @@
                     "type": "string"
                   },
                   "organization": {
-                    "description": "True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the caller's own.",
+                    "description": "True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Shared with everyone on the server by default unless shared is set false. Absent or false, the key is the caller's own.",
                     "type": "boolean"
                   },
                   "service": {
@@ -47082,6 +47466,17 @@
                       {
                         "description": "Optional immutable vendor preset: a ref from GET /provider-presets. A preset fixes the kind and the vendor's documented endpoint, so base_url may be omitted or must equal it; an unknown ref is refused with the valid refs. deepseek registers the governed inference service, which no tool session uses. Empty/null keeps the provider's normal endpoint and discovery.",
                         "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shared": {
+                    "anyOf": [
+                      {
+                        "description": "Optional for organization providers (default true when organization is true). Set false to create an organization provider closed to non-administrators with no open window. Setting true on a personal provider is refused with 409.",
+                        "type": "boolean"
                       },
                       {
                         "type": "null"
@@ -47174,6 +47569,9 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "open_to_everyone": {
+                      "type": "boolean"
                     },
                     "own": {
                       "type": "boolean"
@@ -47427,6 +47825,9 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "open_to_everyone": {
+                      "type": "boolean"
                     },
                     "own": {
                       "type": "boolean"
@@ -47762,6 +48163,9 @@
                       },
                       "type": "array"
                     },
+                    "open_to_everyone": {
+                      "type": "boolean"
+                    },
                     "own": {
                       "type": "boolean"
                     },
@@ -48015,6 +48419,9 @@
                       },
                       "type": "array"
                     },
+                    "open_to_everyone": {
+                      "type": "boolean"
+                    },
                     "own": {
                       "type": "boolean"
                     },
@@ -48190,6 +48597,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "true also sends the provider's default model a few small requests to see what it can do. Only a self-hosted openai_compatible provider without a vendor preset takes it.",
+            "in": "query",
+            "name": "deep",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -48267,6 +48683,9 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "open_to_everyone": {
+                      "type": "boolean"
                     },
                     "own": {
                       "type": "boolean"
@@ -48489,6 +48908,42 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Only the sessions in this state.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the sessions on this provider profile.",
+            "in": "query",
+            "name": "provider_profile_ref",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the session that runs this observed session.",
+            "in": "query",
+            "name": "live_ref",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the sessions with no provider profile that recorded this external session id.",
+            "in": "query",
+            "name": "claude_session_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -48580,6 +49035,9 @@
                             "type": "object"
                           },
                           "archived_at": {
+                            "type": "string"
+                          },
+                          "audit_target_id": {
                             "type": "string"
                           },
                           "authz_workspace_id": {
@@ -49183,6 +49641,21 @@
                           "started_at": {
                             "type": "string"
                           },
+                          "started_by_schedule": {
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "schedule_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "schedule_id"
+                            ],
+                            "type": "object"
+                          },
                           "state": {
                             "description": "The run's derived lifecycle state.",
                             "type": "string"
@@ -49438,7 +49911,7 @@
                       "credentials": {
                         "anyOf": [
                           {
-                            "description": "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH agent socket, a database proxy or a local reverse proxy that the engine holds, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.",
+                            "description": "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH gateway, a database proxy or an API proxy that the engine holds and this session alone reaches, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.",
                             "items": {
                               "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
                               "type": "string"
@@ -49867,6 +50340,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -50467,6 +50943,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -50672,6 +51163,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -51272,6 +51766,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -51747,6 +52256,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -52347,6 +52859,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -53277,6 +53804,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The record to start from.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most lines the page holds; a larger value is treated as the maximum.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -53432,6 +53981,37 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "The subagent that made the call. Omit for the session's own.",
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The byte of the result the page starts at.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most bytes of the result the page holds; a larger value is treated as the maximum.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 65536,
+              "maximum": 1048576,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -53696,6 +54276,9 @@
                       "type": "object"
                     },
                     "archived_at": {
+                      "type": "string"
+                    },
+                    "audit_target_id": {
                       "type": "string"
                     },
                     "authz_workspace_id": {
@@ -54298,6 +54881,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -54611,6 +55209,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -55212,6 +55813,21 @@
                     "started_at": {
                       "type": "string"
                     },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
+                    },
                     "state": {
                       "description": "The run's derived lifecycle state.",
                       "type": "string"
@@ -55442,6 +56058,48 @@
             "name": "ref",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Resume from this output sequence number.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start with at most this many of the newest buffered frames; ignored with from or before.",
+            "in": "query",
+            "name": "tail",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read the buffered frames before this sequence number.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1 sends the conversation before the buffered output first, for a tool that keeps one.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1"
+              ],
               "type": "string"
             }
           }
@@ -56120,6 +56778,52 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The file, relative to the session's folder.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "HEAD answers the text the repository's HEAD holds for the file. Omit for the file as it is now; not accepted with turn.",
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "enum": [
+                "HEAD"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the file as this turn of the session kept it; side is required with it.",
+            "in": "query",
+            "name": "turn",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "With turn: the file at the turn's start, at its end, or as it is now.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "enum": [
+                "start",
+                "end",
+                "current"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -56715,6 +57419,16 @@
             },
             "description": "Too many files differ to rewind here"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or session (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -56724,6 +57438,16 @@
               }
             },
             "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "legal-hold check unavailable; nothing was changed (legal_hold_unavailable)"
           }
         },
         "security": [
@@ -56866,6 +57590,9 @@
                       "type": "object"
                     },
                     "archived_at": {
+                      "type": "string"
+                    },
+                    "audit_target_id": {
                       "type": "string"
                     },
                     "authz_workspace_id": {
@@ -57468,6 +58195,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -58082,6 +58824,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The file, relative to the repository's top folder.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -58516,6 +59268,17 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -59169,6 +59932,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -59197,7 +59970,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -59232,6 +60005,15 @@
             "in": "path",
             "name": "ref",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -59384,6 +60166,15 @@
             "in": "path",
             "name": "ref",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -59827,6 +60618,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -59855,7 +60656,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60027,6 +60828,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60055,7 +60866,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60227,6 +61038,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60255,7 +61076,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60403,6 +61224,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60431,7 +61262,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60579,6 +61410,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60607,7 +61448,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60750,6 +61591,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60778,7 +61629,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -60959,6 +61810,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -60987,7 +61848,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -61135,6 +61996,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -61163,7 +62034,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -61365,6 +62236,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -61393,7 +62274,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -61595,6 +62476,16 @@
             },
             "description": "unsupported isolation or Git output limit exceeded"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or the host lacks confinement required for a held folder (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -61623,7 +62514,7 @@
                 }
               }
             },
-            "description": "session confinement, Git, policy or store is unavailable"
+            "description": "session confinement, Git, legal-hold check (legal_hold_unavailable), policy or store is unavailable"
           }
         },
         "security": [
@@ -61897,6 +62788,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -62429,6 +63323,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "type": "string"
@@ -62601,6 +63510,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -63133,6 +64045,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "type": "string"
@@ -63717,6 +64644,9 @@
                       "type": "object"
                     },
                     "archived_at": {
+                      "type": "string"
+                    },
+                    "audit_target_id": {
                       "type": "string"
                     },
                     "authz_workspace_id": {
@@ -64319,6 +65249,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -64971,6 +65916,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -65571,6 +66519,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -65907,6 +66870,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -66507,6 +67473,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -67146,6 +68127,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -67746,6 +68730,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -69644,6 +70643,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "When 1 or true on a tool without native mid-turn steer, cleanly interrupt the active turn first and immediately send the queued message.",
+            "in": "query",
+            "name": "interrupt",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1",
+                "true"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -69890,6 +70902,9 @@
                       "type": "object"
                     },
                     "archived_at": {
+                      "type": "string"
+                    },
+                    "audit_target_id": {
                       "type": "string"
                     },
                     "authz_workspace_id": {
@@ -70492,6 +71507,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -71140,6 +72170,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -71740,6 +72773,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -72113,6 +73161,9 @@
                     "archived_at": {
                       "type": "string"
                     },
+                    "audit_target_id": {
+                      "type": "string"
+                    },
                     "authz_workspace_id": {
                       "type": "string"
                     },
@@ -72713,6 +73764,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -73237,6 +74303,16 @@
             },
             "description": "conflict / setup required"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder and this host or remote node cannot keep it read-only (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -73246,6 +74322,16 @@
               }
             },
             "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable)"
           }
         },
         "security": [
@@ -73749,6 +74835,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Resume from this output offset.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -73974,6 +75070,9 @@
                       "type": "object"
                     },
                     "archived_at": {
+                      "type": "string"
+                    },
+                    "audit_target_id": {
                       "type": "string"
                     },
                     "authz_workspace_id": {
@@ -74576,6 +75675,21 @@
                     },
                     "started_at": {
                       "type": "string"
+                    },
+                    "started_by_schedule": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "schedule_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "schedule_id"
+                      ],
+                      "type": "object"
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
@@ -75116,6 +76230,24 @@
             "description": "Opaque cursor returned by the previous page; used only with pagination=cursor.",
             "in": "query",
             "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the folder registered at this absolute path.",
+            "in": "query",
+            "name": "root_path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the folders in this state.",
+            "in": "query",
+            "name": "state",
             "required": false,
             "schema": {
               "type": "string"
@@ -76616,6 +77748,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The file or directory to delete, relative to the folder's root.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "true deletes a directory with everything in it; without it a directory that is not empty is refused.",
+            "in": "query",
+            "name": "recursive",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -76753,6 +77904,35 @@
             "in": "path",
             "name": "ref",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The directory to list, relative to the folder's root. Omit for the root itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size; default and maximum follow the store's list contract.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -76929,6 +78109,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "A file or directory to put in the zip, relative to the folder's root. Repeat it for each one.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
           }
         ],
         "responses": {
@@ -77065,6 +78259,16 @@
             "name": "ref",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The directory to make, relative to the folder's root.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -77383,6 +78587,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The file to read, relative to the folder's root.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "HEAD answers the content the repository's HEAD holds for the file. Omit for the file as it is now.",
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "enum": [
+                "HEAD"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -77552,6 +78778,16 @@
             "name": "ref",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file to write, relative to the folder's root.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -77981,6 +79217,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The file or directory, relative to the folder's root. Omit for the root itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -78129,6 +79374,15 @@
             "in": "path",
             "name": "ref",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -78281,6 +79535,15 @@
             "in": "path",
             "name": "ref",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The repository: a directory inside the folder, relative to it or from the server's root. Omit for the folder itself.",
+            "in": "query",
+            "name": "path",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -80261,6 +81524,16 @@
             },
             "description": "conflict / setup required"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder or person (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -80270,6 +81543,16 @@
               }
             },
             "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable)"
           }
         },
         "security": [
@@ -80608,6 +81891,16 @@
             },
             "description": "conflict / setup required"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "a legal hold covers the folder and this host or remote node cannot keep it read-only (legal_hold)"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -80617,6 +81910,16 @@
               }
             },
             "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "legal-hold check unavailable; nothing was opened in this folder (legal_hold_unavailable)"
           }
         },
         "security": [
@@ -81119,6 +82422,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Resume from this output offset.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -81756,7 +83069,7 @@
     },
     "/v1/members/{id}/password": {
       "post": {
-        "description": "Sets a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password; 409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold and cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; it needs a person's session with the administrative step-up, never an API token.",
+        "description": "Sets a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password; 409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold and cannot_reset_own_password for the caller's own; 403 when the member outranks the caller, when the organization's directory gives them their role and the caller is no owner, and when the caller is confined to a workspace; 404 when the id is not a member; it needs a person's session with the administrative step-up, never an API token.",
         "operationId": "resetMemberPassword",
         "parameters": [
           {
@@ -82283,7 +83596,7 @@
     },
     "/v1/memberships": {
       "post": {
-        "description": "Grants one user a role in a tenant.",
+        "description": "Grants one user a role in a tenant. When it makes a member an owner, the link of an invitation they have not accepted and a password they were given and have not replaced stop working: an owner sends the invitation again (POST /v1/invites/{id}/resend) or sets a new password (POST /v1/members/{id}/password). The same happens when a group makes them an owner.",
         "operationId": "grantMembership",
         "requestBody": {
           "content": {
@@ -82416,7 +83729,7 @@
     },
     "/v1/onboard": {
       "post": {
-        "description": "Creates-or-reuses an account and grants its tenant membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once for a link shown on the screen. An account this organization created and removed is re-admitted with the credential chosen (an initial password replaces its own; an invitation only when it has no sign-in of its own). Mode password refuses, writing nothing, a person on single sign-on (409 sso_account) and any member (409 account_has_own_credentials or already_member). Another account that is no member answers 202 consent_required and writes nothing.",
+        "description": "Creates-or-reuses an account and grants its membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once. An account this organization created and removed is re-admitted (a password replaces its own; an invitation only if it has no sign-in); one of its directory needs an owner, except by email (403 role_ceiling); a superadmin also re-admits one the deployment created that no organization has. Mode password refuses single sign-on people (409 sso_account) and members (409 account_has_own_credentials, already_member). Any other account answers 202 consent_required. Neither writes.",
         "operationId": "onboardMember",
         "parameters": [
           {
@@ -82704,6 +84017,7 @@
                 "schema": {
                   "properties": {
                     "audit": {
+                      "description": "The ledger's state; null when its chain is intact and its checkpoints could not be verified, because the public half of the off-box key that signs them could not be read from its key service.",
                       "properties": {
                         "chain_ok": {
                           "type": "boolean"
@@ -82742,7 +84056,10 @@
                         "latest_attested_seq",
                         "ok"
                       ],
-                      "type": "object"
+                      "type": [
+                        "object",
+                        "null"
+                      ]
                     },
                     "confinement": {
                       "anyOf": [
@@ -82818,6 +84135,63 @@
                             "launches_refused": {
                               "description": "A native session must be confined to its folder and this host has no Landlock, so its launch is refused.",
                               "type": "boolean"
+                            },
+                            "mounts": {
+                              "description": "The read-only mounts that keep a native session from changing what it may not write, as the engine found them when it started.",
+                              "properties": {
+                                "reason": {
+                                  "description": "What the engine met; empty when given or unknown.",
+                                  "type": "string"
+                                },
+                                "remedy": {
+                                  "description": "The setting of this deployment that allows them; empty when given or unknown.",
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "description": "unknown: the engine has not checked; given: every session has them; refused: this host refuses them; with one person sessions start with Landlock alone keeping them from what they may not write, and with two or more they are not started; unanswered: the engine could not try them, and a session starts once a launch can.",
+                                  "enum": [
+                                    "unknown",
+                                    "given",
+                                    "refused",
+                                    "unanswered"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "remedy",
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            "process_view": {
+                              "description": "The view of only its own processes a native session gets, as the engine last found it on this node. Where this host refuses it, a server of two or more people starts no session, terminal or SFTP session.",
+                              "properties": {
+                                "reason": {
+                                  "description": "What the engine met; empty when given or unknown.",
+                                  "type": "string"
+                                },
+                                "remedy": {
+                                  "description": "The setting of this deployment that allows it; empty when given or unknown.",
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "description": "unknown: the engine has not checked; given: from two people on, each session sees only its own processes; refused: this host refuses it.",
+                                  "enum": [
+                                    "unknown",
+                                    "given",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "remedy",
+                                "state"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
@@ -82825,7 +84199,9 @@
                             "ceilings",
                             "default",
                             "folder",
-                            "launches_refused"
+                            "launches_refused",
+                            "mounts",
+                            "process_view"
                           ],
                           "type": "object"
                         },
@@ -86419,7 +87795,7 @@
         "x-stability": "stable"
       },
       "post": {
-        "description": "Issues one API token. The secret is returned once, at issue time, and is never readable again.",
+        "description": "Issues one API token. The secret is returned once, at issue time, and is never readable again. A signed-in person also needs the administrative step-up for a token that administers: admin, owner or superadmin, or any role when a grant lets them administer.",
         "operationId": "issueToken",
         "requestBody": {
           "content": {
@@ -86656,7 +88032,7 @@
     },
     "/v1/tokens/{id}/rotate": {
       "post": {
-        "description": "Issues a new token with the same specification and revokes the old one in the same step. The new secret is returned once.",
+        "description": "Issues a new token with the same specification and revokes the old one in the same step. The new secret is returned once. A signed-in person also needs the administrative step-up for a token that administers: admin, owner or superadmin, or any role when a grant lets them administer.",
         "operationId": "rotateToken",
         "parameters": [
           {

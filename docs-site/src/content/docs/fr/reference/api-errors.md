@@ -15,10 +15,20 @@ Un échec REST répond avec le schéma `Error` de `/openapi.json` :
 - `message` est écrit pour une personne.
 - `remedy` est facultatif. Lorsqu’une personne peut agir sur l’échec, il nomme la prochaine étape.
   C’est un texte fixe choisi par le code seul, de sorte qu’il ne répète jamais ce que l’échec
-  portait. Un code qui n’a rien à ajouter l’omet. Un code distingue deux cas par sa remédiation :
-  `role_ceiling` répond à un rôle attribué au-dessus du sien avec la remédiation du tableau, et à
-  un acte sur une personne dont le rôle est au-dessus du sien (un rôle inférieur, son retrait, son
-  mot de passe, ses connexions) avec `remedy_key` `role_ceiling_person_above`.
+  portait. Un code qui n’a rien à ajouter l’omet. Deux codes distinguent des cas par leur
+  remédiation. `role_ceiling` répond à un rôle attribué au-dessus du sien avec la remédiation du
+  tableau, et à un acte sur une personne dont le rôle est au-dessus du sien (un rôle inférieur, son
+  retrait, son mot de passe, ses connexions, un nouveau lien de son invitation) avec `remedy_key`
+  `role_ceiling_person_above`. Un acte sur un groupe qui donne un rôle au-dessus du sien (en
+  retirer une personne, changer ou effacer son rôle, le supprimer) porte `remedy_key`
+  `role_ceiling_group_above`. Si la synchronisation de l’annuaire d’Olivares AI Business donne
+  son rôle à une personne, un nouveau mot de passe ou un lien vers son compte exige un
+  propriétaire de l’organisation : tout autre administrateur reçoit `remedy_key`
+  `role_ceiling_directory`.
+  `forbidden`, sans remédiation dans le tableau, en porte une lorsque le proxy inverse placé devant
+  le serveur a bloqué une requête de la console : `remedy_key` `proxy_not_trusted` si le serveur ne
+  fait pas confiance à ce proxy, et `proxy_address_missing` si le proxy ne transmet pas l’adresse
+  ouverte par le navigateur. Le journal du serveur indique l’adresse du proxy ; la réponse, non.
 - `edition` figure dans un refus d’édition (`edition_required`, `business_required` et les autres
   codes qui envoient une personne vers une édition) : l’édition qui comprend ce qui a été refusé,
   `engineer`, `business` ou `enterprise`. Avec `edition_required`, `capability` est la clé stable de
@@ -65,6 +75,7 @@ sont pas traduits ici.
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -75,6 +86,8 @@ sont pas traduits ici.
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -90,6 +103,7 @@ sont pas traduits ici.
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -136,6 +150,7 @@ sont pas traduits ici.
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -209,6 +224,7 @@ sont pas traduits ici.
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -266,9 +282,11 @@ sont pas traduits ici.
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -342,6 +360,8 @@ sont pas traduits ici.
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

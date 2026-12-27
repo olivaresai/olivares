@@ -382,14 +382,15 @@ func gitpublishFollow(intentID string) string {
 }
 
 func newGitpublishPushCmd(client datalaneClient) *cobra.Command {
-	var operationID, ref, commit, tree, expectedOld, acknowledge string
+	var operationID, ref, commit, tree, expectedOld, acknowledge, sessionRun string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "push <target-id>",
 		Short:       "Push one exact commit to a branch under the target's prefix",
 		Long: "Push one exact commit to a leased branch under the target's push prefix, as the\n" +
 			"target's approved credential. The default branch and protected branches are refused\n" +
-			"by name; a CI-file change is refused. An empty --expected-old leases an absent branch.",
+			"by name; a CI-file change is refused. An empty --expected-old leases an absent branch.\n" +
+			"With --session-run the server takes the commit from that session's folder first.",
 		Example: "  olivares gitpublish push gpt_1 --operation-id run-7 --ref refs/heads/agent/run-7 \\\n" +
 			"    --commit 0123abcd... --tree 4567ef89...",
 		Args: cobra.ExactArgs(1),
@@ -408,7 +409,8 @@ func newGitpublishPushCmd(client datalaneClient) *cobra.Command {
 				Commit            string `json:"commit"`
 				Tree              string `json:"tree"`
 				AcknowledgeIntent string `json:"acknowledge_intent,omitempty"`
-			}{OperationID: operationID, Ref: ref, ExpectedOld: expectedOld, Commit: commit, Tree: tree, AcknowledgeIntent: acknowledge},
+				SessionRun        string `json:"session_run,omitempty"`
+			}{OperationID: operationID, Ref: ref, ExpectedOld: expectedOld, Commit: commit, Tree: tree, AcknowledgeIntent: acknowledge, SessionRun: sessionRun},
 				gitpublishRecovery(operationID))
 			if err != nil {
 				return err
@@ -421,6 +423,7 @@ func newGitpublishPushCmd(client datalaneClient) *cobra.Command {
 	cmd.Flags().StringVar(&commit, "commit", "", "exact commit sha to publish")
 	cmd.Flags().StringVar(&tree, "tree", "", "the commit's tree sha, checked in the server repository")
 	cmd.Flags().StringVar(&expectedOld, "expected-old", "", "the branch's expected current sha; empty leases an absent branch")
+	cmd.Flags().StringVar(&sessionRun, "session-run", "", "id of the session run whose folder holds the commit")
 	cmd.Flags().StringVar(&acknowledge, "acknowledge-intent", "", "id of an abandoned intent that holds this scope (target administration at AAL3)")
 	return cmd
 }

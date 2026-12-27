@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -141,6 +142,36 @@ func TestADriverRefusalLogsTheToolsOwnError(t *testing.T) {
 			}
 			if !strings.Contains(buf.String(), "database is locked") {
 				t.Fatalf("the log line lacks the tool's own error: %s", buf.String())
+			}
+		}
+	})
+}
+
+// An ACP tool answers a failure of its own with the message «Internal error» and says what
+// failed in the error's data. The log line kept the message alone, so nobody could read why a
+// session did not start (Antigravity 1.5.0, whose answer this is).
+func TestARefusedHandshakeLogsTheReasonInTheErrorsData(t *testing.T) {
+	bothStores(t, func(t *testing.T) {
+		t.Parallel()
+		m, _, _, _ := newRuntimeHarness(t)
+		lr := &liveRun{runRef: "r-data", finalizedCh: make(chan struct{})}
+		for name, tc := range map[string]struct{ data, want string }{
+			"details":    {`{"details":"Could not find default localharness binary."}`, "Internal error: Could not find default localharness binary."},
+			"reason":     {`{"reason":"no license","code":7}`, "Internal error: no license"},
+			"a text":     {`"the store is locked"`, "Internal error: the store is locked"},
+			"a secret":   {`{"details":"refused with Bearer sk-live-abcdef0123456789"}`, "Internal error: refused with"},
+			"no reason":  {`{"code":7}`, "Internal error"},
+			"no data":    {``, "Internal error"},
+			"not a text": {`{"details":["a"]}`, "Internal error"},
+		} {
+			buf := &lockedBuffer{}
+			m.log = slog.New(slog.NewTextHandler(buf, nil))
+			err := m.endHandshake(lr, acpHandshakeErr("session/new", &rpcError{Code: -32603, Message: "Internal error", Data: json.RawMessage(tc.data)}), "driver_handshake_failed")
+			if err == nil || strings.Contains(err.Error(), "Internal error") {
+				t.Errorf("%s: the person reads %v", name, err)
+			}
+			if !strings.Contains(buf.String(), tc.want) || strings.Contains(buf.String(), "sk-live-abcdef0123456789") {
+				t.Errorf("%s: the log line is %s, want %q in it", name, buf.String(), tc.want)
 			}
 		}
 	})

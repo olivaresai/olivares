@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -33,6 +34,7 @@ import (
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -49,6 +51,7 @@ type DRConfig struct {
 	// Appliance enables first-boot recovery custody and unattended backup defaults.
 	Appliance        bool
 	EngineKind       string
+	Edition          string
 	BackupDir        string
 	PostgresSnapshot func(context.Context, string) (DRBackupSnapshot, error)
 	// PostgresRestore restores only a separate empty db-init target; it never replaces live custody.
@@ -67,6 +70,13 @@ type DRConfig struct {
 	// server the bundle was made on, the files it lacks; elsewhere only the trust document) and
 	// returns what it says about it; nil restores none. It never fails the restore.
 	RestoreLicense func(work string, m *dr.Manifest, cipher *dr.KeyCipher) string
+	// NotCarried returns, one line each, what an older version left out of the bundle without
+	// saying so, for the notes of a completed restore; nil says nothing.
+	NotCarried func(m *dr.Manifest) []string
+	// CheckAuditKey refuses a restore after which this server would sign and verify the ledger
+	// under another audit key than the bundle's: an operator's key configured here takes the
+	// place of the restored file. Nil checks nothing.
+	CheckAuditKey func(m *dr.Manifest) error
 	// Getenv reads the effective sealer overrides used by the engine at boot.
 	// Nil uses the process environment for standalone API compositions.
 	Getenv func(string) string
@@ -82,8 +92,10 @@ type DRConfig struct {
 	// directory's sign-ins and homes and the registered folders, read from the
 	// snapshot path it is given, each file that holds a stored secret value carried as a masked
 	// copy. It reports how many stored values it read to mask them, which the backup's one
-	// ledger entry records (a count, never a name or a value). Nil carries none.
-	TreeSources func(ctx context.Context, snapshot string) (sources []dr.TreeSource, left []dr.NotIncluded, masking dr.Masking, err error)
+	// ledger entry records (a count, never a name or a value). keys and license are what this
+	// backup sealed, so every other file of the data directory is named as left out or unknown.
+	// Nil carries none.
+	TreeSources func(ctx context.Context, snapshot string, keys []dr.KeyRef, license *dr.LicenseCustody) (sources []dr.TreeSource, left []dr.NotIncluded, masking dr.Masking, err error)
 	// HostTrees lists host files outside the data directory that a backup carries, such
 	// as the network folders' mount units, copied by the composition into scratch, a
 	// directory the backup removes once the bundle is written. Nil carries none.
@@ -150,9 +162,14 @@ type drSchedule struct {
 	NextRun          string  `json:"next_run,omitempty"`
 	// LastRunStatus/LastRunError record the outcome of the most recent SCHEDULED
 	// run ("completed"/"failed"), so the console shows a failing schedule honestly
-	// instead of a silent gap in the backup directory.
-	LastRunStatus string `json:"last_run_status,omitempty"`
-	LastRunError  string `json:"last_run_error,omitempty"`
+	// instead of a silent gap in the backup directory. When undeclared data-dir
+	// content was present, LastRunStatus is "failed", LastRunFailureReason is
+	// "unknown_content", and LastRunUnknownContent lists the omitted paths while
+	// keeping the written bundle.
+	LastRunStatus         string   `json:"last_run_status,omitempty"`
+	LastRunError          string   `json:"last_run_error,omitempty"`
+	LastRunFailureReason  string   `json:"last_run_failure_reason,omitempty"`
+	LastRunUnknownContent []string `json:"last_run_unknown_content,omitempty"`
 	// OffsiteLock is the offsite bucket's S3 Object Lock as the last scheduled copy
 	// read it: "compliance", "governance", "no_default" (Object Lock without a
 	// default retention), "none" or "unknown" (not readable). The engine's puts
@@ -538,23 +555,27 @@ type drScheduleRequest struct {
 
 	// Accept read-modify-write round trips, but ignore server-owned fields.
 	// A client must not choose an earlier disarm instant or another requester.
-	IgnoredDisarmAt         string  `json:"dual_control_disarm_effective_at"`
-	IgnoredDisarmBy         string  `json:"dual_control_disarm_requested_by"`
-	IgnoredLastRun          string  `json:"last_run"`
-	IgnoredNextRun          string  `json:"next_run"`
-	IgnoredLastRunStatus    string  `json:"last_run_status"`
-	IgnoredLastRunError     string  `json:"last_run_error"`
-	IgnoredOffsiteLock      string  `json:"offsite_lock"`
-	IgnoredLastVerify       string  `json:"last_verify"`
-	IgnoredLastVerifyStatus string  `json:"last_verify_status"`
-	IgnoredLastVerifyError  string  `json:"last_verify_error"`
-	IgnoredLastBackup       string  `json:"last_backup"`
-	IgnoredBackupAge        *int64  `json:"backup_age_seconds"`
-	IgnoredRPOExceeded      *bool   `json:"rpo_exceeded"`
-	IgnoredRTOExceeded      *bool   `json:"rto_exceeded"`
-	IgnoredLastVerifyRTO    int64   `json:"last_verify_rto_ms"`
-	IgnoredLastVerifyBundle string  `json:"last_verify_bundle"`
-	IgnoredTargetFree       *uint64 `json:"target_free_bytes"`
+	IgnoredDisarmAt             string   `json:"dual_control_disarm_effective_at"`
+	IgnoredDisarmBy             string   `json:"dual_control_disarm_requested_by"`
+	IgnoredLastRun              string   `json:"last_run"`
+	IgnoredNextRun              string   `json:"next_run"`
+	IgnoredLastRunStatus        string   `json:"last_run_status"`
+	IgnoredLastRunError         string   `json:"last_run_error"`
+	IgnoredLastRunFailureReason string   `json:"last_run_failure_reason"`
+	IgnoredLastRunUnknown       []string `json:"last_run_unknown_content"`
+	IgnoredOffsiteLock          string   `json:"offsite_lock"`
+	IgnoredLastVerify           string   `json:"last_verify"`
+	IgnoredLastVerifyStatus     string   `json:"last_verify_status"`
+	IgnoredLastVerifyError      string   `json:"last_verify_error"`
+	IgnoredLastVerifyFailure    string   `json:"last_verify_failure_reason"`
+	IgnoredLastBackup           string   `json:"last_backup"`
+	IgnoredBackupAge            *int64   `json:"backup_age_seconds"`
+	IgnoredRPOExceeded          *bool    `json:"rpo_exceeded"`
+	IgnoredRTOExceeded          *bool    `json:"rto_exceeded"`
+	IgnoredLastVerifyRTO        int64    `json:"last_verify_rto_ms"`
+	IgnoredLastVerifyBundle     string   `json:"last_verify_bundle"`
+	IgnoredLastVerifyUnknown    []string `json:"last_verify_unknown_content"`
+	IgnoredTargetFree           *uint64  `json:"target_free_bytes"`
 }
 
 // ---------- handlers ----------
@@ -714,6 +735,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	// panic publishes failed, never completed; only the success path clears it.
 	failure := fmt.Errorf("backup stopped before the bundle was written")
 	var bundleID, bundleFile string
+	var unknown, notCarried []string
 	defer func() {
 		if failure != nil {
 			svc.jobs.update(jobID, func(j *drJob) {
@@ -726,12 +748,25 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		}
 		svc.jobs.update(jobID, func(j *drJob) {
 			j.Status = drJobCompleted
+			if len(unknown) > 0 {
+				j.Status = drJobFailed
+				j.FailureReason = drFailureUnknownContent
+				j.UnknownContent = unknown
+				j.Error = fmt.Sprintf("the bundle was written and kept (%s), but it does not carry undeclared content of the data directory: %s",
+					bundleID, strings.Join(unknown, ", "))
+			}
 			j.Phase = "complete"
 			j.Progress = 100
 			j.BundlePath = bundleFile
 			j.BundleID = bundleID
+			j.notCarried = notCarried
 			j.DoneAt = time.Now().UTC().Format(time.RFC3339)
 		})
+		if len(unknown) > 0 {
+			s.log.Warn("dr: backup failed (unknown_content): bundle written and kept without undeclared content of the data directory",
+				"job", jobID, "bundle", bundleID, "actor", actor, "paths", unknown)
+			return
+		}
 		s.log.Info("dr: backup completed", "job", jobID, "bundle", bundleID, "actor", actor)
 	}()
 	update := func(phase string, progress int) {
@@ -885,13 +920,13 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	update("manifest", 50)
 
 	eventPub := s.signer.PublicKey()
-	cpVerifier := audit.NewCheckpointVerifier().AddEd25519(eventPub)
-	if svc.cfg.EngineKind == "postgres" {
-		cpVerifier, err = s.signer.CheckpointVerifier(ctx)
-		if err != nil {
-			fail(fmt.Errorf("checkpoint verifier: %w", err))
-			return
-		}
+	cpVerifier, unread, err := checkpointKeys(ctx, s.signer)
+	if err == nil && svc.cfg.EngineKind == "postgres" {
+		err = unread
+	}
+	if err != nil {
+		fail(fmt.Errorf("checkpoint verifier: %w", err))
+		return
 	}
 
 	manifestStore := s.st
@@ -915,8 +950,10 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	manifest, err := dr.BuildManifest(ctx, manifestStore, eventPub, cpVerifier, dr.BuildOptions{
 		EngineKind: svc.cfg.EngineKind,
 		Version:    s.version,
+		Edition:    svc.cfg.Edition,
 		Store:      ss,
 		Keys:       keyRefs,
+		PriorKeys:  s.signer.PriorKeys(),
 		TipMatch:   tipMatch,
 		Now:        time.Now().UTC(),
 		Notes:      notes + " [via console by " + actor + "]",
@@ -928,6 +965,19 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	manifest.SealerProbes = sealerProbes
 	manifest.License = licenseCustody
 
+	// A key service that does not answer does not cost the backup: the bundle carries the
+	// ledger, says which part nobody verified, and a restore verifies it.
+	var unverified []string
+	for i := range manifest.Tenants {
+		tip := &manifest.Tenants[i]
+		if tip.VerifiedAtBackup {
+			continue
+		}
+		if unread != nil && (strings.HasPrefix(tip.VerifyReason, "checkpoints:") || tip.VerifyReason == "events:"+audit.ReasonKeyRotationSig) {
+			tip.VerifyReason = "checkpoints:" + audit.ReasonCheckpointKeyUnavailable
+		}
+		unverified = append(unverified, fmt.Sprintf("%s (%s)", tip.Tenant, tip.VerifyReason))
+	}
 	if svc.cfg.EngineKind == "postgres" {
 		for _, tip := range manifest.Tenants {
 			if !tip.VerifiedAtBackup {
@@ -943,7 +993,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	var masking dr.Masking
 	if svc.cfg.TreeSources != nil {
 		update("files", 60)
-		sources, left, masked, err := svc.cfg.TreeSources(ctx, snapshotPath)
+		sources, left, masked, err := svc.cfg.TreeSources(ctx, snapshotPath, keyRefs, licenseCustody)
 		masking = masked
 		manifest.Masking = &masking
 		if err != nil {
@@ -988,7 +1038,12 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		trees = append(trees, packed...)
 		notIncluded = append(notIncluded, append(left, missing...)...)
 	}
-	notIncluded = licenseCustody.DropCarried(append(notIncluded, licenseLeft...))
+	notIncluded = dr.UniqueNotIncluded(licenseCustody.DropCarried(append(notIncluded, licenseLeft...)))
+	getenv := svc.cfg.Getenv
+	if getenv == nil {
+		getenv = envconfig.Get
+	}
+	notCarried = append(dr.SealerKeysNotCarried(dataDir, notIncluded, getenv), masking.DataTreesLeftOut...)
 	manifest.DurationMS = time.Since(started).Milliseconds()
 
 	update("bundle", 70)
@@ -1026,6 +1081,11 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		fail(fmt.Errorf("write bundle: %w", err))
 		return
 	}
+	// On the disk before it has its name: a backup that is listed is a backup a power cut left.
+	if err := secure.SyncFile(f); err != nil {
+		fail(fmt.Errorf("flush bundle: %w", err))
+		return
+	}
 	if err := f.Close(); err != nil {
 		fail(fmt.Errorf("close bundle: %w", err))
 		return
@@ -1042,8 +1102,24 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		fail(fmt.Errorf("publish bundle: %w", err))
 		return
 	}
+	if err := secure.SyncDir(backupDir); err != nil && !errors.Is(err, fs.ErrPermission) {
+		fail(fmt.Errorf("publish bundle: %w", err))
+		return
+	}
 
 	update("complete", 100)
+	if len(unverified) > 0 {
+		s.log.Warn("dr: the backup carries ledgers that did not verify when it was taken", "job", jobID, "bundle", bundleName, "ledgers", unverified, "key_service", unread)
+		svc.jobs.update(jobID, func(j *drJob) {
+			if j.Notes != "" {
+				j.Notes += ". "
+			}
+			j.Notes += "Warning: the ledger of these tenants did not verify when this backup was taken, and a restore of it verifies them again before it changes anything: " + strings.Join(unverified, ", ")
+		})
+	}
+	for _, n := range manifest.UnknownContent() {
+		unknown = append(unknown, n.Path)
+	}
 	failure, bundleID, bundleFile = nil, bundleName, filepath.Join(pin.Target, bundleName)
 }
 
@@ -1710,8 +1786,14 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 
 	update("verifying_bundle", 40)
 
+	if svc.cfg.CheckAuditKey != nil {
+		if err := svc.cfg.CheckAuditKey(manifest); err != nil {
+			fail(err)
+			return
+		}
+	}
 	// Verify ledger continuity in scratch before overwriting live keys or data.
-	if rep, verr := verifyBundleScratch(ctx, tmpDir, manifest, cipher, svc.cfg.RegisterSchema); verr != nil {
+	if rep, verr := verifyBundleScratch(ctx, tmpDir, manifest, cipher, s.signer, svc.cfg.RegisterSchema); verr != nil {
 		fail(fmt.Errorf("pre-restore verification: %w", verr))
 		return
 	} else if !rep.OK {
@@ -1737,6 +1819,17 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	if err := checkConsoleRestoreWrites(dataDir, manifest, treeTargets); err != nil {
 		fail(err)
 		return
+	}
+	// What the bundle holds for each registered folder: the restore's journal names it.
+	treeEntries := make([][]dr.TreeEntry, len(treeTargets))
+	for i, tg := range treeTargets {
+		if tg.Tree.Kind == dr.TreeKindData {
+			continue
+		}
+		if treeEntries[i], err = dr.ListTree(cipher, tmpDir, tg.Tree); err != nil {
+			fail(err)
+			return
+		}
 	}
 	stage, err := stageConsoleRestoreKeys(dataDir, tmpDir, manifest, cipher)
 	if err != nil {
@@ -1773,7 +1866,7 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	// From here until the journal is removed, a stop leaves the journal behind and
 	// the next start puts the preserved state back (RecoverInterruptedConsoleRestore):
 	// the store, the keys and the data folders are never served from two estates.
-	journal, err := writeConsoleRestoreJournal(dataDir, jobID, suffix, stage, treeTargets)
+	journal, err := writeConsoleRestoreJournal(dataDir, jobID, suffix, stage, treeTargets, treeEntries)
 	if err != nil {
 		fail(fmt.Errorf("record the restore journal: %w; live data and keys were not replaced; restart the engine before retrying", err))
 		return
@@ -1786,7 +1879,7 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	var files dr.TreeRestoreReport
 	undo := func(cause error) {
 		left := dr.UndoTreeRestore(files, suffix)
-		if err := rollbackConsoleRestore(dataDir, journal); err != nil {
+		if err := rollbackConsoleRestore(dataDir, journal, nil); err != nil {
 			fail(fmt.Errorf("%w; putting back the state before this restore failed too (%w); restart the engine: it puts back the state before this restore (*%s) before it serves", cause, err, suffix))
 			return
 		}
@@ -1860,6 +1953,9 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 		for _, s := range rep.ParentsSkipped {
 			filesNote += "; left as made: " + s
 		}
+		for _, link := range rep.LinksLeft {
+			filesNote += "; " + dr.LinkLeftNote(link)
+		}
 	}
 	svc.atRestoreBoundary("files_restored")
 	// The commit point: from here a start keeps the restored estate.
@@ -1891,6 +1987,12 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 			notes += ". " + line
 		}
 	}
+	if svc.cfg.NotCarried != nil {
+		for _, line := range svc.cfg.NotCarried(manifest) {
+			s.log.Warn("dr: restored from a bundle that does not hold everything", "job", jobID, "missing", line)
+			notes += ". Warning: " + line
+		}
+	}
 	if w := manifest.UnsealedSnapshotWarning(); w != "" {
 		s.log.Warn("dr: restored from a bundle whose store snapshot is not encrypted", "job", jobID)
 		notes += ". Warning: " + w
@@ -1916,7 +2018,7 @@ func (ds *drService) beginMaintenance(jobID string) {
 // already passed system:admin and the restore policy. The grant expires in ten
 // minutes or at restart; it cannot authorize another request or any store write.
 func (s *Server) rememberRestoreReceipt(jobID string, r *http.Request, actor string) {
-	token, _, err := requestCredential(r)
+	token, _, err := s.requestCredential(r)
 	if err != nil || token == "" {
 		return
 	}
@@ -1954,13 +2056,13 @@ func (s *Server) restoreMaintenance(next http.Handler) http.Handler {
 		jobID := svc.maintenanceJob
 		svc.smu.Unlock()
 		job, ok := svc.jobs.get(jobID)
-		token, cookieAuth, err := requestCredential(r)
+		token, cookieAuth, err := s.requestCredential(r)
 		if err != nil {
 			s.writeError(w, r, err)
 			return
 		}
 		if cookieAuth && !validBrowserCSRF(r, token) {
-			s.writeError(w, r, errForbidden)
+			s.writeError(w, r, s.originRefusal(r))
 			return
 		}
 		hash := sha256.Sum256([]byte(token))
@@ -2080,7 +2182,7 @@ func (s *Server) streamDRJob(w http.ResponseWriter, r *http.Request, jobID strin
 		if writeFrame(rc, w, fmt.Sprintf("event: job\ndata: %s\n\n", payload)) != nil {
 			return
 		}
-		if current.Status == drJobCompleted || current.Status == drJobFailed {
+		if drJobDone(current.Status) {
 			return
 		}
 	}
@@ -2103,7 +2205,7 @@ func (s *Server) streamDRJob(w http.ResponseWriter, r *http.Request, jobID strin
 			if writeFrame(rc, w, fmt.Sprintf("event: job\ndata: %s\n\n", payload)) != nil {
 				return
 			}
-			if job.Status == drJobCompleted || job.Status == drJobFailed {
+			if drJobDone(job.Status) {
 				return
 			}
 		case <-ticker.C:
@@ -2399,7 +2501,7 @@ func (s *Server) drScheduleView() drSchedule {
 			sched.RPOExceeded = &exceeded
 		}
 	}
-	if sched.RTOMinutes > 0 && sched.LastVerifyStatus == drJobCompleted {
+	if sched.RTOMinutes > 0 && drVerifyRestored(sched) {
 		exceeded := sched.rtoExceeded()
 		sched.RTOExceeded = &exceeded
 	}

@@ -363,6 +363,10 @@ func governancePendingApproval(cmd *cobra.Command, flags *authClientFlags, id st
 	}
 	if a.Status != "" && a.Status != "pending" {
 		// Nothing to decide: say so before showing the request or asking.
+		if a.ClosedByRestart {
+			return cliApproval{}, sentence(exitcode.Conflict, "The server restarted while approval %s waited, so it was closed and the call did not run. The session asks again if it still needs it.",
+				termSafe(id))
+		}
 		return cliApproval{}, sentence(exitcode.Conflict, "Approval %s is already %s; there is nothing to decide.",
 			termSafe(id), termSafe(a.Status))
 	}
@@ -442,7 +446,9 @@ type cliApproval struct {
 	RejectCount       int64  `json:"reject_count"`
 	ExpiresAt         string `json:"expires_at,omitempty"`
 	GrantExpiresAt    string `json:"grant_expires_at,omitempty"`
+	ClosedByRestart   bool   `json:"closed_by_restart,omitempty"`
 	Escalated         bool   `json:"escalated"`
+	EscalatedTo       string `json:"escalated_to,omitempty"`
 	Reason            string `json:"reason,omitempty"`
 	// Review is what a tool call will run, as the engine proved it. The reason of a call
 	// that carries a description is the agent's own words; the command lives only here.
@@ -665,6 +671,15 @@ func foldAtSpaces(s string, width int) []string {
 	return append(out, string(rs))
 }
 
+// approvalEscalated says whether the request escalated and, when a group was asked to decide it,
+// which one.
+func approvalEscalated(a cliApproval) string {
+	if a.EscalatedTo != "" {
+		return observeCell("yes, to " + a.EscalatedTo)
+	}
+	return observeBool(a.Escalated, "yes", "no")
+}
+
 func writeApprovalTable(out io.Writer, rows []cliApproval) error {
 	t := termrender.Table{
 		Header: []string{"id", "action", "subject", "status", "tier", "votes", "requested by", "expires", "escalated"},
@@ -680,7 +695,7 @@ func writeApprovalTable(out io.Writer, rows []cliApproval) error {
 			observeCell(a.Status), observeCell(a.RiskTier),
 			fmt.Sprintf("%d+/%d- of %d", a.ApproveCount, a.RejectCount, a.RequiredApprovals),
 			observeCell(a.RequestedBy), observeCell(a.ExpiresAt),
-			observeBool(a.Escalated, "yes", "no"),
+			approvalEscalated(a),
 		})
 		t.Roles = append(t.Roles, []termrender.Role{0, 0, 0, governanceStatusRole(a.Status)})
 	}

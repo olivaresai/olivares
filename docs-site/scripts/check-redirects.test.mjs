@@ -167,28 +167,28 @@ test('gen-redirects.mjs and check-redirects.mjs declare identical WITHHELD_FALLB
   const chkList = WITHHELD_PAIRS.map(([s, d]) => `${s}->${d}`)
   assert.ok(genList.length >= 48, `expected at least 48 withheld fallbacks, got ${genList.length}`)
   assert.deepEqual(genList, chkList)
-  assert.ok(genList.includes('how-to/claude-code-enterprise-otel->how-to/connect-claude-code'))
+  assert.ok(genList.includes('how-to/claude-code-enterprise-otel->how-to/connectors/otel-genai'))
 })
 
 test('rejects a missing withheld fallback rule', async (t) => {
   const withoutOtel = GOOD.filter((l) => !l.startsWith('/how-to/claude-code-enterprise-otel/  '))
   const r = await check(t, withoutOtel)
   assert.equal(r.status, 1, r.stdout + r.stderr)
-  assert.match(r.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) should 301 to \/how-to\/connect-claude-code\//)
+  assert.match(r.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) should 301 to \/how-to\/connectors\/otel-genai\//)
 })
 
 test('rejects a withheld fallback whose target page is missing (with or without its rule)', async (t) => {
-  const withRule = await check(t, GOOD, { omitTargets: ['how-to/connect-claude-code'] })
+  const withRule = await check(t, GOOD, { omitTargets: ['how-to/connectors/otel-genai'] })
   assert.equal(withRule.status, 1, withRule.stdout + withRule.stderr)
-  assert.match(withRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connect-claude-code\/, which is not a built page/)
+  assert.match(withRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connectors\/otel-genai\/, which is not a built page/)
 
   const withoutRule = await check(
     t,
-    GOOD.filter((l) => !l.includes('/how-to/connect-claude-code/')),
-    { omitTargets: ['how-to/connect-claude-code'] },
+    GOOD.filter((l) => !l.includes('/how-to/connectors/otel-genai/')),
+    { omitTargets: ['how-to/connectors/otel-genai'] },
   )
   assert.equal(withoutRule.status, 1, withoutRule.stdout + withoutRule.stderr)
-  assert.match(withoutRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connect-claude-code\/, which is not a built page/)
+  assert.match(withoutRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connectors\/otel-genai\/, which is not a built page/)
 })
 
 test('gen-redirects.mjs and check-redirects.mjs declare identical RETIRED_API_FALLBACKS', () => {

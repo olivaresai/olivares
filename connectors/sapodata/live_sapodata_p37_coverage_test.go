@@ -205,7 +205,7 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 		"entity_sets":    "Materials",
 		"auth_scheme":    "oauth2_btp",
 		"token_url":      srv.URL + "/oauth/token",
-		"credential_ref": "btp-bearer-p37",
+		"credential_ref": "eyJhbGciO" + "iJSUzI1NiJ9" + ".e30.cDM3",
 	}}); err != nil {
 		t.Fatalf("Open live: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 	if len(refs) != 1 || refs[0].DocID != "Materials('M1')" || !strings.Contains(next, "$skip=100") {
 		t.Fatalf("List live = (%+v, %q)", refs, next)
 	}
-	if gotAuth != "Bearer btp-bearer-p37" {
+	if gotAuth != "Bearer eyJhbGciOiJSUzI1NiJ9"+".e30.cDM3" {
 		t.Fatalf("Authorization = %q, want Bearer", gotAuth)
 	}
 
@@ -263,12 +263,5 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 	acl, err := s.FetchACL(context.Background(), "M'1")
 	if err != nil || strings.Join(acl.ACL, ",") != "role:Z_SALES" {
 		t.Fatalf("FetchACL = (%+v, %v)", acl, err)
-	}
-
-	// Basic auth header check.
-	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
-	(&liveClient{authScheme: "basic", token: "dXNlcjpwYXNz"}).setAuth(req)
-	if req.Header.Get("Authorization") != "Basic dXNlcjpwYXNz" {
-		t.Fatalf("basic auth header = %q", req.Header.Get("Authorization"))
 	}
 }

@@ -19,11 +19,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
 
 // workspace.go is the governed workspace plane: the registry CRUD, the
@@ -43,19 +45,20 @@ const (
 // resolvedWorkspace is a workspace row resolved for use: its canonical root and the
 // governed policy. rootReal is EvalSymlinks-resolved so the jail compares real paths.
 type resolvedWorkspace struct {
-	setupCommand    string
-	setupApproval   *workspaceSetupApproval
-	id              model.ID
-	ref             string
-	rootReal        string
-	mountMode       string
-	containerTgt    string
-	dlpMode         string
-	maxReadBytes    int64
-	retentionDays   int64
-	allowSubpaths   []string
-	readOnlyFolders []string
-	readOnlyHandles []*os.File
+	setupCommand        string
+	setupApproval       *workspaceSetupApproval
+	id                  model.ID
+	ref                 string
+	rootReal            string
+	mountMode           string
+	containerTgt        string
+	dlpMode             string
+	maxReadBytes        int64
+	retentionDays       int64
+	allowSubpaths       []string
+	readOnlyFolders     []string
+	heldReadOnlyFolders []string
+	readOnlyHandles     []*os.File
 	// root is the folder's root as it was judged (resolveWorkspace): every file
 	// operation goes through it, never through the directory its name leads to later.
 	// close releases it.
@@ -75,6 +78,16 @@ type resolvedWorkspace struct {
 	// owner is Resource.Owner ("user:<id>" for a person's own folder, "" for shared).
 	// On an owned folder, only the owner's approval counts at launch.
 	owner string
+	// underHold is a folder a legal hold covers, resolved for a program started in it
+	// (resolveLaunchWorkspace): mounted read-only, with confinement and truncation
+	// protection required, and every Git change refused with the hold's 423.
+	underHold bool
+	// git is the folder's Git layout as it was read when the folder was judged (judgeGit):
+	// empty for a folder that is no Git folder, nil where nothing judged it.
+	git *gitlayout.Layout
+	// gitUnderHold are the Git directories of that layout, outside the folder, that a legal hold
+	// covers: the folder is a linked worktree of a held repository (legal_hold_linked_git.go).
+	gitUnderHold []string
 }
 
 // shared reports a folder other people may work in: every registered folder but a person's
@@ -403,7 +416,7 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 	// The registration is what a hold on the folder names: a hold answered active before
 	// the deregistration commits keeps it (underLegalHolds).
 	err = m.underLegalHolds(ctx, tenant, "folder-deregister", func(ctx context.Context) error {
-		if err := m.guardRecordsRegistration(ctx, tenant, rec.String(colWsRootPath)); err != nil {
+		if err := m.guardRecordsDeregistration(ctx, tenant, ref, rec.String(colWsRootPath)); err != nil {
 			return err
 		}
 		holdWindow("folder-deregister", "destroy")
@@ -433,6 +446,7 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 		m.rt.folderIndex.forget()
 		m.terminals.closeFolder(tenant, ref, "folder_removed")
 		m.sftp.Load().closeFolder(tenant, ref, "folder_removed")
+		m.stopInRemovedFolder(ctx, tenant, ref)
 	}
 	return err
 }
@@ -550,11 +564,15 @@ func (m *Module) auditRootMoved(ctx context.Context, tenant model.TenantID, id m
 // folderRootChanged answers a use of a folder whose root was replaced while it was opened.
 var folderRootChanged = &runErr{http.StatusConflict, "The folder's root was replaced while it was being opened, so it was not used. Its registration and its files were kept as they are."}
 
-// resolveLaunchWorkspace resolves a run's workspace_ref for launch (the ref→path
-// formalization deferred). An empty ref means no workspace (the behavior;
-// the native runner uses the process cwd). A non-empty ref MUST resolve to a
-// registered, active, tenant-owned workspace — otherwise the launch is DENIED
-// (deny-closed). An unavailable root (e.g. wrong node) surfaces as 424.
+// resolveLaunchWorkspace resolves a run's workspace_ref for a program started in the folder (a
+// terminal, a session's tool, a companion, SFTP, the console's Git, worktree cleanup, document
+// expansion): an empty ref means no registered workspace. A non-empty ref MUST resolve to a
+// registered, active, tenant-owned workspace — otherwise the launch is DENIED (deny-closed).
+// While a legal hold covers the folder, or a registered folder inside, around or aliasing it
+// (folderUnderHold), the folder is read-only to the program (ws.underHold = true, ws.mountMode =
+// mountRO). While one covers the repository the folder is a linked worktree of, that repository's
+// Git directories are (ws.gitUnderHold). A hold that cannot be read refuses the start (503
+// legal_hold_unavailable), as a file edit is refused.
 func (m *Module) resolveLaunchWorkspace(ctx context.Context, tenant model.TenantID, ref string) (*resolvedWorkspace, error) {
 	if strings.TrimSpace(ref) == "" {
 		return nil, nil
@@ -594,6 +612,28 @@ func (m *Module) resolveLaunchWorkspace(ctx context.Context, tenant model.Tenant
 				return nil, refusal
 			}
 		}
+	}
+	held, err := m.folderUnderHold(ctx, tenant, ws)
+	if err != nil {
+		ws.close()
+		return nil, err
+	}
+	if held {
+		ws.underHold, ws.mountMode = true, mountRO
+	}
+	for _, path := range ws.readOnlyFolders {
+		roHeld, err := m.PathUnderLegalHold(ctx, tenant, path)
+		if err != nil {
+			ws.close()
+			return nil, err
+		}
+		if roHeld {
+			ws.heldReadOnlyFolders = appendUniquePath(ws.heldReadOnlyFolders, resolvedPath(path))
+		}
+	}
+	if err := m.judgeGit(ctx, tenant, ws); err != nil {
+		ws.close()
+		return nil, err
 	}
 	return ws, nil
 }
@@ -643,18 +683,6 @@ func (ws *resolvedWorkspace) name(abs string) (string, error) {
 	return filepath.Rel(ws.rootReal, abs)
 }
 
-// exists reports whether abs, a path the jail admitted, names an entry in the held root.
-// A path this resolution does not hold is looked up by its name, so a guard that asks
-// still sees it.
-func (ws *resolvedWorkspace) exists(abs string) bool {
-	name, err := ws.name(abs)
-	if err != nil {
-		return pathExists(abs)
-	}
-	_, err = ws.root.Lstat(name)
-	return err == nil
-}
-
 // noDeleteIsolationRefusal is why a write-without-delete folder cannot serve a
 // session: the rule is a native Landlock grant, and a container or sandbox mount would
 // be plain read-write. Deny closed, never a promise nothing enforces.
@@ -683,6 +711,69 @@ func (ws *resolvedWorkspace) jail(rel string, mustExist bool) (string, error) {
 		return "", errTraversal
 	}
 	return abs, nil
+}
+
+// jailEntry is jail for a request that acts on the entry rel names. The entry's directory is
+// resolved and held; the entry's own name is taken as given and never followed, so the entry
+// may be a link that leads nowhere or out of the folder: the request touches the link alone.
+// The allow-subpath policy is judged where the entry is, not where it leads. With mustExist
+// an entry that is not there is errFileNotExist; without it (the destination of a move) the
+// entry need not exist, and when its directory does not either, the entry comes back judged
+// and with no directory (dir is nil). The folder itself has no base. The caller closes the
+// entry.
+func (ws *resolvedWorkspace) jailEntry(rel string, mustExist bool) (*namedEntry, error) {
+	dirAbs, base, err := resolveEntryBeneath(ws.rootReal, rel, mustExist)
+	if err != nil {
+		return nil, err
+	}
+	abs := filepath.Join(dirAbs, base)
+	if !underAllowedSubpath(ws.rootReal, ws.allowSubpaths, abs) {
+		return nil, errTraversal
+	}
+	name, err := ws.name(abs)
+	if err != nil {
+		return nil, err
+	}
+	if base == "" {
+		return &namedEntry{dirAbs: dirAbs, abs: abs, name: name}, nil
+	}
+	e, err := ws.entryBelow(name)
+	if e != nil && errors.Is(err, errTraversal) {
+		if _, serr := ws.root.Stat(filepath.Dir(name)); errors.Is(serr, fs.ErrNotExist) {
+			err = nil // below a link that leads nowhere: there is no directory
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if mustExist {
+		err := e.look()
+		if err == nil && !e.exists {
+			err = errFileNotExist
+		}
+		if err != nil {
+			e.close()
+			return nil, err
+		}
+	}
+	return e, nil
+}
+
+// entryBelow is the entry at name, a path below the folder with every link resolved. Its
+// directory is reached from the held root one name at a time, following no link. Where a name
+// of it is missing the entry has none (dir is nil); where one is a file or a link it has none
+// either, and the error is errTraversal.
+func (ws *resolvedWorkspace) entryBelow(name string) (*namedEntry, error) {
+	if ws.root == nil || !filepath.IsLocal(name) || filepath.Clean(name) == "." {
+		return nil, errTraversal
+	}
+	dir, _, err := openDirBelow(ws.root, filepath.Dir(name), false)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	abs := filepath.Join(ws.rootReal, name)
+	return &namedEntry{root: ws.root, dir: dir, dirAbs: filepath.Dir(abs), base: filepath.Base(name), abs: abs, name: filepath.Clean(name),
+		noRename: ws.mountMode == mountNoDelete || !underAllowedSubpath(ws.rootReal, ws.allowSubpaths, filepath.Join(filepath.Dir(abs), asideName()))}, err
 }
 
 // listFiles lists one directory level under the workspace, paginated by name.
@@ -917,83 +1008,76 @@ func (m *Module) writeWorkspaceFile(ctx context.Context, tenant model.TenantID, 
 	if err != nil {
 		return writeResponse{}, mapFSErr(err)
 	}
-	// A write that may replace a file asks the legal holds under the store's disposition
-	// barrier: a hold answered active before the bytes are replaced keeps them
-	// (underLegalHolds). Creating a new file destroys nothing.
-	guarded := !exclusive
-	write := func(ctx context.Context) (writeResponse, error) {
-		created := !ws.exists(abs)
-		if guarded {
-			if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
-				return writeResponse{}, err
-			}
-			holdWindow("folder-write", "destroy")
-		}
+	var entry *namedEntry
+	if exclusive && cond == nil {
+		entry, err = ws.jailEntry(rel, false) // the wiki's path as written, never through a link at its name
+	} else {
+		entry, err = ws.entryBelow(name)
+	}
+	if err != nil {
+		return writeResponse{}, mapFSErr(err)
+	}
+	defer entry.close()
+	// Before any lock: a slow pass over the content delays nobody's hold.
+	hash := sha256Hex(content)
+	// The write is labeled like a read of the same bytes. The deny posture guards reads: the
+	// published write contract stays open, so the verdict is dropped and only the labels stay.
+	hits, _ := m.classifyContent(ctx, ws.dlpMode, content)
+	out := writeResponse{Path: normRel(rel), Size: int64(len(content)), SHA256: hash, Sensitivity: hits}
+	onlyNew := exclusive || cond != nil && cond.createOnly
+	write := func(ctx context.Context) error {
 		if cond != nil {
-			if err := refuseNonRegular(ws.root, name); err != nil {
-				return writeResponse{}, err
+			if err := cond.check(&m.rawWrites, entry, ws.maxReadBytes, int64(len(content))); err != nil {
+				return err
 			}
-			defer m.rawWrites.lock(abs)()
-			if err := cond.check(&m.rawWrites, ws.root, name, ws.maxReadBytes, int64(len(content))); err != nil {
-				return writeResponse{}, err
-			}
-			created = !ws.exists(abs)
-			exclusive = exclusive || cond.createOnly
 		}
-		hash := sha256Hex(content)
-		// The write is labeled like a read of the same bytes. The deny posture guards reads: the
-		// published write contract stays open, so the verdict is dropped and only the labels stay.
-		hits, _ := m.classifyContent(ctx, ws.dlpMode, content)
+		if _, err := entry.again(); err != nil {
+			return mapFSErr(err)
+		}
 		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
 			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: "write", path: normRel(rel), contentHash: hash,
 			actor: actor, actorKind: actorKind, classes: dlpClasses(hits), paths: activityPaths(normRel(rel), name),
 		}); serr != nil {
-			return writeResponse{}, &runErr{http.StatusServiceUnavailable, "could not record the write (denied)"}
+			return &runErr{http.StatusServiceUnavailable, "could not record the write (denied)"}
 		}
-		if exclusive {
-			root := ws.root
-			if cond == nil {
-				// The route's path as written; with a precondition, as the jail resolved it.
-				name = rel
+		err := m.whileTaken(ctx, tenant, ws, []*namedEntry{entry}, func() error {
+			out.Created = !entry.exists
+			err := entry.write(content, onlyNew)
+			if onlyNew && nameTaken(err) {
+				return &versionErr{http.StatusConflict, msgNameExists, ""}
 			}
-			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-			if errors.Is(err, os.ErrExist) && cond != nil {
-				return writeResponse{}, &versionErr{http.StatusConflict, msgNameExists, ""}
-			}
-			if errors.Is(err, os.ErrExist) {
-				info, statErr := root.Lstat(rel)
-				if statErr != nil || !info.Mode().IsRegular() {
-					return writeResponse{}, conflictErr("wiki path changed")
-				}
-				return writeResponse{Path: normRel(rel), Created: false}, nil
-			}
-			if err != nil {
-				return writeResponse{}, mapFSErr(err)
-			}
-			_, writeErr := f.Write(content)
-			closeErr := f.Close()
-			if err := errors.Join(writeErr, closeErr); err != nil {
-				return writeResponse{}, mapFSErr(err)
-			}
-		} else if err := writeRegular(ws.root, name, content); err != nil {
-			return writeResponse{}, err
+			return err
+		})
+		if err != nil {
+			return mapFSErr(err)
 		}
-		out := writeResponse{Path: normRel(rel), Size: int64(len(content)), SHA256: hash, Created: created, Sensitivity: hits}
-		if cond != nil {
-			out.ETag = cond.written(&m.rawWrites, ws.root, name, hash)
+		if cond != nil && entry.look() == nil {
+			out.ETag = m.rawWrites.version(entry.st.Size, statMtime(&entry.st), hash)
 		}
-		return out, nil
+		return nil
 	}
-	if !guarded {
-		return write(ctx)
+	if exclusive {
+		// Creating a new file destroys nothing, so nothing is asked.
+		if err := entry.look(); err != nil {
+			return writeResponse{}, mapFSErr(err)
+		}
+		if !entry.exists {
+			err := write(ctx)
+			if !errors.As(err, new(*versionErr)) {
+				return out, err
+			}
+			_ = entry.look()
+		}
+		// The name is taken: its file stays.
+		if !entry.isRegular() {
+			return writeResponse{}, conflictErr("wiki path changed")
+		}
+		return writeResponse{Path: normRel(rel), Created: false}, nil
 	}
-	var out writeResponse
-	err = m.underLegalHolds(ctx, tenant, "folder-write", func(ctx context.Context) error {
-		var werr error
-		out, werr = write(ctx)
-		return werr
-	})
-	return out, err
+	if err := m.onEntries(ctx, tenant, "folder-write", ws, nil, []*namedEntry{entry}, write); err != nil {
+		return writeResponse{}, err
+	}
+	return out, nil
 }
 
 // mkdir creates a directory (and parents) under the workspace.
@@ -1036,8 +1120,10 @@ func (m *Module) mkdir(ctx context.Context, tenant model.TenantID, ref, rel, act
 	return entryFromInfo(filepath.Base(abs), filepath.ToSlash(relPath), info), nil
 }
 
-// moveFile renames/moves an entry within the workspace (both ends jailed). An existing
-// target is replaced only when replace (If-Match) names its version.
+// moveFile renames/moves an entry within the workspace (both ends jailed). The entry named
+// is what moves: a link moves as a link, and a link at the destination is replaced, never
+// written through, as rename(2) does. An existing target is replaced only when replace
+// (If-Match) names its version.
 func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from, to, replace, actor, actorKind string) error {
 	ws, err := m.resolveWorkspace(ctx, tenant, ref)
 	if err != nil {
@@ -1050,58 +1136,58 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 	if ws.mountMode == mountNoDelete {
 		return forbiddenErr("workspace does not allow moving or renaming files")
 	}
-	fromAbs, err := ws.jail(from, true)
+	src, err := ws.jailEntry(from, true)
 	if err != nil {
 		return mapFSErr(err)
 	}
-	toAbs, err := ws.jail(to, false)
+	defer src.close()
+	dst, err := ws.jailEntry(to, false)
 	if err != nil {
 		return mapFSErr(err)
 	}
-	if fromAbs == ws.rootReal || toAbs == ws.rootReal {
+	defer dst.close()
+	if src.base == "" || dst.base == "" {
 		return badRequest("cannot move the workspace root itself")
 	}
-	if err := ws.refuseGitPath(from, fromAbs); err != nil {
+	if src.isDir() && within(src.abs, dst.dirAbs) {
+		return badRequest("cannot move a folder into itself")
+	}
+	if err := ws.refuseGitEntry(from, src); err != nil {
 		return err
 	}
-	if err := ws.refuseGitPath(to, toAbs); err != nil {
+	if err := ws.refuseGitEntry(to, dst); err != nil {
 		return err
 	}
-	fromName, err := ws.name(fromAbs)
-	if err != nil {
-		return mapFSErr(err)
-	}
-	toName, err := ws.name(toAbs)
-	if err != nil {
-		return mapFSErr(err)
-	}
-	// A legal hold answered active before the entry moves keeps both ends (underLegalHolds).
-	return m.underLegalHolds(ctx, tenant, "folder-move", func(ctx context.Context) error {
-		if err := m.guardRecords(ctx, tenant, ws, fromAbs, toAbs); err != nil {
-			return err
-		}
-		holdWindow("folder-move", "destroy")
-		defer m.rawWrites.lock(toAbs)()
-		if fromAbs != toAbs {
-			if err := m.rawWrites.moveTargetCheck(ws.root, toName, replace, ws.maxReadBytes); err != nil {
+	// Both ends are judged: what moves leaves the place that keeps it, and what it replaces goes.
+	ends := []*namedEntry{src, dst}
+	return m.onEntries(ctx, tenant, "folder-move", ws, nil, ends, func(ctx context.Context) error {
+		if src.abs != dst.abs {
+			if err := m.rawWrites.moveTargetCheck(dst, replace, ws.maxReadBytes); err != nil {
 				return err
 			}
 		}
+		if err := src.unchanged(); err != nil {
+			return mapFSErr(err)
+		}
+		if _, err := dst.again(); err != nil {
+			return mapFSErr(err) // the destination's directory does not exist
+		}
 		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
 			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: "move", path: normRel(from), path2: normRel(to),
-			actor: actor, actorKind: actorKind, paths: activityPaths(normRel(from), fromName, normRel(to), toName),
+			actor: actor, actorKind: actorKind, paths: activityPaths(normRel(from), src.name, normRel(to), dst.name),
 		}); serr != nil {
 			return &runErr{http.StatusServiceUnavailable, "could not record the move (denied)"}
 		}
-		if err := ws.root.Rename(fromName, toName); err != nil {
-			return mapFSErr(err)
+		err := m.whileTaken(ctx, tenant, ws, ends, func() error { return moveEntry(src, dst) })
+		if errors.Is(err, syscall.EINVAL) {
+			return badRequest("cannot move a folder into itself")
 		}
-		return nil
+		return mapFSErr(err)
 	})
 }
 
-// deleteFile removes a file or (with recursive) a directory subtree. The workspace
-// root itself is never deletable.
+// deleteFile removes the entry rel names: a file, a link (the link alone, whatever it leads
+// to) or, with recursive, a directory subtree. The workspace root itself is never deletable.
 func (m *Module) deleteFile(ctx context.Context, tenant model.TenantID, ref, rel string, recursive bool, actor, actorKind string) error {
 	ws, err := m.resolveWorkspace(ctx, tenant, ref)
 	if err != nil {
@@ -1114,46 +1200,32 @@ func (m *Module) deleteFile(ctx context.Context, tenant model.TenantID, ref, rel
 	if ws.mountMode == mountNoDelete {
 		return forbiddenErr("workspace does not allow deleting files")
 	}
-	abs, err := ws.jail(rel, true)
+	entry, err := ws.jailEntry(rel, true)
 	if err != nil {
 		return mapFSErr(err)
 	}
-	if abs == ws.rootReal {
+	defer entry.close()
+	if entry.base == "" {
 		return badRequest("cannot delete the workspace root itself")
 	}
-	if err := ws.refuseGitPath(rel, abs); err != nil {
+	if err := ws.refuseGitEntry(rel, entry); err != nil {
 		return err
 	}
-	name, err := ws.name(abs)
-	if err != nil {
-		return mapFSErr(err)
-	}
-	// A legal hold answered active before the entry is removed keeps it (underLegalHolds).
-	return m.underLegalHolds(ctx, tenant, "folder-delete", func(ctx context.Context) error {
-		if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
-			return err
+	return m.onEntries(ctx, tenant, "folder-delete", ws, nil, []*namedEntry{entry}, func(ctx context.Context) error {
+		if err := entry.unchanged(); err != nil {
+			return mapFSErr(err)
 		}
-		holdWindow("folder-delete", "destroy")
 		op := "delete"
 		if recursive {
 			op = "delete-recursive"
 		}
 		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
 			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: op, path: normRel(rel), actor: actor, actorKind: actorKind,
-			paths: activityPaths(normRel(rel), name),
+			paths: activityPaths(normRel(rel), entry.name),
 		}); serr != nil {
 			return &runErr{http.StatusServiceUnavailable, "could not record the delete (denied)"}
 		}
-		if recursive {
-			if err := ws.root.RemoveAll(name); err != nil {
-				return mapFSErr(err)
-			}
-			return nil
-		}
-		if err := ws.root.Remove(name); err != nil {
-			return mapFSErr(err)
-		}
-		return nil
+		return mapFSErr(entry.remove(recursive))
 	})
 }
 
@@ -1325,6 +1397,8 @@ func mapFSErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, new(*runErr)), errors.As(err, new(*versionErr)):
+		return err // already an answer
 	// os.Root does not export its escape error.
 	case errors.Is(err, errTraversal), errors.As(err, &pathErr) && pathErr.Err.Error() == "path escapes from parent":
 		return forbiddenErr("path traversal denied")
@@ -1335,14 +1409,15 @@ func mapFSErr(err error) error {
 	case errors.Is(err, fs.ErrExist):
 		return conflictErr("path already exists")
 	default:
-		return &runErr{http.StatusInternalServerError, "filesystem error"}
+		return refusalWithCause(&runErr{http.StatusInternalServerError, "filesystem error"}, err)
 	}
 }
 
 // normRel returns the cleaned, slash-form workspace-relative path for display/audit
-// ("" → ".").
+// ("" → "."). The name is the one the jail took (cleanRel): nothing is trimmed, so a record
+// names the entry that was acted on.
 func normRel(rel string) string {
-	c := filepath.ToSlash(filepath.Clean("/" + strings.TrimSpace(rel)))
+	c := filepath.ToSlash(filepath.Clean("/" + rel))
 	c = strings.TrimPrefix(c, "/")
 	if c == "" {
 		return "."
@@ -1374,11 +1449,6 @@ func classSuffix(classes []string) string {
 		return ""
 	}
 	return " (classes: " + strings.Join(classes, ",") + ")"
-}
-
-func pathExists(abs string) bool {
-	_, err := os.Lstat(abs)
-	return err == nil
 }
 
 func min64(a, b int64) int64 {

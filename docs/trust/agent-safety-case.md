@@ -38,9 +38,13 @@ models themselves.
 | **C1 Containment**, actions outside permitted scope are denied | Deny-closed policy enforcement at the tool/exec boundary; permitted-vs-observed drift detects scope creep the policy missed | PEP gates; `GET /v1/m/accessmap/drift`; connector trust (exec deny-closed) | Observe-only surfaces don't enforce (they detect); coverage tiers are stated: some stores are passively unobservable |
 | **C2 Oversight**, consequential actions gate on humans | Deny-by-default HITL; quorum + SoD + anti-self-approval; break-glass exists but is audited, floored (CRITICAL ≥2) and excluded where prohibited | `modules/governance/approvals.go` | Approval fatigue is a real attack (OWASP T10); mitigations: guardrail detection + dedup, but not eliminated |
 | **C3 Interruptibility**: a human can stop the estate or one agent, now | Graduated kill switch (estate/agent), checked **before** HITL; fail-closed stop gates per module; structural two-person re-enable | Kill-switch state + stop gates | Stop halts actuation; in-flight external side effects can complete |
-| **C4 Traceability**: every action is attributable and tamper-evident | Append-only hash-chained ledger, per-event Ed25519, offline verify; session recording (Olivares AI Business) with payload-hash anchoring; WORM archival | Ledger verify | Pre-shred backups & provider-side copies have documented retention floors (`docs/RIGHT-TO-ERASURE.md`) |
-| **C5 Adversarial robustness**: known agentic attacks are detected/tested | Guardrail detection mapped to OWASP ASI01–ASI10 + T1–T15; red-team probes run only in the isolated sandbox; eval regression gates | Findings; red-team module; catalog crosswalks | Prompt injection is mitigated, not solved, industry-wide; detection latency is non-zero |
+| **C4 Traceability**: every action is attributable and tamper-evident | Append-only hash-chained ledger, per-event Ed25519, offline verify; session recording (Olivares AI Business) with payload-hash anchoring; WORM archival | Ledger verify | A backup made before an erasure still holds the erased data until that backup is deleted, and a provider keeps its own copies |
+| **C5 Adversarial robustness**: known agentic attacks are detected/tested | Guardrail detection mapped to OWASP ASI01–ASI10 + T1–T15; red-team probes leave only from a process that the kernel confines, and only to an authorized target; eval regression gates | Findings; red-team module; catalog crosswalks | Prompt injection is mitigated, not solved, industry-wide; detection latency is non-zero |
 | **C6 Supply-chain integrity**: what runs is what was signed | Signed releases + SBOM + SLSA Build L3 (SLSA v1.2) + reproducible builds; deny-closed signed **model** admission | `scripts/verify-release.sh` | Customer-side image admission policy is the customer's to enforce |
+
+The access map, the guardrail findings, the evals and signed model admission are in Olivares
+AI Engineer. Break-glass, session recording, WORM archival and the red-team module are in
+Olivares AI Business. [Editions](../editions.md) places each one.
 
 ## The three roles, as assigned
 
@@ -54,10 +58,5 @@ models themselves.
   and the evidence pointers; the acceptance decision is theirs, and the residual
   risks column is written so it can be rejected on the merits.
 
-> **Founder decision recorded (2026-07-18):** none was ever required to publish this
-> template, and the independent red-team review of the argument rides the pen-test
-> contracting decision, which that date **deferred**, directing internal, automated
-> adversarial campaigns before the public release instead. So the status of the
-> independent review of this argument is *deferred with the external engagement*, not
-> *awaiting a decision*: the platform's own red-team module is what exercises the
-> guardrail surfaces meanwhile, and it does not review the argument.
+> **No independent party has reviewed this argument.** The red-team module of the product
+> attacks the guardrails; it does not review the argument.

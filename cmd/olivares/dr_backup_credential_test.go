@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,11 +27,13 @@ import (
 // drRecordEngine stands for the engine serving a data directory, with the record route's gate: a
 // superadmin's credential passes (the session of a superadmin, a --superadmin token, the local
 // operator's), an organization's credential of any role is refused 403 with the engine's words, and a
-// revoked one 401. An admitted request without a bundle is answered 400 and records nothing.
+// revoked one 401. An admitted request without a bundle is answered 400 and records nothing. While
+// standsBy it answers as a server does when another one of its database leads.
 type drRecordEngine struct {
 	srv      *httptest.Server
 	dataDir  string
 	origin   string
+	standsBy atomic.Bool
 	mu       sync.Mutex
 	recorded int
 	probes   int
@@ -44,6 +47,13 @@ func newDRRecordEngine(t *testing.T) *drRecordEngine {
 	e := &drRecordEngine{}
 	e.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/readyz" {
+			if e.standsBy.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"standby","store":"up","leader":false}`))
+			}
+			return
+		}
 		e.mu.Lock()
 		e.requests++
 		e.mu.Unlock()
@@ -60,6 +70,11 @@ func newDRRecordEngine(t *testing.T) *drRecordEngine {
 		case !drRecordSuperadmins[bearer]:
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"This needs the \"system:admin\" permission across the whole server, which only a superadmin holds."}}`))
+			return
+		}
+		if e.standsBy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"not_leader","message":"this node is not the active writer; retry against the leader"}}`))
 			return
 		}
 		var body map[string]any
@@ -250,5 +265,46 @@ func TestDRBackupEntryRefusalHasTheWordsOfTheRefusalBefore(t *testing.T) {
 	before := drBackupCredentialAdmitted(cmd, flags, e.dataDir, e.origin)
 	if atEntry == nil || before == nil || atEntry.Error() != before.Error() || exitcode.From(atEntry) != exitcode.Auth {
 		t.Fatalf("at the entry: %v\nbefore: %v\nwant the same refusal, exit 3", atEntry, before)
+	}
+}
+
+// A server that stands by records nothing and signs nobody in. A backup taken beside one asks for no
+// credential and writes its entry itself; so does one whose server lost the lead while it ran.
+func TestDRBackupBesideAServerThatStandsByWritesItsEntryItself(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		standsBy bool // from the start
+	}{{"it stands by", true}, {"it loses the lead while the backup runs", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newDRRecordEngine(t)
+			seedDataDir(t, e.dataDir)
+			e.standsBy.Store(tc.standsBy)
+			if !tc.standsBy {
+				e.signIn(t, "olvs_superadmin-session")
+			}
+			cmd := &cobra.Command{Use: "backup"}
+			flags := &authClientFlags{}
+			flags.addPersistent(cmd)
+			if err := cmd.ParseFlags(nil); err != nil {
+				t.Fatal(err)
+			}
+			cmd.SetContext(context.Background())
+			prepareCompositionTestBoot(t)
+			record, err := prepareDRBackupRecord(cmd, flags, e.dataDir, drFlags{engineKind: "sqlite"})
+			if err != nil {
+				t.Fatalf("the backup was refused before it ran: %v", err)
+			}
+			e.standsBy.Store(true)
+			if err := record(cmd, "/var/backups/olivares/a.drbundle", dr.Masking{SecretValuesRead: 2}); err != nil {
+				t.Fatalf("the backup's entry was not written: %v", err)
+			}
+			if _, recorded := e.counts(); recorded != 0 {
+				t.Fatalf("the server that stands by recorded %d entries", recorded)
+			}
+			entries := drBackupCreatedEntries(t, e.dataDir)
+			if len(entries) != 1 || entries[0]["bundle"] != "a.drbundle" || entries[0]["secret_values_read"] != float64(2) {
+				t.Fatalf("the ledger holds %v, want the entry of this backup", entries)
+			}
+		})
 	}
 }

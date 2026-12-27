@@ -21,6 +21,7 @@ import (
 	"github.com/olivaresai/olivares/core/cron"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -35,15 +36,28 @@ type drProtection struct {
 }
 
 type drVerificationResult struct {
-	LastVerify       string `json:"last_verify,omitempty"`
-	LastVerifyStatus string `json:"last_verify_status,omitempty"`
-	LastVerifyError  string `json:"last_verify_error,omitempty"`
+	LastVerify              string `json:"last_verify,omitempty"`
+	LastVerifyStatus        string `json:"last_verify_status,omitempty"`
+	LastVerifyError         string `json:"last_verify_error,omitempty"`
+	LastVerifyFailureReason string `json:"last_verify_failure_reason,omitempty"`
 	// LastVerifyRTOMillis is how long the last restore test took (extract,
 	// authenticate, decrypt, restore into scratch, re-verify the ledger).
 	LastVerifyRTOMillis int64 `json:"last_verify_rto_ms,omitempty"`
 	// LastVerifyBundle is the copy the last restore test checked: the newest
 	// scheduled backup when the test began.
 	LastVerifyBundle string `json:"last_verify_bundle,omitempty"`
+	// LastVerifyUnknownContent are the paths of the data directory that the checked
+	// bundle names as content no version of the server declares, which it does not
+	// carry: its ledger restores, and the test ends failed with LastVerifyFailureReason
+	// "unknown_content", matching `olivares dr verify` exit 7.
+	LastVerifyUnknownContent []string `json:"last_verify_unknown_content,omitempty"`
+}
+
+// drVerifyRestored reports whether a restore test's ledger restored: completed, or
+// failed solely because the bundle carried unknown_content.
+func drVerifyRestored(d drSchedule) bool {
+	return d.LastVerifyStatus == drJobCompleted ||
+		(d.LastVerifyStatus == drJobFailed && d.LastVerifyFailureReason == drFailureUnknownContent)
 }
 
 type drOffsite struct {
@@ -172,35 +186,20 @@ func (s *Server) prepareRecoveryKey(allowCreate bool) error {
 	if _, err := rand.Read(raw); err != nil {
 		return fmt.Errorf("generate recovery key: %w", err)
 	}
-	f, err := os.CreateTemp(s.drSvc.cfg.DataDir, ".dr-recovery-*")
+	enc := []byte(base64.StdEncoding.EncodeToString(raw))
+	clear(raw)
+	err := secure.CreateSecretFile(path, enc)
+	clear(enc)
 	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-	if _, err = f.WriteString(base64.StdEncoding.EncodeToString(raw)); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Link(f.Name(), path); err != nil {
 		return fmt.Errorf("publish recovery key: %w", err)
 	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = dir.Close() }()
-	return dir.Sync()
+	return nil
 }
 
 // replicateScheduledBackup copies the bundle offsite and applies the offsite GFS
-// policy. It returns the bucket's Object Lock state (see drSchedule.OffsiteLock),
+// policy, unless prune is false. It returns the bucket's Object Lock state (see drSchedule.OffsiteLock),
 // "" when no client was built, alongside the copy's outcome.
-func (s *Server) replicateScheduledBackup(ctx context.Context, o *drOffsite, path string, now time.Time) (string, error) {
+func (s *Server) replicateScheduledBackup(ctx context.Context, o *drOffsite, path string, now time.Time, prune bool) (string, error) {
 	if s.secretStore == nil {
 		return "", errSecretStoreUnavailable
 	}
@@ -235,7 +234,7 @@ func (s *Server) replicateScheduledBackup(ctx context.Context, o *drOffsite, pat
 		return lock, err
 	}
 	p := dr.GFSPolicy{Daily: o.GFS.Daily, Weekly: o.GFS.Weekly, Monthly: o.GFS.Monthly, Yearly: o.GFS.Yearly, KeepLast: o.GFS.KeepLast}
-	if p.IsZero() {
+	if p.IsZero() || !prune {
 		return lock, nil
 	}
 	metas, err := client.RetentionBundles(ctx)
@@ -307,19 +306,28 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	sched.LastVerify = now.Format(time.RFC3339)
 	sched.LastVerifyStatus = drJobRunning
 	sched.LastVerifyError = ""
+	sched.LastVerifyFailureReason = ""
 	sched.LastVerifyRTOMillis = 0
 	sched.LastVerifyBundle = sched.LastBundle
+	sched.LastVerifyUnknownContent = nil
 	if err := s.saveDRSchedule(ctx, sched); err != nil {
 		return false, fmt.Errorf("claim verification: %w", err)
 	}
 	s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })
 	started := time.Now()
-	verifyErr := s.verifyScheduledBundles(ctx, sched.LastVerifyBundle)
+	unknown, verifyErr := s.verifyScheduledBundles(ctx, sched.LastVerifyBundle)
 	sched.LastVerifyStatus = drJobCompleted
-	if verifyErr != nil {
+	switch {
+	case verifyErr != nil:
 		sched.LastVerifyStatus = drJobFailed
 		sched.LastVerifyError = verifyErr.Error()
-	} else {
+	case len(unknown) > 0:
+		sched.LastVerifyStatus = drJobFailed
+		sched.LastVerifyFailureReason = drFailureUnknownContent
+		sched.LastVerifyUnknownContent = unknown
+		sched.LastVerifyError = fmt.Sprintf("the ledger restores, but the bundle does not carry undeclared content of the data directory: %s", strings.Join(unknown, ", "))
+		sched.LastVerifyRTOMillis = time.Since(started).Milliseconds()
+	default:
 		sched.LastVerifyRTOMillis = time.Since(started).Milliseconds()
 	}
 	if err := s.persistDRSchedule(ctx, sched, "dr.verify."+sched.LastVerifyStatus); err != nil {
@@ -341,7 +349,7 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 // rtoExceeded reports whether the last completed restore test took longer than
 // the operator's RTO target.
 func (d drSchedule) rtoExceeded() bool {
-	return d.LastVerifyStatus == drJobCompleted && d.RTOMinutes > 0 &&
+	return drVerifyRestored(d) && d.RTOMinutes > 0 &&
 		d.LastVerifyRTOMillis > int64(d.RTOMinutes)*60_000
 }
 
@@ -380,29 +388,33 @@ func (s *Server) alertRTOExceeded(ctx context.Context) {
 // drRTOAlertTitle is the organization-visible text of the exceeded-RTO finding.
 const drRTOAlertTitle = "The scheduled DR restore test took longer than the RTO target"
 
-func (s *Server) verifyScheduledBundles(ctx context.Context, name string) error {
+// verifyScheduledBundles restores the named scheduled bundle in scratch and re-verifies its
+// ledger. unknown are the paths of the data directory the bundle names as content no version
+// of the server declares, which it does not carry (dr.Manifest.UnknownContent).
+func (s *Server) verifyScheduledBundles(ctx context.Context, name string) (unknown []string, err error) {
 	pass, err := s.drSchedulePassphrase()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if name == "" {
-		return errors.New("no completed scheduled backup to verify")
+		return nil, errors.New("no completed scheduled backup to verify")
 	}
 	if filepath.Base(name) != name || !strings.HasSuffix(name, ".drbundle") {
-		return errors.New("stored scheduled bundle name is invalid")
+		return nil, errors.New("stored scheduled bundle name is invalid")
 	}
 	// Manual backups may use different operator-held passphrases. The unattended
 	// restore test checks the last scheduled restore point with its configured key.
-	if err := s.verifyScheduledBundle(ctx, s.drSvc.bundlePath(name), pass); err != nil {
-		return fmt.Errorf("verify scheduled backup %s: %w", name, err)
+	unknown, err = s.verifyScheduledBundle(ctx, s.drSvc.bundlePath(name), pass)
+	if err != nil {
+		return nil, fmt.Errorf("verify scheduled backup %s: %w", name, err)
 	}
-	return nil
+	return unknown, nil
 }
 
-func (s *Server) verifyScheduledBundle(ctx context.Context, path, pass string) error {
+func (s *Server) verifyScheduledBundle(ctx context.Context, path, pass string) ([]string, error) {
 	pin, err := s.drSvc.openBackupDirectory()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer pin.Close()
 	if filepath.Dir(path) == pin.Target {
@@ -410,7 +422,7 @@ func (s *Server) verifyScheduledBundle(ctx context.Context, path, pass string) e
 	}
 	work, err := os.MkdirTemp(pin.Path, "verify-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() {
 		if err := os.RemoveAll(work); err != nil {
@@ -419,29 +431,33 @@ func (s *Server) verifyScheduledBundle(ctx context.Context, path, pass string) e
 	}()
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	m, kdf, err := dr.ExtractBundle(f, work)
 	closeErr := f.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if closeErr != nil {
-		return closeErr
+		return nil, closeErr
 	}
 	cipher, err := dr.OpenCipher([]byte(pass), kdf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := dr.VerifyBundleIntegrity(work, m, kdf, cipher, false); err != nil {
-		return err
+		return nil, err
 	}
-	report, err := verifyBundleScratch(ctx, work, m, cipher, s.drSvc.cfg.RegisterSchema)
+	report, err := verifyBundleScratch(ctx, work, m, cipher, s.signer, s.drSvc.cfg.RegisterSchema)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !report.OK {
-		return fmt.Errorf("ledger continuity failed: %s", strings.Join(report.Problems, "; "))
+		return nil, fmt.Errorf("ledger continuity failed: %s", strings.Join(report.Problems, "; "))
 	}
-	return nil
+	var unknown []string
+	for _, n := range m.UnknownContent() {
+		unknown = append(unknown, n.Path)
+	}
+	return unknown, nil
 }

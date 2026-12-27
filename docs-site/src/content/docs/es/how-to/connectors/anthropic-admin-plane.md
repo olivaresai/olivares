@@ -48,7 +48,8 @@ Las claves que importan (del descriptor publicado; valores por defecto entre
 paréntesis):
 
 - **`admin_key`** (secreto) — la clave de Admin API de Anthropic. Vacía = solo
-  catálogo offline.
+  catálogo offline. Una clave de Admin no puede listar modelos: el catálogo
+  muestra los que conoce esta versión del producto.
 - **`cost_report`** (`true`) — extrae el informe de coste **facturado** (diario,
   autoritativo) junto a la estimación de uso derivada. El producto mantiene
   ambos separados: las estimaciones se reconcilian contra las cifras
@@ -57,7 +58,8 @@ paréntesis):
   **`bucket_width`** (`1d`; también `1h`, `1m`) / **`max_pages`** — ventanas de
   extracción y límites de paginación.
 - **`claude_code`** (`false`) — extrae también el feed de Claude Code Analytics
-  (coste estimado por desarrollador y por modelo) para chargeback.
+  (coste estimado por desarrollador y por modelo) para chargeback. Cada vez se
+  leen ayer y hoy (UTC).
 - **`claude_code_shadow_auth`** (`true`) — con el feed de analítica activo,
   marca a cada desarrollador cuyo uso de Claude Code se factura como
   `customer_type=api` — una clave personal/de API **fuera de la suscripción de

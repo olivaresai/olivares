@@ -74,9 +74,35 @@ grep -Fq 'non-interactive installation must pin --version' "$root/scripts/instal
   fail "bootstrap must pin versions in non-interactive use"
 grep -Fq 'bootstrap trust: this response is trusted through HTTPS' "$root/scripts/install-bootstrap.sh" ||
   fail "bootstrap must disclose its own HTTPS trust boundary"
-if grep -nE 'OLIVARES_SKIP_COSIGN|have sudo|sudo (mv|install|cp)|exec sudo' \
-  "$root/scripts/install.sh" "$root/scripts/install-bootstrap.sh" >/dev/null; then
+if grep -nE 'OLIVARES_SKIP_COSIGN|sudo (mv|install|cp)|exec sudo' \
+  "$root/scripts/install.sh" "$root/scripts/install-bootstrap.sh" >/dev/null ||
+  grep -nE 'have sudo' "$root/scripts/install-bootstrap.sh" >/dev/null; then
   fail "installer contains a verification bypass or implicit sudo path"
+fi
+# install.sh runs sudo on one line only, inside ask_for_the_package and after its question has been
+# answered yes. scripts/test-release-installer.sh proves the behavior at a real terminal.
+if ! python3 - "$root/scripts/install.sh" <<'PY'
+import pathlib
+import re
+import sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+# Text that is only printed: say/printf/err arguments, comments and the usage here-document.
+code = text.split("usage() {", 1)[0] + text.split("\nEOF\n}\n", 1)[1]
+runs = [
+    line.strip()
+    for line in code.splitlines()
+    if re.search(r"(^|[|&;(]|\bthen|\bdo|\belse|\bif|!)\s*sudo\s", line)
+    and not re.match(r"\s*(#|say |printf '[^']*curl|printf 'sudo rm|printf \"printf)", line)
+]
+assert runs == ["printf '%s\\n' \"$root_script\" 2>/dev/null | sudo $(root_words) || rc=$?"], runs
+body = text.split("  ask_for_the_package() {\n", 1)[1].split("\n  }\n", 1)[0]
+answer = body.index("read -r answer </dev/tty")
+refusal = body.index("*) say \"Nothing was installed.")
+assert answer < refusal < body.index(runs[0])
+PY
+then
+  fail "install.sh must run sudo only once, after a yes at the terminal"
 fi
 
 if ! python3 - "$root/deploy/distribution/install-endpoints.json" <<'PY'
@@ -157,7 +183,7 @@ grep -Fq 'https://olivares.ai/olivares/install.sh' "$root/docs/RELEASE-INSTALLER
 grep -Fq 'https://olivares.ai/olivares/install.ps1' "$root/docs/RELEASE-INSTALLER.md" ||
   fail "installer guide must document the live install.ps1 route"
 if grep -nE 'one verified command|unless you (set|opt out)|OLIVARES_SKIP_COSIGN' \
-  "$root/README.md" "$root/INSTALL.md" >/dev/null; then
+  "$root/README.md" "$root/docs/INSTALL-OTHER-WAYS.md" "$root/INSTALL.md" >/dev/null; then
   fail "public install copy overclaims curl-pipe verification or documents a bypass"
 fi
 

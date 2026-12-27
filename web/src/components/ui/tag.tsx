@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils'
  */
 const tagVariants = cva(
   cn(
-    'inline-flex h-[22px] max-w-full items-center gap-[5px] rounded-[6px] px-2',
+    // As wide as its words, also where its parent stretches what it holds (a column, a grid).
+    'inline-flex h-[22px] w-fit max-w-full items-center gap-[5px] rounded-[6px] px-2',
     'text-overline whitespace-nowrap [&_svg]:size-[13px] [&_svg]:shrink-0',
   ),
   {

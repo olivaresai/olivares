@@ -4,14 +4,15 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Universal verified installer. On Linux as root (uid 0) with no binary-only or pinned
-# flags, it detects the host package manager (apt, dnf, yum or apk) and installs from the
+# flags, it detects the host package manager (apt, dnf, yum, zypper or apk) and installs from the
 # signed Olivares AI package repository (https://packages.olivares.ai), bringing the
 # distribution service unit and SELinux/AppArmor confinement. Elsewhere (macOS, other
 # Linux distributions, unprivileged users, pinned versions, custom --bindir, or
 # --method binary), it downloads the release archive and verifies it with cosign.
 # Release builds replace the marker below and publish olivares-install-<version>.sh as an
-# asset covered by the cosign-signed checksums.txt. It never bypasses verification and
-# never invokes sudo; privilege changes remain an operator decision.
+# asset covered by the cosign-signed checksums.txt. It never bypasses verification. It runs
+# sudo in one case only: the host lets sessions start only from the signed package, and the
+# person at the terminal answered yes to the exact command it shows (ask_for_the_package).
 set -eu
 
 REPO="olivaresai/olivares"
@@ -29,6 +30,7 @@ REPO_KEY_FINGERPRINT='AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8'
 repo_asc_digest() { printf '%s' d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3; }
 apt_sources_digest() { printf '%s' 05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2; }
 apk_pub_digest() { printf '%s' 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0; }
+INSTALLER_URL='https://olivares.ai/olivares/install.sh'
 EMBEDDED_VERSION='@OLIVARES_INSTALLER_VERSION@'
 # By default cosign binds the certificate identity to the exact release workflow and tag requested.
 # OLIVARES_CERT_IDENTITY overrides that (e.g. for candidate rehearsals): a leading '^' selects
@@ -56,6 +58,65 @@ say() { printf '%s\n' "$*"; }
 err() { printf 'error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 shell_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# administrator_prefix: "sudo " or "doas " when this process was started with one of them, else nothing. For printed commands.
+administrator_prefix() {
+  if [ -n "${SUDO_USER:-}" ]; then
+    printf 'sudo '
+  elif [ -n "${DOAS_USER:-}" ]; then
+    printf 'doas '
+  fi
+}
+
+# firewall_command: the command that opens the console to other machines, when the running firewall keeps it closed.
+# The installer changes no firewall rule. Only root can ask. The packages name the ports as a firewalld service and a
+# ufw application profile; an install from the archive has neither, so there the command names the ports.
+firewall_command() {
+  [ "$(id -u)" -eq 0 ] || return 0
+  if have firewall-cmd && firewall-cmd --state </dev/null >/dev/null 2>&1; then
+    firewall-cmd --query-service=olivares </dev/null >/dev/null 2>&1 ||
+      firewall-cmd --query-port=8443/tcp </dev/null >/dev/null 2>&1 || {
+      fw_open="--add-port=8443/tcp --add-port=8444/tcp"
+      ! firewall-cmd --info-service=olivares </dev/null >/dev/null 2>&1 || fw_open=--add-service=olivares
+      printf '%s' "$1firewall-cmd --permanent $fw_open && $1firewall-cmd --reload"
+    }
+  elif have ufw && ufw status </dev/null 2>/dev/null | grep -q '^Status: active'; then
+    ufw status </dev/null 2>/dev/null | grep -q -e '^Olivares AI ' -e '^8443' || {
+      fw_open=8443:8444/tcp
+      ! ufw app info 'Olivares AI' </dev/null >/dev/null 2>&1 || fw_open="'Olivares AI'"
+      printf '%s' "$1ufw allow $fw_open"
+    }
+  fi
+}
+# console_host: how another machine reaches this one, for printed links: the address this machine has on its network.
+# The host name comes second: most networks do not know it. "ip route get" only reads the routes; it sends nothing,
+# and the two addresses are the ones reserved for documentation. The same function is in every script that prints one.
+console_host() {
+  olv_addr="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n '1s/.* src \([0-9.]*\).*/\1/p')"
+  case "$olv_addr" in
+    ''|127.*|169.254.*) olv_addr="$(ip -6 route get 2001:db8::1 2>/dev/null | sed -n '1s/.* src \([0-9A-Fa-f:]*\).*/[\1]/p')" ;;
+  esac
+  case "$olv_addr" in ''|'[::1]'|'[fe80:'*) olv_addr="$(hostname -f 2>/dev/null || uname -n)" ;; esac
+  printf '%s' "$olv_addr"
+}
+# server_next_steps ELEVATE BINARY DATA_DIR DATA_DIR_QUOTED: the last lines of an install that left the server running.
+# What a person does next comes last: the address, then the one command that prints the one-time setup token. ELEVATE
+# is "sudo ", "doas " or empty; BINARY and DATA_DIR_QUOTED are as a shell reads them.
+server_next_steps() {
+  say ""
+  say "Olivares AI is installed and running. To check it: $1$2 doctor --data-dir $4"
+  if [ -e "$OLIVARES_SYSROOT$3/public/setup.complete" ]; then
+    say "It is already set up. This command prints the address of its console:"
+    say "Next: $1$2 first-boot --data-dir $4"
+    return 0
+  fi
+  next_host="$(console_host)"
+  next_firewall="$(firewall_command "$1")"
+  [ -z "$next_firewall" ] || say "This machine's firewall keeps the console closed to other machines. To open it: $next_firewall"
+  say "Open it in a browser, on this or another machine:  https://$next_host:8443/setup"
+  say "  (a browser learns to trust this server once, at https://$next_host:8443/trust)"
+  say "The page asks for a one-time setup token. This command prints it:"
+  say "Next: $1$2 first-boot --data-dir $4 --new-token"
+}
 
 # On a host whose AppArmor restricts unprivileged user namespaces (kernel.
 # apparmor_restrict_unprivileged_userns=1, Ubuntu 24.04 and later), a program creates the
@@ -146,6 +207,124 @@ deb_installed() { # deb_installed: the .deb binary and its AppArmor userns profi
       "$OLIVARES_SYSROOT/etc/apparmor.d/usr.bin.olivares" &&
     grep -Fqx '  userns,' "$OLIVARES_SYSROOT/etc/apparmor.d/usr.bin.olivares"
 }
+# packaged_olivares: the package that owns /usr/bin/olivares, as "FORMAT NAME" (deb, rpm, apk or pacman; olivares or
+# another edition's), or nothing. Every package manager on the host is asked, also those with no repository of ours.
+packaged_olivares() {
+  [ -e "$OLIVARES_SYSROOT/usr/bin/olivares" ] || return 0
+  owner=""
+  if have dpkg && owner="$(dpkg -S /usr/bin/olivares </dev/null 2>/dev/null | sed -n 's/^\([a-z0-9][a-z0-9.+-]*\)[:,].*/\1/p' | sed -n 1p)" && [ -n "$owner" ]; then
+    printf 'deb %s' "$owner"
+  elif have rpm && owner="$(rpm -q --qf '%{NAME}\n' -f /usr/bin/olivares </dev/null 2>/dev/null)" && [ -n "$owner" ]; then
+    printf 'rpm %s' "$(printf '%s\n' "$owner" | sed -n 1p)"
+  # apk answers NAME-VERSION, and -rN after it only where the package has a release number; ours has none.
+  elif have apk && owner="$(apk info --who-owns /usr/bin/olivares </dev/null 2>/dev/null | sed -n 's/^.* is owned by \(.*\)-[0-9][^-]*\(-r[0-9][0-9]*\)\{0,1\}$/\1/p')" && [ -n "$owner" ]; then
+    printf 'apk %s' "$owner"
+  elif have pacman && owner="$(pacman -Qqo /usr/bin/olivares </dev/null 2>/dev/null)" && [ -n "$owner" ]; then
+    printf 'pacman %s' "$owner"
+  fi
+}
+# repository_configured FORMAT: an Olivares AI repository is set up for that package manager and is not turned off. An
+# internal copy counts: its files keep our key or section name. So does our file that only root may read. dnf5 turns a
+# repository off in a file of its own, which has the last word.
+repository_configured() {
+  case "$1" in
+    deb) set -- "$OLIVARES_SYSROOT/etc/apt/sources.list" "$OLIVARES_SYSROOT"/etc/apt/sources.list.d/* ;;
+    rpm) set -- "$OLIVARES_SYSROOT"/etc/yum.repos.d/* "$OLIVARES_SYSROOT"/etc/zypp/repos.d/* ;;
+    apk) set -- "$OLIVARES_SYSROOT/etc/apk/repositories" "$OLIVARES_SYSROOT"/etc/apk/repositories.d/* ;;
+    *) return 1 ;;
+  esac
+  override=""
+  for source_file in "$OLIVARES_SYSROOT"/etc/dnf/repos.override.d/*.repo; do
+    [ ! -r "$source_file" ] || override="$override$(cat "$source_file")
+"
+  done
+  for source_file in "$@"; do
+    [ -f "$source_file" ] || continue
+    case "${source_file##*/}" in
+      repositories|*.list) source_kind=line ;;
+      *.sources) source_kind=stanza ;;
+      *.repo) source_kind=section ;;
+      *) continue ;;
+    esac
+    if [ ! -r "$source_file" ]; then
+      case "${source_file##*/}" in *olivares*) return 0 ;; esac
+      continue
+    fi
+    if printf '%s' "$override" | awk -v kind="$source_kind" -v repo="$PKG_REPO" '
+      function finish() {
+        if (overriding) { if (enabled != "") override[section] = enabled }
+        else if (ours) {
+          if (kind == "section" && section in override) enabled = override[section]
+          if (enabled != "off") found = 1
+        }
+        ours = 0; enabled = ""
+      }
+      FNR == 1 { finish(); section = ""; overriding = own }
+      /^[ \t]*[#;]/ { next }
+      kind == "line" || (kind == "stanza" && /^[ \t]*$/) || ((kind == "section" || overriding) && /^[ \t]*\[/) { finish() }
+      {
+        if (index($0, "olivares") || index($0, repo)) ours = 1
+        setting = tolower($0); gsub(/[ \t]/, "", setting)
+        if (setting ~ /^\[.*\]$/) section = setting
+        if (setting ~ /^enabled[:=]/) enabled = (setting ~ /[:=](0|no|false|off)$/) ? "off" : "on"
+      }
+      END { finish(); exit !found }' own=1 - own=0 "$source_file"; then
+      return 0
+    fi
+  done
+  return 1
+}
+# administrator_command: administrator_prefix, or the one this host has. For printed commands.
+administrator_command() {
+  administrator_prefix
+  [ -z "$(administrator_prefix)" ] && [ "$(id -u)" -ne 0 ] || return 0
+  have sudo && { printf 'sudo '; return 0; }
+  have doas && printf 'doas '
+  return 0
+}
+# how_to_update FORMAT NAME OTHER: the command that updates that package here. With no repository of ours configured,
+# this installer adds it where it can (not beside OTHER, an installation from the archive), and elsewhere the new files
+# are installed.
+how_to_update() {
+  as_root="$(administrator_command)"
+  run_it=run
+  [ -n "$as_root" ] || [ "$(id -u)" -eq 0 ] || run_it="run as root"
+  from_files=""
+  case "$1" in
+    deb)
+      from_repository="${as_root}apt update && ${as_root}apt install -y $2"
+      from_files="${as_root}apt install ./olivares_<version>_linux_$arch.deb" ;;
+    rpm)
+      rpm_files="./olivares-selinux_<version>_linux_noarch.rpm ./olivares_<version>_linux_$arch.rpm"
+      if [ "$pkg_manager" = zypper ]; then
+        from_repository="${as_root}zypper refresh && ${as_root}zypper update -y $2"
+        from_files="${as_root}zypper install --allow-unsigned-rpm $rpm_files"
+      else
+        rpm_tool=dnf
+        have dnf || rpm_tool=yum
+        from_repository="${as_root}$rpm_tool upgrade -y $2"
+        from_files="${as_root}$rpm_tool install $rpm_files"
+      fi ;;
+    apk)
+      from_repository="${as_root}apk update && ${as_root}apk add --upgrade $2"
+      from_files="${as_root}apk add --allow-untrusted ./olivares_<version>_linux_$arch.apk" ;;
+    pacman)
+      from_repository=""
+      from_files="${as_root}pacman -U ./olivares_<version>_linux_$arch.pkg.tar.zst" ;;
+  esac
+  if repository_configured "$1"; then
+    say "To update it, $run_it:"
+    say "  $from_repository"
+  elif [ "$2" != olivares ]; then
+    say "Update $2 from the place it was installed from."
+  elif [ -z "$3" ] && [ -n "$pkg_manager" ] && qualified_package_system; then
+    say "No Olivares AI package repository is configured here. To add it and update the package, $run_it:"
+    say "  curl -fsSL https://olivares.ai/olivares/install.sh | ${as_root}sh"
+  else
+    say "No Olivares AI package repository is configured here. Download and verify the new version (https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install), then $run_it:"
+    say "  $from_files"
+  fi
+}
 
 # A release version is already its tag. Never normalize an invalid input.
 release_tag() {
@@ -165,13 +344,17 @@ Usage: olivares-install-<version>.sh [--method auto|package|binary]
 
 The tracked source adapts to the host automatically (--method auto, the default):
 - On a qualified Linux host as root (uid 0) with a supported package manager
-  (apt, dnf, yum or apk) and no prior non-package install or binary-only/version-pin
+  (apt, dnf, yum, zypper or apk) and no prior non-package install or binary-only/version-pin
   flags, it verifies the pinned repository signing key, writes a fixed local
   repository configuration for https://packages.olivares.ai, and installs the native
   package with its service definition and SELinux/AppArmor confinement.
 - On macOS, other Linux distributions, prior non-package installs, unprivileged
   installs, pinned releases, or explicit --bindir/--user/--system/--method binary
   installs, it verifies the release archive with cosign and installs the static binary.
+- Where a package already installed Olivares AI (a .deb, .rpm, .apk or pacman package), it does not
+  put a second program beside it: it updates the package where it can, and otherwise stops with
+  exit status 1 and prints the command that updates it. --bindir, --method, --user and --system
+  go on, with a warning.
 
 The release asset is pinned to its embedded version and uses the verified
 archive path by default (pass --method package as root to install the latest
@@ -179,18 +362,23 @@ signed native package instead). cosign verifies every archive download and is
 never bypassed: cosign on PATH is used; otherwise a pinned copy is fetched into
 a temporary directory, checked against the SHA-256 embedded in this script, and
 removed afterwards (--install-cosign keeps it in the install directory;
-OLIVARES_COSIGN=/path/to/cosign uses your own). sudo is never invoked. Service
-installation for archive installs is opt-in; --start requires --user or --system
-and runs only after configuration validation.
+OLIVARES_COSIGN=/path/to/cosign uses your own). Service installation for archive
+installs is opt-in; --start requires --user or --system and runs only after
+configuration validation.
+
+sudo runs only after a yes at the terminal, in one case: the next paragraph. With
+no terminal, with CI=1 or with OLIVARES_NONINTERACTIVE=1 the installer asks
+nothing, never runs sudo, prints the command and exits 1.
 
 On a Linux host whose AppArmor restricts unprivileged user namespaces (Ubuntu
 24.04 and later), the server cannot confine a session, so it cannot start one,
 unless an AppArmor profile lets its binary create them. Running this installer as
-root installs the .deb automatically with its AppArmor profile. For an unprivileged
-or binary install, the installer stops before installing there and names the ways:
-the .deb, or, for a binary only root can change (an install as root into a directory
-only root can write, such as /usr/local/bin), one root command that installs a
-profile for its path. A path an ordinary account can write is never offered one.
+root installs the .deb automatically with its AppArmor profile. Run without root, it
+shows the command that installs the .deb and asks whether to run it with sudo. With
+flags that choose the binary or a version it asks nothing: it stops before installing
+and prints the one next step, which is that command or, for a --bindir only root can
+change (such as /usr/local/bin), the root command that installs a profile for its
+path. A path an ordinary account can write is never offered a profile.
 --apparmor-step PATH prints that command for the binary at PATH.
 EOF
 }
@@ -272,7 +460,7 @@ if [ -z "$service_mode" ] &&
   err "--init, --data-dir and --config require --user or --system"
 fi
 if [ "$dry_run" -eq 0 ] && [ "$service_mode" = system ] && [ "$(id -u)" -ne 0 ]; then
-  err "--system requires an explicitly privileged process; this installer never invokes sudo"
+  err "--system requires an explicitly privileged process; run this installer as root"
 fi
 
 case "$EMBEDDED_VERSION" in
@@ -317,7 +505,7 @@ fi
     elif have wget; then wget -qO- "$1"
     else err "curl or wget is required"; fi
   }
-  detect_pkg_manager() { # detect_pkg_manager -> apt|dnf|yum|apk when a signed packages.olivares.ai repo exists
+  detect_pkg_manager() { # detect_pkg_manager -> apt|dnf|yum|zypper|apk when a signed packages.olivares.ai repo exists
     [ "$os" = linux ] || return 1
     if have apt-get && have dpkg && [ -d "$OLIVARES_SYSROOT/etc/apt" ]; then
       printf 'apt'
@@ -325,6 +513,10 @@ fi
       printf 'dnf'
     elif have yum && have rpm && ! have zypper && [ -d "$OLIVARES_SYSROOT/etc/yum.repos.d" ]; then
       printf 'yum'
+    # Only on openSUSE and SUSE: Fedora has a zypper package too, which is not what installs the system's packages.
+    elif have zypper && have rpm && [ -d "$OLIVARES_SYSROOT/etc/zypp/repos.d" ] &&
+      grep -Eqs '^ID(_LIKE)?=.*suse' "$OLIVARES_SYSROOT/etc/os-release" "$OLIVARES_SYSROOT/usr/lib/os-release"; then
+      printf 'zypper'
     elif have apk && [ -d "$OLIVARES_SYSROOT/etc/apk" ]; then
       printf 'apk'
     else
@@ -332,9 +524,11 @@ fi
     fi
   }
   # qualified_package_system: return 0 when /etc/os-release matches a system whose
-  # native package route is qualified for automatic selection in --method auto
-  # (Debian 12/13, Ubuntu 24.04/26.04, AlmaLinux/RHEL/Rocky 10, Alpine).
+  # native package route is qualified for automatic selection in --method auto: those
+  # of packaging/supported-systems.json, and Alpine. scripts/test-release-installer.sh
+  # fails when the two lists differ.
   qualified_package_system() {
+    [ ! -e "$OLIVARES_SYSROOT/run/ostree-booted" ] || return 1
     osrel=""
     if [ -r "$OLIVARES_SYSROOT/etc/os-release" ]; then
       osrel="$OLIVARES_SYSROOT/etc/os-release"
@@ -349,6 +543,8 @@ fi
       debian:12|debian:12.*|debian:13|debian:13.*) return 0 ;;
       ubuntu:24.04|ubuntu:26.04) return 0 ;;
       almalinux:10|almalinux:10.*|rhel:10|rhel:10.*|rocky:10|rocky:10.*) return 0 ;;
+      fedora:44|fedora:45) return 0 ;;
+      opensuse-leap:16.0) return 0 ;;
       alpine:*) return 0 ;;
       *) return 1 ;;
     esac
@@ -376,7 +572,7 @@ fi
         dpkg -S "$real" </dev/null >/dev/null 2>&1 ||
           { [ "$raw" != "$real" ] && dpkg -S "$raw" </dev/null >/dev/null 2>&1; }
         ;;
-      dnf|yum)
+      dnf|yum|zypper)
         rpm -qf "$real" </dev/null >/dev/null 2>&1 ||
           { [ "$raw" != "$real" ] && rpm -qf "$raw" </dev/null >/dev/null 2>&1; }
         ;;
@@ -481,12 +677,15 @@ fi
       ' || err "downloaded OpenPGP repository key failed fingerprint check (expected single key $REPO_KEY_FINGERPRINT)"
     fi
   }
-  install_native_package() {
+  check_package_repo() {
     case "$PKG_REPO" in
       https://*[!A-Za-z0-9._:/~-]*) err "OLIVARES_PACKAGE_REPO_URL contains an unsafe character: $PKG_REPO" ;;
       https://?*) ;;
       *) err "OLIVARES_PACKAGE_REPO_URL must use https://: $PKG_REPO" ;;
     esac
+  }
+  install_native_package() {
+    check_package_repo
     say "Olivares AI universal installer plan"
     say "  method: package ($pkg_manager)"
     say "  platform: $os/$arch"
@@ -544,13 +743,24 @@ EOF
           fi
         fi
         ;;
-      dnf|yum)
+      dnf|yum|zypper)
+        repos_d=/etc/yum.repos.d
+        [ "$pkg_manager" != zypper ] || repos_d=/etc/zypp/repos.d
         say "==> configuring signed RPM repository ($PKG_REPO/stable/rpm/\$basearch)"
         dl_https "$PKG_REPO/olivares-packages.asc" "$tmp/olivares-packages.asc"
         verify_pgp_key "$tmp/olivares-packages.asc"
-        mkdir -p "$OLIVARES_SYSROOT/etc/pki/rpm-gpg" "$OLIVARES_SYSROOT/etc/yum.repos.d"
+        mkdir -p "$OLIVARES_SYSROOT/etc/pki/rpm-gpg" "$OLIVARES_SYSROOT$repos_d"
         install -m 0644 "$tmp/olivares-packages.asc" \
           "$OLIVARES_SYSROOT/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository"
+        # dnf gives rpm this key when it installs a package of ours from the repository, and not where the newest one is
+        # already installed from a file. An unattended update accepts no new key, so it would refuse the next release.
+        # zypper accepts none either without an answer at the terminal, so there the import has to work.
+        if ! rpm --import "$OLIVARES_SYSROOT/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository" </dev/null; then
+          import_key="rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository"
+          [ "$pkg_manager" != zypper ] ||
+            err "nothing was installed: rpm did not import the key of the Olivares AI packages, and zypper refuses them without it. Run as root: $import_key, then run this installer again"
+          printf '%s\n' "warning: rpm did not import the key of the Olivares AI packages, so automatic updates may refuse the next release. Run as root: $import_key" >&2
+        fi
         cat >"$tmp/olivares.repo" <<EOF
 [olivares]
 name=Olivares AI
@@ -563,9 +773,28 @@ gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 metadata_expire=0
 type=rpm-md
 EOF
-        install -m 0644 "$tmp/olivares.repo" "$OLIVARES_SYSROOT/etc/yum.repos.d/olivares.repo"
+        if [ "$pkg_manager" = zypper ]; then
+          # What metadata_expire=0 is to dnf: without it zypper looks for a new release only after `zypper refresh`.
+          printf 'autorefresh=1\n' >>"$tmp/olivares.repo"
+        fi
+        install -m 0644 "$tmp/olivares.repo" "$OLIVARES_SYSROOT$repos_d/olivares.repo"
+        [ "$pkg_manager" != zypper ] || zypper --non-interactive refresh olivares </dev/null
         say "==> installing olivares via $pkg_manager"
-        if rpm -q olivares </dev/null >/dev/null 2>&1; then
+        # The package needs olivares-selinux where the targeted policy is. Each policy package rebuilds the
+        # whole policy, and dnf shows what a package prints only when that has ended.
+        ! rpm -q selinux-policy-targeted </dev/null >/dev/null 2>&1 ||
+          say "This system has SELinux: this step prepares its policy and can take a few minutes. Do not interrupt it."
+        if [ "$pkg_manager" = zypper ]; then
+          # It installs the package or updates it. zypper(8): a status above 100 comes with a finished install, but 104
+          # (not found) and 105 (a signal). 106 is a repository of the system that it skipped, and it says which.
+          zypper_status=0
+          zypper --non-interactive install olivares </dev/null || zypper_status=$?
+          case "$zypper_status" in
+            0|102|103|106) ;;
+            107) printf '%s\n' "warning: the packages are installed, but the script of one of them failed: see the lines of zypper above, or /var/log/zypp/history. Then check this server: $(administrator_prefix)/usr/bin/olivares doctor --data-dir /var/lib/olivares" >&2 ;;
+            *) exit "$zypper_status" ;;
+          esac
+        elif rpm -q olivares </dev/null >/dev/null 2>&1; then
           "$pkg_manager" upgrade -y olivares </dev/null
         else
           "$pkg_manager" install -y olivares </dev/null
@@ -626,12 +855,14 @@ EOF
       else
         say "Next: rc-update add olivares default && rc-service olivares start"
       fi
-    elif [ -n "${SUDO_USER:-}" ]; then
-      say "Next: sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
-    elif [ -n "${DOAS_USER:-}" ]; then
-      say "Next: doas /usr/bin/olivares doctor --data-dir /var/lib/olivares"
     else
-      say "Next: /usr/bin/olivares doctor --data-dir /var/lib/olivares"
+      next_elevate="$(administrator_prefix)"
+      if { have systemctl && systemctl is-active --quiet olivares </dev/null; } ||
+        { [ "$pkg_manager" = apk ] && have rc-service && rc-service olivares status </dev/null >/dev/null 2>&1; }; then
+        server_next_steps "$next_elevate" /usr/bin/olivares /var/lib/olivares /var/lib/olivares
+      else
+        say "Next: ${next_elevate}/usr/bin/olivares doctor --data-dir /var/lib/olivares"
+      fi
     fi
     exit 0
   }
@@ -662,6 +893,81 @@ EOF
     elif have shasum; then shasum -a 256 "$1" | awk '{print tolower($1)}'
     elif have openssl; then openssl dgst -sha256 "$1" | awk '{print tolower($NF)}'
     else err "sha256sum, shasum or openssl is required"; fi
+  }
+  # root_words: what root runs to install the signed package on this host. package_command shows
+  # these words and ask_for_the_package runs them, so both are always the same. No word needs
+  # quoting: check_package_repo has refused every other character in the repository address.
+  root_words() {
+    [ -z "${OLIVARES_PACKAGE_REPO_URL:-}" ] || printf 'OLIVARES_PACKAGE_REPO_URL=%s ' "$PKG_REPO"
+    printf 'sh'
+    qualified_package_system || printf ' -s -- --method package'
+  }
+  # package_command: the one command that installs the signed package on this host. It is written
+  # with sudo unless this process is root itself or the host has no sudo.
+  package_command() {
+    printf 'curl -fsSL %s | ' "$INSTALLER_URL"
+    if [ -n "${SUDO_USER:-}" ] || { [ "$(id -u)" -ne 0 ] && have sudo; }; then
+      printf 'sudo '
+    fi
+    root_words
+  }
+  # removal_command <path>: the one command that removes an earlier non-package install and keeps
+  # its data. An install with a service has a manifest, and --uninstall --preserve reads it; a
+  # binary alone has none. sudo is written only for what this account cannot change itself, and
+  # never to run a program an ordinary account can write.
+  removal_command() {
+    if [ -e "$OLIVARES_SYSROOT/etc/systemd/system/olivares.service" ] || [ -e "$OLIVARES_SYSROOT/etc/init.d/olivares" ]; then
+      printf 'curl -fsSL %s | %ssh -s -- --uninstall --preserve' "$INSTALLER_URL" "$(administrator_command)"
+    elif [ -n "${HOME:-}" ] && [ -e "$HOME/.config/systemd/user/olivares.service" ]; then
+      printf 'curl -fsSL %s | sh -s -- --uninstall --preserve --bindir %s' "$INSTALLER_URL" "$(shell_quote "$(dirname -- "$1")")"
+    elif [ -w "$OLIVARES_SYSROOT$(dirname -- "$1")" ]; then
+      printf 'rm -- %s' "$(shell_quote "$1")"
+    else
+      printf 'sudo rm -- %s' "$(shell_quote "$1")"
+    fi
+  }
+  # terminal_present: a person can be asked. A pipe (curl | sh) has the script on stdin, so the
+  # question and the answer go through /dev/tty.
+  terminal_present() {
+    case "${CI:-}" in 1|true|TRUE) return 1 ;; esac
+    [ "${OLIVARES_NONINTERACTIVE:-0}" != 1 ] || return 1
+    ( : <>/dev/tty ) 2>/dev/null
+  }
+  # ask_for_the_package: show the command, ask, and run it only on an explicit yes. It never
+  # returns. This is the only place this installer runs sudo. What root runs is fetched over
+  # HTTPS into this process's memory and piped to it, so no file another program could change
+  # lies between the download and root.
+  ask_for_the_package() {
+    command_shown="$(package_command)"
+    {
+      say "This system lets Olivares AI start sessions only from its signed package."
+      say "The package needs administrator rights. It adds the Olivares AI repository"
+      say "to apt and starts Olivares AI as a service. This is the command:"
+      say ""
+      say "  $command_shown"
+      say ""
+      printf 'Run it now? [y/N] '
+    } >/dev/tty
+    answer=""
+    IFS= read -r answer </dev/tty || say "" >/dev/tty
+    case "$answer" in
+      y|Y|yes|Yes|YES) ;;
+      *) say "Nothing was installed. Run that command when you are ready." >/dev/tty; exit 1 ;;
+    esac
+    root_script="$(dl_https "$INSTALLER_URL" -)" ||
+      err "the installer could not be downloaded from $INSTALLER_URL; nothing was installed. Try again: $command_shown"
+    # A cut download or a page that is not the installer never reaches root.
+    case "$root_script" in
+      '#!/bin/sh'*'main "$@"') ;;
+      *) err "$INSTALLER_URL did not answer with the complete installer; nothing was installed. Try again: $command_shown" ;;
+    esac
+    rc=0
+    # shellcheck disable=SC2046 # the words the command on the screen shows
+    printf '%s\n' "$root_script" 2>/dev/null | sudo $(root_words) || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -e "$OLIVARES_SYSROOT/usr/bin/olivares" ]; then
+      say "error: Olivares AI was not installed; the reason is above. An administrator of this server can run: $command_shown" >&2
+    fi
+    exit "$rc"
   }
   # cache_parent_owned <dir>: dir is an existing directory (not a symlink) owned by
   # the current effective user and not world-writable, so another local user cannot
@@ -738,6 +1044,8 @@ case "$arch" in
 esac
 
 pkg_manager="$(detect_pkg_manager || true)"
+packaged=""
+[ "$os" != linux ] || packaged="$(packaged_olivares)"
 resolved_method=binary
 if [ "$install_method" = package ]; then
   [ "$os" = linux ] || err "--method package is supported only on Linux"
@@ -746,9 +1054,9 @@ if [ "$install_method" = package ]; then
   [ -z "$requested_bindir" ] && [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ] ||
     err "--method package cannot be combined with --bindir, --user, --system or --install-cosign"
   [ -n "$pkg_manager" ] ||
-    err "no supported native package manager (apt, dnf, yum or apk) was detected on this host; rerun with --method binary"
+    err "no supported native package manager (apt, dnf, yum, zypper or apk) was detected on this host; rerun with --method binary"
   if [ "$dry_run" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
-    err "--method package requires uid 0 (run as root or pipe to sudo sh); this installer never invokes sudo. Use --method binary for an unprivileged user install"
+    err "--method package requires uid 0 (run as root or pipe to sudo sh). Use --method binary for an unprivileged user install"
   fi
   if conflict="$(existing_archive_install)"; then
     err "refusing --method package because an existing non-package installation was found at $conflict (it would shadow or conflict with /usr/bin/olivares); remove it first (for example: --uninstall --preserve) and rerun with --method package"
@@ -768,12 +1076,37 @@ elif [ "$install_method" = auto ]; then
         say "note: this installer is pinned to $pinned, so --method auto stays on the verified binary archive; on this AppArmor-restricted host, rerun with --method package to install the latest signed $pkg_manager package from $PKG_REPO, or pre-load an AppArmor profile for the binary path"
       fi
     elif conflict="$(existing_archive_install)"; then
-      say "note: keeping binary installation because an existing non-package install was found at $conflict (to migrate to the $pkg_manager package: run --uninstall --preserve first, then rerun with --method package)"
+      [ -n "$packaged" ] || say "note: keeping binary installation because an existing non-package install was found at $conflict (to migrate to the $pkg_manager package: run $(removal_command "$conflict") first, then rerun with --method package)"
     elif qualified_package_system; then
       resolved_method=package
     else
       say "note: using verified binary archive because this host is outside the qualified automatic package list (pass --method package to opt in explicitly)"
     fi
+  fi
+fi
+# A program beside the package's would leave two versions: the package's service runs one and a shell may find the other.
+# And a package of another edition is never replaced without being asked for.
+packaged_name="${packaged#* }"
+if [ -n "$packaged" ] && { [ "$resolved_method" != package ] || [ "$packaged_name" != olivares ]; }; then
+  if [ "$install_method" = auto ] && [ -z "$requested_bindir" ] && [ -z "$service_mode" ]; then
+    other=""
+    if [ -n "$pkg_manager" ]; then
+      other="$(existing_archive_install)" || other=""
+    elif [ -e "$OLIVARES_SYSROOT/usr/local/bin/olivares" ]; then
+      other=/usr/local/bin/olivares
+    fi
+    {
+      say "error: nothing was installed: Olivares AI is already installed on this system by the package $packaged_name, at /usr/bin/olivares."
+      how_to_update "${packaged%% *}" "$packaged_name" "$other"
+      if [ -n "$other" ]; then
+        say "An installation from the archive is also on this system (found at $other). To update that one, pass --bindir with the directory of its program."
+      else
+        say "To install a second program beside it all the same, pass --bindir DIR."
+      fi
+    } >&2
+    exit 1
+  elif [ "$resolved_method" = package ]; then
+    say "warning: the package $packaged_name is installed on this system; the package olivares takes its place, or the package manager refuses it." >&2
   fi
 fi
 if [ "$resolved_method" = package ]; then
@@ -791,59 +1124,69 @@ fi
 case "$bindir" in /*) ;; *) err "--bindir must be an absolute path: $bindir" ;; esac
 
 # A server that could not start a session is not installed: stop BEFORE resolving a release over
-# the network or printing a binary plan, and name the one command to run in the first lines.
-# A root command is named only for a binary root alone can change; sudo is never invoked.
+# the network or printing a binary plan. The person gets one next step: the package, asked for at
+# the terminal or printed as one command, or, for a --bindir root alone can change, the command
+# that loads a profile for it.
 target="$(physical_binary "$bindir/olivares")"
 if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
+  check_package_repo
+  # Flags that choose the binary, its version or its place are not overridden by a question.
+  plain_run=0
+  if [ "$install_method" = auto ] && [ -z "$requested" ] && [ -z "$pinned" ] && [ -z "$requested_bindir" ] &&
+    [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ]; then
+    plain_run=1
+  fi
   if [ "$dry_run" -eq 1 ] && [ "$install_method" = auto ] && [ -z "$requested_bindir" ] &&
     [ "$(id -u)" -ne 0 ] && ! deb_installed && have apt-get; then
     say "Olivares AI universal installer plan"
     say "  platform: $os/$arch"
-    say "  privilege: none (sudo is never invoked)"
+    say "  privilege: none (sudo runs only after a yes at the terminal)"
     say "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)"
-    say "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+    say "  recommended: $(package_command)"
     say "  action: dry-run; no downloads or filesystem changes"
     exit 0
   fi
-  {
-    if deb_installed; then
+  if deb_installed; then
+    {
       say "error: Olivares AI is already installed from the .deb package at /usr/bin/olivares with its AppArmor userns profile; nothing was installed to $target."
-      say "Use /usr/bin/olivares, or upgrade it through apt:"
+      say "To upgrade it, run:"
       say "  sudo apt update && sudo apt install -y olivares"
-      say "Check the service with:"
-      say "  sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
-    else
-      say "error: AppArmor restricts unprivileged user namespaces on this host (kernel.apparmor_restrict_unprivileged_userns=1), and no profile allows $target to create session namespaces; nothing was installed."
-      if have apt-get; then
-        say "Recommended: install the signed .deb package with its AppArmor profile:"
-        if [ -n "$pinned" ] && [ "$(id -u)" -eq 0 ]; then
-          say "  rerun this installer with --method package (installs the latest signed package from $PKG_REPO)"
-          say "  or run: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-        else
-          say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-        fi
-        say ""
-        say "Manual APT fallback (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT):"
-        say "  sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '$(apt_sources_digest)  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares"
-        say "  Details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
-      else
-        say "Recommended: install the .deb package, which includes its AppArmor profile: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
-      fi
-      if apparmor_unnamable "$target"; then
-        say "Or install as root with --bindir /usr/local/bin ($target contains a character an AppArmor profile cannot name)."
-      elif why="$(userns_grantable "$target")"; then
-        say ""
-        say "Or load a profile for $target once as root, then rerun this installer:"
-        say "  $(apparmor_step "$target")"
-      else
-        say "Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step."
-        say "No AppArmor profile is offered for $target: $why."
-      fi
-    fi
+    } >&2
+    exit 1
+  fi
+  if [ -n "$requested_bindir" ] && ! apparmor_unnamable "$target" && userns_grantable "$target" >/dev/null; then
+    {
+      say "error: nothing was installed: this system lets $target start sessions only with an AppArmor profile. Load it once, then run this installer again:"
+      say "  $(apparmor_step "$target")"
+    } >&2
+    exit 1
+  fi
+  if [ "$pkg_manager" != apt ]; then
+    err "nothing was installed: this system lets Olivares AI start sessions only from its .deb package. Install it: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
+  fi
+  if conflict="$(existing_archive_install)"; then
+    {
+      say "error: nothing was installed: an earlier Olivares AI at $conflict is in the way of the signed package, the only one that can start sessions on this system. Remove the program (its data stays), then run this installer again:"
+      say "  $(removal_command "$conflict")"
+    } >&2
+    exit 1
+  fi
+  if [ "$plain_run" -eq 1 ] && [ "$dry_run" -eq 0 ] && [ "$(id -u)" -ne 0 ] && have sudo && terminal_present; then
+    ask_for_the_package
+  fi
+  run_as="As an administrator"
+  have sudo || run_as="As root"
+  # The signed repository serves its newest version, so a chosen version is not kept: say it.
+  [ -z "$tag" ] || run_as="The package is the newest version, not necessarily $tag. $run_as"
+  {
+    say "error: nothing was installed: this system lets Olivares AI start sessions only from its signed package. $run_as, run:"
+    say "  $(package_command)"
   } >&2
   exit 1
 fi
 
+[ -z "$packaged" ] ||
+  say "warning: Olivares AI is already installed on this system by the package $packaged_name, at /usr/bin/olivares. This installs a second program, which an update of the package does not change." >&2
 if [ -z "$tag" ]; then
   say "==> resolving the latest release of $REPO"
   if [ -n "$API" ]; then
@@ -1044,20 +1387,20 @@ if [ "$service_mode" != system ] || { [ -z "${SUDO_USER:-}" ] && [ -z "${DOAS_US
 fi
 if [ -n "$service_mode" ]; then
   next_data_dir="$(shell_quote "$resolved_service_data_dir")"
+  next_elevate=
   if [ "$service_mode" = system ]; then
-    next_sys_binary="$(shell_quote "$bindir/olivares")"
-    if [ -n "${SUDO_USER:-}" ]; then
-      say "Next: sudo $next_sys_binary doctor --data-dir $next_data_dir"
-    elif [ -n "${DOAS_USER:-}" ]; then
-      say "Next: doas $next_sys_binary doctor --data-dir $next_data_dir"
-    else
-      say "Next: $next_sys_binary doctor --data-dir $next_data_dir"
-    fi
+    next_binary="$(shell_quote "$bindir/olivares")"
+    next_elevate="$(administrator_prefix)"
+  fi
+  # With --start the adapter ended well only after the server answered /livez and /readyz.
+  if [ "$service_start" -eq 1 ]; then
+    server_next_steps "$next_elevate" "$next_binary" "$resolved_service_data_dir" "$next_data_dir"
   else
-    say "Next: $next_binary doctor --data-dir $next_data_dir"
+    say "Next: $next_elevate$next_binary doctor --data-dir $next_data_dir"
   fi
 else
-  if [ "$install_method" = auto ] && [ -z "$requested_bindir" ] && [ -n "$pkg_manager" ] && [ "$(id -u)" -ne 0 ]; then
+  if [ "$install_method" = auto ] && [ -z "$requested_bindir" ] && [ -n "$pkg_manager" ] && [ "$(id -u)" -ne 0 ] &&
+    qualified_package_system; then
     say "note: installed for the current user only; for a system-wide $pkg_manager package with a service and automatic updates, rerun as root (curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh)"
   fi
   say "Next: $next_binary quickstart"

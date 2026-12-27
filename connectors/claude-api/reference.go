@@ -34,6 +34,9 @@ func LifecycleAsOf() string { return lifecycleAsOf }
 type SurfaceDate struct {
 	// Surface is the deployment surface the deadline applies to.
 	Surface model.Gateway
+	// DeprecatedOn is the ISO-8601 date the model was deprecated on THIS surface, or ""
+	// when its operator published none.
+	DeprecatedOn string
 	// RetiresOn is the ISO-8601 retirement date, or "" when announced without a date.
 	RetiresOn string
 }
@@ -79,13 +82,13 @@ func LifecycleReference() []LifecycleFamily {
 		f := LifecycleFamily{
 			ModelID:      e.prefix,
 			DisplayName:  humanizeFamily(e.prefix),
-			DeprecatedOn: e.deprecatedOn,
+			DeprecatedOn: e.perSurface[model.GatewayDirect].deprecatedOn,
 			Replacement:  e.replacement,
 			AsOf:         lifecycleAsOf,
 			PerSurface:   make([]SurfaceDate, 0, len(e.perSurface)),
 		}
-		for surface, date := range e.perSurface {
-			f.PerSurface = append(f.PerSurface, SurfaceDate{Surface: surface, RetiresOn: date})
+		for surface, d := range e.perSurface {
+			f.PerSurface = append(f.PerSurface, SurfaceDate{Surface: surface, DeprecatedOn: d.deprecatedOn, RetiresOn: d.retiresOn})
 		}
 		sort.Slice(f.PerSurface, func(i, j int) bool { return f.PerSurface[i].Surface < f.PerSurface[j].Surface })
 		if len(e.toConfirm) > 0 {
@@ -165,7 +168,7 @@ type ParamDeprecationRef struct {
 	// Params are the rejected sampling parameters.
 	Params []string
 	// Affected names the affected generations, matching the finding title vocabulary
-	// (samplingDeprecationFinding): "Opus 4.7+, Fable/Mythos 5".
+	// (samplingRejectors).
 	Affected string
 	// HTTPStatus is the status the provider returns for a non-default value.
 	HTTPStatus int
@@ -178,7 +181,7 @@ type ParamDeprecationRef struct {
 func ParamDeprecationReference() ParamDeprecationRef {
 	return ParamDeprecationRef{
 		Params:     []string{"temperature", "top_p", "top_k"},
-		Affected:   "Opus 4.7+, Fable/Mythos 5",
+		Affected:   samplingRejectors,
 		HTTPStatus: 400,
 		AsOf:       lifecycleAsOf,
 	}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +22,13 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/governance"
 	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 )
 
 // erasurewiring.go adapts the two RTBF seams only the composition root can
-// provide: the ACCOUNT leg (the tenant's own hold on engine users — user rows live
-// in the system tenant behind store.AuthScope, unreachable from any module) and the
+// provide: the ACCOUNT leg (engine users — user rows live in the system tenant
+// behind store.AuthScope, unreachable from any module) and the
 // PROVIDER leg (the Anthropic Compliance DELETE passthrough, whose
 // dual-control gate needs the approval bridge and whose delete credential is
 // operator-provisioned). Both stay honest when unconfigured: compliance keeps its
@@ -40,8 +42,9 @@ import (
 // ---- the account leg --------------------------------------------------------------
 
 // accountEraserAdapter removes a tenant's hold on engine user accounts in the auth
-// partition. It is constructed in buildModules (before the store exists) and
-// late-bound to the store by boot() — the knowledgeGuard pattern.
+// partition, and anonymizes the ones no other organization holds. It is constructed in
+// buildModules (before the store exists) and late-bound to the store by boot() — the
+// knowledgeGuard pattern.
 type accountEraserAdapter struct {
 	mu    sync.RWMutex
 	st    store.Store
@@ -57,41 +60,90 @@ func (a *accountEraserAdapter) use(st store.Store, authr *auth.Authenticator) {
 	a.mu.Unlock()
 }
 
-var _ complianceschema.AccountEraser = (*accountEraserAdapter)(nil)
+var (
+	_ complianceschema.AccountEraser      = (*accountEraserAdapter)(nil)
+	_ complianceschema.AccountHoldChecker = (*accountEraserAdapter)(nil)
+)
+
+// handles are the store and the authenticator boot bound.
+func (a *accountEraserAdapter) handles() (store.Store, *auth.Authenticator, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.st == nil || a.authr == nil {
+		return nil, nil, errors.New("account eraser has no store handle yet (boot incomplete)")
+	}
+	return a.st, a.authr, nil
+}
+
+// AccountHeld answers an ErrErasureHeld when a legal hold of tenant names an account that
+// matches one of refs, by any of the account's names (complianceschema.AccountHoldChecker).
+func (a *accountEraserAdapter) AccountHeld(ctx context.Context, tenant model.TenantID, refs []string) error {
+	st, _, err := a.handles()
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		user, found, err := accountByRef(ctx, st, ref)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		if err := st.View(ctx, tenant, func(sc store.Scope) error {
+			return complianceschema.AccountHeld(ctx, sc, accountNames(tenant, user))
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accountNames is every name tenant may know the account by, as its retirement asks for them.
+func accountNames(tenant model.TenantID, user model.User) auth.RetirementRequest {
+	return auth.RetirementRequest{Tenant: tenant, User: user.ID, Email: user.Email, ExternalID: user.ExternalID}
+}
+
+// accountByRef is the account one identifier of a data subject names (findUserByRef).
+func accountByRef(ctx context.Context, st store.Store, ref string) (user model.User, found bool, err error) {
+	err = st.AuthView(ctx, func(as store.AuthScope) error {
+		var err error
+		user, found, err = findUserByRef(ctx, as, ref)
+		return err
+	})
+	return user, found, err
+}
 
 // EraseAccount acts on every account matching one of the subject's identifiers
 // (an email — matched normalized — or a user id). The rules, in order:
 //
 //   - a superadmin account is REFUSED (operational safety: an RTBF case against the
 //     operator's own root account is a manual, deliberate ceremony);
-//   - every other account keeps its global record, whatever its custody: the
-//     tenant's erasure removes only what the tenant holds (the scoped offboard:
-//     its membership, group rows, tenant tokens and tenant sessions here, with
-//     the exclusion), and the receipt says the global record waits for the
-//     deployment's erasure ceremony. One tenant cannot prove on its own that no
-//     other tenant still relies on an account, so no tenant erasure anonymizes
-//     one.
+//   - a legal hold that names the account by any of its names, not only by the
+//     identifier the request gave, stops the erasure (complianceschema.ErrErasureHeld)
+//     before anything of the account is touched;
+//   - every other account is removed from the tenant (the scoped offboard: its
+//     membership, group rows, tenant tokens and tenant sessions here, with the
+//     exclusion), and an account no other organization holds is anonymized in place:
+//     its email, name, directory attributes and ways in go, its id stays for the
+//     ledger (auth.EraseFromTenant). An account another organization holds keeps its
+//     global record until an erasure runs when no one else holds it, and the receipt
+//     says so.
 //
 // Each account runs in its own auth-partition transaction with a system-tenant
 // self-audit (ids only — the erased email never appears). When a later
 // identifier fails, the outcome returned with the error still reports what the
 // earlier ones committed; a re-execution repeats none of them, because an
-// offboard of an account already removed writes nothing, except that it takes
-// over a record a directory's withdrawal wrote, so the directory listing the
-// person again does not re-admit them (core/auth external_readmit.go).
+// anonymized account no longer has the email, and an offboard of an account
+// already removed writes nothing, except that it takes over the record of a
+// removal that was not an erasure (core/auth tenant_authority.go scopedOffboard).
 func (a *accountEraserAdapter) EraseAccount(ctx context.Context, tenant model.TenantID, refs []string, requestedBy, requestedByKind string) (complianceschema.AccountEraseOutcome, error) {
-	a.mu.RLock()
-	st, authr := a.st, a.authr
-	a.mu.RUnlock()
-	if st == nil || authr == nil {
-		return complianceschema.AccountEraseOutcome{}, errors.New("account eraser has no store handle yet (boot incomplete)")
+	st, authr, err := a.handles()
+	if err != nil {
+		return complianceschema.AccountEraseOutcome{}, err
 	}
 	if requestedByKind == "" {
 		requestedByKind = model.ActorSystem
-	}
-	offboarder, err := auth.NewSystemOperator("erasure", "a tenant's erasure request")
-	if err != nil {
-		return complianceschema.AccountEraseOutcome{}, err
 	}
 	out := complianceschema.AccountEraseOutcome{Attempted: true}
 	var notes []string
@@ -102,46 +154,101 @@ func (a *accountEraserAdapter) EraseAccount(ctx context.Context, tenant model.Te
 		out.Detail = strings.Join(notes, "; ")
 		return out
 	}
+	seen := map[model.ID]bool{} // the email and the id of one account are one account
 	for _, ref := range refs {
-		var note string
-		err := st.AuthMutate(ctx, func(as store.AuthScope) error {
-			note = ""
-			user, found, err := findUserByRef(ctx, as, ref)
-			if err != nil || !found {
-				return err
-			}
-			if user.IsSuperadmin {
-				note = "a matching superadmin account was refused (manual ceremony required)"
-				return nil
-			}
-			if _, err := authr.OffboardFromTenant(ctx, as, offboarder, user.ID, tenant, "erasure"); err != nil {
-				return err
-			}
-			if _, err := as.Audit().Append(ctx, model.AuditDraft{
-				Actor: requestedBy, ActorKind: requestedByKind, Action: "auth.user.erase.tenant_hold",
-				TargetKind: "core.user", TargetID: user.ID,
-				Meta: map[string]any{"tenant": tenant.String(), "reason": "rtbf"},
-			}); err != nil {
-				return err
-			}
-			note = accountContainmentNote
-			return nil
-		})
+		user, found, err := accountByRef(ctx, st, ref)
 		if err != nil {
 			return finish(), err
 		}
-		if note != "" {
-			notes = append(notes, note)
+		if !found {
+			// The account may have been anonymized by another organization that held it:
+			// this one's invitations to the address are still its own to erase.
+			if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
+				return authr.EraseInvitations(ctx, as, ref, tenant)
+			}); err != nil {
+				return finish(), err
+			}
+			continue
 		}
+		if seen[user.ID] {
+			continue
+		}
+		seen[user.ID] = true
+		switch {
+		case user.IsSuperadmin:
+			notes = append(notes, "a matching superadmin account was refused (manual ceremony required)")
+			continue
+		case auth.AccountErased(user):
+			notes = append(notes, "a matching account was already anonymized")
+			continue
+		}
+		// What only the account's own names find is asked before they go.
+		names := accountNames(tenant, user)
+		var policies, identities int
+		if err := st.View(ctx, tenant, func(sc store.Scope) error {
+			if err := complianceschema.AccountHeld(ctx, sc, names); err != nil {
+				return err
+			}
+			var err error
+			policies, identities, err = governance.AccountNamed(ctx, sc, names)
+			return err
+		}); err != nil {
+			return finish(), err
+		}
+		var erased auth.AccountErasure
+		if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
+			var err error
+			if erased, err = authr.EraseFromTenant(ctx, as, user, tenant); err != nil {
+				return err
+			}
+			action, meta := "auth.user.erase.tenant_hold", map[string]any{"tenant": tenant.String(), "reason": "rtbf"}
+			if erased.Anonymized {
+				action = "auth.user.erase"
+				maps.Copy(meta, erased.Retired)
+			}
+			_, err = as.Audit().Append(ctx, model.AuditDraft{
+				Actor: requestedBy, ActorKind: requestedByKind, Action: action,
+				TargetKind: "core.user", TargetID: user.ID, Meta: meta,
+			})
+			return err
+		}); err != nil {
+			return finish(), err
+		}
+		if erased.Anonymized {
+			out.Erased++
+		}
+		notes = append(notes, accountErasureNote(erased, policies, identities))
 	}
 	return finish(), nil
 }
 
-// accountContainmentNote is what a tenant's erasure receipt says about a
-// matching account: the tenant's own hold on it is gone, and its global record
-// is left for the deployment's erasure ceremony.
-const accountContainmentNote = "a matching account's membership in this tenant was removed; " +
-	"its global record waits for the deployment's erasure ceremony"
+// The two things a tenant's erasure can do to a matching account, as its receipt says them.
+const (
+	accountAnonymizedNote = "a matching account was anonymized in place: its e-mail, its name and every way to sign in are gone, " +
+		"and its id stays for the audit ledger"
+	accountContainmentNote = "a matching account was removed from this organization; this organization does not hold it alone, " +
+		"so its e-mail and name stay until an erasure runs when no one else holds it"
+)
+
+// accountErasureNote is the receipt's sentence for one account: what was done to it, and what
+// the erasure leaves for a person to do. Counts and reasons, never an identifier.
+func accountErasureNote(erased auth.AccountErasure, policies, identities int) string {
+	note := accountContainmentNote
+	if erased.Anonymized {
+		note = accountAnonymizedNote
+		if erased.Directory {
+			note += "; while the organization's directory still lists this person, their next sign-in makes a new account, so remove them there"
+		}
+		if erased.SystemTokens > 0 {
+			note += fmt.Sprintf("; it still owns %d live token(s) with the system role, which only the deployment's administrator revokes", erased.SystemTokens)
+		}
+	}
+	if policies+identities > 0 {
+		note += fmt.Sprintf("; %d policy revision(s) in force and %d agent identity record(s) of this organization still name the person: edit them",
+			policies, identities)
+	}
+	return note
+}
 
 // eqFilter is a tiny model.Filter helper for the auth queries below.
 func eqFilter(col string, val any) model.Filter {
@@ -222,19 +329,27 @@ type erasureTombstoneLog struct {
 var _ complianceschema.TombstoneLog = (*erasureTombstoneLog)(nil)
 
 // Key mints the key only for a data dir that holds no tombstone yet: tombstones
-// copied to another host without their key cannot be opened by a new one.
+// copied to another host without their key cannot be opened by a new one. A key file a
+// power cut left without a whole key is replaced the same way, only while no tombstone
+// was written under it (sealerkeys.go): a file that holds anything is kept aside.
 func (l *erasureTombstoneLog) Key() ([]byte, error) {
 	keyPath := filepath.Join(l.dir, erasureTombstoneKeyFile)
-	if _, err := os.Stat(keyPath); errors.Is(err, fs.ErrNotExist) {
-		fi, err := os.Stat(filepath.Join(l.dir, erasureTombstoneFile))
-		if err == nil && fi.Size() > 0 {
-			return nil, fmt.Errorf("%s holds erasure tombstones but %s is missing: copy it from the data dir that wrote them",
-				filepath.Join(l.dir, erasureTombstoneFile), keyPath)
+	logPath := filepath.Join(l.dir, erasureTombstoneFile)
+	state := sealerKeyFileState(keyPath)
+	if state == keyFileWhole || state == keyFileUnusable {
+		return loadOrCreateAEADKey(keyPath)
+	}
+	fi, err := os.Stat(logPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil && fi.Size() > 0 {
+		if state == keyFileMissing {
+			return nil, fmt.Errorf("%s holds erasure tombstones but %s is missing: copy it from the data dir that wrote them", logPath, keyPath)
 		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	} else if err != nil {
+		return nil, fmt.Errorf("%s holds erasure tombstones but %s holds no whole key: copy it from the data dir that wrote them, or from a copy of this one", logPath, keyPath)
+	}
+	if _, err := setAsideKeyFile(keyPath); err != nil {
 		return nil, err
 	}
 	return loadOrCreateAEADKey(keyPath)

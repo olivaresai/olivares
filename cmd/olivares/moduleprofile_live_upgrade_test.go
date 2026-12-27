@@ -45,17 +45,19 @@ func liveModuleEstate(t *testing.T, cfg bootConfig, restarts *int) (*consentEsta
 // A boot-bound module (eventing) is never applied to the running engine. Turned
 // off on an engine that cannot restart now (the restart would stop a running
 // session, or the engine cannot restart itself), the change is saved, the reply is
-// the existing 503 modules_restart_unavailable, the module keeps running until the
-// next start, and the read side says it does not apply live. (The session count is
-// checked in TestModuleSelectionAppliesLiveAndNeverStopsRunningSessions.)
+// a success that says it needs a restart, the module keeps running until the next
+// start, and the read side says it does not apply live. (The session count is
+// checked in TestModuleSelectionSaysHowManySessionsRun.)
 func TestABootBoundModuleChangeWaitsForTheNextStart(t *testing.T) {
 	moduleUpgradeBackends(t, func(t *testing.T, cfg bootConfig, _ enginetest.DSNs) {
 		e, tenant := liveModuleEstate(t, cfg, nil)
 		without := slices.DeleteFunc(allModuleSelection(), func(n string) bool { return n == "eventing" || n == "siemforward" })
 		r := e.do(http.MethodPut, "/v1/console/modules", e.admin, "", map[string]any{"selected": without})
-		errBody, _ := r.body["error"].(map[string]any)
-		if r.code != http.StatusServiceUnavailable || errBody["code"] != "modules_restart_unavailable" {
-			t.Fatalf("turn eventing off on an engine that cannot restart = %d %s; want 503 modules_restart_unavailable", r.code, r.raw)
+		if r.code != http.StatusOK || r.body["restart_required"] != true || r.body["restarting"] == true {
+			t.Fatalf("turn eventing off on an engine that cannot restart = %d %s; want 200 with restart_required", r.code, r.raw)
+		}
+		if st := moduleState(r.body, "eventing"); st["selected"] != false || st["running"] != true {
+			t.Fatalf("the reply says eventing %v; want deselected and still running", st)
 		}
 		// Every other module of the change did not follow either: the engine
 		// runs one whole selection, the one it started with.

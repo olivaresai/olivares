@@ -6,6 +6,7 @@ package sandboxrt
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,12 +108,12 @@ func (b *gvisorBackend) Preflight(ctx context.Context) error {
 	if _, err := b.runner.look(b.cfg.Binary); err != nil {
 		return fmt.Errorf("runsc binary %q not found on PATH", b.cfg.Binary)
 	}
-	_, code, err := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--version")
+	_, stderr, code, err := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--version")
 	if err != nil {
 		return fmt.Errorf("runsc not executable: %w", err)
 	}
 	if code != 0 {
-		return fmt.Errorf("runsc --version exited %d", code)
+		return fmt.Errorf("runsc --version exited %d%s", code, said(stderr))
 	}
 	return nil
 }
@@ -198,15 +199,20 @@ func (b *gvisorBackend) Execute(ctx context.Context, job Job, profile Profile, p
 		args = append(args, "--host-uds=open")
 	}
 	args = append(args, "run", "--bundle", bundleDir, id)
-	stdout, code, err := b.runner.run(ctx, bundleDir, os.Environ(), b.cfg.Binary, args...)
+	stdout, stderr, code, err := b.runner.run(ctx, bundleDir, os.Environ(), b.cfg.Binary, args...)
 	// Always attempt destruction + verification, even on a run fault.
 	destroyed, verified := b.destroy(id)
 	if err != nil {
 		return BackendResult{InstanceID: id, HadNIC: hadNIC, Destroyed: destroyed, DestroyVerified: verified}, err
 	}
 	if code != 0 {
+		// The guest harness says why in its result, runsc on its error output.
+		var guest harnessResult
+		if json.Unmarshal(stdout, &guest) == nil && guest.Error != "" {
+			stderr = []byte(guest.Error)
+		}
 		return BackendResult{InstanceID: id, HadNIC: hadNIC, Destroyed: destroyed, DestroyVerified: verified},
-			fmt.Errorf("sandboxrt: runsc run exited %d", code)
+			fmt.Errorf("sandboxrt: runsc run exited %d%s", code, said(stderr))
 	}
 	steps, response, reached, perr := decodeHarnessResult(stdout)
 	if perr != nil {
@@ -242,9 +248,9 @@ func (b *gvisorBackend) networkMode(job Job) (mode string, hadNIC bool) {
 func (b *gvisorBackend) destroy(id string) (destroyed, verified bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_, _, derr := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--root", b.cfg.StateRoot, "delete", "--force", id)
+	_, _, _, derr := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--root", b.cfg.StateRoot, "delete", "--force", id)
 	destroyed = derr == nil
-	_, code, serr := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--root", b.cfg.StateRoot, "state", id)
+	_, _, code, serr := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--root", b.cfg.StateRoot, "state", id)
 	// Verified ONLY when the state probe ran cleanly AND reported the instance
 	// absent (non-zero exit). An errored probe (serr!=nil) confirms nothing.
 	verified = serr == nil && code != 0

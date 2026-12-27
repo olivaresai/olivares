@@ -20,7 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
@@ -33,7 +35,8 @@ import (
 // ones in any tool, account, model and folder its launcher may use, waits for them and
 // stops them. Each act is its launcher's own, through the same routes the console uses, so
 // a session does nothing its launcher could not; the sessions module adds the reach rule
-// (a person's own sessions), the start bounds and the lineage (session_agent_reach.go,
+// (a person's own sessions; one the calling session did not start once the person approves,
+// agentCall.reach), the start bounds and the lineage (session_agent_reach.go,
 // session_delegation.go), and every act is sealed in the audit ledger as the session's.
 
 // The editions the session tools follow, one constant each: a person's own
@@ -63,6 +66,7 @@ type sessionAgentModule interface {
 	AgentSessions(context.Context, model.TenantID, auth.Principal, auth.Principal, sessions.AgentSessionFilter) (sessions.AgentSessionPage, error)
 	AgentSession(context.Context, model.TenantID, auth.Principal, auth.Principal, string, bool) (sessions.AgentSession, error)
 	AgentMessages(context.Context, model.TenantID, auth.Principal, auth.Principal, string, int, int, int) (any, error)
+	AgentRecipient(context.Context, model.TenantID, auth.Principal, auth.Principal, string) (string, string, error)
 	AgentDeliver(context.Context, model.TenantID, auth.Principal, auth.Principal, string, string, string, bool) (sessions.AgentDelivery, error)
 	AdmitAgentStart(context.Context, model.TenantID, auth.Principal, auth.Principal) (sessions.AgentStartGrant, error)
 	RecordAgentStart(context.Context, model.TenantID, auth.Principal, sessions.AgentStartGrant, string, string) error
@@ -83,7 +87,9 @@ type sessionAutonomy struct {
 	launch    func(http.ResponseWriter, *http.Request, auth.Principal, model.TenantID)
 	minting   func(context.Context, auth.Principal) (auth.Principal, error)
 	beginCall func(context.Context, auth.Principal) (context.Context, func(), error)
-	watch     func(model.TenantID, string) (<-chan sessions.AgentEvent, func())
+	// ask holds a call until the launching person answers it (engine.askPerson).
+	ask   func(context.Context, auth.Principal, sessionAsk) error
+	watch func(model.TenantID, string) (<-chan sessions.AgentEvent, func())
 	// channelTools are the channel and handoff tools (Olivares AI Engineer, K3): built by
 	// sessionChannelSurface where the build carries them, empty elsewhere.
 	channelTools []agentTool
@@ -119,7 +125,7 @@ func (e *engine) sessionAutonomy() *sessionAutonomy {
 	}
 	a := &sessionAutonomy{
 		module: e.sessionsMod, edition: e.api.RunningEdition, serve: e.api.ServeSession, launch: e.api.ServeSessionLaunch,
-		minting: e.sessionHooks.LauncherForRun, beginCall: e.sessionsMod.BeginSessionCall, watch: sessions.WatchAgentSession,
+		minting: e.sessionHooks.LauncherForRun, beginCall: e.sessionsMod.BeginSessionCall, ask: e.askPerson, watch: sessions.WatchAgentSession,
 	}
 	if sessionChannelSurface != nil {
 		a.channelTools = sessionChannelSurface(e, a)
@@ -157,6 +163,7 @@ type sessionListArgs struct {
 	Status           string `json:"status,omitempty"`
 	Branch           string `json:"branch,omitempty"`
 	TitleContains    string `json:"title_contains,omitempty"`
+	All              bool   `json:"all,omitempty"`
 	IncludeDelegated bool   `json:"include_delegated,omitempty"`
 	Limit            int    `json:"limit,omitempty"`
 	Cursor           string `json:"cursor,omitempty"`
@@ -168,6 +175,7 @@ type sessionSearchArgs struct {
 	Workspace        string `json:"workspace,omitempty"`
 	Status           string `json:"status,omitempty"`
 	Branch           string `json:"branch,omitempty"`
+	All              bool   `json:"all,omitempty"`
 	IncludeDelegated bool   `json:"include_delegated,omitempty"`
 	Limit            int    `json:"limit,omitempty"`
 	Cursor           string `json:"cursor,omitempty"`
@@ -238,17 +246,17 @@ type agentTool struct {
 	run               func(*agentCall, json.RawMessage)
 }
 
-const agentReachNote = " A session is named by its run_ref, its sid or the reference the console's Copy reference gives. Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer); runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
+const agentReachNote = " A session is named by its run_ref, its sid or the reference the console's Copy reference gives. Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer): this one, those started from it and, once a person approves the call in this session, the others; a message asks nobody unless it interrupts a running turn. Runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
 
 var agentTools = []agentTool{
 	{name: "olivares_session_capabilities", read: true, input: sessionCapabilitiesArgs{}, run: (*agentCall).capabilities,
 		description: "What this session can start: the AI tools installed and ready, the tool accounts your launcher may use (own, shared and assigned), with each one's models when include_models is true, the effort levels, the permission modes up to this session's own, the folder isolation choices, whether sessions may run on another node, and the delegation bounds (depth and live children)."},
 	{name: "olivares_session_list", read: true, input: sessionListArgs{}, run: (*agentCall).list,
 		enums:       map[string][]string{"status": agentStatusEnum},
-		description: "List your launcher's sessions, this one included (self), newest first: run_ref, sid, title, tool, model, status, queue_hold, branch, worktree_path, workspace, parent_run_ref, delegation_depth and console_path. Filter by workspace, status (active, ended or a state), branch and title_contains; include_delegated also lists sessions other sessions delegated. limit 1..100; pass next as cursor for the next page." + agentReachNote},
+		description: "List this session (self) and the sessions started from it, newest first: run_ref, sid, title, tool, model, status, queue_hold, branch, worktree_path, workspace, parent_run_ref, delegation_depth and console_path. all lists every session of your launcher's instead, once a person approves it, and include_delegated then adds the sessions other sessions delegated. Filter by workspace, status (active, ended or a state), branch and title_contains. limit 1..100; pass next as cursor for the next page." + agentReachNote},
 	{name: "olivares_session_search", read: true, input: sessionSearchArgs{}, required: []string{"query"}, run: (*agentCall).search,
 		enums:       map[string][]string{"status": agentStatusEnum},
-		description: "Find your launcher's sessions whose title, branch, folder, tool, model, run_ref or sid contains query; in_messages also searches the conversation of the newest sessions. Same answer and filters as olivares_session_list." + agentReachNote},
+		description: "Find, among the sessions olivares_session_list lists, those whose title, branch, folder, tool, model, run_ref or sid contains query; in_messages also searches the conversation of the newest sessions. Same answer and filters as olivares_session_list, all included." + agentReachNote},
 	{name: "olivares_session_read", read: true, input: sessionReadArgs{}, required: []string{"run_ref"}, run: (*agentCall).read,
 		enums:       map[string][]string{"view": {"summary", "messages", "activity"}},
 		description: "Read one session. view summary (default): its state, metadata and queue. messages: its conversation, secrets redacted, newest first in pages of limit; before_seq reads older ones, after_seq newer ones (seq is each message's id). activity: its agents, background tasks, changed files, task list and context." + agentReachNote},
@@ -259,10 +267,10 @@ var agentTools = []agentTool{
 		description: "Send a message into another session's conversation. mode auto (default) wakes it: it goes at once when the session is idle, into its running turn when its tool takes that (steer) or after it otherwise, and a stopped session is resumed for it, only within this session's permission mode and the one it ran in, with no vault secret this session does not hold. queue sends after the running turn; steer only into the running turn; restart interrupts the turn and sends; inbox leaves a work item instead (Olivares AI Engineer, same workspace; idempotency_key keeps a retry single). fresh_context starts a fresh conversation first where the tool has a command for it (Claude Code)." + agentReachNote},
 	{name: "olivares_session_delegate", input: sessionStartArgs{}, required: []string{"prompt"}, run: (*agentCall).delegate,
 		enums:       agentStartEnums,
-		description: "Start a child session for a task and get its answer back without polling: when its turn ends, it waits for a person, or it stops, the event (child_run_ref, sid, status, summary, branch, head_sha) is sent to this session; mode wait instead returns it here, within timeout_ms (default 120000, at most 900000). Choose tool (claude, codex, antigravity, opencode, grok, gemini, cursor, or another installed tool), account, model, effort, permission_mode (at most this session's; read only when this session's is none of the product's), isolation shared (this folder) or worktree (a branch of its own from base_ref, or from origin with start_from_origin), workspace, run_on (Olivares AI Business) and title. It runs as your launcher's own session, within your launcher's accounts, folders, approvals and limits, and receives no vault secret this session does not hold; at most 3 levels of delegation and 8 live children." + agentReachNote},
+		description: "Start a child session for a task and get its answer back without polling: when its turn ends, it waits for a person, or it stops, the event (child_run_ref, sid, status, summary, branch, head_sha) is sent to this session; mode wait instead returns it here, within timeout_ms (default 120000, at most 900000). Choose tool (claude, codex, antigravity, opencode, grok, gemini, cursor, or another installed tool), account, model, effort, permission_mode (at most this session's; read only when this session's is none of the product's), isolation shared (this folder) or worktree (a branch of its own from base_ref, or from origin with start_from_origin), workspace, run_on (Olivares AI Business) and title. It runs as your launcher's own session, within your launcher's accounts, folders, approvals and limits, and receives no vault secret this session does not hold; at most 3 levels of delegation and 8 live children. In a folder that is not this session's (workspace) it starts once a person approves it: until then its status is waiting_approval." + agentReachNote},
 	{name: "olivares_session_launch", input: sessionStartArgs{}, required: []string{"prompt"}, run: (*agentCall).launchSibling,
 		enums:       agentStartEnums,
-		description: "Start a new session beside this one, with the same choices as olivares_session_delegate, that does not report back: follow it with olivares_session_status, olivares_session_wait and olivares_session_read. It is bounded like a delegated session and stopped with this session's tree." + agentReachNote},
+		description: "Start a new session beside this one, with the same choices as olivares_session_delegate, that does not report back: follow it with olivares_session_status, olivares_session_wait and olivares_session_read. It is bounded like a delegated session, waits for a person's approval in a folder that is not this session's, and is stopped with this session's tree." + agentReachNote},
 	{name: "olivares_session_wait", read: true, input: sessionWaitArgs{}, required: []string{"run_ref"}, run: (*agentCall).wait,
 		description: "Wait until a session is not working: its turn ended, it waits for a person, or it stopped; or until timeout_ms (default 120000, at most 900000). Answers its state and, when its turn ended, the event with its last answer. A delegated session's event is then not sent to you again." + agentReachNote},
 	{name: "olivares_session_interrupt", input: sessionRefArgs{}, required: []string{"run_ref"}, run: (*agentCall).interrupt,
@@ -346,6 +354,7 @@ type agentCall struct {
 	tenant   model.TenantID
 	id       json.RawMessage
 	bearer   string
+	tool     string
 }
 
 // callAutonomyTool serves a call to a coordination tool and reports whether it did; any
@@ -392,7 +401,7 @@ func (h *sessionMCPHandler) callAutonomyTool(w http.ResponseWriter, r *http.Requ
 		return true
 	}
 	defer end()
-	run(&agentCall{h: h, a: a, w: w, r: r.WithContext(ctx), session: p, launcher: launcher, tenant: tenant, id: id, bearer: bearer}, arguments)
+	run(&agentCall{h: h, a: a, w: w, r: r.WithContext(ctx), session: p, launcher: launcher, tenant: tenant, id: id, bearer: bearer, tool: name}, arguments)
 	return true
 }
 
@@ -629,7 +638,7 @@ func (c *agentCall) list(raw json.RawMessage) {
 		return
 	}
 	c.page(sessions.AgentSessionFilter{Workspace: args.Workspace, Status: args.Status, Branch: args.Branch, TitleContains: args.TitleContains,
-		IncludeDelegated: args.IncludeDelegated, Limit: args.Limit, Cursor: args.Cursor})
+		All: args.All, IncludeDelegated: args.IncludeDelegated, Limit: args.Limit, Cursor: args.Cursor})
 }
 
 func (c *agentCall) search(raw json.RawMessage) {
@@ -642,28 +651,105 @@ func (c *agentCall) search(raw json.RawMessage) {
 		return
 	}
 	c.page(sessions.AgentSessionFilter{Query: args.Query, InMessages: args.InMessages, Workspace: args.Workspace, Status: args.Status,
-		Branch: args.Branch, IncludeDelegated: args.IncludeDelegated, Limit: args.Limit, Cursor: args.Cursor})
+		Branch: args.Branch, All: args.All, IncludeDelegated: args.IncludeDelegated, Limit: args.Limit, Cursor: args.Cursor})
 }
 
 func (c *agentCall) page(f sessions.AgentSessionFilter) {
-	page, err := c.a.module.AgentSessions(c.ctx(), c.tenant, c.session, c.launcher, f)
-	if err != nil {
+	var page sessions.AgentSessionPage
+	if err := c.reach(reachAll, func() (err error) {
+		page, err = c.a.module.AgentSessions(c.ctx(), c.tenant, c.session, c.launcher, f)
+		return err
+	}); err != nil {
 		c.fail(err)
 		return
 	}
 	c.ok(page)
 }
 
-// target reads the session a call names; act asks what acting on it needs.
-func (c *agentCall) target(ref string, act bool) (sessions.AgentSession, bool) {
+// agentReachAsk is what the person reads when a call reaches a session of theirs that the
+// calling one did not start (agentCall.reach). They may approve a read for the rest of the
+// session; an act they approve each time.
+type agentReachAsk struct {
+	act bool
+	why string
+	// more is what the call brings with it, on one line after what names the session: the
+	// message it sends, or the change of the queue.
+	more string
+}
+
+var (
+	reachRead      = agentReachAsk{why: "This session reads another session of yours, which it did not start: its messages, activity, queue and state. Approved for the session, it may read that one until it stops."}
+	reachAll       = agentReachAsk{why: "This session lists all your sessions, not only those it started, and may search their messages. Approved for the session, it may do so until it stops."}
+	reachInterrupt = agentReachAsk{act: true, why: "This session interrupts the running turn of another session of yours, which it did not start."}
+	reachRestart   = agentReachAsk{act: true, why: "This session interrupts the running turn of another session of yours, which it did not start, to send it a message."}
+	reachCancel    = agentReachAsk{act: true, why: "This session stops another session of yours, which it did not start, and the sessions started from that one."}
+	reachQueue     = agentReachAsk{act: true, why: "This session changes the messages queued for another session of yours, which it did not start."}
+)
+
+// reach runs do, which reaches one session of the launching person or lists them. When that
+// waits for the person (sessions.AgentReachApproval) it asks them, once, and runs do again as
+// the launcher is then.
+func (c *agentCall) reach(ask agentReachAsk, do func() error) error {
+	err := do()
+	var refused *sessions.AgentReachApproval
+	if c.a.ask == nil || !errors.As(err, &refused) {
+		return err
+	}
+	covers := ""
+	if !ask.act {
+		covers = "read " + refused.Target.RunRef
+	}
+	if err := c.a.ask(c.ctx(), c.session, sessionAsk{
+		tool: c.tool, why: ask.why, facts: reachFacts(refused.Target, ask.more), covers: covers,
+		recheck: func(ctx context.Context) (err error) {
+			c.launcher, err = c.h.authr.(sessionLauncherAuthenticator).AuthenticateLauncher(ctx, c.bearer)
+			return err
+		},
+	}); err != nil {
+		return err
+	}
+	c.r = c.r.WithContext(sessions.WithAgentReachApproved(c.ctx(), refused))
+	return do()
+}
+
+// reachFacts names s to the person asked about it, one fact a line, then says more; with no
+// session, all of theirs. The title may hold anything its work gave it, and more anything the
+// asking session wrote, so neither starts a line of its own.
+func reachFacts(s sessions.AgentSession, more string) string {
+	if s.RunRef == "" {
+		return "sessions: all of yours"
+	}
+	facts := "session: " + firstNonEmptyStr(oneLineCut(s.Title, 80), "untitled") + "\nrun_ref: " + s.RunRef
+	if folder := firstNonEmptyStr(s.WorktreePath, s.WorkspaceRef); folder != "" {
+		facts += "\nfolder: " + folder
+	}
+	if more != "" {
+		facts += "\n" + oneLineCut(more, 16<<10)
+	}
+	return redact.Clean(facts)
+}
+
+// oneLineCut is text on one line of at most atMost bytes, marked when it was cut.
+func oneLineCut(text string, atMost int) string {
+	line := oneLine(text)
+	if cut := approvalcore.ClampStr(line, atMost); cut != line {
+		return cut + " (cut)"
+	}
+	return line
+}
+
+// target reads the session a call names, as ask says it is used.
+func (c *agentCall) target(ref string, ask agentReachAsk) (s sessions.AgentSession, ok bool) {
 	ref = strings.TrimSpace(ref)
 	if !c.validRef(ref) {
-		return sessions.AgentSession{}, false
+		return s, false
 	}
-	s, err := c.a.module.AgentSession(c.ctx(), c.tenant, c.session, c.launcher, ref, act)
-	if err != nil {
+	if err := c.reach(ask, func() (err error) {
+		s, err = c.a.module.AgentSession(c.ctx(), c.tenant, c.session, c.launcher, ref, ask.act)
+		return err
+	}); err != nil {
 		c.fail(err)
-		return sessions.AgentSession{}, false
+		return s, false
 	}
 	return s, true
 }
@@ -686,7 +772,11 @@ func (c *agentCall) read(raw json.RawMessage) {
 		c.invalid("limit is 1..200, and before_seq and after_seq are positive and not both given")
 		return
 	}
-	s, ok := c.target(args.RunRef, false)
+	if !slices.Contains([]string{"", "summary", "messages", "activity"}, args.View) {
+		c.invalid("view must be summary, messages or activity")
+		return
+	}
+	s, ok := c.target(args.RunRef, reachRead)
 	if !ok {
 		return
 	}
@@ -732,8 +822,6 @@ func (c *agentCall) read(raw json.RawMessage) {
 	case "activity":
 		c.audit("read", s.RunRef, map[string]any{"view": "activity"})
 		c.answer(c.route(http.MethodGet, runPath(s.RunRef, "/activity"), nil))
-	default:
-		c.invalid("view must be summary, messages or activity")
 	}
 }
 
@@ -742,7 +830,7 @@ func (c *agentCall) status(raw json.RawMessage) {
 	if !c.decode(raw, &args) {
 		return
 	}
-	if s, ok := c.target(args.RunRef, false); ok {
+	if s, ok := c.target(args.RunRef, reachRead); ok {
 		c.ok(s)
 	}
 }
@@ -767,12 +855,23 @@ func (c *agentCall) send(raw json.RawMessage) {
 	if !c.validRef(strings.TrimSpace(args.RunRef)) {
 		return
 	}
-	delivery, err := c.a.module.AgentDeliver(c.ctx(), c.tenant, c.session, c.launcher, args.RunRef, args.Text, args.Mode, args.FreshContext)
+	delivery, err := c.deliver(args.RunRef, args.Text, args.Mode, args.FreshContext)
 	if err != nil {
 		c.fail(err)
 		return
 	}
 	c.ok(c.resumeFor(delivery))
+}
+
+// deliver sends text to the session ref names, as mode says.
+func (c *agentCall) deliver(ref, text, mode string, fresh bool) (delivery sessions.AgentDelivery, err error) {
+	ask := reachRestart
+	ask.more = "message: " + text
+	err = c.reach(ask, func() (err error) {
+		delivery, err = c.a.module.AgentDeliver(c.ctx(), c.tenant, c.session, c.launcher, ref, text, mode, fresh)
+		return err
+	})
+	return delivery, err
 }
 
 // resumeFor resumes a stopped session a delivery left its message queued on, as the
@@ -791,7 +890,12 @@ func (c *agentCall) resumeFor(delivery sessions.AgentDelivery) map[string]any {
 		_, message := sessions.AgentStatusCode(err)
 		out["resume"] = map[string]any{"http_status": http.StatusForbidden, "body": map[string]any{"error": map[string]any{"code": "forbidden", "message": message}}}
 	default:
-		out["resume"] = map[string]any{"http_status": response.status, "body": c.body(response)}
+		body := c.body(response)
+		if run, ok := body.(map[string]any); ok && delivery.Unstarted && succeeded(response) {
+			// The rest of the answer is a read of that session, which a person approves.
+			body = map[string]any{"run_ref": run["run_ref"], "state": run["state"]}
+		}
+		out["resume"] = map[string]any{"http_status": response.status, "body": body}
 	}
 	return out
 }
@@ -832,8 +936,13 @@ func (e *agentRefusal) HTTPStatusCode() int { return e.status }
 // sendInbox leaves a work item in the session's inbox: the olivares_peer_send of the target's
 // sid, which keeps that tool's rule (same workspace, Engineer).
 func (c *agentCall) sendInbox(args sessionAgentSendArgs) {
-	s, ok := c.target(args.RunRef, false)
-	if !ok {
+	ref := strings.TrimSpace(args.RunRef)
+	if !c.validRef(ref) {
+		return
+	}
+	runRef, sid, err := c.a.module.AgentRecipient(c.ctx(), c.tenant, c.session, c.launcher, ref)
+	if err != nil {
+		c.fail(err)
 		return
 	}
 	if !license.EditionCovers(c.a.edition(), TeamSessionMCPMinEdition) || c.h.work == nil {
@@ -842,14 +951,14 @@ func (c *agentCall) sendInbox(args sessionAgentSendArgs) {
 	}
 	key := args.IdempotencyKey
 	if key == "" {
-		sum := sha256.Sum256([]byte(s.RunRef + "\x00" + args.Text))
+		sum := sha256.Sum256([]byte(runRef + "\x00" + args.Text))
 		key = "session-send-" + hex.EncodeToString(sum[:12])
 	}
 	title, _, _ := strings.Cut(strings.TrimSpace(args.Text), "\n")
 	for len(title) > 120 {
 		title = string([]rune(title)[:len([]rune(title))-1])
 	}
-	raw, _ := json.Marshal(sessionPeerSendArgs{ToSID: s.SID, Title: title, BriefMD: args.Text, IdempotencyKey: key})
+	raw, _ := json.Marshal(sessionPeerSendArgs{ToSID: sid, Title: title, BriefMD: args.Text, IdempotencyKey: key})
 	request, err := sessionToolRequest(c.ctx(), c.session, "olivares_peer_send", raw)
 	if err != nil {
 		c.invalid(err.Error())
@@ -857,7 +966,7 @@ func (c *agentCall) sendInbox(args sessionAgentSendArgs) {
 	}
 	response := &sessionAPIResponse{header: make(http.Header)}
 	c.h.work(response, request, c.session, c.tenant)
-	c.audit("send", s.RunRef, map[string]any{"mode": sessions.AgentSendInbox})
+	c.audit("send", runRef, map[string]any{"mode": sessions.AgentSendInbox})
 	c.answer(response)
 }
 
@@ -912,7 +1021,7 @@ func (c *agentCall) peerSend(raw json.RawMessage) {
 	text := "A work item from this session is in your inbox: " + args.Title + "\n\n" + args.BriefMD +
 		"\n\nRead it with olivares_work_get (id " + itemID + ") or olivares_peer_inbox, and complete it with olivares_work_command."
 	out := map[string]any{"work_item": map[string]any{"http_status": response.status, "body": created}}
-	delivery, err := c.a.module.AgentDeliver(c.ctx(), c.tenant, c.session, c.launcher, args.ToSID, text, args.Mode, args.FreshContext)
+	delivery, err := c.deliver(args.ToSID, text, args.Mode, args.FreshContext)
 	if err != nil {
 		status, message := sessions.AgentStatusCode(err)
 		out["delivery_error"] = map[string]any{"http_status": status, "message": message}
@@ -975,6 +1084,7 @@ func (c *agentCall) start(raw json.RawMessage, relation string) {
 		c.fail(err)
 		return
 	}
+	grant.Ask.Tool, grant.Ask.Prompt = c.tool, args.Prompt
 	// The launch holds the start to the grant: no more than this session holds, under the
 	// template revision it was admitted under.
 	response, err := c.launchRoute(sessions.WithAgentStart(c.ctx(), grant), http.MethodPost, sessionsRunsPath, body)
@@ -1133,7 +1243,7 @@ func (c *agentCall) wait(raw json.RawMessage) {
 		c.invalid("timeout_ms must be at most 900000")
 		return
 	}
-	s, ok := c.target(args.RunRef, false)
+	s, ok := c.target(args.RunRef, reachRead)
 	if !ok {
 		return
 	}
@@ -1204,7 +1314,7 @@ func (c *agentCall) interrupt(raw json.RawMessage) {
 	if !c.decode(raw, &args) {
 		return
 	}
-	s, ok := c.target(args.RunRef, true)
+	s, ok := c.target(args.RunRef, reachInterrupt)
 	if !ok {
 		return
 	}
@@ -1223,7 +1333,7 @@ func (c *agentCall) cancel(raw json.RawMessage) {
 	if !c.decode(raw, &args) {
 		return
 	}
-	s, ok := c.target(args.RunRef, true)
+	s, ok := c.target(args.RunRef, reachCancel)
 	if !ok {
 		return
 	}
@@ -1251,14 +1361,26 @@ func (c *agentCall) queue(raw json.RawMessage) {
 	if !c.decode(raw, &args) {
 		return
 	}
-	read := args.Action == "list" || args.Action == "read"
-	s, ok := c.target(args.RunRef, !read)
-	if !ok {
+	read, use := false, reachQueue
+	switch args.Action {
+	case "list", "read":
+		read, use = true, reachRead
+	case "edit", "reorder", "cancel", "promote_to_steer":
+		use.more = "queue: " + args.Action + " " + args.ID + " " + args.Text
+	default:
+		c.invalid("action must be list, read, edit, reorder, cancel or promote_to_steer")
 		return
 	}
-	needID := args.Action == "read" || args.Action == "edit" || args.Action == "cancel" || args.Action == "promote_to_steer"
-	if needID && !validSessionToolID(model.ID(args.ID)) {
+	if args.Action != "list" && args.Action != "reorder" && !validSessionToolID(model.ID(args.ID)) {
 		c.invalid("id must be a queued message's id")
+		return
+	}
+	if args.Action == "edit" && strings.TrimSpace(args.Text) == "" {
+		c.invalid("edit needs the new text")
+		return
+	}
+	s, ok := c.target(args.RunRef, use)
+	if !ok {
 		return
 	}
 	if !read {
@@ -1285,10 +1407,6 @@ func (c *agentCall) queue(raw json.RawMessage) {
 		}
 		c.fail(&agentRefusal{status: http.StatusNotFound, message: "that message is not in the queue"})
 	case "edit":
-		if strings.TrimSpace(args.Text) == "" {
-			c.invalid("edit needs the new text")
-			return
-		}
 		c.answer(c.route(http.MethodPatch, runPath(s.RunRef, "/queue/", url.PathEscape(args.ID)), map[string]any{"text": args.Text}))
 	case "reorder":
 		c.answer(c.route(http.MethodPut, runPath(s.RunRef, "/queue"), map[string]any{"ids": args.IDs}))
@@ -1296,7 +1414,5 @@ func (c *agentCall) queue(raw json.RawMessage) {
 		c.answer(c.route(http.MethodDelete, runPath(s.RunRef, "/queue/", url.PathEscape(args.ID)), nil))
 	case "promote_to_steer":
 		c.answer(c.route(http.MethodPost, runPath(s.RunRef, "/queue/", url.PathEscape(args.ID), "/steer"), map[string]any{}))
-	default:
-		c.invalid("action must be list, read, edit, reorder, cancel or promote_to_steer")
 	}
 }

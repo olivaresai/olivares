@@ -21,6 +21,18 @@ refuse() {
   exit 1
 }
 
+# console_host: how another machine reaches this one, for printed links: the address this machine has on its network.
+# The host name comes second: most networks do not know it. "ip route get" only reads the routes; it sends nothing,
+# and the two addresses are the ones reserved for documentation. The same function is in every script that prints one.
+console_host() {
+  olv_addr="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n '1s/.* src \([0-9.]*\).*/\1/p')"
+  case "$olv_addr" in
+    ''|127.*|169.254.*) olv_addr="$(ip -6 route get 2001:db8::1 2>/dev/null | sed -n '1s/.* src \([0-9A-Fa-f:]*\).*/[\1]/p')" ;;
+  esac
+  case "$olv_addr" in ''|'[::1]'|'[fe80:'*) olv_addr="$(hostname -f 2>/dev/null || uname -n)" ;; esac
+  printf '%s' "$olv_addr"
+}
+
 olivares_pkg_init=
 if [ -r /usr/lib/olivares/package-init ]; then
   read -r olivares_pkg_init < /usr/lib/olivares/package-init || olivares_pkg_init=
@@ -79,8 +91,29 @@ fi
 # System users get no subordinate IDs from useradd on Arch Linux either. The
 # account's rootless Podman (sandboxes, container sessions) needs a range in each file
 # to unpack an image's files owned by other users; retain administrator assignments on
-# upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
+# upgrade. Allocate outside all existing ranges, never a fixed range that might belong to
 # another user.
+# olv_subid_start FILE: the first of 65536 free ids. Above every range of FILE when they fit under the highest id there
+# is (4294967294), else in the lowest gap from 100000 up: a range can already reach the top, as the one the Podman guide
+# gives "containers" does. Status 3: no gap holds them.
+olv_subid_start() {
+  awk -F: '
+    function fits(a, i) {
+      if (a + 65536 > 4294967295) return 0
+      for (i = 1; i <= n; i++) if (a < last[i] && first[i] < a + 65536) return 0
+      return 1
+    }
+    BEGIN { n = 0; top = 100000 }
+    NF == 3 && $3 + 0 > 0 { n++; first[n] = $2 + 0; last[n] = $2 + $3; if (last[n] > top) top = last[n] }
+    END {
+      start = 0
+      if (fits(top)) start = top
+      else if (fits(100000)) start = 100000
+      else for (k = 1; k <= n; k++) if (last[k] > 100000 && (start == 0 || last[k] < start) && fits(last[k])) start = last[k]
+      if (start == 0) exit 3
+      printf "%.0f", start
+    }' "$1"
+}
 if ! command -v usermod >/dev/null 2>&1; then
   refuse accounts-tools-missing "usermod is not installed, so the subordinate ids of the service account olivares cannot be allocated; install shadow, then install this package again"
 fi
@@ -91,7 +124,10 @@ for olv_id_kind in uids gids; do
       refuse accounts-subids-not-allocated "cannot create $olv_id_file"
   fi
   if ! grep -q '^olivares:' "$olv_id_file"; then
-    olv_id_start=$(awk -F: 'BEGIN { n=100000 } NF==3 && $2+$3>n { n=$2+$3 } END { printf "%.0f", n }' "$olv_id_file")
+    olv_id_rc=0
+    olv_id_start=$(olv_subid_start "$olv_id_file") || olv_id_rc=$?
+    [ "$olv_id_rc" -ne 3 ] ||
+      refuse accounts-subids-not-allocated "no 65536 free ids are left in $olv_id_file up to 4294967294, the highest there is, for the service account olivares; free a range there, or assign the account one of any size yourself (a line olivares:<first id>:<count>)"
     case "$olv_id_start" in '' | *[!0-9]*) olv_id_start=100000 ;; esac
     usermod "--add-sub$olv_id_kind" "$olv_id_start-$((olv_id_start + 65535))" olivares ||
       refuse accounts-subids-not-allocated "usermod --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535)) olivares failed"
@@ -154,7 +190,7 @@ fi
 # root-owned staging directory, then moved by one rename: "mv -T" replaces whatever
 # name the service account left there (a link, a FIFO, a file) without following it,
 # and never moves the file into a directory. No root path operation touches the final
-# name after the rename.
+# name after the rename. On another filesystem the product's helper places it.
 rm -f "$olivares_stage"
 ( umask 027; cat > "$olivares_stage" <<EOF
 {
@@ -180,20 +216,35 @@ if [ -d "$olivares_manifest" ] && [ ! -L "$olivares_manifest" ]; then
   refuse manifest-destination-not-replaceable "$olivares_manifest is a directory; move it aside (sudo mv $olivares_manifest $olivares_manifest.blocked) and run the package operation again"
 fi
 if [ "$(stat -c %d "$package_state_dir")" != "$(stat -c %d "${olivares_manifest%/*}")" ]; then
+  # The data directory is its own volume or btrfs subvolume, where this rename cannot be atomic, and root writes in
+  # the service account's directory only by descriptor. The product's helper, the one the deb/rpm/apk script runs,
+  # writes and renames inside that directory and prints one line, the placed inode and mtime.
+  if ! olv_placed=$(/usr/bin/olivares __place-install-manifest "$olivares_stage" "$olivares_manifest"); then
+    rm -f "$olivares_stage"
+    refuse manifest-placement-failed "the product could not place $olivares_manifest from $olivares_stage"
+  fi
   rm -f "$olivares_stage"
-  refuse manifest-staging-cross-filesystem "$package_state_dir and ${olivares_manifest%/*} are on different filesystems, so the rename would not be atomic"
-fi
-rm -f "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b"
-: >"$package_state_dir/.mv-probe-a"
-if ! mv -T "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b" 2>/dev/null ||
-  [ ! -f "$package_state_dir/.mv-probe-b" ]; then
-  rm -f "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b" "$olivares_stage"
-  refuse manifest-rename-unsupported "mv here has no -T (no-target-directory)"
-fi
-rm -f "$package_state_dir/.mv-probe-b"
-if ! mv -T "$olivares_stage" "$olivares_manifest"; then
-  rm -f "$olivares_stage"
-  refuse manifest-rename-failed "cannot rename $olivares_stage onto $olivares_manifest (a directory there?); move it aside and run the package operation again"
+  olv_placed_ino=${olv_placed%% *}
+  olv_placed_mtime=${olv_placed#* }
+  case "$olv_placed_ino" in
+    ''|*[!0-9]*) refuse manifest-placement-failed "the product's placement helper reported '$olv_placed'" ;;
+  esac
+  case "$olv_placed_mtime" in
+    ''|"$olv_placed"|*[!0-9_:.+-]*) refuse manifest-placement-failed "the product's placement helper reported '$olv_placed'" ;;
+  esac
+else
+  rm -f "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b"
+  : >"$package_state_dir/.mv-probe-a"
+  if ! mv -T "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b" 2>/dev/null ||
+    [ ! -f "$package_state_dir/.mv-probe-b" ]; then
+    rm -f "$package_state_dir/.mv-probe-a" "$package_state_dir/.mv-probe-b" "$olivares_stage"
+    refuse manifest-rename-unsupported "mv here has no -T (no-target-directory)"
+  fi
+  rm -f "$package_state_dir/.mv-probe-b"
+  if ! mv -T "$olivares_stage" "$olivares_manifest"; then
+    rm -f "$olivares_stage"
+    refuse manifest-rename-failed "cannot rename $olivares_stage onto $olivares_manifest (a directory there?); move it aside and run the package operation again"
+  fi
 fi
 # The root user's own record of whether this package created the account, read by the next run
 # (the same first line and keys as the deb/rpm/apk scripts write).
@@ -213,13 +264,13 @@ EOF
     echo "Your edited /etc/olivares/olivares.env is in place again (pacman had saved it as olivares.env.pacsave)."
   fi
 else
-  cat <<'EOF'
-Olivares AI installed.
-  1. Review /etc/olivares/olivares.env.
-  2. Start it:   sudo systemctl enable --now olivares
-  3. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
-The package does not enable or start the service.
+  cat <<EOF
+Olivares AI installed. The package does not enable or start the service.
 Docs: https://docs.olivares.ai  ·  verify a release: https://docs.olivares.ai/how-to/verify-a-release/
   Check the installed files: sudo pacman -Qkk olivares
+  1. Review /etc/olivares/olivares.env.
+  2. Start it:   sudo systemctl enable --now olivares
+  3. Open from another machine:  https://$(console_host):8443/setup
+  4. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 EOF
 fi

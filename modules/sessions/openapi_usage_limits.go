@@ -34,13 +34,13 @@ func sessionsUsageLimitsDocumentation(method, pattern string) (api.ModuleOperati
 		"id", oas.Obj("type", "string", "pattern", "^spl_", "description", "The limit's id: what DELETE /usage/limits/{id} removes."),
 		"user_id", person,
 		"period", period,
-		"amount", cents("The cap for the period, in US cents. Null is no cap: the person's own limit then lifts any cap of their groups or the organization."),
+		"amount", cents("The cap for the period, in US cents. Null is no cap: set by an administrator, it lifts any cap of the person's groups or the organization; set by the person for themself, it lifts none."),
 		"currency", oas.Obj("type", "string", "enum", oas.Enum("USD")),
 		"created_at", sessionsTimestampSchema(),
 		"updated_at", sessionsTimestampSchema(),
 	), "id", "user_id", "period", "amount", "currency", "created_at", "updated_at")
 	responses := api.GenericModuleResponses()
-	responses["403"] = oas.JSONRespSchema("The caller lacks the route's permission (another person's limits and every change need sessions:run:admin), or the edition does not hold it: edition_required, with error.edition and error.capability. Every verb is usage, Olivares AI Engineer; a limit set for another person is spend-limits-for-others, Olivares AI Business.", oas.Obj("$ref", "#/components/schemas/Error"))
+	responses["403"] = oas.JSONRespSchema("Another person's limits, and removing one an administrator set, need sessions:run:admin; a session's agent changes none; or the edition does not hold it: edition_required, with error.edition and error.capability. Every verb is usage, Olivares AI Engineer; a limit set for another person is spend-limits-for-others, Olivares AI Business.", oas.Obj("$ref", "#/components/schemas/Error"))
 	responses["409"] = oas.JSONResp("The person is being removed from the organization; the store refused the change with the fence's code")
 	responses["503"] = oas.JSONResp("The spend-limit store is not configured or not available")
 	doc := api.ModuleOperationDocumentation{Extensions: map[string]any{"x-olivares-edition": "engineer"}}
@@ -54,9 +54,13 @@ func sessionsUsageLimitsDocumentation(method, pattern string) (api.ModuleOperati
 			"source", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("user", "rbac_group", "organization"), "description", "What sets the cap that governs: the person's own limit, one of their groups' or the organization's. Null when none does.")),
 			"rbac_group_id", oas.Obj("type", "string", "description", "The group whose limit governs, when source is rbac_group."),
 			"spend_limit_id", sessionsClosureNullable(oas.Obj("type", "string", "pattern", "^spl_", "description", "The id of the limit that governs.")),
+			"self_limit", sessionsClosureClosedObject(oas.Obj(
+				"id", oas.Obj("type", "string", "pattern", "^spl_", "description", "Its id: what DELETE /usage/limits/{id} removes."),
+				"amount", cents("Its cap for the period, in US cents. Null is no cap."),
+			), "id", "amount"),
 			"period_to_date_spend", sessionsClosureNullable(oas.Obj("type", "string", "pattern", "^-?[0-9]+(\\.[0-9]{1,4})?$", "description", "What the person spent in the period so far, in US cents, with up to four decimals. Null where the caller may not read it: another person's spend is their cost, Olivares AI Business.")),
 		), "user_id", "period", "amount", "currency", "source", "spend_limit_id", "period_to_date_spend")
-		responses["200"] = oas.JSONRespSchema("An Olivares AI Engineer feature: each person's limit for each period asked", sessionsClosureClosedObject(oas.Obj(
+		responses["200"] = oas.JSONRespSchema("An Olivares AI Engineer feature: each person's limit for each period asked. self_limit is the limit the person set for themself, absent when they set none: it governs only where it is tighter than what is set for them", sessionsClosureClosedObject(oas.Obj(
 			"items", oas.Obj("type", "array", "items", row),
 		), "items"))
 		doc.TrailingParameters = []map[string]any{
@@ -74,7 +78,7 @@ func sessionsUsageLimitsDocumentation(method, pattern string) (api.ModuleOperati
 	case remove:
 		doc.BodyKind = api.ModuleOperationBodyless
 		doc.PathParameters = map[string]map[string]any{
-			"id": oas.Param("id", "path", "The limit's id (spl_...). A limit a group or the organization sets is not a person's: 404.", true, oas.Obj("type", "string", "pattern", "^spl_")),
+			"id": oas.Param("id", "path", "The limit's id (spl_...). A limit a group or the organization sets is not a person's: 404, as is another person's for a caller who does not administer them.", true, oas.Obj("type", "string", "pattern", "^spl_")),
 		}
 		responses["200"] = oas.JSONRespSchema("The limit that was removed", stored)
 	}

@@ -196,6 +196,7 @@ func TestIdentityOperationDescriptionsQualifyEditionUnavailability(t *testing.T)
 		{"POST", "/v1/m/governance/nhi/{ref}/rotate"},
 		{"POST", "/v1/m/governance/nhi/{ref}/offboard"},
 		{"POST", "/v1/m/governance/nhi/{ref}/restore"},
+		{"POST", "/v1/m/governance/nhi/{ref}/quarantine/lift"},
 		{"POST", "/v1/m/governance/agents"},
 		{"GET", "/v1/m/identity/wif"},
 		{"GET", "/v1/m/identity/external-keys"},

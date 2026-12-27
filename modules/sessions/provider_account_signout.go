@@ -49,7 +49,10 @@ func (m *Module) handleSignOutProviderAccount(w http.ResponseWriter, r *http.Req
 		writeRunErr(w, r, ErrAccountNotFound)
 		return
 	}
-	out, err := m.SignOutProviderAccount(r.Context(), mc.Principal, mc.Tenant, ref)
+	// Decided above. The sign-out asks the legal holds and every session on the account, also
+	// one of a department its owner has left, which the Scope of a person placed in another
+	// does not hold: it runs with the engine's authority.
+	out, err := m.SignOutProviderAccount(launchConfig(r.Context()), mc.Principal, mc.Tenant, ref)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -196,7 +199,7 @@ func (m *Module) stopSessionsOnSignedOutAccount(ctx context.Context, tenant mode
 		if _, live := m.rt.getLive(tenant, ref); !live {
 			continue
 		}
-		if _, err := m.stopRun(context.WithoutCancel(ctx), tenant, ref, orSystem(actor.Actor()), orSystemKind(actor.ActorKind())); err != nil {
+		if _, err := m.stopRun(withStopper(context.WithoutCancel(ctx), actor), tenant, ref, orSystem(actor.Actor()), orSystemKind(actor.ActorKind())); err != nil {
 			m.warnf("sessions: a session on a signed-out account was not stopped", "run_ref", ref, "err", redactErr(err))
 		}
 	}

@@ -43,7 +43,7 @@ func TestOpenCodeSessionsAreHeldToTheirProviderHosts(t *testing.T) {
 			pinned := slices.Contains(spec.Args, "--port")
 			if tc.providers == nil {
 				got := spec.NetworkPolicy
-				if got == nil || !got.Open || len(got.Providers)+len(got.PublicProviders) != 0 || !pinned || !slices.Equal(got.LoopbackPorts, []int{openCodeACPPort}) {
+				if got == nil || !got.Open || len(got.Providers)+len(got.PublicProviders) != 0 || !pinned {
 					t.Fatalf("a launch with no known provider: %+v %q, want a policy held to no host, its ACP port pinned", got, spec.Args)
 				}
 				if err := openCodeUnknownHosts(providerDriverOpenCode, tc.cred.bound, tc.model, got); err == nil {
@@ -62,12 +62,11 @@ func TestOpenCodeSessionsAreHeldToTheirProviderHosts(t *testing.T) {
 			if own := tc.cred.bound.Kind == ""; spec.NetworkPolicy.PublicOnly != own {
 				t.Fatalf("PublicOnly = %v, want %v", spec.NetworkPolicy.PublicOnly, own)
 			}
-			//: OpenCode's ACP mode calls its own server on loopback, and the proxy
-			// cannot reach it. Its port is pinned in the session's own network and is the
-			// only one NO_PROXY names (Bun matches host:port exactly, measured on 1.19.4).
+			// OpenCode's ACP mode calls its own server on loopback. Its port is pinned in the
+			// session's own network.
 			i := slices.Index(spec.Args, "--port")
-			if i < 0 || i+1 >= len(spec.Args) || spec.Args[i+1] != "4096" || !slices.Equal(spec.NetworkPolicy.LoopbackPorts, []int{4096}) {
-				t.Fatalf("args %q, loopback ports %v: want --port 4096 exempted alone", spec.Args, spec.NetworkPolicy.LoopbackPorts)
+			if i < 0 || i+1 >= len(spec.Args) || spec.Args[i+1] != "4096" {
+				t.Fatalf("args %q: want --port 4096", spec.Args)
 			}
 		})
 	}

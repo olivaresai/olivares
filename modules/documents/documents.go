@@ -60,6 +60,13 @@ func (m *Module) Markdown(ctx context.Context, name string, data []byte) ([]byte
 // ImageOCR preserves native image delivery until OCR is configured and the module is running.
 func (m *Module) ImageOCR() bool { return m.enabled.Load() && m.ocrConfig().Endpoint != "" }
 
+// UnavailableCode returns a machine-readable code ("converter_missing" or "confinement_unavailable")
+// when local document conversion cannot run on this host, or "" when available.
+func (*Module) UnavailableCode() string { return conversion.UnavailableCode() }
+
+// UnavailableReason reports why local document conversion cannot run on this host, or "" when the converter is present.
+func (*Module) UnavailableReason() string { return conversion.UnavailableReason() }
+
 func (m *Module) ocrConfig() conversion.OCRConfig {
 	if m.ocr == nil {
 		return conversion.OCRConfig{}

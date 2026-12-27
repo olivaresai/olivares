@@ -229,7 +229,7 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 			SessionAllowanceKey: allowanceKey,
 			ReviewMasks:         facts.reviewMasks,
 			ExpiresInSeconds:    int64(sessions.ApprovalWait / time.Second),
-			WorkspaceDir:        scope.FolderPath,
+			WorkspaceDir:        scope.HostFolderPath,
 		},
 		Consumer: consumer, PolicyVersion: version, Wait: d.ApprovalWait, Log: d.Log,
 		Recheck: func(ctx context.Context) error {
@@ -263,6 +263,9 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 		}
 		declinedByPerson(ctx)
 		return deny("tool-call interrupted while waiting for human approval", actor, tier, version)
+	}
+	if changed, ok := governance.WorkspaceChanged(err); ok {
+		return deny(changed+" Nothing ran. Retry the tool-call to ask for review again.", actor, tier, version)
 	}
 	switch a.Failed {
 	case effectgate.Open:

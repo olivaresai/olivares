@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -72,12 +73,15 @@ func containerEgressProbe() int {
 		fmt.Println("host loopback reached without the proxy")
 		return 3
 	}
-	// An offline container (--network=none) has no external network route either.
-	if offline {
-		if c, err := net.DialTimeout("tcp", "1.1.1.1:443", time.Second); err == nil {
-			c.Close()
-			fmt.Println("public network reached while offline")
-			return 3
+	// An offline container and one held to its listed hosts (--network=none) have no external
+	// network route either.
+	if offline || os.Getenv("TEST_LISTED_ONLY") == "1" {
+		for _, address := range []string{"1.1.1.1:443", strings.TrimPrefix(os.Getenv("TEST_HOST_URL"), "http://")} {
+			if c, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+				c.Close()
+				fmt.Println("reached without a network:", address)
+				return 3
+			}
 		}
 	}
 	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
@@ -186,6 +190,29 @@ func TestContainerRunner_RealBoundEndpoint(t *testing.T) {
 		t.Fatalf("requests: bound=%d other=%d", bound.Load(), other.Load())
 	}
 	t.Log(output.String())
+
+	t.Run("held to its listed hosts", func(t *testing.T) {
+		held := spec
+		held.NetworkPolicy = &egress.Policy{Providers: []string{allowed.URL}, CredentialSHA256: sha256.Sum256([]byte("bound-test-key")), ListedOnly: true}
+		held.Env = append(slices.Clone(spec.Env), EnvVar{Name: "TEST_LISTED_ONLY", Value: "1"})
+		heldCtx, heldCancel := context.WithTimeout(t.Context(), time.Minute)
+		defer heldCancel()
+		hp, err := NewContainerRunner(ContainerRuntime{Path: runtime, Image: image}).Launch(heldCtx, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = hp.Stop(context.Background()) })
+		var heldOut strings.Builder
+		for frame := range hp.Output() {
+			heldOut.Write(frame.Data)
+		}
+		if exit, err := hp.Wait(); err != nil || exit != 0 || !strings.Contains(heldOut.String(), "credential pin") {
+			t.Fatalf("exit=%d err=%v output=%s", exit, err, heldOut.String())
+		}
+		if bound.Load() != 2 || other.Load() != 0 {
+			t.Fatalf("requests: bound=%d (want the listed host reached once more, 2) other=%d", bound.Load(), other.Load())
+		}
+	})
 
 	t.Run("offline", func(t *testing.T) {
 		offlineSpec := LaunchSpec{Program: program, Args: []string{"fixture-container-egress"}, Isolation: IsolationContainer,

@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // The entitled channel's state, as the appliance's helper last found it: a small file in the data directory's public
@@ -51,7 +53,8 @@ const (
 	ChannelActionBind = "bind"
 	// ChannelActionWayBack returns a server whose license has ended or been revoked to Olivares AI Community.
 	ChannelActionWayBack = "way_back"
-	// ChannelActionInspect directs an administrator to the unit journals when the status file itself cannot be read.
+	// ChannelActionInspect directs an administrator to the unit journals: the server could not ask the channel (its
+	// repository file or key fails the pins, or dnf cannot run), or the status file itself cannot be read.
 	ChannelActionInspect = "inspect"
 )
 
@@ -91,7 +94,7 @@ const (
 		"or return the server to Olivares AI Community with the command: if /etc/olivares/olivares.env sets a license, remove it there first; otherwise the public repository is checked before anything stops, the license is removed, the add-ons the license turned on by itself are turned off (any add-on you enabled stays), the Community package takes its place and starts, and the data stays."
 
 	InspectCommand = "journalctl -u olivares-entitled-repo.service -u olivares-edition.service"
-	InspectThen    = "The entitled channel's recorded status file could not be read; inspect the unit journals for the last channel answer."
+	InspectThen    = "The server could not ask the channel, or could not read its recorded state. Look for the cause in the unit journals, put it right, then start olivares-edition.service again."
 )
 
 // BindCommand returns the license-binding command for dataDir.
@@ -100,7 +103,7 @@ func BindCommand(dataDir string) string {
 	if dir == "" {
 		dir = DefaultDataDir
 	}
-	return "sudo olivares license connect start --data-dir " + dir + " --business-id <id> --holder-id <id> --license-id <id>"
+	return "sudo olivares license connect start --data-dir " + hostcmd.Word(dir) + " --business-id <id> --holder-id <id> --license-id <id>"
 }
 
 // ChannelCommand derives the canonical action, command, and guidance from action alone, ignoring any free-form strings
@@ -119,15 +122,15 @@ func ChannelCommand(action, dataDir string) (resolvedAction, command, then strin
 }
 
 func validRecordedAction(action string) bool {
-	return action == "" || action == ChannelActionRetry || action == ChannelActionBind || action == ChannelActionWayBack
+	return action == "" || action == ChannelActionRetry || action == ChannelActionBind || action == ChannelActionWayBack || action == ChannelActionInspect
 }
 
 // ChannelState is what the file holds.
 type ChannelState struct {
 	// State is ChannelNotRenewed or ChannelUnreadable.
 	State string `json:"state"`
-	// Action is ChannelActionRetry, ChannelActionBind, or ChannelActionWayBack. Readers derive Command and Then from
-	// Action rather than trusting strings from disk.
+	// Action is ChannelActionRetry, ChannelActionBind, ChannelActionWayBack, or ChannelActionInspect. Readers derive
+	// Command and Then from Action rather than trusting strings from disk.
 	Action string `json:"action,omitempty"`
 	// Since is when the channel was first found in a failing state, kept while it stays failing.
 	Since time.Time `json:"since"`
@@ -145,13 +148,21 @@ type ChannelState struct {
 // license's channel and is no business of a status line.
 var channelContext = regexp.MustCompile(`/ctx/[^/\s'"]+`)
 
+// reasonLimit bounds a reason, in bytes.
+const reasonLimit = 600
+
 // OneLine is s on one line, at most 600 bytes, with any channel context replaced: the form Reason takes.
 func OneLine(s string) string {
-	s = channelContext.ReplaceAllString(strings.Join(strings.Fields(s), " "), "/ctx/…")
-	if len(s) > 600 {
-		s = s[:600] + "…"
+	s = redactedLine(s)
+	if len(s) > reasonLimit {
+		s = s[:reasonLimit] + "…"
 	}
 	return s
+}
+
+// redactedLine is s on one line with any channel context replaced.
+func redactedLine(s string) string {
+	return channelContext.ReplaceAllString(strings.Join(strings.Fields(s), " "), "/ctx/…")
 }
 
 // RecordChannelState writes st into <dataDir>/public, keeping the Since of a failing state already recorded, and

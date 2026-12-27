@@ -111,7 +111,8 @@ type Policy struct {
 }
 
 // HostLimitError is a refusal because this host cannot give a session the confinement it
-// needs: its text is fixed and names the cause, so a person may be shown it.
+// needs: its text names the cause in fixed words and may name a path of this server, so the
+// person who started the session may be shown it.
 type HostLimitError = coreconfine.HostLimitError
 
 // ManagedLauncherOptions controls managed-tool launcher unwrapping.
@@ -154,6 +155,24 @@ type State struct {
 	// Reason says why Mode is ModeNone, or which protection a confined run lacks.
 	Reason string
 }
+
+// lacking is s for a child that starts without what limit says.
+func (s State) lacking(limit string) State {
+	if s.Reason != "" && limit != "" {
+		limit = "; " + limit
+	}
+	s.Reason += limit
+	return s
+}
+
+// CheckRestReadOnly asks, when the engine starts, whether this host gives a confined child the
+// read-only mounts that keep it from changing what it may not write (coreconfine.KeepRestReadOnly).
+func CheckRestReadOnly(dataDir string) error { return coreconfine.CheckRestReadOnly(dataDir) }
+
+// RestReadOnlyAnswer is the host's final answer for those mounts: given, or refused, where that check
+// met a refusal: the child then starts without them and its State says so. Both are empty while the
+// host has not answered.
+func RestReadOnlyAnswer() (given bool, refused error) { return coreconfine.RestReadOnlyAnswer() }
 
 // String is the one-line form recorded with a session.
 func (s State) String() string {
@@ -236,7 +255,14 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 			return nil, state, err
 		}
 	}
-	return cmd, state, nil
+	q := sessionPolicy(p, resolved)
+	q.OwnTempSource, _ = ownTempOf(ctx)
+	q.SealedFileTrees = trees
+	limit, err := coreconfine.KeepRestReadOnly(cmd, q)
+	if err != nil {
+		return nil, state, err
+	}
+	return cmd, state.lacking(limit), nil
 }
 
 // mountsUnavailable says why this host cannot give a child a user and mount namespace of its
@@ -601,4 +627,15 @@ func contains(dir, path string) bool {
 		return true
 	}
 	return strings.HasPrefix(path, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+}
+
+// AddSystemReadOnlyForTest adds paths to the directories every session child may read and run
+// (systemReadOnly), so a test on a host whose toolchain lives outside them (a CI host's node under
+// its own opt directory) can run that toolchain in a confined child the engine starts itself, a
+// person's terminal among them. It returns the function that restores the list. Tests only; it is
+// not safe while a child is being launched.
+func AddSystemReadOnlyForTest(paths ...string) (restore func()) {
+	saved := systemReadOnly
+	systemReadOnly = append(append([]string{}, saved...), paths...)
+	return func() { systemReadOnly = saved }
 }

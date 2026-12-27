@@ -348,12 +348,21 @@ func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
 
 	// A handoff name another session holds is refused with it, still before the
 	// source is stopped: the successor would be the name's second holder.
+	// A name is held among one person's sessions (run_name.go): the holder has the same launcher.
+	source, err := f.m.loadRun(context.Background(), f.tenant, f.runRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launcher := source.String(colRunLauncherUserID)
+	if launcher == "" {
+		t.Fatal("the source session records no launcher")
+	}
 	if err := f.m.Data.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
 			return err
 		}
-		_, err = repo.Create(context.Background(), model.Record{colRunRef: "run-held-name", colRunName: "api",
+		_, err = repo.Create(context.Background(), model.Record{colRunRef: "run-held-name", colRunName: "api", colRunLauncherUserID: launcher,
 			colState: stateRunning, colTransport: string(TransportStreamJSON), colPermissionMode: "default",
 			colIsolation: string(IsolationNative), colLastEventSeq: int64(0)})
 		return err
@@ -367,6 +376,27 @@ func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
 		t.Fatalf("handoff onto a held name = %d %s, want 409 naming it", r.code, r.raw)
 	}
 	still("a handoff name another session holds")
+}
+
+// A name another person's session holds is free for a handoff too, as it is for a launch and a
+// rename (TestANameAnotherPersonsSessionHoldsIsFree): the refusal would tell of that session.
+func TestHandoff_ANameAnotherPersonsSessionHoldsIsFree(t *testing.T) {
+	f := newMoveFixture(t)
+	if err := f.m.Data.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		_, err = repo.Create(context.Background(), model.Record{colRunRef: "run-of-another", colRunName: "api", colRunLauncherUserID: model.NewID().String(),
+			colState: stateRunning, colTransport: string(TransportStreamJSON), colPermissionMode: "default",
+			colIsolation: string(IsolationNative), colLastEventSeq: int64(0)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b, "name": "api"}); r.code != http.StatusCreated {
+		t.Fatalf("handoff onto a name another person's session holds = %d %s, want 201", r.code, r.raw)
+	}
 }
 
 // The conversation is read once the tool has exited, not before: what it writes on its

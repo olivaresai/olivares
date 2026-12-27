@@ -775,7 +775,7 @@ func (sys *systemScope) DropTenant(ctx context.Context, tenant model.TenantID) (
 	}
 	if policy := sys.s.reg.disposition; policy != nil {
 		sc := &tenantScope{s: sys.s, tx: sys.tx, tenant: tenant}
-		if err := sc.lockDisposition(ctx); err != nil {
+		if err := sc.lockDisposition(ctx, dispositionAct); err != nil {
 			return err
 		}
 		if err := policy.CheckTenantDisposition(ctx, sc); err != nil {

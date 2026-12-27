@@ -76,7 +76,9 @@ func stageConsoleRestoreKeys(dataDir, work string, m *dr.Manifest, cipher *dr.Ke
 		if err != nil {
 			return nil, fmt.Errorf("decrypt key %s: %w", kr.Name, err)
 		}
-		err = os.WriteFile(filepath.Join(dir, "keys", kr.Name), plain, 0600)
+		// Flushed, so the rename that promotes it publishes a whole key (the journal's
+		// removal flushes the data directory's names).
+		err = secure.CreateSecretFile(filepath.Join(dir, "keys", kr.Name), plain)
 		clear(plain)
 		if err != nil {
 			return nil, fmt.Errorf("stage key %s: %w", kr.Name, err)

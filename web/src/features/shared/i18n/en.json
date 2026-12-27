@@ -34,7 +34,6 @@
     "thisSavedView": "this saved view"
   },
   "workspaceRequired": {
-    "use": "Use {{name}}",
     "choose": "Choose a workspace"
   },
   "names": {

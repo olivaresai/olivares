@@ -17,6 +17,7 @@ import (
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc"
 
+	"github.com/olivaresai/olivares/connectors/internal/backlog"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 	"github.com/olivaresai/olivares/sdk/netbind"
@@ -144,7 +145,11 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	}
 	srv := grpc.NewServer()
 	s.srv = srv
-	obs := &obsServer{sink: sink, now: s.clock}
+	// Envoy holds a request until the filters answer: what they observe is queued, and no
+	// answer waits for the engine.
+	queue := backlog.New(sink, Name)
+	defer queue.Close()
+	obs := &obsServer{sink: queue, now: s.clock}
 	if s.services[serviceALS] {
 		accesslogv3.RegisterAccessLogServiceServer(srv, obs)
 	}

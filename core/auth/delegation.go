@@ -237,6 +237,7 @@ type VerifiedDelegation struct {
 	subjectCredID         model.ID
 	effectiveRole         string
 	effectiveGroups       []string
+	restrictingGroups     []string
 	actAs                 model.ID
 	agentRef              string
 	pepServiceID          model.ID
@@ -360,12 +361,12 @@ func (a *Authenticator) MintDelegationHandle(ctx context.Context, caller Princip
 		if a.agentChecker == nil {
 			return "", model.DelegationHandle{}, fmt.Errorf("%w: agent-OBO unavailable (no lifecycle checker)", ErrInvalidDelegationRequest)
 		}
-		sponsorRef, serr := a.resolveUserExternalID(ctx, subject.UserID, tenant)
-		if serr != nil {
-			return "", model.DelegationHandle{}, fmt.Errorf("%w: cannot resolve sponsor identity: %v", ErrAgentBlocked, serr)
+		why, err := a.checkAgentSponsor(ctx, tenant, req.AgentRef, subject.UserID)
+		if err != nil {
+			return "", model.DelegationHandle{}, err
 		}
-		if err := a.agentChecker.CheckAgentForExchange(ctx, tenant, req.AgentRef, sponsorRef); err != nil {
-			return "", model.DelegationHandle{}, fmt.Errorf("%w: %v", ErrAgentBlocked, err)
+		if why != "" {
+			return "", model.DelegationHandle{}, ClientErrorf(ErrAgentBlocked, "agent %q %s", req.AgentRef, why)
 		}
 		agentRef = req.AgentRef
 	}
@@ -582,7 +583,7 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 			return err
 		}
 		// 8. Subject revalidation (effective = current ∩ mint ceiling), deny-closed.
-		effRole, effGroups, floor, err := a.revalidateSubject(ctx, as, handle, pep.Tenant())
+		effRole, groups, floor, err := a.revalidateSubject(ctx, as, handle, pep.Tenant())
 		if err != nil {
 			if errors.Is(err, ErrDelegationInvalid) && !handle.SubjectUserID.IsZero() {
 				if st, serr := loadStanding(ctx, as, handle.SubjectUserID, ""); serr == nil {
@@ -628,7 +629,8 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 			subjectCredKind:       handle.SourceCredKind,
 			subjectCredID:         handle.SourceCredID,
 			effectiveRole:         effRole,
-			effectiveGroups:       effGroups,
+			effectiveGroups:       groups.effective,
+			restrictingGroups:     groups.current,
 			floor:                 floor,
 			actAs:                 handle.ActAsUserID,
 			agentRef:              handle.AgentRef,
@@ -690,6 +692,11 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 	return verified, nil
 }
 
+// delegatedGroups are a revalidated subject's groups: those a grant reaches it through
+// (current ∩ mint closure, none for a token), and every one its person is in now, which
+// binds it whatever the handle was minted with.
+type delegatedGroups struct{ effective, current []string }
+
 // revalidateSubject resolves the subject's CURRENT authority and intersects it
 // with the mint-time ceiling, deny-closed at every step: the source credential
 // must still be live, and a scoped source session must be scoped to the tenant;
@@ -697,12 +704,13 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 // the source session; the tenant relationship (a session's membership or a
 // token's bound grant) must still exist; a NEW workspace confinement
 // invalidates; and an agent binding re-runs the lifecycle checker. It returns the
-// effective role (lower of current and mint), the effective groups (current ∩
-// mint closure) and the tenant's retirement floor for the subject, if any. Every
+// effective role (lower of current and mint), the subject's groups (delegatedGroups)
+// and the tenant's retirement floor for the subject, if any. Every
 // invalidation returns ErrDelegationInvalid; only raw store errors propagate.
-func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScope, handle model.DelegationHandle, tenant model.TenantID) (string, []string, *int64, error) {
+func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScope, handle model.DelegationHandle, tenant model.TenantID) (string, *delegatedGroups, *int64, error) {
 	now := a.clock.Now()
 
+	var token Principal // what a token source is and is bound by now
 	var tokenRole string
 	isToken := false
 	var session model.ID
@@ -723,13 +731,10 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		}
 		session = s.ID
 	case "token":
-		// A token source revalidates ONLY the token credential itself; it does NOT
-		// re-check tenant membership or workspace confinement. This is deliberate and
-		// consistent with direct token authentication (authToken, authenticator.go):
-		// a token's authority is its own bound tenant+role, not a membership row, and
-		// a token has no WorkspaceID to confine. The membership/confinement re-check
-		// below applies to the "user" (session) branch, which does derive authority
-		// from live memberships.
+		// A token source revalidates the token as direct authentication does (authToken,
+		// authenticator.go): its role is its own, not a membership row's, and a token whose
+		// owner, or the person it acts for, is confined to a workspace now is confined, so
+		// its handle is refused like a confined person's below.
 		t, err := as.Tokens().Get(ctx, handle.SourceCredID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -752,6 +757,16 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		}
 		if !admitted {
 			return "", nil, nil, ErrDelegationInvalid
+		}
+		token, err = withTokenMembership(ctx, as, Principal{}, t)
+		if errors.Is(err, ErrUnauthenticated) {
+			return "", nil, nil, ErrDelegationInvalid
+		}
+		if err != nil {
+			return "", nil, nil, err
+		}
+		if _, confined := token.ConfinedWorkspaceIn(tenant); confined {
+			return "", nil, nil, ErrDelegationInvalid // newly confined
 		}
 		tokenRole = role
 		isToken = true
@@ -787,6 +802,7 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 	var curGroups []string
 	if isToken {
 		curRole = tokenRole
+		curGroups = token.RestrictingGroupsIn(tenant)
 	} else {
 		grants, groupsByTenant, confined, err := loadGrants(ctx, as, handle.SubjectUserID, u.IsSuperadmin)
 		if err != nil {
@@ -819,11 +835,11 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		// is not a tenant role) keeps the answer it always had.
 		return "", nil, nil, ErrDelegationInvalid
 	}
-	var effGroups []string
+	groups := &delegatedGroups{current: curGroups}
 	if !isToken {
-		effGroups = intersectStrings(curGroups, handle.MintGroups)
+		groups.effective = intersectStrings(curGroups, handle.MintGroups)
 	}
-	return effRole, effGroups, floor, nil
+	return effRole, groups, floor, nil
 }
 
 // FinalizeDecisionClaim transitions a pending claim to final, binding the
@@ -1090,6 +1106,8 @@ func droppedAgainstStored(declared, storedEffective map[string]bool) map[string]
 //     ceiling. groups = {tenant: effectiveGroups} for a user principal only (a
 //     token principal carries no directory groups — least privilege, exactly as
 //     authToken builds it; a token-source mint captured an empty group closure).
+//     Either kind is bound by every group the person is in now (RestrictingGroupsIn):
+//     a group joined after the mint grants nothing here, and refuses all the same.
 //   - Superadmin is always false (mint refuses superadmin subjects — invariant #2).
 //   - The tenant's retirement floor for the subject travels with it, so a grant
 //     snapshot older than the floor does not authorize it; an exclusion of the
@@ -1116,6 +1134,7 @@ func PrincipalForDelegation(v VerifiedDelegation) Principal {
 		groups = map[model.TenantID][]string{v.tenant: v.effectiveGroups}
 	}
 	p := newPrincipal(kind, v.subjectUserID, v.subjectCredID, false, "", grants, groups)
+	p = p.withRestrictingGroups(map[model.TenantID][]string{v.tenant: v.restrictingGroups})
 	if v.floor != nil {
 		p = p.withStanding(accountStanding{floors: map[model.TenantID]int64{v.tenant: *v.floor}})
 	}

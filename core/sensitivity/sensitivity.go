@@ -41,6 +41,11 @@ const (
 	PIINetwork = "pii.network"
 )
 
+// Classes returns every class Classify reports, sorted.
+func Classes() []string {
+	return []string{PIIContact, PIIFinancial, PIIGovernmentID, PIINetwork, SecretCredential}
+}
+
 // CatalogVersion identifies the rule catalog backing the classifier.
 // It is recorded on scan evidence so a result is reproducible: the same
 // content and the same version always yield the same hits. Bump it whenever the
@@ -50,7 +55,10 @@ const (
 // (postgres://user:pw@host) matched nothing in v1, and its value only ever
 // disappeared by accident — when the email shape happened to consume
 // "password@host.tld", which stops the moment the host is `localhost` or an IP.
-const CatalogVersion = "s27-pii.v2"
+//
+// v3 adds to openai-key the keys that OpenAI issues for a project, a service account and an
+// administrator, which v2 matched only after a label.
+const CatalogVersion = "s27-pii.v3"
 
 // Hit is one classified rule family found in a text: the sensitivity
 // class, the named rule (explainability — the same stable rule ids the guardrail

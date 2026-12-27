@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"path"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -27,8 +26,11 @@ import (
 // the host mount plane (read-only).
 type NetfolderHostStatus struct {
 	Name         string
-	State        string // mounted | unmounted | not_responding | unit_missing
+	State        string // mounted | unmounted | not_responding | unit_missing; empty when the host does not say
 	MountContext string
+	// Protocol and Source are what the host mounts there (nfs4 or cifs, and its mount source).
+	Protocol string
+	Source   string
 }
 
 // NetfolderInstallParams is the validated payload handed to the host mount helper seam.
@@ -55,6 +57,12 @@ type NetfolderHost interface {
 // WithNetfolderHost binds the optional host mount helper seam used by the network-folders API.
 func WithNetfolderHost(host NetfolderHost) Option {
 	return func(m *Module) { m.netfolderHost = host }
+}
+
+// WithNetfolderStatus binds the read of this host's network folders for a server with no host
+// mount helper, where `olivares netfolder` mounts them as root and the server only reads them.
+func WithNetfolderStatus(read func(context.Context) (map[string]NetfolderHostStatus, error)) Option {
+	return func(m *Module) { m.netfolderStatus = read }
 }
 
 // WithNetfolderMountRoot overrides the host mount root directory validated by the network-folders
@@ -384,49 +392,29 @@ func (m *Module) validateCreateNetworkFolder(req createNetworkFolderRequest, pwB
 	}, nil
 }
 
-// handleListNetworkFolders lists stored network folders registered in the caller's tenant.
+// handleListNetworkFolders lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out. helper_available says whether this server mounts a network folder itself.
 func (m *Module) handleListNetworkFolders(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if m.Data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("network folder registry not available"))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	var recs []model.Record
-	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
-		repo, err := sc.Ext(netfolderKind)
-		if err != nil {
-			return err
-		}
-		rows, _, err := repo.List(r.Context(), model.Query{Limit: 500})
-		if err != nil {
-			return err
-		}
-		recs = rows
-		return nil
-	})
+	found, err := m.networkFolders(r.Context(), mc, "")
 	if err != nil {
-		writeStoreError(w, r, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	var hostStatus map[string]NetfolderHostStatus
-	if m.netfolderHost != nil {
-		if st, serr := m.netfolderHost.Status(r.Context()); serr == nil {
-			hostStatus = st
-		}
+	items := make(api.JSONArray[networkFolderDTO], 0, len(found))
+	for _, f := range found {
+		items = append(items, f.dto)
 	}
-	items := make(api.JSONArray[networkFolderDTO], 0, len(recs))
-	for _, rec := range recs {
-		dto := toNetworkFolderDTO(rec, hostStatus)
-		items = append(items, dto)
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	writeJSON(w, http.StatusOK, networkFolderListDTO{
 		Items:           items,
 		HelperAvailable: m.netfolderHost != nil,
 	})
 }
 
-// handleGetNetworkFolder returns one registered network folder by name in the caller's tenant.
+// handleGetNetworkFolder returns one network folder of the caller's organization by name, with the number of sessions working in it.
 func (m *Module) handleGetNetworkFolder(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if m.Data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("network folder registry not available"))
@@ -438,40 +426,29 @@ func (m *Module) handleGetNetworkFolder(w http.ResponseWriter, r *http.Request, 
 		writeRunErr(w, r, err)
 		return
 	}
-	var rec model.Record
-	var activeCount int
-	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
-		row, err := findNetfolderByName(r.Context(), sc, name)
-		if err != nil {
-			return err
-		}
-		rec = row
-		if wsRef := row.String(colNFWorkspaceRef); wsRef != "" {
-			n, err := countActiveRunsForWorkspace(r.Context(), sc, wsRef)
-			if err != nil {
-				return err
-			}
-			activeCount = n
-		}
-		return nil
-	})
+	found, err := m.networkFolders(r.Context(), mc, name)
+	if err == nil && len(found) == 0 {
+		err = store.ErrNotFound
+	}
 	if err != nil {
-		writeStoreError(w, r, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	var hostStatus map[string]NetfolderHostStatus
-	if m.netfolderHost != nil {
-		if st, serr := m.netfolderHost.Status(r.Context()); serr == nil {
-			hostStatus = st
-		}
+	dto := found[0].dto
+	dto.ActiveSessionCount, err = m.activeSessionsOn(r.Context(), mc, found[0].use)
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
 	}
-	dto := toNetworkFolderDTO(rec, hostStatus)
-	dto.ActiveSessionCount = activeCount
 	writeJSON(w, http.StatusOK, dto)
 }
 
 // handleCreateNetworkFolder registers a network folder record in the caller's tenant; mounting on the host or accepting smb_password requires a configured host mount helper, otherwise host_already_mounted must be true.
 func (m *Module) handleCreateNetworkFolder(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if m.Data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("network folder registry not available"))
 		return
@@ -615,17 +592,15 @@ func (m *Module) handleCreateNetworkFolder(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var hostStatus map[string]NetfolderHostStatus
-	if m.netfolderHost != nil {
-		if st, serr := m.netfolderHost.Status(r.Context()); serr == nil {
-			hostStatus = st
-		}
-	}
-	writeJSON(w, http.StatusCreated, toNetworkFolderDTO(created, hostStatus))
+	writeJSON(w, http.StatusCreated, toNetworkFolderDTO(created, m.netfolderStatuses(r.Context())))
 }
 
-// handleDeleteNetworkFolder removes a registered network folder record by name in the caller's tenant.
+// handleDeleteNetworkFolder removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list. It is refused while a session works on the share, unless force=true, and while another organization uses it.
 func (m *Module) handleDeleteNetworkFolder(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if m.Data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("network folder registry not available"))
 		return
@@ -640,32 +615,42 @@ func (m *Module) handleDeleteNetworkFolder(w http.ResponseWriter, r *http.Reques
 	keepWorkspace := r.URL.Query().Get("keep_workspace") == "true"
 	hostHandled := r.URL.Query().Get("host_handled") == "true"
 
-	var existing model.Record
-	var activeCount int
-	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
-		row, err := findNetfolderByName(r.Context(), sc, name)
-		if err != nil {
-			return err
-		}
-		existing = row
-		if wsRef := row.String(colNFWorkspaceRef); wsRef != "" {
-			n, err := countActiveRunsForWorkspace(r.Context(), sc, wsRef)
-			if err != nil {
-				return err
-			}
-			activeCount = n
-		}
-		return nil
-	})
+	use, err := m.netfolderUse(r.Context(), mc, name, true)
 	if err != nil {
-		writeStoreError(w, r, err)
+		writeRunErr(w, r, err)
+		return
+	}
+	// The mount goes with this request or right after it, for every organization of the server.
+	if use.elsewhere && (hostHandled || m.netfolderHost != nil) {
+		writeRunErr(w, r, &codedRunErr{
+			runErr: &runErr{
+				status: http.StatusConflict,
+				msg:    fmt.Sprintf("another organization on this server uses the network folder %q; sign in to that organization and remove it there first", name),
+			},
+			code: "network_folder_in_use_elsewhere",
+		})
+		return
+	}
+	if use.record == nil && len(use.folders) == 0 {
+		writeRunErr(w, r, store.ErrNotFound)
+		return
+	}
+	if !keepWorkspace {
+		if err := m.mayRemoveFoldersOn(r.Context(), mc, use); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
+	activeCount, err := m.activeSessionsOn(r.Context(), mc, use)
+	if err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
 	if activeCount > 0 && !force {
 		writeRunErr(w, r, &codedRunErr{
 			runErr: &runErr{
 				status: http.StatusConflict,
-				msg:    fmt.Sprintf("network folder %q has %d active session(s); stop them or pass force=true", name, activeCount),
+				msg:    fmt.Sprintf("network folder %q has %d active session(s); stop them, or remove it anyway with --force (force=true on the API)", name, activeCount),
 			},
 			code: "active_sessions",
 		})
@@ -684,39 +669,37 @@ func (m *Module) handleDeleteNetworkFolder(w http.ResponseWriter, r *http.Reques
 
 	actor := mc.Principal.Actor()
 	actorKind := mc.Principal.ActorKind()
-	wsRef := existing.String(colNFWorkspaceRef)
-	if wsRef != "" && !keepWorkspace {
-		if derr := m.deleteWorkspace(r.Context(), mc.Tenant, wsRef, actor, actorKind); derr != nil && !errors.Is(derr, errWorkspaceNotFound) {
-			writeRunErr(w, r, derr)
-			return
+	if !keepWorkspace {
+		for _, folder := range use.folders {
+			if derr := m.deleteWorkspace(r.Context(), mc.Tenant, folder.ref, actor, actorKind); derr != nil && !errors.Is(derr, errWorkspaceNotFound) {
+				writeRunErr(w, r, derr)
+				return
+			}
 		}
 	}
 
-	v := validatedNetworkFolder{
-		name:          existing.String(colNFName),
-		protocol:      existing.String(colNFProtocol),
-		source:        existing.String(colNFSource),
-		mountPoint:    existing.String(colNFMountPoint),
-		workspaceRef:  wsRef,
-		mountMode:     existing.String(colNFMountMode),
-		includeBackup: existing.Bool(colNFIncludeBackup),
-	}
+	v := use.registration()
 	err = mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		repo, err := sc.Ext(netfolderKind)
 		if err != nil {
 			return err
 		}
-		row, err := findNetfolderByName(r.Context(), sc, name)
-		if err != nil {
-			return err
-		}
-		id, perr := model.ParseID(row.String(model.ColID))
-		if perr != nil {
-			return perr
+		id := use.anchor()
+		if use.record != nil {
+			row, err := findNetfolderByName(r.Context(), sc, name)
+			if err != nil {
+				return err
+			}
+			if id, err = model.ParseID(row.String(model.ColID)); err != nil {
+				return err
+			}
 		}
 		extra := map[string]any{"force": force, "keep_workspace": keepWorkspace, "host_handled": hostHandled}
 		if aerr := appendNetfolderAudit(r.Context(), sc, "delete", id, v, actor, actorKind, extra); aerr != nil {
 			return aerr
+		}
+		if use.record == nil {
+			return nil
 		}
 		return repo.Delete(r.Context(), id)
 	})
@@ -724,7 +707,7 @@ func (m *Module) handleDeleteNetworkFolder(w http.ResponseWriter, r *http.Reques
 		writeStoreError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "name": name})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": use.record != nil || !keepWorkspace, "name": name})
 }
 
 func netfolderHostAddCommand(v validatedNetworkFolder) string {

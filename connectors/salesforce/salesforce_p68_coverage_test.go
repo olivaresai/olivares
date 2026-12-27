@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestValidSalesforceIDAndBuildSOQLP68(t *testing.T) {
 	}
 
 	full, err := buildSOQL("Account", "")
-	if err != nil || strings.Contains(full, "WHERE") || !strings.Contains(full, "FROM Account ORDER BY SystemModstamp ASC LIMIT 200") {
+	if err != nil || strings.Contains(full, "WHERE") || !strings.HasSuffix(full, "FROM Account ORDER BY SystemModstamp ASC") {
 		t.Fatalf("full SOQL unexpected: %q err=%v", full, err)
 	}
 	inc, err := buildSOQL("Case", "2026-05-15T14:22:00Z")
@@ -266,7 +267,7 @@ func TestDeltaListAndFetchACLEdgeCasesP68(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeltaList page 2: %v", err)
 	}
-	if len(page2.Changes) != 1 || page2.NextToken != "" || page2.ResumeToken != "2026-06-05T15:30:00Z" {
+	if len(page2.Changes) != 1 || page2.NextToken != "" || !maps.Equal(readUpTo(t, page2.ResumeToken), map[string]string{"Account": "2026-06-01T10:00:00Z", "Case": "2026-06-05T15:30:00Z"}) {
 		t.Fatalf("DeltaList page 2 = %+v", page2)
 	}
 

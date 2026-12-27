@@ -155,16 +155,23 @@ func (s *Source) Close(context.Context) error {
 	return nil
 }
 
+// OmitsDeletes says that DeltaList never names a deleted document (contentsource.DeletionBlind).
+func (s *Source) OmitsDeletes() bool { return true }
+
+// ListingComplete is false when the last listing stopped at max_rows: the rows after it
+// exist and were not seen (contentsource.CompletenessReporter).
+func (s *Source) ListingComplete() bool { return s.live == nil || !s.live.capped.Load() }
+
 // DeltaList reports rows changed since sinceToken for incremental sync
 // (contentsource.LiveSource). It requires live mode and a configured updated-at
 // column; otherwise it returns an error and the module falls back to full-list
 // reconciliation (mirrors the s3content precedent).
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("pgcontent: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("pgcontent: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 	if s.sc.updatedAtCol == "" {
-		return contentsource.DeltaPage{}, errors.New("pgcontent: DeltaList requires updated_at_column")
+		return contentsource.DeltaPage{}, fmt.Errorf("pgcontent: DeltaList requires updated_at_column: %w", contentsource.ErrNoDelta)
 	}
 	return s.live.deltaList(ctx, sinceToken)
 }
@@ -172,7 +179,7 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 // FetchACL re-reads only a document's ACL/classification (contentsource.LiveSource).
 func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("pgcontent: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("pgcontent: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
 	return s.live.fetchACL(ctx, docID)
 }

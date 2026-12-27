@@ -7,6 +7,8 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -211,6 +213,28 @@ func ModuleDeclaresAction(ns string, a CedarAction) bool {
 	}
 	_, ok := c.actions[ns][a]
 	return ok
+}
+
+// PolicyActions returns every action this engine itself puts in a request, sorted: what a
+// Cedar rule may name as Action::"…". They are the permissions, the actions the mounted
+// modules declare and the AuthZEN names of the MCP operations. A request whose caller chooses
+// the name can carry another one, such as an AuthZEN evaluation, or the export of an access
+// review with a list of permissions.
+func PolicyActions() []string {
+	names := map[string]struct{}{
+		string(PermSystemAdmin): {},
+		COAZActionToolsCall:     {}, COAZActionToolsList: {}, COAZActionResourcesRead: {},
+		COAZActionElicitation: {}, COAZActionSampling: {},
+	}
+	for _, p := range append(knownPermissions(), AdminReadPerms()...) {
+		names[string(p)] = struct{}{}
+	}
+	for _, declared := range loadModuleCatalog().actions {
+		for a := range declared {
+			names[string(a)] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 // isModulePermKind reports whether kind is exactly "<namespace>:<resource>" with both

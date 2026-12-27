@@ -34,13 +34,13 @@ func TestStoredRestrictionsAndTheirLiftsOnSplitOwnerPostgres(t *testing.T) {
 	t.Run("providers", func(t *testing.T) { providerAssignmentHoldsAndLifts(t, postgres(t)) })
 }
 
-// providerAssignmentHoldsAndLifts: under Business the fact is stored; with the license gone it
-// keeps the organization's providers granted; an administrator's lift opens them, audited, and
-// the edition's return stores the fact again.
+// providerAssignmentHoldsAndLifts: on split-owner PostgreSQL, a legacy 1.0.x provider
+// assignment row is lifted and audited under tenant RLS, never rewritten, and the first-start
+// upgrade audit records open shared organization keys once under tenant RLS.
 func providerAssignmentHoldsAndLifts(t *testing.T, cfg store.Config) {
 	t.Helper()
 	ctx := context.Background()
-	m := New()
+	m := New(WithProviderSecretVault(newFakeVault()))
 	st, err := engine.Open(ctx, cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open the store: %v", err)
@@ -58,36 +58,49 @@ func providerAssignmentHoldsAndLifts(t *testing.T, cfg store.Config) {
 		t.Fatal(err)
 	}
 	m.UseData(api.NewModuleData(st))
-	business := true
-	m.rt.ProvidersGranted = func() bool { return business }
+	m.rt.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{tenant}, nil }
 
-	if !m.providersGranted(ctx, tenant) {
-		t.Fatal("under Business the providers are not granted")
+	// Seed a legacy 1.0.x row, lift it, verify audit and non-rewrite.
+	if err := m.writeProviderAssignment(ctx, tenant, "edition"); err != nil {
+		t.Fatalf("seed legacy row: %v", err)
 	}
 	if state, err := m.providerAssignmentState(ctx, tenant); err != nil || state != providersAssigned {
-		t.Fatalf("the stored fact under Business = %v, %v; want assigned", state, err)
-	}
-	business = false
-	if !m.providersGranted(ctx, tenant) {
-		t.Fatal("with the license gone the stored assignment stopped holding")
+		t.Fatalf("the stored legacy fact = %v, %v; want assigned", state, err)
 	}
 	admin := auth.Principal{UserID: model.NewID(), Email: "marta@larkspur.test"}
-	lifted, err := m.LiftProviderAssignment(ctx, tenant, admin, map[string]any{"opened_to": 1})
+	lifted, err := m.LiftProviderAssignment(ctx, tenant, admin, map[string]any{"legacy_row": true, "opened_to": 0})
 	if err != nil || !lifted {
 		t.Fatalf("the lift = %t, %v; want lifted", lifted, err)
 	}
-	if m.providersGranted(ctx, tenant) {
-		t.Fatal("after the lift the providers are still granted")
+	if state, err := m.providerAssignmentState(ctx, tenant); err != nil || state != providersLifted {
+		t.Fatalf("after lift state = %v, %v; want lifted", state, err)
 	}
 	if actors := auditedBy(t, st, tenant, "sessions.providers.lifted"); len(actors) != 1 || actors[0] != "user:"+admin.UserID.String() {
 		t.Fatalf("the lift's audit actors = %v, want the administrator once", actors)
 	}
-	business = true
-	if !m.providersGranted(ctx, tenant) {
-		t.Fatal("the edition's return did not grant the providers")
+	if again, err := m.LiftProviderAssignment(ctx, tenant, admin, map[string]any{}); err != nil || again {
+		t.Fatalf("second lift = %t, %v; want false, nil", again, err)
 	}
-	business = false
-	if !m.providersGranted(ctx, tenant) {
-		t.Fatal("after the edition stored the fact again, the license going opened the providers")
+
+	// The first start on this version retires the row an earlier release left and names the
+	// open shared key once (PostgreSQL runs it under row-level security).
+	if err := m.writeProviderAssignment(ctx, tenant, "edition"); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	rec, err := m.CreateProviderRecord(ctx, tenant, CreateProviderRecordInput{
+		Kind: ProviderKindAnthropic, DisplayName: "Shared PG Key", APIKey: "sk-ant-fixture-pg-00000000", Shared: &yes,
+	})
+	if err != nil {
+		t.Fatalf("create shared key: %v", err)
+	}
+	m.rt.OrganizationKeys = func() error { return nil }
+	m.adoptPerKeySharingOnStart(ctx)
+	m.adoptPerKeySharingOnStart(ctx)
+	if actors := auditedBy(t, st, tenant, actionSharedProvidersOpenOnStart); len(actors) != 1 {
+		t.Fatalf("open shared key %s audited %d times, want once", rec.Ref, len(actors))
+	}
+	if state, err := m.providerAssignmentState(ctx, tenant); err != nil || state != providersLifted {
+		t.Fatalf("the row after the start = %v, %v; want retired", state, err)
 	}
 }

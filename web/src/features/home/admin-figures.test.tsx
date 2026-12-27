@@ -71,7 +71,7 @@ describe('Overview: the license and the people, for an administrator', () => {
     members(1)
     renderIntel(<AdminFigures />)
     await figure(
-      /^License\s+No license\s*Business pages open once a license is added in Settings › Edition\.$/,
+      /^License\s+No license\s*A license opens Olivares AI Engineer or Business: Settings › Edition\.$/,
     )
   })
 

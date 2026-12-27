@@ -12,7 +12,13 @@
     "heading": "Componentes",
     "healthy": "Todo funciona.",
     "healthyConfigured": "Todo lo configurado funciona. Sin configurar: {{list}}.",
-    "attention": "Necesita atención: {{list}}."
+    "attention": "Necesita atención: {{list}}.",
+    "dataDirectory": {
+      "apart": "Los servidores de esta instalación no comparten un mismo directorio de datos. Los archivos, los inicios de sesión de las herramientas y las claves guardados en uno de ellos faltan en los demás.",
+      "inUse": "Otro servidor sigue usando el directorio de datos. Las sesiones se inician aquí en cuanto lo libere.",
+      "unlocked": "Este servidor no puede bloquear el directorio de datos. Las sesiones se inician aquí en cuanto pueda. La causa está en el registro del servidor.",
+      "guide": "Cómo compartirlo"
+    }
   },
   "host": {
     "heading": "Servidor",
@@ -114,7 +120,10 @@
       "store": "Base de datos",
       "connectors": "Conectores",
       "ingest": "Ingestión de datos",
-      "audit_spool": "Spool de auditoría"
+      "audit_spool": "Spool de auditoría",
+      "data_directory": "Directorio de datos compartido",
+      "agents": "Agentes",
+      "mcp_servers": "Servidores MCP"
     },
     "status": {
       "operational": "Operativo",
@@ -122,7 +131,10 @@
       "degraded": "Degradado",
       "outage": "Interrupción"
     },
-    "refresh": "Actualizar"
+    "refresh": "Actualizar",
+    "openIncidents_one": "{{count}} incidente abierto",
+    "openIncidents_many": "{{count}} incidentes abiertos",
+    "openIncidents_other": "{{count}} incidentes abiertos"
   },
   "figures": {
     "live": "Sesiones en vivo",
@@ -134,6 +146,10 @@
     "disk": "Disco libre",
     "diskCaption": "de {{total}} en {{mount}}",
     "backup": "Última copia",
+    "database": "Base de datos",
+    "databaseDamaged": "Dañada",
+    "databaseIntact": "Sin daños",
+    "databaseUnchecked": "Aún sin comprobar",
     "noBackup": "Aún ninguna",
     "noBackupCaption": "Todavía no se ha hecho ninguna copia en este servidor",
     "backupOld": "Más antigua que tu objetivo de copias",

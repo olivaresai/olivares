@@ -51,12 +51,12 @@ func batchPage1() string {
 func filePage1() string {
 	return `{"data":[
 		{"id":"file_fresh","filename":"report.pdf","mime_type":"application/pdf",
-		 "size_bytes":1048576,"purpose":"agent","downloadable":true,
+		 "size_bytes":1048576,"downloadable":true,
 		 "created_at":"2026-06-25T09:00:00Z"},
 		{"id":"file_old","filename":"data-export.csv","mime_type":"text/csv",
-		 "size_bytes":5242880,"purpose":"batch_input","downloadable":true,
+		 "size_bytes":5242880,"downloadable":true,
 		 "created_at":"2026-05-01T00:00:00Z"}
-	],"has_more":false,"first_id":"file_fresh","last_id":"file_old"}`
+	],"next_page":null}`
 }
 
 func newTestDoer() *routeDoer {
@@ -322,9 +322,9 @@ func TestFilenamePIIScan(t *testing.T) {
 		case strings.HasPrefix(req.URL.Path, filesPath):
 			return http.StatusOK, `{"data":[
 				{"id":"file_pii","filename":"` + secretFilename + `","mime_type":"text/csv",
-				 "size_bytes":1024,"purpose":"batch_input","downloadable":true,
+				 "size_bytes":1024,"downloadable":true,
 				 "created_at":"2026-06-25T11:00:00Z"}
-			],"has_more":false,"first_id":"file_pii","last_id":"file_pii"}`
+			],"next_page":null}`
 		default:
 			return http.StatusNotFound, `{}`
 		}
@@ -414,6 +414,26 @@ func TestPagination(t *testing.T) {
 	}
 	if callCount != 2 {
 		t.Errorf("expected 2 batch API calls (page1 + page2), got %d", callCount)
+	}
+}
+
+// TestUncheckedPolicyRules: the batch list says neither models nor creator, so a policy
+// that names them gets one finding, and a policy that does not gets none.
+func TestUncheckedPolicyRules(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"max_lines":10}`:           "",
+		`{"allowed_models":["m"]}`:   "not checked: allowed_models. ",
+		`{"allowed_creators":["u"]}`: "not checked: allowed_creators. ",
+		`{"allowed_models":["m"],"allowed_creators":["u"],"max_lines":10}`: "not checked: allowed_models, allowed_creators. ",
+	} {
+		s := New()
+		if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"batch_policy": raw}}); err != nil {
+			t.Fatal(err)
+		}
+		f, ok := s.uncheckedPolicyFinding(fixedClock())
+		if ok != (want != "") || !strings.Contains(f.Title, want) {
+			t.Errorf("%s: finding = %v %q, want %q", raw, ok, f.Title, want)
+		}
 	}
 }
 

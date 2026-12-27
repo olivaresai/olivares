@@ -67,7 +67,7 @@ func TestCallSitesCoverage(t *testing.T) {
 			want: map[string]bool{
 				"MutatingRoutes CutPrefix": true,
 				"TestFuncs parseDir":       true,
-				"CallSites parseDir":       true,
+				"CallCounts parseDir":      true,
 				"parseDir ReadDir":         true,
 				"parseDir ParseFile":       true,
 			},

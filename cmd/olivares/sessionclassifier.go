@@ -11,18 +11,20 @@ import (
 
 // securityWorkspaceClassifier is the composition-root adapter behind
 // sessions.Classifier: it runs the deterministic PII/secret catalog of
-// core/sensitivity (sensitivity.Classify) over the content a governed file READ returns,
+// core/sensitivity (sensitivity.ClassifyWritten) over the content a governed file READ returns,
 // so the workspace plane LABELS sensitive reads (and, in a deny-mode workspace, can
 // refuse them) WITHOUT modules/sessions ever importing security or knowledge. It is the
 // same proven pattern as knowledgeclassifier.go — the only place that speaks both
 // modules' types — keeping the modules decoupled and the detectors single-owner in
 // security. Deterministic, zero-egress, reproducible (the catalog version is fixed).
+// A deny-mode workspace refuses the file on any hit, so source code that only names a secret
+// is no hit, in label mode either: a label says what deny would refuse.
 type securityWorkspaceClassifier struct{}
 
 var _ sessions.Classifier = securityWorkspaceClassifier{}
 
 func (securityWorkspaceClassifier) Classify(text string) ([]sessions.SensitivityHit, error) {
-	hits := sensitivity.Classify(text)
+	hits := sensitivity.ClassifyWritten(text)
 	out := make([]sessions.SensitivityHit, len(hits))
 	for i, h := range hits {
 		out[i] = sessions.SensitivityHit{Class: h.Class, Rule: h.Rule, Count: h.Count, Severity: string(h.Severity)}

@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/activationtest"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/license"
@@ -54,8 +56,8 @@ func TestKeyActivatedServerHasOneNextStepEverywhere(t *testing.T) {
 	noKey := "The command finishes the switch from the activation stored on this server: no key is needed."
 
 	floor := "The entitled package channel offers olivares-business 1.0.0, older than the Olivares AI Community 1.0.2 this server runs. " +
-		"Nothing was changed. Once Olivares AI Business 1.0.2 is published there, run sudo olivares activate (it needs no key) or use Settings › Edition; " +
-		"the server also retries when its license renews."
+		"Nothing was changed, and nothing is needed now: once Olivares AI Business 1.0.2 is published there, this server switches by itself when its license renews, about twice a day. " +
+		"To switch sooner then, run sudo olivares activate (it needs no key) or use Settings › Edition."
 	failed := func(code, message string) *activation.EditionSwitchStatus {
 		return &activation.EditionSwitchStatus{Phase: activation.SwitchPhaseFailed, Edition: license.EditionBusiness, ErrorCode: code, Message: message}
 	}
@@ -82,7 +84,7 @@ func TestKeyActivatedServerHasOneNextStepEverywhere(t *testing.T) {
 			says: []string{"could not reach the private package repository", "network, proxy and firewall", "The package manager said: dnf swap failed: exit status 1 (Curl error (7): Couldn't connect to server).", noKey}},
 		{name: "signature refused", status: failed(activation.SwitchErrSignatureVerificationFailed, "dnf swap failed: exit status 1 (repomd.xml GPG signature verification error: Signing key not found)"),
 			says: []string{"could not verify the signature of the private package repository", "Signing key not found", noKey}},
-		{name: "paid package older than the engine", status: failed(activation.SwitchErrPaidPackageOlder, floor), says: []string{floor, noKey}},
+		{name: "paid package older than the engine", status: failed(activation.SwitchErrPaidPackageOlder, floor), says: []string{floor, "no key is needed", "once that release is published, and not before"}},
 		{name: "package manager busy", status: failed(activation.SwitchErrPackageManagerBusy, "zypper refresh failed: exit status 7 (System management is locked by the application with pid 812 (zypper).)"),
 			says: []string{"busy with another operation", "System management is locked", noKey}},
 		{name: "a switch running now", status: &activation.EditionSwitchStatus{Phase: activation.SwitchPhaseInstalling, Edition: license.EditionBusiness, Message: "Installing olivares-business from the signed package channel."},
@@ -115,7 +117,15 @@ func TestKeyActivatedServerHasOneNextStepEverywhere(t *testing.T) {
 				if w.kind == installWSL {
 					want = wslActivate
 				}
-				got.allAre(t, want)
+				step := got
+				if waitsForPaidRelease(sw.status) {
+					// Repeating the command cannot help before that release: its failure names no next step.
+					if strings.Contains(got.activateErr, "Next step:") {
+						t.Errorf("olivares activate names a next step that cannot help: %s", got.activateErr)
+					}
+					step.activateErr = ""
+				}
+				step.allAre(t, want)
 				if got.status.Route != switchRouteActivate || got.updates.Route != switchRouteActivate {
 					t.Fatalf("route = %q / %q, want %q", got.status.Route, got.updates.Route, switchRouteActivate)
 				}
@@ -193,10 +203,43 @@ func TestKeyActivatedServerHasOneNextStepEverywhere(t *testing.T) {
 		if st := licenseStatusRaw(t, dir); st.EditionSwitch != nil {
 			t.Fatalf("a paid build offers a switch: %+v", st.EditionSwitch)
 		}
+		if err := activation.WriteEditionSwitchStatus(dir, activation.EditionSwitchStatus{
+			Phase: activation.SwitchPhaseDone, Edition: license.EditionBusiness, Message: "Licensed package active; package channel credential synced.",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		svc := keyActivatedService(t, dir, "enterprise")
 		got, _ := svc.LicenseStatus(context.Background())
 		if got.KeyActivation == nil || got.KeyActivation.State != "active" || got.KeyActivation.Command != "" {
 			t.Fatalf("key_activation = %+v", got.KeyActivation)
+		}
+		if got.EditionSwitchStatus == nil || got.EditionSwitchStatus.Phase != activation.SwitchPhaseDone {
+			t.Fatalf("edition_switch_status = %+v, want the switch that finished", got.EditionSwitchStatus)
+		}
+
+		// The license service ended the activation: «Licensed package active» is no longer true beside it.
+		st, _, err := activation.ReadRefreshState(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.State, st.Reason = activation.StateRefused, "instance_deactivated"
+		if err := activation.WriteRefreshState(dir, st); err != nil {
+			t.Fatal(err)
+		}
+		got, _ = keyActivatedService(t, dir, "enterprise").LicenseStatus(context.Background())
+		if got.KeyActivation == nil || got.KeyActivation.State != "stopped" || got.EditionSwitchStatus != nil {
+			t.Fatalf("key_activation = %+v, edition_switch_status = %+v, want stopped and no finished switch", got.KeyActivation, got.EditionSwitchStatus)
+		}
+		// Nor does a switch the console asked for before the activation ended («Switching…») go on. One that failed, to end
+		// the package channel, is the person's to see.
+		for phase, told := range map[string]bool{activation.SwitchPhaseChecking: false, activation.SwitchPhaseFailed: true} {
+			if err := activation.WriteEditionSwitchStatus(dir, activation.EditionSwitchStatus{Phase: phase, Message: "The package channel could not be turned off."}); err != nil {
+				t.Fatal(err)
+			}
+			got, _ = keyActivatedService(t, dir, "enterprise").LicenseStatus(context.Background())
+			if (got.EditionSwitchStatus != nil) != told {
+				t.Errorf("a stopped activation tells a switch in phase %s: %+v, want told %v", phase, got.EditionSwitchStatus, told)
+			}
 		}
 	})
 
@@ -310,6 +353,81 @@ func TestKeyActivatedServerHasOneNextStepEverywhere(t *testing.T) {
 			t.Fatal("a refused activation is finished without the key")
 		}
 	})
+}
+
+// The license is in place and the licensed build is not. Each way `olivares activate` can end like that says both, and
+// what to do next: a failure keeps its exit code, and an install this command cannot switch keeps exit code 0. (A switch
+// that a package manager stopped is in the table above; Olivares AI Server has its own test.)
+func TestActivateSaysTheLicenseIsInPlaceWhenTheLicensedBuildIsNot(t *testing.T) {
+	hermeticUpgradeEnv(t)
+	asEdition(t, "community")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const inPlace = "the license for Olivares AI Business is installed, but this server still "
+	const noManager = "No supported package manager (apt, dnf, zypper) detected."
+	for name, tc := range map[string]struct {
+		world     keyActivationWorld
+		status    activation.EditionSwitchStatus // of the package switch
+		switchErr error
+		probeErr  error // of the data volume a binary install puts the licensed build in
+		wantErr   string
+		wantOut   string
+	}{
+		"a package with no apt, dnf or zypper": {
+			world:     keyActivationWorld{kind: installPackage, noSwitcher: true},
+			status:    activation.EditionSwitchStatus{Phase: activation.SwitchPhaseFailed, ErrorCode: activation.SwitchErrUnsupportedPackageManager, Message: noManager},
+			switchErr: errors.New(noManager),
+			wantErr:   inPlace + "has the Olivares AI Community package: " + noManager + " The licensed build is packaged for deb, rpm and zypper systems only.",
+		},
+		"the package switch could not start": {
+			world:     keyActivationWorld{kind: installPackage, manager: pkgManagerApt},
+			switchErr: errors.New("acquire lock /run/olivares-edition-switch.lock: read-only file system"),
+			wantErr: inPlace + "has the Olivares AI Community package: acquire lock /run/olivares-edition-switch.lock: read-only file system. " +
+				"Once that is fixed, run `sudo olivares activate` again: it needs no key",
+		},
+		"a binary on a noexec volume": {
+			world:    keyActivationWorld{kind: installBinary},
+			probeErr: fmt.Errorf("%w: data volume /srv/olivares/ota is mounted noexec", errOTAVolumeNoexec),
+			wantErr: inPlace + "runs Olivares AI Community: ota_volume_noexec: data volume /srv/olivares/ota is mounted noexec. " +
+				"Once that is fixed, run `olivares activate` again: it needs no key",
+		},
+		"an install this command cannot switch": {
+			world:   keyActivationWorld{kind: installUnknown},
+			wantOut: "License installed for Olivares AI Business. This server still runs Olivares AI Community: roll your deployment image to the licensed build to complete the switch.\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hostLike(t, tc.world, exe)
+			prevSwitch, prevProbe := runActivateEditionSwitch, probeVolumeExec
+			t.Cleanup(func() { runActivateEditionSwitch, probeVolumeExec = prevSwitch, prevProbe })
+			runActivateEditionSwitch = func(context.Context, string, bool) (editionswitch.Result, error) {
+				return editionswitch.Result{Status: tc.status}, tc.switchErr
+			}
+			probeVolumeExec = func(string) error { return tc.probeErr }
+
+			var stdout bytes.Buffer
+			cmd := &cobra.Command{Use: "activate"}
+			cmd.SetContext(context.Background())
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&bytes.Buffer{})
+			stored := &activation.RefreshState{State: activation.StateActive, Install: tc.world.kind}
+			err := switchToLicensedBuild(cmd, tc.world.kind, t.TempDir(), license.EditionBusiness, stored)
+			if stdout.String() != tc.wantOut {
+				t.Errorf("stdout = %q, want %q", stdout.String(), tc.wantOut)
+			}
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("error %v, want exit code 0", err)
+				}
+				return
+			}
+			if err == nil || exitcode.From(err) != exitcode.Err || !strings.HasPrefix(err.Error(), tc.wantErr) {
+				t.Fatalf("error %v\nwant exit code %d and %s", err, exitcode.Err, tc.wantErr)
+			}
+		})
+	}
 }
 
 // keyActivatedServer is a data directory activated by `olivares activate` against the stand-in license service, its

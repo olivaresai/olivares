@@ -7,12 +7,7 @@ description: "The secure-by-design posture behind Olivares AI, why read-first, m
 Audit export (`GET /v1/audit/export`, `olivares audit export`), tree proofs (`olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Olivares AI Business. Every edition keeps the signed ledger, its reads, `olivares dr backup` and the check of your own record (`olivares audit verify`, `GET /v1/audit/verify`); the Olivares AI Business routes and commands return HTTP 501 or exit 9 in the other editions. Audit forwarding and DDIL transfers carrying audit segments also require Olivares AI Business.
 :::
 
-Olivares AI runs **inside the customer's own
-infrastructure** and manages the AI tools their teams use, with the access map of what every AI agent can reach. That makes it
-both highly sensitive and highly valuable to an attacker: a defect in this product is
-a breach of the customer's estate. The bar is therefore the highest one, and the
-posture is designed to **pass an enterprise pentest and audit from the start** rather
-than to be hardened later.
+Olivares AI runs **on your own infrastructure** and starts the AI tools that your teams use. A defect in it is a breach of your own systems, so its security decisions are public. No third party has tested the product yet: [Trust & procurement](/explanation/security/trust-and-procurement/) says what is attested today and what is not.
 
 This page explains the **posture**: the security decisions baked into the design and
 why they are the way they are. It deliberately does **not** restate the formal threat
@@ -101,21 +96,26 @@ production foothold.)
 
 ## Deny-by-default authorization, an ABAC seam that only restricts
 
-Authorization is **deny-by-default**. Role-based access control grants nothing it is
-not explicitly told to grant. On top of RBAC sits an attribute-based policy seam: the
+Authorization is **deny-by-default**. Role-based access control grants nothing it is not
+explicitly told to grant. On top of RBAC sits an attribute-based policy seam: the
 operator can run an embedded pure-Go policy engine, an external policy service over
-HTTP, or neither, all behind one interface, and the critical invariant is that **the
-ABAC layer can only narrow access, never widen it.** A policy can take permission
-away; it can never grant a permission that RBAC did not already allow. That ordering
-means a misconfigured or overly permissive policy cannot become a privilege-escalation
-path: the worst a bad policy can do is lock people out, not let them in.
+HTTP, or neither, all behind one interface, and the critical invariant is that **this
+layer can only narrow access, never widen it.** A policy in it can take permission away;
+it can never grant a permission that RBAC did not already allow.
+
+A Cedar policy that you publish in an organization (Olivares AI Business) is decided
+before roles, and it can do both. A `forbid` in it overrides every role and every grant.
+A `permit` in it gives its action to everyone it names, whatever their role, although
+never in another organization, and never outside the workspace for a member confined to
+one. Publishing needs the `governance:policy:admin` permission: review every `permit`
+you publish as you would review giving someone a role.
 
 ## Viewing the graph is a privileged, tenant-scoped, audited action
 
 Because the access map is a powerful reconnaissance tool, the design treats **reading
-it as a privileged action**, not a default capability. It is granted from an
-editor-level role upward and is **never** available to the lowest viewer role. Every
-read is **scoped to the tenant**, one customer can never see another's estate, and
+it as a privileged action**, not a default capability. The map is
+granted from the admin role upward, and its drift from the editor role; neither is
+**ever** available to the lowest viewer role. Every read is **scoped to the tenant**, one customer can never see another's estate, and
 **every read is recorded in the audit ledger**: who looked at which agent's access
 map, and when. Defense is layered here on purpose: privilege, tenant isolation, and
 self-audit together, so that even legitimate access to the most sensitive view leaves
@@ -208,13 +208,14 @@ egress**, with Olivares AI Community or an offline Olivares AI Enterprise contra
 no outbound network at all. See the [self-hosting](/how-to/self-hosting/) and
 [air-gap install](/how-to/air-gap-install/) guides.
 
-:::tip[Design for audit, certify later]
+:::tip[Built for audits, not certified]
 The architecture is built to **map onto** the controls SOC 2, ISO 27001 and the EU AI
 Act look for (audit logging, access control, integrity, encryption, change
-management) so that it passes review when the time comes. Formal certification is a
-later, separate step; the design enables it, it does not claim it. The
-[limits](/start/honesty-and-limits/) page is the binding contract on what is
-built today versus designed.
+management). A mapping is not a certificate: Olivares AI has no SOC 2 report and no
+ISO 27001 certificate, no audit has started, and there is no date for one.
+[Trust and procurement](/explanation/security/trust-and-procurement/) says what you can
+check yourself. The [limits](/start/honesty-and-limits/) page is the binding contract on
+what is built today versus designed.
 :::
 
 ## Why these decisions hang together
@@ -222,14 +223,13 @@ built today versus designed.
 Read-first observation limits collector failures to visibility gaps; inline
 enforcement depends on the engine and denies closed. Minimal-data shrinks what a breach of the
 product could even expose. Opaque tokens, no default credentials, deny-by-default RBAC
-and a restrict-only ABAC seam mean authority is small, revocable, and impossible to
-accidentally widen. The hash-chained, signed, externally-exported ledger makes the
-product's own claims **verifiable** rather than merely promised. And self-hosting
-means no mandatory telemetry (Olivares AI Community never calls Olivares AI, and self-serve
-paid installs only contact `licenses.olivares.ai` for activation, lease renewal, and explicit
-updates): everything else that crosses the customer's perimeter is what the customer configures
-to cross it: their model APIs, the SIEM/webhook outputs they wire, an external embedding
-provider if they provision one.
-The posture is the security
+and a restrict-only ABAC seam mean authority is small and revocable. It grows only by an
+explicit act, such as giving a role or publishing a `permit`. The hash-chained, signed,
+externally-exported ledger makes the product's own claims **verifiable** rather than merely
+promised. And self-hosting means no mandatory telemetry (Olivares AI Community never calls
+Olivares AI, and self-serve paid installs only contact `licenses.olivares.ai` for activation,
+lease renewal, and explicit updates): everything else that crosses the customer's perimeter is
+what the customer configures to cross it: their model APIs, the SIEM/webhook outputs they wire,
+an external embedding provider if they provision one. The posture is the security
 argument; the [threat model](/explanation/security/threat-model/) is where each of
 these is checked against a concrete threat.

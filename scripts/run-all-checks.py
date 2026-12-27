@@ -10,7 +10,7 @@ the complete list of failing checks at the end, and exits non-zero if any
 check failed.
 
 Modes:
-  --task NAME   Read `cmds:` for NAME from Taskfile.yml and run every entry.
+  --task NAME   Read `cmds:` for NAME from Taskfile.yml and run every entry (repeatable).
   --stdin       Read one shell command per non-empty, non-comment stdin line.
   --cmd CMD     Add a shell command (repeatable).
   --list        Print the resolved command list as JSON and exit 0 (no run).
@@ -24,6 +24,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 FIRST_INSTALL_TEMPLATE = '{{if eq (default "" .FIRST_INSTALL) "true"}}--first-install{{end}}'
 
@@ -131,7 +132,9 @@ def run_all(commands: list[str], label: str) -> int:
     failures: list[tuple[int, str, int]] = []
     for index, cmd in enumerate(commands, 1):
         print(f"=== [{index}/{total}] {cmd} ===", flush=True)
+        started = time.monotonic()
         result = subprocess.run(["bash", "-euo", "pipefail", "-c", cmd])
+        print(f"--- [{index}/{total}] took {time.monotonic() - started:.0f} s", flush=True)
         if result.returncode != 0:
             failures.append((index, cmd, result.returncode))
             print(f"--- [{index}/{total}] FAILED (exit {result.returncode}): {cmd}", flush=True)
@@ -148,7 +151,7 @@ def run_all(commands: list[str], label: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", help="Taskfile task name whose cmds will all be executed")
+    parser.add_argument("--task", action="append", default=[], help="Taskfile task name whose cmds will all be executed")
     parser.add_argument("--taskfile", default="Taskfile.yml", help="Path to Taskfile.yml")
     parser.add_argument("--stdin", action="store_true", help="Read newline-separated commands from stdin")
     parser.add_argument("--cmd", action="append", default=[], help="Shell command to execute (repeatable)")
@@ -160,8 +163,8 @@ def main() -> int:
         parser.error("specify exactly one of --task, --stdin, or --cmd")
 
     if args.task:
-        commands = parse_taskfile_cmds(Path(args.taskfile), args.task)
-        label = args.task
+        commands = [cmd for name in args.task for cmd in parse_taskfile_cmds(Path(args.taskfile), name)]
+        label = ", ".join(args.task)
     elif args.stdin:
         commands = load_stdin_cmds()
         label = "stdin"

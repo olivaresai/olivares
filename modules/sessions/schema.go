@@ -103,6 +103,17 @@ const (
 	// keep only session_ref; nothing assigns them a live_ref after the fact.
 	colTLLiveRef    = "live_ref"
 	colTLBindingRef = "source_binding_ref"
+	// Additive label-history columns appended last (nullable for strictly-additive
+	// schema reconcile): whenever a fold sets or replaces project, posture or
+	// model_ref on sessions.live, the append-only timeline row keeps both the value
+	// in effect and the previous value that was replaced so a legal hold preserves
+	// the full history even for sessions created on earlier versions.
+	colTLProject      = "project"
+	colTLPrevProject  = "previous_project"
+	colTLPosture      = "posture"
+	colTLPrevPosture  = "previous_posture"
+	colTLModelRef     = "model_ref"
+	colTLPrevModelRef = "previous_model_ref"
 )
 
 // sessions.template columns: the workspace template definition. The "version"
@@ -137,6 +148,94 @@ const (
 	tlFinding = "finding"
 )
 
+// preservesLiveMaterial reports whether updating a sessions.live row preserves
+// all previously stored operational evidence. Strictly additive updates — advancing
+// monotonic counters and timestamps, setting ended_at (or clearing it when resuming
+// a managed session), filling once-only attribution/lineage columns, and rolling
+// latest-activity indicators alongside a matching counter or time advance — are
+// allowed under an active legal hold so sessions keep running, recording and ending.
+// Shrinking counters, backdating timestamps, altering identity/scope, clearing
+// recorded fields, or deleting rows stay refused.
+func preservesLiveMaterial(old, next model.Record) bool {
+	for _, field := range []string{
+		colObservationScope, colLiveProfileID, colLiveProvider,
+		colLiveCanonicalSID, colLiveEnvRef, colLiveBindingRef,
+		colLiveRunRef, colFirstEventAt, colGoal,
+	} {
+		if old.String(field) != next.String(field) {
+			return false
+		}
+	}
+	managed := old.String(colLiveCanonicalSID) != "" && old.String(colLiveRunRef) != ""
+	if managed {
+		if next.String(colSessionRef) == "" {
+			return false
+		}
+	} else if old.String(colSessionRef) != next.String(colSessionRef) {
+		return false
+	}
+	for _, field := range []string{colAgentRef, colUnclaimedAt, colEngine, colRunAuthzWorkspaceID} {
+		if prev := old.String(field); prev != "" && next.String(field) != prev {
+			return false
+		}
+	}
+	for _, field := range []string{colInputTokens, colOutputTokens, colCostMicroUSD, colEventCount, colToolCalls} {
+		if next.Int(field) < old.Int(field) {
+			return false
+		}
+	}
+	oldLast, nextLast := old.String(colLastEventAt), next.String(colLastEventAt)
+	if nextLast == "" || (oldLast != "" && nextLast < oldLast) {
+		return false
+	}
+	if oldEv := old.String(colEvasionAt); oldEv != "" {
+		nextEv := next.String(colEvasionAt)
+		if nextEv == "" || nextEv < oldEv {
+			return false
+		}
+	}
+	if oldP := old.String(colPosture); oldP != "" {
+		nextP := next.String(colPosture)
+		if nextP != oldP && (oldP == postureObserved || nextP != postureObserved || next.Int(colEventCount) == old.Int(colEventCount)) {
+			return false
+		}
+	}
+	oldEnd, nextEnd := old.String(colLiveEndedAt), next.String(colLiveEndedAt)
+	if oldEnd != "" && nextEnd != oldEnd {
+		if !managed || nextEnd != "" {
+			return false
+		}
+	}
+	if next.Int(colToolCalls) == old.Int(colToolCalls) {
+		for _, field := range []string{colCurrentTool, colCurrentRes, colCurrentMode} {
+			if old.String(field) != next.String(field) {
+				return false
+			}
+		}
+	} else if next.String(colCurrentTool) == "" {
+		return false
+	}
+	if oldProj := old.String(colProject); oldProj != "" && next.String(colProject) != oldProj {
+		if next.String(colProject) == "" || next.Int(colEventCount) == old.Int(colEventCount) {
+			return false
+		}
+	}
+	if oldMod := old.String(colModelRef); oldMod != "" && next.String(colModelRef) != oldMod {
+		costGrew := next.Int(colInputTokens) > old.Int(colInputTokens) ||
+			next.Int(colOutputTokens) > old.Int(colOutputTokens) ||
+			next.Int(colCostMicroUSD) > old.Int(colCostMicroUSD)
+		if next.String(colModelRef) == "" || (!costGrew && nextLast == oldLast) {
+			return false
+		}
+	}
+	if oldSum := old.String(colSummary); oldSum != "" && next.String(colSummary) != oldSum {
+		if next.String(colSummary) == "" || nextLast == oldLast {
+			return false
+		}
+	}
+	return true
+}
+
 // RegisterSchema declares the module's two owned entities. The engine creates
 // the tables, injects the base columns and attaches the tenant guards (S02 §7).
 // Neither is audited: live updates are high-frequency automated ingestion, and
@@ -152,8 +251,9 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		return err
 	}
 	if err := reg.Register(model.EntityDescriptor{
-		Kind:  liveKind,
-		Table: liveTable,
+		Kind:                      liveKind,
+		Table:                     liveTable,
+		PreservesMaterialOnUpdate: preservesLiveMaterial,
 		Fields: []model.FieldSpec{
 			{Name: colSessionRef, Kind: model.KindText, Principal: pdeclNoneExternalSessionRef},
 			{Name: colAgentRef, Kind: model.KindText, Nullable: true, Principal: model.None("an observed agent's opaque name from an identity-attribution edge, filtered and shown only, never an account: live.go:109-110, dto.go:81, export.go:108")},
@@ -227,6 +327,12 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colTLTitle, Kind: model.KindText, Nullable: true, Principal: model.None("a display title of an observed event (a tool edge, a token count or a finding title), shown only: live.go:120, live.go:170, live.go:224, dto.go:143")},
 			{Name: colTLLiveRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("the id of the live row the event was folded into: live_scope.go:264-266")},
 			{Name: colTLBindingRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneBindingRef},
+			{Name: colTLProject, Kind: model.KindText, Nullable: true, Principal: model.None("the folder name in effect on the live row at this event, shown only: live.go:292, dto.go:172")},
+			{Name: colTLPrevProject, Kind: model.KindText, Nullable: true, Principal: model.None("the prior folder name replaced on the live row at this event, shown only: live.go:293, dto.go:173")},
+			{Name: colTLPosture, Kind: model.KindText, Nullable: true, Principal: model.None("the enforcement-posture label in effect on the live row at this event, shown only: live.go:294, dto.go:174")},
+			{Name: colTLPrevPosture, Kind: model.KindText, Nullable: true, Principal: model.None("the prior enforcement-posture label replaced on the live row at this event, shown only: live.go:295, dto.go:175")},
+			{Name: colTLModelRef, Kind: model.KindText, Nullable: true, Principal: model.None("the model id in effect on the live row at this cost event, shown only: live.go:296, dto.go:176")},
+			{Name: colTLPrevModelRef, Kind: model.KindText, Nullable: true, Principal: model.None("the prior model id replaced on the live row at this cost event, shown only: live.go:297, dto.go:177")},
 		},
 	}); err != nil {
 		return err
@@ -235,13 +341,17 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	if err := reg.Register(model.EntityDescriptor{
 		Kind:  templateKind,
 		Table: templateTable,
+		// The text of a built-in template is the product's: an update of the product replaces it.
+		PreservesMaterialOnUpdate: func(old, next model.Record) bool {
+			return old.Bool(colTplBuiltin) && next.Bool(colTplBuiltin)
+		},
 		Fields: []model.FieldSpec{
 			{Name: colTplName, Kind: model.KindText, Principal: model.None("an operator-chosen template name, the natural key, shown only: templates.go:85, templates.go:675")},
 			{Name: colTplDescription, Kind: model.KindText, Principal: model.None("template prose, shown only: templates.go:86")},
 			{Name: colTplAuthor, Kind: model.KindText, Principal: pdeclActorRef},
-			{Name: colTplOwner, Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserRef, model.ClassObligation)},
+			{Name: colTplOwner, Kind: model.KindText, Nullable: true, Held: model.HeldCurrent, Principal: model.Ref(model.EncodeUserRef, model.ClassObligation)},
 			{Name: colTplBuiltin, Kind: model.KindBool},
-			{Name: colTplArchivedAt, Kind: model.KindTimestamp, Nullable: true},
+			{Name: colTplArchivedAt, Kind: model.KindTimestamp, Nullable: true, Held: model.HeldFills},
 			{Name: colTplBody, Kind: model.KindText, Principal: pdeclTemplateBody},
 		},
 		Indexes: []model.IndexSpec{{

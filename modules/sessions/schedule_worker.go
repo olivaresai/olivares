@@ -324,10 +324,25 @@ func (w *ScheduleWorker) FireNow(ctx context.Context, tenant model.TenantID, sch
 		return ScheduleRun{}, conflictErr("schedule cannot run because its owner account was retired")
 	}
 	scheduledFor := fmt.Sprintf("manual:%s:%d", model.NewTimestamp(w.m.now().UTC()).String(), w.manualSeq.Add(1))
-	return w.executeClaimed(ctx, tenant, sched, scheduledFor)
+	return w.execute(ctx, tenant, sched, scheduledFor, true)
 }
 
 func (w *ScheduleWorker) executeClaimed(ctx context.Context, tenant model.TenantID, sched Schedule, scheduledFor string) (ScheduleRun, error) {
+	return w.execute(ctx, tenant, sched, scheduledFor, false)
+}
+
+// execute runs one start of sched. manual is the owner's run-now, which starts on their own
+// sign-in: it runs a paused schedule, as it always did. The worker's start (manual false)
+// starts only a schedule that is active as it reads it now, so a schedule paused, retired or
+// deleted after its claim starts nothing and has nothing minted for it.
+func (w *ScheduleWorker) execute(ctx context.Context, tenant model.TenantID, sched Schedule, scheduledFor string, manual bool) (ScheduleRun, error) {
+	ctx = withScheduleWorkerNode(ctx, w.nodeID)
+	// Only the launch runs as its caller (run-now, on the owner's own sign-in). The checks and
+	// the record of a start read the organization's templates, its other schedules' runs and
+	// this one's history, which the Scope of a person placed in a department does not hold:
+	// they use the engine's authority, which is all the worker's own start has.
+	asCaller := ctx
+	ctx = launchConfig(ctx)
 	unlock := w.lockTenant(tenant)
 	defer unlock()
 
@@ -338,6 +353,9 @@ func (w *ScheduleWorker) executeClaimed(ctx context.Context, tenant model.Tenant
 		}
 		if fresh.State == ScheduleStateOwnerRetired {
 			return ScheduleRun{}, conflictErr("schedule cannot run because its owner account was retired")
+		}
+		if !manual && fresh.State != ScheduleStateActive {
+			return ScheduleRun{}, conflictErr("schedule is paused")
 		}
 		sched = fresh
 	}
@@ -387,6 +405,12 @@ func (w *ScheduleWorker) executeClaimed(ctx context.Context, tenant model.Tenant
 		}
 	}
 
+	// The organization's rules for schedules, as they are now: a schedule saved before a rule
+	// was set is held to it too.
+	if err := w.checkScheduleRules(ctx, tenant, sched, manual, now); err != nil {
+		return w.recordRuleRefusal(ctx, tenant, sched, scheduledFor, now, err)
+	}
+
 	ctrl := w.controller()
 
 	// Evaluate overlap-skip BEFORE proactive breakers so an expected overlap-skip
@@ -426,17 +450,9 @@ func (w *ScheduleWorker) executeClaimed(ctx context.Context, tenant model.Tenant
 		detail = "canceled overlapping previous run"
 	}
 
-	runRef, lerr := ctrl.LaunchScheduledRun(ctx, tenant, sched, owner)
+	runRef, lerr := ctrl.LaunchScheduledRun(asCaller, tenant, sched, owner)
 	if lerr != nil {
-		outcome := ScheduleOutcomeError
-		reason := "scheduled launch failed"
-		var re *runErr
-		if errors.As(lerr, &re) && (re.status == http.StatusForbidden || re.status == http.StatusUnauthorized) {
-			outcome = ScheduleOutcomeDenied
-			reason = "owner authority denied launch"
-		} else if runRef != "" {
-			reason = "scheduled prompt delivery failed"
-		}
+		outcome, reason := scheduleLaunchRefusal(lerr, runRef)
 		run, _, rerr := w.m.recordScheduleRunOutcome(ctx, tenant, sched.ID, scheduledFor, runRef, outcome, reason, now)
 		if rerr != nil {
 			return ScheduleRun{}, rerr
@@ -448,15 +464,62 @@ func (w *ScheduleWorker) executeClaimed(ctx context.Context, tenant model.Tenant
 	return run, rerr
 }
 
-func (w *ScheduleWorker) isLeaderActive(ctx context.Context) bool {
-	var elector store.LeaderElector
-	if w.m != nil && w.m.Dependencies != nil {
-		if w.m.ScheduleLeader != nil {
-			elector = w.m.ScheduleLeader
-		} else if w.m.ManagedStopAuthority != nil {
-			elector = w.m.ManagedStopAuthority.elector
-		}
+// scheduleWorkerNodeKey carries, on the context of one start, the node whose schedule
+// worker makes it: the audit of the start names it.
+type scheduleWorkerNodeKey struct{}
+
+func withScheduleWorkerNode(ctx context.Context, node string) context.Context {
+	return context.WithValue(ctx, scheduleWorkerNodeKey{}, node)
+}
+
+func scheduleWorkerNode(ctx context.Context) string {
+	node, _ := ctx.Value(scheduleWorkerNodeKey{}).(string)
+	return node
+}
+
+// scheduledStartDetail is the session ledger's line for a start a schedule made.
+func scheduledStartDetail(s *OwnerScheduledLaunch) string {
+	if s == nil {
+		return ""
 	}
+	name := s.ScheduleName
+	if strings.TrimSpace(name) == "" {
+		name = s.ScheduleRef
+	}
+	return "started by schedule " + name
+}
+
+// scheduleLaunchRefusal is the record of a start that did not happen: its outcome and the
+// reason the schedule's owner reads. A refusal is named in the words POST /runs gives the
+// person for the same start (the owner's lost right, the folder, the profile, the model, a
+// limit, an emergency stop, an approval the start needs), never one reason for all of them.
+// A spending limit reached (402) is a budget skip, which pauses the schedule after three in a
+// row; any other refusal (4xx) is a denial. A launch that failed for another cause keeps that
+// cause in the log, and a session that started without its prompt says so.
+func scheduleLaunchRefusal(err error, runRef string) (outcome, detail string) {
+	var re *runErr
+	switch {
+	case runRef != "":
+		return ScheduleOutcomeError, "scheduled prompt delivery failed"
+	case !errors.As(err, &re) || strings.TrimSpace(re.msg) == "":
+		return ScheduleOutcomeError, "scheduled launch failed"
+	case re.status == http.StatusPaymentRequired:
+		return ScheduleOutcomeSkippedBudget, re.msg
+	case re.status >= 400 && re.status < 500:
+		return ScheduleOutcomeDenied, re.msg
+	default:
+		return ScheduleOutcomeError, "scheduled launch failed: " + re.msg
+	}
+}
+
+func (w *ScheduleWorker) isLeaderActive(ctx context.Context) bool {
+	if w.m == nil {
+		return true
+	}
+	if w.m.rt != nil && w.m.rt.leads.refusal() != nil {
+		return false // no session may start here now
+	}
+	elector := w.m.elector()
 	if elector == nil {
 		return true
 	}
@@ -568,13 +631,20 @@ func (c moduleScheduleRunController) CancelRun(ctx context.Context, tenant model
 	return err
 }
 
+// errScheduleWithoutTemplateSecrets refuses the secrets of a template the schedule does not name.
+var errScheduleWithoutTemplateSecrets = forbiddenErr(
+	"this schedule gives its sessions no secret because it names no session template; set the template that names the secrets on the schedule")
+
 func (c moduleScheduleRunController) LaunchScheduledRun(ctx context.Context, tenant model.TenantID, sched Schedule, owner auth.Principal) (string, error) {
 	if c.m.WorkAuthorizer != nil {
+		// An owner placed in a department starts the session in it, as POST /runs asks.
+		resource := auth.ResourceFor(permRunWrite)
+		resource.WorkspaceID, _ = owner.ConfinedWorkspaceIn(tenant)
 		dec := c.m.WorkAuthorizer.Authorize(ctx, auth.Request{
 			Principal:  owner,
 			Tenant:     tenant,
 			Permission: permRunWrite,
-			Resource:   auth.ResourceFor(permRunWrite),
+			Resource:   resource,
 		})
 		if !dec.Allow {
 			return "", forbiddenErr("owner no longer holds permission to launch sessions")
@@ -602,7 +672,7 @@ func (c moduleScheduleRunController) LaunchScheduledRun(ctx context.Context, ten
 		}
 		providerProfileRef = got.Profile.Ref
 	}
-	runName, err := c.m.freeDerivedRunName(launchCtx, tenant, sched.Name)
+	runName, err := c.m.freeDerivedRunName(launchCtx, tenant, runNameOwner{launcher: idText(owner.UserID), claim: owner.Actor()}, sched.Name)
 	if err != nil {
 		return "", err
 	}
@@ -622,11 +692,26 @@ func (c moduleScheduleRunController) LaunchScheduledRun(ctx context.Context, ten
 		Actor:              owner.Actor(),
 		ActorKind:          owner.ActorKind(),
 		AgentRef:           owner.AgentIdentity,
-		schedule:           &ScheduledLaunch{ScheduleRef: sched.ID.String()},
-		asks:               c.m.principalAsks(launchCtx, tenant, owner),
+		// No ScheduledLaunch: that provenance marks a launch no person makes (a governed
+		// cron period of orchestration, started as its owner agent on a second
+		// administrator's approval). A session schedule's start is its owner's: the
+		// launch gate takes the owner as the launcher (withEngineResume above), every
+		// check a person's start passes runs for them at each start, on their rights as
+		// they are now, and only then does the credential issuer mint, for this one run,
+		// the owner's schedule-launch credential (OwnerScheduledLaunch).
+		ownerSchedule: &OwnerScheduledLaunch{
+			ScheduleRef: sched.ID.String(), ScheduleName: sched.Name,
+			OwnerUserID: owner.UserID, Node: scheduleWorkerNode(ctx),
+		},
+		asks: c.m.principalAsks(launchCtx, tenant, owner),
 	}
 	if sched.MaxSessionDurationMinutes > 0 {
 		params.TimeoutSeconds = float64(sched.MaxSessionDurationMinutes * 60)
+	}
+	if sched.TemplateRef == "" {
+		// The template the owner's department adds may name secrets, and nobody was asked about
+		// them when the schedule was made (CreateScheduleInput.secretStepUp).
+		params.asks.secretStepUp = func() error { return errScheduleWithoutTemplateSecrets }
 	}
 	dto, err := c.m.createRun(launchCtx, tenant, params)
 	if err != nil {

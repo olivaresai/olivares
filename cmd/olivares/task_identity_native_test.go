@@ -75,12 +75,12 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			// its sign-in status (`auth status --json`) and its model catalog (a --print run with
 			// no session persistence, modules/sessions/provider_catalog_tools.go). They answer and
 			// exit; only the session hands its credential back.
-			fixture := "#!" + python + "\nimport json, os, sys\n" +
+			fixture := "#!" + python + "\nimport json, os, sys\n" + claudeStandInTurns +
 				"if sys.argv[1:2] == ['auth']:\n    print(json.dumps({'loggedIn': True}), flush=True)\n    sys.exit(0)\n" +
 				"if '--no-session-persistence' in sys.argv[1:]:\n    print(json.dumps({'type':'system','subtype':'init','session_id':'catalog-read'}), flush=True)\n    sys.exit(0)\n" +
 				"with open(" + `"` + handback + `"` + ", 'w') as handback:\n    handback.write(os.environ['OLIVARES_HOOK_PEP_TOKEN'] + '\\n')\n" +
 				"print(json.dumps({'type':'system','subtype':'init','session_id':'task-identity-native'}), flush=True)\n" +
-				"for line in sys.stdin:\n    pass\n"
+				"for line in turns():\n    pass\n"
 			if err := os.WriteFile(agent, []byte(fixture), 0700); err != nil {
 				t.Fatal(err)
 			}

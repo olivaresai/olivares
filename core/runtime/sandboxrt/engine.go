@@ -5,6 +5,7 @@
 package sandboxrt
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -43,9 +44,12 @@ type Backend interface {
 // target response (red-team), and the FACTS of the instance lifecycle the engine
 // folds into the Attestation. Nothing here is persisted by this package.
 type BackendResult struct {
-	Steps      []StepOutput
-	Response   string
-	Reached    bool
+	Steps    []StepOutput
+	Response string
+	Reached  bool
+	// Reason is why the target was not reached, in the instance's words ("" when it was, or
+	// when the instance does not say).
+	Reason     string
 	InstanceID string
 	// HadNIC reports whether the instance was given a network interface of its own
 	// (true only for a red-team run that needs egress to the target; a synthetic,
@@ -66,6 +70,7 @@ type Engine struct {
 	unavailable []string  // names of backends that failed preflight (for the boot log)
 	profile     Profile
 	res         resolver
+	noHostLocal bool // every job's EgressPolicy.noHostLocal
 	log         *slog.Logger
 }
 
@@ -74,10 +79,11 @@ type Option func(*engineConfig)
 
 // engineConfig accumulates options before New partitions backends by preflight.
 type engineConfig struct {
-	backends []Backend
-	profile  Profile
-	res      resolver
-	log      *slog.Logger
+	backends    []Backend
+	profile     Profile
+	res         resolver
+	noHostLocal bool
+	log         *slog.Logger
 }
 
 // WithBackend registers an isolation backend. The registration ORDER is the
@@ -114,7 +120,7 @@ func New(opts ...Option) *Engine {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	e := &Engine{profile: cfg.profile, res: cfg.res, log: cfg.log}
+	e := &Engine{profile: cfg.profile, res: cfg.res, noHostLocal: cfg.noHostLocal, log: cfg.log}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, b := range cfg.backends {
@@ -192,6 +198,7 @@ func (e *Engine) Run(ctx context.Context, job Job) (Result, error) {
 	}
 	started := time.Now()
 
+	job.Egress.noHostLocal = e.noHostLocal
 	proxy, err := startEgressProxy(job.Egress, e.res)
 	if err != nil {
 		return Result{}, fmt.Errorf("sandboxrt: cannot start egress proxy (fail-closed): %w", err)
@@ -200,11 +207,17 @@ func (e *Engine) Run(ctx context.Context, job Job) (Result, error) {
 
 	br, runErr := b.Execute(ctx, job, e.profile, proxy.authority())
 	finished := time.Now()
+	// The proxy knows why it did not reach a destination; the instance saw only its refusal.
+	reason := ""
+	if !br.Reached {
+		reason = cmp.Or(proxy.failure(), br.Reason)
+	}
 	if runErr != nil {
 		// An execution fault still yields an honest attestation (the run was
 		// attempted under this backend); the caller records status=error.
 		e.logf("sandboxrt: run failed", "backend", b.Name(), "err", runErr.Error())
 		return Result{
+			Reason:      reason,
 			EgressLog:   proxy.Log(),
 			Attestation: e.attest(b, job, br, proxy, started, finished),
 		}, runErr
@@ -218,6 +231,7 @@ func (e *Engine) Run(ctx context.Context, job Job) (Result, error) {
 		Steps:       br.Steps,
 		Response:    br.Response,
 		Reached:     br.Reached,
+		Reason:      reason,
 		EgressLog:   proxy.Log(),
 		Attestation: e.attest(b, job, br, proxy, started, finished),
 	}, nil

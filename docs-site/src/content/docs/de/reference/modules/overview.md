@@ -119,7 +119,7 @@ hat.
 |---|---|---|
 | Qualität, Evals & Testing (Olivares AI Engineer) | — | Kalibrierter LLM-Judge + ein blockierendes CI-Regressions-Gate; Offline-Judge → SKIPPED, nie ein stiller Pass. |
 | Agent-Sandbox (Olivares AI Engineer) | on-demand | Sichere Umgebung zum Testen von Agenten vor der Produktion; echte OS-Isolation (gVisor/Firecracker) ist on-demand. |
-| Red-Teaming & Adversarial Testing (Olivares AI Business) | on-demand | Consent-gegatete Adversarial-Batterie; DEGRADED — nie ein falscher Pass — bis eine Sandbox-Runtime bereitgestellt ist. |
+| Red-Teaming & Adversarial Testing (Olivares AI Business) | live | Consent-gegatete Adversarial-Batterie gegen eigene Agenten; ein Lauf, der nichts getestet hat, ist DEGRADED — nie ein falscher Pass. |
 
 ### Plattform & Integrationen
 
@@ -135,8 +135,7 @@ Cap, der Benachrichtigungs-Router dispatcht); `on-demand` / `on-demand (503)` =
 das Backend ist gebaut und an einen Injektionspunkt verdrahtet, bleibt aber
 **deny-closed oder degradiert, bis ein Operator es bereitstellt** per
 Env-Konfiguration (deploy, eine Olivares AI Business-Funktion, antwortet in Olivares AI Community mit `501` und mit `503`, bis ein Executor existiert;
-Orchestrierungs-/Voice-Dispatch ist deny-closed, bis konfiguriert; Red-Team läuft
-DEGRADED, bis eine Sandbox-Runtime bereitgestellt ist; Modell-Ausführung und
+Orchestrierungs-/Voice-Dispatch ist deny-closed, bis konfiguriert; Modell-Ausführung und
 semantische Embeddings liefern `503`, bis ein Credential bereitgestellt ist);
 `PARTIAL` = die Oberfläche ist real, aber gegatet/opt-in oder beansprucht keinen
 verifizierten Downstream (der Inferenz-Proxy-Listener ist opt-in und

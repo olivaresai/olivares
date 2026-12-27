@@ -247,7 +247,8 @@ func TestSessionsClosureSchemasMatchStrictDTOs(t *testing.T) {
 	if profile["additionalProperties"] != false {
 		t.Fatal("provider profile decoder rejects unknown fields")
 	}
-	if got := oastest.Strings(profile["required"]); !reflect.DeepEqual(got, []string{"config_home", "driver", "user_home"}) {
+	// Without the homes the server makes the profile's own (handleCreateProfile).
+	if got := oastest.Strings(profile["required"]); !reflect.DeepEqual(got, []string{"driver"}) {
 		t.Fatalf("provider profile required = %v", got)
 	}
 	// The run peers body is exactly one of its two fields, as session_peers.go

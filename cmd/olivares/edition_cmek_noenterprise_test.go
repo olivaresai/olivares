@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/secure"
 )
 
@@ -169,6 +170,7 @@ func TestCommunityCMEKStatusKeepsUnverifiedMetadata(t *testing.T) {
 			Authenticated bool   `json:"authenticated"`
 			Provenance    string `json:"provenance"`
 			PublicKey     string `json:"public_key"`
+			Fingerprint   string `json:"fingerprint"`
 		} `json:"envelopes"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
@@ -177,6 +179,11 @@ func TestCommunityCMEKStatusKeepsUnverifiedMetadata(t *testing.T) {
 	slot, ok := report.Envelopes["audit"]
 	if !ok || slot.Authenticated || slot.PublicKey != "AQ==" || !strings.Contains(slot.Provenance, "NOT proven") {
 		t.Fatalf("inspection lost metadata/provenance: %s", out.String())
+	}
+	// The name a refused start and `audit key-transition` give a key, so an operator who
+	// holds several sealed files can tell which one they mean.
+	if want := audit.KeyFingerprint([]byte{1}); slot.Fingerprint != want {
+		t.Fatalf("fingerprint = %q, want %q", slot.Fingerprint, want)
 	}
 }
 

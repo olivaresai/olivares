@@ -20,8 +20,8 @@ import (
 // The member door on the three approval routes (ruling (c)) asks a role in the request's
 // tenant and nothing else: a member passes; a person with no role in this tenant, or an
 // account the tenant removed, gets the refusal the plain approval routes give; a holder of
-// governance:approval:read reads everyone's requests as before. A suspended account is
-// refused like a removed one (f).
+// governance:approval:read reads the organization's requests as before, and what another
+// person's session asks as a missing one. A suspended account is refused like a removed one (f).
 func TestApprovalMemberDoorAsksOnlyARoleInTheTenant(t *testing.T) {
 	h := newHarness(t)
 	h.authr.SetMemberRoleGate(func() error { return nil })
@@ -108,12 +108,14 @@ func TestApprovalMemberDoorAsksOnlyARoleInTheTenant(t *testing.T) {
 	if r := h.decide(sara, tenant, pending.ID, "approve"); r.code == http.StatusOK {
 		t.Errorf("suspended member decision = %d %s, want a refusal", r.code, r.raw)
 	}
-	// (d) A holder of governance:approval:read reads another person's request as before.
-	if r := h.do("GET", door["read"], vera, nil, tenantHdr(tenant)); r.code != http.StatusOK || r.body["may_decide"] != false {
-		t.Errorf("viewer read = %d %s, want 200 may_decide false", r.code, r.raw)
+	// (d) A holder of governance:approval:read reads the organization's requests, and not what
+	// Ivan's session asks him.
+	deploy := h.createApproval(admin, tenant, map[string]any{"action": "deploy"}).body["id"].(string)
+	if r := h.do("GET", door["read"], vera, nil, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Errorf("viewer read of Ivan's request = %d %s, want 404", r.code, r.raw)
 	}
-	if r := h.do("GET", door["list"], vera, nil, tenantHdr(tenant)); r.code != http.StatusOK || len(items(r)) != 1 {
-		t.Errorf("viewer list = %d %s, want Ivan's request", r.code, r.raw)
+	if r := h.do("GET", door["list"], vera, nil, tenantHdr(tenant)); r.code != http.StatusOK || len(items(r)) != 1 || !queueIDs(r)[deploy] {
+		t.Errorf("viewer list = %d %s, want the organization's request alone", r.code, r.raw)
 	}
 }
 

@@ -3,16 +3,22 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE TARGET DIRECTORY: the names of the targets the engine assigns to, as the person
-// may read them (workspaces, provider profiles, session folders, agent groups and
-// agents). The skills catalog names its assignment targets with it, and the MCP reach
-// directory names who a server is given to; neither owns it, so it lives here.
+// may read them (workspaces, provider profiles, session folders, agent groups, agents, the
+// people of the organization and their groups). The skills catalog names its assignment targets with
+// it, and the MCP reach directory names who a server is given to; neither owns it, so it
+// lives here.
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { profileLabel } from '@/lib/api/sessions/types'
 import { consoleApi, consoleKeys } from '@/features/console/api'
+import { personLabel } from '@/features/console/person-label'
+import { readAllPages } from '@/features/console/read-all'
 import { useModuleOn } from '@/stores/modules'
-import { useStoredAgentGroups } from '@/features/shared/use-stored-agent-groups'
+import {
+  useProvisionedGroups,
+  useStoredAgentGroups,
+} from '@/features/shared/use-stored-agent-groups'
 import { useAuth } from '@/lib/auth/context'
 
 /** Engine target kinds; a workspace is the department until departments have their own node. */
@@ -23,6 +29,8 @@ export type TargetKind =
   | 'template'
   | 'agent_group'
   | 'agent'
+  | 'group'
+  | 'user'
   | 'session'
 
 const DIRECTORY_PAGE = { limit: 1000 }
@@ -54,10 +62,24 @@ export function useDirectory(tenant: string | null): Directory {
     queryKey: consoleKeys.agentGroups(tenant, DIRECTORY_PAGE),
     queryFn: storedGroups ? () => storedGroups.list(DIRECTORY_PAGE) : skipToken,
   })
+  // The groups of people. Assigning to one is Olivares AI Business; below it the ones a
+  // stored assignment names stay readable, as the agent groups do.
+  const peopleGroups = useProvisionedGroups(true, 'stored')
   const agents = useQuery({
     queryKey: consoleKeys.agents(tenant, DIRECTORY_PAGE),
     queryFn: () => consoleApi.listAgents(DIRECTORY_PAGE, { tenant }),
     enabled: can('agent:read'),
+  })
+  // The people of the organization, on the key every list of all of them shares.
+  const people = useQuery({
+    queryKey: [...consoleKeys.members(tenant), 'all'] as const,
+    queryFn: async () => ({
+      items: await readAllPages('people', (cursor) =>
+        consoleApi.listMembers(false, cursor),
+      ),
+      has_more: false,
+    }),
+    enabled: can('user:read'),
   })
   const folders = useQuery({
     queryKey: agentOpsKeys.workspaces(tenant, FOLDER_PAGE),
@@ -114,5 +136,23 @@ export function useDirectory(tenant: string | null): Directory {
     },
     ...(storedGroups && { agent_group: entry(groups) }),
     agent: entry(agents),
+    ...(peopleGroups.canRead && {
+      group: {
+        items: peopleGroups.rows.map((g) => ({
+          id: g.id,
+          name: g.display_name,
+        })),
+        isLoading: peopleGroups.isLoading,
+        error: peopleGroups.error,
+      },
+    }),
+    user: {
+      items: (people.data?.items ?? []).map((m) => ({
+        id: m.user_id,
+        name: personLabel(m),
+      })),
+      isLoading: people.isLoading,
+      error: people.error,
+    },
   }
 }

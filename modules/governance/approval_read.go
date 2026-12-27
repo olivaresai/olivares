@@ -6,13 +6,13 @@ package governance
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/sdk"
 )
 
 // permUserRead is the permission that lets a caller read the tenant's people; the
@@ -26,9 +26,11 @@ const permUserRead auth.Permission = "user:read"
 type approvalReadDTO struct {
 	approvalDTO
 	// MayDecide is true when the caller may record a decision on the request now: it is
-	// open, the caller holds governance:approval:admin with a stable person behind it,
-	// is not the requester's person and has not decided it. It is false on a resolved
-	// request. It does not promise that approving succeeds: a step-up the caller can
+	// open, the caller holds governance:approval:admin with a stable person behind it (or
+	// is in the group it was escalated to), is not the requester's person and has not
+	// decided it. What a session asks is decided by the person who launched it, and by an
+	// approver only outside a person's own folder (approval_session_reach.go). It is false
+	// on a resolved request. It does not promise that approving succeeds: a step-up the caller can
 	// still complete, a critical request a token can never step up for, a request the
 	// caller launched under a launcher-must-differ policy (they may still reject it)
 	// and the change-record gate can each refuse the approval the handler is asked for.
@@ -53,7 +55,8 @@ type approvalPerson struct {
 }
 
 // approvalDecider is one person's decision on a request. DisplayName is set when the
-// caller may read people and the decider still holds governance:approval:admin.
+// caller may read people and the decider still holds governance:approval:admin, or is in
+// the group the request was escalated to.
 type approvalDecider struct {
 	UserID      string `json:"user_id"`
 	DisplayName string `json:"display_name,omitempty"`
@@ -65,16 +68,23 @@ type approvalDecider struct {
 // It is built before the request's store transaction opens: enumerating people opens
 // the auth store, which a tenant transaction on SQLite would hold up.
 type approvalReader struct {
-	module    *Module
-	caller    auth.PersonRef
+	module *Module
+	caller auth.PersonRef
+	// session is the identity of the session whose own credential asks, "" for a person.
+	session   string
 	canDecide bool
+	// reach answers who besides the launcher decides what a session asks.
+	reach sessionReach
 	// signedIn reports whether the caller is a person in a signed-in session.
 	signedIn bool
 	// asThemselves: decidesAsThemselves, for the launcher's own decision.
 	asThemselves bool
 	// ownOnly: the caller holds no governance:approval:read, or is placed in a department,
-	// so it reads only the tool requests of the sessions it launched (launcherRequest).
+	// so it reads only the tool requests of the sessions it launched (launcherRequest) and
+	// the requests its group was asked to decide.
 	ownOnly bool
+	// asked: the groups the caller can decide for, when a request is escalated to one.
+	asked askedCaller
 	// confined: the caller is placed in a department. The queue is the organization's
 	// and carries no department, so its read runs with the engine's authority (readContext)
 	// and ownOnly keeps it to the caller's own requests: never the organization's queue.
@@ -82,16 +92,37 @@ type approvalReader struct {
 	// holders are the people holding governance:approval:admin; nil unless the caller
 	// may read users.
 	holders []auth.Principal
+	// groupPeople are the people of each group a recent request was escalated to, who may
+	// decide it beside the holders. Only set with them.
+	groupPeople map[string][]auth.Principal
 }
 
-func (m *Module) newApprovalReader(ctx context.Context, mc api.ModuleContext) approvalReader {
+// approvalCaller is p as a caller of the approval routes, with no roster: approver is whether p
+// holds governance:approval:admin.
+func (m *Module) approvalCaller(p auth.Principal, approver bool) approvalReader {
+	return approvalReader{
+		module: m, caller: auth.PersonRef{User: p.UserID.String(), Actor: p.Actor()}, session: p.SessionIdentity,
+		canDecide: approver && !p.UserID.IsZero(), reach: m.newSessionReach(),
+		signedIn: signedInPerson(p), asThemselves: decidesAsThemselves(p),
+	}
+}
+
+// requestApprovalCaller is the caller of one request, with what the admission seam lets them read
+// and decide.
+func (m *Module) requestApprovalCaller(ctx context.Context, mc api.ModuleContext) approvalReader {
 	// Reading who may decide is not an act of the caller: the checks below must not be
 	// retained in the tenant's audit chain, and this read is polled by the console.
 	ctx = auth.WithAuthorizationRecording(ctx, nil)
-	rd := approvalReader{module: m, caller: auth.PersonRef{User: mc.Principal.UserID.String(), Actor: mc.Principal.Actor()}, signedIn: signedInPerson(mc.Principal), asThemselves: decidesAsThemselves(mc.Principal)}
-	rd.canDecide = !mc.Principal.UserID.IsZero() && mc.Admits(ctx, permApprovalAdmin, auth.ResourceFor(permApprovalAdmin))
+	rd := m.approvalCaller(mc.Principal, mc.Admits(ctx, permApprovalAdmin, auth.ResourceFor(permApprovalAdmin)))
 	_, rd.confined = mc.Principal.ConfinedWorkspaceIn(mc.Tenant)
 	rd.ownOnly = rd.confined || !mc.Admits(ctx, permApprovalRead, auth.ResourceFor(permApprovalRead))
+	rd.asked = m.askedGroups(ctx, mc)
+	return rd
+}
+
+func (m *Module) newApprovalReader(ctx context.Context, mc api.ModuleContext) approvalReader {
+	rd := m.requestApprovalCaller(ctx, mc)
+	ctx = auth.WithAuthorizationRecording(ctx, nil)
 	if m.approvalAuthenticator == nil || m.approvalAuthorizer == nil || !mc.Admits(ctx, permUserRead, auth.ResourceFor(permUserRead)) {
 		return rd
 	}
@@ -100,10 +131,7 @@ func (m *Module) newApprovalReader(ctx context.Context, mc api.ModuleContext) ap
 	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
 		return rd
 	}
-	// AAL3: who could decide once any step-up is done, as the access review asks.
-	// shortcut: one pass over the tenant's people per read; a tenant with thousands of
-	// members wants the holder set cached for a few seconds.
-	population, err := m.approvalAuthenticator.TenantPrincipals(ctx, mc.Tenant, auth.AAL3)
+	holders, _, err := m.approvers().People(ctx, mc.Tenant)
 	if err != nil {
 		// The roster is extra: a failure to list people must not take the queue down.
 		// Deciders stay absent, which already means unknown.
@@ -112,24 +140,16 @@ func (m *Module) newApprovalReader(ctx context.Context, mc api.ModuleContext) ap
 		}
 		return rd
 	}
-	rd.holders = []auth.Principal{}
-	for _, p := range population {
-		if p.Kind != auth.KindUser || p.UserID.IsZero() {
-			continue
-		}
-		req := auth.Request{Principal: p, Tenant: mc.Tenant, Permission: permApprovalAdmin, Resource: auth.ResourceFor(permApprovalAdmin), Purpose: sdk.PurposeCurrentWhatIf}
-		if m.approvalAuthorizer.Authorize(ctx, req).Allow {
-			rd.holders = append(rd.holders, p)
-		}
-	}
+	rd.holders, rd.groupPeople = holders, m.askedPeople(ctx, mc)
 	return rd
 }
 
 // readContext is the context of the read's store transaction. For a caller placed in a
 // department it carries the engine's authority: the requests, their decision trail and the
 // approval policies have no department, and the confined store would refuse them whole.
-// What the caller is shown stays its own (ownOnly, launcherRequest), so a person in a
-// department sees the requests of the sessions they launched and nobody else's.
+// What the caller is shown stays its own (ownOnly, reads), so a person in a department sees
+// the requests of the sessions they launched, those their group was asked to decide, and
+// nobody else's.
 func (rd approvalReader) readContext(ctx context.Context) context.Context {
 	if rd.confined {
 		return api.EngineAuthority(ctx)
@@ -137,46 +157,51 @@ func (rd approvalReader) readContext(ctx context.Context) context.Context {
 	return ctx
 }
 
-// view builds one request's read for the caller, inside the read's store scope.
-func (rd approvalReader) view(ctx context.Context, sc store.Scope, rec model.Record, now model.Timestamp, dto approvalDTO) (approvalReadDTO, error) {
+// mayDecide is approvalReadDTO.MayDecide of an open request: decided are the people who already
+// decided it, others is whether an approver who did not launch the session may (othersDecide),
+// and byGroup whether the caller is in the group it was escalated to (askedCaller.decides).
+func (rd approvalReader) mayDecide(rec model.Record, decided map[string]bool, others, byGroup bool, pols []model.Policy) bool {
+	approver := rd.canDecide && (others || launcherRequest(rec, rd.caller.User)) || byGroup
+	return (approver || launcherOwnDecision(rec, rd.caller, rd.asThemselves, pols)) &&
+		!decided[rd.caller.User] && askDeciderRefusal(rec, rd.signedIn) == "" &&
+		separationOfDutyRefusal(rec, rd.caller, pols) == ""
+}
+
+// view builds one request's read for a caller who may read it (reads), inside the read's store
+// scope. pols are the policies that govern the request: they decide the own-decision rules.
+func (rd approvalReader) view(ctx context.Context, sc store.Scope, rec model.Record, now model.Timestamp, pols []model.Policy, dto approvalDTO) (approvalReadDTO, error) {
 	out := approvalReadDTO{approvalDTO: dto}
 	if effectiveStatus(rec, now) != statusPending {
 		return out, nil
 	}
-	decRepo, err := sc.Ext(decisionKind)
+	decided, err := deciderUsers(ctx, sc, rec)
 	if err != nil {
 		return out, err
 	}
-	decs, err := listAll(ctx, decRepo, eq(colApprovalID, rec.String(model.ColID)))
+	others, err := rd.reach.othersDecide(ctx, sc, rec, pols)
 	if err != nil {
 		return out, err
 	}
-	decided := make(map[string]bool, len(decs))
-	for _, d := range decs {
-		decided[d.String(colDeciderUser)] = true
-	}
-	// Only a request Ask opened, or one the caller's own session opened, reads the policies:
-	// they decide the own-decision rules.
-	ownSession := !rd.canDecide && rd.asThemselves && rec.String(colApprovalSessionRef) != "" &&
-		auth.PersonRefFromActor(rec.String(colLaunchedBy)).User == rd.caller.User
-	var pols []model.Policy
-	if rec.String(colApprovalOrigin) == approvalOriginAsk || ownSession {
-		if pols, err = rd.module.approvalPolicies(ctx, sc, approvalPolicySubject(rec)); err != nil {
-			return out, err
-		}
-	}
-	out.MayDecide = (rd.canDecide || launcherOwnDecision(rec, rd.caller, rd.asThemselves, pols)) &&
-		!decided[rd.caller.User] && askDeciderRefusal(rec, rd.signedIn) == "" &&
-		separationOfDutyRefusal(rec, rd.caller, pols) == ""
+	byGroup, _ := rd.asked.decides(rec, rd.caller.User)
+	out.MayDecide = rd.mayDecide(rec, decided, others, byGroup, pols)
 	if rd.holders == nil {
 		return out, nil
 	}
 	out.Deciders = []approvalPerson{}
-	for _, p := range rd.holders {
+	launcher := auth.PersonRefFromActor(rec.String(colLaunchedBy)).User
+	for i, p := range slices.Concat(rd.holders, rd.groupPeople[rec.String(colEscalatedGroup)]) {
 		who := auth.PersonRef{User: p.UserID.String(), Actor: p.Actor()}
 		if decided[who.User] || separationOfDutyRefusal(rec, who, pols) != "" {
 			continue
 		}
+		if i < len(rd.holders) && !others && !launcherRequest(rec, who.User) {
+			continue
+		}
+		// Being in the group does not let the person who launched the session decide.
+		if i >= len(rd.holders) && who.User == launcher {
+			continue
+		}
+		decided[who.User] = true // once, also for a holder who is in the group
 		out.Deciders = append(out.Deciders, approvalPerson{UserID: who.User, DisplayName: p.DisplayName})
 	}
 	sort.Slice(out.Deciders, func(i, j int) bool {
@@ -201,7 +226,7 @@ func (rd approvalReader) decidedBy(ctx context.Context, sc store.Scope, rec mode
 		return nil, err
 	}
 	names := make(map[string]string, len(rd.holders))
-	for _, p := range rd.holders {
+	for _, p := range slices.Concat(rd.holders, rd.groupPeople[rec.String(colEscalatedGroup)]) {
 		names[p.UserID.String()] = p.DisplayName
 	}
 	out := make([]approvalDecider, 0, len(decs))
@@ -268,9 +293,11 @@ func launcherOwnDecision(rec model.Record, decider auth.PersonRef, asThemselves 
 	return !matched
 }
 
-// launcherRequest reports whether rec is a tool request of a session that user launched. It
-// is all a caller without governance:approval:read reads or decides: anything else, another
-// person's request included, answers as a missing one.
+// launcherRequest reports whether rec is a tool request of a session that user launched. With
+// the requests their group was asked to decide, it is all a caller without
+// governance:approval:read reads or decides: anything else, another person's request included,
+// answers as a missing one. A caller who holds it reads the organization's requests besides,
+// and still not what another person's session asks (reads).
 func launcherRequest(rec model.Record, user string) bool {
 	return user != "" && rec.String(colApprovalSessionRef) != "" &&
 		sessionToolRequest(rec.String(colAction), rec.String(colSubjectKind)) &&
@@ -278,15 +305,16 @@ func launcherRequest(rec model.Record, user string) bool {
 }
 
 // launcherActions are the actions sessionToolRequest admits, for a store filter.
-var launcherActions = []string{"claude.tool.use", "sessions.provider.approval", "mcp.tool.call", "gitpublish.push", "gitpublish.pull_request", ActionSessionRequestSecret}
+var launcherActions = []string{"claude.tool.use", "sessions.provider.approval", "mcp.tool.call", "gitpublish.push", "gitpublish.pull_request", ActionSessionRequestSecret, ActionSessionStartElsewhere}
 
 // sessionToolRequest reports whether action and subjectKind name a request a running session
 // opens about one of its tool calls: a Claude Code hook's tool use, or a provider permission
 // (Codex, OpenCode), or an MCP server's «Ask first» on one of its tools (mcp.tool.call), or
 // a publication of its Changes to its folder's own remote (gitpublish.folder), or an
-// interactive secret prompt (session.request_secret). A gateway call that names no session
-// has no launcher and stays with administrators. A privileged launch (sessions.run.launch)
-// is not one: someone with approval rights signs it off.
+// interactive secret prompt (session.request_secret), or a start of another session in a
+// folder that is not its own (session.start_elsewhere). A hook or a gateway call outside a
+// session stays with administrators, though it may name a person. A privileged launch
+// (sessions.run.launch) is not one: someone with approval rights signs it off.
 func sessionToolRequest(action, subjectKind string) bool {
 	return action == "claude.tool.use" && subjectKind == "claude.tool" ||
 		action == "sessions.provider.approval" && subjectKind == "session_run" ||
@@ -294,7 +322,8 @@ func sessionToolRequest(action, subjectKind string) bool {
 		// A publication from a session's Changes to its folder's own remote (gitpublish
 		// FolderGateSubject): the session asks, as for a tool call.
 		(action == "gitpublish.push" || action == "gitpublish.pull_request") && subjectKind == "gitpublish.folder" ||
-		action == ActionSessionRequestSecret && subjectKind == SubjectKindSessionSecretRequest
+		action == ActionSessionRequestSecret && subjectKind == SubjectKindSessionSecretRequest ||
+		action == ActionSessionStartElsewhere && subjectKind == SubjectKindSessionStart
 }
 
 // decidesAsThemselves reports whether p is a person in a signed-in session of their own: not

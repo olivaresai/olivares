@@ -575,22 +575,38 @@ func TestKindWithoutProvenSwapRefusesTheLaunch(t *testing.T) {
 			t.Fatalf("a refused launch started %d children", n)
 		}
 	})
+}
 
-	t.Run("on another node", func(t *testing.T) {
-		local, remote := &fakeRunner{}, &fakeRunner{initSID: "key-remote"}
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(local), WithRunPlacement(&fakeRunPlacement{runner: remote}), WithCredentialSource(staticCred()),
-			WithProviderSecretVault(newFakeVault()), WithLaunchGate(&spyGate{inner: LaunchDecision{Allowed: true}}))
-		ref := keyRuntimeTestProfile(t, m, tenant)
-		_, err := m.createRun(t.Context(), tenant, CreateRunParams{RunOn: "node-remote", Transport: TransportStreamJSON, Isolation: IsolationNative,
-			Actor: "user:u1", ActorKind: "user", ProviderProfileRef: ref})
-		var re *runErr
-		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "another node") {
-			t.Fatalf("remote launch on a key = %v, want the refusal that says why", err)
+// A session on another node runs on a key from Providers, on create and on resume: its node gets
+// the session's token and the way to this server, which keeps the key and puts it in the token's
+// place.
+func TestAKeySessionOnAnotherNodeLeavesItsKeyInThisServer(t *testing.T) {
+	remote := &fakeRunner{initSID: "key-remote"}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunPlacement(&fakeRunPlacement{runner: remote}), WithCredentialSource(staticCred()), WithProviderSecretVault(newFakeVault()))
+	run, err := m.createRun(t.Context(), tenant, CreateRunParams{RunOn: "node-remote", Transport: TransportStreamJSON, Isolation: IsolationNative,
+		Actor: "user:u1", ActorKind: model.ActorUser, ProviderProfileRef: keyRuntimeTestProfile(t, m, tenant)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.stopRun(t.Context(), tenant, run.RunRef, "user:u1", model.ActorUser); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.resumeRun(t.Context(), tenant, run.RunRef, "user:u1", model.ActorUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	requireNoKeyInLaunches(t, "another node", remote, 2)
+	for _, spec := range remote.specs {
+		if token := envOf(spec.Env, "ANTHROPIC_API_KEY"); !strings.HasPrefix(token, sessionTokenPrefix) {
+			t.Error("the session on another node holds no token of its own")
 		}
-		if launchCount(local)+launchCount(remote) != 0 {
-			t.Fatal("a refused launch started a child")
+		policy := spec.NetworkPolicy
+		if policy == nil || len(policy.ProviderKey) != 0 {
+			t.Fatal("the node's network policy is missing, or holds the organization's key")
 		}
-	})
+		if !slices.Equal(policy.Relayed, []string{"https://api.anthropic.com"}) || policy.ProviderDial == nil {
+			t.Fatalf("the node reaches %v through this server (a way to it: %v), want the key's provider", policy.Relayed, policy.ProviderDial != nil)
+		}
+	}
 }
 
 // countingRunner counts the children a runner was asked to start.

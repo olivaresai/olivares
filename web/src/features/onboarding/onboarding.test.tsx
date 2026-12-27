@@ -33,10 +33,17 @@ vi.mock('@/features/extensions', async (original) => {
 })
 
 const business = FEATURE_EXTENSIONS.some((view) => view.id === 'finops')
-const auth = vi.hoisted(() => ({ admin: true }))
+const auth = vi.hoisted(() => ({
+  admin: true,
+  activeTenant: null as string | null,
+}))
 
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ can: () => auth.admin, isSuperadmin: auth.admin }),
+  useAuth: () => ({
+    can: () => auth.admin,
+    isSuperadmin: auth.admin,
+    activeTenant: auth.activeTenant,
+  }),
 }))
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', async () => ({
@@ -84,6 +91,7 @@ import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
 import type { ResolveProviderSource } from '@/lib/api/sessions/types'
 import { signInApi, type SessionTool } from '@/features/first-hour/api'
+import { postureApi, type SecurityPosture } from '@/features/posture/api'
 import {
   readinessOf,
   chooseTool,
@@ -121,6 +129,7 @@ beforeEach(() => {
   preferenceStorage.clear()
   useModulesStore.getState().setOff([])
   auth.admin = true
+  auth.activeTenant = null
   for (const s of Object.values(status)) {
     s.installed = false
     s.signed_in = false
@@ -152,8 +161,8 @@ beforeEach(() => {
 describe('the setup wizard', () => {
   it('is three steps, and a fresh install offers to install a tool', async () => {
     wrap(<OnboardingView />)
-    expect(screen.getByText('Install an agent tool')).toBeInTheDocument()
-    expect(screen.getByText('Sign it in')).toBeInTheDocument()
+    expect(screen.getByText('Install an AI tool')).toBeInTheDocument()
+    expect(screen.getByText('Sign in to it')).toBeInTheDocument()
     expect(screen.getByText('Start a session')).toBeInTheDocument()
     // Both cards, however their two status answers are batched into renders.
     await waitFor(() =>
@@ -162,6 +171,37 @@ describe('the setup wizard', () => {
       ),
     )
     expect(screen.queryByText(/step-up|AAL3|passkey/i)).not.toBeInTheDocument()
+  })
+
+  // A container without the image's seccomp profile starts no session: the guide says so before
+  // the person reaches its third step.
+  it('says first that no session can start here, with the setting that allows it', async () => {
+    auth.activeTenant = 't1'
+    vi.spyOn(postureApi, 'get').mockResolvedValue({
+      confinement: {
+        available: ['native'],
+        folder: { mode: 'landlock', abi: 7, reason: '' },
+        launches_refused: false,
+        mounts: {
+          state: 'unanswered',
+          reason: 'operation not permitted',
+          remedy: 'start the container with the seccomp profile',
+        },
+      },
+    } as SecurityPosture)
+    wrap(<OnboardingView />)
+    const notice = await screen.findByText(
+      'Sessions cannot start on this server yet',
+    )
+    expect(
+      screen.getByText(
+        'To allow it: start the container with the seccomp profile.',
+      ),
+    ).toBeVisible()
+    expect(
+      notice.compareDocumentPosition(screen.getByText('Install an AI tool')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   /**
@@ -188,7 +228,7 @@ describe('the setup wizard', () => {
     ).toHaveAttribute('aria-current', 'step')
     // The done steps say what they did, with no action left in them.
     const install = screen.getByRole('region', {
-      name: 'Install an agent tool',
+      name: 'Install an AI tool',
     })
     expect(install).not.toHaveAttribute('aria-current')
     expect(within(install).getByText('Claude Code')).toBeVisible()
@@ -203,9 +243,9 @@ describe('the setup wizard', () => {
       await screen.findByRole('meter', { name: '0 of 3 done' }),
     ).toHaveAttribute('aria-valuenow', '0')
     expect(
-      screen.getByRole('region', { name: 'Install an agent tool' }),
+      screen.getByRole('region', { name: 'Install an AI tool' }),
     ).toHaveAttribute('aria-current', 'step')
-    for (const name of ['Sign it in', 'Start a session']) {
+    for (const name of ['Sign in to it', 'Start a session']) {
       const later = screen.getByRole('region', { name })
       expect(later).not.toHaveAttribute('aria-current')
       expect(within(later).queryByRole('button')).toBeNull()
@@ -222,8 +262,8 @@ describe('the setup wizard', () => {
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
     ).toEqual([
-      'Install an agent tool',
-      'Sign it in',
+      'Install an AI tool',
+      'Sign in to it',
       'Start a session',
       'Next, when you need them',
     ])
@@ -255,6 +295,26 @@ describe('the setup wizard', () => {
     ])
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
   })
+
+  // Single sign-on is Business: a Community or Engineer server is not told to connect an
+  // identity provider it cannot use.
+  it.each(['community', 'engineer'] as const)(
+    'does not suggest an identity provider on %s',
+    (edition) => {
+      wrap(<OnboardingView />, edition)
+      const next = screen.getByRole('region', {
+        name: 'Next, when you need them',
+      })
+      expect(
+        within(next).queryByRole('link', {
+          name: 'Connect an identity provider',
+        }),
+      ).toBeNull()
+      expect(
+        within(next).getByRole('link', { name: 'Invite people' }),
+      ).toHaveAttribute('href', '/identity')
+    },
+  )
 
   it('does not offer the Business budgets link on a Community server', () => {
     wrap(<OnboardingView />, 'community')
@@ -293,7 +353,7 @@ describe('the setup wizard', () => {
   it('offers an API key or a local model before any tool is installed', async () => {
     wrap(<OnboardingView />)
     const install = screen.getByRole('region', {
-      name: 'Install an agent tool',
+      name: 'Install an AI tool',
     })
     expect(
       await within(install).findByRole('link', { name: 'Add an API key' }),
@@ -439,13 +499,53 @@ describe('the setup wizard', () => {
     wrap(<OnboardingView />)
     expect(await screen.findByText('2 of 3 done')).toBeInTheDocument()
     const install = screen.getByRole('region', {
-      name: 'Install an agent tool',
+      name: 'Install an AI tool',
     })
     expect(
       within(install).getByText(
-        'Olivares runs the official Claude Code or Codex on this server. One is enough.',
+        'Olivares runs the official Claude Code, Antigravity, or OpenCode on this server. One is enough.',
       ),
     ).toBeVisible()
+  })
+
+  // The step named "Claude Code or Codex" while its cards offered Claude Code, Antigravity
+  // and OpenCode: the sentence names the tools the step offers, as their cards name them.
+  it('names in its sentence the tools the install step offers', async () => {
+    wrap(<OnboardingView />)
+    const install = screen.getByRole('region', {
+      name: 'Install an AI tool',
+    })
+    expect(
+      within(install).getByText(
+        'Olivares runs the official Claude Code, Antigravity, or OpenCode on this server. One is enough.',
+      ),
+    ).toBeVisible()
+    for (const tool of ['claude', 'antigravity', 'opencode'])
+      expect(await within(install).findByTestId(`tool-${tool}`)).toBeVisible()
+    expect(within(install).queryByText(/Codex/)).toBeNull()
+  })
+
+  // A status that could not be read is unknown, never "no": no card says Not installed
+  // or offers Install over a tool that may already be there; each says its read failed.
+  it('says neither Not installed nor Install when the tool status cannot be read', async () => {
+    const toolStatus = vi
+      .spyOn(signInApi, 'status')
+      .mockRejectedValue(new Error('engine unreachable'))
+    wrap(<OnboardingView />)
+    const install = screen.getByRole('region', {
+      name: 'Install an AI tool',
+    })
+    expect(
+      await within(install).findAllByText(
+        /The tool's status could not be read\./,
+      ),
+    ).toHaveLength(3)
+    expect(screen.queryByText('Not installed')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+    expect(
+      within(install).getAllByRole('button', { name: 'Try again' }),
+    ).toHaveLength(3)
+    toolStatus.mockRestore()
   })
 
   it.each([
@@ -482,7 +582,7 @@ describe('the setup wizard', () => {
       })
       wrap(<OnboardingView />)
       const install = screen.getByRole('region', {
-        name: 'Install an agent tool',
+        name: 'Install an AI tool',
       })
       // The install step is done: it names the tool it found.
       expect(
@@ -497,7 +597,7 @@ describe('the setup wizard', () => {
       expect(
         await screen.findByText(`${ready ? 2 : 1} of 3 done`),
       ).toBeInTheDocument()
-      const signIn = screen.getByRole('region', { name: 'Sign it in' })
+      const signIn = screen.getByRole('region', { name: 'Sign in to it' })
       if (ready) {
         expect(
           within(signIn).getByText('Uses the local model server: Local model'),
@@ -564,7 +664,7 @@ describe('the setup wizard', () => {
   it('is forbidden to a non-administrator', () => {
     auth.admin = false
     wrap(<OnboardingView />)
-    expect(screen.queryByText('Install an agent tool')).not.toBeInTheDocument()
+    expect(screen.queryByText('Install an AI tool')).not.toBeInTheDocument()
   })
 
   it('remembers Dismiss and opens again', async () => {
@@ -576,7 +676,7 @@ describe('the setup wizard', () => {
       screen.getByRole('button', { name: 'Open the setup guide' }),
     )
     expect(preferenceStorage.getItem(DISMISS_KEY)).toBeNull()
-    expect(screen.getByText('Install an agent tool')).toBeInTheDocument()
+    expect(screen.getByText('Install an AI tool')).toBeInTheDocument()
   })
 })
 
@@ -754,7 +854,7 @@ it('offers the edition setup checklist beside the shared first hour', async () =
 // V15 (dev): Settings › Setup is a progress meter over a boxed checklist, and it is the
 // page of the console's own setup address, mounted in Settings, never a second copy.
 describe('Settings › Setup: a progress meter and a boxed checklist', () => {
-  const STEPS = ['Install an agent tool', 'Sign it in', 'Start a session']
+  const STEPS = ['Install an AI tool', 'Sign in to it', 'Start a session']
 
   it('holds the three steps as the rows of one boxed list, under the meter', async () => {
     wrap(<OnboardingView />)

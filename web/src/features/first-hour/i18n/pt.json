@@ -81,21 +81,32 @@
   },
   "steps": {
     "install": {
-      "title": "Instalar uma ferramenta de agente",
-      "body": "A Olivares executa neste servidor o Claude Code ou o Codex oficial. Basta um.",
+      "title": "Instalar uma ferramenta de IA",
+      "body": "A Olivares executa neste servidor a versão oficial de {{tools}}. Basta uma ferramenta.",
+      "bodyOne": "A Olivares executa neste servidor a versão oficial de {{tool}}.",
       "orUse": "Ou use antes uma chave de API ou um modelo local:",
       "addKey": "Adicionar uma chave de API",
       "addLocal": "Adicionar um modelo local"
     },
     "signIn": {
-      "title": "Iniciar sessão",
-      "body": "Use a sua subscrição do Claude ou do ChatGPT. A sessão iniciada fica neste servidor, onde a ferramenta a guarda."
+      "title": "Iniciar sessão na ferramenta",
+      "body": "Use a conta ou a subscrição que já tem. A sessão iniciada fica neste servidor, onde a ferramenta a guarda."
     },
     "start": {
       "title": "Iniciar uma sessão",
       "body": "Escolha uma ferramenta e, se quiser, diga o que fazer primeiro."
     },
     "progress": "{{done}} de 3 concluídos"
+  },
+  "setup": {
+    "label": "Antes da primeira sessão",
+    "done": "Concluído",
+    "tool": "Instalar uma ferramenta",
+    "toolBody": "Claude Code, Codex ou outra ferramenta oficial, em Ferramentas de IA.",
+    "model": "Ligá-la a um modelo",
+    "modelBody": "Adicione uma chave de API ou um modelo local em Fornecedores, ou inicie sessão com a conta da própria ferramenta em Ferramentas de IA.",
+    "folder": "Adicionar uma pasta (opcional)",
+    "folderBody": "Para trabalhar num projeto que já está neste servidor, dê acesso de escrita ao utilizador com que a Olivares AI é executada (olivares numa instalação por pacote) e adicione-o em Ficheiros. Num servidor com SELinux, Adicionar pasta mostra o comando que a etiqueta."
   },
   "workStart": {
     "title": "Em que vamos trabalhar?",

@@ -127,6 +127,47 @@ func TestSecretsCLIRefusesReservedVaultPrefixInDeploymentStore(t *testing.T) {
 	}
 }
 
+// Sessions read an env/ secret only in their organization's store: put says so and names the
+// command that enters it, instead of storing it in the deployment's and saying it is stored.
+// One that is already there still updates.
+func TestSecretsPutSendsASessionSecretToTheOrganizationStore(t *testing.T) {
+	dir := initialisedDataDir(t)
+	put := func(name, value string) (string, error) {
+		return runSecrets(t, "put", "--data-dir", dir, "--name", name, "--value", value,
+			"--actor", "ops@example.com", "--reason", "agents-secret")
+	}
+	out, err := put("env/billing-token", "cli-session-value-0001")
+	if exitcode.From(err) != exitcode.Usage || strings.Contains(out, "stored secret") {
+		t.Fatalf("secrets put env/billing-token: err=%v out=%q, want exit %d and nothing stored", err, out, exitcode.Usage)
+	}
+	for _, want := range []string{"organization's store", "olivares secrets grants register env/billing-token", "--value-file"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("secrets put env/billing-token says %q, want it to name %q", err, want)
+		}
+	}
+	if out, err := runSecrets(t, "ls", "--data-dir", dir); err != nil || strings.Contains(out, "env/billing-token") {
+		t.Fatalf("after the refusal, secrets ls: err=%v\n%s", err, out)
+	}
+
+	seedCmd := &cobra.Command{}
+	seedCmd.SetContext(t.Context())
+	prepareCompositionTestBoot(t)
+	eng, err := auditBoot(seedCmd, dir, "", "")
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	op, err := requireLocalActor(viaCLISecrets, "ops@example.com", "earlier-release")
+	if err == nil {
+		_, err = eng.secretStore.Put(t.Context(), op, auth.GlobalSecretScope, "env/earlier", "cli-session-value-0002", "")
+	}
+	if cerr := eng.Close(); err != nil || cerr != nil {
+		t.Fatalf("seed a secret of an earlier release: %v, close: %v", err, cerr)
+	}
+	if out, err := put("env/earlier", "cli-session-value-0003"); err != nil {
+		t.Fatalf("update the deployment's own env/earlier: %v\n%s", err, out)
+	}
+}
+
 func TestSecretsGrantsAcceptsDepartmentSubject(t *testing.T) {
 	const (
 		registeredID = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b99"
@@ -185,5 +226,40 @@ func TestSecretsGrantsAcceptsDepartmentSubject(t *testing.T) {
 	_, _, err = execRoot(t, append([]string{"secrets", "grants", "add", "env/facturas", "--department", deptID, "--group", deptID}, base...)...)
 	if exitcode.From(err) != exitcode.Usage {
 		t.Errorf("combining --department and --group: err=%v (exit %d), want exit %d", err, exitcode.From(err), exitcode.Usage)
+	}
+}
+
+// Registering a secret and granting it ask for a person signed in with the step-up, never an
+// API token: the command says so with the engine's reason and its next step, and exits 3.
+func TestSecretsGrantsSayTheStepUpRefusal(t *testing.T) {
+	const id = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b99"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"items":[{"id":"` + id + `","secret":"env/facturas","env":"FACTURAS_TOKEN","host":"https://facturas.example"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"step_up_required","message":"auth: step-up required: the engine's reason","remedy":"The engine's next step."}}`))
+	}))
+	t.Cleanup(srv.Close)
+	for _, args := range [][]string{
+		{"register", "env/facturas", "--env", "FACTURAS_TOKEN", "--host", "https://facturas.example"},
+		{"add", "env/facturas", "--user", id},
+	} {
+		_, _, err := execRoot(t, append(append([]string{"secrets", "grants"}, args...), "--server", srv.URL, "--token", "stub-token", "--tenant", "tenant-a")...)
+		if exitcode.From(err) != exitcode.Auth {
+			t.Errorf("secrets grants %s: err=%v (exit %d), want exit %d", args[0], err, exitcode.From(err), exitcode.Auth)
+			continue
+		}
+		for _, want := range []string{"the engine's reason", "The engine's next step."} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("secrets grants %s says %q, want it to say %q", args[0], err, want)
+			}
+		}
+		help, _, herr := execRoot(t, "secrets", "grants", args[0], "--help")
+		if herr != nil || !strings.Contains(strings.Join(strings.Fields(help), " "), "an API token is refused") {
+			t.Errorf("secrets grants %s --help does not say that an API token is refused (err=%v)", args[0], herr)
+		}
 	}
 }

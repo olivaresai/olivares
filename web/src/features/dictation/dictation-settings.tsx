@@ -61,7 +61,9 @@ function Row({
 }) {
   return (
     <BoxedListRow className="flex-wrap justify-between gap-y-2">
-      <div className="min-w-0 flex-1">
+      {/* The words keep 12rem before the choice goes below them, and a choice wider than the
+          row wraps inside it: on a phone the speech model's last option was cut off. */}
+      <div className="min-w-0 flex-[1_1_12rem]">
         <p id={id} className="text-body font-medium">
           {title}
         </p>
@@ -69,7 +71,7 @@ function Row({
           {hint}
         </p>
       </div>
-      {control ? <div className="shrink-0">{control}</div> : null}
+      {control ? <div className="max-w-full shrink-0">{control}</div> : null}
     </BoxedListRow>
   )
 }

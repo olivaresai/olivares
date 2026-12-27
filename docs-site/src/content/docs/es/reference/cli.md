@@ -87,7 +87,7 @@ solo cubre los cuatro que cambian lo que expone la instalación: `--listen` y
 El almacén por defecto es SQLite (Go puro, nodo único, apto para instalaciones en entorno aislado). Seleccionar `postgres` es lo que haces para despliegues multi-tenant o de escalado horizontal, donde la seguridad a nivel de fila proporciona el respaldo del tenant. Consulta [Configuración](/es/reference/configuration/) y [Autoalojamiento](/es/how-to/self-hosting/).
 
 :::caution[`--insecure` es solo para desarrollo en localhost]
-`--insecure` sirve HTTP y gRPC en texto plano. Los tokens bearer viajan en claro sobre un transporte de texto plano, así que nunca uses este flag en ninguna dirección alcanzable más allá del host local. Fuera de `--insecure`, el servidor gRPC se niega a arrancar sin TLS en lugar de degradarse en silencio.
+`--insecure` sirve HTTP y gRPC en texto plano. Los tokens bearer viajan en claro sobre un transporte de texto plano, así que nunca uses este flag en ninguna dirección alcanzable más allá del host local. Fuera de `--insecure`, el servidor gRPC se niega a arrancar sin TLS en lugar de degradarse en silencio. La única excepción es un contenedor al que solo llega un proxy que termina TLS: configura ahí `OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true` ([El proxy se ejecuta en un contenedor](/es/how-to/docker-deployment/#el-proxy-se-ejecuta-en-un-contenedor)).
 :::
 
 ### `--seed-demo` es solo para demos y rechaza no-loopback
@@ -104,7 +104,7 @@ El administrador de demo tiene una contraseña públicamente conocida. Una insta
 
 En el primer arranque de una instalación que no tiene usuarios, `serve` imprime un bloque por stdout que contiene el token de configuración de un solo uso (prefijo `olst_`) y la petición que necesitas para bootstrap del primer administrador. El flujo es:
 
-1. Lee el token `olst_` del stdout del motor (en el despliegue con contenedor, léelo de los logs del contenedor).
+1. Lee el token `olst_` del stdout del motor (en el despliegue con contenedor, léelo de los logs del contenedor), o elígelo antes del primer arranque con `OLIVARES_SETUP_TOKEN`.
 2. Crea el primer administrador enviando el token, un email y una contraseña al endpoint de configuración (`POST /v1/setup`).
 3. Inicia sesión (`POST /v1/auth/login`) para obtener un token de sesión (prefijo `olvs_`).
 
@@ -170,7 +170,7 @@ una traducción humana. La guía editorial que los rodea está localizada.
 
 ## Complete command reference
 
-This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 447 command nodes: the root command and 446 subcommands, of which 80 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2315 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
+This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 450 command nodes: the root command and 449 subcommands, of which 81 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2408 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
 
 Nothing here is a stability promise: see [Stability](#stability) below for what may still change.
 
@@ -180,14 +180,14 @@ Every command in the tree exits with one of these codes. Scripts and CI pipeline
 
 | Code | Name | Meaning |
 |---|---|---|
-| `0` | `OK` | the command succeeded. |
+| `0` | `OK` | the command succeeded. From `activate` it means that the license is in place on this server: when the licensed build still has to follow (a restart, or a package channel that does not give it yet), the output names the next step. |
 | `1` | `Err` | generic failure with no more specific classification. |
 | `2` | `Usage` | the invocation itself is wrong (unknown flag, bad arguments). |
 | `3` | `Auth` | the server rejected the caller (401/403). |
 | `4` | `NotFound` | the addressed entity does not exist (404). |
 | `5` | `Conflict` | the request contradicts current state (409). |
 | `6` | `Server` | a required server, service, or store failed or could not be accessed. `db check --strict` also uses this code when connection or authentication failure prevents a role verdict. Resolve the reported dependency failure before retrying; a proven role refusal uses code 1. |
-| `7` | `Degraded` | the command succeeded but reports a degraded condition (`status` when the engine is not fully ok; `security check` on an affected version; `activate` when the activation is stored but its license waits for this server's clock or has already ended at it). |
+| `7` | `Degraded` | the command succeeded but reports a degraded condition (`status` when the engine is not fully ok; `security check` on an affected version; `activate` when the activation is stored but its license waits for this server's clock or has already ended at it, or the server keeps another license; `deactivate` when the key is released and the server still uses a license or keeps an add-on on; `license uninstall` when the license is removed and the add-ons it turned on could not be turned off; `dr backup`, `dr verify`, and `dr drill --from` when the data directory or bundle contains undeclared content omitted from the bundle). |
 | `8` | `Indeterminate` | the command could not reach a verdict because an input it needs is UNKNOWN, as distinct from a verdict of "fine" (0) or "bad" (7) and from a failure to run (1). `security check` returns it when the build declares no usable version, so no advisory range can be evaluated against it: a clean answer there would be an artifact, not a measurement. A fleet sweep must treat this as "not yet answered", never as "clean". |
 | `9` | `Edition` | the capability asked for is a feature of Olivares AI Engineer or Olivares AI Business that this build or its license does not include. It is not a failure of the request or of the engine; the answer names where the capability is described. |
 | `10` | `SessionFailed` | SessionFailed is a pipeline turn or session that failed. |
@@ -195,7 +195,7 @@ Every command in the tree exits with one of these codes. Scripts and CI pipeline
 | `12` | `RunTimeout` | RunTimeout means the run reached its requested deadline. |
 | `13` | `CostCap` | CostCap means the engine stopped the run at its requested cost ceiling. |
 | `14` | `SessionLimit` | SessionLimit means another tool or policy limit stopped the run. |
-| `15` | `Refused` | Refused means the engine refused to boot on a configuration or a store that only an operator can change: a store whose core or module schema a newer release wrote, or a PostgreSQL package upgrade without the --admin-dsn its pre-migration snapshot needs. Starting the same binary again fails the same way, so the systemd unit does not restart `serve` on it. |
+| `15` | `Refused` | Refused means the engine refused to boot on a configuration or a store that only an operator can change: a store whose core or module schema a newer release wrote, a permanent store-guard refusal (incompatible edition or guard history, invalid bootstrap receipts, divergent control-plane shape or function, broken or operator-blocked guard gate, receipt conflict, or unsupported PostgreSQL major), a PostgreSQL package upgrade without the --admin-dsn its pre-migration snapshot needs, or an audit signing key that a key transition in the ledger retired. Applies to `serve` and commands that start the engine's store, such as `audit` (excluding `audit verify`), `dr`, `eventing`, `admin`, `keys`, `secrets`, `sources`, `superadmin`, `support`, and `ddil import`. Starting the same binary again fails the same way, so the systemd unit does not restart `serve` on it; after fixing the cause, start the unit explicitly. |
 
 ### Flags every command accepts
 
@@ -209,11 +209,11 @@ Command groups declare further flags that their own subcommands inherit. A flag 
 
 ### Command index
 
-All 447 commands, in alphabetical order.
+All 450 commands, in alphabetical order.
 
 | Command | Summary |
 |---|---|
-| [`olivares`](#command-olivares) | Olivares AI: self-hosted engine for enterprise AI |
+| [`olivares`](#command-olivares) | Olivares AI: one AI server for several people |
 | `olivares __cpu-floor` | internal: start the container image's init on a processor of its level _(hidden)_ |
 | `olivares __extract` | internal: extract text from a rich document on stdin (sandboxed re-exec target) _(hidden)_ |
 | `olivares __man` | internal: write the man pages of every visible command into DIR _(hidden)_ |
@@ -232,7 +232,7 @@ All 447 commands, in alphabetical order.
 | [`olivares agent deploy`](#command-olivares-agent-deploy) | Find an official CLI on this host and register the profile a session launches under |
 | [`olivares agent managed-settings`](#command-olivares-agent-managed-settings) | Render the Claude Code managed-settings.json that enforces policy on operated sessions (PEP hook) |
 | [`olivares agent profile`](#command-olivares-agent-profile) | Register and inspect provider profiles (which home an official CLI runs under) |
-| [`olivares agent profile create`](#command-olivares-agent-profile-create) | Register a provider profile for homes that already exist on this node |
+| [`olivares agent profile create`](#command-olivares-agent-profile-create) | Register a provider profile on this node |
 | [`olivares agent profile get`](#command-olivares-agent-profile-get) | Show one provider profile |
 | [`olivares agent profile ls`](#command-olivares-agent-profile-ls) | List the provider profiles this tenant has registered |
 | [`olivares agent profile rm`](#command-olivares-agent-profile-rm) | Retire a provider profile for good |
@@ -348,7 +348,7 @@ All 447 commands, in alphabetical order.
 | [`olivares config tracing`](#command-olivares-config-tracing) | Read or change saved tracing settings without restarting the engine |
 | [`olivares config tracing get`](#command-olivares-config-tracing-get) | Read saved and effective tracing choices and environment overrides |
 | [`olivares config tracing set`](#command-olivares-config-tracing-set) | Save tracing choices and apply them now |
-| [`olivares config validate`](#command-olivares-config-validate) | Validate configured OLIVARES_* environment keys |
+| [`olivares config validate`](#command-olivares-config-validate) | Validate configured OLIVARES_* environment keys and the files they name |
 | [`olivares connector`](#command-olivares-connector) | Scaffold out-of-tree connector projects |
 | [`olivares connector init`](#command-olivares-connector-init) | Generate a connector repository from an archetype template |
 | [`olivares consoleviews`](#command-olivares-consoleviews) | Manage saved console views (filter and parameter sets) |
@@ -385,6 +385,8 @@ All 447 commands, in alphabetical order.
 | [`olivares dr tree-unpack`](#command-olivares-dr-tree-unpack) | internal: restore the accounts tree of a backup (the engine's child) _(hidden)_ |
 | [`olivares dr verify`](#command-olivares-dr-verify) | Test a DR bundle WITHOUT touching the live data dir (the DR drill) |
 | [`olivares edition-switch`](#command-olivares-edition-switch) | Verify local activation credentials and switch or refresh the entitled OS package |
+| [`olivares enterprise`](#command-enterprise) | Turn off Olivares AI Business add-ons left on in this server's data directory |
+| [`olivares enterprise disable`](#command-enterprise-disable) | Turn off Olivares AI Business add-ons in the activation manifest; it turns none on |
 | [`olivares exit-codes`](#command-olivares-exit-codes) | What the exit codes of olivares mean _(hidden)_ |
 | [`olivares files`](#command-olivares-files) | Convert local documents to Markdown |
 | [`olivares files convert`](#command-olivares-files-convert) | Create Markdown beside a document, preserving the original |
@@ -469,6 +471,7 @@ All 447 commands, in alphabetical order.
 | [`olivares identity sso`](#command-olivares-identity-sso) | Report the SSO connection state |
 | [`olivares identity wif`](#command-olivares-identity-wif) | Workload identity federation requires Olivares AI Business _(hidden)_ |
 | [`olivares keys`](#command-olivares-keys) | Inspect signing-key custody |
+| [`olivares keys reset-sealer`](#command-olivares-keys-reset-sealer) | Start over with a new sealer key when the old one is lost (engine stopped) |
 | [`olivares keys reset-store`](#command-olivares-keys-reset-store) | Remove the stored secrets a lost store key sealed (engine stopped) |
 | [`olivares keys rotate-store`](#command-olivares-keys-rotate-store) | Change the key every stored secret is sealed under (engine stopped) |
 | [`olivares keys status`](#command-olivares-keys-status) | Show the key-custody posture (declared vs configured, envelopes, FIPS mode) |
@@ -600,7 +603,7 @@ All 447 commands, in alphabetical order.
 | [`olivares sources plan`](#command-olivares-sources-plan) | Show what a `sources set` with these flags WOULD change; no source is written or opened |
 | [`olivares sources rm`](#command-olivares-sources-rm) | Delete a source from the roster |
 | [`olivares sources set`](#command-olivares-sources-set) | Create or update a source (only the flags you pass are changed on an existing source) |
-| [`olivares sources test`](#command-olivares-sources-test) | Open the source for real to prove it answers, then close it; nothing is wired or written |
+| [`olivares sources test`](#command-olivares-sources-test) | Open the source with its settings, then close it, and say whether it was contacted; nothing is wired or written |
 | [`olivares sources validate`](#command-olivares-sources-validate) | Check a source definition is coherent by itself: offline, no network, no writes |
 | [`olivares status`](#command-olivares-status) | Show whether the engine is up and which parts are configured |
 | [`olivares superadmin`](#command-olivares-superadmin) | Enable/disable internal superadmin accounts (never deletes) |
@@ -615,11 +618,11 @@ All 447 commands, in alphabetical order.
 | [`olivares tokens ls`](#command-olivares-tokens-ls) | List the API tokens the caller may see |
 | [`olivares tokens revoke`](#command-olivares-tokens-revoke) | Revoke an API token |
 | [`olivares tokens rotate`](#command-olivares-tokens-rotate) | Rotate an API token: issue a replacement with the same spec and revoke the old one |
-| [`olivares tool`](#command-olivares-tool) | Install and sign in the agent tools sessions run (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others) |
+| [`olivares tool`](#command-olivares-tool) | Install the AI tools that sessions run, and sign in to them (Claude Code, Antigravity, OpenCode, Codex and others) |
 | [`olivares tool install`](#command-olivares-tool-install) | Install an official or catalog-admitted tool on the engine's host |
 | [`olivares tool login`](#command-olivares-tool-login) | Sign an agent tool in with its own login (Claude, ChatGPT, xAI, Google or OpenCode account) |
 | [`olivares tool ls`](#command-olivares-tool-ls) | List the agent tools on the engine's host and whether each is signed in |
-| [`olivares tool pin`](#command-olivares-tool-pin) | Select a session tool version for a workspace or agent |
+| [`olivares tool pin`](#command-olivares-tool-pin) | Select a session tool version for a workspace, an agent or the organization |
 | [`olivares tool providers`](#command-olivares-tool-providers) | Show each tool's own login: email, plan, usage windows and models |
 | [`olivares tool pull`](#command-olivares-tool-pull) | Download an Ollama or public Hugging Face GGUF model on the engine's host |
 | [`olivares tool rm`](#command-olivares-tool-rm) | Remove an installed tool version when no session uses it |
@@ -665,7 +668,7 @@ All 447 commands, in alphabetical order.
 
 #### Command: olivares
 
-Olivares AI: self-hosted engine for enterprise AI
+Olivares AI: one AI server for several people
 
 ```
 olivares
@@ -787,7 +790,7 @@ Declares no flags of its own; it takes those of [`olivares account`](#command-ol
 Activate a paid edition with one activation key and switch this server in place
 
 ```
-olivares activate
+olivares activate [-]
 ```
 
 | Flag | Type | Default | Description |
@@ -819,9 +822,11 @@ olivares admin address [--port <n>] [--revert-certificate]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--port` | `int` | `0` | save this console port; 0 goes back to the deployment's (8443 by default) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `--revert-certificate` | `bool` | `false` | set an uploaded certificate aside and serve the server's own authority again |
@@ -838,10 +843,12 @@ olivares admin password
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--email` | `string` | none | REQUIRED: the email of the person who needs a password |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `--yes` | `bool` | `false` | confirm setting that person's password and ending their sessions |
 
@@ -855,9 +862,11 @@ olivares admin passwordless
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 
 #### Command: olivares admin recover
 
@@ -870,10 +879,12 @@ olivares admin recover
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--email` | `string` | none | REQUIRED: the email of the person who lost their passkey |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `--yes` | `bool` | `false` | confirm removing that person's passkeys and ending their sessions |
 
@@ -945,7 +956,7 @@ Declares no flags of its own; it takes those of [`olivares agent`](#command-oliv
 
 #### Command: olivares agent profile create
 
-Register a provider profile for homes that already exist on this node
+Register a provider profile on this node
 
 ```
 olivares agent profile create
@@ -955,7 +966,7 @@ olivares agent profile create
 |---|---|---|---|
 | `--auth-source` | `string` | none | provider_account_home (the login saved in the homes) or managed_injection (a credential the engine supplies) |
 | `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
-| `--config-home` | `string` | none | **required**. absolute path of the CLI's configuration home on the engine host |
+| `--config-home` | `string` | none | the CLI's configuration home, an absolute path on the engine host; only an administrator of the organization names it (default: the engine makes and keeps it) |
 | `--driver` | `string` | none | **required**. official CLI this profile launches: claude, codex, grok or opencode |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
 | `--json` | `bool` | `false` | _hidden_. deprecated alias for -o json |
@@ -969,7 +980,7 @@ olivares agent profile create
 | `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
 | `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 | `--tools` | `stringSlice` | `[]` | the built-in tools sessions under this profile may use (repeatable or comma-separated; --tools "" declares NONE). Undeclared launches the tool's default set |
-| `--user-home` | `string` | none | **required**. absolute path of the child's user home on the engine host |
+| `--user-home` | `string` | none | the child's user home, an absolute path on the engine host, named with --config-home (default: the engine makes and keeps it) |
 
 #### Command: olivares agent profile get
 
@@ -1051,7 +1062,7 @@ olivares agent profile update <profile-ref>
 |---|---|---|---|
 | `--auth-source` | `string` | none | provider_account_home, managed_injection, or "" to withdraw the authorization |
 | `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
-| `--egress-host` | `stringSlice` | `[]` | a host those sessions may reach beside their provider, such as github.com (repeatable or comma-separated; --egress-host "" withdraws them all; needs tenant administration) |
+| `--egress-host` | `stringSlice` | `[]` | a host to declare to the session proxy, such as github.com; it does not limit where those sessions can go (repeatable or comma-separated; --egress-host "" withdraws them all; needs tenant administration) |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
 | `--json` | `bool` | `false` | _hidden_. deprecated alias for -o json |
 | `--name` | `string` | none | your own label for this profile |
@@ -1831,19 +1842,36 @@ olivares airgap bundle
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--apt-gpg` | `string` | none | APT repository GPG public key file to bind in trust/apt-gpg.asc |
 | `--channel` | `string` | `stable` | release channel (stable, security, lts) |
 | `--chart` | `string` | none | Helm chart path or .tgz |
+| `--chart-prov` | `string` | none | optional Helm GPG provenance file (.prov) |
+| `--chart-sig` | `string` | none | detached cosign signature for Helm chart (default &lt;chart&gt;.sig) |
+| `--collector-image` | `stringArray` | `[]` | collector OCI image reference (repeatable) |
+| `--cosign-pubkey` | `string` | none | cosign public key file to bind in trust/cosign.pub |
+| `--deb-dir` | `string` | none | local DEB repository directory (Release + *.deb) |
+| `--edition` | `string` | `enterprise` | kit edition (enterprise, business, community) |
 | `--expires-in` | `duration` | `2160h0m0s` | anti-freeze kit expiry window |
 | `--fips-image` | `stringArray` | `[]` | FIPS OCI image reference (repeatable) |
+| `--force` | `bool` | `false` | replace existing non-empty --out |
 | `--image` | `stringArray` | `[]` | standard OCI image reference (repeatable) |
+| `--license-key-epoch` | `int64` | `0` | minimum accepted license key epoch |
+| `--min-version` | `string` | none | minimum installed version for anti-rollback |
 | `--ota-dir` | `string` | none | local OTA artifacts directory |
 | `--out` | `string` | none | output kit path (.tar.zst, .tar.gz, or directory) |
 | `--packages-dir` | `string` | none | local RPM/DEB packages directory |
+| `--provenance-dir` | `string` | none | SLSA provenance artifacts directory |
+| `--revoke-holder` | `stringArray` | `[]` | license holder to revoke in offline CRL (repeatable) |
+| `--revoke-serial` | `stringArray` | `[]` | license serial to revoke in offline CRL (repeatable) |
+| `--rpm-dir` | `string` | none | local RPM repository directory (repodata/repomd.xml + *.rpm) |
+| `--rpm-gpg` | `string` | none | RPM repository GPG public key file to bind in trust/rpm-gpg.asc |
+| `--sbom-dir` | `string` | none | SBOM artifacts directory |
 | `--set` | `string` | none | entitled set slug |
 | `--sign-key` | `string` | none | Ed25519 OTA signing key (base64 or @file) |
 | `--stig-image` | `stringArray` | `[]` | STIG OCI image reference (repeatable) |
 | `--tools-dir` | `string` | none | pinned AI tool tarballs directory |
 | `--version` | `string` | none | release version (X.Y.Z) |
+| `--vex-dir` | `string` | none | OpenVEX artifacts directory |
 
 #### Command: olivares airgap import
 
@@ -1855,11 +1883,19 @@ olivares airgap import
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--allow-downgrade` | `bool` | `false` | permit importing a kit older than installed-kit.json |
 | `--apply` | `bool` | `false` | apply binary upgrade after staging |
 | `--bundle` | `string` | none | path to Air-Gap Kit v1 |
+| `--cosign-pubkey` | `string` | none | optional external cosign public key file |
 | `--data-dir` | `string` | none | service data directory |
 | `--dry-run` | `bool` | `false` | verify and plan without mutating host state |
+| `--installed-version` | `string` | none | optional installed version to check against kit min_version |
+| `--license` | `string` | none | path to local offline Olivares AI Enterprise license.key |
 | `--pubkey` | `string` | none | Ed25519 OTA public key (base64 or @file) |
+| `--repo-dir` | `string` | none | root-owned local package repository directory |
+| `--require-fips` | `bool` | `false` | fail unless the kit contains a FIPS OCI image variant |
+| `--require-stig` | `bool` | `false` | fail unless the kit contains a STIG OCI image variant |
+| `--require-tools` | `bool` | `false` | fail unless the kit contains verified AI tool tarballs |
 | `--switch-edition` | `bool` | `false` | run offline Server edition switch after staging |
 | `--yes` | `bool` | `false` | skip confirmation prompt |
 
@@ -1885,9 +1921,11 @@ olivares airgap lease install
 |---|---|---|---|
 | `--allow-software-anchor` | `bool` | `false` | permit courier_counter anchor when authorized by contract |
 | `--data-dir` | `string` | none | Olivares data directory |
+| `--file` | `string` | none | alias for --lease: path to signed offline lease file ('-' for stdin) |
 | `--lease` | `string` | none | path to signed offline lease file ('-' for stdin) |
 | `--pkcs11-key-id` | `string` | none | Key identifier inside the PKCS#11 HSM |
 | `--pkcs11-socket` | `string` | none | Unix socket path for the PKCS#11 HSM agent |
+| `--tpm-ak-handle` | `string` | none | TPM 2.0 persistent Attestation Key handle |
 | `--tpm-device` | `string` | `/dev/tpmrm0` | TPM 2.0 resource manager device path |
 | `--tpm-nv-index` | `string` | none | TPM 2.0 NV monotonic counter index |
 
@@ -1906,6 +1944,7 @@ olivares airgap lease request
 | `--out` | `string` | `-` | output path for the challenge JSON |
 | `--pkcs11-key-id` | `string` | none | Key identifier inside the PKCS#11 HSM |
 | `--pkcs11-socket` | `string` | none | Unix socket path for the PKCS#11 HSM agent |
+| `--tpm-ak-handle` | `string` | none | TPM 2.0 persistent Attestation Key handle |
 | `--tpm-device` | `string` | `/dev/tpmrm0` | TPM 2.0 resource manager device path |
 | `--tpm-nv-index` | `string` | none | TPM 2.0 NV monotonic counter index |
 | `--validity` | `duration` | `2160h0m0s` | requested offline lease validity |
@@ -1921,6 +1960,11 @@ olivares airgap lease status
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--data-dir` | `string` | none | Olivares data directory |
+| `--pkcs11-key-id` | `string` | none | override PKCS#11 HSM key identifier |
+| `--pkcs11-socket` | `string` | none | override PKCS#11 HSM agent Unix socket path |
+| `--tpm-ak-handle` | `string` | none | override TPM 2.0 persistent Attestation Key handle |
+| `--tpm-device` | `string` | none | override TPM 2.0 device path or TCTI spec |
+| `--tpm-nv-index` | `string` | none | override TPM 2.0 NV monotonic counter index |
 
 #### Command: olivares airgap mirror
 
@@ -1934,8 +1978,12 @@ olivares airgap mirror
 |---|---|---|---|
 | `--bundle` | `string` | none | path to Air-Gap Kit v1 |
 | `--cosign-pubkey` | `string` | none | optional external cosign public key file |
+| `--insecure` | `bool` | `false` | allow plain HTTP or self-signed TLS on the private registry |
 | `--pubkey` | `string` | none | Ed25519 OTA public key (base64 or @file) |
 | `--registry` | `string` | none | target private OCI registry host[:port][/prefix] |
+| `--require-fips` | `bool` | `false` | fail unless the kit contains a FIPS OCI image variant |
+| `--require-stig` | `bool` | `false` | fail unless the kit contains a STIG OCI image variant |
+| `--values-out` | `string` | none | optional path to write install-by-digest Helm values YAML |
 
 #### Command: olivares airgap status
 
@@ -2034,9 +2082,11 @@ olivares audit checkpoint
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--tenant` | `string` | none | tenant id (empty = all tenants) |
 
 #### Command: olivares audit export
@@ -2073,6 +2123,7 @@ olivares audit key-transition
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--prior-pubkey` | `string` | none | retired key (raw base64 Ed25519); default: the most recent prior generation in the sealed envelope |
 | `--tenant` | `string` | none | record only this tenant's boundary (default: every tenant + the system chain) |
 | `--yes` | `bool` | `false` | skip the confirmation prompt |
@@ -2111,11 +2162,13 @@ olivares audit recover
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--archive-dir` | `string` | none | optional off-box archive directory that must verify and cover the trusted prefix |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dry-run` | `bool` | `true` | run every deny-closed check and print the plan without appending the recovery marker |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--pubkey` | `stringArray` | `[]` | **required**. required pinned off-box checkpoint public key, repeatable: raw base64 Ed25519 or "&lt;alg&gt;:&lt;base64 DER SPKI&gt;" |
 | `--pubkey-alg` | `string` | none | algorithm of a SINGLE bare --pubkey (compat form, as in 'audit verify') |
 | `--reason` | `string` | none | operator reason recorded in the signed recovery evidence |
@@ -2142,6 +2195,7 @@ olivares audit tree checkpoint
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
@@ -2160,13 +2214,13 @@ olivares audit tree prove
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--checkpoint` | `string` | none | saved checkpoint file (- for stdin) |
+| `--checkpoint` | `string` | none | saved checkpoint file, or - for stdin (required) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--owner-dsn` | `string` | none | PostgreSQL owner DSN, when the application role cannot read the ledger |
-| `--pubkey` | `string` | none | base64 Ed25519 public key that signed the checkpoint |
-| `--seq` | `int64` | `0` | audit sequence number of the event |
+| `--pubkey` | `string` | none | base64 Ed25519 public key that signed the checkpoint (required) |
+| `--seq` | `int64` | `0` | audit sequence number of the event (required) |
 | `--tenant` | `string` | none | tenant id |
 
 #### Command: olivares audit tree verify
@@ -2181,13 +2235,13 @@ olivares audit tree verify
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--checkpoint` | `string` | none | saved checkpoint file (- for stdin) |
+| `--checkpoint` | `string` | none | saved checkpoint file, or - for stdin (required) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--owner-dsn` | `string` | none | PostgreSQL owner DSN, when the application role cannot read the ledger |
 | `--proof` | `string` | none | inclusion proof file from 'tree prove' (offline; no ledger is read) |
-| `--pubkey` | `string` | none | base64 Ed25519 public key that signed the checkpoint |
+| `--pubkey` | `string` | none | base64 Ed25519 public key that signed the checkpoint (required) |
 | `--tenant` | `string` | none | tenant id |
 
 #### Command: olivares audit verify
@@ -2919,7 +2973,7 @@ olivares config tracing set
 
 #### Command: olivares config validate
 
-Validate configured OLIVARES_* environment keys
+Validate configured OLIVARES_* environment keys and the files they name
 
 ```
 olivares config validate
@@ -3193,6 +3247,7 @@ olivares ddil import
 | `--evidence-out` | `string` | none | directory under which carried evidence is extracted read-only |
 | `--json` | `bool` | `false` | _hidden_. deprecated alias for -o json |
 | `--pubkey` | `string` | none | **required**. pinned raw Ed25519 bundle public key (base64, or @file) |
+| `--source-tenant` | `string` | none | tenant that exported the bundle, when it is another one than --tenant |
 | `--tenant` | `string` | none | tenant that is allowed to receive the bundle (default $OLIVARES_TENANT) |
 
 #### Command: olivares ddil keygen
@@ -3226,7 +3281,7 @@ olivares ddil verify
 Free this server's activation slot so the key can be used on another server
 
 ```
-olivares deactivate
+olivares deactivate [-]
 ```
 
 | Flag | Type | Default | Description |
@@ -3516,7 +3571,7 @@ olivares dr status
 Register the backup disk the scheduled backups write to
 
 ```
-olivares dr target <mountpoint>
+olivares dr target (<mountpoint> | --default)
 ```
 
 | Flag | Type | Default | Description |
@@ -3585,6 +3640,30 @@ olivares edition-switch
 |---|---|---|---|
 | `--data-dir` | `string` | none | data directory of the service (default /var/lib/olivares) |
 | `--from-unit` | `bool` | `false` | _hidden_. invoked by olivares-edition-switch.service |
+
+<h4 id="command-enterprise">Command: olivares enterprise</h4>
+
+Turn off Olivares AI Business add-ons left on in this server's data directory
+
+```
+olivares enterprise
+```
+
+Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
+
+<h4 id="command-enterprise-disable">Command: olivares enterprise disable</h4>
+
+Turn off Olivares AI Business add-ons in the activation manifest; it turns none on
+
+```
+olivares enterprise disable <add-on|full>...
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--actor` | `string` | none | who the audit record names (default: current user@host) |
+| `--data-dir` | `string` | none | the engine's data directory (default: the platform's) |
+| `-y`, `--yes` | `bool` | `false` | disable without the confirmation prompt |
 
 #### Command: olivares exit-codes
 
@@ -3820,6 +3899,7 @@ olivares gitpublish push <target-id>
 | `--expected-old` | `string` | none | the branch's expected current sha; empty leases an absent branch |
 | `--operation-id` | `string` | none | caller-chosen id of this publication request; the same id re-sent returns the recorded intent |
 | `--ref` | `string` | none | full ref to push, refs/heads/&lt;branch&gt; under the target's push prefix |
+| `--session-run` | `string` | none | id of the session run whose folder holds the commit |
 | `--tree` | `string` | none | the commit's tree sha, checked in the server repository |
 
 #### Command: olivares gitpublish targets
@@ -4438,8 +4518,8 @@ olivares hookpep dry-run
 |---|---|---|---|
 | `--engine` | `string` | `cedar` | policy engine: cedar or opa |
 | `--file` | `string` | none | policy source file ('-' reads stdin) |
-| `--request` | `string` | none | inline example-request JSON: principal{kind,id}, permission, resource{kind,id,sensitivity}, optional tenant |
-| `--request-file` | `string` | none | file with the example-request JSON: principal{kind,id}, permission, resource{kind,id,sensitivity}, optional tenant ('-' reads stdin) |
+| `--request` | `string` | none | inline example-request JSON: principal{kind,id}, permission, resource{kind,id,extra}, optional tenant |
+| `--request-file` | `string` | none | file with the example-request JSON: principal{kind,id}, permission, resource{kind,id,extra}, optional tenant ('-' reads stdin) |
 | `--source` | `string` | none | inline policy source |
 
 #### Command: olivares hookpep explain
@@ -4454,8 +4534,8 @@ olivares hookpep explain
 |---|---|---|---|
 | `--engine` | `string` | `cedar` | policy engine: cedar or opa |
 | `--file` | `string` | none | policy source file ('-' reads stdin) |
-| `--request` | `string` | none | inline example-request JSON: principal{kind,id}, permission, resource{kind,id,sensitivity}, optional tenant |
-| `--request-file` | `string` | none | file with the example-request JSON: principal{kind,id}, permission, resource{kind,id,sensitivity}, optional tenant ('-' reads stdin) |
+| `--request` | `string` | none | inline example-request JSON: principal{kind,id}, permission, resource{kind,id,extra}, optional tenant |
+| `--request-file` | `string` | none | file with the example-request JSON: principal{kind,id}, permission, resource{kind,id,extra}, optional tenant ('-' reads stdin) |
 | `--source` | `string` | none | inline policy source |
 
 #### Command: olivares hookpep publish
@@ -4686,6 +4766,26 @@ olivares keys
 
 Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
 
+#### Command: olivares keys reset-sealer
+
+Start over with a new sealer key when the old one is lost (engine stopped)
+
+```
+olivares keys reset-sealer
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
+| `--confirm-lost-key` | `bool` | `false` | REQUIRED: the key is lost and no backup holds it; start over with a new one, which cannot be undone |
+| `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
+| `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--key` | `string` | none | REQUIRED: the sealer whose key is lost: totp, sso or eventing |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
+| `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
+
 #### Command: olivares keys reset-store
 
 Remove the stored secrets a lost store key sealed (engine stopped)
@@ -4697,10 +4797,12 @@ olivares keys reset-store
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--confirm-lost-key` | `bool` | `false` | REQUIRED: the store's key is lost; remove every stored secret it sealed, which cannot be undone |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
 #### Command: olivares keys rotate-store
@@ -4715,6 +4817,7 @@ olivares keys rotate-store
 |---|---|---|---|
 | `--abandon` | `bool` | `false` | give up an interrupted rotation: remove the new key and keep the old one, only when no stored secret was sealed with the new key |
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--backup` | `string` | none | the bundle 'olivares dr backup' wrote for this server right before this rotation; checked, stated in the output and named in the record |
 | `--confirm-every-node-gets-the-next-key` | `bool` | `false` | key from OLIVARES_SECRET_STORE_KEY only: seal the stored secrets again now; every node must get the key in --next-key-file before it starts, or it opens no stored secret |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
@@ -4722,6 +4825,7 @@ olivares keys rotate-store
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--kek-key-file` | `string` | none | file holding a raw/base64 32-byte key-encryption key (the KMS-unwrapped path); or $OLIVARES_DR_KEK_FILE |
 | `--next-key-file` | `string` | none | key from OLIVARES_SECRET_STORE_KEY only: the file the new key is written to (created with mode 0600) and then read from |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--passphrase-file` | `string` | none | file holding the backup passphrase (Argon2id-derived KEK); or $OLIVARES_DR_PASSPHRASE_FILE |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
@@ -4843,7 +4947,7 @@ olivares license connect reactivate
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--license-id` | `string` | none | license id shown in the customer portal |
 | `--parent` | `string` | none | staging only: the production deployment id it belongs to |
-| `--provider` | `string` | `dodo` | commerce provider of the purchase |
+| `--provider` | `string` | `dodo` | commerce provider the purchase is recorded under; keep the default, even for a purchase paid through Stripe |
 | `--purpose` | `string` | `production` | production \| staging |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
 
@@ -4869,7 +4973,7 @@ olivares license connect recover
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--license-id` | `string` | none | license id shown in the customer portal |
 | `--parent` | `string` | none | staging only: the production deployment id it belongs to |
-| `--provider` | `string` | `dodo` | commerce provider of the purchase |
+| `--provider` | `string` | `dodo` | commerce provider the purchase is recorded under; keep the default, even for a purchase paid through Stripe |
 | `--purpose` | `string` | `production` | production \| staging |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
 
@@ -4924,7 +5028,7 @@ olivares license connect start
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--license-id` | `string` | none | license id shown in the customer portal |
 | `--parent` | `string` | none | staging only: the production deployment id it belongs to |
-| `--provider` | `string` | `dodo` | commerce provider of the purchase |
+| `--provider` | `string` | `dodo` | commerce provider the purchase is recorded under; keep the default, even for a purchase paid through Stripe |
 | `--purpose` | `string` | `production` | production \| staging |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
 
@@ -5693,7 +5797,7 @@ olivares provider add
 | `--default-model` | `string` | none | model for new sessions (empty clears; omission lets the first successful test choose) |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
 | `--key-env` | `string` | none | read the credential from this environment variable instead of stdin (never pass the key as a flag value) |
-| `--kind` | `string` | none | anthropic \| openai \| xai \| gemini \| openai_compatible (default: the preset's, else openai_compatible with --base-url, else from the key) |
+| `--kind` | `string` | none | anthropic \| openai \| xai \| gemini \| openai_compatible \| ollama (default: the preset's, else openai_compatible with --base-url, else from the key) |
 | `--name` | `string` | none | your own name for this credential; it is what a picker shows (default: the kind's name) |
 | `--no-test` | `bool` | `false` | add the key without testing it |
 | `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
@@ -5889,7 +5993,8 @@ olivares readyz
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ca-cert` | `string` | none | PEM trust anchor for HTTPS (Compose: &lt;data-dir&gt;/tls.crt) |
+| `--ca-cert` | `string` | none | PEM trust anchor for HTTPS (default: the certificate this host's engine serves) |
+| `--data-dir` | `string` | none | probe the engine this data directory recorded, over TLS or plain HTTP as it serves and whatever the active context names (the image's health check) |
 | `--server` | `string` | `https://127.0.0.1:8443` | local numeric-loopback HTTP(S) origin (default: the active context's engine when it runs on this host, else the engine this host recorded) |
 | `--timeout` | `duration` | `3s` | whole-probe deadline |
 
@@ -6095,6 +6200,7 @@ olivares secrets grants register <env/name>
 | `--env` | `string` | none | the environment variable the secret declares |
 | `--host` | `string` | none | the one HTTPS address where the secret is used: https://&lt;host&gt; or https://&lt;host&gt;:&lt;port&gt; |
 | `--label` | `string` | none | what the secret is for, in words a person reads wherever it is listed (never the value); omit to keep the stored one |
+| `--value-file` | `string` | none | enter the secret's value first, read from a file, or - for stdin; omit to keep the stored one |
 
 #### Command: olivares secrets grants rm
 
@@ -6151,11 +6257,13 @@ olivares secrets put
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--description` | `string` | none | optional non-secret note |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--name` | `string` | none | **required**. secret name (referenced as store:&lt;name&gt;) |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `--value` | `string` | none | secret value (prefer --value-file to keep it out of shell history) |
 | `--value-file` | `string` | none | read the value from a file, or - for stdin |
@@ -6173,10 +6281,12 @@ Aliases: `delete`, `remove`
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--name` | `string` | none | **required**. secret name |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `-y`, `--yes` | `bool` | `false` | proceed without the confirmation prompt (required in a non-interactive session) |
 
@@ -6191,10 +6301,12 @@ olivares secrets rotate
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--name` | `string` | none | **required**. secret name |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `--value` | `string` | none | new secret value (prefer --value-file) |
 | `--value-file` | `string` | none | read the new value from a file, or - for stdin |
@@ -6245,7 +6357,7 @@ olivares serve
 | `--grpc-client-ca` | `string` | none | PEM bundle of CAs authorized to issue collector client certs; when set, the gRPC server requires mutual TLS (verified client cert) for collector→core (docs/SECURITY-HARDENING.md §1/§3) |
 | `--grpc-listen` | `string` | `:8444` | gRPC listen address. The default :8444 is EVERY interface, like --listen; bind 127.0.0.1:8444 to restrict it |
 | `--insecure` | `bool` | `false` | serve plaintext HTTP/gRPC (DANGEROUS; localhost dev only). A non-loopback bind is REFUSED unless --insecure-allow-public-bind is also given |
-| `--insecure-allow-public-bind` | `bool` | `false` | with --insecure, allow binding a non-loopback address (DANGEROUS: the console, bearer tokens and the first-boot setup token cross the network in CLEAR TEXT). Only for a deployment where something in front of the engine terminates TLS. Inert without --insecure |
+| `--insecure-allow-public-bind` | `bool` | `false` | with --insecure, allow binding a non-loopback address (DANGEROUS: the console, bearer tokens and the first-boot setup token cross the network in CLEAR TEXT). Only for a deployment where something in front of the engine terminates TLS. Inert without --insecure. In a container, set OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true instead of both flags |
 | `--known-regions` | `stringSlice` | `[]` | comma-separated region codes valid across the whole deployment (e.g. eu,us); a tenant pin must be one of these. The home --region is always included. Only meaningful with --region set |
 | `--license` | `string` | none | path to a commercial license file (informational only) |
 | `--listen` | `string` | `:8443` | HTTP (REST + web) listen address. The default :8443 is EVERY interface (0.0.0.0 and, where the kernel has IPv6, ::); this is a server. Bind 127.0.0.1:8443 to restrict it to this host |
@@ -6988,10 +7100,12 @@ Aliases: `delete`, `remove`
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--name` | `string` | none | **required**. source name |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 | `-y`, `--yes` | `bool` | `false` | proceed without the confirmation prompt (required in a non-interactive session) |
 
@@ -7006,6 +7120,7 @@ olivares sources set
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--config` | `stringArray` | `[]` | connector setting key=value (repeatable); use store:&lt;name&gt; for secrets |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
@@ -7013,6 +7128,7 @@ olivares sources set
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--kind` | `string` | none | first-party connector kind (e.g. vault, claude); omit for a plugin source |
 | `--name` | `string` | none | **required**. source name (the roster key) |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--plugin-bundle` | `string` | none | external plugin Sigstore attestation bundle path |
 | `--plugin-path` | `string` | none | external connector plugin binary path |
 | `--plugin-predicate` | `stringArray` | `[]` | narrow the trust policy's predicate allow-list for this source (repeatable) |
@@ -7023,7 +7139,7 @@ olivares sources set
 
 #### Command: olivares sources test
 
-Open the source for real to prove it answers, then close it; nothing is wired or written
+Open the source with its settings, then close it, and say whether it was contacted; nothing is wired or written
 
 ```
 olivares sources test
@@ -7031,6 +7147,7 @@ olivares sources test
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--config` | `stringArray` | `[]` | connector setting key=value (repeatable); use store:&lt;name&gt; for secrets |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
@@ -7038,6 +7155,7 @@ olivares sources test
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--kind` | `string` | none | first-party connector kind (e.g. vault, claude); omit for a plugin source |
 | `--name` | `string` | none | **required**. source name (the roster key) |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--plugin-bundle` | `string` | none | external plugin Sigstore attestation bundle path |
 | `--plugin-path` | `string` | none | external connector plugin binary path |
 | `--plugin-predicate` | `stringArray` | `[]` | narrow the trust policy's predicate allow-list for this source (repeatable) |
@@ -7112,11 +7230,13 @@ olivares superadmin disable
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--email` | `string` | none | superadmin email (alternative to --id) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--id` | `string` | none | superadmin user id (see 'superadmin status') |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
 #### Command: olivares superadmin enable
@@ -7130,11 +7250,13 @@ olivares superadmin enable
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--email` | `string` | none | superadmin email (alternative to --id) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--id` | `string` | none | superadmin user id (see 'superadmin status') |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
 #### Command: olivares superadmin status
@@ -7147,9 +7269,11 @@ olivares superadmin status
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 
 #### Command: olivares support
 
@@ -7171,6 +7295,7 @@ olivares support bundle
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
 | `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine |
 | `--config` | `string` | `/etc/olivares/olivares.env` | effective systemd env file to redact |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
@@ -7184,6 +7309,7 @@ olivares support bundle
 | `--logs` | `string` | none | engine log file to redact line by line |
 | `--offline` | `bool` | `false` | skip the live GET /status request |
 | `--out` | `string` | none | output tar.gz path (default olivares-support-&lt;UTC timestamp&gt;.tar.gz) |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate |
 | `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL) |
 | `--since` | `string` | `24 hours ago` | journalctl --since value (used with --journal) |
@@ -7280,7 +7406,7 @@ Declares no flags of its own; it takes those of [`olivares tokens`](#command-oli
 
 #### Command: olivares tool
 
-Install and sign in the agent tools sessions run (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others)
+Install the AI tools that sessions run, and sign in to them (Claude Code, Antigravity, OpenCode, Codex and others)
 
 ```
 olivares tool
@@ -7358,7 +7484,7 @@ Aliases: `list`, `status`
 
 #### Command: olivares tool pin
 
-Select a session tool version for a workspace or agent
+Select a session tool version for a workspace, an agent or the organization
 
 ```
 olivares tool pin <tool> --workspace <ref> --version <version>
@@ -7370,6 +7496,7 @@ olivares tool pin <tool> --workspace <ref> --version <version>
 | `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
 | `--clear` | `bool` | `false` | clear this version selection |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--organization` | `bool` | `false` | every session of this organization that no workspace or agent selection covers |
 | `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
 | `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
 | `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
@@ -7934,7 +8061,9 @@ Print the olivares version, build metadata and FIPS 140-3 mode
 olivares version
 ```
 
-Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | data directory of the server whose edition and license to name (default $OLIVARES_DATA_DIR, else this account's, else /var/lib/olivares) |
 
 #### Command: olivares webui-files
 

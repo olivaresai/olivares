@@ -17,6 +17,7 @@ import { toast } from '@/components/ui/toaster'
 import { isLiveRun, runLabel } from '@/features/sessions/provenance'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import { useTenantStore } from '@/stores/tenant'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { toolName } from '@/lib/api/sessions/engine-tools'
@@ -51,6 +52,21 @@ export function passageNotesText(
   ].join('\n\n')
 }
 
+/** The notes a reload finds kept; anything else under their address is none. */
+function parseNotes(text: string): PassageNote[] {
+  try {
+    const all: unknown = JSON.parse(text || '[]')
+    return Array.isArray(all)
+      ? all.filter(
+          (n): n is PassageNote =>
+            typeof n?.passage === 'string' && typeof n?.note === 'string',
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
 export function PassageNotes({
   workspace,
   path,
@@ -76,7 +92,13 @@ export function PassageNotes({
   const { can } = useAuth()
   const allowed = can('sessions:run:write')
   const tenant = useTenantStore((s) => s.activeTenant)
-  const [notes, setNotes] = useState<PassageNote[]>([])
+  const kept = useKeptForm(
+    `passage-notes:${workspace?.workspace_ref ?? to?.run_ref ?? ''}:${path}`,
+  )
+  // The notes already kept, in the list a person sees, until the session takes them.
+  const [notes, setNotes] = useState<PassageNote[]>(() =>
+    parseNotes(kept.field('list').read()),
+  )
   const [passage, setPassage] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [hint, setHint] = useState(false)
@@ -108,6 +130,7 @@ export function PassageNotes({
       sendTurn(sent.run, sent.text, { tenant: sent.tenant }),
     // Cleared only once the session took them: a refusal leaves them to send again.
     onSuccess: () => {
+      kept.forget()
       setNotes([])
       toast.success(t('browser.notes.sent'))
     },
@@ -178,7 +201,10 @@ export function PassageNotes({
           onSubmit={(e) => {
             e.preventDefault()
             if (!note.trim()) return
-            setNotes((all) => [...all, { passage: draft, note }])
+            const all = [...notes, { passage: draft, note }]
+            kept.forget()
+            kept.field('list').write(JSON.stringify(all))
+            setNotes(all)
             closeDraft()
           }}
         >
@@ -189,6 +215,7 @@ export function PassageNotes({
             {t('browser.notes.note')}
           </label>
           <Textarea
+            kept={kept.field('note')}
             id={noteId}
             rows={2}
             value={note}

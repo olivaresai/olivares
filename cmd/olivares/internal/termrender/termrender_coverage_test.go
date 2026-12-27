@@ -81,6 +81,21 @@ func TestSafeStripsControlAndEscapeSequences(t *testing.T) {
 			in:   "caf\u00e9\x1b[32m✓\x1b[0m\x00",
 			want: "caf\u00e9✓",
 		},
+		{
+			name: "strips bidirectional controls and line separators",
+			in:   "a\u061cb\u200ec\u200fd\u202ee\u2066f\u2069g\u2028h\u2029i",
+			want: "abcdefghi",
+		},
+		{
+			name: "keeps the joiners that spell a name",
+			in:   "a\u200cb\u200dc\u202e",
+			want: "a\u200cb\u200dc",
+		},
+		{
+			name: "replaces a byte that is not UTF-8",
+			in:   "x\x9by",
+			want: "x\ufffdy",
+		},
 	}
 
 	for _, tc := range cases {
@@ -89,6 +104,25 @@ func TestSafeStripsControlAndEscapeSequences(t *testing.T) {
 				t.Errorf("Safe(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+// Visible removes nothing: what a terminal would act on is written as its escape.
+func TestVisibleWritesWhatATerminalActsOnAsItsEscape(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"plain text, newline and tab", "caf\u00e9 ✓\n\tdone", "caf\u00e9 ✓\n\tdone"},
+		{"C0 controls and DEL", "a\x00b\x07c\rd\x7fe", `a\x00b\ac\rd\x7fe`},
+		{"an escape sequence", "\x1b[2Jgone\x1b]52;c;eA==\x07", `\x1b[2Jgone\x1b]52;c;eA==\a`},
+		{"C1 controls", "a\u009b31mb", `a\u009b31mb`},
+		{"bidirectional controls", "a\u061cb\u200ec\u202ed\u2066e", `a\u061cb\u200ec\u202ed\u2066e`},
+		{"line separators", "a\u2028b\u2029c", `a\u2028b\u2029c`},
+		{"bytes that are not UTF-8", "x\x9by\xff", `x\x9by\xff`},
+		{"a replacement character that was there", "a\ufffdb", "a\ufffdb"},
+		{"joiners that spell a name", "a\u200cb\u200dc", "a\u200cb\u200dc"},
+	} {
+		if got := Visible(tc.in); got != tc.want {
+			t.Errorf("%s: Visible(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
 	}
 }
 

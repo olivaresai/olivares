@@ -49,7 +49,10 @@ var wholeMatchPatterns = []secretPattern{
 	{"slack-token", regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`)},
 	{"google-api-key", regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35}`)},
 	{"anthropic-key", regexp.MustCompile(`sk-ant-[0-9A-Za-z_-]{20,}`)},
-	{"openai-key", regexp.MustCompile(`sk-[0-9A-Za-z]{20,}`)},
+	// A key of a project, a service account or an administrator has hyphens and underscores in
+	// its random part; T3BlbkFJ is OpenAI's mark inside a key of any kind. Every form ends where
+	// the characters of a key end, or a long text would be read again for each match.
+	{"openai-key", regexp.MustCompile(`sk-(?:[0-9A-Za-z_-]{16,}T3BlbkFJ[0-9A-Za-z_-]{16,}|[0-9A-Za-z]{20}[0-9A-Za-z_-]*|(?:proj|svcacct|admin)-[0-9a-z_-]*[A-Z][0-9A-Za-z_-]{39,})`)},
 	{"jwt", regexp.MustCompile(`eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}`)},
 	{"private-key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----`)},
 	{"bearer-token", regexp.MustCompile(`(?i)bearer\s+[0-9A-Za-z._~+/=-]{8,}`)},

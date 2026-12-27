@@ -74,20 +74,28 @@ func bootStubSessionEngineAs(t *testing.T, serve, dormant bool, selectModules ..
 // engine's data directory, or a PostgreSQL database (its DSN, AdminDSN and OwnerDSN).
 func bootStubSessionEngineOn(t *testing.T, db store.Config, serve, dormant bool, selectModules ...string) stubSessionEngine {
 	t.Helper()
+	return bootStubSessionEngineIn(t, t.TempDir(), "", db, serve, dormant, selectModules...)
+}
+
+// bootStubSessionEngineIn boots on the data directory dir. An empty tenant sets the engine up
+// (first start); a tenant names the organization of a directory this harness already set up,
+// which the engine reopens: the administrator only signs in again.
+func bootStubSessionEngineIn(t *testing.T, dir, reopened string, db store.Config, serve, dormant bool, selectModules ...string) stubSessionEngine {
+	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is not installed")
 	}
-	folder, home, engineHome, dir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	folder, home, engineHome := t.TempDir(), t.TempDir(), t.TempDir()
 	for _, name := range []string{"OLIVARES_SOURCES_CONFIG", "OLIVARES_AGENT_GATEWAY_CONFIG", "OLIVARES_HOOK_PEP_CONFIG", "OLIVARES_COMMUNICATION_ACTIVATION", envSessionTokenFile, envSessionRuntimeWIF} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HOME", engineHome)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(engineHome, ".config"))
 	agent := filepath.Join(folder, "agent.py")
-	stub := "#!" + python + "\nimport json, sys\n" +
+	stub := "#!" + python + "\nimport json, sys\n" + claudeStandInTurns +
 		"print(json.dumps({'type':'system','subtype':'init','session_id':'dormant-stub'}), flush=True)\n" +
-		"for line in sys.stdin:\n" +
+		"for line in turns():\n" +
 		"    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'ok','session_id':'dormant-stub'}), flush=True)\n"
 	if err := os.WriteFile(agent, []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
@@ -136,6 +144,12 @@ func bootStubSessionEngineOn(t *testing.T, db store.Config, serve, dormant bool,
 		}
 		chosenOwnPasswordAfter(t, eng.store, method, path, code, []byte(raw))
 		return result
+	}
+	if reopened != "" {
+		login := do("POST", "/v1/auth/login", map[string]any{"email": "dormant@olivares.ai", "password": "fixture-password-2026!"}, http.StatusOK)
+		admin, _ = login["token"].(string)
+		tenant = reopened
+		return stubSessionEngine{eng: eng, do: do, tenant: tenant, folder: folder, home: home}
 	}
 	setup, _, err := eng.setupTok.Ensure()
 	if err != nil {

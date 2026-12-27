@@ -75,17 +75,23 @@ func newToolRemoveCmd() *cobra.Command {
 func newToolPinCmd() *cobra.Command {
 	var cfg agentClientConfig
 	var version, workspace, agent string
-	var clearAll bool
+	var organization, clearAll bool
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "delete"},
 		Use:         "pin <tool> --workspace <ref> --version <version>",
-		Short:       "Select a session tool version for a workspace or agent",
-		Long:        "Select an installed version for this organization's workspace or agent.\nAn agent selection takes precedence. Use --clear to return to the default.",
-		Example:     "  olivares tool pin codex --workspace default --version 0.134.0\n  olivares tool pin codex --agent my-agent --version 0.134.0\n  olivares tool pin codex --workspace default --clear",
-		Args:        cobra.ExactArgs(1),
+		Short:       "Select a session tool version for a workspace, an agent or the organization",
+		Long: "Select an installed version for a workspace or an agent of this organization, or for\n" +
+			"the whole organization: the sessions that no other selection covers, also those with no\n" +
+			"workspace. An agent selection takes precedence over a workspace's, and both over the\n" +
+			"organization's. Use --clear to return to the default.",
+		Example: "  olivares tool pin codex --workspace <workspace-ref> --version 0.134.0\n  olivares tool pin codex --agent <agent-id> --version 0.134.0\n  olivares tool pin codex --organization --version 0.134.0\n  olivares tool pin codex --workspace <workspace-ref> --clear",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if workspace == "" && agent == "" {
-				return fmt.Errorf("choose --workspace or --agent")
+			if workspace == "" && agent == "" && !organization {
+				return fmt.Errorf("choose --workspace, --agent or --organization")
+			}
+			if organization && (workspace != "" || agent != "") {
+				return fmt.Errorf("choose --organization alone, or a workspace or agent")
 			}
 			if (!clearAll && version == "") || (clearAll && version != "") {
 				return fmt.Errorf("choose --version or --clear")
@@ -100,6 +106,9 @@ func newToolPinCmd() *cobra.Command {
 			if agent != "" {
 				body["agent_ref"] = agent
 			}
+			if organization {
+				body["organization"] = true
+			}
 			status, b, err := cfg.do(cmd.Context(), "PUT", agentToolsPath+"/pins", body, http.StatusOK)
 			if err != nil {
 				return err
@@ -113,6 +122,7 @@ func newToolPinCmd() *cobra.Command {
 	cfg.addFlags(cmd)
 	cmd.Flags().StringVar(&workspace, "workspace", "", "registered session workspace reference")
 	cmd.Flags().StringVar(&agent, "agent", "", "agent ID in this organization")
+	cmd.Flags().BoolVar(&organization, "organization", false, "every session of this organization that no workspace or agent selection covers")
 	cmd.Flags().StringVar(&version, "version", "", "exact installed version for new and resumed sessions")
 	cmd.Flags().BoolVar(&clearAll, "clear", false, "clear this version selection")
 	return cmd
@@ -124,7 +134,7 @@ func doctorToolVersionOverrides(getenv func(string) string) []doctorCheck {
 		if facts.RuntimeBinEnv == "" || strings.TrimSpace(getenv(facts.RuntimeBinEnv)) == "" {
 			continue
 		}
-		checks = append(checks, doctorCheck{Name: "tool-version-override-" + facts.Key, Status: "warn", Detail: facts.RuntimeBinEnv + " overrides stored workspace and agent tool versions.", Remediation: "Unset " + facts.RuntimeBinEnv + " to use the version selected in AI tools."})
+		checks = append(checks, doctorCheck{Name: "tool-version-override-" + facts.Key, Status: "warn", Detail: facts.RuntimeBinEnv + " overrides the tool versions stored for workspaces, agents and the organization.", Remediation: "Unset " + facts.RuntimeBinEnv + " to use the version selected in AI tools."})
 	}
 	return checks
 }

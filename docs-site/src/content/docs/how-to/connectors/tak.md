@@ -67,6 +67,8 @@ it did not authenticate. `server_url` must be `https`.
 }
 ```
 
+Remove the `//` comments before you save the file: JSON has no comments, and the engine does not start with a file it cannot read.
+
 ## 2. Ingest: receive CoT over UDP and TCP
 
 Enable a listener and the connector receives CoT: one message per **UDP**
@@ -85,7 +87,7 @@ consumer, it does not dial the server to pull.
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

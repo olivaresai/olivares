@@ -122,6 +122,9 @@
   "Health, SLA & uptime": {
     "ru": "Состояние, SLA и доступность"
   },
+  "High availability": {
+    "ru": "Высокая доступность"
+  },
   "Limits": {
     "ru": "Ограничения"
   },

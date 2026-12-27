@@ -132,18 +132,12 @@ func TestKeyRefusalsNameOneCauseAndANextStep(t *testing.T) {
 		t.Errorf("the launch guard's refusal = %v, want a next step in a person's words", guard)
 	}
 
-	// Another node: a next step, no engine words.
-	var n *runErr
-	if !errors.As(errHeldKeyOnAnotherNode, &n) || strings.Contains(n.msg, "session proxy") || !strings.Contains(n.msg, "on this server") {
-		t.Errorf("the other-node refusal = %q", n.msg)
-	}
-
-	// The other refusals of another node no longer point at a key from Providers.
+	// A sign-in saved on this server does not reach another node; a key from Providers does.
 	m, _, _, _ := newRuntimeHarness(t)
 	err := m.refuseRemoteInputs(CreateRunParams{RunOn: "node-remote", ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude, AuthSource: AuthSourceAccountHome}})
 	var r *runErr
-	if !errors.As(err, &r) || strings.Contains(r.msg, "provider key") {
-		t.Errorf("the account-home refusal on another node = %v, want no pointer to a key from Providers", err)
+	if !errors.As(err, &r) || !strings.Contains(r.msg, "a key from Providers") || !strings.Contains(r.msg, "on this server") {
+		t.Errorf("the account-home refusal on another node = %v, want both next steps", err)
 	}
 }
 

@@ -46,11 +46,16 @@ func TestEveryServerDataEntryRefusesAFolderAlreadyRegisteredAtOrInsideIt(t *test
 // not spell: each with where its names come from. A new one fails the census until it is here.
 var dataDirectoryJoinsOfAnotherName = map[string]string{
 	"cmd/olivares/cmd_dr.go: name":                                 "the store's file, the erasure files and the key files a DR bundle restores: entries already",
-	"cmd/olivares/cmd_dr.go: kr.Name":                              "a key file a DR bundle restores: a base name of the source's own key file (*.key)",
+	"cmd/olivares/cmd_keys_reset_sealer.go: spec.file":             "a sealer key file (sealerKeySpecs, *.key)",
+	"cmd/olivares/doctor_sealer_keys.go: spec.file":                "a sealer key file (sealerKeySpecs, *.key)",
+	"cmd/olivares/sealerkeys.go: spec.file":                        "a sealer key file (sealerKeySpecs, *.key)",
+	"core/dr/custody.go: name":                                     "a marker a restore leaves for the next start (erasure-replay.pending, restored-sessions.pending): entries already",
+	"core/dr/custody.go: k.Name":                                   "a sealer key file (SealerKeyFiles, *.key)",
+	"cmd/olivares/cmd_dr.go: k.Name":                               "a sealer key file a backup looks for before it prunes (SealerKeyFiles, *.key)",
 	"cmd/olivares/dr_files.go: name":                               "a folder of the data directory a backup names among what it leaves out: read from the data directory's own listing, never written",
+	"cmd/olivares/dr_entries.go: name":                             "an entry the census declares a store in, which a restore names when the bundle does not carry it: the edition's own entry already (OutsidePresence.SQLiteEntry), never written",
 	"cmd/olivares/dr_license.go: name":                             "the license custody files a DR backup seals and a restore writes (dr.LicenseCustodyNames): entries already",
 	"cmd/olivares/dr_license.go: filepath.FromSlash(name)":         "a file of the server's connection to the license service a DR restore writes under dr.LicenseConnectDir (connect): entry already",
-	"cmd/olivares/dr_restore_plan.go: name":                        "the erasure tombstone and key files measured before an in-place restore: entries already",
 	"cmd/olivares/dr_restore_undo.go: e.Name()":                    "entries of the data directory read before a restore or undone after a failed restore (*.pre-restore-* or entries written by the restore): entries already",
 	"cmd/olivares/dr_restore_undo.go: orig":                        "an entry of the data directory put back from its *.pre-restore-<ts> copy after a failed restore: read from the data directory's own listing",
 	"cmd/olivares/dr_restore_undo.go: name":                        "a top-level regular file of the data directory read before a restore and put back after a failed restore: read from the data directory's own listing",
@@ -257,9 +262,10 @@ func TestEveryNameTheEngineKeepsInTheDataDirectoryIsAServerDataEntry(t *testing.
 			t.Fatal(err)
 		}
 		for _, m := range under.FindAllStringSubmatch(string(src), -1) {
-			name := strings.ReplaceAll(m[1], `\`, "")
+			// A path that ends a sentence of a changelog has its full stop behind it.
+			name := strings.TrimRight(strings.ReplaceAll(m[1], `\`, ""), ".")
 			found++
-			if name != folderHome && name != "." && !isServerDataEntry(name) {
+			if name != folderHome && name != "" && !isServerDataEntry(name) {
 				rel, _ := filepath.Rel(root, path)
 				t.Errorf("%s keeps %q in the data directory, and serverDataEntries does not protect it: add it", rel, name)
 			}

@@ -3,7 +3,10 @@
 
 package siemsink
 
-import "time"
+import (
+	"net/http"
+	"time"
+)
 
 // Kind selects the destination control tower's wire protocol. The zero value is
 // the empty string, which is NOT a valid sink — a caller resolves a concrete kind
@@ -21,9 +24,9 @@ const (
 	KindSplunkHEC Kind = "splunk_hec"
 	// KindSentinelDCR is the Microsoft Sentinel / Azure Monitor Logs Ingestion API
 	// (Data Collection Rule endpoint): a JSON array POSTed to the DCR stream path
-	// with an Entra bearer token. The bearer is operator-supplied (this package
-	// does NOT mint client-credentials tokens — that refresh loop is a documented
-	// follow-up); a static/sidecar-minted token is the supported path.
+	// with an Entra bearer token: the credential itself, or, with the options
+	// tenant_id and client_id, one that the application's client secret asks for
+	// and that is renewed before it ends.
 	KindSentinelDCR Kind = "sentinel_dcr"
 	// KindDatadog is the Datadog Logs Intake API v2 (POST /api/v2/logs): a
 	// one-element array of log objects, auth "DD-API-KEY: <key>".
@@ -63,12 +66,16 @@ type Event struct {
 // Sink is the resolved destination for one delivery: the kind, the base endpoint,
 // the opened credential (token/api-key/bearer — held only long enough to stamp the
 // header) and the non-secret routing options (index, sourcetype, host, source,
-// dcr_immutable_id, stream, service, region).
+// dcr_immutable_id, stream, tenant_id, client_id, service, region). Ref names the
+// destination, so that its sign-in serves its later deliveries, and Client sends the
+// request for that sign-in; only a sink that signs in needs them.
 type Sink struct {
 	Kind     Kind
 	Endpoint string
 	Cred     string
 	Opts     map[string]string
+	Ref      string
+	Client   *http.Client
 }
 
 // Request is the HTTP request the durable engine will POST. The engine owns the

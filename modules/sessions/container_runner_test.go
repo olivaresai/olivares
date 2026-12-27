@@ -1094,13 +1094,22 @@ func passwdMount(argv []string) (string, bool) {
 
 // A bound container session has the runtime's own network, the organisation's network
 // routed as the runtime routes a container, and never the host's (--network=host); an offline one
-// (a stopped session's own Git) has none.
+// (a stopped session's own Git) has none, nor has a program held to its listed hosts.
 func TestContainerRunner_BoundNetworkNeverSharesHost(t *testing.T) {
+	provider := []string{"http://127.0.0.1:11434"}
 	for _, runtime := range []string{"podman", "docker"} {
-		for _, offline := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/offline=%v", runtime, offline), func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			policy egress.Policy
+			none   bool
+		}{
+			{"bound", egress.Policy{Providers: provider}, false},
+			{"offline", egress.Policy{Providers: provider, Offline: true}, true},
+			{"held to its listed hosts", egress.Policy{Providers: provider, ListedOnly: true}, true},
+		} {
+			t.Run(runtime+"/"+tc.name, func(t *testing.T) {
 				spec := containerSpec(t)
-				spec.NetworkPolicy = &egress.Policy{Providers: []string{"http://127.0.0.1:11434"}, Offline: offline}
+				spec.NetworkPolicy = &tc.policy
 				spec.Env = append(spec.Env, EnvVar{Name: "ANTHROPIC_BASE_URL", Value: "http://127.0.0.1:11434"})
 				args, err := newContainerRunner(ContainerRuntime{Path: runtime, Image: "test"}).runArgs(spec, "test", nil, nil)
 				if err != nil {
@@ -1109,8 +1118,8 @@ func TestContainerRunner_BoundNetworkNeverSharesHost(t *testing.T) {
 				if indexOf(args, "--network=host") >= 0 {
 					t.Fatalf("bound container shares the host's network: %v", args)
 				}
-				if got := indexOf(args, "--network=none") >= 0; got != offline {
-					t.Fatalf("--network=none = %v, want %v (offline %v): %v", got, offline, offline, args)
+				if got := indexOf(args, "--network=none") >= 0; got != tc.none {
+					t.Fatalf("--network=none = %v, want %v: %v", got, tc.none, args)
 				}
 			})
 		}

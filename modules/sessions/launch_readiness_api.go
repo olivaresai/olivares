@@ -109,11 +109,12 @@ func (m *Module) handleProfileLaunchReadiness(w http.ResponseWriter, r *http.Req
 		writeReadinessErr(w, r, err)
 		return
 	}
-	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
+	ctx, err := m.readableProfile(r.Context(), mc, chi.URLParam(r, "ref"))
+	if err != nil {
 		writeReadinessErr(w, r, err)
 		return
 	}
-	out, err := m.EvaluateLaunchReadiness(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), LaunchReadinessSelection{
+	out, err := m.EvaluateLaunchReadiness(ctx, mc.Tenant, chi.URLParam(r, "ref"), LaunchReadinessSelection{
 		Transport: string(q.transport), Isolation: string(q.isolation),
 	})
 	if err != nil {

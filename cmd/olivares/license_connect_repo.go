@@ -155,10 +155,17 @@ func installEntitledRepository(cmd *cobra.Command, f repoFormat, dataDir string,
 	if err != nil {
 		return exitcode.New(exitcode.Usage, fmt.Errorf("the owner of --data-dir %s is not the service's user: %w", dataDir, err))
 	}
-	key := filepath.Join(h.root, f.key)
-	if ki, err := os.Stat(key); err != nil || !ki.Mode().IsRegular() {
-		return exitcode.New(exitcode.Usage, fmt.Errorf("install the Olivares package repository's OpenPGP public key at %s first: "+
-			"the repository file names it, and nothing installs from the channel without it", f.key))
+	// The repository file names the package repository's OpenPGP public key. A server that has none at that
+	// path (the public channel's source file carries its key inside) gets the one this build embeds and
+	// verifies the channel with; a key already there is the administrator's and stays.
+	var repoKey []entitledrepo.File
+	switch ki, err := os.Stat(filepath.Join(h.root, f.key)); {
+	case err == nil && ki.Mode().IsRegular():
+	case errors.Is(err, fs.ErrNotExist):
+		repoKey = []entitledrepo.File{{Path: f.key, Mode: 0o644, Content: entitledrepo.PackageRepositoryKey()}}
+	default:
+		return exitcode.New(exitcode.Usage, fmt.Errorf("%s is not a readable regular file: it must hold the Olivares package repository's OpenPGP public key, "+
+			"which https://packages.olivares.ai/olivares-packages.asc publishes; remove it and run this command again to install that key", f.key))
 	}
 	created, err := prepareHandoffDir(f.handoffDir, uid, gid)
 	if created { // runs after the handoff's own removal below, and removes an empty directory only
@@ -192,6 +199,7 @@ func installEntitledRepository(cmd *cobra.Command, f repoFormat, dataDir string,
 	case notIssued != "":
 		return exitcode.Or(childExit(runErr), fmt.Errorf("%s obtained no download credential: outcome %s; the repository files are as they were", f.verb, notIssued))
 	}
+	files = append(repoKey, files...) // the key before the file that names it
 	if err := entitledrepo.Write(h.root, files, h.fileUID, h.fileGID); err != nil {
 		return err
 	}

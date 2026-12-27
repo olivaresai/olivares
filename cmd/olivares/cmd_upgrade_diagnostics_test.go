@@ -606,6 +606,18 @@ func TestUpgradeGatedNonSuccessNamesTheConditionOnly(t *testing.T) {
 			t.Fatalf("v1 known-code error leaked: %q", err)
 		}
 
+		// A token that ended (the portal's sign-out ends it) says so and where a new one is, without the
+		// credentials an endpoint may carry.
+		code.Store(v1ErrTokenInvalid)
+		_, _, err = downloadReleaseV1(context.Background(), srv.Client(), o, "manifest", nil)
+		if err == nil || !strings.Contains(err.Error(), "("+v1ErrTokenInvalid+")") || !strings.Contains(err.Error(), "has ended") ||
+			!strings.Contains(err.Error(), srv.URL+"/portal/downloads") {
+			t.Fatalf("an ended token says %v", err)
+		}
+		if strings.Contains(err.Error(), diagPassword) || strings.Contains(err.Error(), diagUser) || strings.Contains(err.Error(), hostile[:20]) {
+			t.Fatalf("the ended token's error leaked: %q", err)
+		}
+
 		code.Store(unknownHeader)
 		_, _, err = downloadReleaseV1(context.Background(), srv.Client(), o, "manifest", nil)
 		if err == nil {

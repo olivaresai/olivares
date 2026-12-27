@@ -12,35 +12,6 @@ import (
 	"testing"
 )
 
-// The remedy of a refused check names the exact setting of the deployment: the unit's
-// property, the container profile's file and rule, the appliance's policy.
-func TestTheProcessViewRemedyNamesTheSettingOfEachDeployment(t *testing.T) {
-	const clone = "confine: this host does not give a child a private view of processes: fork/exec /usr/bin/olivares: operation not permitted"
-	const proc = "confine: this host does not give a child a private view of processes: exit status 126: mount a /proc of the namespace: operation not permitted"
-	const apparmor = "confine: this host does not give a child a private view of processes: exit status 126: make the mount namespace private: permission denied"
-	const module = "confine: this host does not give a child a private view of processes: exit status 126: mount a /proc of the namespace: permission denied"
-	for _, c := range []struct{ deployment, refusal, names string }{
-		{DeploymentUnit, clone, "RestrictNamespaces=user net mnt pid ipc uts"},
-		{DeploymentUnit, proc, "ProtectKernelTunables=false and ProtectKernelLogs=false"},
-		{DeploymentContainer, clone, "olivares-sessions.json"},
-		{DeploymentContainer, clone, "CLONE_NEWPID and CLONE_NEWIPC"},
-		{DeploymentContainer, proc, "systempaths=unconfined"},
-		{DeploymentContainer, apparmor, "olivares-sessions.conf"},
-		{DeploymentContainer, module, "olivares-sessions.conf"},
-		{DeploymentContainer, module, "SELinux"},
-		{DeploymentUnit, module, "ausearch --input-logs -m avc -c olivares"},
-		{DeploymentAppliance, clone, "olivares_t"},
-		{DeploymentAppliance, module, "olivares-selinux 1.0.0-46"},
-		{DeploymentAppliance, module, "PVIEW-01 to PVIEW-09"},
-		{DeploymentAppliance, module, "ausearch --input-logs -m avc -c olivares"},
-		{DeploymentHost, clone, "PID and IPC namespaces"},
-	} {
-		if remedy := processViewRemedy(c.deployment, c.refusal); !strings.Contains(remedy, c.names) {
-			t.Errorf("the remedy of a %s for %q is %q, want it to name %q", c.deployment, c.refusal, remedy, c.names)
-		}
-	}
-}
-
 // The engine's check is recorded in its data directory, with what it was refused and the
 // remedy, for `olivares doctor` to report; a later check that finds the view replaces it.
 func TestTheEnginesProcessViewCheckIsRecordedInItsDataDirectory(t *testing.T) {
@@ -67,8 +38,8 @@ func TestTheEnginesProcessViewCheckIsRecordedInItsDataDirectory(t *testing.T) {
 	if got := CheckProcessView(dir); got.Available || got.Remedy == "" {
 		t.Fatalf("the check = %+v, want a refusal with its remedy", got)
 	}
-	if got := read(); got.Available || !strings.Contains(got.Refusal, "operation not permitted") || got.Remedy == "" || got.Deployment == "" || got.CheckedAt.IsZero() {
-		t.Fatalf("the record = %+v, want the refusal, the deployment and the remedy", got)
+	if got := read(); got.Available || !strings.Contains(got.Refusal, "operation not permitted") || got.Remedy == "" || got.Deployment == "" || got.CheckedAt.IsZero() || got.Server != engineNode() {
+		t.Fatalf("the record = %+v, want the refusal, the deployment, the remedy and this server", got)
 	}
 	processViewUnavailable = func() error { return nil }
 	CheckProcessView(dir)

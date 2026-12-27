@@ -166,10 +166,15 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 1080 })
       await mockApi(page, theme)
       await page.goto('/provider-profiles')
-      // The page's title is the top bar's one bold line (page-header.tsx hands it to the bar);
-      // the page header keeps the description under it.
+      // The page's name on screen is its tab in the top bar: the heading says it again only to
+      // assistive technology (agent-tools-view.tsx, titleHidden). The page header keeps the
+      // description under it.
       const header = page.locator('[data-slot="page-header"]')
-      const title = page.locator('[data-slot="topbar-title"] h1')
+      const heading = page.locator('[data-slot="topbar-title"] h1')
+      const title = page.locator(
+        '[data-slot="destination-sections"] [aria-current="page"]',
+      )
+      await expect(heading).toHaveText('AI tools')
       await expect(title).toHaveText('AI tools')
       await expect(
         page.getByRole('heading', { name: 'Accounts', exact: true }),
@@ -179,14 +184,13 @@ for (const theme of ['light', 'dark']) {
       const checkHeader = async () => {
         // Visibility alone misses a title that paints one letter per line, or
         // a paragraph clipped by the page's scroll container.
-        // The bar's title is one line: it holds every letter of its name on it.
-        const dimensions = await title.evaluate((el) => ({
-          height: el.getBoundingClientRect().height,
-          lineHeight: parseFloat(getComputedStyle(el).lineHeight),
-        }))
-        expect(dimensions.height).toBeLessThanOrEqual(
-          1.5 * dimensions.lineHeight,
-        )
+        // The tab is one line: it holds every letter of its name on it.
+        const lines = await title.evaluate((el) => {
+          const name = document.createRange()
+          name.selectNodeContents(el.lastChild!)
+          return name.getClientRects().length
+        })
+        expect(lines).toBe(1)
         await expect(title).toBeInViewport({ ratio: 1 })
         await expect(header.locator('p')).toBeInViewport({ ratio: 1 })
         await expectFullText(title)
@@ -292,9 +296,7 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('.react-flow__node').first()).toBeVisible()
         await expectFullText(page.locator('.react-flow__node [title]'))
         const button = page.locator('.react-flow__controls-fitview')
-        const legend = page
-          .locator('.react-flow__panel')
-          .filter({ hasText: 'Approximate' })
+        const legend = page.locator('[data-slot="access-legend"]')
         const a = await button.boundingBox(),
           b = await legend.boundingBox()
         expect(a).not.toBeNull()

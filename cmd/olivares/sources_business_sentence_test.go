@@ -5,10 +5,14 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // The one Business source refusal names what the running build is actually missing:
@@ -53,5 +57,34 @@ func TestBusinessSourceRefusalNamesWhatTheBuildLacks(t *testing.T) {
 		if !errors.Is(err, api.ErrConnectorUnavailable) || err.Error() != c.refusal {
 			t.Errorf("edition %q: config refusal = %v, want %q", c.edition.name, err, c.refusal)
 		}
+	}
+}
+
+// A kind that only the identity roster reads (claude-wif) is refused among the sources with
+// the list it belongs in, in the build that has it, and stays unknown where nothing has it.
+// Every build runs this, as above: Community has no identity roster.
+func TestASourceThatIsAnIdentitySourceNamesItsList(t *testing.T) {
+	const kind = "claude-wif"
+	want := `unknown or unsupported source kind "claude-wif"`
+	wantOnboard := `unknown connector kind "claude-wif" (not offered by this build)`
+	if _, _, here := buildRosterProvider(kind); here {
+		want = `"claude-wif" is an identity source: write it in the "identity" list of the file OLIVARES_SOURCES_CONFIG names`
+		wantOnboard = want
+	}
+	if got := unsupportedSourceKindReason(kind); got != want {
+		t.Errorf("reason = %q, want %q", got, want)
+	}
+	if got := checkSourceKind(model.SourceDef{Kind: kind}); len(got) != 1 || got[0] != want {
+		t.Errorf("sources plan = %q, want only %q", got, want)
+	}
+	if _, _, got := (&sourceReconciler{}).defaultPrepare(context.Background(), model.SourceDef{Kind: kind}); got != want {
+		t.Errorf("apply = %q, want %q", got, want)
+	}
+	if err := requireKnownOnboardKind(kind); !errors.Is(err, auth.ErrBadSourceDef) || !strings.Contains(err.Error(), wantOnboard) {
+		t.Errorf("onboarding = %v, want a bad definition that says %q", err, wantOnboard)
+	}
+	// A typo is no identity source in any build.
+	if got, want := unsupportedSourceKindReason("claude-wiff"), `unknown or unsupported source kind "claude-wiff"`; got != want {
+		t.Errorf("reason of a typo = %q, want %q", got, want)
 	}
 }

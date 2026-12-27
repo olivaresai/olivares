@@ -16,6 +16,36 @@ export type EnforcementPoint = NonNullable<
   SecurityPosture['enforcement']
 >['points'][number]
 
+/** An object, as each section of a JSON answer must be before it is read. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/** The answer as the console reads it. A malformed one (a stub, a proxy's page, another
+ * build's shape) reads each section it lacks as not known: no reader throws on it or shows a
+ * state it was not told. */
+export function readPosture(posture: unknown) {
+  const p = (isRecord(posture) ? posture : {}) as Partial<SecurityPosture>
+  const { confinement, sign_in: signIn, audit, enforcement } = p
+  return {
+    confinement:
+      isRecord(confinement) &&
+      Array.isArray(confinement.available) &&
+      isRecord(confinement.folder)
+        ? confinement
+        : null,
+    signIn:
+      isRecord(signIn) && typeof signIn.admin_step_up_asks === 'string'
+        ? signIn
+        : null,
+    audit: isRecord(audit) && typeof audit.ok === 'boolean' ? audit : null,
+    enforcement:
+      isRecord(enforcement) && Array.isArray(enforcement.points)
+        ? enforcement
+        : null,
+  }
+}
+
 export const postureKeys = {
   posture: (tenant: string | null) => ['security-posture', tenant] as const,
 }

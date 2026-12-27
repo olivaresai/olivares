@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/governance"
 )
 
 // creatingDepartments is the Business department surface as far as creation goes:
@@ -95,6 +97,89 @@ func TestConfinedDepartmentAdminCreatesASubDepartmentInsideItsDepartment(t *test
 	}
 	if departments.calls != calls {
 		t.Errorf("a refused create reached the department service %d times", departments.calls-calls)
+	}
+}
+
+// An administrator or owner placed in a department holds that role there, and the role
+// alone does not delegate: they create a sub-department once a grant makes them an
+// administrator of the department, exactly as an editor placed there does, and only for as
+// long as the grant lasts. A grant on another department gives nothing.
+func TestAdministratorPlacedInADepartmentCreatesUnderItWithAnAdminGrant(t *testing.T) {
+	for _, role := range []string{auth.RoleAdmin, auth.RoleOwner, auth.RoleEditor} {
+		t.Run(role, func(t *testing.T) {
+			departments := &creatingDepartments{}
+			h := newHarnessWith(t, harnessOpts{departments: func(*auth.Authenticator) api.DepartmentService { return departments }})
+			departments.st = h.st
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "acme")
+			engineering := h.createWorkspace(tenant, "engineering")
+			finance := h.createWorkspace(tenant, "finance")
+			grant := func(uid, slug string, expires any) {
+				t.Helper()
+				if err := governance.SeedStoredAuthorizationForTest(t.Context(), h.st, tenant, map[model.Kind][]model.Record{"governance.scoped_grant": {{
+					"subject_kind": "user", "subject_ref": uid, "grant_role": auth.RoleAdmin, "role_custom": false,
+					"scope_tree": "workspace", "scope_ref": slug, "scope_class": "", "created_by": "test", "note": "", "expires_at": expires,
+				}}}); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.gov.ReloadActivePDP(t.Context(), tenant); err != nil {
+					t.Fatal(err)
+				}
+			}
+			create := func(token, slug string, parent model.ID) resp {
+				return h.do("POST", "/v1/workspaces", token, map[string]any{"name": slug, "slug": slug, "parent_id": parent.String()}, tenantHdr(tenant))
+			}
+			refused := func(when, token string, parent model.ID) {
+				t.Helper()
+				if r := create(token, "refused", parent); r.code != http.StatusForbidden {
+					t.Errorf("%s: create = %d %s, want 403", when, r.code, r.raw)
+				}
+			}
+			uid, token := h.confinedUser(admin, tenant, "dora@acme.io", role, engineering)
+			refused("with the role alone", token, engineering)
+			grant(uid, "finance", nil)
+			refused("with a grant on another department", token, engineering)
+			refused("under the other department", token, finance)
+			endedID, ended := h.confinedUser(admin, tenant, "ended@acme.io", role, engineering)
+			grant(endedID, "engineering", model.NewTimestamp(time.Now().Add(-time.Hour)).String())
+			refused("with a grant that ended", ended, engineering)
+			if departments.calls != 0 {
+				t.Fatalf("a refused create reached the department service %d times", departments.calls)
+			}
+
+			grant(uid, "engineering", nil)
+			r := create(token, "eng-platform", engineering)
+			if r.code != http.StatusCreated {
+				t.Fatalf("with an admin grant on the department: create = %d %s, want 201", r.code, r.raw)
+			}
+			if err := h.st.View(t.Context(), tenant, func(sc store.Scope) error {
+				stored, err := sc.Workspaces().Get(t.Context(), model.ID(r.body["id"].(string)))
+				if err == nil && stored.ParentID != engineering {
+					t.Errorf("stored parent = %q, want %s", stored.ParentID, engineering)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			refused("still under the other department", token, finance)
+		})
+	}
+}
+
+// The refusal an administrator meets in their own department says which grant is missing:
+// their role opens every other page of the department, so «forbidden» alone explains nothing.
+func TestSubDepartmentRefusalNamesTheGrant(t *testing.T) {
+	departments := &creatingDepartments{}
+	h := newHarnessWith(t, harnessOpts{departments: func(*auth.Authenticator) api.DepartmentService { return departments }})
+	departments.st = h.st
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	engineering := h.createWorkspace(tenant, "engineering")
+	_, token := h.confinedUser(admin, tenant, "dora@acme.io", auth.RoleAdmin, engineering)
+	r := h.do("POST", "/v1/workspaces", token, map[string]any{"name": "Platform", "slug": "platform", "parent_id": engineering.String()}, tenantHdr(tenant))
+	body, _ := r.body["error"].(map[string]any)
+	if r.code != http.StatusForbidden || body["code"] != "forbidden" || body["message"] != "forbidden: creating a department under another one takes an admin grant on that parent department" {
+		t.Fatalf("create = %d %s, want a 403 that names the missing grant", r.code, r.raw)
 	}
 }
 

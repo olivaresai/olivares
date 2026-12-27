@@ -45,11 +45,13 @@ const (
 	colSchedLastRunRef                = "last_run_ref"
 	colSchedLastFiredAt               = "last_fired_at"
 	colSchedLastOutcome               = "last_outcome"
+	colSchedLastDetail                = "last_detail"
 	colSchedConsecutiveErrors         = "consecutive_errors"
 	colSchedMaxFiresPerDay            = "max_fires_per_day"
 	colSchedMaxSessionDurationMinutes = "max_session_duration_minutes"
 	colSchedMaxConcurrentRuns         = "max_concurrent_runs"
 	colSchedMaxCostMicroUSD           = "max_cost_micro_usd"
+	colSchedApprovedPlan              = "approved_plan"
 )
 
 // sessions.schedule_run columns.
@@ -131,6 +133,9 @@ func (m *Module) registerScheduleSchema(reg store.ExtensionRegistry) error {
 	if err := reg.Register(model.EntityDescriptor{
 		Kind:  scheduleKind,
 		Table: scheduleTable,
+		// A schedule is its owner's and names no department: a person placed in one reads
+		// their own through their Scope and no other row answers there.
+		OwnerLineage: model.OwnerLineageSpec{Column: colSchedOwnerUserID, Encoding: model.OwnerLineageUserID},
 		Fields: []model.FieldSpec{
 			{Name: colSchedName, Kind: model.KindText, Principal: model.None("an owner-chosen recurring schedule name, natural key within owner, shown only: schedule_store.go:364")},
 			{Name: colSchedDescription, Kind: model.KindText, Principal: model.None("bounded schedule description prose, shown only: schedule_store.go:365")},
@@ -155,11 +160,20 @@ func (m *Module) registerScheduleSchema(reg store.ExtensionRegistry) error {
 			{Name: colSchedLastRunRef, Kind: model.KindText, Principal: pdeclNoneRunRef},
 			{Name: colSchedLastFiredAt, Kind: model.KindText, Principal: model.None("RFC3339Nano UTC timestamp of the latest firing attempt: schedule_store.go:385")},
 			{Name: colSchedLastOutcome, Kind: model.KindText, Principal: model.None("latest schedule firing outcome token, a closed set: schedule_store.go:386")},
+			// The reason of that outcome, as the run history records it. Nullable: an existing
+			// sessions_schedule gains it on the next boot (expand-contract), and a schedule
+			// that has not fired since has none.
+			{Name: colSchedLastDetail, Kind: model.KindText, Nullable: true, Principal: model.None("redacted non-sensitive reason of the latest firing, the run history's detail: schedule_store.go:451")},
 			{Name: colSchedConsecutiveErrors, Kind: model.KindInt},
 			{Name: colSchedMaxFiresPerDay, Kind: model.KindInt},
 			{Name: colSchedMaxSessionDurationMinutes, Kind: model.KindInt},
 			{Name: colSchedMaxConcurrentRuns, Kind: model.KindInt},
 			{Name: colSchedMaxCostMicroUSD, Kind: model.KindInt},
+			// What a person approved when the organization's rules require it (SchedulePlan), or that
+			// one is asked to (scheduleApprovalAsked).
+			// Nullable: an existing sessions_schedule gains it on the next boot, and a schedule
+			// that was never approved has none.
+			{Name: colSchedApprovedPlan, Kind: model.KindText, Nullable: true, Principal: model.None("digest of the schedule a person approved, compared with the schedule's own at each start, never resolved to an account: schedule_store.go:458")},
 		},
 		Indexes: []model.IndexSpec{
 			{

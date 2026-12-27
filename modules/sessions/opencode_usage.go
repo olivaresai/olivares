@@ -54,7 +54,7 @@ func (m *Module) openCodeScratchDir() string {
 	if m == nil || m.rt == nil {
 		return ""
 	}
-	if d := strings.TrimSpace(m.rt.credentialDataDir); d != "" {
+	if d := m.rt.credentialDataDir; d != "" {
 		return filepath.Join(d, "tmp")
 	}
 	if len(m.rt.confineProtect) > 0 && strings.TrimSpace(m.rt.confineProtect[0]) != "" {

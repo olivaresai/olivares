@@ -225,12 +225,18 @@ func cd2AssertNoWarning(t *testing.T, r *cd2Recorder) {
 // diagnostic channel narrowed, the audit trail did not.
 func cd2AssertAuditEvent(t *testing.T, r *cd2Recorder, msg string) {
 	t.Helper()
-	infos := r.atLevel(t, "INFO")
+	cd2AssertAuditEventAt(t, r, "INFO", msg)
+}
+
+// cd2AssertAuditEventAt is cd2AssertAuditEvent for an event written at level.
+func cd2AssertAuditEventAt(t *testing.T, r *cd2Recorder, level, msg string) {
+	t.Helper()
+	infos := r.atLevel(t, level)
 	if len(infos) != 1 {
-		t.Fatalf("expected exactly one INFO audit event, got %d: %s", len(infos), r.text())
+		t.Fatalf("expected exactly one %s audit event, got %d: %s", level, len(infos), r.text())
 	}
 	want := map[string]any{
-		"level":          "INFO",
+		"level":          level,
 		"msg":            msg,
 		"tenant":         cd2SentinelTenant,
 		"principal_kind": string(auth.KindUser),
@@ -450,7 +456,9 @@ func TestScopedDiagnosticSuccessfulEvaluationStaysSilentAndStillAudits(t *testin
 		t.Errorf("a clean permit must GRANT, got %v (%s)", sd.Effect, sd.Reason)
 	}
 	cd2AssertNoWarning(t, gr)
-	cd2AssertAuditEvent(t, gr, "cedar scoped grant")
+	// Every request of a person who works through a grant is one: not a line of an ordinary log.
+	cd2AssertNoAuditEvent(t, gr)
+	cd2AssertAuditEventAt(t, gr, "DEBUG", "cedar scoped grant")
 
 	forbidden, fr := cd2Recorded(t, cd2CleanForbid)
 	sd, err = forbidden.Scoped(context.Background(), cd2Request())

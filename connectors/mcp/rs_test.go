@@ -244,7 +244,10 @@ func TestRSToolsCallAllowed(t *testing.T) {
 	}
 	// No-token-passthrough: the inbound bearer must be unreachable from the upstream
 	// request. The UpstreamRequest has no token field; assert it structurally too.
-	blob, _ := json.Marshal(up.gotReq)
+	blob, err := json.Marshal(up.gotReq)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(blob), token) {
 		t.Error("CRITICAL: the inbound token must NOT be reachable from the upstream request (no passthrough)")
 	}

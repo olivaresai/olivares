@@ -51,8 +51,7 @@ test('a member works in their folder: a document in, a result file out, and no t
     await page.goto('/now')
     const folders = page.getByRole('region', { name: 'Your folders' })
     const startIn = folders.getByRole('button', {
-      name: 'Start in Conversation fixture',
-      exact: true,
+      name: /^Conversation fixture .*Start$/,
     })
     await expect(startIn).toBeVisible()
     await startIn.click()

@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
+	"slices"
 
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/auth"
@@ -42,6 +42,23 @@ func pushBase(ctx context.Context, host gp.Host, tok gp.Token, tg Target, s spec
 	return hostBaseHead(ctx, host, tok, tg.MergeBases[0])
 }
 
+// mismatch is the refusal of a change that could not be compared with from, a commit the
+// host reported: when the managed repository lacks from, the host's branch moved on
+// without this folder, and the answer names the branch and the way out.
+func (m *Module) mismatch(ctx context.Context, rb RepositoryBinding, tg Target, s spec, from string) *Error {
+	if _, err := m.opts.Git.CommitTree(ctx, rb.LocalPath, from); errors.Is(err, gp.ErrContent) {
+		switch {
+		case s.effect == effectPullRequest:
+			return notInFolder(s.req.Base, true)
+		case s.effect == effectPush && s.req.ExpectedOld != "":
+			return notInFolder(s.branch, false)
+		case s.effect == effectPush && len(tg.MergeBases) > 0:
+			return notInFolder(tg.MergeBases[0], true)
+		}
+	}
+	return refuse("content_mismatch", http.StatusUnprocessableEntity)
+}
+
 // PushChanges lists the paths the commit of a push would change on the host,
 // before anyone is asked to approve it. The caller is the session's launcher
 // and workspace the session's: the same target, authority, ref rules and
@@ -52,10 +69,7 @@ func (m *Module) PushChanges(ctx context.Context, c Caller, workspace model.ID, 
 	if e := in.check(); e != nil {
 		return nil, e
 	}
-	s := spec{effect: effectPush, perm: permPush, action: actionPush, host: gp.EffectPush, target: in.Target,
-		req:    Requested{Ref: in.Ref, ExpectedOld: in.ExpectedOld, Commit: in.Commit, Tree: in.Tree},
-		branch: strings.TrimPrefix(in.Ref, "refs/heads/"), session: in.SessionRun}
-	r, err := m.read(ctx, c, workspace, s)
+	r, err := m.read(ctx, c, workspace, pushSpec(in))
 	return r.paths, err
 }
 
@@ -65,18 +79,60 @@ func (m *Module) PullRequestChanges(ctx context.Context, c Caller, workspace mod
 	if e := in.check(); e != nil {
 		return nil, e
 	}
-	s := spec{effect: effectPullRequest, perm: permPullRequest, action: actionPullRequest, host: gp.EffectPullRequest, target: in.Target,
-		req: Requested{HeadRef: in.HeadRef, Base: in.Base, Commit: in.Commit, Title: in.Title}}
-	r, err := m.read(ctx, c, workspace, s)
+	r, err := m.read(ctx, c, workspace, pullRequestSpec(in))
 	return r.paths, err
 }
 
+// CheckPush refuses a push that gives a credential, before anyone is asked to approve it: who
+// decides reads what the request says, and an approval lets out no more than that. The caller
+// and workspace are as in PushChanges.
+func (m *Module) CheckPush(ctx context.Context, c Caller, workspace model.ID, in PushInput) error {
+	if e := in.check(); e != nil {
+		return e
+	}
+	return m.check(ctx, c, workspace, pushSpec(in))
+}
+
+// CheckPullRequest is CheckPush for a pull request. Its commit is on the host already, so it is
+// read alone.
+func (m *Module) CheckPullRequest(ctx context.Context, c Caller, workspace model.ID, in PullRequestInput) error {
+	if e := in.check(); e != nil {
+		return e
+	}
+	return m.check(ctx, c, workspace, pullRequestSpec(in))
+}
+
+func (m *Module) check(ctx context.Context, c Caller, workspace model.ID, s spec) error {
+	actx, cancel := m.admissionContext(ctx)
+	defer cancel()
+	tg, cb, rb, err := m.source(actx, c, workspace, &s)
+	if err != nil {
+		return err
+	}
+	var published []string
+	if s.effect == effectPush {
+		use := auth.SecretUse{Kind: auth.SecretUsePublish, Person: c.Principal.UserID, Session: s.session}
+		if published, err = m.published(ctx, auth.WithSecretUse(actx, use), c, tg, cb, rb); err != nil {
+			return err
+		}
+	}
+	secrets, err := m.findSecrets(actx, rb.LocalPath, s.req.Commit, published)
+	if err != nil {
+		return err
+	}
+	if len(secrets) > 0 {
+		return secretDetected(secrets)
+	}
+	return nil
+}
+
 // publicationRead is what the shared read learned: the paths the commit would
-// change on the host and, for a push, the commit the host holds for the branch
-// ("" when it holds none or hides it).
+// change on the host; for a push, the commit the host holds for the branch ("" when it holds
+// none or hides it); and for a ship, what the remote has already (remoteHeads).
 type publicationRead struct {
-	paths []string
-	tip   string
+	paths     []string
+	tip       string
+	published []string
 }
 
 // admitted loads the stored target and asks A1 the effect's question as the
@@ -109,35 +165,51 @@ func (m *Module) admitted(actx context.Context, c Caller, workspace, target mode
 	return tg, nil
 }
 
-// read is the shared read: admission as the publish would ask it, the
-// target's rules, the commit in the managed repository, then the paths between
-// the base and the commit.
-func (m *Module) read(ctx context.Context, c Caller, workspace model.ID, s spec) (publicationRead, error) {
-	actx, cancel := m.admissionContext(ctx)
-	defer cancel()
+// source is the shared start of a read before the approval: admission as the
+// publish would ask it, the target's rules, then the commit in the managed
+// repository.
+func (m *Module) source(actx context.Context, c Caller, workspace model.ID, s *spec) (Target, CredentialBinding, RepositoryBinding, error) {
+	refused := func(err error) (Target, CredentialBinding, RepositoryBinding, error) {
+		return Target{}, CredentialBinding{}, RepositoryBinding{}, err
+	}
 	tg, err := m.admitted(actx, c, workspace, s.target, s.perm, s.action)
 	if err != nil {
-		return publicationRead{}, err
+		return refused(err)
+	}
+	if s.proposal.CredentialBinding != "" && tg.CredentialBinding != s.proposal.CredentialBinding {
+		return refused(errIdentityMismatch) // as publish: no other identity's credential is opened
 	}
 	cb, rb, e := m.bindings(actx, c.Tenant, tg.Workspace, tg.CredentialBinding, tg.RepositoryBinding)
 	if e != nil {
-		return publicationRead{}, e
+		return refused(e)
 	}
 	s.capabilities = gp.TargetCapabilitiesFor(cb.Host)
 	if !s.capabilities.Supports(s.host, s.req.Method) {
-		return publicationRead{}, errUnsupported
+		return refused(errUnsupported)
 	}
-	if e := targetRules(tg, s); e != nil {
-		return publicationRead{}, e
+	if e := targetRules(tg, *s); e != nil {
+		return refused(e)
 	}
-	if _, e := m.feed(actx, c, tg, rb, s); e != nil {
-		return publicationRead{}, e
+	if _, e := m.feed(actx, c, tg, rb, *s); e != nil {
+		return refused(e)
 	}
 	// What a person is asked to approve is refused here as the publish would:
 	// the commit is in the repository and has the tree the proposal names.
 	tree, err := m.opts.Git.CommitTree(actx, rb.LocalPath, s.req.Commit)
 	if err != nil || (s.req.Tree != "" && tree != s.req.Tree) {
-		return publicationRead{}, refuse("content_mismatch", http.StatusUnprocessableEntity)
+		return refused(refuse("content_mismatch", http.StatusUnprocessableEntity))
+	}
+	return tg, cb, rb, nil
+}
+
+// read is the paths between the base and the commit, and for a push what the
+// host holds.
+func (m *Module) read(ctx context.Context, c Caller, workspace model.ID, s spec) (publicationRead, error) {
+	actx, cancel := m.admissionContext(ctx)
+	defer cancel()
+	tg, cb, rb, err := m.source(actx, c, workspace, &s)
+	if err != nil {
+		return publicationRead{}, err
 	}
 	host, err := m.opts.Custody.OpenHost(actx, c.Tenant, cb, rb)
 	if err != nil {
@@ -154,6 +226,9 @@ func (m *Module) read(ctx context.Context, c Caller, workspace model.ID, s spec)
 	out.paths, rerr = m.readChangedPaths(actx, host, tok, tg, rb, s)
 	if rerr == nil && s.effect == effectPush {
 		out.tip, rerr = hostTip(actx, host, tok, s.branch)
+	}
+	if rerr == nil && s.ship != "" {
+		out.published, rerr = m.remoteHeads(actx, host, tok)
 	}
 	// A capability that could not be released is as refused as a read that
 	// failed: the answer would otherwise leave a live token behind unrecorded.
@@ -197,26 +272,61 @@ func (m *Module) readChangedPaths(ctx context.Context, host gp.Host, tok gp.Toke
 	}
 	// A push that names a lease moves a branch from that commit: what only the
 	// old tip had goes away, so every path that differs counts. Otherwise the
-	// change is what the commit adds since it left the base.
+	// change is what merging the commit into the base brings.
 	leased := s.effect == effectPush && s.req.ExpectedOld != ""
 	paths, err := m.opts.Git.ChangedPaths(ctx, rb.LocalPath, from, s.req.Commit, !leased)
+	if err == nil && s.req.Method == "rebase" {
+		// A rebase writes each of its commits, not only what they add up to.
+		var each []string
+		each, err = m.opts.Git.ReplayedPaths(ctx, rb.LocalPath, from, s.req.Commit)
+		paths = bothPaths(paths, each)
+	}
 	switch {
 	case errors.Is(err, gp.ErrContent):
-		return nil, refuse("content_mismatch", http.StatusUnprocessableEntity)
+		return nil, m.mismatch(ctx, rb, tg, s, from)
 	case err != nil:
 		return nil, refuse("session_source_unavailable", http.StatusServiceUnavailable)
 	}
 	return paths, nil
 }
 
-// secretPaths refuses an unavailable scan, never substituting a clean result.
-func (m *Module) secretPaths(ctx context.Context, repo, commit string) ([]string, error) {
+// remoteHeads is what the remote's branches and tags name, as the remote itself answers: taken
+// from a caller, it could leave out of the scan a commit that is not published.
+func (m *Module) remoteHeads(ctx context.Context, host gp.Host, tok gp.Token) ([]string, error) {
+	var r gp.RemoteRef
+	if r.URL, r.Scheme, r.Header = host.PushTarget(tok); r.Scheme == "ssh" {
+		r.Key = tok.Value() // the binding's own key, as in dispatch
+	}
+	heads, err := m.opts.Git.RemoteHeads(ctx, r)
+	if err != nil {
+		return nil, incomplete(err)
+	}
+	return heads, nil
+}
+
+// published reads what the remote has already, with a capability that only observes: the one
+// that writes is not opened before the publication is approved. actx names who the credential
+// is opened for.
+func (m *Module) published(ctx, actx context.Context, c Caller, tg Target, cb CredentialBinding, rb RepositoryBinding) ([]string, error) {
+	return m.observed(ctx, actx, c, tg, cb, rb, func(host gp.Host, tok gp.Token) ([]string, error) {
+		return m.remoteHeads(actx, host, tok)
+	})
+}
+
+// findSecrets is everything the scan found, each file of a commit once. It refuses an unavailable
+// scan, never substituting a clean result.
+func (m *Module) findSecrets(ctx context.Context, repo, commit string, published []string) ([]FoundSecret, error) {
 	if m.opts.ScanSecrets == nil {
 		return nil, refuse("secret_scan_unavailable", http.StatusServiceUnavailable)
 	}
-	paths, err := m.opts.ScanSecrets(ctx, repo, commit)
+	found, err := m.opts.ScanSecrets(ctx, repo, commit, published)
 	if err != nil {
 		return nil, refuse("secret_scan_unavailable", http.StatusServiceUnavailable)
 	}
-	return paths, nil
+	for i := range found {
+		if found[i].Commit == commit {
+			found[i].Commit = ""
+		}
+	}
+	return slices.Compact(found), nil // a large file is read in pieces
 }

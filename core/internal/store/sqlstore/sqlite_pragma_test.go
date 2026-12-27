@@ -43,6 +43,8 @@ func TestOpenSQLiteAppliesPragmasToEveryConnection(t *testing.T) {
 		{"foreign_keys", "1"},
 		{"busy_timeout", "5000"},
 		{"journal_mode", "wal"},
+		// What a statement deletes is written over with zeros (erased_space_test.go).
+		{"secure_delete", "1"},
 	} {
 		var got string
 		if err := db.QueryRowContext(ctx, "PRAGMA "+tc.pragma).Scan(&got); err != nil {

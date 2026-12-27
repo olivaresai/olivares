@@ -304,4 +304,25 @@ func TestRestoreWithOffBoxCheckpoints(t *testing.T) {
 	if !sawCheckpoint {
 		t.Fatalf("off-box checkpoint not verified for tenant %s", tn)
 	}
+
+	// Without the key of the key service nobody judges those checkpoints, and the report says
+	// so. A ledger damaged elsewhere is damaged with that key or without it.
+	without := func() *dr.RestoreReport {
+		t.Helper()
+		rep, err := dr.RestoreVerify(ctx, st2, m, restSigner.PublicKey(), restSigner.OnBoxCheckpointVerifier())
+		if err != nil {
+			t.Fatalf("restore verify without the key service: %v", err)
+		}
+		if rep.OK || !anyContains(rep.Problems, "OLIVARES_LEDGER_SIGNER") {
+			t.Errorf("a restore without the key service = OK %v %v, want it refused naming the setting", rep.OK, rep.Problems)
+		}
+		return rep
+	}
+	if rep := without(); !rep.KeyServiceMissing {
+		t.Errorf("checkpoints nobody could verify were judged: %v", rep.Problems)
+	}
+	rawExec(t, dbPath2, "DROP TRIGGER audit_events_no_update", "UPDATE audit_events SET sig = randomblob(64) WHERE action = 'agent.create'")
+	if rep := without(); rep.KeyServiceMissing {
+		t.Errorf("damaged events were put down to the key service: %v", rep.Problems)
+	}
 }

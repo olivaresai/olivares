@@ -18,12 +18,12 @@ import (
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
-// circuitBreakerState is the state of a circuit breaker for one agent.
+// circuitBreakerState is the state of a circuit breaker for one subject.
 type circuitBreakerState = pepkit.CircuitBreakerState
 
 // circuitBreakerEngine is the composition-root port type; Community leaves it nil.
 type circuitBreakerEngine interface {
-	State(ctx context.Context, tenant model.TenantID, agentRef string) (circuitBreakerState, error)
+	State(ctx context.Context, tenant model.TenantID, subject string) (circuitBreakerState, error)
 	OnFinding(ctx context.Context, e event.Event) error
 }
 
@@ -71,9 +71,9 @@ func registerCircuitBreakerSchema(reg store.ExtensionRegistry) error {
 			{Name: "rule_id", Kind: model.KindUUID, Indexed: true,
 				Principal: model.None("the rule that tripped, surfaced as the state's rule reference: cmd/olivares/internal/pepkit/ports.go:43")},
 			{Name: "agent_ref", Kind: model.KindText, Indexed: true,
-				Principal: model.None("the agent the breaker state is kept for, resolved as an agent: cmd/olivares/internal/inferencepep/circuitbreakergate.go:34, modules/governance/agentrisk.go:513")},
+				Principal: model.None("the agent the breaker state is kept for, or the session no agent runs: core/auth/suspension.go:18, modules/governance/agentrisk.go:513")},
 			{Name: "state", Kind: model.KindText, Indexed: true,
-				Principal: model.None("closed, open or half_open: cmd/olivares/internal/pepkit/ports.go:42, cmd/olivares/internal/inferencepep/circuitbreakergate.go:38")},
+				Principal: model.None("closed, open or half_open: cmd/olivares/internal/pepkit/ports.go:42, cmd/olivares/internal/pepkit/circuitbreaker.go:31")},
 			{Name: "trip_count", Kind: model.KindInt},
 			{Name: "current_count", Kind: model.KindInt},
 			{Name: "window_start", Kind: model.KindTimestamp, Nullable: true},
@@ -104,7 +104,9 @@ type agentTierReader interface {
 func subscribeCircuitBreaker(_ circuitBreakerEngine, _ eventbus.Bus, _ *slog.Logger) {}
 
 type circuitBreakerDeps struct {
-	Data    api.ModuleData
-	Gov     agentTierReader
-	Tenants func(context.Context) ([]model.TenantID, error)
+	Data         api.ModuleData
+	Gov          agentTierReader
+	SessionAgent func(ctx context.Context, tenant model.TenantID, sessionRef string) (agentRef string, known bool, err error)
+	Tenants      func(context.Context) ([]model.TenantID, error)
+	OnTrip       func(tenant model.TenantID, agentRef, resetsAt string)
 }

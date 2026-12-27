@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "Ihre Rolle darf in diesem Repository keinen Pull-Request öffnen.",
     "sendAgain": "Klicken Sie erneut: Dieselbe Anfrage wird gesendet, und nichts bereits Geschehenes wird wiederholt.",
     "staleLease": "Der Branch wurde außerhalb dieses Bereichs im Repository geändert, deshalb wurde nichts gepusht. Prüfen Sie ihn in der Git-Veröffentlichung, bevor Sie erneut pushen.",
-    "secretDetected": "Der Commit enthält etwas, das wie ein Zugangsschlüssel aussieht, deshalb hat {{action}} nichts gesendet. Entfernen Sie es aus dem Commit, oder nutzen Sie Ausliefern: Eine andere Person muss den Push genehmigen, bevor er rausgeht.",
+    "secretDetected": "Was gesendet würde, enthält etwas, das wie ein Zugangsschlüssel aussieht, deshalb hat {{action}} nichts gesendet.",
+    "secretShip": "Oder nutzen Sie Ausliefern: Eine andere Person muss den Push genehmigen, bevor er rausgeht.",
     "sourceRefused": "Nur die Person, die diese Sitzung gestartet hat, oder eine Person, die Sitzungen verwaltet, kann ihre Arbeit veröffentlichen.",
     "cannotSeeRemote": "Ihre Rolle kann das freigegebene Repository dieses Ordners nicht sehen.",
     "pullOpened": "Pull-Request #{{number}} wurde geöffnet.",
@@ -236,7 +237,7 @@
     "duration": "Dauer",
     "firstSeen": "Erstes Ereignis",
     "lastSeen": "Letztes Ereignis",
-    "minimalData": "Es werden nur Metadaten angezeigt. Die Engine führt hier prinzipbedingt niemals SQL, Nutzdaten oder Geheimnisse mit (Datenminimierung).",
+    "minimalData": "Hier steht nur, wer, was und wann. Abfragen, ihre Inhalte und Geheimnisse werden nicht angezeigt.",
     "viewAccess": "Zugriffskarte",
     "viewInventory": "Erkannte Ressourcen"
   },
@@ -378,8 +379,8 @@
       "remote-control": "Fernsteuerung"
     },
     "postureValue": {
-      "enforced": "Durchgesetzt – ihre Werkzeugaufrufe werden inline geprüft",
-      "observed": "Beobachtet – ihre Werkzeugaufrufe werden aufgezeichnet, nicht geprüft"
+      "enforced": "Jeder Werkzeugaufruf wird vor der Ausführung geprüft",
+      "observed": "Werkzeugaufrufe werden aufgezeichnet, nicht geprüft"
     },
     "sessionRef": "Sitzungsreferenz",
     "engine": "Engine",
@@ -421,6 +422,7 @@
       "open": "Öffnen"
     },
     "idlePolicyStopped": "Zum Freigeben von Speicher gestoppt.",
+    "engineCutApprovalClosed": "Ein Neustart hat die Genehmigungsanfrage geschlossen, auf die diese Sitzung wartete; der Aufruf wurde nicht ausgeführt. Die Sitzung fragt erneut, wenn sie ihn noch braucht.",
     "engineCutApprovalStopped": "Diese Sitzung wurde durch einen Neustart unterbrochen und erfordert vor der Wiederaufnahme eine Genehmigung.",
     "engineCutStopped": "Diese Sitzung wurde durch einen Neustart unterbrochen. Nehmen Sie sie wieder auf, um den Zug fortzusetzen."
   },
@@ -458,6 +460,7 @@
     "markUnread": "Als ungelesen markieren",
     "markRead": "Als gelesen markieren",
     "unreadMark": "Ungelesen",
+    "startedBySchedule": "Gestartet vom Zeitplan {{name}}",
     "markFailed": "Die Markierung konnte nicht geändert werden."
   },
   "undo": {
@@ -557,8 +560,8 @@
     "engine": "Agenten-Engine",
     "posture": "Governance-Haltung",
     "governance": "Was der Server aufgezeichnet hat",
-    "pepOn": "Werkzeug-Aufrufe werden inline kontrolliert.",
-    "pepOff": "Werkzeug-Aufrufe werden nicht inline kontrolliert.",
+    "pepOn": "Jeder Werkzeugaufruf wird vor der Ausführung geprüft.",
+    "pepOff": "Werkzeugaufrufe werden hier nicht geprüft.",
     "recordOn": "Ein- und Ausgabe werden als Beleg verankert.",
     "recordOff": "Ein- und Ausgabe werden nicht aufgezeichnet.",
     "approval": "Genehmigung",
@@ -1101,7 +1104,8 @@
       "activity": "Aktivität",
       "now": "jetzt",
       "ago": "vor {{time}}"
-    }
+    },
+    "allFinishedHint": "Sie bleiben in dieser Liste, ausgeblendet, bis Sie sie anzeigen."
   },
   "thread": {
     "copyReference": "Referenz kopieren",
@@ -1351,7 +1355,8 @@
       "reasons": "Was es ausführen kann",
       "accept": "So akzeptieren, wie es ist",
       "undo": "Meine Akzeptanz beenden"
-    }
+    },
+    "endedLegalHold": "Das Terminal wurde beendet, weil für diesen Ordner eine rechtliche Aufbewahrungssperre gesetzt wurde. Die Dateien können nicht geändert werden; ein neu geöffnetes Terminal kann sie lesen."
   },
   "strip": {
     "needYou_one": "{{count}} braucht Sie",

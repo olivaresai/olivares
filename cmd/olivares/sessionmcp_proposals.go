@@ -188,7 +188,7 @@ func (e *engine) callProposal(ctx context.Context, w http.ResponseWriter, sessio
 		if args.IdempotencyKey != "" {
 			payload["idempotency_key"] = args.IdempotencyKey
 		}
-		return e.serveSanitizedProposalCreate(ctx, w, launcher, tenant, "/v1/m/skills/proposals", payload)
+		return e.serveSanitizedProposalCreate(ctx, w, launcher, tenant, "/v1/m/skills/proposals", "olivares skills proposal", payload)
 
 	case memoryProposeTool:
 		var args sessionMemoryProposeArgs
@@ -217,7 +217,7 @@ func (e *engine) callProposal(ctx context.Context, w http.ResponseWriter, sessio
 		if args.IdempotencyKey != "" {
 			payload["idempotency_key"] = args.IdempotencyKey
 		}
-		return e.serveSanitizedProposalCreate(ctx, w, launcher, tenant, "/v1/m/knowledge/memory/proposals", payload)
+		return e.serveSanitizedProposalCreate(ctx, w, launcher, tenant, "/v1/m/knowledge/memory/proposals", "olivares knowledge memory proposal", payload)
 
 	case proposalStatusTool:
 		var args sessionProposalStatusArgs
@@ -280,7 +280,7 @@ func (e *engine) callProposal(ctx context.Context, w http.ResponseWriter, sessio
 	}
 }
 
-func (e *engine) serveSanitizedProposalCreate(ctx context.Context, w http.ResponseWriter, launcher auth.Principal, tenant model.TenantID, route string, payload any) error {
+func (e *engine) serveSanitizedProposalCreate(ctx context.Context, w http.ResponseWriter, launcher auth.Principal, tenant model.TenantID, route, command string, payload any) error {
 	inner := &sessionAPIResponse{header: make(http.Header)}
 	if err := e.serveProposalRoute(ctx, inner, launcher, tenant, http.MethodPost, route, payload); err != nil {
 		return err
@@ -291,15 +291,18 @@ func (e *engine) serveSanitizedProposalCreate(ctx context.Context, w http.Respon
 		_, _ = w.Write(inner.body.Bytes())
 		return nil
 	}
-	writeSanitizedSessionProposal(w, inner.status, inner.body.Bytes())
+	writeSanitizedSessionProposal(w, inner.status, inner.body.Bytes(), command)
 	return nil
 }
 
 // writeSanitizedSessionProposal returns only the minimal metadata a confined
 // session needs after staging a proposal (ID, state, scan verdict, findings
 // summary, and content_sha256) and never echoes unified_diff, proposed_content,
-// or staged files back to /session/mcp callers.
-func writeSanitizedSessionProposal(w http.ResponseWriter, status int, raw []byte) {
+// or staged files back to /session/mcp callers. A proposal that waits also says who
+// approves it and with which command, for the session to tell the person: nothing else
+// tells them that it is there. When a token of nobody's started the session, no one can
+// approve it, and it says how to propose it again instead.
+func writeSanitizedSessionProposal(w http.ResponseWriter, status int, raw []byte, command string) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		api.WriteJSON(w, http.StatusInternalServerError, api.ErrorBody("internal_error", "invalid proposal response"), "application/json")
@@ -310,6 +313,18 @@ func writeSanitizedSessionProposal(w http.ResponseWriter, status int, raw []byte
 		"state":          doc["state"],
 		"scan_verdict":   doc["scan_verdict"],
 		"content_sha256": doc["content_sha256"],
+	}
+	if id, _ := doc["id"].(string); doc["state"] == "pending_approval" && id != "" {
+		out["expires_at"] = doc["expires_at"]
+		who := "the person who started this session, signed in as themself with `olivares login`"
+		if doc["scope"] == "agent_shared" {
+			who = "an administrator other than the person who started this session"
+		}
+		if proposer, _ := doc["proposer_user_id"].(string); auth.PersonRefFromActor(proposer).Stable() {
+			out["next_step"] = "Tell the person that this waits for approval by " + who + ": `" + command + " diff " + id + "` shows it and `" + command + " approve " + id + "` applies it."
+		} else {
+			out["next_step"] = "Nobody can approve this: the session was started with a token that belongs to no account. Tell the person to sign in with `olivares login`, start the session again and have it propose this there."
+		}
 	}
 	if findings, ok := doc["scan_findings"].([]any); ok && len(findings) > 0 {
 		summary := make([]map[string]any, 0, len(findings))

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { ClipboardEvent } from 'react'
+import { Fragment, type ClipboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { CopyButton } from './copy-button'
@@ -38,6 +38,16 @@ export interface PathTextProps extends VariantProps<typeof pathTextVariants> {
   wrap?: boolean
   className?: string
 }
+
+/** A whole path that wraps breaks before a separator; a folder's name breaks only when it is
+ * wider than the line by itself. */
+const breakAtSeparators = (value: string) =>
+  (value.match(/[/\\]*[^/\\]+(?:[/\\]+$)?/g) ?? [value]).map((piece, i) => (
+    <Fragment key={i}>
+      {i > 0 ? <wbr /> : null}
+      {piece}
+    </Fragment>
+  ))
 
 /**
  * The browser puts a line break between the two halves of a cut path when a selection of it is
@@ -94,14 +104,14 @@ export function PathText({
         onCopy={wrap ? undefined : (event) => copyAsOneLine(event, value)}
         className={cn(
           'inline-flex min-w-0 max-w-full overflow-hidden font-mono',
-          wrap && 'break-all',
+          wrap && '[overflow-wrap:anywhere]',
         )}
       >
         {/* The start keeps two characters of width: at exact fit it would be 0 px wide and the
             ellipsis, which is what says "cut here", could not show (and at one character the
             box shows the path's own first slash instead of an ellipsis: `//storefront`). */}
         <span className={wrap ? 'min-w-0' : 'min-w-[2ch] truncate'}>
-          {head}
+          {wrap ? breakAtSeparators(value) : head}
         </span>
         {tail ? (
           <span className="max-w-full shrink-0 truncate">{tail}</span>

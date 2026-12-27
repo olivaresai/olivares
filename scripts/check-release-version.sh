@@ -202,7 +202,7 @@ CRV_MARKS=0
 export CRV_MARKS
 
 python3 - <<'PY'
-import bisect, collections, fnmatch, glob, io, json, os, re, shutil, stat, subprocess, sys, tempfile, time, warnings
+import bisect, collections, fnmatch, functools, glob, io, itertools, json, os, re, shutil, stat, subprocess, sys, tempfile, time, warnings
 
 SELFTEST = os.environ.get("CRV_SELFTEST") == "1"
 
@@ -349,6 +349,7 @@ _DANGLING = (r"[+~_.]*(?:-|%[0-9A-Fa-f]{2})(?:[-+~_.]|%[0-9A-Fa-f]{2})*" + _END)
 TOKEN = re.compile(r"(?:(?<![a-zA-Z0-9.])|(?<=\.\.))[vV]?([0-9]+)\.([0-9]+)((?:\.[0-9]+)*)"
                    r"((?:(?:" + _LEAD + _ID + r"*|" + _SEP + r"+(?:" + _ID + r"+|" + _NUMBER + r"))"
                    r"(?:" + _SEGMENT + r")*)?(?:" + _DANGLING + r")?)" + _END)
+DECIMAL = re.compile(r"[0-9]\.[0-9]")   # in every TOKEN
 # A shields.io static badge is `label-message-colour`, a literal dash written `--`, so a version
 # in the message field ends at the next SINGLE dash: the colour after it is not the version's,
 # and an escaped `--` keeps the rest of the message in the token.
@@ -512,6 +513,11 @@ def chart_metadata(match: re.Match[str]) -> bool:
 # the amnesty to `fixed` as well — a stale shipped version passing as a floor because a bound
 # happened to share its line. So the expression must sit IMMEDIATELY before the token.
 BOUND = re.compile(r"""(?:>=|≥|--min-version|introduced["']?\s*:)\s*["']?v?$""")
+# A package relation to the packages OLDER than a release (`Conflicts: olivares-business < 1.0.6`, `Breaks: olivares
+# (<< 1.0.3)`) is a fixed fact about them. It claims nothing that ships, and it may name the release being prepared,
+# which the canon cannot name ahead of its tag. A floor (`>=`) is still judged.
+OLDER_THAN = re.compile(r"^[ \t]*(?:Conflicts|Breaks|Replaces|Depends|Requires):[^\n]*"
+                        r"(?<![\w/-])olivares(?:-[a-z]+)*[ \t]*\(?<{1,2}[ \t]*$")
 
 
 # ── MARKED RELEASE POSITIONS (2026-10-08) ────────────────────────────────────────────────────────────
@@ -528,7 +534,7 @@ BOUND = re.compile(r"""(?:>=|≥|--min-version|introduced["']?\s*:)\s*["']?v?$""
 #      may wrap a word, a line or a fenced code block from outside it, so the reader sees none of it.
 #   2. --stamp rewrites the versions inside marks from RELEASE-VERSION, and nothing else.
 #   3. The census needs no context words, except for a bare decimal in documentation (wordless_decimal
-#      below). Every version literal of the product's version lines (product_line) outside a mark is
+#      below). Every version literal that could be a release of ours (ours) outside a mark is
 #      refused unless it is a record the rules below admit (an annotated fixed version, a recorded
 #      floor or contract, a dated record of a past release, a changelog citation), a NOT_RELEASES row
 #      names what it versions, it numbers a section under its numbered parent (section_number), or it
@@ -554,11 +560,8 @@ def malformed(path, number, why):
 def lines_at(text):
     """-> [(offset, line)]: each line of `text` without its terminator (any str.splitlines()
     knows), with the offset where it starts."""
-    out, offset = [], 0
-    for raw in text.splitlines(keepends=True):
-        out.append((offset, (raw.splitlines() or [""])[0]))
-        offset += len(raw)
-    return out
+    offsets = itertools.accumulate(map(len, text.splitlines(keepends=True)), initial=0)
+    return list(zip(offsets, text.splitlines()))
 
 
 def line_number(text, offset):
@@ -601,7 +604,7 @@ def marks(path, text):
 # clustering` is a claim nobody cut), and the retired 26.x line as main judged it (any patch, or
 # 26.11 and later). A MAJOR of three or more digits was no release on main and is none here.
 def product_line(tok):
-    """-> True iff an unmarked literal could state a release of ours (see above)."""
+    """-> True iff an unmarked literal has the shape of a release of ours (see above)."""
     m = TOKEN.fullmatch(tok)
     if m is None:
         return True   # an image of ours states a release, whatever its tag
@@ -610,6 +613,33 @@ def product_line(tok):
         return not m.group(2).startswith("0") and (
             bool(m.group(3) or re.search(r"[0-9]", m.group(4))) or minor >= version_key("0.11")[1])
     return version_key("1.0")[0] <= major <= version_key("99.0")[0]
+
+
+# WHOSE NUMBER IT IS (2026-12-22). The shape alone made every number from 1.0 to 99 a release of ours, so each version of
+# another project needed a word or a row below. Outside a mark a literal is ours when a release of ours has, or could
+# next have, that number: a MAJOR up to the canon's, or the next MAJOR's first line (after 1.0.5 come 1.0.6, 1.1 or 2.0,
+# and a page may name none of them before its tag); on the retired 26.x line; and, whatever its number, where the text
+# gives it to the product: after its name (`Olivares AI Community Edition 2.1.0`,
+# `olivares:3.1`, a release URL), before it (`version 2.0 of Olivares AI`), or as a chart's or an image's release.
+NAMED = re.compile(r"(?i:olivares)(?:[\w./-]*|(?i:[ \t]AI)?(?i:[ \t](?:Community|Engineer|Business|Enterprise|Server))?"
+                   r"(?i:[ \t]Edition)?)[^\n]{0,16}$")
+NAMED_AFTER = re.compile(r"[\"'`)]*[ \t]+(?:of|for)[ \t]+olivares", re.I)
+DEPLOYED = re.compile(r"(?:appVersion|tag):[ \t]*[\"']?$")
+
+
+def ours(canon, hit):
+    """-> True iff an unmarked literal could state a release of ours: its shape (product_line), and its place."""
+    if not product_line(hit.token):
+        return False
+    if TOKEN.fullmatch(hit.token) is None:
+        return True
+    line, last = version_key(hit.token)[:2], version_key(canon)[0]
+    following = version_key(f"{int(last[1]) + 1}.0")
+    if line[0] <= last or line == following or line[0] == version_key("26.0")[0]:
+        return True
+    before, after = hit.line[:hit.column], hit.line[hit.column + len(hit.token):]
+    return (NAMED.search(before) is not None or NAMED_AFTER.match(after) is not None
+            or (hit.path.startswith("deploy/") and DEPLOYED.search(before) is not None))
 
 
 # The words localized documents write around a version literal are data, read by name, so this
@@ -732,7 +762,9 @@ DEPENDENCY_WORDS = (
     "HashiCorp Vault",
     "OpenBao",
     "Cosmian KMS",
+    "A2A",
     "OCI",
+    r"Node\.js",
     "TPM",
     "olivares-selinux",
 )
@@ -930,6 +962,7 @@ NOT_RELEASES = (
      r"\bnginx[ \t]+\x00[0-9]+\.[0-9]+\.[0-9]+\x01"),
     ("the HTTP protocol version", None,
      r"(?:proxy_http_version[ \t]+|(?i:HTTP/))\x00(?:1\.[01]|2\.0|3\.0)(?:-[^\s`*|)]*|・HTTP)?\x01"),
+    ("a release the public roadmap announces, in its heading", ("docs/ROADMAP.md",), r"^## \x00[0-9]+\.[0-9]+\.[0-9]+\x01: "),
     ("the pinned gitleaks release", ("docs/SECURITY-HARDENING.md",), r"gitleaks \(pinned \x00"),
     ("the PostgreSQL minor releases a measurement names",
      (*localized("how-to/backup-and-restore.md"),
@@ -951,9 +984,6 @@ NOT_RELEASES = (
     ("the TAK Server guide and CoT event schema versions", localized("how-to/connectors/tak.md"),
      r"Guide(?:\*|[ \t])*\x00v5\.2\x01|Event-PUBLIC\.xsd[^\n]*[(（](?i:" + word("tak-version")
      + r")[ \t]*\x002\.0\x01[)）]"),
-    ("the rollout an approval example names",
-     (*localized("how-to/cookbook/hitl-approvals.md"),),
-     r"\"reason\":[ \t]*\"(?:rollout |Promote release )\x00|--reason[ \t]+\"canary-rollout-\x00"),
     ("a third-party AI tool or ACP Registry version bound",
      (*localized("how-to/integrations/github-copilot.md"),
       *localized("how-to/integrations/qwen-code.md")),
@@ -1154,6 +1184,12 @@ def row_window(match):
 _ROWS_AT = {}
 
 
+@functools.lru_cache(maxsize=None)
+def path_matcher(patterns):
+    """-> fnmatch.fnmatchcase(path, p) for any p of `patterns`, as one compiled expression."""
+    return re.compile("|".join(map(fnmatch.translate, patterns))).match
+
+
 def rows_at(path, marked):
     """-> the (name, pattern) rows that apply at `path`, inside a mark or outside one, chosen once
     per file rather than once per literal."""
@@ -1161,7 +1197,7 @@ def rows_at(path, marked):
     if key not in _ROWS_AT:
         _ROWS_AT[key] = [(name, found) for name, paths, found in _NOT_RELEASES + ([] if marked else private_rows())
                          if (not marked or name in INSIDE_MARKS)
-                         and (paths is None or any(fnmatch.fnmatchcase(path, p) for p in paths))]
+                         and (paths is None or path_matcher(tuple(paths))(path))]
     return _ROWS_AT[key]
 
 
@@ -1761,6 +1797,8 @@ def dated_from(text):
     BELOW it the file is the record: `## [Unreleased]` and every dated version section. A
     file with no section heading has no record part at all, and None admits nothing, which
     is the fail-closed direction: a changelog whose shape changed is judged whole."""
+    if "## [" not in text:   # what every SECTION_HEADING starts with; true of almost every file
+        return None
     for i, line in enumerate(text.splitlines(), 1):
         if section_start(line):
             return i
@@ -1887,8 +1925,9 @@ def artifact_files():
     for root in ARTIFACT_ROOTS:
         for r, dirs, files in walk(root):
             dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "vendor")
-                       and os.path.join(r, d) not in ("packaging/brand", "packaging/email")]
-            out += [os.path.join(r, f) for f in files]
+                       and os.path.join(r, d) not in ("packaging/brand", "packaging/email", "packaging/documents")]
+            out += [os.path.join(r, f) for f in files
+                    if os.path.join(r, f) != "packaging/service/published-systemd-units.json"]
     return sorted(f for f in out if regular_file(f) and not test_fixture(f))
 
 def read_canon(text):
@@ -2078,12 +2117,15 @@ def file_hits(path, text, start, wanted):
     inline = next((p for suffixes, p in MARK_FORMS if path.endswith(suffixes)), None)
     filled = set()
     readme = README_PATH.fullmatch(path) is not None
-    # Most source files have no pin; marks above still validate before this shortcut.
-    if wanted is is_pin and not spans and not readme and not PIN_PREFIX.search(text):
+    # Most files have no version, and most source files no pin; marks above still validate before this shortcut.
+    if not spans and not readme and not (DECIMAL if wanted is not is_pin else PIN_PREFIX).search(text):
         return []
     tool_versions = tool_install_versions(text)
     hits = []
     for number, (offset, body) in enumerate(lines_at(text), 1):
+        # Every TOKEN holds a DECIMAL and uncut() reads the word "release": most lines have neither.
+        if not readme and not DECIMAL.search(body) and "release" not in body:
+            continue
         lead = len(body) - len(body.lstrip())
         line = body.strip()
         dated = start is not None and number >= start
@@ -2182,6 +2224,8 @@ def record_allowed(canon, path, tok, line, dated, curated, kept=frozenset(), col
         return True
     if "contract-floor" in kinds and contract_assignment(line, tok):
         return True
+    if column is not None and OLDER_THAN.search(line[:column]) and stated(tok) is not None:
+        return True
     if historical_allowed(canon, path, tok, dated, curated, kept, line):
         return True
     # A citation of a section that exists: the canon's own dated section is written before its tag
@@ -2223,7 +2267,7 @@ def hit_allowed(canon, hit, curated, kept):
         return not hit.marked
     if hit.marked:
         return marked_allowed(canon, hit.path, hit.token, hit.line)
-    if not (product_line(hit.token) or in_record(hit)):
+    if not (ours(canon, hit) or in_record(hit)):
         return True
     return (record_allowed(canon, hit.path, hit.token, hit.line, hit.dated, curated, kept, hit.column)
             or wordless_decimal(hit, curated, kept))
@@ -2234,7 +2278,7 @@ def judge(canon, hits, curated=None, kept=None):
     require_decided(canon)
     census = {}
     for hit in hits:
-        if hit.marked or product_line(hit.token) or in_record(hit):
+        if hit.marked or ours(canon, hit) or in_record(hit):
             census.setdefault(hit.token.lstrip("v").replace("-fips", "").replace("-stig", ""),
                               []).append((hit.path, hit.number, hit.token))
     if curated is None:
@@ -2363,17 +2407,21 @@ def surface_files():
     for base in ("deploy", "packaging", "examples", "oscap"):
         for root, dirs, files in walk(base):
             dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "vendor")
-                       and os.path.join(root, d) not in ("packaging/brand", "packaging/email")]
+                       and os.path.join(root, d) not in ("packaging/brand", "packaging/email", "packaging/documents")]
             for f in sorted(files):
+                rel = os.path.join(root, f)
+                if rel == "packaging/service/published-systemd-units.json":
+                    continue
                 if f.endswith((".md", ".yaml", ".yml", ".json", ".txt", ".sh")):
-                    out.append(os.path.join(root, f))
+                    out.append(rel)
     # Everything listed above exists by construction (a fixed name was tested, a glob or a walk
     # found it); an entry that now cannot be examined is a refusal, never a drop.
     return [f for f in out if regular_file(f)]
     # Deduplicate: docs/trust and docs/launch are reached twice on purpose (see above).
     return sorted({f for f in out if os.path.isfile(f)})
 
-COMPOSE_FILES = ("deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.backup.yml")
+COMPOSE_FILES = ("deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.proxy.yml",
+                 "deploy/compose/docker-compose.backup.yml")
 
 
 def stamp_compose(canon: str, text: str) -> str:
@@ -2692,8 +2740,8 @@ def selftest():
     expect("the same coordinate in the artifact census -> green for the same reason",
            judge_artifacts("1.7.0", scan(tree, rd(tree))) == [])
     tree = {"d.md": "requires Go 1.26.8 and chi v5.3.1"}
-    expect("a dependency version is named (Go) or red: no row names chi",
-           judge("1.0.0", scan(tree, rd(tree)))[0] == [("d.md", 1, "v5.3.1")]
+    expect("a dependency version is named (Go), or above our releases (chi)",
+           judge("1.0.0", scan(tree, rd(tree)))[0] == []
            and [h.token for h in scan(tree, rd(tree))] == ["v5.3.1"])
     wsl_recipe = "packaging/wsl/provision.sh"
     tree = {wsl_recipe: "COSIGN_VERSION='v2.6.4'\nOLIVARES_VERSION='v2.6.4'\n"}
@@ -2702,7 +2750,7 @@ def selftest():
     other_recipe = "packaging/other/provision.sh"
     tree = {other_recipe: "COSIGN_VERSION='v2.6.4'\n"}
     expect("the WSL dependency row reaches no other recipe",
-           judge_artifacts("1.0.0", scan(tree, rd(tree))) == [(other_recipe, 1, "v2.6.4")])
+           judge_artifacts("2.0.0", scan(tree, rd(tree))) == [(other_recipe, 1, "v2.6.4")])
     portal = "packaging/nfpm/example-portal.yaml"
     if "olivares-selinux" in DEPENDENCY_WORDS:
         # Dev only: the word is declared where the appliance portal's nFPM file is (see DEPENDENCY_WORDS).
@@ -2724,7 +2772,7 @@ def selftest():
     expect("an SMB protocol version is no release", judge("0.6", scan(tree, rd(tree)))[0] == [])
     tree = {"d.md": "the release 3.1.1 ships"}
     expect("a bare three-number release outside an SMB word stays red",
-           judge("0.6", scan(tree, rd(tree)))[0] == [("d.md", 1, "3.1.1")])
+           judge("3.0.0", scan(tree, rd(tree)))[0] == [("d.md", 1, "3.1.1")])
     # OpenSSH is a dependency word only where the export script is (the development tree): see DEPENDENCY_WORDS.
     if "OpenSSH" in DEPENDENCY_WORDS:
         tree = {"d.md": "measured with OpenSSH 9.2p1"}
@@ -3666,7 +3714,7 @@ def selftest():
         expect("release check refuses a floating Compose default before scanning",
                result.returncode == 1 and "image differs from RELEASE-VERSION" in result.stderr)
         result = subprocess.run(["sh", checker, "--stamp-compose"], capture_output=True, text=True)
-        expect("export stamping derives both image defaults from RELEASE-VERSION",
+        expect("export stamping derives every image default from RELEASE-VERSION",
                result.returncode == 0 and all(
                    read_surface(os.path.join(fixture, path)) == text for path in COMPOSE_FILES))
         with open(os.path.join(fixture, WORDS_FILE), "w", encoding="utf-8") as output:
@@ -3885,7 +3933,7 @@ def selftest():
                        ("packaging/wsl/provision.sh", "COSIGN_VERSION='v2.6.4' # and olivares v2.6.4")):
         tree = {path: line + "\n"}
         expect(f"the cosign row binds its file and its whole assignment: {path}: {line} -> red",
-               judge_artifacts("1.0.0", scan(tree, rd(tree))) != [])
+               judge_artifacts("2.0.0", scan(tree, rd(tree))) != [])
     # ── A bare decimal is a claim only beside a release word (2026-10-16, the regression) ──
     # The sizing page that turned main red: a table of measured decimals and a build name.
     sizing = ("| Measure | 16-core container | 6 vCPU lab VM |\n|---|---|---|\n"
@@ -3970,9 +4018,8 @@ def selftest():
     expect("a numbered heading is Markdown only", judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
            == [("docs/x.yaml", 2, "1.1")])
     tree = {"INSTALL.md": "sh olivares-install-v1.0.1.sh --user; then install v2.1 of the plugin.\n"}
-    expect("a malformed release in a file name is refused, and so is a v2.1 no row names",
-           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
-           == [("INSTALL.md", 1, "v1.0.1"), ("INSTALL.md", 1, "v2.1")])
+    expect("a malformed release in a file name is refused, and the v2.1 of a plugin is not ours",
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("INSTALL.md", 1, "v1.0.1")])
     tree = {"README.md": "see docs/releases/1.0-install-surfaces.txt\n"}
     expect("the witness suffix states a release only on its .json file name -> red",
            judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
@@ -4346,7 +4393,38 @@ def selftest():
     expect("a marked pin is judged as a release, never as history: a retired tag in a mark is red",
            judge_pins("1.0.0", [Hit("CHANGELOG.md", 3, "26.10.1", "pull olivaresai/olivares:26.10.1", True, True, 24)],
                       curated=set(), kept=set()) != [])
-    expect("the product's lines: MAJOR 1 to 99 whatever the canon, and 26.x as main judged it",
+    # ── WHOSE NUMBER IT IS (ours), at a release of ours: 1.0.5 ──
+    judged = lambda text, path="docs/x.md": [h[2] for h in judge("1.0.5", scan({path: text}, rd({path: text})),
+                                                                curated=set(), kept=set())[0]]
+    for text in ("14.6 s of 27.8 on AlmaLinux 10", "loads with AppArmor 3.0.8, 4.0.1 and 4.1.0", "built with Python 3.12",
+                 "version 2.3.0 of the plugin", "olivares runs on Debian with AppArmor 3.0.8", "tag: 16.4"):
+        expect(f"a number no release of ours has, away from the product's name, is another project's: {text}",
+               judged(text) == [] and judged(text, "packaging/x.spec") == [])
+    for text, token in (
+            # What ships, what came before it and what could come next, bare.
+            ("the 1.0.4 package", "1.0.4"), ("the fix is in 1.0.6", "1.0.6"), ("the fix is in v1.1.0", "v1.1.0"),
+            ("release 1.1 has it", "1.1"), ("clustering arrives with release 2.0", "2.0"), ("tag 26.10.1", "26.10.1"),
+            # Any number, where the text gives it to the product.
+            ("Olivares AI 3.2 adds clustering", "3.2"), ("Olivares AI Community Edition 3.1.0", "3.1.0"),
+            ("Olivares AI Business 3.1.0", "3.1.0"), ("olivares-server-linux-amd64-3.1.0.tar.gz", "3.1.0"),
+            ("docker pull olivaresai/olivares:3.1.0", "3.1.0"), ("Requires: olivares-business >= 3.1.0", "3.1.0"),
+            ("https://github.com/olivaresai/olivares/releases/download/v3.1.0/install.sh", "v3.1.0"),
+            ("version 3.1.0 of Olivares AI", "3.1.0"), ('version "3.1.0" for olivares-server', "3.1.0")):
+        expect(f"a number a release of ours has or could have, or one given to the product, is ours: {text}",
+               judged(text) == [token] and judged(text, "packaging/x.spec") == [token])
+    for text in ('appVersion: "3.1.0"', 'tag: "3.1.0"', "tag: v3.1.0"):
+        expect(f"a chart's or an image's release under deploy/ is ours: {text}",
+               judged(text, "deploy/x.yaml") == [text.split()[1].strip('"')] and judged(text, "docs/x.yaml") == [])
+    for text in ("Conflicts: olivares-business < 1.0.6", "Breaks: olivares (<< 1.0.5)", "Conflicts: olivares < 1.0.3",
+                 "Replaces: olivares-engineer (<< 1.0.6)"):
+        expect(f"a relation to the packages older than a release claims nothing that ships: {text}",
+               judged(text, "packaging/x.spec") == [])
+    for text, token in (("Conflicts: olivares-business <= 1.0.6", "1.0.6"), ("Conflicts: olivares-business < 1.1", "1.1"),
+                        ("Conflicts: olivares < 1.0.6, olivares-engineer = 1.0.4", "1.0.4"), ("since < 1.0.6", "1.0.6"),
+                        ("works with olivares-business < 1.0.6", "1.0.6"), ("Conflicts: openresty < 1.0.6", "1.0.6")):
+        expect(f"only a relation field covers its own release, whole, after a package of ours: {text}",
+               judged(text, "packaging/x.spec") == [token])
+    expect("the shape of our releases: MAJOR 1 to 99 whatever the canon, and 26.x as main judged it",
            all(product_line(t) for t in ("1.0.1", "1.9", "2.0", "v2.0", "3.0", "27.1", "99.1.0", "26.11"))
            and not any(product_line(t) for t in ("0.9", "100.0", "2025.10", "26.10", "26.05.1")))
 
@@ -4586,7 +4664,7 @@ if failures or afailures:
     sys.exit(1)
 marked = {(hit.path, hit.number, hit.column) for hit in hits + pin_hits + ahits if hit.marked}
 pins = sum(1 for hit in pin_hits if not hit.marked and not test_fixture(hit.path))
-judged = sum(1 for hit in ahits if hit.marked or product_line(hit.token) or in_record(hit))
+judged = sum(1 for hit in ahits if hit.marked or ours(canon, hit) or in_record(hit))
 print(f"OK check-release-version: every release-bearing surface states {canon} (or a derived form) "
       f"\u2014 {len(files)} documentation surface(s) scanned whole, {len(marked)} marked release "
       f"position(s) in {len({m[0] for m in marked})} file(s), plus {pins} artefact pin(s) judged as records "

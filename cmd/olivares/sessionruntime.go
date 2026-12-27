@@ -152,6 +152,16 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 		}
 		in, err := toolInstallEngine(ctx).InstalledVersion(ctx, obs.root, driver, version)
 		return in.Executable, err
+	}), sessions.WithInstalledVersions(func(ctx context.Context, driver string) ([]string, error) {
+		if obs.rootErr != nil {
+			return nil, obs.rootErr
+		}
+		releases, err := toolInstallEngine(ctx).InstalledReleases(ctx, obs.root, driver)
+		versions := make([]string, len(releases))
+		for i, in := range releases {
+			versions[i] = in.Version
+		}
+		return versions, err
 	}))
 	// A profile's binary path: chosen only from the executables this engine's own
 	// detection treats as the tool (toolBinaries.list, which runs none of them), and
@@ -283,7 +293,7 @@ func sessionConfinementOption(dataDir string, log *slog.Logger) sessions.Option 
 	// The names the edition keeps in the data directory are server data entries too.
 	entries := sessions.WithServerDataEntries(thisEdition.serverDataEntries...)
 	home := sessions.WithFolderHome("")
-	if dataDir = strings.TrimSpace(dataDir); filepath.IsAbs(dataDir) {
+	if filepath.IsAbs(dataDir) { // as boot takes it, spaces included
 		home = sessions.WithFolderHome(filepath.Join(filepath.Clean(dataDir), folderHomeDirName))
 	}
 	return func(m *sessions.Module) {
@@ -302,12 +312,18 @@ func sessionConfinementOption(dataDir string, log *slog.Logger) sessions.Option 
 // home itself holds every person's folders and is never one folder.
 const folderHomeDirName = "workspaces"
 
+// serverConfigDir holds the configuration that the operator writes for the engine. Only a test
+// changes it.
+var serverConfigDir = "/etc/olivares"
+
 // sessionProtectPaths are what a confined child never reaches: the engine data
-// directory, the engine configuration and the engine user's olivares configuration.
+// directory, the engine configuration and the engine user's olivares configuration. A
+// relative data directory is the one the engine opens from its working directory. One of the
+// engine's own MCP servers reads single files of the configuration (ownMCPServerFile).
 func sessionProtectPaths(dataDir string) []string {
-	protect := []string{"/etc/olivares"}
-	if dataDir = strings.TrimSpace(dataDir); filepath.IsAbs(dataDir) {
-		protect = append(protect, filepath.Clean(dataDir))
+	protect := []string{serverConfigDir}
+	if dataDir != "" { // as boot takes it, spaces included
+		protect = append(protect, absOrSame(dataDir))
 	}
 	if dir, err := os.UserConfigDir(); err == nil {
 		protect = append(protect, filepath.Join(dir, "olivares"))

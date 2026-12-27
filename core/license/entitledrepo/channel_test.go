@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/core/license/dnfrefresh"
 )
 
 func TestChannelFilesKeepTheCredentialOutOfURLsAndInRootOnlyFiles(t *testing.T) {
@@ -152,6 +155,28 @@ func mustChannelFiles(t *testing.T, manager, origin string) []File {
 		t.Fatal(err)
 	}
 	return files
+}
+
+// A package that the public repository and the entitled channel both offer under one name, version and release always
+// comes from the entitled channel. Its cost decides that and nothing else: a priority would hide a newer version in the
+// other repository.
+func TestDNFChannelWinsOnlyBetweenEqualPackages(t *testing.T) {
+	now := time.Date(2026, 10, 16, 18, 0, 0, 0, time.UTC)
+	const cycle = "0123456789abcdef0123456789abcdef"
+	inv := cycle
+	v1, err := DNF("https://licenses.example.test", dnfrefresh.Issued(cycle, &inv, dnfrefresh.Answer{
+		Class: "current", Set: "biz", Suites: Suites, Context: "fedcba9876543210fedcba9876543210",
+		Credential: "oad1." + "eyJhIjoxfQ" + "." + "c2lnbmF0dXJl", Exp: now.Add(time.Hour).Unix(),
+	}, now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, files := range map[string][]File{"license file": v1, "license key": mustChannelFiles(t, ManagerDNF, "https://licenses.example.test")} {
+		repo := string(files[len(files)-1].Content)
+		if strings.Count(repo, "\ncost=500\n") != len(Suites) || strings.Contains(repo, "priority=") {
+			t.Errorf("%s: want a cost below dnf's 1000 in each section and no priority:\n%s", name, repo)
+		}
+	}
 }
 
 // A lapsed credential, or a license service out of reach, must not stop the host's other dnf repositories: each

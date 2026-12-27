@@ -47,9 +47,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
@@ -69,7 +71,7 @@ type ContentRef struct {
 	CreatedAt string
 }
 
-// chatsListResponse / projectsListResponse are the minimal projections of the content
+// chatsListResponse / projectEntry are the minimal projections of the content
 // list endpoints. The SENSITIVE fields the API also returns (name, user email, message
 // bodies, file bytes) are deliberately NOT mapped — the connector cannot surface what
 // it does not decode (docs/SECURITY-HARDENING.md).
@@ -85,15 +87,30 @@ type chatsListResponse struct {
 	LastID  string `json:"last_id"`
 }
 
-type projectsListResponse struct {
-	Data []struct {
-		ID               string `json:"id"`
-		OrganizationUUID string `json:"organization_uuid"`
-		DeletedAt        string `json:"deleted_at"`
-		CreatedAt        string `json:"created_at"`
-	} `json:"data"`
-	HasMore  bool   `json:"has_more"`
-	NextPage string `json:"next_page"`
+type projectEntry struct {
+	ID               string `json:"id"`
+	OrganizationUUID string `json:"organization_uuid"`
+	DeletedAt        string `json:"deleted_at"`
+	CreatedAt        string `json:"created_at"`
+}
+
+const (
+	// maxUsersPerRequest is how many user_ids[] a content listing takes.
+	maxUsersPerRequest = 10
+	// enumeratorMaxPages bounds an erasure's enumeration. It is far above the bound of a
+	// poll, because an erasure that does not see an item leaves it with the provider.
+	enumeratorMaxPages = 10_000
+)
+
+// userBatches splits the user ids into requests, without blanks or repeats.
+func userBatches(userIDs []string) [][]string {
+	var ids []string
+	for _, id := range userIDs {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return slices.Collect(slices.Chunk(ids, maxUsersPerRequest))
 }
 
 // NewContentEnumerator builds a Source configured ONLY for the minimal-data content
@@ -116,51 +133,50 @@ func NewContentEnumerator(baseURL, version, readKey string, doer modelprovider.D
 	if v := strings.TrimSpace(version); v != "" {
 		s.version = v
 	}
+	s.maxPages = enumeratorMaxPages
 	s.complianceAccessKey = readKey
 	s.cakClient = modelprovider.NewClient(s.baseURL, s.doer, modelprovider.AuthAnthropicKey, readKey,
 		map[string]string{"anthropic-version": s.version})
 	return s, nil
 }
 
-// EnumerateChats lists chat REFERENCES for the given users (1-10 per the API) so an RTBF
-// operator can identify erasure targets. It is read-only and minimal-data: it returns
-// ids + structural metadata, never names, message bodies, or PII. It requires the
-// Compliance Access Key with read:compliance_user_data (the directory key slot); with no
-// such key it returns nil (deny-closed). userIDs is required (the API rejects an
-// unscoped content listing). Chats list OLDEST FIRST; the after_id cursor is opaque and
-// survives key rotation because it is scoped to the org, not to the key (VERIFIED
-// 2026-07-03).
+// EnumerateChats lists chat REFERENCES for the given users so an RTBF operator can
+// identify erasure targets. It is read-only and minimal-data: it returns ids + structural
+// metadata, never names, message bodies, or PII. It requires the Compliance Access Key
+// with read:compliance_user_data (the directory key slot); with no such key it returns nil
+// (deny-closed). userIDs is required: without users the API lists the whole organization,
+// which is never an erasure's target. Chats list OLDEST FIRST; the after_id cursor is
+// opaque and survives key rotation because it is scoped to the org, not to the key
+// (VERIFIED 2026-07-03). A list that does not fit in max_pages is an error, never a
+// shorter list: the caller would report the rest as erased.
 func (s *Source) EnumerateChats(ctx context.Context, userIDs []string) ([]ContentRef, error) {
-	if s.cakClient == nil || len(userIDs) == 0 {
+	if s.cakClient == nil {
 		return nil, nil
 	}
 	var out []ContentRef
-	after := ""
-	for i := 0; i < s.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	for _, users := range userBatches(userIDs) {
+		q := url.Values{"limit": {defaultPageLimit}, "user_ids[]": users}
+		done := false
+		for i := 0; i < s.maxPages && !done; i++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			var resp chatsListResponse
+			if err := s.cakClient.GetJSON(ctx, "/v1/compliance/apps/chats", q, &resp); err != nil {
+				return nil, err
+			}
+			for _, c := range resp.Data {
+				out = append(out, ContentRef{
+					ID: c.ID, Kind: "chat", OrgUUID: c.OrganizationUUID,
+					ProjectID: c.ProjectID, DeletedAt: c.DeletedAt, CreatedAt: c.CreatedAt,
+				})
+			}
+			done = !resp.HasMore || resp.LastID == ""
+			q.Set("after_id", resp.LastID)
 		}
-		q := url.Values{"limit": {defaultPageLimit}}
-		for _, u := range userIDs {
-			q.Add("user_ids[]", u)
+		if !done {
+			return nil, fmt.Errorf("list chats: %w", errMorePages)
 		}
-		if after != "" {
-			q.Set("after_id", after)
-		}
-		var resp chatsListResponse
-		if err := s.cakClient.GetJSON(ctx, "/v1/compliance/apps/chats", q, &resp); err != nil {
-			return nil, err
-		}
-		for _, c := range resp.Data {
-			out = append(out, ContentRef{
-				ID: c.ID, Kind: "chat", OrgUUID: c.OrganizationUUID,
-				ProjectID: c.ProjectID, DeletedAt: c.DeletedAt, CreatedAt: c.CreatedAt,
-			})
-		}
-		if !resp.HasMore || resp.LastID == "" {
-			break
-		}
-		after = resp.LastID
 	}
 	return out, nil
 }
@@ -168,38 +184,40 @@ func (s *Source) EnumerateChats(ctx context.Context, userIDs []string) ([]Conten
 // EnumerateProjects lists project REFERENCES (optionally filtered by creator user ids)
 // so an RTBF operator can identify erasure targets. Read-only, minimal-data (ids +
 // structural metadata only; no name/description/instructions). Requires the Compliance
-// Access Key with read:compliance_user_data; nil when unconfigured (deny-closed).
+// Access Key with read:compliance_user_data; nil when unconfigured (deny-closed). Like
+// EnumerateChats, it never returns a part of the list as if it were the whole.
 func (s *Source) EnumerateProjects(ctx context.Context, userIDs []string) ([]ContentRef, error) {
 	if s.cakClient == nil {
 		return nil, nil
 	}
+	out, err := s.listProjects(ctx, userIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+	return out, nil
+}
+
+// listProjects returns what it read, also with errMorePages. No users means every
+// project; users that are all blank mean none.
+func (s *Source) listProjects(ctx context.Context, userIDs []string) ([]ContentRef, error) {
+	batches := userBatches(userIDs)
+	if len(userIDs) == 0 {
+		batches = [][]string{nil}
+	}
 	var out []ContentRef
-	page := ""
-	for i := 0; i < s.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	for _, users := range batches {
 		q := url.Values{"limit": {defaultPageLimit}}
-		for _, u := range userIDs {
-			q.Add("user_ids[]", u)
+		if len(users) > 0 {
+			q["user_ids[]"] = users
 		}
-		if page != "" {
-			q.Set("page", page)
-		}
-		var resp projectsListResponse
-		if err := s.cakClient.GetJSON(ctx, "/v1/compliance/apps/projects", q, &resp); err != nil {
-			return nil, err
-		}
-		for _, p := range resp.Data {
+		if err := listPages(ctx, s, "/v1/compliance/apps/projects", q, func(p projectEntry) {
 			out = append(out, ContentRef{
 				ID: p.ID, Kind: "project", OrgUUID: p.OrganizationUUID,
 				DeletedAt: p.DeletedAt, CreatedAt: p.CreatedAt,
 			})
+		}); err != nil {
+			return out, err
 		}
-		if !resp.HasMore || resp.NextPage == "" {
-			break
-		}
-		page = resp.NextPage
 	}
 	return out, nil
 }
@@ -426,7 +444,7 @@ func NewEraser(cfg EraserConfig) *ComplianceEraser {
 		e.version = defaultAnthropicVersion
 	}
 	if e.doer == nil {
-		e.doer = http.DefaultClient
+		e.doer = keyguard.DefaultClient
 	}
 	if e.allowlist == nil {
 		e.allowlist = NewEraseAllowlist(nil) // deny-all

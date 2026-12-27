@@ -11,15 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/backlog"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
-
-// dispatchBuffer is the depth of the observation hand-off channel. A full buffer
-// applies backpressure to the OTLP handler (slowing ingestion) rather than dropping
-// facts — the same backpressure contract the SDK Sink documents.
-const dispatchBuffer = 1024
 
 // shutdownGrace bounds the graceful stop of the HTTP server so a hung client
 // connection cannot wedge Stop.
@@ -86,49 +82,19 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	return nil
 }
 
-// Gather runs the receiver: it starts the OTLP/HTTP logs server and a single
-// dispatcher that serializes emission to the sink, then blocks until ctx is canceled
-// and shuts everything down cleanly. It returns nil on a ctx-driven stop and a
-// non-nil error only on a genuine serve fault.
+// Gather runs the receiver: it starts the OTLP/HTTP logs server, whose observations
+// reach the sink through a backlog, then blocks until ctx is canceled and shuts
+// everything down cleanly. It returns nil on a ctx-driven stop and a non-nil error
+// only on a genuine serve fault.
 func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	now := func() time.Time { return time.Now().UTC() }
 
-	// Dispatcher: the only caller of sink.Emit, so emission is serial regardless of the
-	// SDK's concurrency contract. emitCtx is the single shutdown signal for BOTH sides.
-	// obsCh is deliberately NEVER closed: an OTLP handler runs synchronously in its own
-	// goroutine and net/http.Server.Shutdown does not interrupt a handler that outlives
-	// the grace window, so a late handler can still reach the dispatch() send after
-	// Gather has begun tearing down. Closing obsCh would make that send panic ("send on
-	// closed channel"); driving the dispatcher off emitCtx and leaving the buffered
-	// channel open lets a late send be absorbed by the buffer (or fall through its own
-	// emitCtx.Done() case) instead. Any observation still buffered at a backpressured
-	// shutdown is dropped rather than delivered — acceptable for a graceful stop
-	// (at-least-once; the engine re-polls), and strictly better than crashing.
-	obsCh := make(chan model.Observation, dispatchBuffer)
-	emitCtx, emitCancel := context.WithCancel(context.Background())
-	var dispatcherDone sync.WaitGroup
-	dispatcherDone.Add(1)
-	go func() {
-		defer dispatcherDone.Done()
-		for {
-			select {
-			case o := <-obsCh:
-				_ = sink.Emit(emitCtx, o)
-			case <-emitCtx.Done():
-				return
-			}
-		}
-	}()
-
-	// dispatch hands an observation to the dispatcher, blocking under backpressure (the
-	// SDK Sink contract). It selects on emitCtx so a send cannot deadlock (or panic)
-	// once the dispatcher has stopped.
-	dispatch := func(o model.Observation) {
-		select {
-		case obsCh <- o:
-		case <-emitCtx.Done():
-		}
-	}
+	// A session waits for its exporter: what it reports is queued, and it never waits for
+	// the engine. A handler that outlives the shutdown grace may still report; the backlog
+	// takes that too.
+	queue := backlog.New(sink, Name)
+	defer queue.Close()
+	dispatch := func(o model.Observation) { _ = queue.Emit(ctx, o) }
 
 	ids := newIdentitySeen()
 
@@ -158,8 +124,6 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	httpSrv, httpLis := s.takeServer(rcv)
 	if httpSrv == nil {
 		// Open guarantees a bound listener; this only happens if Gather is called twice.
-		emitCancel()
-		dispatcherDone.Wait()
 		return fmt.Errorf("cowork: no bound listener (Gather called without a successful Open)")
 	}
 
@@ -169,16 +133,11 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 
 	<-ctx.Done()
 
-	// Stop accepting and let in-flight handlers drain up to the grace window; then signal
-	// shutdown via emitCancel (NOT close(obsCh) — a handler that outlived the grace can
-	// still call dispatch(), and a send on a closed channel would panic). emitCancel both
-	// stops the dispatcher and unblocks any parked dispatch() via its emitCtx.Done() case.
+	// Stop accepting and let in-flight handlers finish within the grace window.
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	_ = httpSrv.Shutdown(shutCtx)
 	cancel()
 	server.Wait()
-	emitCancel()
-	dispatcherDone.Wait()
 	return nil
 }
 

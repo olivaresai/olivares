@@ -57,7 +57,7 @@ func TestRegisterDescriptorsAndContracts(t *testing.T) {
 		uniqCols   []string
 	}{
 		{BaseKind, BaseTable, false, []string{model.ColTenantID, colName}},
-		{DocumentKind, DocumentTable, false, []string{model.ColTenantID, colKBRef, colSourceKind, colSourceDocID}},
+		{DocumentKind, DocumentTable, false, []string{model.ColTenantID, colKBRef, colSourceKind, colSourceName, colSourceDocID}},
 		{ChunkKind, ChunkTable, false, []string{model.ColTenantID, colDocRef, colChunkIndex}},
 		{PromptKind, PromptTable, false, []string{model.ColTenantID, colName}},
 		{RevisionKind, RevisionTable, true, []string{model.ColTenantID, colPromptRef, colRevNum}},
@@ -75,6 +75,7 @@ func TestRegisterDescriptorsAndContracts(t *testing.T) {
 		{DataContractKind, DataContractTable, false, []string{model.ColTenantID, colProductRef, colContractVersion}},
 		{DPEventKind, DPEventTable, true, nil},
 		{MemoryProposalKind, MemoryProposalTable, false, nil},
+		{AccessHistoryKind, AccessHistoryTable, false, nil},
 	}
 
 	if len(reg.descs) != len(want) {
@@ -189,7 +190,7 @@ func TestSQLiteUniqueIndexesTenantIsolationAndAppendOnly(t *testing.T) {
 			name: "document",
 			kind: DocumentKind,
 			rec: model.Record{
-				colKBRef: kbID, colSourceKind: "git", colSourceDocID: "README.md",
+				colKBRef: kbID, colSourceKind: "git", colSourceName: "docs-repo", colSourceDocID: "README.md",
 				colTitle: "Readme", colContentType: "text/markdown", colClassif: "internal",
 				colResidency: "eu", colContentHash: "abc123", colRedactCount: int64(0),
 				colDocChunkCnt: int64(1), colStatus: "ready",

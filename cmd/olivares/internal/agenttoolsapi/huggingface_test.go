@@ -25,7 +25,7 @@ func TestOllamaPullsHuggingFaceGGUFWithAudit(t *testing.T) {
 	if code != 200 || caller["kind"] != "user" || !ok || actor == "" {
 		t.Fatalf("caller = %d %v", code, caller)
 	}
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	code, pull := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": huggingFaceFixtureModel})
 	if code != 202 || pull["model"] != huggingFaceFixtureModel {

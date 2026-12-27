@@ -23,6 +23,9 @@ var extraTransportGuardAllowlist = map[string]string{}
 // repository and fails if any &http.Transport{...} constructor bypasses the
 // OLIVARES_AIRGAP=1 zero-egress fence (airgap.GuardTransport / airgap.GuardDialer /
 // netbind.WrapOutboundTransport) without an explicit allowlisted local-only reason.
+//
+// A clone of a guarded transport has the fence in its DialContext. A function that assigns
+// another dialer, or a proxy, takes the fence off, and it is held to the same rule.
 func TestAllCustomHTTPTransportsUseAirgapGuard(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -34,14 +37,23 @@ func TestAllCustomHTTPTransportsUseAirgapGuard(t *testing.T) {
 	// or standalone example harnesses outside the olivares binary.
 	// Map key: "<posix-rel-path>:<enclosing-func-name>" -> reason.
 	allowlist := map[string]string{
-		"core/airgap/dialguard.go:WrapTransport":                                                  "airgap dial guard implementation",
-		"core/airgap/dialguard.go:GuardTransport":                                                 "airgap transport guard implementation",
-		"core/runtime/executor/httpclient.go:unixHTTPClient":                                      "local Unix domain socket only (Docker daemon)",
-		"connectors/runtime/docker.go:dockerClient":                                               "local Unix domain socket only (Docker daemon)",
-		"modules/sessions/egress/namespace_linux.go:endpointRelay":                                "local Unix domain socket relay to session proxy",
-		"modules/sessions/preview.go:newPreviewProxy":                                             "local sandbox preview tunnel dialer",
-		"cmd/olivares/internal/agenttoolsapi/signin_antigravity.go:deliverPinnedLoopbackCallback": "hardcoded 127.0.0.1/::1 loopback callback only",
-		"examples/redteam-harness/main.go:execute":                                                "standalone example harness outside olivares binary",
+		"core/airgap/dialguard.go:WrapTransport":                                                          "airgap dial guard implementation",
+		"core/airgap/dialguard.go:GuardTransport":                                                         "airgap transport guard implementation",
+		"sdk/netbind/egress_guard.go:WrapOutboundTransport":                                               "outbound transport guard of the SDK",
+		"core/runtime/executor/httpclient.go:unixHTTPClient":                                              "local Unix domain socket only (Docker daemon)",
+		"core/runtime/sandboxrt/confined.go:deliverProbe":                                                 "only the connection it is given, to its job's egress proxy",
+		"connectors/runtime/docker.go:dockerClient":                                                       "local Unix domain socket only (Docker daemon)",
+		"modules/sessions/egress/namespace_linux.go:endpointRelay":                                        "local Unix domain socket relay to session proxy",
+		"modules/sessions/preview.go:newPreviewProxy":                                                     "local sandbox preview tunnel dialer",
+		"cmd/olivares/internal/agenttoolsapi/signin_callback_owner_linux.go:deliverOwnedLoopbackCallback": "hardcoded 127.0.0.1/::1 loopback callback only",
+		"cmd/olivares/internal/agenttoolsapi/signin_callback_owner_other.go:deliverOwnedLoopbackCallback": "hardcoded 127.0.0.1/::1 loopback callback only",
+		"examples/redteam-harness/main.go:execute":                                                        "standalone example harness outside olivares binary",
+	}
+
+	allowed := func(key string) bool {
+		_, here := allowlist[key]
+		_, overlay := extraTransportGuardAllowlist[key]
+		return here || overlay
 	}
 
 	skipDirs := map[string]bool{
@@ -50,7 +62,7 @@ func TestAllCustomHTTPTransportsUseAirgapGuard(t *testing.T) {
 
 	fset := token.NewFileSet()
 	var violations []string
-	var audited int
+	var audited, replaced int
 
 	err = filepath.WalkDir(repoRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -101,28 +113,72 @@ func TestAllCustomHTTPTransportsUseAirgapGuard(t *testing.T) {
 			}
 
 			fnName := enclosingFuncName(stack)
-			key := rel + ":" + fnName
-			if _, ok := allowlist[key]; ok {
-				return true
-			}
-			if _, ok := extraTransportGuardAllowlist[key]; ok {
+			if allowed(rel + ":" + fnName) {
 				return true
 			}
 			pos := fset.Position(unary.Pos())
 			violations = append(violations, rel+":"+itoaPos(pos.Line)+" ("+fnName+") missing airgap.GuardTransport / airgap.GuardDialer / netbind.WrapOutboundTransport")
 			return true
 		})
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			at, lost := unfencedAssignment(fn)
+			if at == token.NoPos {
+				continue
+			}
+			replaced++
+			if lost && !allowed(rel+":"+fn.Name.Name) {
+				violations = append(violations, rel+":"+itoaPos(fset.Position(at).Line)+" ("+fn.Name.Name+") replaces the dialer or the proxy of a transport and does not guard it afterwards")
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("walk repo: %v", err)
 	}
-	if audited == 0 {
-		t.Fatal("expected to audit at least one &http.Transport{} site, found 0")
+	if audited == 0 || replaced == 0 {
+		t.Fatalf("audited %d &http.Transport{} site(s) and %d function(s) that replace a dialer: expected at least one of each", audited, replaced)
 	}
 	if len(violations) > 0 {
-		t.Fatalf("unguarded custom &http.Transport{} site(s) found:\n  %s", strings.Join(violations, "\n  "))
+		t.Fatalf("unguarded custom http.Transport site(s) found:\n  %s", strings.Join(violations, "\n  "))
 	}
+}
+
+// unfencedAssignment returns where fn last gives a transport another dialer or proxy, and whether
+// that leaves it without the fence. A transport guard called after the assignment puts the fence
+// back; a new dialer is also right when the function builds it on a guarded one.
+func unfencedAssignment(fn *ast.FuncDecl) (at token.Pos, lost bool) {
+	var dialer, proxy, guard token.Pos
+	var onGuardedDialer bool
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, target := range n.Lhs {
+				field, ok := target.(*ast.SelectorExpr)
+				if !ok {
+					continue
+				}
+				switch field.Sel.Name {
+				case "DialContext", "Dial", "DialTLSContext", "DialTLS":
+					dialer = max(dialer, n.Pos())
+				case "Proxy":
+					if value, ok := n.Rhs[min(i, len(n.Rhs)-1)].(*ast.Ident); !ok || value.Name != "nil" {
+						proxy = max(proxy, n.Pos())
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if isGuardCall(n) {
+				guard = max(guard, n.Pos())
+			}
+			onGuardedDialer = onGuardedDialer || isDialerGuardCall(n)
+		}
+		return true
+	})
+	return max(dialer, proxy), proxy > guard || dialer > guard && !onGuardedDialer
 }
 
 func isHTTPTransportType(expr ast.Expr) bool {

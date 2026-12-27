@@ -286,14 +286,51 @@ def policy_floor():
     return f'(olivares-selinux >= {version}-{release} if selinux-policy-targeted)'
 
 
+def documents_packages(dist, version='1.11.0', name='olivares-documents', omit=()):
+    """Stand-in deb and rpm files standing for olivares-documents, where scripts/build-documents-package.py writes them."""
+    nfpm = nfpm_binary()
+    marker = dist / '.documents-fixture.txt'
+    marker.write_text('fixture\n', encoding='utf-8')
+    core, _, rc = version.partition('-rc.')
+    built = []
+    for arch in ('amd64', 'arm64'):
+        for fmt in ('deb', 'rpm'):
+            if (arch, fmt) in omit:
+                continue
+            cfg = {
+                'name': name,
+                'arch': arch,
+                'platform': 'linux',
+                'version': core if rc else version,
+                'version_schema': 'none',
+                'maintainer': 'Olivares AI <enterprise@olivares.ai>',
+                'description': 'fixture',
+                'license': 'AGPL-3.0-only',
+                'contents': [{'src': str(marker), 'dst': '/usr/share/doc/olivares-documents/fixture'}],
+            }
+            if rc:
+                cfg['prerelease'] = f'rc.{rc}'
+            config = dist / f'.documents-fixture-{arch}-{fmt}.json'
+            config.write_text(json.dumps(cfg))
+            target = dist / f'olivares-documents_{version}_linux_{arch}.{fmt}'
+            subprocess.run([nfpm, 'package', '--config', str(config), '--packager', fmt, '--target', str(target)],
+                           check=True, capture_output=True)
+            config.unlink()
+            built.append(target)
+    marker.unlink()
+    return built
+
+
 def products(paths):
-    """The product's own native packages of a build: the policy package beside them has its own spec and checks."""
-    return [path for path in paths if not path.name.startswith('olivares-selinux_')]
+    """The product's own native packages of a build: policy and documents packages beside them have their own checks."""
+    return [path for path in paths if not path.name.startswith(('olivares-selinux_', 'olivares-documents_'))]
 
 
-def release_fixture(dist, policy=True):
+def release_fixture(dist, policy=True, documents=True):
     if policy:
         policy_package(dist)
+    if documents:
+        documents_packages(dist)
     rows = []
     for arch in ('amd64', 'arm64'):
         archive = dist / f'olivares_1.11.0_linux_{arch}.tar.gz'
@@ -392,7 +429,11 @@ class NativeReleaseVersions(unittest.TestCase):
                 # RPMTAG_REQUIRENAME 1049, RPMTAG_RECOMMENDNAME 5046
                 self.assertIn('(bubblewrap or config(redhat-release))', tags.get(1049, []), path.name)
                 self.assertNotIn('bubblewrap', tags.get(1049, []), f'{path.name}: RHEL 10 UBI cannot resolve it')
-                self.assertEqual(sorted(tags.get(5046, [])), ['bubblewrap', 'htop'], path.name)
+                self.assertEqual(
+                    sorted(tags.get(5046, [])),
+                    ['(olivares-documents unless olivares-appliance-base)', 'bubblewrap', 'htop'],
+                    path.name,
+                )
 
     def test_rpm_restores_a_replaced_packages_service_state_in_posttrans(self) -> None:
         # "dnf swap" runs the replaced package's %preun after this package's %post; the %posttrans
@@ -422,9 +463,26 @@ class NativeReleaseVersions(unittest.TestCase):
             release_fixture(dist)
             paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
             policy = dist / 'olivares-selinux_1.11.0_linux_noarch.rpm'
-            self.assertEqual(len(paths), 8)
+            self.assertEqual(len(paths), 12)
             self.assertIn(policy, paths)
             self.assertEqual(packages.read_checksum_rows(dist / 'checksums.txt').get(policy.name), packages.digest_file(policy))
+            for arch in ('amd64', 'arm64'):
+                for fmt in ('deb', 'rpm'):
+                    doc_pkg = dist / f'olivares-documents_1.11.0_linux_{arch}.{fmt}'
+                    self.assertIn(doc_pkg, paths)
+                    self.assertEqual(
+                        packages.read_checksum_rows(dist / 'checksums.txt').get(doc_pkg.name),
+                        packages.digest_file(doc_pkg),
+                    )
+
+    def test_a_release_without_documents_package_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory(prefix='native-docs-missing-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist, documents=False)
+            before = (dist / 'checksums.txt').read_bytes()
+            with self.assertRaisesRegex(ValueError, 'olivares-documents'):
+                builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            self.assertEqual((dist / 'checksums.txt').read_bytes(), before, 'a refused build changes no checksum')
 
     def test_a_release_without_the_policy_package_or_with_another_is_refused(self) -> None:
         for label, name in (('absent', None), ('another package', 'olivares-appliance-selinux')):
@@ -748,10 +806,11 @@ class NativeReleaseVersions(unittest.TestCase):
             for version in ('1.0.0-rc.1', '1.0.0-rc.2'):
                 dist = goreleaser_snapshot(project, goreleaser, version)
                 policy_package(dist, version)
+                documents_packages(dist, version)
                 with patch.dict(os.environ, OLIVARES_NFPM=nfpm):
                     paths = builder.build(ROOT, dist, version, 1790812800, ROOT / 'packaging/nfpm/packages.json', False,
                                           candidate=True)
-                self.assertEqual(len(paths), 8)
+                self.assertEqual(len(paths), 12)
                 deb = dist / f'olivares_{version}_linux_amd64.deb'
                 rpm = dist / f'olivares_{version}_linux_amd64.rpm'
                 self.assertIn(deb, paths)
@@ -787,10 +846,11 @@ class NativeReleaseVersions(unittest.TestCase):
                     '--skip=before,publish,sign,sbom,docker,validate,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm'], cwd=project, env=env, check=True)
                 dist = project / 'dist'
                 policy_package(dist, version)
+                documents_packages(dist, version)
                 nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest', str(project / 'tools')], text=True).strip()
                 with patch.dict(os.environ, OLIVARES_NFPM=nfpm):
                     paths = builder.build(ROOT, dist, version, 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
-                self.assertEqual(len(paths), 8)
+                self.assertEqual(len(paths), 12)
                 for path in paths:
                     if path.name.startswith('olivares-selinux_'):
                         continue  # the policy package keeps its own version (appliance/selinux/olivares-selinux.spec)
@@ -803,11 +863,11 @@ class NativeReleaseVersions(unittest.TestCase):
                             'sha256': packages.digest_file(path), 'size': path.stat().st_size})
                         got = packages._base_version(obj)
                     self.assertEqual(got, version, path.name)
-                # Six product packages and the noarch policy package built by release.yml before Server RPMs join them.
+                # Six product packages, four document converter packages, and the noarch policy package.
                 released = packages.load_release_packages(dist / 'checksums.txt', dist, version, inventory='community-build')
                 self.assertEqual(sorted(p.source_name for p in released if p.arch == 'noarch'),
                                  [f'olivares-selinux_{version}_linux_noarch.rpm'])
-                self.assertEqual(len(released), 7)
+                self.assertEqual(len(released), 11)
                 apt_upgrade_offer(dist / f'olivares_{version}_linux_amd64.deb', version, project)
                 hashes = {p.name: packages.digest_file(p) for p in paths}
                 with patch.dict(os.environ, OLIVARES_NFPM=nfpm):

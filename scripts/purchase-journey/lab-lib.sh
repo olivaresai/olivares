@@ -44,6 +44,13 @@ sel = sorted({m["name"] for m in mods if m.get("selected") and m.get("name")} | 
 print(json.dumps({"selected": sel}, separators=(",", ":")))
 ' "$1" "$2"; }
 
+# apply WHAT: tells the engine ($PID) to read the key again after WHAT, the way the email says ($APPLY: kill -HUP and a word
+# that stands for the process ID).
+apply() { case "$APPLY" in
+  "kill -HUP "*) kill -HUP "$PID"; sleep 4; say "BUYER $APPLY after $1" ;;
+  *) say "the email says no way to apply: nothing applied after $1" ;;
+esac; }
+
 # run_buyer NAME LINE: one line the email or the portal prints, run as printed. The raw output stays in $W (removed at exit);
 # the copy saved under $O and the printed one are redacted.
 run_buyer() { local n=$1 line=$2; ( cd "$PWD" && eval "$line" ) > "$W/$n.raw" 2>&1; local rc=$?

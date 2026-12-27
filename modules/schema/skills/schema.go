@@ -21,6 +21,19 @@ const (
 	ProposalTable             = "skills_proposal"
 )
 
+// The columns that say what an assignment's skills are given to.
+const (
+	ColTargetKind = "target_kind"
+	ColTargetID   = "target_id"
+	// TargetUser is the kind of a person of the organization.
+	TargetUser = "user"
+)
+
+// PdeclAssignmentTarget declares what an assignment names: a person when its kind is
+// user, whose sessions then receive its skills, and never an account otherwise. A group of
+// people is not one: whoever leaves it, or the organization, stops receiving its skills.
+var PdeclAssignmentTarget = model.KindRef(ColTargetKind, model.ClassAuthority)
+
 type packShape struct {
 	ID               string `json:"id"`
 	Name             string `json:"name"`
@@ -125,7 +138,7 @@ func Register(reg store.ExtensionRegistry) error {
 	for _, d := range []model.EntityDescriptor{
 		{Kind: PackKind, Table: "skills_pack", WorkspaceLineage: catalogLineage, WorkspaceConfinedReadOnly: true, Fields: []model.FieldSpec{
 			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: none},
-			{Name: "name", Kind: model.KindText, Principal: text}, {Name: "state", Kind: model.KindText, Principal: none}, {Name: "latest_revision_id", Kind: model.KindUUID, Principal: none}, {Name: "latest_revision", Kind: model.KindInt}, {Name: "created_by", Kind: model.KindText, Principal: actor},
+			{Name: "name", Kind: model.KindText, Principal: text}, {Name: "state", Kind: model.KindText, Held: model.HeldCurrent, Principal: none}, {Name: "latest_revision_id", Kind: model.KindUUID, Held: model.HeldCurrent, Principal: none}, {Name: "latest_revision", Kind: model.KindInt, Held: model.HeldGrows}, {Name: "created_by", Kind: model.KindText, Principal: actor},
 		}, Indexes: []model.IndexSpec{{Name: "name_uniq", Columns: []string{model.ColTenantID, "name"}, Unique: true}}},
 		{Kind: RevisionKind, Table: "skills_revision", AppendOnly: true, WorkspaceLineage: catalogLineage, WorkspaceConfinedReadOnly: true, Fields: []model.FieldSpec{
 			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: none},
@@ -135,7 +148,7 @@ func Register(reg store.ExtensionRegistry) error {
 			{Name: "key_hash", Kind: model.KindText, Principal: none}, {Name: "request_digest", Kind: model.KindText, Principal: none}, {Name: "pack_id", Kind: model.KindUUID, Principal: none}, {Name: "revision_id", Kind: model.KindUUID, Principal: none}, {Name: "pack_snapshot", Kind: model.KindJSON, Principal: pack},
 		}, Indexes: []model.IndexSpec{{Name: "key_uniq", Columns: []string{model.ColTenantID, "key_hash"}, Unique: true}}},
 		{Kind: AssignmentKind, Table: "skills_assignment", WorkspaceLineage: model.WorkspaceLineageSpec{Column: "workspace_id", Encoding: model.WorkspaceLineageID, Unset: model.WorkspaceUnsetHidden}, Fields: []model.FieldSpec{
-			{Name: "target_kind", Kind: model.KindText, Principal: none}, {Name: "target_id", Kind: model.KindText, Principal: none}, {Name: "target_version", Kind: model.KindInt},
+			{Name: ColTargetKind, Kind: model.KindText, Principal: none}, {Name: ColTargetID, Kind: model.KindText, Principal: PdeclAssignmentTarget}, {Name: "target_version", Kind: model.KindInt},
 			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: none}, {Name: "pack_id", Kind: model.KindUUID, Indexed: true, Principal: none}, {Name: "revision_id", Kind: model.KindUUID, Principal: none},
 			{Name: "members", Kind: model.KindJSON, Principal: model.Nested([]string{}, model.ClassEvidence, model.Leaf("[]", text))}, {Name: "created_by", Kind: model.KindText, Principal: actor},
 		}, Indexes: []model.IndexSpec{{Name: "target_pack_uniq", Columns: []string{model.ColTenantID, "target_kind", "target_id", "pack_id"}, Unique: true}}},

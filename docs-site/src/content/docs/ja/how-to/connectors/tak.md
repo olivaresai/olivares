@@ -69,6 +69,8 @@ TAK Server は運用者を **mTLS** で認証するため、この probe はデ�
 }
 ```
 
+ファイルを保存する前に `//` コメントを削除してください。JSON にはコメントがなく、読み取れないファイルがあるとエンジンは起動しません。
+
 ## 2. Ingest: UDP と TCP で CoT を受信する
 
 listener を有効にすると、connector は UDP datagram ごとに 1 message、TCP connection
@@ -87,7 +89,7 @@ client の送信先を connector の listen address に設定します。connect
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

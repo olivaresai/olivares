@@ -106,6 +106,9 @@ func (m *Module) MCPProbePolicy(ctx context.Context, tenant model.TenantID, scra
 				if !slices.Contains(policy.ReadOnly, path) {
 					policy.ReadOnly = append(policy.ReadOnly, path)
 				}
+				if !slices.Contains(policy.Sealed, path) {
+					policy.Sealed = append(policy.Sealed, path)
+				}
 			}
 		}
 	}
@@ -139,7 +142,7 @@ var safeSystemMCPCodeRoots = []string{
 // so local stdio MCP launch checks can validate command and argument paths
 // without repeating database queries.
 func (m *Module) NewMCPPathCheck(_ context.Context, tenant model.TenantID, dataDir string) *MCPPathCheck {
-	c := &MCPPathCheck{m: m, tenant: tenant, dataDir: strings.TrimSpace(dataDir)}
+	c := &MCPPathCheck{m: m, tenant: tenant, dataDir: dataDir} // as the engine takes it, spaces included
 	if c.dataDir == "" && m != nil && m.rt != nil {
 		c.dataDir = m.rt.credentialDataDir
 	}

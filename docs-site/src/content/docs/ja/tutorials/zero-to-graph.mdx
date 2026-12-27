@@ -106,21 +106,55 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 署名付き記録を確認する
 
-コンソールで **監査台帳** を開き、署名付き記録を読みます。記録が改ざんされていないことを
-確認するには、コマンドラインから検証します。新しいサーバーでは、署名付きチェックポイントが
-まだ存在しないとレポートに表示されることがあります。これは改ざんではありません。サーバーは
-スケジュールに従ってチェックポイントを書き込みます。
+コンソールで **監査台帳** を開き、署名付き記録を読みます。記録が改ざんされていないことを確認するには、コマンドラインから検証します。
 
-サーバー上で実行します。
+まず、サーバー自身の認証局を保存します。コマンドには `curl` と `python3` が必要です。
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+次に、自分のテナント ID を読み取ります。プロンプトでメールアドレスとパスワードを入力します。コマンドは bash と zsh で動きます。
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+次に、サーバー上で、サーバーを実行しているユーザーとして実行します。
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-`$TENANT` とレポートの読み方は、[クイックスタート](/ja/start/quickstart/#7-署名付き記録を確認する)に
-あります。このコマンドは、`./bin/olivares quickstart` が使うデータディレクトリを読みます。
-パッケージ版の systemd ユニットから起動したサーバーでは、`olivares` ユーザーとして実行し、
-`--data-dir /var/lib/olivares` を追加してください。
+2 つの監査コマンドは、どちらも `./bin/olivares quickstart` が使うデータディレクトリを読みます。
+パッケージ版の systemd ユニットから起動したサーバーは、データを `/var/lib/olivares` に
+保存します。これを読めるのは `olivares` ユーザーだけです。そのユーザーとして実行し、
+`--data-dir /var/lib/olivares` を追加してください。たとえば
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"` です。
+
+レポートは JSON です。`chain` と `event_sigs` はすべてのイベントを対象にします。署名付き
+チェックポイントがチェーンを対象にしているとき、`status` は `ok` になり、`latest_attested_at`
+はそのチェックポイントが署名された時刻を示します。サーバーは初期セットアップの完了時、起動
+するたび、そしてスケジュールに従ってチェックポイントに署名するため、新しいサーバーでもすでに
+`ok` と表示されます。`unattested` は署名付きチェックポイントがまだ存在しないことを意味します。
+これは改ざんではありません。最新のチェックポイントより後に書き込まれたエントリは次のチェック
+ポイントが対象にします。今すぐ対象にするには、チェックポイントを 1 つ書き込み、もう一度検証
+します。`--strict` を付けると、status が `ok` のときだけコマンドが終了ステータス 0 で終わり
+ます。
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer のアクセスマップ
 

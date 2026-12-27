@@ -280,7 +280,7 @@ func TestExecProbeNamesItsProbe(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", probed, src).CombinedOutput(); err != nil {
 		t.Fatalf("build the stub: %v\n%s", err, out)
 	}
-	line, err := execProbe(t.Context(), probed)
+	line, err := execProbe(t.Context(), probed, nil, "")
 	if err != nil || line != "olivares argv0="+probeArg0 {
 		t.Fatalf("probe line = %q err = %v, want the probe to run under the name %q", line, err, probeArg0)
 	}

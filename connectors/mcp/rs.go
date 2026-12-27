@@ -79,6 +79,9 @@ type rsRequest struct {
 	// rc is the revision decision of enforceRevisionPreBody: the request was
 	// served as MCP 2026-07-28. Never decoded from the body.
 	rc bool
+	// stream: the client takes its answer as an event stream too, so the server of
+	// a tools/call can ask it something meanwhile (upstreamquestion.go).
+	stream bool
 }
 
 // isNotification reports whether the request is a JSON-RPC notification (no id, or a
@@ -164,6 +167,11 @@ func (rs *ResourceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req rsRequest
 	if json.Unmarshal(body, &req) != nil || req.Method == "" {
+		// A client answers what a server asked it with a JSON-RPC response. The
+		// 2026-07-28 revision has none: it answers in the next call (MRTR).
+		if !rcRequest && rs.answerQuestion(w, r, body, tok) {
+			return
+		}
 		rs.writeRPCError(w, http.StatusBadRequest, nil, rpcParseError, "malformed JSON-RPC request")
 		return
 	}
@@ -227,6 +235,8 @@ func (rs *ResourceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.rc = rcRequest
+	req.stream = !rcRequest && !req.isNotification() &&
+		strings.Contains(strings.Join(r.Header.Values("Accept"), ","), "text/event-stream")
 	rs.dispatch(r.Context(), w, r, req, tok)
 }
 
@@ -509,7 +519,14 @@ func (rs *ResourceServer) handleToolsCall(ctx context.Context, w http.ResponseWr
 	ureq.OperationID = binding.OperationID
 	ureq.EffectDigest = binding.EffectDigest
 	ureq.FenceToken = rec.FenceToken
-	res, ferr := rs.upstream.Forward(ctx, ureq)
+	forward := rs.upstream.Forward
+	if req.stream {
+		questions := &callQuestions{rs: rs, stream: &callStream{ResponseWriter: w}, tok: tok,
+			tool: toolName, scope: policy.RequiredScope, trace: trace, parent: binding}
+		defer questions.stream.end()
+		w, forward = questions.stream, questions.forward
+	}
+	res, ferr := forward(ctx, ureq)
 
 	state, relay := classifyDispatch(res, ferr)
 	// Reversible tokens: the caller, the settlement digest and every relay path
@@ -2413,7 +2430,7 @@ func (rs *ResourceServer) handleTaskUpdate(ctx context.Context, w http.ResponseW
 		// old approval while the journal happily anchored the changed effect.
 		plan := taskUpdatePlanHash(rec.TaskID, rec.owner().digest(), rec.Tool, canon.effectHash())
 		dec, gerr := rs.gate.Authorize(ctx, ToolApprovalRequest{
-			Tenant: rs.tenant, Subject: tok.Subject, Tool: rec.Tool,
+			Tenant: rs.tenant, Issuer: tok.Issuer, Subject: tok.Subject, Tool: rec.Tool,
 			Scope: rec.RequiredScope, PlanHash: plan, RequestedBy: tok.Subject,
 		})
 		if gerr != nil {
@@ -3335,22 +3352,15 @@ func (rs *ResourceServer) evaluateMRTREntries(ctx context.Context, tok validated
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		content := extractMRTRPayloadContent(entries[id])
-		if len(content) == 0 {
+		in := ElicitationInspectionInput{Channel: channel, Content: extractMRTRPayloadContent(entries[id]), TraceParent: trace}
+		if len(in.Content) == 0 {
 			continue
 		}
-		dec := rs.elicitationMediator.Mediate(ctx, ElicitationInspectionInput{
-			Tenant:      rs.tenant,
-			Subject:     tok.Subject,
-			Channel:     channel,
-			Content:     content,
-			ContentHash: contentSHA256(content),
-			TraceParent: trace,
-		})
-		rs.publishElicitationFindings(ctx, tok, dec.Findings, trace)
-		rs.emitElicitationMeter(dec.Meter)
-		if verdict := rs.evaluateElicitationVerdict(ctx, tok, dec, channel); verdict != mediationPass {
-			return verdict, dec.Reason
+		if channel == ChannelMRTRInputRequest && in.readQuestion() {
+			return mediationDenyContent, "the mediated members of the question carry case-variant aliases, or are not of the schema's types"
+		}
+		if verdict, reason := rs.mediate(ctx, tok, in); verdict != mediationPass {
+			return verdict, reason
 		}
 	}
 	return mediationPass, ""
@@ -3457,7 +3467,7 @@ func (rs *ResourceServer) handleUIRead(ctx context.Context, w http.ResponseWrite
 	}
 	consentGranted := false
 	if policy.RequireConsent {
-		granted, cserr := rs.consent.Granted(ctx, tok.Subject, uri)
+		granted, cserr := rs.consent.Granted(ctx, tok.Issuer, tok.Subject, uri)
 		if cserr != nil {
 			rs.auditUITraced(ctx, tok, uri, false, "ui-template deny (consent store error — fail-closed)", trace)
 			rs.writeRPCError(w, http.StatusForbidden, req.ID, rpcAccessDenied, "ui template consent check failed")
@@ -4038,7 +4048,13 @@ type observedTool struct {
 	at uint64
 }
 
-const reasonDuplicateTool = "duplicate tool name in tools/list"
+const (
+	reasonDuplicateTool = "duplicate tool name in tools/list"
+	// reasonPagesDiffer is a page that gives a tool another definition than the one
+	// remembered: a server that lists it twice, or one that changed it between two pages.
+	// Only the whole list, read again when the tool is called, tells them apart.
+	reasonPagesDiffer = "the pages of tools/list give two definitions of the tool"
+)
 
 type validToolEntry struct {
 	tool  Tool
@@ -4180,6 +4196,8 @@ func listDropAuditMessage(action ToolPinListAction, name, fp string) string {
 		return "dropped tool with unreadable pin " + name + " (observed_fingerprint=" + fp + ")"
 	case PinListDropLoadError:
 		return "dropped tool due to pin store load error " + name + " (observed_fingerprint=" + fp + ")"
+	case PinListDropNoDefinition:
+		return "dropped tool whose server gave no usable definition " + name
 	default:
 		return "dropped tool " + name + " (observed_fingerprint=" + fp + ")"
 	}
@@ -4308,7 +4326,7 @@ func (rs *ResourceServer) observeListed(parsed parsedToolsList, hasCursor bool) 
 				continue
 			}
 			if prev.reject == "" && prev.pinFP != entry.pinFP {
-				reject(name, reasonDuplicateTool)
+				reject(name, reasonPagesDiffer)
 				continue
 			}
 		}
@@ -4323,7 +4341,6 @@ func (rs *ResourceServer) observeFetched(parsed parsedToolsList, asked uint64) {
 	rs.observedMu.Lock()
 	defer rs.observedMu.Unlock()
 	now := rs.nextObservationLocked(gen)
-	rs.listDropAudited = nil
 	for name, prev := range rs.observedTools {
 		if prev.at <= asked {
 			delete(rs.observedTools, name)
@@ -4836,9 +4853,10 @@ func rawOrNull(id json.RawMessage) json.RawMessage {
 // seam before forwarding. A nil mediator is a clean pass (the community build;
 // no rug-pull). HITL routes through the existing ApprovalGate.
 //
-// HONESTY: the RS mediates what transits through it. In a deployment where
-// server→client messages bypass the RS (direct SSE), this PEP does not see
-// them — verified-deployed at the PEP, never "impossible to bypass."
+// HONESTY: the RS mediates what transits through it. What a server asks in the
+// middle of a tool call comes through upstreamquestion.go; a server that a client
+// reaches without the RS stays out of its sight — verified-deployed at the PEP,
+// never "impossible to bypass."
 //
 // (stage 5) + stage-7 B-bis round 2: the surface is EVIDENCE-ENFORCED with
 // the two-phase + response-release shape (per-site reorder plan, elicitation
@@ -4869,25 +4887,8 @@ func (rs *ResourceServer) handleElicitation(ctx context.Context, w http.Response
 
 	// Inspect the server's elicitation REQUEST (the prompt + schema + URL-mode).
 	// Pre-claim: this mediation is part of the authorization surface.
-	if mediatorOn {
-		content := []byte(canon.stringMember("message"))
-		if len(content) > 0 {
-			dec := rs.elicitationMediator.Mediate(ctx, ElicitationInspectionInput{
-				Tenant:      rs.tenant,
-				Subject:     tok.Subject,
-				Channel:     ChannelElicitationRequest,
-				Content:     content,
-				ContentHash: contentSHA256(content),
-				URLTarget:   canon.elicitationURLTarget(),
-				SchemaHash:  rawSHA256(canon.rawMember("requestedSchema")),
-				TraceParent: trace,
-			})
-			rs.publishElicitationFindings(ctx, tok, dec.Findings, trace)
-			rs.emitElicitationMeter(dec.Meter)
-			if rs.handleElicitationVerdict(ctx, w, req, tok, dec, ChannelElicitationRequest, trace) {
-				return
-			}
-		}
+	if mediatorOn && rs.questionRefused(ctx, w, req, tok, &canon, trace) {
+		return
 	}
 
 	// --- evidence enforcement: claim → fence → forward → settle → release.
@@ -5010,19 +5011,11 @@ func (rs *ResourceServer) handleElicitation(ctx context.Context, w http.Response
 			return
 		}
 		if len(respContent) > 0 {
-			dec := rs.elicitationMediator.Mediate(ctx, ElicitationInspectionInput{
-				Tenant:      rs.tenant,
-				Subject:     tok.Subject,
-				Channel:     ChannelElicitationResponse,
-				Content:     respContent,
-				ContentHash: contentSHA256(respContent),
-				TraceParent: trace,
-			})
-			rs.publishElicitationFindings(ctx, tok, dec.Findings, trace)
-			rs.emitElicitationMeter(dec.Meter)
-			if verdict := rs.evaluateElicitationVerdict(ctx, tok, dec, ChannelElicitationResponse); verdict != mediationPass {
+			if refused := rs.inspectContent(ctx, tok, ElicitationInspectionInput{
+				Channel: ChannelElicitationResponse, Content: respContent, TraceParent: trace,
+			}); refused != nil {
 				elicitationWithheld()
-				rs.writeMediationDeny(ctx, w, req, tok, verdict, dec.Reason, ChannelElicitationResponse, trace)
+				rs.refuse(ctx, w, req.ID, refused)
 				return
 			}
 		}
@@ -5064,38 +5057,8 @@ func (rs *ResourceServer) handleSampling(ctx context.Context, w http.ResponseWri
 		return
 	}
 
-	if mediatorOn {
-		// The inspected text is read from the STRICT canonical TREE of the governed
-		// "messages" member, with exact casing at every nesting level (review
-		// round 1, S5-03: a nested `Text` alias used to empty the inspected text
-		// while a case-folding consumer of the very bytes forwarded read the other
-		// spelling). An unreadable or alias-ambiguous messages structure is a
-		// PROTOCOL refusal here — pre-claim, nothing forwarded — never a silent
-		// "nothing to inspect".
-		content, ambiguous := extractSamplingText(canon.treeMember("messages"))
-		if ambiguous {
-			rs.auditElicitationTraced(ctx, tok, ChannelSamplingRequest, false,
-				"sampling/createMessage params refused: the sampling messages carry case-variant aliases of "+
-					"mediated members, or are not the schema's array of message objects (ambiguous — refused)", trace)
-			rs.writeRPCError(w, http.StatusBadRequest, req.ID, rpcInvalidParams,
-				"malformed sampling/createMessage params")
-			return
-		}
-		if len(content) > 0 {
-			dec := rs.elicitationMediator.Mediate(ctx, ElicitationInspectionInput{
-				Tenant:      rs.tenant,
-				Subject:     tok.Subject,
-				Channel:     ChannelSamplingRequest,
-				Content:     content,
-				ContentHash: contentSHA256(content),
-				TraceParent: trace,
-			})
-			rs.publishElicitationFindings(ctx, tok, dec.Findings, trace)
-			rs.emitElicitationMeter(dec.Meter)
-			if rs.handleElicitationVerdict(ctx, w, req, tok, dec, ChannelSamplingRequest, trace) {
-				return
-			}
-		}
+	if mediatorOn && rs.questionRefused(ctx, w, req, tok, &canon, trace) {
+		return
 	}
 
 	// --- evidence enforcement: claim → fence → forward → settle → release.
@@ -5229,9 +5192,9 @@ const (
 // naming a reference — and is not an error.
 func (rs *ResourceServer) approvedForPlan(ctx context.Context, tok validatedToken, tool, plan string) (string, bool) {
 	gdec, gerr := rs.gate.Authorize(ctx, ToolApprovalRequest{
-		Tenant: rs.tenant, Subject: tok.Subject,
+		Tenant: rs.tenant, Issuer: tok.Issuer, Subject: tok.Subject,
 		Tool: tool, Scope: "", PlanHash: plan,
-		RequestedBy: tok.Subject,
+		RequestedBy: tok.Subject, Rule: RuleHeldContent,
 	})
 	if gerr != nil || !gdec.Allowed() || gdec.PlanHash != plan {
 		return "", false
@@ -5300,9 +5263,8 @@ func (rs *ResourceServer) writeMediationDeny(ctx context.Context, w http.Respons
 	rs.refuse(ctx, w, req.ID, rs.mediationRefusal(tok, verdict, reason, channel, trace))
 }
 
-// mediationRefusal is the refusal of a mediation deny verdict (the wire shapes
-// and audit phrases are the historical handleElicitationVerdict ones,
-// unchanged). Any deny other than HITL refuses as content.
+// mediationRefusal is the refusal of a mediation deny verdict. Any deny other
+// than HITL refuses as content.
 func (rs *ResourceServer) mediationRefusal(tok validatedToken, verdict mediationVerdict, reason, channel, trace string) *refusal {
 	if verdict == mediationDenyHITL {
 		return &refusal{record: rs.elicitationRecord(tok, channel, false, channel+" denied by HITL gate ("+reason+")", trace),
@@ -5312,14 +5274,48 @@ func (rs *ResourceServer) mediationRefusal(tok validatedToken, verdict mediation
 		status: http.StatusForbidden, code: rpcAccessDenied, message: channel + " denied by content mediator"}
 }
 
-// handleElicitationVerdict evaluates the mediator's decision: deny, HITL, or
-// pass. Returns true if the request was terminated (deny or HITL-denied).
-func (rs *ResourceServer) handleElicitationVerdict(ctx context.Context, w http.ResponseWriter, req rsRequest, tok validatedToken, dec ElicitationInspectionDecision, channel, trace string) bool {
-	verdict := rs.evaluateElicitationVerdict(ctx, tok, dec, channel)
+// inspectContent asks the mediator about one message on its way through this
+// server, the human approval it may ask for included, and returns the refusal of
+// a message that may not pass.
+func (rs *ResourceServer) inspectContent(ctx context.Context, tok validatedToken, in ElicitationInspectionInput) *refusal {
+	verdict, reason := rs.mediate(ctx, tok, in)
 	if verdict == mediationPass {
+		return nil
+	}
+	return rs.mediationRefusal(tok, verdict, reason, in.Channel, in.TraceParent)
+}
+
+// mediate is the mediator's verdict about one message, and its reason.
+func (rs *ResourceServer) mediate(ctx context.Context, tok validatedToken, in ElicitationInspectionInput) (mediationVerdict, string) {
+	in.Tenant, in.Subject, in.ContentHash = rs.tenant, tok.Subject, contentSHA256(in.Content)
+	dec := rs.elicitationMediator.Mediate(ctx, in)
+	rs.publishElicitationFindings(ctx, tok, dec.Findings, in.TraceParent)
+	rs.emitElicitationMeter(dec.Meter)
+	return rs.evaluateElicitationVerdict(ctx, tok, dec, in.Channel), dec.Reason
+}
+
+// questionRefused shows the mediator the whole question of an elicitation or a
+// sampling request, and writes the refusal of one that may not pass. The text is
+// read from the STRICT canonical TREE of the governed members, with exact casing
+// at every nesting level: a nested `Text` alias must not empty the inspected text
+// while a case-folding consumer of the very bytes forwarded reads the other
+// spelling. A question that the mediator cannot read is
+// a PROTOCOL refusal here — pre-claim, nothing forwarded — never a silent
+// "nothing to inspect".
+func (rs *ResourceServer) questionRefused(ctx context.Context, w http.ResponseWriter, req rsRequest, tok validatedToken, params *canonicalMediatedParams, trace string) bool {
+	kind := questionKinds[req.Method]
+	inspected, ambiguous := kind.inspected(params, trace)
+	if ambiguous {
+		rs.auditElicitationTraced(ctx, tok, kind.channel, false, req.Method+
+			" params refused: the mediated members carry case-variant aliases, or are not of the schema's types", trace)
+		rs.writeRPCError(w, http.StatusBadRequest, req.ID, rpcInvalidParams, "malformed "+req.Method+" params")
+		return true
+	}
+	refused := rs.inspectContent(ctx, tok, inspected)
+	if refused == nil {
 		return false
 	}
-	rs.writeMediationDeny(ctx, w, req, tok, verdict, dec.Reason, channel, trace)
+	rs.refuse(ctx, w, req.ID, refused)
 	return true
 }
 

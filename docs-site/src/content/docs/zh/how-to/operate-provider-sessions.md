@@ -31,7 +31,7 @@ Ollama 需要一个可访问的端点和一个模型，无需 API 密钥。参�
 ## 开始并对话
 
 打开 **会话 → 新建会话**，并选择一个就绪的工具。引擎会填好配置文件和文件夹。对于
-README 的 Compose 安装，请选择 **文件夹 → 其他文件夹…** 并输入 `/project`，以便在挂载的宿主机
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) 的 Compose 安装，请选择 **文件夹 → 其他文件夹…** 并输入 `/project`，以便在挂载的宿主机
 项目中工作。保留默认文件夹则无需输入路径。将 **第一条消息** 留空即可开始，然后在
 对话中输入消息，或在按下 **启动** 之前输入。
 
@@ -39,7 +39,7 @@ README 的 Compose 安装，请选择 **文件夹 → 其他文件夹…** 并�
 模型但测试尚未返回任何模型，请先在 **提供商** 下测试连接。Claude Code
 可以使用其原生默认模型。
 
-对于 README 的 Compose 安装，请在引擎容器内运行 CLI。它会在那里找到本地引擎及其证书。
+对于 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) 的 Compose 安装，请在引擎容器内运行 CLI。它会在那里找到本地引擎及其证书。
 请使用你在设置期间创建的 Olivares AI 管理员账户登录，而不是你的工具订阅。
 
 当使用提供商密钥且工具需要模型（例如 Codex）时，请在运行下面的 `session start` 之前，

@@ -224,12 +224,14 @@ func TestCredentialBindingContinuationKeepsTheCeiling(t *testing.T) {
 	_, err = rebind(b, s, f.token(f.userA, f.tenant, RoleAdmin, ""))
 	refused(err, "higher-role token continuing a token-started run")
 
-	// Session confinement: an unconfined or differently confined credential.
+	// Session confinement: an unconfined or differently confined credential. A token is
+	// confined as its person is now, so theirs is unconfined only once they are.
 	workspace := model.NewID()
 	confined := f.confinedMember("confined@binding.test", workspace)
 	confinedSession, _, _ := f.session(confined, nil)
 	s = f.subject(model.NewID(), confined.ID)
 	b = f.mustBind(confinedSession, s)
+	f.confine(confined, "")
 	_, err = rebind(b, s, f.token(confined, f.tenant, RoleViewer, ""))
 	refused(err, "unconfined token continuing a confined run")
 	f.confine(confined, model.NewID())
@@ -240,6 +242,11 @@ func TestCredentialBindingContinuationKeepsTheCeiling(t *testing.T) {
 	again, _, _ := f.session(confined, nil)
 	if _, err := rebind(b, s, again); err != nil {
 		t.Fatalf("same-confinement continuation = %v", err)
+	}
+	s = f.subject(model.NewID(), confined.ID)
+	b = f.mustBind(again, s)
+	if _, err := rebind(b, s, f.token(confined, f.tenant, RoleViewer, "")); err != nil {
+		t.Fatalf("a token confined with its person continuing their run = %v", err)
 	}
 
 	// Agent confinement: an agent's token continued without that agent.

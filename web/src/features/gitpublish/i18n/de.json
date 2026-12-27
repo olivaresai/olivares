@@ -46,6 +46,7 @@
     "withheld": "Nur für Zieladministratoren sichtbar",
     "noMergeBases": "Keine",
     "bindingHint": "Pushes bleiben unter dem Push-Präfix, und Pull-Requests und Merges gehen nur in die Merge-Basen. Die Engine prüft bei jedem Senden einer Anfrage, ob beide Bindungen im Arbeitsbereich genehmigt sind.",
+    "networkHint": "Liegt dieses Repository unter HTTP oder HTTPS, erreicht eine Sitzung dieses Arbeitsbereichs mit eingeschränktem Netzwerk den ganzen Server auf diesem Port, nicht nur dieses Repository.",
     "actions": "Aktionen",
     "administration": "Zielverwaltung",
     "notHeld": "Berechtigung fehlt",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "Das Repository liegt außerhalb der Eigentümer, die die Anmeldedaten-Bindung zulässt.",
     "runtime_credential_refused": "Mit den Runtime-Anmeldedaten einer Sitzung kann nicht veröffentlicht werden. Handeln Sie mit Ihren eigenen Anmeldedaten.",
     "scoped_grant_required": "Diese Aktion erfordert eine bereichsbezogene Berechtigung für dieses Ziel.",
-    "secret_detected": "Der Commit enthält etwas, das wie ein Zugangsschlüssel aussieht, deshalb wurde nichts gesendet. Entfernen Sie es aus dem Commit und stellen Sie die Anfrage dann erneut.",
+    "secret_detected": "Was gesendet würde, enthält etwas, das wie ein Zugangsschlüssel aussieht, deshalb wurde nichts gesendet.",
     "secret_scan_unavailable": "Der Commit konnte nicht auf Anmeldedaten geprüft werden, daher wurde nichts veröffentlicht.",
     "separation_of_duty": "Sie haben die Sitzung gestartet, die diese Änderung erstellt hat. Bitten Sie eine andere Person, sie zu prüfen und zu mergen.",
     "session_source_refused": "Der Sitzungslauf liegt nicht im Arbeitsbereich dieses Ziels, oder sein Ordner ist kein Repository, aus dem die Engine holen kann.",
@@ -230,6 +231,10 @@
     "session_required": "Eine Veröffentlichung auf das eigene Remote eines Ordners kommt aus einer Sitzung: Nennen Sie den Sitzungslauf, den sie veröffentlicht.",
     "invalid_pull_request_url": "Der Link ist nicht die Adresse eines Pull Requests eines freigegebenen Repositorys.",
     "pull_request_not_found": "Diesen Pull Request gibt es beim Host nicht, oder die freigegebene Anmeldung kann ihn nicht sehen."
+  },
+  "secret": {
+    "amend": "Es steht in {{path}}. Entfernen Sie es aus der Datei, ändern Sie den Commit (git commit --amend) und versuchen Sie es erneut.",
+    "rewrite": "Commit {{commit}} fügt es in {{path}} hinzu. Schreiben Sie ihn ohne den Schlüssel neu (git rebase -i {{commit}}~1, beim allerersten Commit git rebase -i --root) und versuchen Sie es erneut. Wird der Schlüssel erst in einem späteren Commit entfernt, bleibt er im Verlauf. Hat das Remote-Repository diesen Commit bereits, lassen Sie ihn unverändert: Bringen Sie den Branch auf den Stand des Remote-Repositorys und versuchen Sie es erneut."
   },
   "commitRefused": {
     "read_only": "Der Ordner der Sitzung ist schreibgeschützt oder Ihr Zugriff darauf ist eingeschränkt, daher kann der Commit dort nicht geschrieben werden.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Pull-Request öffnen",
     "awaitingTitle": "Wartet auf die Genehmigung einer anderen Person",
     "awaitingBody": "Ihre Änderungen sind committet. Eine andere Person muss den Push genehmigen (Genehmigung {{id}}), bevor er rausgeht. Liefern Sie danach erneut aus.",
+    "awaitingSecret": "Der Push wartet, weil er etwas enthält, das wie ein Zugangsschlüssel aussieht. Mit einer Genehmigung wird es unverändert gesendet.",
     "again": "Erneut ausliefern",
     "incompleteTitle": "Die Auslieferung wurde nicht abgeschlossen",
     "incompletePush": "Der Push von <branch /> wurde nicht angewendet ({{state}}). Prüfen Sie die Absichten dieses Ziels und liefern Sie dann erneut aus.",
@@ -386,6 +392,8 @@
     "pushTruncated": "Auf dem Branch befinden sich mehr Commits, als diese Liste zeigt."
   },
   "refusalReasons": {
+    "base_not_in_folder": "Der Zielbranch dieser Änderung enthält auf dem Git-Host Commits, die der Ordner der Sitzung nicht hat, daher lassen sich beide nicht vergleichen. Holen Sie diesen Branch im Ordner (fetch) und mergen Sie ihn, oder rebasen Sie darauf, und veröffentlichen Sie dann erneut.",
+    "branch_not_in_folder": "Der Branch enthält auf dem Git-Host bereits Commits, die der Ordner der Sitzung nicht hat. Nichts wurde überschrieben. Holen Sie diesen Branch im Ordner (fetch) und mergen Sie ihn, oder arbeiten Sie auf einem Branch mit anderem Namen, und veröffentlichen Sie dann erneut.",
     "nothing_of_this_session": "Diese Sitzung hat keine Änderungen mehr zum Committen. Die anderen Änderungen im Ordner stammen nicht von dieser Sitzung und bleiben uncommittet."
   }
 }

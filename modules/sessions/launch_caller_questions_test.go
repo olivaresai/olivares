@@ -88,6 +88,10 @@ func (unrestrictedProfileAccess) Limited(context.Context, model.TenantID, auth.P
 	return false, nil
 }
 
+func (unrestrictedProfileAccess) Forbidden(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return false, nil
+}
+
 func (unrestrictedProfileAccess) Assigned(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
 	return true, nil
 }
@@ -212,6 +216,12 @@ func callerContextFor(t *testing.T, m *Module, tenant model.TenantID) api.Module
 	return callerContext(tenant)
 }
 
+// servedContext is the context the server's own chain hands a handler these tests call
+// themselves: it carries the deployment's administrative step-up, none saved here.
+func servedContext(ctx context.Context) context.Context {
+	return auth.WithStepUpSource(ctx, func(context.Context) (string, error) { return auth.StepUpNone, nil })
+}
+
 func postRun(t *testing.T, m *Module, tenant model.TenantID, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	body["transport"], body["isolation"] = "stream-json", "native"
@@ -221,7 +231,8 @@ func postRun(t *testing.T, m *Module, tenant model.TenantID, body map[string]any
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	m.handleCreateRun(w, httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs", bytes.NewReader(raw)), callerContextFor(t, m, tenant))
+	r := httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs", bytes.NewReader(raw))
+	m.handleCreateRun(w, r.WithContext(servedContext(r.Context())), callerContextFor(t, m, tenant))
 	return w
 }
 
@@ -230,7 +241,7 @@ func postResume(t *testing.T, m *Module, tenant model.TenantID, runRef string) *
 	route := chi.NewRouteContext()
 	route.URLParams.Add("ref", runRef)
 	r := httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs/"+runRef+"/resume", nil)
-	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
+	r = r.WithContext(context.WithValue(servedContext(r.Context()), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
 	m.handleResumeRun(w, r, callerContextFor(t, m, tenant))
 	return w
@@ -440,7 +451,7 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 						body["template_id"], permission = p.TemplateID, permTenantAdmin
 					}
 					var records []auth.AuthorizationRecord
-					ctx := auth.WithAuthorizationRecording(t.Context(), func(record auth.AuthorizationRecord) { records = append(records, record) })
+					ctx := auth.WithAuthorizationRecording(servedContext(t.Context()), func(record auth.AuthorizationRecord) { records = append(records, record) })
 					w := httptest.NewRecorder()
 					wantStatus := http.StatusCreated
 					if resume {
@@ -581,8 +592,10 @@ func TestModelAssignmentDecidesTheLaunchAndTheResume(t *testing.T) {
 		if got, want := access.lastAsked(t), opus; got != want {
 			t.Fatalf("asked about %q, want %q", got, want)
 		}
-		if !bytes.Contains(w.Body.Bytes(), []byte("this model is not assigned to you")) {
-			t.Fatalf("the refusal must say why: %s", w.Body.String())
+		// Who can give access is true in every edition: departments and access requests are
+		// Olivares AI Business, so the refusal sends nobody to them.
+		if want := "this model is not assigned to you; choose one assigned to you or ask an administrator for access"; !bytes.Contains(w.Body.Bytes(), []byte(want)) {
+			t.Fatalf("the refusal = %s, want %q", w.Body.String(), want)
 		}
 		if launchCount(fr) != 0 {
 			t.Fatal("a refused launch started a child")

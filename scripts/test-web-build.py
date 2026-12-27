@@ -192,7 +192,7 @@ export -f task pnpm go
                 if mode != "good":
                     self.assertFalse((Path(tmp) / "compiled").exists())
                     self.assertTrue((Path(tmp) / "outputs").exists(), "failure was not reported")
-                    self.assertIn("failed=true", (Path(tmp) / "outputs").read_text())
+                    self.assertEqual((Path(tmp) / "outputs").read_text(), "failed=true\nblind=true\n")
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertTrue((Path(tmp) / "compiled").exists())

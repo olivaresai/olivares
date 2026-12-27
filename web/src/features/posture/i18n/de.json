@@ -8,7 +8,10 @@
     "unconfined": "Sitzungen sind auf diesem Host nicht auf ihren Ordner beschränkt: Sie können lesen, was der Engine-Benutzer lesen kann.",
     "refused": "Hier können keine Sitzungen starten: {{reason}}. Aktivieren Sie Landlock und führen Sie olivares doctor aus.",
     "native": "Sitzungen laufen als Prozesse dieses Hosts. Keine Container-Laufzeit gefunden, daher kann eine Sitzung hier nicht in einen Container.",
-    "container": "Sitzungen laufen standardmäßig als Prozesse dieses Hosts und in einem eigenen Container, wenn eine Sitzung danach fragt."
+    "container": "Sitzungen laufen standardmäßig als Prozesse dieses Hosts und in einem eigenen Container, wenn eine Sitzung danach fragt.",
+    "mountsRefused": "Dieser Host verweigert die schreibgeschützten Mounts einer Sitzung ({{reason}}), daher hält allein Landlock sie von dem fern, was sie nicht schreiben darf. Ab zwei Personen auf diesem Server startet keine Sitzung.",
+    "mountsUnanswered": "Die Engine konnte die schreibgeschützten Mounts einer Sitzung nicht prüfen ({{reason}}): Bis dahin startet keine Sitzung.",
+    "processViewRefused": "Dieser Host gibt einer Sitzung keine Sicht nur auf ihre eigenen Prozesse ({{reason}}): Mit zwei oder mehr Personen auf diesem Server startet keine Sitzung, kein Terminal und keine SFTP-Sitzung."
   },
   "ceilings": {
     "name": "Sitzungsgrenzen",
@@ -97,5 +100,12 @@
     "unknown": "Die Blockierungen lassen sich in dieser Ansicht des Ledgers nicht auflisten.",
     "by": "{{point}} · {{actor}}",
     "unnamed": "Ein Werkzeugaufruf, den der Eintrag nicht nennt"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "Auf diesem Server können noch keine Sitzungen starten",
+    "noSession": "Die Engine konnte hier nicht einrichten, was eine Sitzung braucht ({{reason}}).",
+    "secondPersonTitle": "Mit zwei oder mehr Personen startet auf diesem Server keine Sitzung",
+    "secondPerson": "Sein Host verweigert, was die Programme einer Person von denen einer anderen trennt ({{reason}}), daher startet keine Sitzung, kein Terminal und keine SFTP-Sitzung.",
+    "remedy": "So lässt es sich erlauben: {{remedy}}."
   }
 }

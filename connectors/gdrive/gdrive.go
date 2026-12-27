@@ -46,9 +46,9 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		Surfaces:    []string{"knowledge.document"},
 		ConfigFields: []sdk.ConfigField{
 			{Key: "export_path", Type: sdk.FieldString, Description: "path to a Drive files.list/export JSON file or a directory of *.json files"},
-			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the Drive OAuth credential (e.g. vault:secret/data/gdrive#token); never an inline secret"},
-			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Google Drive API v3 OAuth)"},
-			{Key: "drive_id", Type: sdk.FieldString, Description: "shared Drive ID for live mode (optional, defaults to user's My Drive)"},
+			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the JSON key file of a Google service account, or for an OAuth access token, which Google ends after an hour (e.g. vault:secret/data/gdrive#key); never an inline secret"},
+			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Google Drive API v3)"},
+			{Key: "drive_id", Type: sdk.FieldString, Description: "shared drive ID for live mode (optional; without it, the files the account owns or that are shared with it)"},
 			{Key: "api_base", Type: sdk.FieldString, Description: "override base URL for the Drive API v3 (default: https://www.googleapis.com/drive/v3)"},
 		},
 	}
@@ -135,6 +135,10 @@ type drivePermission struct {
 	EmailAddress string `json:"emailAddress"` // for user/group — PII (a personal/group address); NEVER stored in the ACL
 	Domain       string `json:"domain"`       // for domain
 	Role         string `json:"role"`         // reader/writer/owner (provenance only)
+	// The rest comes only from the live API (reads).
+	View           string `json:"view"`
+	Deleted        bool   `json:"deleted"`
+	ExpirationTime string `json:"expirationTime"`
 }
 
 // parseExport reads the configured Drive export file(s) and maps each file to a
@@ -172,18 +176,7 @@ func (s *Source) parseExport() ([]contentsource.Document, error) {
 func toDocument(df driveFile) contentsource.Document {
 	acl := make([]string, 0, len(df.Permissions))
 	for _, p := range df.Permissions {
-		switch strings.ToLower(p.Type) {
-		case "group":
-			acl = append(acl, "group:"+principalRef(p.ID, p.EmailAddress))
-		case "user":
-			acl = append(acl, "user:"+principalRef(p.ID, p.EmailAddress))
-		case "domain":
-			if p.Domain != "" {
-				acl = append(acl, "domain:"+p.Domain)
-			}
-		case "anyone":
-			acl = append(acl, "anyone")
-		}
+		acl = append(acl, aclEntry(p)...)
 	}
 	space := ""
 	if len(df.Parents) > 0 {
@@ -208,6 +201,23 @@ func toDocument(df driveFile) contentsource.Document {
 		ModifiedAt:     parseTime(df.ModifiedTime),
 		Attributes:     map[string]string{"mime_type": df.MimeType},
 	}
+}
+
+// aclEntry names who holds p, or nobody when p does not say.
+func aclEntry(p drivePermission) []string {
+	switch strings.ToLower(p.Type) {
+	case "group":
+		return []string{"group:" + principalRef(p.ID, p.EmailAddress)}
+	case "user":
+		return []string{"user:" + principalRef(p.ID, p.EmailAddress)}
+	case "domain":
+		if p.Domain != "" {
+			return []string{"domain:" + p.Domain}
+		}
+	case "anyone":
+		return []string{"anyone"}
+	}
+	return nil
 }
 
 // principalRef returns a non-PII, stable principal reference for an ACL entry: the

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,11 +62,14 @@ func (f *connectCommonFlags) register(cmd *cobra.Command) {
 
 type connectIdentifierFlags struct {
 	provider, businessID, holderID, licenseID, purpose, parent, label, channel, evidence string
+	// cmd is the command these flags belong to: it knows which of them were given.
+	cmd *cobra.Command
 }
 
 func (f *connectIdentifierFlags) register(cmd *cobra.Command) {
+	f.cmd = cmd
 	fl := cmd.Flags()
-	fl.StringVar(&f.provider, "provider", "dodo", "commerce provider of the purchase")
+	fl.StringVar(&f.provider, "provider", "dodo", "commerce provider the purchase is recorded under; keep the default, even for a purchase paid through Stripe")
 	fl.StringVar(&f.businessID, "business-id", "", "provider business id shown in the customer portal")
 	fl.StringVar(&f.holderID, "holder-id", "", "holder (subscription) id shown in the customer portal")
 	fl.StringVar(&f.licenseID, "license-id", "", "license id shown in the customer portal")
@@ -80,8 +84,32 @@ func validConnectIdentifier(s string, limit int) bool {
 	return s != "" && len(s) <= limit && !strings.ContainsAny(s, " \t\r\n/")
 }
 
-// newState builds the first state of a data directory from the identifier flags.
-func (f *connectIdentifierFlags) newState(endpoint string) (*connectState, error) {
+// fillFrom takes from st, what an earlier command recorded, the values whose flags were not given.
+func (f *connectIdentifierFlags) fillFrom(st *connectState) {
+	keep := func(value *string, recorded string, flags ...string) {
+		if !slices.ContainsFunc(flags, f.cmd.Flags().Changed) {
+			*value = recorded
+		}
+	}
+	// The customer portal shows a purchase by its three ids and no provider: a command that names one means the default.
+	keep(&f.provider, st.Provider, "provider", "business-id", "holder-id", "license-id")
+	keep(&f.businessID, st.BusinessID, "business-id")
+	keep(&f.holderID, st.HolderID, "holder-id")
+	keep(&f.licenseID, st.LicenseID, "license-id")
+	keep(&f.purpose, st.Purpose, "purpose")
+	if f.purpose == "staging" {
+		keep(&f.parent, st.Parent, "parent")
+	}
+	keep(&f.label, st.Label, "label")
+	keep(&f.channel, st.Channel, "channel")
+}
+
+// newState builds the state of a data directory that has no deployment from the identifier flags. recorded is what an
+// earlier command left there, nil on first use: it stands in for the flags that were not given.
+func (f *connectIdentifierFlags) newState(endpoint string, recorded *connectState) (*connectState, error) {
+	if recorded != nil {
+		f.fillFrom(recorded)
+	}
 	for _, c := range []struct {
 		flag, value string
 		max         int
@@ -113,14 +141,17 @@ func (f *connectIdentifierFlags) newState(endpoint string) (*connectState, error
 }
 
 // conflictsWith refuses identifier flags that name another purchase than the recorded one: a
-// second environment uses another data directory.
-func (f *connectIdentifierFlags) conflictsWith(cmd *cobra.Command, st *connectState) error {
+// second environment uses another data directory, and a request on its way is discarded first.
+func (f *connectIdentifierFlags) conflictsWith(st *connectState) error {
 	for _, c := range []struct{ flag, recorded string }{
 		{"provider", st.Provider}, {"business-id", st.BusinessID}, {"holder-id", st.HolderID}, {"license-id", st.LicenseID},
 		{"purpose", st.Purpose}, {"parent", st.Parent},
 	} {
-		if cmd.Flags().Changed(c.flag) {
-			if v, _ := cmd.Flags().GetString(c.flag); v != c.recorded {
+		if f.cmd.Flags().Changed(c.flag) {
+			if v, _ := f.cmd.Flags().GetString(c.flag); v != c.recorded {
+				if !st.hasDeployment() {
+					return connectPendingError(fmt.Sprintf("for another --%s (%q)", c.flag, c.recorded))
+				}
 				return exitcode.New(exitcode.Usage, fmt.Errorf("this data directory is already connected for another --%s (%q); use a separate --data-dir for another deployment", c.flag, c.recorded))
 			}
 		}
@@ -128,8 +159,15 @@ func (f *connectIdentifierFlags) conflictsWith(cmd *cobra.Command, st *connectSt
 	return nil
 }
 
-// openConnectRun leases the data directory and loads (or, with create, initializes) its state.
-func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connectState, error), check func(*connectState) error) (*connectRun, error) {
+// connectPendingError refuses another value than the one a request on its way was sent with.
+func connectPendingError(sent string) error {
+	return exitcode.New(exitcode.Usage, fmt.Errorf("a request %s is pending in this data directory: run `olivares license connect abandon` to discard it, then this command again", sent))
+}
+
+// openConnectRun leases the data directory and loads its state, which check compares with the command. With create, a
+// data directory that has neither a deployment nor a request on its way gets its state from the command: on first use,
+// and after a request that was refused or abandoned, because nothing is bound to the values that request left.
+func openConnectRun(f *connectCommonFlags, create func(endpoint string, recorded *connectState) (*connectState, error), check func(*connectState) error) (*connectRun, error) {
 	dir, err := resolveLicenseDataDir(f.cmd, f.dataDir, "")
 	if err != nil {
 		return nil, err
@@ -154,13 +192,17 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 		return fail(err)
 	}
 	source := endpointSourceStored
-	if st == nil {
+	if st == nil || (create != nil && !st.hasDeployment() && st.Pending == nil) {
 		if create == nil {
 			return fail(errConnectNoState)
 		}
 		raw := f.endpoint
-		source = endpointSourceFlag
-		if raw == "" {
+		switch {
+		case raw != "":
+			source = endpointSourceFlag
+		case st != nil:
+			raw = st.Endpoint
+		default:
 			if raw, source, err = defaultLicensingEndpoint(); err != nil {
 				return fail(err)
 			}
@@ -169,7 +211,7 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 		if err != nil {
 			return fail(exitcode.New(exitcode.Usage, err))
 		}
-		if st, err = create(ep.origin); err != nil {
+		if st, err = create(ep.origin, st); err != nil {
 			return fail(err)
 		}
 	} else if check != nil {
@@ -191,6 +233,9 @@ func resolveConnectEndpoint(f *connectCommonFlags, st *connectState) (*connectEn
 			return nil, exitcode.New(exitcode.Usage, err)
 		}
 		if given.origin != st.Endpoint {
+			if !st.hasDeployment() && st.Pending != nil {
+				return nil, connectPendingError(fmt.Sprintf("to %s, not %s,", st.Endpoint, given.origin))
+			}
 			return nil, exitcode.New(exitcode.Usage, fmt.Errorf("this data directory is connected to %s, not %s; its identity is bound there", st.Endpoint, given.origin))
 		}
 	}
@@ -201,7 +246,7 @@ func connectStatusPermissionError(dir string, err error) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	cmdLine := "olivares license connect status --data-dir " + dir
+	cmdLine := "olivares license connect status --data-dir " + shellQuote(dir)
 	if refuse := dataowner.RefuseRead(dir, cmdLine); refuse != nil {
 		return refuse
 	}
@@ -291,7 +336,7 @@ func licenseConnectStartCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			run, err := openConnectRun(&common, ids.newState, func(st *connectState) error { return ids.conflictsWith(cmd, st) })
+			run, err := openConnectRun(&common, ids.newState, ids.conflictsWith)
 			if err != nil {
 				return err
 			}
@@ -376,7 +421,8 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 			"Without --cycle it is the purchaser's run on a plain host, as root, with the service's --data-dir: it creates\n" +
 			"the handoff directory for the owner of the data directory, runs the step above as that user, and writes\n" +
 			entitledrepo.APTSources + " and its credential, root-only (0600),\n" +
-			"in " + entitledrepo.APTAuth + ". The package repository's public key must be at " + entitledrepo.APTKey + " first.\n" +
+			"in " + entitledrepo.APTAuth + ". The package repository's public key is installed at " + entitledrepo.APTKey + " when\n" +
+			"no file is there.\n" +
 			"Each file is replaced atomically and never through a symbolic link; running it again replaces them with\n" +
 			"the current credential, which is valid for 24 hours. Not as root, it refuses (exit 2) before any other step.",
 		Example: "  sudo olivares license connect apt-refresh --data-dir /var/lib/olivares\n" +
@@ -430,7 +476,8 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 			"Without --cycle it is the purchaser's run on a plain host, as root, with the service's --data-dir: it creates\n" +
 			"the handoff directory for the owner of the data directory, runs the step above as that user, and writes\n" +
 			entitledrepo.DNFRepo + ", root-only (0600) as it holds the\n" +
-			"credential. The package repository's public key must be at " + entitledrepo.DNFKey + " first.\n" +
+			"credential. The package repository's public key is installed at " + entitledrepo.DNFKey + " when\n" +
+			"no file is there.\n" +
 			"Each file is replaced atomically and never through a symbolic link; running it again replaces them with\n" +
 			"the current credential, which is valid for 24 hours. Not as root, it refuses (exit 2) before any other step.",
 		Example: "  sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares\n" +
@@ -520,7 +567,7 @@ func licenseConnectApprovedRotationCmd(intent string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			run, err := openConnectRun(&common, ids.newState, func(st *connectState) error { return ids.conflictsWith(cmd, st) })
+			run, err := openConnectRun(&common, ids.newState, ids.conflictsWith)
 			if err != nil {
 				return err
 			}

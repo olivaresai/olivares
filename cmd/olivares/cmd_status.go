@@ -52,6 +52,15 @@ type statusComponent struct {
 	GuardProfile        string `json:"guard_profile,omitempty"`
 	GuardWarning        string `json:"guard_warning,omitempty"`
 	GuardDowngradeCount int    `json:"guard_downgrade_count,omitempty"`
+	OpenIncidents       int    `json:"open_incidents,omitempty"`
+	// Database is on the store component of an engine that keeps its own database file.
+	Database *statusDatabase `json:"database,omitempty"`
+}
+
+// statusDatabase is what the engine's last check of its database file found.
+type statusDatabase struct {
+	State     string `json:"state"`
+	CheckedAt string `json:"checked_at,omitempty"`
 }
 
 func newStatusCmd() *cobra.Command {
@@ -217,12 +226,13 @@ func boolValue(v *bool) bool {
 	return v != nil && *v
 }
 
-// The engine's public status vocabulary (core/api PublicStatus). Only these two
+// The engine's public status vocabulary (core/api PublicStatus). Only the first two
 // values mean "nothing is broken here"; `degraded`, `outage` and any value this
 // build does not know are faults.
 const (
 	statusOperational   = "operational"
 	statusNotConfigured = "not_configured"
+	statusOutage        = "outage"
 )
 
 // statusIsHealthy reports whether the aggregate status means the engine is sound.
@@ -262,9 +272,12 @@ func statusSentence(res statusResponse) string {
 	case statusNotConfigured:
 		var gaps []string
 		for _, name := range notConfiguredComponents(res.Components) {
-			if name == "knowledge" {
+			switch name {
+			case "knowledge":
 				gaps = append(gaps, "knowledge search not set up")
-			} else {
+			case "data_directory":
+				gaps = append(gaps, "no data directory shared with the other servers")
+			default:
 				gaps = append(gaps, name+" not set up")
 			}
 		}
@@ -285,6 +298,9 @@ func statusComponentTable(components []statusComponent, verbose bool) termrender
 	}
 	for _, c := range components {
 		detail := c.Reason
+		if c.OpenIncidents > 0 {
+			detail = fmt.Sprintf("open incidents: %d", c.OpenIncidents)
+		}
 		if c.Name == "knowledge" && verbose {
 			detail = fmt.Sprintf("embedder=%s semantic=%t guard=%s guard_downgrades=%d reason=%s guard_warning=%s", c.EmbedderKind, boolValue(c.RetrievalSemantic), c.GuardProfile, c.GuardDowngradeCount, c.Reason, c.GuardWarning)
 		}

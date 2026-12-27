@@ -21,19 +21,19 @@ import (
 // hung tool that does not hold its home forever, a stop that cancels a queued start, and the
 // queued state a person reads (start_admission.go).
 
+// secondTestProfile makes a profile of the stand-in tool with a home of its own.
 func secondTestProfile(t *testing.T, m *Module, tenant model.TenantID, name string) string {
 	t.Helper()
-	return mustCreateProfile(t, m, tenant, CreateProfileInput{
-		Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: name,
-	}).Ref
+	ref, _ := standInProfile(t, m, tenant, name)
+	return ref
 }
 
 func TestStartsAcrossTwoHomesInterleaveWithinTheHostWidth(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(standInInitDelay)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(2))
-		one := ensureRuntimeTestProfileRef(t, m, tenant)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(2))
+		one := secondTestProfile(t, m, tenant, "First home")
 		two := secondTestProfile(t, m, tenant, "Second home")
 
 		var wg sync.WaitGroup
@@ -60,8 +60,8 @@ func TestTheHostWidthHoldsAcrossManyHomes(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(standInInitDelay)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(2))
-		profiles := []string{ensureRuntimeTestProfileRef(t, m, tenant)}
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(2))
+		profiles := []string{secondTestProfile(t, m, tenant, "First home")}
 		for i := range 3 {
 			profiles = append(profiles, secondTestProfile(t, m, tenant, "Home "+strconv.Itoa(i)))
 		}
@@ -77,35 +77,92 @@ func TestTheHostWidthHoldsAcrossManyHomes(t *testing.T) {
 	})
 }
 
-func TestAHungToolDoesNotHoldItsHomeForever(t *testing.T) {
+// A start that fails its handshake keeps its home until its process has ended: the tool goes
+// on writing in the home while it is stopped, and the next start waits for that.
+func TestAFailedFirstStartKeepsItsHomeUntilItsToolHasEnded(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()))
-		m.rt.starts.settle = 300 * time.Millisecond
-		profile := ensureRuntimeTestProfileRef(t, m, tenant)
-		ctx := context.Background()
+		tool.refuseNext, tool.refuseLinger = 1, 700*time.Millisecond
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}))
+		profile := secondTestProfile(t, m, tenant, "Failed first")
 
-		// The first start's tool never answers in this home.
-		tool.mu.Lock()
-		tool.hangNext = 1
-		tool.mu.Unlock()
-		if _, err := m.createRun(ctx, tenant, CreateRunParams{
-			Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: profile, Actor: "user:u1", ActorKind: "user",
-		}); err != nil {
-			t.Fatalf("first start: %v", err)
+		var wg sync.WaitGroup
+		errs := make([]error, 3)
+		for i := range errs {
+			wg.Add(1)
+			go func() { defer wg.Done(); errs[i] = startAs(m, tenant, profile, "user:u1") }()
 		}
-
-		began := time.Now()
-		if _, err := m.createRun(ctx, tenant, CreateRunParams{
-			Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: profile, Actor: "user:u1", ActorKind: "user",
-		}); err != nil {
-			t.Fatalf("the start after a hung one was refused: %v", err)
+		wg.Wait()
+		refused := 0
+		for _, err := range errs {
+			if err != nil {
+				refused++
+			}
 		}
-		if waited := time.Since(began); waited > 5*time.Second {
-			t.Fatalf("the next start in the home waited %s", waited)
+		if refused != 1 {
+			t.Errorf("%d of 3 starts were refused (%v), want only the one whose tool refused", refused, errs)
+		}
+		if corrupted, _, perHome, _ := tool.facts(); corrupted {
+			t.Fatalf("the next start initialized the home while the failed start's tool still ran in it: %v", perHome)
+		}
+		states := map[string]int{}
+		for _, d := range runsOf(t, m, tenant) {
+			states[d.State]++
+			if d.State == stateFailed && d.Reason == "" {
+				t.Errorf("the failed start %s says no reason", d.RunRef)
+			}
+		}
+		if states[stateFailed] != 1 || states[stateRunning]+states[stateIdle] != 2 {
+			t.Fatalf("the runs are %v, want one failed and two running: no session runs without its tool", states)
 		}
 	})
+}
+
+// A first start whose tool hangs holds its home; once it is stopped, the next one goes, and
+// never beside it.
+func TestTheStartAfterAHungOneGoesOnceItIsStopped(t *testing.T) {
+	bothStores(t, func(t *testing.T) {
+		t.Parallel()
+		tool := newHomeToolRunner(20 * time.Millisecond)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}))
+		profile := secondTestProfile(t, m, tenant, "Hung first")
+		holdTheOnlySlot(t, m, tool, tenant, profile, "user:u1")
+		hung := m.liveRefs(tenant)
+		next := make(chan error, 1)
+		go func() { next <- startAs(m, tenant, profile, "user:u1") }()
+		waitFor(t, "the next start waits for the home", func() bool { return len(queuedOf(m, tenant)) == 1 })
+		for _, ref := range hung {
+			if _, err := m.stopRun(context.Background(), tenant, ref, "user:u1", "user"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case err := <-next:
+			if err != nil {
+				t.Fatalf("the start after a hung one was refused: %v", err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the hung start was stopped and the next one still waits")
+		}
+		if corrupted, _, perHome, _ := tool.facts(); corrupted {
+			t.Fatalf("the next start ran beside the hung one: %v", perHome)
+		}
+	})
+}
+
+// runsOf is every run of tenant.
+func runsOf(t *testing.T, m *Module, tenant model.TenantID) []runDTO {
+	t.Helper()
+	rows, err := m.runsWhere(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []runDTO
+	for _, rec := range rows {
+		out = append(out, m.toRunDTO(rec))
+	}
+	return out
 }
 
 func TestTheHoldCeilingReleasesAnAdmissionItsHolderNeverGaveBack(t *testing.T) {
@@ -184,21 +241,13 @@ func TestAStopCancelsAQueuedStartAndTheRunEndsStopped(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-		m.rt.starts.settle = time.Minute
-		one := ensureRuntimeTestProfileRef(t, m, tenant)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
+		one := secondTestProfile(t, m, tenant, "First home")
 		two := secondTestProfile(t, m, tenant, "Queued home")
 		ctx := context.Background()
 
 		// The only slot is held by a tool that never answers.
-		tool.mu.Lock()
-		tool.hangNext = 1
-		tool.mu.Unlock()
-		if _, err := m.createRun(ctx, tenant, CreateRunParams{
-			Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: one, Actor: "user:u1", ActorKind: "user",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		holdTheOnlySlot(t, m, tool, tenant, one, "user:u1")
 		queued := make(chan error, 1)
 		go func() {
 			_, err := m.createRun(ctx, tenant, CreateRunParams{
@@ -248,9 +297,8 @@ func TestAStopCancelsAQueuedResume(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(50 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-		m.rt.starts.settle = time.Minute
-		one := ensureRuntimeTestProfileRef(t, m, tenant)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
+		one := secondTestProfile(t, m, tenant, "First home")
 		two := secondTestProfile(t, m, tenant, "Resumed home")
 		ctx := context.Background()
 		params := func(profile string) CreateRunParams {
@@ -272,12 +320,7 @@ func TestAStopCancelsAQueuedResume(t *testing.T) {
 		before := tool.launched()
 
 		// The only slot is held by a tool that never answers.
-		tool.mu.Lock()
-		tool.hangNext = 1
-		tool.mu.Unlock()
-		if _, err := m.createRun(ctx, tenant, params(one)); err != nil {
-			t.Fatal(err)
-		}
+		holdTheOnlySlot(t, m, tool, tenant, one, "user:u1")
 		queued := make(chan error, 1)
 		go func() {
 			_, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", "user", "")
@@ -319,8 +362,8 @@ func TestStartAdmissionReopensAfterStopStart(t *testing.T) {
 	ticket.release()
 
 	tool := newHomeToolRunner(10 * time.Millisecond)
-	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-	profile := ensureRuntimeTestProfileRef(t, m, tenant)
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
+	profile := secondTestProfile(t, m, tenant, "First home")
 	if err := m.Stop(ctx); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -345,7 +388,8 @@ func TestStartAdmissionReopensAfterStopStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resumeRun after Stop/Start: %v", err)
 	}
-	if resumed.State != stateRunning {
-		t.Fatalf("resumed state = %s, want running", resumed.State)
+	// A resumed session of a tool with a handshake is idle until its first turn.
+	if resumed.State != stateRunning && resumed.State != stateIdle {
+		t.Fatalf("resumed state = %s, want running or idle", resumed.State)
 	}
 }

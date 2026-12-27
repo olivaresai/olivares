@@ -217,7 +217,7 @@ class WithLoopbackNetnsTests(unittest.TestCase):
     def test_drills_nightly_wires_console_walk_through_loopback_netns(self) -> None:
         text = DRILLS_WORKFLOW.read_text(encoding="utf-8")
         start = text.index("console walk against a live engine")
-        end = text.index("PSIRT advisory-pipeline drill", start)
+        end = text.index("open/update tracking issue on any drill failure", start)
         block = text[start:end]
         self.assertIn("scripts/with-loopback-netns.py", block)
         self.assertNotIn("--require", block)

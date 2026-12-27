@@ -432,7 +432,7 @@ func (m *Module) authorizeQueuedDispatch(ctx context.Context, tenant model.Tenan
 		if wsRec.String(colWsState) == wsDisabled {
 			return &queuedDispatchDeniedError{msg: "queued message canceled: the session's workspace is disabled"}
 		}
-		readOnly := rec.String(colPermissionMode) == PresetReadOnly
+		readOnly := storedPreset(rec) == PresetReadOnly
 		node := auth.ResourceAttrs{Kind: "resource", ID: wsRec.String(model.ColID)}
 		if err := m.folderLaunchRefusal(ctx, tenant, current, node, wsRec.String(colWsMountMode), readOnly, admits); err != nil {
 			if accessLost(err) || errors.Is(err, errFolderReadOnly) {

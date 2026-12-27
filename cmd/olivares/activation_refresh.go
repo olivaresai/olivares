@@ -10,11 +10,15 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/activation"
+	"github.com/olivaresai/olivares/core/license/entitledrepo"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // activationRefreshTick is the periodic cadence of the unified engine refresh loop.
@@ -54,14 +58,29 @@ type activationRefreshLoop struct {
 	// not: the license may have moved to another server (activate --transfer) or ended while
 	// this server was stopped, and the guide promises a renewal at each start.
 	answered bool
+	// others: the last pass left the renewal to the server the license was activated on.
+	others bool
+	// rang: this server asked its own root switch about the package channel of the ended activation.
+	rang bool
 }
+
+// otherServerStep is what makes the license of several servers independent of the one it was activated on.
+const otherServerStep = "so that any server on this data directory renews the license, give them all the same identity file (OLIVARES_INSTANCE_ID_FILE) and run `sudo olivares activate --transfer` once; if that server is gone for good, run it on this one before the license ends"
 
 // pass runs one refresh and returns the wait before the next: never past the start of a renewal
 // held for this server's clock, which the pass at that moment installs.
+//
+// A refresh that changed nothing here still reads the license again: the servers of a high
+// availability deployment keep one data directory, any of them renews, installs or removes the
+// license there, and nothing tells the others.
 func (l *activationRefreshLoop) pass(ctx context.Context) time.Duration {
 	passCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	res, err := l.refresher.RefreshOnce(passCtx, !l.answered, l.failures)
+	reloaded := res.Outcome == activation.RefreshOutcomeRenewed || res.Outcome == activation.RefreshOutcomeRefused
+	if !reloaded && l.refresher.OnReload != nil {
+		l.refresher.OnReload(passCtx)
+	}
 	wait := l.after(res, err)
 	if res.HoldStarts > 0 && res.HoldStarts < wait {
 		wait = res.HoldStarts
@@ -71,9 +90,15 @@ func (l *activationRefreshLoop) pass(ctx context.Context) time.Duration {
 
 func (l *activationRefreshLoop) after(res activation.RefreshResult, err error) time.Duration {
 	log := l.log
+	others := res.Reason == activation.OtherServer
+	if others && !l.others && log != nil {
+		log.Warn("license: it was activated on another server, which renews it for every server on this data directory while it runs; this server does not renew it",
+			"next_step", otherServerStep)
+	}
+	l.others = others
 	switch res.Outcome {
 	case activation.RefreshOutcomeRenewed:
-		l.failures, l.answered = 0, true
+		l.failures, l.answered, l.rang = 0, true, false
 		wait := tick()
 		if log != nil {
 			log.Info("license activation refreshed", "next_wait", wait.Round(time.Second).String())
@@ -118,10 +143,15 @@ func (l *activationRefreshLoop) after(res activation.RefreshResult, err error) t
 					"retry_in", wait.Round(time.Second).String())
 			}
 			return wait
-		case "not_due":
+		case "not_due", activation.OtherServer:
+			l.rang = false
 		default:
 			// Nothing to renew (no activation, or one the service ended): nothing to ask at start.
 			l.answered = true
+			if err := ringEndedActivation(l.refresher.DataDir, l.refresher.Shared && !l.rang); err != nil && log != nil {
+				log.Warn("license: the package channel of an ended activation is still configured on this host", "err", err)
+			}
+			l.rang = true
 		}
 		return tick()
 	}
@@ -136,6 +166,12 @@ func watchActivationRefresh(ctx context.Context, eng *engine, log *slog.Logger) 
 	}
 	finalizeBinaryOTASwitchStatus(eng.dataDir, thisEdition.name)
 	loop := &activationRefreshLoop{refresher: newActivationRefresher(eng.dataDir, eng.licenseService.Reconcile), log: log}
+	// Only servers that lead in turn on one database can keep one data directory.
+	_, loop.refresher.Shared = eng.store.Leader().(store.LeadershipWatcher)
+
+	// A server that takes over serves the license its data directory holds now, not the one it last read.
+	leads, stop := leadershipChanges(eng.store.Leader())
+	defer stop()
 
 	// Startup pass (short delay so boot completes cleanly before any outbound call, spread over a
 	// minute so servers that start together do not ask at once).
@@ -147,6 +183,10 @@ func watchActivationRefresh(ctx context.Context, eng *engine, log *slog.Logger) 
 			return
 		case <-timer.C:
 			timer.Reset(loop.pass(ctx))
+		case <-leads:
+			if eng.store.Leader().Active() {
+				eng.licenseService.Reconcile(ctx)
+			}
 		case <-activationRefreshWake:
 			// Another writer stored the activation (`olivares activate`, then its reload; Settings ›
 			// Edition): pass now, so a renewal it held is installed at its start, not an hour later.
@@ -160,6 +200,31 @@ func watchActivationRefresh(ctx context.Context, eng *engine, log *slog.Logger) 
 		}
 	}
 }
+
+// ringEndedActivation rings license.changed while the package channel of an ended activation is still on, so the root
+// switch turns it off or removes it: the credential in it is refused, and it makes every apt or zypper refresh of the
+// host fail. The end itself rings too, but the units of 1.0.2 to 1.0.5 could miss that, and no renewal follows it. A
+// channel that is off keeps its file, which this account may not be allowed to read: the switch says that it did its
+// work with an idle status. That status may be another server's when several keep one data directory, and says nothing
+// of the channel on this host: with others, this server's switch is asked all the same. A license file installed by
+// hand keeps its channel: only a server without one is asked.
+func ringEndedActivation(dataDir string, others bool) error {
+	if _, err := os.Lstat(filepath.Join(dataDir, activation.LicenseFile)); !os.IsNotExist(err) {
+		return nil
+	}
+	if st := activation.ReadEditionSwitchStatus(dataDir); !others && st != nil && st.Phase == activation.SwitchPhaseIdle {
+		return nil
+	}
+	for _, path := range entitledChannelPaths(detectActivationPackageManager()) {
+		if _, err := os.Lstat(path); err == nil {
+			return touchLicenseChangedNotify(dataDir)
+		}
+	}
+	return nil
+}
+
+// entitledChannelPaths are the package channel files of a package manager. Tests replace it.
+var entitledChannelPaths = entitledrepo.ChannelPaths
 
 // activationRefreshWake wakes the engine's refresh loop (wakeActivationRefresh).
 var activationRefreshWake = make(chan struct{}, 1)
@@ -185,7 +250,11 @@ func newActivationRefresher(dataDir string, reload func(context.Context)) *activ
 			return activation.NewClient(base, version), nil
 		},
 		Fingerprint: func() (string, error) {
-			return activation.Fingerprint(func() (string, error) { return instanceFingerprintFile(dataDir) })
+			fp, others, err := licenseIdentity(dataDir)
+			if err == nil && others {
+				err = activation.ErrOtherServer
+			}
+			return fp, err
 		},
 		TrustedKeys: func() []ed25519.PublicKey {
 			return stage2VerificationKeys(dataDir)

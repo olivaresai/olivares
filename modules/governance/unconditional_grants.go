@@ -102,22 +102,15 @@ func (u *unconditionalGrants) UnconditionalGrantPerms(ctx context.Context, p aut
 		if err != nil {
 			return err
 		}
-		grants, err := loadScopedGrants(ctx, sc)
+		state, err := loadManagedProjectionState(ctx, sc)
 		if err != nil {
 			return err
 		}
-		roles, err := loadCustomRoles(ctx, sc)
-		if err != nil {
-			return err
-		}
-		groups, err := loadPermGroups(ctx, sc)
-		if err != nil {
-			return err
-		}
+		grants, roles, groups := state.grants, state.roles, state.groups
 		// Ignore provenance annotations when comparing legacy and current projections.
 		// Recompute against *all* rows, not just this actor's:
 		// another actor's row or a catalog change can alter the selected union.
-		if withoutGrantIDAnnotations(projectManagedCedar(grants, roles, groups)) != withoutGrantIDAnnotations(managedProjectionWithGrantIDs(durable.managed, managedProjectionState{roles: roles, groups: groups, grants: grants})) {
+		if withoutGrantIDAnnotations(projectManagedCedar(grants, roles, groups)) != withoutGrantIDAnnotations(managedProjectionWithGrantIDs(durable.managed, state)) {
 			return nil
 		}
 		projectionMatches = true
@@ -151,14 +144,11 @@ func (u *unconditionalGrants) UnconditionalGrantPerms(ctx context.Context, p aut
 			// Roles screen from the delegated workspace admin — the exact persona this whole
 			// area exists for. Found by adversarial contrast, not by the author.
 			//
-			// The conditions mirror the projection exactly, including that a ROLE subject is
-			// deliberately excluded (a built-in role already carries its own authority) and
-			// that delegationActions honors a custom role's exclusions — a role authored as
-			// "may administer, may NOT re-delegate" must not be reported as able to.
-			if !delegatingSubject(g.SubjectKind) {
-				continue
-			}
-			if !isAdminCapableGrant(g, roles, groups) {
+			// The conditions are the projection's own (opensDelegation), including that a ROLE
+			// subject is deliberately excluded (a built-in role already carries its own
+			// authority) and that delegationActions honors a custom role's exclusions — a role
+			// authored as "may administer, may NOT re-delegate" must not be reported as able to.
+			if !opensDelegation(g, roles, groups) {
 				continue
 			}
 			for _, a := range delegationActions(g, roles) {

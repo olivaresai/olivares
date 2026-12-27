@@ -10,11 +10,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +34,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/release"
+	"github.com/olivaresai/olivares/core/secure"
 )
 
 // cmd_upgrade.go is the OTA in-place upgrade for `olivares upgrade`: it
@@ -462,12 +465,16 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	// upgrade installs into the volume, where the next start of the image binary finds it
 	// (appliedbinary.go), and its ordering guards are decided about the newer of the two files.
 	image, applied := target, ""
+	var held *os.File // the applied binary as it was proved: what the probes run
 	if targetIsSelf && upgradesTheVolume(o.dataDir) {
 		applied = appliedBinaryPath(o.dataDir)
 		if strings.TrimSpace(o.pubkey) != "" {
-			target = appliedProbeTarget(o.dataDir, pub, image)
+			target, held = appliedProbeTarget(o.dataDir, pub, image)
 		} else {
-			target = appliedProbeTargetWithKeys(o.dataDir, release.EmbeddedKey(), release.EmbeddedNightlyKey(), image)
+			target, held = appliedProbeTargetWithKeys(o.dataDir, release.EmbeddedKey(), release.EmbeddedNightlyKey(), image)
+		}
+		if held != nil {
+			defer func() { _ = held.Close() }()
 		}
 		targetIsSelf = target == image
 	}
@@ -489,7 +496,7 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 			return err
 		}
 	}
-	current := currentInstalledVersion(ctx, target, o.currentVersion, targetIsSelf)
+	current := currentInstalledVersion(ctx, target, held, o.currentVersion, targetIsSelf)
 	// Fingerprint the bytes the guards are about to be decided against, HERE and not at
 	// lock time, so the window the fingerprint covers is exactly the window the verdict
 	// covers. Re-checked immediately before the swap (C03-23).
@@ -497,12 +504,12 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	// The edition is read after the fingerprint: it is part of the verdict, so a target
 	// replaced while it is asked is refused by the same re-check.
 	if deliversLicensedBuild(o) && current.Known {
-		current.Edition = installedEdition(ctx, target, targetIsSelf)
+		current.Edition = installedEdition(ctx, target, held, targetIsSelf)
 	}
 	// The public channel carries Community only and is signed by the same key as the licensed
 	// one, so a Community build must not swap it over a Business target. This asks the
 	// target before any source is built or any byte is fetched.
-	if err := refuseBusinessTargetOnPublicRoute(ctx, o, target, targetIsSelf); err != nil {
+	if err := refuseBusinessTargetOnPublicRoute(ctx, o, target, held, targetIsSelf); err != nil {
 		return err
 	}
 	// Every registered folder the folder rule refuses is named here, before the update source
@@ -615,7 +622,8 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 		}
 		from, to := current.Version.Raw, m.Version
 		if plan.EditionMove() {
-			from, to = from+" "+plan.FromEdition, to+" "+plan.ToEdition
+			fromEdition, toEdition := planEditionNames(o, plan)
+			from, to = from+" "+fromEdition, to+" "+toEdition
 		}
 		if !confirm(cmd, fmt.Sprintf("%s %s (%s -> %s)?", verb, target, from, to)) {
 			return fmt.Errorf("aborted by operator")
@@ -681,7 +689,7 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	if err := refuseIfTargetMoved(target, before); err != nil {
 		return err
 	}
-	backup, newVer, err := atomicSwapStaged(target, stage.takeBinary())
+	backup, newVer, err := atomicSwapStaged(target, stage.takeBinary(), binSHA, o.dataDir)
 	if err != nil {
 		return err
 	}
@@ -864,7 +872,7 @@ func refuseReplacingPackageFile(target string, o *upgradeOptions, self bool) err
 	case own.Unknown != "" && !own.Owned() && self:
 		return exitcode.New(exitcode.Usage, fmt.Errorf(
 			"refusing to replace %s in place: the package manager could not be asked whether a package owns it (%s); "+
-				"if no package owns it, pass --target %s to replace it — `olivares upgrade --check` still shows the plan", target, own.Unknown, target))
+				"if no package owns it, pass --target %s to replace it — `olivares upgrade --check` still shows the plan", target, own.Unknown, shellQuote(target)))
 	case !own.Owned():
 		return nil
 	}
@@ -1001,7 +1009,7 @@ type installedVersion struct {
 // It NEVER substitutes this process's main.version for a --target it was asked about —
 // that is a different binary, and reporting it as `current:` was both a false statement
 // to the operator and a false input to anti-rollback.
-func currentInstalledVersion(ctx context.Context, target, declared string, targetIsSelf bool) installedVersion {
+func currentInstalledVersion(ctx context.Context, target string, held *os.File, declared string, targetIsSelf bool) installedVersion {
 	// Validate the declaration before anything else, so a malformed one is an error even
 	// when the probe could have answered — a flag that is silently ignored is a trap.
 	var declaredV release.Version
@@ -1025,7 +1033,7 @@ func currentInstalledVersion(ctx context.Context, target, declared string, targe
 	measured, ok := release.Version{}, false
 	probeErr := "no target to probe"
 	if target != "" {
-		line, err := execProbe(ctx, target)
+		line, err := execProbe(ctx, target, held, "")
 		switch {
 		case err != nil:
 			probeErr = fmt.Sprintf("%s could not be run to ask its version: %v", target, err)
@@ -1082,10 +1090,10 @@ func deliversLicensedBuild(o *upgradeOptions) bool { return o.enterprise && o.bu
 // cannot run, or any other name, which is never copied into the plan or the result document).
 // The running executable IS this build, so thisEdition answers for it; any other target is
 // asked `version -o json` like its version.
-func installedEdition(ctx context.Context, target string, targetIsSelf bool) string {
+func installedEdition(ctx context.Context, target string, held *os.File, targetIsSelf bool) string {
 	ed := thisEdition.name
 	if !targetIsSelf {
-		ed = probedEdition(ctx, target)
+		ed = probedEdition(ctx, target, held)
 	}
 	switch ed = strings.TrimSpace(ed); ed {
 	case release.EditionCommunity, licensedEdition:
@@ -1104,11 +1112,11 @@ func installedEdition(ctx context.Context, target string, targetIsSelf bool) str
 // upgrades as before. The licensed route (--enterprise, --edition) and --bundle are untouched,
 // and so is the running binary, which is Community here. --check is refused too: the plan it
 // would print is an upgrade that must not be run.
-func refuseBusinessTargetOnPublicRoute(ctx context.Context, o *upgradeOptions, target string, targetIsSelf bool) error {
+func refuseBusinessTargetOnPublicRoute(ctx context.Context, o *upgradeOptions, target string, held *os.File, targetIsSelf bool) error {
 	if thisEdition.name != "community" || o.enterprise || o.bundle != "" || targetIsSelf {
 		return nil
 	}
-	if strings.TrimSpace(probedEdition(ctx, target)) != licensedEdition {
+	if strings.TrimSpace(probedEdition(ctx, target, held)) != licensedEdition {
 		return nil
 	}
 	return exitcode.New(exitcode.Usage, fmt.Errorf("%s is an Olivares AI Business build and this is a Community build: the public channel carries "+
@@ -1118,10 +1126,10 @@ func refuseBusinessTargetOnPublicRoute(ctx context.Context, o *upgradeOptions, t
 }
 
 // probedEdition is what target's `version -o json` reports as its edition ("" = nothing usable).
-func probedEdition(ctx context.Context, target string) string {
+func probedEdition(ctx context.Context, target string, held *os.File) string {
 	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := probeCommand(pctx, target, "version", "-o", "json").Output()
+	out, err := probeCommand(pctx, target, held, "version", "-o", "json").Output()
 	if err != nil {
 		return ""
 	}
@@ -1317,6 +1325,24 @@ func refuseIfPlanCannotInstall(o *upgradeOptions, m release.Manifest, plan relea
 	return nil
 }
 
+// planEditionNames is an edition move in the names a person bought: the licensed build is one file
+// for every paid edition, so the license says which one it serves here. The result document keeps
+// the build's own name.
+func planEditionNames(o *upgradeOptions, plan release.UpgradePlan) (from, to string) {
+	name := func(build string) string {
+		if build != licensedEdition {
+			return licensedEditionLabel(build)
+		}
+		if lic, err := requireValidLicense(o.license, o.dataDir); err == nil {
+			if named := lic.NamedEdition(); named != "" && named != license.EditionCommunity {
+				return licensedEditionLabel(named)
+			}
+		}
+		return "the licensed build"
+	}
+	return name(plan.FromEdition), name(plan.ToEdition)
+}
+
 // printPlan renders the human-readable upgrade plan (also the body of --check).
 func printPlan(out io.Writer, o *upgradeOptions, m release.Manifest, plan release.UpgradePlan, current installedVersion) {
 	fmt.Fprintf(out, "channel:   %s\n", m.Channel)
@@ -1333,7 +1359,8 @@ func printPlan(out io.Writer, o *upgradeOptions, m release.Manifest, plan releas
 	}
 	fmt.Fprintf(out, "available: %s (released %s)\n", m.Version, m.ReleasedAt.Format("2006-01-02"))
 	if plan.EditionMove() {
-		fmt.Fprintf(out, "edition:   %s -> %s\n", plan.FromEdition, plan.ToEdition)
+		from, to := planEditionNames(o, plan)
+		fmt.Fprintf(out, "edition:   %s -> %s\n", from, to)
 		// At the same version the edition is the only thing that tells Community from Business,
 		// so a target that did not report one is said out loud and is not read as up to date.
 		if plan.FromEdition == release.EditionUnknown {
@@ -1402,16 +1429,27 @@ func resolveInstallID(dataDir string) string {
 		dir = resolved
 	}
 	p := filepath.Join(dir, "install-id")
+	empty := false
 	if b, err := os.ReadFile(p); err == nil {
 		if id := strings.TrimSpace(string(b)); id != "" {
 			return id
 		}
+		empty = true
 	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err == nil {
 		id := hex.EncodeToString(buf)
-		if err := os.MkdirAll(dir, 0o700); err == nil {
-			_ = os.WriteFile(p, []byte(id+"\n"), 0o600)
+		// Created once and flushed (secure.CreateSecretFile): an id lost to a power cut would
+		// put this install in another rollout bucket. An empty file (one a cut left before this
+		// write was durable) gives way to the new id; one another process wrote first is read.
+		if !empty || os.Remove(p) == nil {
+			if err := secure.CreateSecretFile(p, []byte(id+"\n")); errors.Is(err, fs.ErrExist) {
+				if b, rerr := os.ReadFile(p); rerr == nil {
+					if won := strings.TrimSpace(string(b)); won != "" {
+						return won
+					}
+				}
+			}
 		}
 		return id
 	}
@@ -1450,7 +1488,7 @@ func auditRollback(o *upgradeOptions, from, to, target string) error {
 	}
 	rec := fmt.Sprintf("%s\tforce-rollback\tfrom=%s\tto=%s\ttarget=%s\tby=%s\n",
 		time.Now().UTC().Format(time.RFC3339), from, to, target, who)
-	f, err := os.OpenFile(filepath.Join(dir, "upgrade-audit.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, upgradeAuditLogFile), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -1480,8 +1518,8 @@ func requireValidLicense(explicitPath, dataDir string) (license.Verified, error)
 		return license.Verified{}, err
 	}
 	if src.Blob == "" {
-		return license.Verified{}, fmt.Errorf("no license installed: run `olivares license install <file>` first " +
-			"(the Olivares AI Business download needs a live license)")
+		return license.Verified{}, fmt.Errorf("no license installed, and the Olivares AI Business download needs a live license. " +
+			"With an activation key: sudo olivares activate. With a license file: olivares license install <file>")
 	}
 	// The same license trust keyring boot, reload and install use (license_trust.go).
 	kr, terr := licenseKeyringForDataDir(dir)
@@ -1834,10 +1872,20 @@ type v1Tuple struct {
 type releaseV1Refusal struct {
 	status int
 	code   string // raw worker code; branching uses this, display uses displayV1RefusalCode
+	origin string // the license service asked, whose portal gives a new download token
 }
 
 func (e *releaseV1Refusal) Error() string {
-	return fmt.Sprintf("release-v1 endpoint returned %d (%s)", e.status, displayV1RefusalCode(e.code))
+	msg := fmt.Sprintf("release-v1 endpoint returned %d (%s)", e.status, displayV1RefusalCode(e.code))
+	if e.code == v1ErrTokenInvalid {
+		msg += ": the download token has ended or is not valid (signing out of the portal ends it); get a new one"
+		// Scheme and host only: an endpoint may carry credentials.
+		if u, err := url.Parse(e.origin); err == nil && u.Host != "" {
+			msg += " at " + u.Scheme + "://" + u.Host + "/portal/downloads"
+		}
+		msg += " and run the command again with it"
+	}
+	return msg
 }
 
 // The license worker's conflict names (its release-v1 download route).
@@ -1845,6 +1893,7 @@ const (
 	v1ErrTokenVersionStale = "release_token_version_stale"
 	v1ErrSetChanged        = "entitlement_set_changed"
 	v1ErrMetadataChanged   = "release_metadata_changed"
+	v1ErrTokenInvalid      = "token_invalid"
 	v1RefusalCodeUnknown   = "unknown"
 )
 
@@ -1866,7 +1915,7 @@ var v1RefusalCodes = map[string]struct{}{
 	"protocol_invalid_hash":          {},
 	"release_token_version_invalid":  {},
 	"token_missing":                  {},
-	"token_invalid":                  {},
+	v1ErrTokenInvalid:                {},
 	"ota_token_transport":            {},
 	"ota_lineage_refused":            {},
 	"license_not_live":               {},
@@ -2032,7 +2081,7 @@ func downloadReleaseV1To(
 		// caller branches on it (a same-version conflict may be re-resolved once; a version
 		// conflict never). An UNMARKED non-200 is not a release-v1 answer at all.
 		if marker == releaseV1Marker {
-			return nil, &releaseV1Refusal{status: status, code: hdr.Get(hdrDownloadError)}
+			return nil, &releaseV1Refusal{status: status, code: hdr.Get(hdrDownloadError), origin: o.endpoint}
 		}
 		return nil, fmt.Errorf("the gateway answered %d without the %s marker; not a release-v1 response",
 			status, hdrDownloadProtocol)
@@ -2082,8 +2131,12 @@ func checkWritable(target string) error {
 // there from the artifact, never through memory), atomically, keeping a timestamped backup for
 // rollback. It NEVER replaces the binary until the candidate exec-probes OK, and reverts to the
 // backup if the post-swap probe fails. The candidate is renamed into place, or removed when the
-// swap does not happen. Returns the backup path and the new binary's `version` line.
-func atomicSwapStaged(target, tmpName string) (string, string, error) {
+// swap does not happen. candidateSHA is the digest of the bytes the upgrade unpacked: the candidate
+// is opened once, must be those bytes, and both probes run that open file, which must also be what
+// the target's path names after the swap, so a file put at either path in between never runs.
+// Returns the backup path and the new binary's `version` line, which names the edition of the server
+// at dataDir.
+func atomicSwapStaged(target, tmpName, candidateSHA, dataDir string) (string, string, error) {
 	// The exec-probes are LOCAL operations with their own short timeout; they must
 	// NOT inherit the (possibly exhausted) network-download deadline, or a slow
 	// download would spuriously fail the post-swap probe and roll back a valid
@@ -2095,13 +2148,15 @@ func atomicSwapStaged(target, tmpName string) (string, string, error) {
 			_ = os.Remove(tmpName)
 		}
 	}()
-	if err := os.Chmod(tmpName, 0o755); err != nil {
-		return "", "", err
+	candidate, err := openCandidate(tmpName, candidateSHA)
+	if err != nil {
+		return "", "", fmt.Errorf("the downloaded binary was not swapped in: %w", err)
 	}
+	defer func() { _ = candidate.Close() }()
 
 	// Exec-probe the CANDIDATE before touching the live binary — the strongest
 	// rollback is the one you never needed.
-	newVer, err := execProbe(probeCtx, tmpName)
+	newVer, err := execProbe(probeCtx, tmpName, candidate, dataDir)
 	if err != nil {
 		return "", "", fmt.Errorf("the downloaded binary failed its self-check (not swapped): %w", err)
 	}
@@ -2128,13 +2183,22 @@ func atomicSwapStaged(target, tmpName string) (string, string, error) {
 	if err := copyFilePreserve(target, backup); err != nil {
 		return "", "", fmt.Errorf("back up the current binary: %w", err)
 	}
+	// The new binary's bytes are on the disk before they take the engine's name: a power cut
+	// after the swap then leaves the old binary or the new one, never an empty file.
+	if err := flushFile(tmpName); err != nil {
+		return "", "", fmt.Errorf("write the new binary to the disk: %w", err)
+	}
 	if err := os.Rename(tmpName, target); err != nil {
 		return "", "", fmt.Errorf("swap in the new binary: %w", err)
 	}
 	cleanupTmp = false
 
-	// Post-swap verification: the installed target must run. If not, roll back.
-	if _, err := execProbe(probeCtx, target); err != nil {
+	// Post-swap verification: the installed target must be the candidate, and run. If not, roll back.
+	err = sameFileAt(candidate, target)
+	if err == nil {
+		_, err = execProbe(probeCtx, target, candidate, dataDir)
+	}
+	if err != nil {
 		if rbErr := os.Rename(backup, target); rbErr != nil {
 			return "", "", fmt.Errorf("the new binary does not run AND rollback failed (restore %s manually): probe=%v rollback=%v", backup, err, rbErr)
 		}
@@ -2143,21 +2207,94 @@ func atomicSwapStaged(target, tmpName string) (string, string, error) {
 	return backup, newVer, nil
 }
 
+// flushFile flushes the bytes of the file at path to the disk.
+func flushFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(secure.SyncFile(f), f.Close())
+}
+
 // probeCommand is `<bin> <args>` as every question to a target binary is asked (its version, its
 // edition): under the probe name, so the binary answers for itself and does not hand over to an
-// applied release in the data volume.
-func probeCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
+// applied release in the data volume. held, when not nil, is bin as it was proved, open: it is what
+// runs, whatever the path names by then.
+func probeCommand(ctx context.Context, bin string, held *os.File, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- bin is the binary `upgrade` was asked to replace (the running executable or the operator's --target); args are the fixed `version` / `version -o json`
 	cmd.Args[0] = probeArg0
+	if held != nil {
+		probeOpenFile(cmd, held)
+	}
 	return cmd
 }
 
-// execProbe runs `<bin> version` with a short timeout and returns its trimmed first
-// line, requiring a zero exit and recognizable output.
-func execProbe(ctx context.Context, bin string) (string, error) {
+// openCandidate opens the binary the upgrade unpacked at path, makes it executable and proves on
+// the open file that it holds the bytes of digest want, with nobody left who can write to it.
+func openCandidate(path, want string) (_ *os.File, err error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+		}
+	}()
+	if fi, serr := f.Stat(); serr != nil || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	if err = f.Chmod(0o755); err != nil {
+		return nil, err
+	}
+	// Where the filesystem has leases, nobody writes to it from here on. One is not given while
+	// somebody has it open for writing, as a child this process starts does until its exec.
+	for try := 0; ; try++ {
+		if _, free := leaseSlot(f); free {
+			break
+		}
+		if try == slotProofRetries {
+			return nil, fmt.Errorf("%s is still open for writing", path)
+		}
+		time.Sleep(slotProofRetryWait)
+	}
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want {
+		return nil, fmt.Errorf("%s changed after it was unpacked", path)
+	}
+	return f, nil
+}
+
+// sameFileAt says whether path names the open file f itself.
+func sameFileAt(f *os.File, path string) error {
+	open, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	named, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(open, named) {
+		return fmt.Errorf("%s is no longer the binary the upgrade put there", path)
+	}
+	return nil
+}
+
+// execProbe runs `<bin> version` (held, when not nil: probeCommand) with a short timeout and returns
+// its trimmed first line, requiring a zero exit and recognizable output. dataDir, when given, is the
+// server the line speaks of; it goes in the environment, since an older binary's `version` has no
+// --data-dir.
+func execProbe(ctx context.Context, bin string, held *os.File, dataDir string) (string, error) {
 	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := probeCommand(pctx, bin, "version")
+	cmd := probeCommand(pctx, bin, held, "version")
+	if dataDir != "" {
+		cmd.Env = append(os.Environ(), "OLIVARES_DATA_DIR="+dataDir)
+	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -2206,7 +2343,11 @@ func copyFilePreserve(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = secure.SyncFile(out) // a rename must not publish a copy the disk does not hold
+	}
+	if err != nil {
 		_ = out.Close()
 		_ = os.Remove(tmp)
 		return err

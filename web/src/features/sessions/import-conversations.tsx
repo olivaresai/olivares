@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { useAuth } from '@/lib/auth/context'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { ensureFolder } from '@/features/agentops/session-launch'
@@ -64,6 +65,7 @@ export function ImportConversations({
   const [folder, setFolder] = useState('')
   const candidates = useConversationCandidates()
   const captureOwner = useStepUpOwner()
+  const report = useFailedActionReporter('sessions')
   const imported = useMutation({
     mutationKey: [
       ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
@@ -108,7 +110,20 @@ export function ImportConversations({
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
       onImported(run)
     },
+    // A session that is given secrets can ask the person for the administrative step-up:
+    // offer the ceremony, and import after it.
+    onError: (error, variables) => {
+      if (!variables.attempt.current()) return
+      if (error instanceof ApiError && error.isStepUpRequired)
+        report(error, () =>
+          imported.mutate({ ...variables, attempt: captureOwner().begin() }),
+        )
+    },
   })
+  // The step-up is asked by the shared ceremony, not said in this dialog.
+  const refused =
+    imported.isError &&
+    !(imported.error instanceof ApiError && imported.error.isStepUpRequired)
   return (
     <Dialog
       open
@@ -165,7 +180,7 @@ export function ImportConversations({
             />
           </Field>
         ) : null}
-        {imported.isError ? (
+        {refused ? (
           <p role="alert">
             {imported.error instanceof ApiError
               ? imported.error.message

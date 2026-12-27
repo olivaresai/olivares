@@ -58,17 +58,18 @@ describe('the reload budget', () => {
     expect(Math.round(measured * factor)).toBeLessThan(1_900)
   })
 
-  // A timing is a measurement: it is taken on CPUs the proof has to itself, or not at all. Each timed proof
-  // checks its window before its budget, and neither divides, stretches, skips or retries on that answer.
-  it('judges a timed proof raw, and only after the check that it had its CPUs to itself', () => {
+  // A missed budget is measured again before it counts (judgedWindow, held by its own tests in
+  // e2e/quiet-cpu.spec.ts). Each timed proof checks its windows before its budget, and neither divides,
+  // stretches or skips on that answer.
+  it('judges a timed proof raw, after the check of the windows it was measured in', () => {
     for (const [file, text] of Object.entries(TIMED)) {
-      const valid = text.search(/expect\(\s*couldNotMeasure\(seen\)/)
+      const valid = text.search(/expect\(\s*window\.blocked,/)
       const budget = text.search(
         /\.toBeLessThan\((RELOAD_BUDGET_MS|FIRST_PAINT_MS)\)/,
       )
       expect(valid, file).toBeGreaterThan(-1)
       expect(budget, file).toBeGreaterThan(valid)
-      expect(text, file).toContain('seenBetween(window, snapshot())')
+      expect(text, file).toContain('await judgedWindow(')
       expect(text, file).not.toMatch(/slowdown|atReference|workMs/)
       expect(text, file).not.toMatch(/test\.(skip|fixme)\((?!\s*!demoTenant)/)
       expect(text, file).not.toMatch(/retries:/)

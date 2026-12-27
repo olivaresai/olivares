@@ -15,10 +15,18 @@ description: >-
 - `message` написан для человека.
 - `remedy` необязателен. Когда человек может отреагировать на сбой, он называет единственный
   следующий шаг. Это фиксированный текст, который выбирается только по коду, поэтому он никогда не
-  повторяет то, что содержал сам сбой. Код, которому нечего добавить, его опускает. Один код
-  различает два случая по своему шагу: `role_ceiling` отвечает на назначение роли выше своей шагом
+  повторяет то, что содержал сам сбой. Код, которому нечего добавить, его опускает. Два кода
+  различают случаи по своему шагу. `role_ceiling` отвечает на назначение роли выше своей шагом
   из таблицы, а на действие над человеком, чья роль выше вашей (понижение роли, удаление, пароль,
-  входы), — с `remedy_key` `role_ceiling_person_above`.
+  входы, новая ссылка приглашения), — с `remedy_key` `role_ceiling_person_above`. Действие над
+  группой, которая даёт роль выше вашей (исключение человека, смена или снятие её роли, удаление
+  группы), получает `remedy_key` `role_ceiling_group_above`. Если роль человеку даёт
+  синхронизация каталога Olivares AI Business, новый пароль или ссылку на его учётную запись
+  может дать только владелец организации: другой администратор получает `remedy_key`
+  `role_ceiling_directory`. `forbidden`, у которого в таблице шага нет,
+  называет его, когда запрос консоли остановлен из-за обратного прокси перед сервером: `remedy_key`
+  `proxy_not_trusted`, если сервер не доверяет этому прокси, и `proxy_address_missing`, если прокси
+  не передаёт адрес, открытый в браузере. Адрес прокси указан в журнале сервера, но не в ответе.
 - `edition` присутствует в отказе по редакции (`edition_required`, `business_required` и другие коды,
   которые направляют человека к редакции): редакция, в которую входит то, в чём отказано, —
   `engineer`, `business` или `enterprise`. С `edition_required` поле `capability` — стабильный ключ
@@ -64,6 +72,7 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -74,6 +83,8 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -89,6 +100,7 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -135,6 +147,7 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -208,6 +221,7 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -265,9 +279,11 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -341,6 +357,8 @@ CLI `olivares` выводит подсказку второй строкой о�
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

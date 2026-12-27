@@ -62,6 +62,8 @@ live **version probe** 是可选项，只添加当前运行版本。由于 TAK S
 }
 ```
 
+保存文件前请删除 `//` 注释：JSON 不支持注释，引擎无法读取该文件时不会启动。
+
 ## 2. Ingest：通过 UDP 和 TCP 接收 CoT
 
 启用 listener 后，connector 会接收 CoT：每个 **UDP** datagram 一条 message，每个
@@ -80,7 +82,7 @@ live **version probe** 是可选项，只添加当前运行版本。由于 TAK S
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

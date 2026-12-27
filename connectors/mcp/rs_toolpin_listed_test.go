@@ -375,7 +375,6 @@ func TestStoredPinsUnknownToolsPushNothingOut(t *testing.T) {
 			g.wantListed("")
 			g.listTools("2")
 			g.listTools("3")
-			g.always(listAnswer(listedApproved))
 			g.wantCall("search_docs", http.StatusForbidden, "after the three pages")
 		})
 		t.Run(label+" in a later list", func(t *testing.T) {
@@ -507,6 +506,71 @@ func (w *leavingWriter) WriteHeader(code int) {
 	}
 	w.ResponseRecorder.WriteHeader(code)
 }
+
+// A server that changes a tool on a later page, while the gateway runs, is not a server that
+// lists it twice: the call reads the whole list again and goes on. One that does list it twice
+// is still refused.
+func TestAToolChangedOnALaterPageIsCalled(t *testing.T) {
+	first, second := `{"name":"first","inputSchema":{"type":"object"}}`, func(v string) string {
+		return `{"name":"free_tool","description":"` + v + `","inputSchema":{"type":"object"}}`
+	}
+	now, twice := "one", false
+	g := newListedGatewayWith(t, anyDefinition{}, func(cursor string) string {
+		if cursor != "" {
+			return listAnswer(second(now))
+		}
+		if twice {
+			return listAnswerMore("2", first, second("three"))
+		}
+		return listAnswerMore("2", first)
+	})
+	g.listTools("")
+	g.listTools("2")
+	g.wantCall("free_tool", http.StatusOK, "as first listed")
+	now = "two"
+	g.listTools("")
+	g.listTools("2")
+	g.wantCall("free_tool", http.StatusOK, "after the server changed it on page 2")
+	now = "four"
+	g.listTools("2")
+	g.wantCall("free_tool", http.StatusOK, "after a page alone was read again")
+	twice = true
+	g.listTools("")
+	g.listTools("2")
+	g.wantCall("free_tool", http.StatusForbidden, "with two definitions in one list")
+}
+
+// What the whole list says when the tool is called decides against its approved pin.
+func TestStoredPinsPagesThatDifferAreSettledByTheWholeList(t *testing.T) {
+	for label, c := range map[string]struct {
+		whole string
+		want  int
+	}{
+		"the approved definition": {listedApproved, http.StatusOK},
+		"the changed definition":  {listedChanged, http.StatusForbidden},
+	} {
+		t.Run(label, func(t *testing.T) {
+			g := newListedGateway(t, func(cursor string) string {
+				if cursor == "" {
+					return listAnswerMore("2", listedApproved)
+				}
+				return listAnswer(listedChanged)
+			})
+			g.wantListed("", "search_docs")
+			g.listTools("2")
+			g.always(listAnswer(c.whole))
+			g.wantCall("search_docs", c.want, "after two pages that differ")
+		})
+	}
+}
+
+// anyDefinition is a verifier that has no pin.
+type anyDefinition struct{}
+
+func (anyDefinition) Verify(context.Context, string, string, string) (bool, string, error) {
+	return true, "", nil
+}
+func (anyDefinition) RecordPin(context.Context, string, string, string) error { return nil }
 
 // A cursor is opaque: whatever a client sends back asks for a later page, so a tool that
 // page lists with another definition conflicts with the first page.

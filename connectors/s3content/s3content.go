@@ -43,7 +43,7 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		Surfaces:    []string{"knowledge.document"},
 		ConfigFields: []sdk.ConfigField{
 			{Key: "export_path", Type: sdk.FieldString, Description: "path to an object listing+content JSON file or a directory of *.json files"},
-			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the object-store credential (e.g. aws-secretsmanager:s3-reader); never an inline secret"},
+			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the access keys, as ACCESS_KEY_ID:SECRET_ACCESS_KEY or as the JSON the AWS CLI prints (e.g. aws-secretsmanager:s3-reader); never an inline secret"},
 			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (S3-compatible API)"},
 			{Key: "bucket", Type: sdk.FieldString, Description: "bucket name for live mode"},
 			{Key: "prefix", Type: sdk.FieldString, Description: "object key prefix for live mode"},

@@ -66,6 +66,7 @@ const (
 	codexMethodTurnSteer         = "turn/steer"
 	codexMethodTurnInterrupt     = "turn/interrupt"
 
+	codexNotifyTurnStarted   = "turn/started"
 	codexNotifyTurnCompleted = "turn/completed"
 	codexNotifyTokenUsage    = "thread/tokenUsage/updated"
 	codexNotifyRateLimits    = "account/rateLimits/updated"
@@ -485,6 +486,7 @@ type codexTurnSteerResponse struct {
 	TurnID string `json:"turnId"`
 }
 
+// codexTurnCompletedNotification is also the shape of turn/started.
 type codexTurnCompletedNotification struct {
 	ThreadID string    `json:"threadId"`
 	Turn     codexTurn `json:"turn"`
@@ -890,6 +892,18 @@ func (s *codexSession) onNotification(method string, params json.RawMessage) {
 			}
 			s.mu.Unlock()
 		}
+	case codexNotifyTurnStarted:
+		// A turn no input of ours asked for, which Codex begins while a goal goes on, is
+		// this conversation's running turn too: the session works, an interrupt has a turn
+		// to end, and what it spends is this launch's.
+		var n codexTurnCompletedNotification
+		if err := json.Unmarshal(params, &n); err != nil || n.Turn.ID == "" || s.foreignConversation(n.ThreadID) {
+			return
+		}
+		s.mu.Lock()
+		s.turnSent = true
+		s.mu.Unlock()
+		s.setActiveTurn(n.Turn.ID, n.Turn.Status)
 	case codexNotifyTurnCompleted:
 		var n codexTurnCompletedNotification
 		if err := json.Unmarshal(params, &n); err != nil {
@@ -1169,7 +1183,7 @@ func codexHandshakeErr(step string, err error) error {
 	if errors.Is(err, errRPCClosed) {
 		return refusalWithCause(&runErr{http.StatusBadGateway, "the owned provider process ended during " + step}, err)
 	}
-	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}, err)
+	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch" + toolReasonInLog}, err)
 }
 
 func codexTurnErr(step string, err error) error {

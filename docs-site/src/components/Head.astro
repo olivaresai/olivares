@@ -40,11 +40,12 @@
 //   this pipeline, no preload (shipped) ...... CLS 0       3 woff2 · 106 KB   LCP 232 ms
 //
 // The 0.2943 was a single shift at 383 ms on the quickstart's <ol>, right after the faces landed
-// at ~275 ms. 19 @font-face are declared and 3 are fetched: unicode-range doing its job.
+// at ~275 ms. 32 @font-face are declared (19 before Astro 7.4.14 / unifont 1) and 3 are fetched on
+// an English page: unicode-range doing its job.
 import Default from '@astrojs/starlight/components/Head.astro'
 import { Font } from 'astro:assets'
 import { SIDEBAR_LABELS } from '../sidebar-i18n.mjs'
-import { ARCHIVED_SLUGS, LOCALES, OG_CLASS_CARDS, PUBLISHED_LOCALES } from '../site-locales.mjs'
+import { ARCHIVED_SLUGS, LOCALES, OG_CLASS_CARDS, PUBLISHED_LOCALES, isApiOperation } from '../site-locales.mjs'
 
 // The locale roots (`/es/`, `/ja/`…) are home pages too: they carry no breadcrumb.
 const DOCS_LOCALE_ROOTS = new Set(PUBLISHED_LOCALES.map((l) => `/${l}/`))
@@ -76,13 +77,11 @@ const isArchived = ARCHIVED_SLUGS.some(
   (slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`),
 )
 // Generated OpenAPI operation pages (/reference/api/operations/* and /reference/api-beta/operations/*)
-// carry Starlight's generic site description and raw summary titles (~500 boilerplate pages).
+// are about 500 generated pages with raw summary titles.
 // Exclude them from search indexing with `noindex, follow` (paired with the sitemap filter in
 // astro.config.mjs) while keeping /reference/api/ and /reference/api-beta/ overviews indexed
 // and keeping every operation page live for human readers and Pagefind search.
-const isGeneratedApiOp =
-  path.startsWith('/reference/api/operations/') ||
-  path.startsWith('/reference/api-beta/operations/')
+const isGeneratedApiOp = isApiOperation(path)
 
 // STRUCTURED DATA: this site emitted none (added 2026-09-01).
 //
@@ -178,6 +177,14 @@ const route = Astro.locals.starlightRoute
 const SITE = 'https://docs.olivares.ai'
 const APEX_ORG = 'https://olivares.ai/#org'
 const pageTitle = route?.entry?.data?.title
+// The generator gives every operation page the site's description. Say which operation it is.
+if (isGeneratedApiOp && pageTitle) {
+  for (const tag of route.head) {
+    if (tag.tag === 'meta' && (tag.attrs?.name === 'description' || tag.attrs?.property === 'og:description')) {
+      tag.attrs.content = `Olivares AI API: ${pageTitle}. Parameters, request body and responses.`
+    }
+  }
+}
 const isHome = path === '/' || DOCS_LOCALE_ROOTS.has(path)
 
 const graph: Record<string, unknown>[] = [

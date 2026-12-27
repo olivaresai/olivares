@@ -24,7 +24,7 @@ func loadOfflineAuditSigner(dir string) (*audit.Signer, []ed25519.PublicKey, err
 	if err != nil {
 		return nil, nil, err
 	}
-	var opts []audit.Option
+	opts := []audit.Option{audit.WithPriorKeys(key.priors...)}
 	checkpointKey, err := buildCheckpointKey(slog.Default())
 	if err != nil {
 		return nil, nil, err
@@ -70,8 +70,8 @@ func auditVerifyBoot(cmd *cobra.Command, dataDir, engineName, dsn, ownerDSN stri
 			return nil, err
 		}
 		if dsn == "" && !cmd.Flags().Changed("engine") {
-			if config, serverDSN, ok := serverPostgresStore(dir); ok {
-				engineName, dsn = string(store.EnginePostgres), serverDSN
+			if config, flags, ok := serverPostgresStore(dir); ok {
+				engineName, dsn = string(store.EnginePostgres), flags["dsn"]
 				drNote(cmd, fmt.Sprintf("the service of this installation runs on PostgreSQL (%s): verifying that store", config))
 			}
 		}

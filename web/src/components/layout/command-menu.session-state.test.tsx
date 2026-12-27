@@ -34,13 +34,6 @@ vi.mock('@/lib/auth/context', () => ({
     logout: vi.fn(),
   }),
 }))
-// The palette always mounts the workspace search dialog, which reads the auth boundary.
-// These rows never open it, and in a shared worker a boundary module an earlier file
-// evaluated keeps the real auth context, outside this file's mock: CI's web-related shard
-// failed every row with «useAuth must be used within <AuthProvider>» there.
-vi.mock('@/features/agentops/workspace-search', () => ({
-  WorkspaceSearchDialog: () => null,
-}))
 
 const STATUS_OF: Record<RailState, SessionStatus> = {
   need: 'needs-you',

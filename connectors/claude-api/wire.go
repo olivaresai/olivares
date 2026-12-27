@@ -9,6 +9,12 @@ package claudeapi
 // completions, or key values. The full upstream payload may carry more fields;
 // they are ignored.
 
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
+
 // usageResponse is /v1/organizations/usage_report/messages. Buckets carry per-
 // model token counts; pagination follows next_page when has_more is true.
 type usageResponse struct {
@@ -119,7 +125,8 @@ type claudeCodeResponse struct {
 	NextPage string             `json:"next_page"`
 }
 
-// claudeCodeRecord is one actor's Claude Code activity for a single day.
+// claudeCodeRecord is one actor's Claude Code activity for a single day, terminal,
+// customer type, subscription type and local or remote use. An actor can have several.
 // CustomerType is "api" (pay-as-you-go API key) or "subscription" (Pro/Team). API
 // Claude Code spend is ALSO reported by usage_report/messages (per api_key_id), so
 // counting its estimated_cost here too would double-count the estimated stream — the
@@ -169,6 +176,11 @@ type claudeCodeToolTally struct {
 	Rejected int64 `json:"rejected"`
 }
 
+func (t *claudeCodeToolTally) add(o claudeCodeToolTally) {
+	t.Accepted += o.Accepted
+	t.Rejected += o.Rejected
+}
+
 // accepted/rejected sum the tool tallies across all reported tools.
 func (t claudeCodeToolActions) accepted() int64 {
 	return t.Edit.Accepted + t.MultiEdit.Accepted + t.Write.Accepted + t.NotebookEdit.Accepted
@@ -212,11 +224,50 @@ type claudeCodeTokens struct {
 	CacheCreation int64 `json:"cache_creation"`
 }
 
-// claudeCodeCostSpan is the estimated cost: amount in minor units (cents for USD) as
-// an integer (e.g. 186 = $1.86), currency code.
+// claudeCodeCostSpan is the estimated cost: amount in minor units (cents for USD; 186 =
+// $1.86), currency code. The amount is documented as a number, so it may have decimals.
 type claudeCodeCostSpan struct {
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+// claudeCodeDailyTotals adds up each actor's records, in the order the actors first
+// appear. The dimensions that tell the records apart are left empty.
+func claudeCodeDailyTotals(records []claudeCodeRecord) []claudeCodeRecord {
+	var out []claudeCodeRecord
+	index := map[string]int{}
+	for _, r := range records {
+		i, ok := index[r.Actor.ref()]
+		if !ok {
+			i = len(out)
+			index[r.Actor.ref()] = i
+			out = append(out, claudeCodeRecord{Date: r.Date, OrganizationID: r.OrganizationID, Actor: r.Actor})
+		}
+		t := &out[i]
+		t.CoreMetrics.NumSessions += r.CoreMetrics.NumSessions
+		t.CoreMetrics.LinesOfCode.Added += r.CoreMetrics.LinesOfCode.Added
+		t.CoreMetrics.LinesOfCode.Removed += r.CoreMetrics.LinesOfCode.Removed
+		t.CoreMetrics.Commits += r.CoreMetrics.Commits
+		t.CoreMetrics.PullRequests += r.CoreMetrics.PullRequests
+		t.ToolActions.Edit.add(r.ToolActions.Edit)
+		t.ToolActions.MultiEdit.add(r.ToolActions.MultiEdit)
+		t.ToolActions.Write.add(r.ToolActions.Write)
+		t.ToolActions.NotebookEdit.add(r.ToolActions.NotebookEdit)
+		for _, m := range r.ModelBreakdown {
+			j := slices.IndexFunc(t.ModelBreakdown, func(have claudeCodeModelSpan) bool { return have.Model == m.Model })
+			if j < 0 {
+				t.ModelBreakdown = append(t.ModelBreakdown, m)
+				continue
+			}
+			have := &t.ModelBreakdown[j]
+			have.Tokens.Input += m.Tokens.Input
+			have.Tokens.Output += m.Tokens.Output
+			have.Tokens.CacheRead += m.Tokens.CacheRead
+			have.Tokens.CacheCreation += m.Tokens.CacheCreation
+			have.EstimatedCost.Amount += m.EstimatedCost.Amount
+		}
+	}
+	return out
 }
 
 // modelsResponse is /v1/models. Cursor pagination via last_id + has_more.
@@ -240,17 +291,74 @@ type modelEntry struct {
 	Capabilities   *modelCapsWire `json:"capabilities,omitempty"`
 }
 
-// modelCapsWire is the /v1/models capabilities object (ANT2-16). The effort, thinking
-// and context_management knobs are modeled as the documented value lists; batch and
-// structured_outputs are booleans. The exact upstream JSON may carry richer objects —
-// extra fields are ignored (DiscardUnknown), and an absent field means "not reported",
-// never "unsupported" (ARCHITECTURE.md).
+// modelCapsWire is the /v1/models capabilities object (ANT2-16), read 2026-12-22 against
+// platform.claude.com/docs/en/api/models/list. Each capability is an object that says
+// {"supported": bool}; effort, thinking and context_management also hold one such object
+// for each value they take. Extra fields are ignored, and an absent field means "not
+// reported", never "unsupported" (ARCHITECTURE.md).
 type modelCapsWire struct {
-	Batch             bool     `json:"batch"`
-	StructuredOutputs bool     `json:"structured_outputs"`
-	Effort            []string `json:"effort"`
-	Thinking          []string `json:"thinking"`
-	ContextManagement []string `json:"context_management"`
+	Batch             supportWire       `json:"batch"`
+	StructuredOutputs supportWire       `json:"structured_outputs"`
+	Effort            supportedListWire `json:"effort"`
+	Thinking          supportedListWire `json:"thinking"`
+	ContextManagement supportedListWire `json:"context_management"`
+}
+
+// supportWire reads {"supported": bool}, or the plain boolean. Any other shape reads as
+// false: one capability this connector cannot read must not lose the whole model list.
+type supportWire bool
+
+func (w *supportWire) UnmarshalJSON(b []byte) error {
+	var plain bool
+	if json.Unmarshal(b, &plain) == nil {
+		*w = supportWire(plain)
+		return nil
+	}
+	var object struct {
+		Supported bool `json:"supported"`
+	}
+	_ = json.Unmarshal(b, &object) // an unknown shape stays "not reported"
+	*w = supportWire(object.Supported)
+	return nil
+}
+
+// supportedListWire reads the values a capability supports: from {"low": {"supported":
+// true}, ...}, from the same object under "types" (thinking), or from a plain list. An
+// unknown shape gives no values, for the reason supportWire gives.
+type supportedListWire []string
+
+// capabilityOrder is the order of effort levels, which is not the alphabetical one.
+var capabilityOrder = []string{"low", "medium", "high", "xhigh", "max"}
+
+func (w *supportedListWire) UnmarshalJSON(b []byte) error {
+	*w = nil
+	var plain []string
+	if json.Unmarshal(b, &plain) == nil {
+		*w = plain
+		return nil
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(b, &object) != nil {
+		return nil
+	}
+	if types, ok := object["types"]; ok {
+		return w.UnmarshalJSON(types)
+	}
+	var out []string
+	for name, raw := range object {
+		var supported supportWire
+		if name != "supported" && json.Unmarshal(raw, &supported) == nil && bool(supported) {
+			out = append(out, name)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if d := slices.Index(capabilityOrder, a) - slices.Index(capabilityOrder, b); d != 0 {
+			return d
+		}
+		return strings.Compare(a, b)
+	})
+	*w = out
+	return nil
 }
 
 // apiKeysResponse is /v1/organizations/api_keys. The value is never returned by
@@ -274,12 +382,18 @@ type apiKeyEntry struct {
 	ID             string         `json:"id"`
 	Name           string         `json:"name"`
 	WorkspaceID    string         `json:"workspace_id"`
+	Scope          apiKeyScope    `json:"scope"`
 	Status         string         `json:"status"`
 	PartialKeyHint string         `json:"partial_key_hint"`
 	CreatedAt      string         `json:"created_at"`
 	ExpiresAt      string         `json:"expires_at"`
 	CreatedBy      apiKeyActorRef `json:"created_by"`
 	Principal      apiKeyActorRef `json:"principal"`
+}
+
+// apiKeyScope is where version 2026-10-21 of the API gives a key's workspace.
+type apiKeyScope struct {
+	WorkspaceID string `json:"workspace_id"`
 }
 
 // apiKeyActorRef is a principal reference on an API key (created_by / principal). Only
@@ -327,30 +441,30 @@ type dataResidency struct {
 // customer-managed encryption keys (CMEK) registered for the org. The API returns
 // the ekey_ REFERENCE and the cloud-KMS provider config metadata — NEVER the key
 // material; this shape mirrors that (no field can hold key bytes — docs/SECURITY-HARDENING.md).
+// Pagination is by the page query parameter and next_page.
 type externalKeysResponse struct {
-	Data    []externalKeyEntry `json:"data"`
-	HasMore bool               `json:"has_more"`
-	LastID  string             `json:"last_id"`
+	Data     []externalKeyEntry `json:"data"`
+	NextPage string             `json:"next_page"`
 }
 
-// externalKeyEntry is one external (CMEK) key's inventory metadata. provider_config
-// names the cloud KMS (aws_kms|gcp_kms|azure_keyvault) but carries no secret; status
-// reflects the last validate round-trip (the documented encrypt/decrypt check).
+// externalKeyEntry is one external (CMEK) key's inventory metadata, read 2026-12-22
+// against platform.claude.com/docs/en/api/admin/external_keys. attachment says whether a
+// workspace uses the key. The list has no validation state.
 type externalKeyEntry struct {
-	ID              string              `json:"id"`
-	Name            string              `json:"name"`
-	Status          string              `json:"status"`
-	InUse           bool                `json:"in_use"`
-	ProviderConfig  externalKeyProvider `json:"provider_config"`
-	LastValidatedAt string              `json:"last_validated_at"`
-	CreatedAt       string              `json:"created_at"`
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	Attachment  struct {
+		Type string `json:"type"` // attached | unattached
+	} `json:"attachment"`
+	ProviderConfig externalKeyProvider `json:"provider_config"`
+	CreatedAt      string              `json:"created_at"`
 }
 
 // externalKeyProvider is the cloud-KMS provider descriptor of an external key. Only
 // the provider TYPE is read (the routing/audit signal); the key arn/uri and any
 // credential are deliberately NOT mapped (minimal-data, docs/SECURITY-HARDENING.md).
 type externalKeyProvider struct {
-	Type string `json:"type"` // aws_kms | gcp_kms | azure_keyvault
+	Type string `json:"type"` // aws | gcp | azure
 }
 
 // rateLimitsResponse is /v1/organizations/rate_limits and
@@ -372,8 +486,14 @@ type rateLimitsResponse struct {
 type rateLimitEntry struct {
 	Type      string                `json:"type"`
 	GroupType string                `json:"group_type"`
+	Group     rateLimitGroup        `json:"group"`
 	Models    []string              `json:"models"`
 	Limits    []rateLimitValueEntry `json:"limits"`
+}
+
+// rateLimitGroup is where version 2026-10-21 of the API gives the group's type.
+type rateLimitGroup struct {
+	Type string `json:"type"`
 }
 
 // rateLimitValueEntry is one limiter in a rate-limit group. org_limit is nullable on

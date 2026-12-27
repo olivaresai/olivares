@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -189,6 +190,9 @@ type ProviderApprovalRequest struct {
 	// Never serialize or execute these copies; the provider owns execution.
 	EffectiveCommandLine string   `json:"-"`
 	EffectiveFilePaths   []string `json:"-"`
+	// WorkspaceDir is the run's folder on this host. The engine sets it from the session's scope,
+	// never the driver; no reviewer sees it and it is no part of the question.
+	WorkspaceDir string `json:"-"`
 	// BridgeAttached is true when the session run has an active external thread bridge.
 	BridgeAttached bool `json:"bridge_attached,omitempty"`
 	// ConsoleOnly forces human confirmation in the Olivares Web Console or CLI (never
@@ -326,7 +330,7 @@ func (m *Module) mintLaunchAuthority(
 			if err != nil {
 				return Credential{}, nil, err
 			}
-			if err := m.requireAccountLogin(launchConfig(ctx), tenant, profile); err != nil {
+			if err := m.requireAccountLogin(launchConfig(ctx), tenant, profile); err != nil && !bringsGoogleCredentials(p, err) {
 				return Credential{}, nil, err
 			}
 		}
@@ -394,13 +398,7 @@ func (m *Module) mintLaunchAuthority(
 		if p.asks.providerReach != nil {
 			reachFor = func(rec ProviderRecord) ProviderReach { return p.asks.providerReach(ctx, rec) }
 		}
-		cred, env, err := m.mintFromProviderRecordWithReach(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref, reachFor, p.Model)
-		if err == nil && len(cred.heldKey) > 0 && p.RunOn != "" {
-			// Another node's session proxy would have to hold the key.
-			clear(cred.heldKey)
-			return Credential{}, nil, errHeldKeyOnAnotherNode
-		}
-		return cred, env, err
+		return m.mintFromProviderRecordWithReach(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref, reachFor, p.Model)
 	}
 	if driver == providerDriverClaude {
 		cred, err := m.maybeMint(ctx, tenant, runRef, p.Transport)
@@ -458,8 +456,8 @@ const localModelProbeTimeout = 3 * time.Second
 // endpoint, the one a provider test makes; a node with no probe wired launches as before.
 //
 // review on 58f72367: that look reads the whole catalog, and a slow listing is not a
-// stopped server. A failed look refuses the launch only when the endpoint is clearly
-// down (localEndpointDown); slowness, a timeout or any other failure launches as before.
+// stopped server. A failed look refuses the launch only when the endpoint clearly cannot
+// serve it (localEndpointFault); slowness, a timeout or any other failure launches as before.
 //
 // The look returns what the endpoint lists now, with listed true when it answered: the
 // model picker reads the endpoint live, so the launch offers the tool the same list and
@@ -475,11 +473,13 @@ func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord, reac
 	if perr == nil {
 		return localModelNames(res.Models), true, nil
 	}
-	if errors.Is(perr, ErrProviderRefused) || !localEndpointDown(ctx, rec.BaseURL) {
+	if errors.Is(perr, ErrProviderRefused) {
 		return nil, false, nil
 	}
-	return nil, false, &runErr{http.StatusConflict, "the local model provider " + strconv.Quote(rec.DisplayName) + " does not answer at " +
-		strings.TrimRight(rec.BaseURL, "/") + ": start it (olivares tool start ollama, or AI tools › Ollama › Start), then start the session again"}
+	if fault := localEndpointFault(ctx, rec.BaseURL, "start it (olivares tool start ollama, or AI tools › Ollama › Start)"); fault != "" {
+		return nil, false, &runErr{http.StatusConflict, "the local model provider " + strconv.Quote(rec.DisplayName) + fault}
+	}
+	return nil, false, nil
 }
 
 // launchLocalModels is the list a launch on a local endpoint offers the tool: what the
@@ -491,29 +491,39 @@ func launchLocalModels(stored []string, live []string, listed bool) []string {
 	return localModelNames(stored)
 }
 
-// localEndpointDown reports whether a local model endpoint is clearly down: its name
-// does not resolve, or a TCP connection to it is refused or has no route. A
-// connection that is accepted, or one that only times out, is not "down".
-func localEndpointDown(ctx context.Context, baseURL string) bool {
+// localEndpointFault says why a local model endpoint clearly cannot serve a launch, as the
+// rest of a sentence that starts with the provider's name, or "". It is clearly down when
+// its name does not resolve, or a TCP connection to it is refused or has no route; start
+// then says how to start it. A connection that is accepted, or one that only times out, is
+// not "down". In air-gap mode an address outside the list is not connected to: the session's
+// proxy would refuse every call to it, so the launch names the setting instead.
+func localEndpointFault(ctx context.Context, baseURL, start string) string {
 	u, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || u.Hostname() == "" {
-		return false
+		return ""
 	}
 	port := u.Port()
 	if port == "" {
 		port = map[bool]string{true: "443", false: "80"}[u.Scheme == "https"]
 	}
-	d := net.Dialer{Timeout: localEndpointDialTimeout}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+	ctx, cancel := context.WithTimeout(ctx, localEndpointDialTimeout)
+	defer cancel()
+	conn, err := airgap.GuardDialer((&net.Dialer{}).DialContext)(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err == nil {
 		_ = conn.Close()
-		return false
+		return ""
 	}
+	at := strings.TrimRight(baseURL, "/")
 	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-		return true
+	switch {
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound,
+		errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		return " does not answer at " + at + ": " + start + ", then start the session again"
+	case dnsErr == nil && errors.Is(err, airgap.ErrAirgapEgressBlocked):
+		return " is at " + at + ", an address that air-gap mode does not allow: add its IP address to " + airgap.EnvAirgapAllowCIDRs +
+			" and restart the server, then start the session again"
 	}
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH)
+	return ""
 }
 
 // localEndpointDialTimeout bounds that connection attempt.
@@ -677,9 +687,8 @@ func (m *Module) mintFromProviderRecordWithReach(
 	_, preset := modelprovider.LookupPresetByEndpoint(rec.Kind, endpoint)
 	localServer := driver == providerDriverOpenCode && rec.Kind == ProviderKindOpenAICompatible && !preset
 	if localServer {
-		if localEndpointDown(ctx, rec.BaseURL) {
-			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) +
-				" does not answer at " + strings.TrimRight(rec.BaseURL, "/") + ": start it, then start the session again"}
+		if fault := localEndpointFault(ctx, rec.BaseURL, "start it"); fault != "" {
+			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) + fault}
 		}
 	}
 
@@ -945,23 +954,25 @@ func WithProviderApprovalPolicy(policy ProviderApprovalPolicy) Option {
 // WithProviderApprovalPrincipalResolver connects the one engine session credential
 // service to approval requests. Composition adapts SessionCredentials.ResolveRun;
 // this consumer does not mint credentials or retain bearer material.
-func WithProviderApprovalPrincipalResolver(resolve func(context.Context, model.TenantID, string) (auth.Principal, string, error)) Option {
+func WithProviderApprovalPrincipalResolver(resolve func(context.Context, model.TenantID, string) (auth.Principal, auth.SessionScope, error)) Option {
 	return func(m *Module) { m.rt.ProviderApprovalPrincipal = resolve }
 }
 
 func (m *Module) authorizeProviderApproval(ctx context.Context, tenant model.TenantID, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+	req.WorkspaceDir = "" // the session's own, below
 	resolvePrincipal := func() error {
 		if m.rt.ProviderApprovalPrincipal == nil {
 			return nil
 		}
-		principal, sessionRef, err := m.rt.ProviderApprovalPrincipal(ctx, tenant, req.RunRef)
+		principal, scope, err := m.rt.ProviderApprovalPrincipal(ctx, tenant, req.RunRef)
 		if err != nil {
 			return err
 		}
+		sessionRef := scope.SessionRef
 		if sessionRef == "" || principal.SessionIdentity != sessionRef || (req.SessionRef != "" && req.SessionRef != sessionRef) {
 			return errors.New("session approval identity is unavailable")
 		}
-		req.Principal, req.SessionRef = principal, sessionRef
+		req.Principal, req.SessionRef, req.WorkspaceDir = principal, sessionRef, scope.HostFolderPath
 		return nil
 	}
 	if err := resolvePrincipal(); err != nil {

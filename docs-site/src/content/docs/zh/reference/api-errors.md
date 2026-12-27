@@ -13,9 +13,15 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 - `code` 是稳定的：请根据 HTTP 状态码和 `code` 对失败进行分类。
 - `message` 是写给人看的。
 - `remedy` 是可选的。当人可以针对失败采取行动时，它会指出唯一的下一步。它是仅由错误码决定的
-  固定文本，因此不会重复失败本身携带的内容。没有可补充内容的错误码会省略它。有一个错误码按其下一步
-  区分两种情况：`role_ceiling` 对授予高于自己的角色给出表中的下一步，对角色高于自己的人的操作
-  （降低其角色、移除、密码、登录）给出 `remedy_key` `role_ceiling_person_above`。
+  固定文本，因此不会重复失败本身携带的内容。没有可补充内容的错误码会省略它。有两个错误码按其下一步
+  区分不同情况。`role_ceiling` 对授予高于自己的角色给出表中的下一步，对角色高于自己的人的操作
+  （降低其角色、移除、密码、登录、新的邀请链接）给出 `remedy_key` `role_ceiling_person_above`，对授予的角色高于自己的组的操作
+  （将人移出、更改或清除其角色、删除该组）给出 `remedy_key` `role_ceiling_group_above`。如果某人的角色由
+  Olivares AI Business 的目录同步决定，为其设置新密码或获取其账户链接需要组织的所有者，其他管理员会得到
+  `remedy_key` `role_ceiling_directory`。`forbidden` 在表中
+  没有下一步，但当服务器前面的反向代理导致控制台的请求被拒绝时会给出：服务器不信任该代理时为
+  `remedy_key` `proxy_not_trusted`，代理没有传递浏览器打开的地址时为 `proxy_address_missing`。代理的
+  地址写在服务器日志中，响应中没有。
 - `edition` 出现在版本拒绝中（`edition_required`、`business_required` 以及其他把人引向某个版本的
   错误码）：包含被拒绝内容的版本，取值为 `engineer`、`business` 或 `enterprise`。对于
   `edition_required`，`capability` 是被拒绝能力的稳定键。
@@ -58,6 +64,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -68,6 +75,8 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -83,6 +92,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -129,6 +139,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -202,6 +213,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -259,9 +271,11 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -335,6 +349,8 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

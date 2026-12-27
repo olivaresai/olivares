@@ -106,6 +106,7 @@ func (r *stableWorkspaceRepo) Update(
 		(in.Slug == model.DefaultWorkspaceSlug) {
 		return model.Workspace{}, immutableDefaultWorkspaceError()
 	}
+	r.departmentsChanged()
 	return r.inner.Update(ctx, in)
 }
 
@@ -124,6 +125,7 @@ func (r *stableWorkspaceRepo) Delete(
 	if old.Slug == model.DefaultWorkspaceSlug {
 		return immutableDefaultWorkspaceError()
 	}
+	r.departmentsChanged()
 	return r.inner.Delete(ctx, id)
 }
 
@@ -147,7 +149,16 @@ func (r *stableWorkspaceRepo) SetParent(
 			return model.Workspace{}, fmt.Errorf("%w: the reserved default workspace stays a root", store.ErrConflict)
 		}
 	}
+	r.departmentsChanged()
 	return r.inner.SetParent(ctx, node, parent)
+}
+
+// departmentsChanged has the commit told to Config.DirectoryChanged: a grant on a department
+// reaches the departments below it, so where one sits decides who reaches its folders.
+func (r *stableWorkspaceRepo) departmentsChanged() {
+	if r.tracker != nil {
+		r.tracker.departments = true
+	}
 }
 
 func (r *stableWorkspaceRepo) poison(err error) {

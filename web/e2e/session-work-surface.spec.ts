@@ -26,7 +26,7 @@ import { expect, test, type Page } from './demo-estate'
 import AxeBuilder from '@axe-core/playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { openWorkingFold } from './open-working-fold'
+import { openWorkingFold, showFinished } from './open-working-fold'
 import { expectSessionDialogBounds } from './session-dialog-bounds'
 import { sessionToken } from './live-session'
 
@@ -82,13 +82,36 @@ async function prefer(page: Page, theme: 'dark' | 'light', lang: string) {
   )
 }
 
-/** The address of the first row the rail is showing. */
-async function firstRowAddress(page: Page): Promise<string> {
-  const row = page.getByTestId('rail-row').first()
+/** A seeded session that made tool calls (cmd/olivares/seed). */
+const SEEDED_WITH_CALLS = 'Reconcile the invoice export with the billing ledger'
+
+/** The address of a row the rail is showing: the first one, or the one `name` names. */
+async function firstRowAddress(page: Page, name = ''): Promise<string> {
+  const row = page.getByTestId('rail-row').filter({ hasText: name }).first()
   await expect(row).toBeVisible()
   const address = await row.getAttribute('data-address')
   expect(address, 'every rail row carries the address it opens').toBeTruthy()
   return address as string
+}
+
+/** The address of the first row that is none of `these`. */
+async function otherRowAddress(page: Page, these: string[]): Promise<string> {
+  let other: string | undefined
+  await expect
+    .poll(
+      async () => {
+        const addresses = await page
+          .getByTestId('rail-row')
+          .evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute('data-address') ?? ''),
+          )
+        other = addresses.find((a) => a && !these.includes(a))
+        return other
+      },
+      { message: 'the demo estate has another session' },
+    )
+    .toBeTruthy()
+  return other as string
 }
 
 /** What the URL says the surface is showing. */
@@ -135,7 +158,10 @@ test.describe('the work surface', () => {
     await signIn(page)
     await page.goto('/sessions')
     await openWorkingFold(page)
-    const first = await firstRowAddress(page)
+    // Named, not the first one: which row is first changes as the seeded sessions finish, and
+    // the fixture's own session made no tool call, so it has no activity to open.
+    await showFinished(page)
+    const first = await firstRowAddress(page, SEEDED_WITH_CALLS)
 
     // COLD: a context that has never seen this URL opens it and lands on the session.
     const cold = await page
@@ -180,15 +206,9 @@ test.describe('the work surface', () => {
       await fresh.getByTestId('pane-button-rail').first().click()
       const rows = fresh.getByTestId('rail-row')
       await expect(rows.first()).toBeVisible()
-      const count = await rows.count()
-      expect(
-        count,
-        'the demo estate has more than one session',
-      ).toBeGreaterThan(1)
-      const other = rows.nth(1)
-      const address = await other.getAttribute('data-address')
-      await other.click()
-      return address as string
+      const address = await otherRowAddress(fresh, [first])
+      await fresh.locator(`[data-address="${address}"]`).click()
+      return address
     })()
     await expect(fresh).toHaveURL(new RegExp(encodeURIComponent(second)))
 
@@ -388,8 +408,10 @@ test.describe('the work surface', () => {
     await page.goto('/sessions')
     await openWorkingFold(page)
     await expect(page.getByTestId('work-rail')).toBeVisible()
+    await showFinished(page)
 
     const rows = page.getByTestId('rail-row')
+    await expect(rows.nth(1)).toBeVisible()
     await rows.first().focus()
     const before = addressInUrl(page)
 
@@ -667,19 +689,11 @@ test.describe('URL view and panel history', () => {
       await page.goto('/sessions')
       await openWorkingFold(page)
       await expect(page.getByTestId('rail-row').first()).toBeVisible()
-      const first = (
-        await page
-          .getByTestId('rail-row')
-          .evaluateAll((rows) =>
-            rows.map((row) => row.getAttribute('data-address') ?? ''),
-          )
-      ).find(
-        (address) =>
-          address &&
-          address !== second &&
-          address !== `live:${inFolder!.live_ref ?? ''}`,
-      )
-      expect(first, 'the demo estate has another session').toBeTruthy()
+      await showFinished(page)
+      const first = await otherRowAddress(page, [
+        second,
+        `live:${inFolder!.live_ref ?? ''}`,
+      ])
       // With no panel in the address a session opens on its own first panel: what it
       // changed, else what its tool is doing, else its details (session-context-pane.tsx).
       // Back returns to that one, whichever it is for this session.
@@ -687,7 +701,7 @@ test.describe('URL view and panel history', () => {
         .getByRole('radiogroup', { name: 'Panels' })
         .getByRole('radio', { checked: true })
       await page.goto(
-        `/sessions?session=${encodeURIComponent(first!)}&pane=context`,
+        `/sessions?session=${encodeURIComponent(first)}&pane=context`,
       )
       await expect(checked).toHaveCount(1)
       const firstPanel = (await checked.textContent()) ?? ''

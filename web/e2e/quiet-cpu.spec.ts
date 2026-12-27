@@ -3,12 +3,13 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE TIMED PROOFS' VALIDITY CHECK (quiet-cpu.ts) READS WHAT THE KERNEL WRITES, AND JUDGES ONLY A WINDOW
-// THE PROOF HAD TO ITSELF. The reload and first-paint budgets are judged raw, after a check that no other
-// work took the CPUs they measured with. These tests hold that check: the kernel's CPU lists, /proc/stat
-// and cpu.stat are read as written; a window is judged only when other work stayed under
-// MAX_FOREIGN_SHARE, and otherwise the answer is «could not measure»; and, on this runner, the cgroup read
-// is the one that holds this process and the CPUs watched are the ones it runs on, so the proof's own work
-// is never taken for another's. No engine and no browser.
+// THE PROOF HAD TO ITSELF. The reload and first-paint budgets are judged raw, and a missed one counts only
+// after a check that no other work took the CPUs they measured with. These tests hold that check: the
+// kernel's CPU lists, /proc/stat and cpu.stat are read as written; a missed budget is measured again, and
+// when every window was missed the answer is «could not measure» unless other work stayed under
+// MAX_FOREIGN_SHARE in one of them; and, on this runner, the cgroup read is the one that holds this process
+// and the CPUs watched are the ones it runs on, so the proof's own work is never taken for another's. No
+// engine and no browser.
 import { expect, test } from '@playwright/test'
 import {
   busyUs,
@@ -16,7 +17,9 @@ import {
   couldNotMeasure,
   cpuList,
   cpuRanges,
+  judgedWindow,
   MAX_FOREIGN_SHARE,
+  MAX_WINDOWS,
   seenBetween,
   snapshot,
   usageUs,
@@ -88,6 +91,60 @@ test('a window is judged only when other work stayed under the bound; past it, �
     /^could not measure: the CPU accounting could not be read/,
   )
   expect(couldNotMeasure({ ...alone, cpus: [] })).toMatch(/^could not measure/)
+})
+
+test('a budget met once is met; a missed one is measured again, at most three times', async () => {
+  const run = async (foreign: number[], times: number[]) => {
+    let looks = 0
+    let measured = 0
+    const waits: number[] = []
+    const judged = await judgedWindow(
+      async () => times[measured++],
+      (ms) => ms < 1_000,
+      {
+        wait: async (longest) => {
+          waits.push(longest)
+          return 'alone'
+        },
+        // 10 s on 4 CPUs; at the end of window n, other work took foreign[n] of their 40 s.
+        see: () => {
+          const n = Math.floor(looks / 2)
+          const end = looks++ % 2 === 1
+          return {
+            at: end ? 10_000 : 0,
+            cpus: [8, 9, 10, 11],
+            cgroup: '/speed.slice/runner.service',
+            busyUs: end ? foreign[n] * 40e6 : 0,
+            ownUs: 0,
+          }
+        },
+      },
+    )
+    return { ...judged, measured, waits }
+  }
+  // Other work only adds time: a budget met beside it is met, at the first window.
+  expect(await run([0.5], [900])).toMatchObject({
+    result: 900,
+    blocked: null,
+    measured: 1,
+  })
+  // Missed once, in any window: measured again, and the next one meets it.
+  expect(await run([0, 0.5], [1_200, 900])).toMatchObject({
+    result: 900,
+    blocked: null,
+    measured: 2,
+  })
+  // Missed every time, once in a window of its own: the budget is the verdict.
+  expect(await run([0.5, 0, 0.5], [1_200, 1_100, 1_300])).toMatchObject({
+    result: 1_300,
+    blocked: null,
+    measured: MAX_WINDOWS,
+  })
+  // Every window shared and every budget missed: could not measure, and it says so.
+  const never = await run([0.5, 0.5, 0.5], [1_200, 1_300, 1_400])
+  expect(never.measured).toBe(MAX_WINDOWS)
+  expect(never.blocked).toMatch(/^could not measure: other work ran/)
+  expect(never.waits[0]).toBeGreaterThan(never.waits[1])
 })
 
 test("on this runner the proof's own work is its own: its cgroup holds it, and the watched CPUs hold its time", () => {

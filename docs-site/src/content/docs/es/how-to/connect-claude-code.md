@@ -154,7 +154,7 @@ root lo vuelva a leer.
 Con Claude Code exportando y la fuente declarada, ejecuta una sesión de Claude Code que toque
 un recurso (lee un fichero, ejecuta un comando, llama a una herramienta MCP), y luego mira el
 access map. Ver el grafo de accesos es una **acción privilegiada, acotada por tenant y
-auditada** (rol editor en adelante — nunca el viewer más bajo), así que usa un token con el
+auditada** (rol admin en adelante para el grafo y rol editor en adelante para el drift; nunca el viewer más bajo), así que usa un token con el
 rol correcto:
 
 - El grafo de accesos se sirve en la ruta de módulo `/v1/m/accessmap/graph`.

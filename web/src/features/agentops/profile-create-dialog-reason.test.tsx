@@ -12,7 +12,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({
-  permissions: new Set(['sessions:profile:write', 'sessions:provider:read']),
+  permissions: new Set([
+    'sessions:profile:write',
+    'sessions:profile:admin',
+    'sessions:provider:read',
+  ]),
 }))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({

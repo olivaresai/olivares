@@ -34,7 +34,7 @@ func tokenExchangeOperation(obj func(...any) map[string]any, arr func(...any) []
 				"actor_token_type", text("The type of actor_token."),
 				"resource", obj("type", "array", "items", obj("type", "string"), "description", "The resources the token is for (RFC 8707); repeat the field for each."),
 				"audience", obj("type", "array", "items", obj("type", "string"), "description", "The audiences the token is for; repeat the field for each."),
-				"scope", text("Space-separated scopes, each no wider than the subject token's."),
+				"scope", text("Space-separated scopes, each no wider than the subject token's. Without one the token keeps the subject token's authority; a token that acts as an agent only reads."),
 				"requested_token_type", text("The type of token asked for."),
 				"name", text("A name for the delegated token, shown where its uses are recorded."),
 				"requested_actor", text("The agent the delegated token acts as."),
@@ -53,14 +53,15 @@ func tokenExchangeOperation(obj func(...any) map[string]any, arr func(...any) []
 			"400", oauthError("The form, its grant type, its subject token or its target was refused",
 				"invalid_request", "unsupported_grant_type", "invalid_target"),
 			"401", oauthError("The caller is not authenticated", "invalid_client"),
-			"403", oauthError("The subject or the agent may not be exchanged into this token", "access_denied", "agent_blocked"),
+			"403", oauthError("The subject or the agent may not be exchanged into this token, or the person's session needs the administrative step-up before it is exchanged for a token that administers (step_up_required)",
+				"access_denied", "agent_blocked", "step_up_required"),
 			// The transport's answer, not the exchange's: core/api abandoned.go runs in the global
 			// middleware chain ahead of authenticate and answers a caller that went away with the
 			// API's error envelope, not the OAuth error object.
 			"408", obj("description", requestAbandonedDescription,
 				"content", obj("application/json", obj("schema", obj("$ref", "#/components/schemas/Error")))),
 			"500", oauthError("An internal fault; nothing was minted", "server_error"),
-			"503", oauthError("The store could not be read; try again", "temporarily_unavailable"),
+			"503", oauthError("The store, or what the administrative step-up asks, could not be read; try again after Retry-After", "temporarily_unavailable"),
 		),
 	)
 }

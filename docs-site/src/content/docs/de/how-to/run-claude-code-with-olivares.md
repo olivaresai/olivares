@@ -262,6 +262,13 @@ Ihrer Distribution, entfernen Sie `podman-docker` (es besitzt den Befehl `docker
 setzen Sie `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Starten Sie die Engine neu;
 `olivares doctor` zeigt die gefundene Laufzeit.
 
+**Rootless podman bei einer Paketinstallation.** Der Dienst aus dem Paket hat `NoNewPrivileges=true`. Rootless
+podman kann deshalb seinen Benutzer-Namespace nicht aus ihm heraus einrichten: Es antwortet mit
+`cannot set user namespace`, und die Container-Session startet nicht. Gemessen wurde das unter Debian 13.
+Behalten Sie die Einstellung bei, denn sie schützt den Server, und starten Sie die Session ohne
+`--isolation container`: Native Sessions sind nicht betroffen. Ein Olivares AI Server wird mit eingerichtetem
+podman geliefert.
+
 **Wo Container-Sessions starten.** Der erste Prozess des Containers ist das eigene Programm
 der Engine: Es prüft, dass jeder im Container eingebundene Ordner der Ordner ist, den die
 Engine geprüft hat (dasselbe Gerät und derselbe Inode), und startet erst dann das
@@ -282,7 +289,14 @@ Rezept; bauen Sie das Image einmal, aus dem Paket oder aus einem Quell-Checkout
 (`docker build` nimmt dieselben Argumente). Aus dem Paket:
 
 ```bash
-podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+cd /
+sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+**Wenn Sie podman nach Olivares AI installiert haben,** starten Sie den Benutzer-Manager des Kontos `olivares` vor dem Bauen einmal neu. Sonst bricht der Build beim ersten `RUN`-Schritt ab, und podman warnt mit `couldn't determine address of session bus`. Sessions laufen unter diesem Manager. Tun Sie es daher, wenn keine Session läuft. Ein Neustart des Servers bewirkt dasselbe.
+
+```bash
+sudo systemctl restart "user@$(id -u olivares).service"
 ```
 
 Aus einem Quell-Checkout:
@@ -314,12 +328,15 @@ eingebunden, wo der Container sie liest (`/etc/claude-code`), und ein Hook, der 
 nicht laufen kann (andere Architektur, kein `/bin/sh`), blockiert den Werkzeugaufruf,
 statt ihn durchzulassen. Die Hooks rufen die Engine über ihre Loopback-Adresse auf. Eine
 Session, die an einen Anbieter unter Anbieter gebunden ist, auch an einen lokalen
-Ollama-Endpunkt, läuft ohne externes Container-Netzwerk. Ein Proxy auf der Engine-Seite
-erzwingt den gebundenen Endpunkt und die Zugangsdaten; Loopback-Relays tragen Anbieter- und
-Hook-Anfragen. Das Werkzeug kann den Proxy nicht über eine direkte externe Verbindung oder
-einen Unix-Socket des Hosts umgehen. Lässt sich diese Grenze nicht herstellen, startet die
-Session nicht. Ein ungebundener Container, der einen Loopback-Endpunkt der Engine nennt,
-nutzt das Host-Netzwerk; andernfalls behält er das Standardnetzwerk der Laufzeit.
+Ollama-Endpunkt, erreicht ihn über einen Proxy auf der Engine-Seite, der den Schlüssel der
+Organisation behält und ihn nur Anfragen an den gebundenen Endpunkt hinzufügt;
+Loopback-Relays tragen Anbieter- und Hook-Anfragen. Lassen sie sich nicht einrichten,
+startet die Session nicht. Gebunden oder nicht, der Container behält das eigene Netzwerk
+seiner Laufzeit, auch auf SELinux-Hosts: Ein Programm in der Session kann sich ohne diesen
+Proxy direkt mit dem Netzwerk Ihrer Organisation und dem Internet verbinden, aber nie mit
+dem Loopback dieses Servers. Begrenzen Sie seine übrigen Ziele, auch die Metadaten-Adressen
+Ihrer Cloud, in der Firewall des Servers, und lassen Sie Port 53 an einer Adresse offen,
+die der Server auch als DNS-Resolver nutzt.
 
 **Image-Anforderungen.** Ein Werkzeug, das eine einzelne Programmdatei ist, funktioniert;
 eines, das ein eigenes Verzeichnis daneben oder eine Laufzeit wie Node braucht, braucht ein

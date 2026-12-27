@@ -110,6 +110,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/identitysource"
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
 )
@@ -279,7 +280,7 @@ func (s *Source) transport() httpx.Doer {
 	if s.doer != nil {
 		return s.doer
 	}
-	return &http.Client{Timeout: s.timeout}
+	return &http.Client{Timeout: s.timeout, Transport: keyguard.Transport(nil)}
 }
 
 // token performs the OAuth2 client-credentials grant (the connector's only
@@ -312,7 +313,7 @@ func (s *Source) token(ctx context.Context) (string, error) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		excerpt := redact.ReadHTTPError(resp.Body, 2<<10, req, s.clientSecret)
-		return "", fmt.Errorf("entraagent: token endpoint status %d: %s", resp.StatusCode, excerpt)
+		return "", httpx.Answered(resp.StatusCode, fmt.Errorf("entraagent: token endpoint status %d: %s", resp.StatusCode, excerpt))
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`

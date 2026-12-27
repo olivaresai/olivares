@@ -119,9 +119,11 @@ BODY=""
 ATTRIB=""
 ATTRIBLOG=""
 SNAP=""
+EFFECTIVE=""
 cleanup() {
 	rm -f "$REPORT" "$SCANLOG" ${RAW:+"$RAW"} ${BODY:+"$BODY"} ${ATTRIB:+"$ATTRIB"} ${ATTRIBLOG:+"$ATTRIBLOG"}
 	[ -z "$SNAP" ] || rm -rf -- "$SNAP"
+	[ -z "$EFFECTIVE" ] || rm -rf -- "$EFFECTIVE"
 }
 trap cleanup EXIT
 
@@ -248,7 +250,17 @@ elif [ -n "$scan_range" ]; then
 else
 	say "check-secrets: admission scope=head — current HEAD history; refs HEAD does not reach are not observed."
 fi
-scan_args=(--no-banner --redact --verbose --no-color -c "$CFG" --report-format json --report-path "$REPORT")
+# The rules of $CFG over gitleaks' defaults, without the part of the default allowlist that drops a real secret whose text
+# contains "false" or ends in "null" (scripts/scan-secrets.py has the measurements). New commits are read whatever a file is
+# called. Old ones keep the default list of file names: nobody can correct them, and what is published is read whole at export.
+keep_paths=(--keep-paths)
+[ -z "$scan_range" ] || keep_paths=()
+# gitleaks always obeys an ignore file in the directory it runs in: a later commit could hide what an earlier one leaks.
+[ ! -e .gitleaksignore ] || cannot_look "the checkout holds a .gitleaksignore, which hides findings: remove it"
+EFFECTIVE="$(mktemp -d -t gitleaks-config.XXXXXX)" || cannot_look "cannot create a temporary configuration"
+python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$CFG" ${keep_paths[@]+"${keep_paths[@]}"} ||
+	cannot_look "the effective gitleaks configuration could not be written"
+scan_args=(--no-banner --redact --verbose --no-color -c "$EFFECTIVE/config.toml" --report-format json --report-path "$REPORT")
 
 # ⛔ ONE CAPTURED SUBJECT FOR THE SWEEP (SG4, 2026-09-11). SG3 reproduced it: the guard below
 # proved a claim about the refs, config and diff.renames it read, and gitleaks then re-read
@@ -300,7 +312,7 @@ fi
 #   · a mailbox renamed OUT to a scanned path arrives as a full add (extra material, other lines);
 #   · a line feed in a mailbox name is excluded by the glob but NOT exempted by Go's `.`.
 # Nothing wider than that glob, never another extension or an internal design note (not shipped) as a whole.
-NARROW_GLOB='sessions/status/inbox/**/*.md'
+NARROW_GLOB='sessions/status''/inbox/**/*.md'
 narrow_touch=""
 narrow_risky=""
 if [ "$SCAN_SCOPE" = "all" ]; then
@@ -369,7 +381,7 @@ def exempt(p):
 
 
 def in_glob(p):
-    return p.startswith(b'sessions/status/inbox/') and p.endswith(b'.md')
+    return p.startswith(b'sessions/status' b'/inbox/') and p.endswith(b'.md')
 
 
 listing = git('log', '--all', *TIPS, '--full-history', '--no-renames', '--format=%x01%H %P', '--name-status', '-z',
@@ -427,7 +439,9 @@ elif [ -n "$SNAP" ]; then
 	# captured config bytes from inside the snapshot, never the checkout's file again.
 	all_opts="--full-history --all --diff-filter=tuxdb${snap_tips:+ $snap_tips}"
 	[ -z "$narrow_touch" ] || all_opts="$all_opts -- . :(exclude,glob)${NARROW_GLOB}"
-	scan_args=(--source "$SNAP" --no-banner --redact --verbose --no-color -c "$SNAP/gitleaks.toml"
+	python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$SNAP/gitleaks.toml" --keep-paths ||
+		cannot_look "the effective configuration of the captured subject could not be written"
+	scan_args=(--source "$SNAP" --no-banner --redact --verbose --no-color -c "$EFFECTIVE/config.toml"
 		--report-format json --report-path "$REPORT" --log-opts="$all_opts")
 fi
 if [ "$SCAN_SCOPE" = "all" ]; then

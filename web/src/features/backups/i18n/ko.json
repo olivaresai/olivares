@@ -53,7 +53,8 @@
     },
     "checked": "확인됨 {{time}}",
     "checkFailed": "확인 실패",
-    "checking": "확인 중…"
+    "checking": "확인 중…",
+    "checkIncomplete": "{{time}} 확인됨, 불완전"
   },
   "schedule": {
     "updated": "백업 일정이 업데이트되었습니다",
@@ -132,6 +133,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% 완료",
+    "unknownContent": "백업은 작성되었지만, 서버의 어떤 버전도 선언하지 않은 데이터 디렉터리의 이 내용은 포함하지 않습니다. 이 백업에서 복원해도 되돌아오지 않습니다:",
+    "unknownContentRemedy": "사용자의 것이라면 데이터 디렉터리 밖으로 옮기거나, 서버의 환경 파일(`{{file}}`)에 `{{variable}}={{value}}`를 설정하고 서버를 다시 시작하세요. 다음 백업은 이를 제외된 것으로 기록합니다. 서버가 작성한 것이라면 이 백업과 함께 사본을 보관하고 신고하세요.",
     "phases": {
       "preparing": "준비 중",
       "snapshot": "스냅샷 생성 중",

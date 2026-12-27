@@ -158,9 +158,11 @@ func CommandWithJudgedDirs(ctx context.Context, p Policy, required bool, folder 
 	q.KeepWritable = keep
 	q.ExecDomain = domain
 	q.ManagedToolsRoot = ManagedToolsRoot(ctx)
-	if _, err = coreconfine.Wrap(cmd, q); err != nil {
+	wrapped, err := coreconfine.Wrap(cmd, q)
+	if err != nil {
 		return nil, state, err
 	}
+	state = state.lacking(wrapped.Reason)
 	hideUserBus(cmd)
 	if bound {
 		// The helper of a held launch refuses a child whose sealed paths are not bound once the
@@ -201,6 +203,9 @@ type Mounts = coreconfine.Mounts
 
 // BindOver is one regular file shown in place of another (Mounts.Over).
 type BindOver = coreconfine.BindOver
+
+// OwnCopy is one regular file the child sees as a copy of its own (Mounts.Own).
+type OwnCopy = coreconfine.OwnCopy
 
 // DirIsolate hides sibling entries under Root in the child's mount namespace, keeping at most
 // Keep visible at its canonical path.
@@ -264,6 +269,8 @@ func hideUserBus(cmd *exec.Cmd) {
 	// In the same layer, best effort like the bus: the child's ssh keeps the system's client
 	// drop-ins, which root owns and its user namespace would show as nobody's.
 	_ = coreconfine.OwnSSHClientConfig(cmd)
+	// And it finds host names where the server's SELinux policy keeps it out of /run/systemd.
+	_ = showResolver(cmd)
 }
 
 // ErrProcessViewUnavailable is wrapped by PrivateProcesses when this host cannot give a

@@ -35,7 +35,7 @@ uses its authorized tool login and needs neither variable. See
 ## Start and talk
 
 Open **Sessions → New session** and choose a ready tool. The engine fills the
-profile and folder. For the README Compose installation, choose **Folder → Another folder…**
+profile and folder. For [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) Compose installation, choose **Folder → Another folder…**
 and enter `/project` to work on your mounted host project. Leaving the default
 folder needs no typed path. Leave First message empty to start, then type in
 the conversation, or enter it before pressing **Start**.
@@ -45,7 +45,7 @@ returned by the connection test. If the model is required but the test has not
 returned any, test the connection on **Providers** first. Claude Code can use
 its native default model.
 
-For the README Compose installation, run the CLI inside the engine container.
+For [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) Compose installation, run the CLI inside the engine container.
 It finds the local engine and its certificate there. Sign in with the Olivares AI
 administrator account you created during setup, not your tool subscription.
 

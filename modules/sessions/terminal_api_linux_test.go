@@ -17,10 +17,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +33,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // terminalAPI is a harness with confinement wired, one registered folder and a real
@@ -164,6 +167,53 @@ func TestTerminalAPIStartTypeAndClose(t *testing.T) {
 	again := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "x"}, tenantHdr(a.tenant))
 	if again.code != http.StatusNotFound {
 		t.Fatalf("input after close = %d, want 404", again.code)
+	}
+}
+
+// A terminal this host cannot confine says what the host is missing, not an internal error.
+func TestTerminalAPISaysWhatTheHostIsMissing(t *testing.T) {
+	a := newTerminalAPI(t)
+	saved := confineCommand
+	t.Cleanup(func() { confineCommand = saved })
+	// Longer than an answer that is cut short (redactErr): the way out is at its end.
+	missing := &confine.HostLimitError{Msg: "this host lacks a setting" + strings.Repeat(" that a session needs", 10) + "; set it"}
+	confineCommand = func(context.Context, confine.Policy, bool, *os.File, []confine.ReadFile, []*os.File, []string, []confine.ReadFile, string, string, ...string) (*exec.Cmd, confine.State, error) {
+		return nil, confine.State{Mode: confine.ModeLandlock}, missing
+	}
+	if got := a.start(a.admin); got.code != http.StatusBadGateway || !strings.Contains(got.raw, missing.Msg) {
+		t.Fatalf("start = %d %s, want 502 with what the host lacks", got.code, got.raw)
+	}
+	if err := sftpStartErr(missing); !strings.Contains(err.Error(), missing.Msg) {
+		t.Errorf("an SFTP session says %q, want what the host lacks", err)
+	}
+	if err := terminalNetworkErr(missing); !strings.Contains(err.Error(), missing.Msg) {
+		t.Errorf("a terminal without its network boundary says %q, want what the host lacks", err)
+	}
+}
+
+// A terminal whose shell the kernel does not start in its namespaces names the container's options
+// that allow them, as a session of a tool does: before, it said "operation not permitted" alone.
+func TestTerminalAPIStartTheKernelRefusesNamesTheContainersOptions(t *testing.T) {
+	a := newTerminalAPI(t)
+	savedCommand, savedMissing := confineCommand, hostBoundaryMissing
+	t.Cleanup(func() { confineCommand, hostBoundaryMissing = savedCommand, savedMissing })
+	refused := &os.PathError{Op: "fork/exec", Path: "/proc/self/exe", Err: syscall.EPERM}
+	confineCommand = func(ctx context.Context, p confine.Policy, required bool, folder *os.File, judged []confine.ReadFile, files []*os.File, noDelete []string, readFiles []confine.ReadFile, domain, program string, args ...string) (*exec.Cmd, confine.State, error) {
+		cmd, state, err := savedCommand(ctx, p, required, folder, judged, files, noDelete, readFiles, domain, program, args...)
+		if err == nil {
+			cmd.Err = refused // what Start answers
+		}
+		return cmd, state, err
+	}
+	hostBoundaryMissing = func() string { return "unprivileged user and network namespaces: " + refused.Error() }
+	got := a.start(a.admin)
+	if got.code != http.StatusBadGateway {
+		t.Fatalf("start = %d %s, want 502", got.code, got.raw)
+	}
+	for _, want := range []string{"operation not permitted", "--security-opt seccomp=olivares-sessions.json", "--security-opt apparmor=olivares-sessions", "/usr/share/olivares/"} {
+		if !strings.Contains(got.raw, want) {
+			t.Errorf("the refused start does not name %q: %s", want, got.raw)
+		}
 	}
 }
 

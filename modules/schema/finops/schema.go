@@ -31,6 +31,10 @@ var (
 	// It is spend history: the spend-limit and seat readers only sum and count it
 	// (spendlimits.go:875, seats.go:253).
 	pdeclSpendActor = model.Scan(model.ClassEvidence)
+	// pdeclSpendPerson is the person an API token's spend also counts for, spend
+	// history like the actor beside it: the engine writes it as user:<id>
+	// (token_spend.go) and the period sums only match it.
+	pdeclSpendPerson = model.Ref(model.EncodeUserRef, model.ClassEvidence)
 	// pdeclAPIKeyRef is a key or service-account reference, matched against the
 	// identity roster's external ids when a sample is ingested (ingest.go:538-549).
 	pdeclAPIKeyRef = model.Scan(model.ClassEvidence)
@@ -168,6 +172,13 @@ const (
 	// matched (unmapped traffic — a useful finding in itself). Indexed: a per-CC
 	// budget aggregates on cost_center_ref, and chargeback statements filter on it.
 	ColCostCenterRef = "cost_center_ref"
+	// ColPersonRef is the person whose API token spent it, "user:<id>", beside the
+	// "token:<id>" in actor, so a token's spend counts for the token and for its
+	// person. NULL on every other row: a person's own spend already names them in
+	// actor. Nullable, so the reconciler adds it to a populated table in place; rows
+	// stored before it existed name nobody. Indexed: a person's and a group's period
+	// sums filter on it.
+	ColPersonRef = "person_ref"
 )
 
 // finops.budget_reservation columns — the dynamic per-request reserve
@@ -444,9 +455,9 @@ func Register(reg store.ExtensionRegistry) error {
 			{Name: ColSessionRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneSessionRef},
 			{Name: ColTeam, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclNoneCostLabel},
 			{Name: ColProject, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclNoneCostLabel},
-			{Name: ColInputTokens, Kind: model.KindInt},
-			{Name: ColOutputTokens, Kind: model.KindInt},
-			{Name: ColCostMicroUSD, Kind: model.KindInt},
+			{Name: ColInputTokens, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColOutputTokens, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColCostMicroUSD, Kind: model.KindInt, Held: model.HeldGrows},
 			{Name: ColOccurredAt, Kind: model.KindTimestamp, Indexed: true},
 			// Additive dimensions. All nullable/zero-default so existing rows and
 			// connectors that do not report a dimension stay valid.
@@ -462,15 +473,16 @@ func Register(reg store.ExtensionRegistry) error {
 			// Firm identity — resolved at ingest from agent.IdentityID, else
 			// api_key/actor matched to a roster Identity.ExternalID. Indexed: a
 			// per-identity budget aggregates on identity_ref.
-			{Name: ColIdentityRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclIdentityRef},
-			{Name: ColIdentityKind, Kind: model.KindText, Nullable: true, Principal: pdeclNoneIdentityLabel},
-			{Name: ColIdentitySource, Kind: model.KindText, Nullable: true, Principal: pdeclNoneIdentityLabel},
-			{Name: ColCacheReadTokens, Kind: model.KindInt},
-			{Name: ColCacheCreation1hTokens, Kind: model.KindInt},
-			{Name: ColCacheCreation5mTokens, Kind: model.KindInt},
+			{Name: ColIdentityRef, Kind: model.KindText, Nullable: true, Indexed: true, Held: model.HeldFills, Principal: pdeclIdentityRef},
+			{Name: ColIdentityKind, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneIdentityLabel},
+			{Name: ColIdentitySource, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneIdentityLabel},
+			{Name: ColCacheReadTokens, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColCacheCreation1hTokens, Kind: model.KindInt, Held: model.HeldGrows},
+			{Name: ColCacheCreation5mTokens, Kind: model.KindInt, Held: model.HeldGrows},
 			{Name: ColCostRecordID, Kind: model.KindText, Nullable: true, Principal: pdeclNoneCostRecordID},
 			// cost center resolved at ingestion from mapping rules.
 			{Name: ColCostCenterRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclNoneCostCenterCode},
+			{Name: ColPersonRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclSpendPerson},
 		},
 		Indexes: []model.IndexSpec{{
 			// One read-model row per NATURAL key (provider/model/dims/instant, NOT the

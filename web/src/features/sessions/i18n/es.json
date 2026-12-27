@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "Tu rol no puede abrir una pull request en este repositorio.",
     "sendAgain": "Vuelve a pulsarlo: se envía la misma solicitud y no se repite nada de lo que ya ocurrió.",
     "staleLease": "La rama cambió en el repositorio fuera de este panel, así que no se hizo push de nada. Revísala en Publicación en Git antes de volver a hacer push.",
-    "secretDetected": "El commit contiene algo que parece una credencial, así que {{action}} no envió nada. Quítalo del commit o usa Entregar: otra persona debe aprobar el push antes de que salga.",
+    "secretDetected": "Lo que se enviaría contiene algo que parece una credencial, así que {{action}} no envió nada.",
+    "secretShip": "O usa Entregar: otra persona debe aprobar el push antes de que salga.",
     "sourceRefused": "Solo la persona que inició esta sesión, o una persona que administra las sesiones, puede publicar su trabajo.",
     "cannotSeeRemote": "Tu rol no puede ver el repositorio aprobado de esta carpeta.",
     "pullOpened": "La pull request #{{number}} se abrió.",
@@ -238,7 +239,7 @@
     "duration": "Duración",
     "firstSeen": "Primer evento",
     "lastSeen": "Último evento",
-    "minimalData": "Solo se muestran metadatos. Por diseño el motor nunca transporta aquí SQL, payloads ni secretos (mínimo dato).",
+    "minimalData": "Aquí solo se muestra quién, qué y cuándo. Las consultas, su contenido y los secretos, no.",
     "viewAccess": "Mapa de acceso",
     "viewInventory": "Recursos descubiertos"
   },
@@ -380,8 +381,8 @@
       "remote-control": "Control remoto"
     },
     "postureValue": {
-      "enforced": "Aplicada — sus llamadas a herramientas se comprueban en el momento de producirse",
-      "observed": "Observada — sus llamadas a herramientas se registran, no se comprueban"
+      "enforced": "Cada llamada a una herramienta se comprueba antes de ejecutarse",
+      "observed": "Las llamadas a herramientas se registran, no se comprueban"
     },
     "sessionRef": "Referencia de sesión",
     "engine": "Motor",
@@ -423,6 +424,7 @@
       "open": "Abrir"
     },
     "idlePolicyStopped": "Detenida para liberar memoria.",
+    "engineCutApprovalClosed": "Un reinicio cerró la solicitud de aprobación que esta sesión esperaba, y la llamada no se ejecutó. La sesión la pedirá de nuevo si aún la necesita.",
     "engineCutApprovalStopped": "Esta sesión fue interrumpida por un reinicio y necesita aprobación antes de poder reanudarse.",
     "engineCutStopped": "Esta sesión fue interrumpida por un reinicio. Reanúdela para continuar el turno."
   },
@@ -462,6 +464,7 @@
     "markUnread": "Marcar como no leída",
     "markRead": "Marcar como leída",
     "unreadMark": "No leída",
+    "startedBySchedule": "Iniciada por la programación {{name}}",
     "markFailed": "No se ha podido cambiar la marca."
   },
   "undo": {
@@ -563,8 +566,8 @@
     "engine": "Motor del agente",
     "posture": "Postura de gobernanza",
     "governance": "Lo que registró el servidor",
-    "pepOn": "Las llamadas a herramientas se controlan en línea.",
-    "pepOff": "Las llamadas a herramientas no se controlan en línea.",
+    "pepOn": "Cada llamada a una herramienta se comprueba antes de ejecutarse.",
+    "pepOff": "Las llamadas a herramientas no se comprueban aquí.",
     "recordOn": "La entrada y la salida se anclan como evidencia.",
     "recordOff": "La entrada y la salida no se registran.",
     "approval": "Aprobación",
@@ -1134,7 +1137,8 @@
       "activity": "Actividad",
       "now": "ahora",
       "ago": "hace {{time}}"
-    }
+    },
+    "allFinishedHint": "Siguen en esta lista, ocultas hasta que las muestres."
   },
   "thread": {
     "copyReference": "Copiar referencia",
@@ -1387,7 +1391,8 @@
       "reasons": "Lo que puede ejecutar",
       "accept": "Aceptar tal como está",
       "undo": "Retirar mi aceptación"
-    }
+    },
+    "endedLegalHold": "La terminal se cerró porque se aplicó una retención legal a esta carpeta. Sus archivos no se pueden modificar, y una terminal que se abra ahora puede leerlos."
   },
   "strip": {
     "needYou_one": "{{count}} te necesita",

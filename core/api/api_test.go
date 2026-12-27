@@ -706,6 +706,37 @@ func TestWhoamiSignedInEmail(t *testing.T) {
 	}
 }
 
+// A superadmin API token belongs to no organization, so a client that was given none has to
+// be told the installation's only one; of several, none is named.
+func TestWhoamiNamesTheOnlyOrganizationToAnInstallationCredential(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	issued := h.do("POST", "/v1/tokens", admin, map[string]any{"name": "ops", "superadmin": true}, nil)
+	if issued.code != http.StatusCreated {
+		t.Fatalf("issue token = %d %s", issued.code, issued.raw)
+	}
+	token := issued.body["token"].(string)
+	var own []model.Org
+	for _, o := range h.storedOrgs() {
+		if !o.TenantID.IsSystem() {
+			own = append(own, o)
+		}
+	}
+	if len(own) != 1 {
+		t.Fatalf("setup left %d organizations, want one", len(own))
+	}
+	if r := h.do("GET", "/v1/auth/whoami", token, nil, nil); r.body["only_tenant"] != own[0].TenantID.String() {
+		t.Fatalf("only_tenant = %v, want the one organization %s", r.body["only_tenant"], own[0].TenantID)
+	}
+	if r := h.do("GET", "/v1/auth/whoami", admin, nil, nil); r.body["only_tenant"] != nil {
+		t.Fatalf("a member of an organization was told another way to find it: %s", r.raw)
+	}
+	h.createOrg(admin, "second")
+	if r := h.do("GET", "/v1/auth/whoami", token, nil, nil); r.body["only_tenant"] != nil {
+		t.Fatalf("one of two organizations was named the only one: %s", r.raw)
+	}
+}
+
 func (h *harness) storedOrgs() []model.Org {
 	h.t.Helper()
 	var orgs []model.Org

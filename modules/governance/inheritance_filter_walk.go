@@ -7,6 +7,7 @@ package governance
 import (
 	"context"
 	"iter"
+	"slices"
 
 	cedar "github.com/cedar-policy/cedar-go"
 	cedarast "github.com/cedar-policy/cedar-go/x/exp/ast"
@@ -209,16 +210,24 @@ const noLineageProbeID = "inheritance-filter:no-lineage"
 // a permit that errors on the probe is lineage-free, one that errors on the cut graph does not
 // match there. A permit written with a negated hierarchy (`unless { resource in X }`) can match
 // the cut graph without carrying the request, which is why the full graph is asked too.
-func grantAtOrBelow(policies cedar.PolicyIterator, em cedar.EntityMap, creq cedar.Request, marks []cedar.EntityUID) bool {
+func grantAtOrBelow(policies cedar.PolicyIterator, em cedar.EntityMap, creq cedar.Request, marks, restricting []cedar.EntityUID) bool {
 	if len(marks) == 0 {
 		return true
 	}
-	return len(grantPoliciesAtOrBelow(policies, em, creq, marks)) > 0
+	return len(grantPoliciesAtOrBelow(policies, em, creq, marks, restricting)) > 0
 }
 
 // grantPoliciesAtOrBelow returns the determining permits that survive the filter,
-// preserving Cedar's order so their attribution is the decision's attribution.
-func grantPoliciesAtOrBelow(policies cedar.PolicyIterator, em cedar.EntityMap, creq cedar.Request, marks []cedar.EntityUID) []cedar.PolicyID {
+// preserving Cedar's order so their attribution is the decision's attribution. For a
+// principal that restricting groups bind too, a permit survives only when it does with
+// them as well, as it only allowed the request then (authorizeRestricted).
+func grantPoliciesAtOrBelow(policies cedar.PolicyIterator, em cedar.EntityMap, creq cedar.Request, marks, restricting []cedar.EntityUID) []cedar.PolicyID {
+	if len(restricting) > 0 {
+		bound := grantPoliciesAtOrBelow(policies, boundGraph(em, creq.Principal, restricting), creq, marks, nil)
+		return slices.DeleteFunc(grantPoliciesAtOrBelow(policies, em, creq, marks, nil), func(id cedar.PolicyID) bool {
+			return !slices.Contains(bound, id)
+		})
+	}
 	permits := permitsOf{policies}
 	_, full := authorizeCedar(permits, em, creq)
 	if len(marks) == 0 {

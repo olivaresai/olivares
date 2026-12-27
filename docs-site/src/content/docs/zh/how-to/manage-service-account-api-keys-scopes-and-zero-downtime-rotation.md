@@ -31,6 +31,8 @@ description: >-
 3. **跨租户存在性预言防护**：尝试轮换或吊销超出自身权限范围的令牌时返回 `404 Not Found` 而非 `403 Forbidden`，防止探测其他租户中是否存在某令牌 ID。
 4. **按工作负载分配专用身份**：为每个服务或采集器签发独立令牌，而非在代理池间共享同一凭证；共享凭证会破坏归属追踪并扩大吊销影响范围。
 
+当[管理阶梯式认证](/zh/how-to/configure-hardware-passkeys-and-step-up-assurance/)生效时，已登录的人员须先完成认证，才能签发或轮换具有管理权限的令牌（`admin`、`owner` 或超级管理员）。在自身角色上限内签发或轮换其他令牌的 API 令牌不受此要求限制。
+
 ## 第 1 步：签发最小权限 API 令牌
 
 选择工作负载所需的最低角色（只读报表选 `viewer`，配置更新选 `editor`，租户管理选 `admin`）。将 JSON 输出到 stdout，使 stderr 上的一次性密钥警告不会污染自动化采集：
@@ -125,6 +127,7 @@ olivares tokens ls --tenant "<tenant-id>" --include-revoked
 |---|---|---|
 | 丢失 API 令牌密钥 | 引擎仅存储选择器与哈希，密钥不可找回 | 通过 `olivares tokens issue` 签发新令牌并发布，然后吊销丢失的令牌 ID |
 | `tokens issue` 返回 `403 Forbidden` | 调用方缺少 `token:write`、请求的角色超出自身角色上限或调用方受限于工作区 | 由具有不低于目标角色且未受工作区限制的租户 `admin`/`owner` 执行签发 |
+| `tokens issue` 或 `tokens rotate` 返回 `403 step_up_required` | 该令牌具有管理权限，而当前会话尚未完成管理阶梯式认证 | 在控制台完成阶梯式认证并在那里创建令牌，或请求较低的角色 |
 | `tokens rotate` 或 `tokens revoke` 返回 `404 Not Found` | 令牌 ID 不存在，或属于调用方无权访问的其他租户 | 使用 `olivares tokens ls --include-revoked` 核实令牌 ID 与当前租户上下文 |
 | `400 Bad Request`（`cannot rotate a revoked token`） | 尝试轮换已经吊销的令牌 ID | 改用 `olivares tokens issue` 签发全新令牌 |
 | 同时传入 `--superadmin` 与 `--tenant` 或 `--role` 报参数错误 | superadmin 令牌为跨租户未绑定令牌 | 使用 `--superadmin` 时省略 `--tenant` 和 `--role`；签发租户绑定令牌时省略 `--superadmin` |

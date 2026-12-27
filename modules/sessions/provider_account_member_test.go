@@ -229,12 +229,10 @@ func TestAMemberCannotClaimAnOrganizationLogin(t *testing.T) {
 	}
 }
 
-// A member confined to a department cannot request
-// confinement. A member whose membership is confined to one department is refused both doors of
-// their own account, making it and listing it, with 403 «workspace confined», and an
-// administrator provides their provider account. whoami names that department and leaves the
-// own account out of the grant, so the console shows no My accounts and asks neither door.
-func TestAConfinedMemberIsRefusedBothOwnAccountDoors(t *testing.T) {
+// A member placed in a department connects their own provider account there, as any member does:
+// they make it and they list it. whoami names that department, theirs and no other, and keeps
+// the own account in the grant, so the console shows them My accounts.
+func TestAMemberOfADepartmentMakesAndListsTheirOwnAccount(t *testing.T) {
 	ctx := context.Background()
 	m := New()
 	m.UseExecutionEnvironmentRef(testEnvRef)
@@ -264,11 +262,13 @@ func TestAConfinedMemberIsRefusedBothOwnAccountDoors(t *testing.T) {
 	}
 
 	base := "/v1/m/sessions/provider-accounts/mine"
-	if r := h.doJSON("POST", base, riley, map[string]any{"driver": acctHomeDriver}, hdr); r.code != http.StatusForbidden || !strings.Contains(r.raw, "workspace confined") {
-		t.Fatalf("Riley makes her own account = %d %s, want 403 workspace confined", r.code, r.raw)
+	made := h.doJSON("POST", base, riley, map[string]any{"driver": acctHomeDriver}, hdr)
+	ref, _ := made.body["account_ref"].(string)
+	if made.code != http.StatusCreated || ref == "" {
+		t.Fatalf("Riley makes her own account = %d %s, want 201", made.code, made.raw)
 	}
-	if r := h.do("GET", base, riley, hdr); r.code != http.StatusForbidden || !strings.Contains(r.raw, "workspace confined") {
-		t.Fatalf("Riley lists her own accounts = %d %s, want 403 workspace confined", r.code, r.raw)
+	if r := h.do("GET", base, riley, hdr); r.code != http.StatusOK || !strings.Contains(r.raw, ref) {
+		t.Fatalf("Riley lists her own accounts = %d %s, want 200 with %s", r.code, r.raw, ref)
 	}
 
 	// whoami names her department, her own and no other.
@@ -281,11 +281,11 @@ func TestAConfinedMemberIsRefusedBothOwnAccountDoors(t *testing.T) {
 	if grant["confined_workspace"] != department.ID.String() || grant["confined_workspace_name"] != "Accounting" {
 		t.Fatalf("Riley's grant = %v, want it confined to Accounting, by id and by name", grant)
 	}
-	// ...and holds no account of her own, the door both answers above refuse: the console reads
-	// the set and asks neither.
+	// ...and holds the permission both answers above asked for: the console reads the set to
+	// draw My accounts.
 	perms, _ := grant["permissions"].([]any)
-	if slices.Contains(perms, any(string(permAccountOwn))) || !slices.Contains(perms, any(string(permRunWrite))) {
-		t.Fatalf("Riley's permissions = %v, want %s out and %s in", perms, permAccountOwn, permRunWrite)
+	if !slices.Contains(perms, any(string(permAccountOwn))) || !slices.Contains(perms, any(string(permRunWrite))) {
+		t.Fatalf("Riley's permissions = %v, want %s and %s", perms, permAccountOwn, permRunWrite)
 	}
 }
 

@@ -79,12 +79,12 @@ description: >-
 | `claude-console` | Claude org IAM → SSO/SCIM 姿勢の findings（アイデンティティ名簿 + ソース） | Olivares AI Business: Identity & Scale;  |
 | `claude-wif` | Anthropic の非人間アイデンティティ／ワークロードアイデンティティ名簿 + 許可スコープのエッジ | Olivares AI Business: Identity & Scale; オペレーターが宣言したフェデレーションをモデル化し、静的キーの落とし穴を警告する |
 | `claude-managed-agents` | Claude managed agents のインベントリ + thread events（webhook receiver + GET pollers） | ストリーミングソース（`poll_seconds: 0`）。オフラインでは no-op |
-| `claude-projects` | Claude Organization Projects のインベントリ（メンバーシップ / API キー）+ オペレーター宣言のプロジェクトポリシー | 読み取り専用 Admin API。オフラインでは no-op |
+| `claude-projects` | Claude Organization Projects のインベントリ（メンバーシップ / API キー）+ オペレーター宣言のプロジェクトポリシー | このバージョンでは Anthropic の公開 API で動作しません。書き直す予定です。読み取り専用 Admin API。オフラインでは no-op |
 | `claude-apps-gateway` | Claude apps gateway の姿勢、宣言された model grants、audit event ingest → トポロジ + findings | 既存の `gateway.yaml` と任意の JSONL audit export を読む |
-| `claude-batch` | Anthropic Message Batches + Files API のインベントリ、batch policy enforcement、upload retention expiry | payload も file content も決して読まない。admin key がない場合は正直な offline finding |
-| `claude-routines` | Claude Code Routines（スケジュール済みトリガー）のインベントリ → edges + cadence/review findings | GET のみ。prompt content は hash 化だけされる。ストリーミング（`poll_seconds: 0`） |
+| `claude-batch` | Anthropic Message Batches + Files API のインベントリ、batch の行数上限、upload retention expiry | payload も file content も決して読まない。`admin_key` には workspace の Claude API キーを指定する。Admin キーでは batch も file も一覧できない |
+| `claude-routines` | Claude Code Routines（スケジュール済みトリガー）のインベントリ → edges + cadence/review findings | Anthropic が現在文書化しているのはルーチンの開始方法だけで、一覧を取得する公開 API はありません。GET のみ。prompt content は hash 化だけされる。ストリーミング（`poll_seconds: 0`） |
 | `cowork` | Claude Cowork OTLP/HTTP logs receiver → activity evidence | プロセス外プラグイン（OTel-proto 依存を分離） |
-| `cowork-analytics` | Claude Cowork エンゲージメント分析 | プロセス内（modelprovider client のみ） |
+| `cowork-analytics` | Claude Cowork エンゲージメント分析（データが揃った最新の日） | `read:analytics` スコープを持つ Claude Enterprise のキーが必要 |
 | `codex` | OpenAI Codex のコストサンプル、usage/auth/admin-audit 証跡、adoption findings | 読み取り専用 Admin API。営業経由で制限される面は posture finding に劣化する |
 | `cursor` | Cursor Admin API の請求コスト、team audit logs、member inventory、budget posture | プラン制限の 403/404 は finding に劣化し、決して失敗しない |
 
@@ -478,6 +478,8 @@ grant の OBSERVED 対応物を出力する。
 }
 ```
 
+ファイルを保存する前に `//` コメントを削除してください。JSON にはコメントがなく、読み取れないファイルがあるとエンジンは起動しません。
+
 ## 出力先（カバレッジではない）
 
 出力コネクタは findings と通知を**配信**する。何も観測せず、カバレッジ階層を持たない。ソースとは別に
@@ -518,6 +520,10 @@ R/RW 差分コネクタはデフォルトバイナリに配線されているが
   （`docker_socket`、**デフォルトで無効** —— `docker.sock` への読み取りアクセスは root 相当。
   意図的にオプトインし、理想的には GET 許可リスト化したソケットプロキシ経由で）、および／または
   Kubernetes API（デフォルトはクラスタ内 ServiceAccount）を読む。有効化したものだけをマウントする。
+- **`cloudqueue`** で `provider=gcp` を使う場合、`access_token` には Google サービスアカウントの
+  JSON キーファイルを指定でき、アクセスは自動的に更新されます。アクセストークンも使えますが、
+  Google が定める 1 時間だけ有効です。ソースには `roles/pubsub.viewer`、送信先には
+  `roles/pubsub.publisher` が必要です。
 - **`gcp-audit`** は GCP サービスアカウント（key JSON または WIF/ADC が発行する `access_token`）
   として認証し、**読み取り専用の管理**ロールのみを必要とする:
   `roles/resourcemanager.organizationViewer` + `roles/iam.serviceAccountViewer` +

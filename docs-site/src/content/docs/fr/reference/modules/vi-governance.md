@@ -68,9 +68,9 @@ l'expiration est dérivée paresseusement à la lecture puis matérialisée par 
 balayage explicite et cadré par locataire. Les backends d'édition
 (managed-settings/hooks, politique-en-tant-que-code Cedar/OPA, le graphe d'objets
 WIF) ajoutent un chemin d'écriture **publication→révision-immuable→dérive (drift)** ;
-pour Cedar, une politique publiée est activée sur la couche de superposition
-deny-only en service par locataire et rechargée au démarrage, de sorte qu'une
-affirmation `active` survit à un redémarrage.
+pour Cedar, une politique publiée est activée en service dans son locataire et
+décidée avant les rôles : un `forbid` y restreint, un `permit` y accorde. Elle est
+rechargée au démarrage, de sorte qu'une affirmation `active` survit à un redémarrage.
 
 ## Ce qu'il consomme et produit
 

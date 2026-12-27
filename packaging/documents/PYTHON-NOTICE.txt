@@ -1,0 +1,18 @@
+CPython 3.12.16 standalone runtime bundled by olivares-documents.
+
+CPython is licensed under the Python Software Foundation License Version 2
+(SPDX: PSF-2.0; full text shipped at /usr/lib/olivares/markitdown/lib/python3.12/LICENSE.txt).
+Relocatable Linux binary builds are produced by python-build-standalone
+(https://github.com/astral-sh/python-build-standalone, release 20261215) using
+permissively licensed bundled libraries (OpenSSL Apache-2.0, zlib Zlib,
+libffi MIT, SQLite blessing, bzip2 bzip2-1.0.6, xz 0BSD, expat MIT,
+libedit BSD-3-Clause, mpdecimal BSD-2-Clause).
+
+Full license texts for the runtime's bundled C libraries are shipped under:
+  /usr/share/doc/olivares-documents/third-party/python-runtime/
+
+Third-party Python wheel license texts and inventory are shipped under:
+  /usr/share/doc/olivares-documents/third-party/python-wheels/MANIFEST.tsv
+
+The SPDX 2.3 SBOM for this package (runtime components and Python wheels) is shipped at:
+  /usr/share/doc/olivares-documents/olivares-documents.spdx.json

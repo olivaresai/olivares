@@ -30,6 +30,7 @@ import {
   ALLOWED_PLACEHOLDERS,
   RUNTIME_FRAGMENT_MARKERS,
   RUNTIME_STRINGS,
+  SUBJECT_PLACEHOLDERS,
   TEMPLATES,
 } from './templates.mjs'
 
@@ -168,19 +169,21 @@ function render(id, locale, copy, brand) {
     signoff: copy.common.signoff,
   })
 
-  // The SUBJECT is checked alongside the bodies. It has no markers today, and the
-  // cheap way to keep it that way is to look: a placeholder added to a subject
-  // would be substituted by nobody and would arrive in an inbox as `{{LICENSEE}}`
-  // — in the one line of an email a customer cannot avoid reading.
-  // NO marker may appear in a subject. Both runtimes pass the subject through
-  // untouched, so any marker there — even a declared one — arrives in the one line
-  // a customer cannot avoid reading. Checking it against the allowed set was not
-  // enough; the rule is none at all.
+  // The SUBJECT is checked alongside the bodies: a marker nobody substitutes would
+  // arrive in the one line of an email a customer cannot avoid reading. The Go
+  // engine passes a subject through untouched, so a `core` template carries none.
+  // The Worker's renderer substitutes exactly the markers SUBJECT_PLACEHOLDERS
+  // declares for a template, and both directions are checked, as for the bodies.
   assertNoMalformedMarkers(`${id}/${locale} subject`, subject)
+  const inSubject = spec.runtime === 'worker' ? (SUBJECT_PLACEHOLDERS[id] ?? []) : []
   for (const p of placeholdersIn(subject))
-    throw new Error(
-      `email/build: ${id}/${locale} subject carries {{${p}}}; subjects are never substituted`,
-    )
+    if (!inSubject.includes(p))
+      throw new Error(
+        `email/build: ${id}/${locale} subject carries {{${p}}}, which this template's subject does not declare`,
+      )
+  for (const p of inSubject)
+    if (!placeholdersIn(subject).has(p))
+      throw new Error(`email/build: ${id}/${locale} subject never emits declared placeholder {{${p}}}`)
   for (const [what, body] of [['html', html], ['text', text]])
     assertNoMalformedMarkers(`${id}/${locale} ${what}`, body)
 
@@ -288,6 +291,13 @@ function emitWorker(ids) {
     '  /** Complete sentence carrying a {{DATE}} marker the caller substitutes. */',
     '  readonly statusUntil: string;',
     '  readonly statusPaidThrough: string;',
+    '  readonly statusPaidThroughKey: string;',
+    '  readonly unnamedServer: string;',
+    '  /** How the plan-change notices name a plan: {{PLAN}} is the edition, then its billing, then its {{MODULES}}. */',
+    '  readonly planMonthly: string;',
+    '  readonly planYearly: string;',
+    '  readonly planModules: string;',
+    '  readonly planNoModules: string;',
     '}',
     '',
     '/**',
@@ -332,6 +342,12 @@ function emitWorkerLocale(bundle, ids, locale) {
       statusPerpetual: bundle.strings[locale].statusPerpetual,
       statusUntil: bundle.strings[locale].statusUntil,
       statusPaidThrough: bundle.strings[locale].statusPaidThrough,
+      statusPaidThroughKey: bundle.strings[locale].statusPaidThroughKey,
+      unnamedServer: bundle.strings[locale].unnamedServer,
+      planMonthly: bundle.strings[locale].planMonthly,
+      planYearly: bundle.strings[locale].planYearly,
+      planModules: bundle.strings[locale].planModules,
+      planNoModules: bundle.strings[locale].planNoModules,
     },
   }, null, 2)}\n`
 }

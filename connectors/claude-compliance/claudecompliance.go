@@ -220,11 +220,27 @@ func (s *Source) gatherActivity(ctx context.Context, sink sdk.Sink) error {
 			}
 		}
 		if !resp.HasMore || resp.LastID == "" {
-			break
+			return nil
 		}
 		after = resp.LastID
 	}
-	return nil
+	return sink.Emit(ctx, s.activityBoundFinding(s.clock().UTC()))
+}
+
+// activityBoundFinding says that the feed has more records than one Gather reads. The
+// feed comes newest first, so older ones are left out, and a burst between two reads
+// that is longer than the bound loses its beginning.
+func (s *Source) activityBoundFinding(at time.Time) model.FindingReport {
+	return model.FindingReport{
+		Kind:        findingKindCoverage,
+		Severity:    model.SeverityMedium,
+		SubjectKind: "claude_compliance",
+		SubjectRef:  s.orgRef,
+		Title: "Claude Compliance ingest reads the newest " + strconv.Itoa(s.maxPages) + " page(s) of " + defaultPageLimit +
+			" activities each time; the feed has more, and older ones are not read. Raise max_pages to read further back",
+		DetailHash: redact.Hash(s.orgRef + "|activity-bound|" + strconv.Itoa(s.maxPages)),
+		OccurredAt: at,
+	}
 }
 
 // cakAbsentFinding emits the honest degradation posture note when the connector runs in

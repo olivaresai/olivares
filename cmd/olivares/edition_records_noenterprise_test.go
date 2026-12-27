@@ -34,16 +34,16 @@ func TestCommunityHelpHidesLegalHoldAndErasure(t *testing.T) {
 func TestCommunityLegalHoldAndErasureRefusalIsTheEditionExit(t *testing.T) {
 	skipWithheldCommand(t, "compliance")
 	for _, tc := range []struct {
-		feature string
-		args    []string
+		sentence string
+		args     []string
 	}{
-		{"Legal holds", []string{"compliance", "holds", "ls"}},
-		{"Legal holds", []string{"compliance", "holds", "get", "lh-1"}},
-		{"Legal holds", []string{"compliance", "holds", "place", "--matter", "CASE-1", "--reason", "litigation", "--scope", "tenant"}},
-		{"Erasure", []string{"compliance", "erasure", "ls"}},
-		{"Erasure", []string{"compliance", "erasure", "request", "--subject-ref", "u-7", "--case-ref", "DSAR-1"}},
-		{"Erasure", []string{"compliance", "subject", "status", "u-7"}},
-		{"Erasure", []string{"compliance", "subject", "erase", "u-7", "--yes"}},
+		{"Legal holds are", []string{"compliance", "holds", "ls"}},
+		{"Legal holds are", []string{"compliance", "holds", "get", "lh-1"}},
+		{"Legal holds are", []string{"compliance", "holds", "place", "--matter", "CASE-1", "--reason", "litigation", "--scope", "tenant"}},
+		{"Erasure is", []string{"compliance", "erasure", "ls"}},
+		{"Erasure is", []string{"compliance", "erasure", "request", "--subject-ref", "u-7", "--case-ref", "DSAR-1"}},
+		{"Erasure is", []string{"compliance", "subject", "status", "u-7"}},
+		{"Erasure is", []string{"compliance", "subject", "erase", "u-7", "--yes"}},
 	} {
 		t.Run(strings.Join(tc.args, "-"), func(t *testing.T) {
 			server := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -51,7 +51,7 @@ func TestCommunityLegalHoldAndErasureRefusalIsTheEditionExit(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"code":"business_required","message":"Legal holds and erasure require Olivares AI Business."}}`))
 			})
 			_, _, err := execRoot(t, lot3Args(server.URL, tc.args...)...)
-			want := tc.feature + " is part of Olivares AI Business: " + pricingURL
+			want := tc.sentence + " part of Olivares AI Business: " + pricingURL
 			if err == nil || exitcode.From(err) != exitcode.Edition || err.Error() != want {
 				t.Fatalf("refusal = %v (exit %d); want %q and exit %d", err, exitcode.From(err), want, exitcode.Edition)
 			}

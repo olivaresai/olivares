@@ -144,6 +144,40 @@ func TestSessionShipWaitsForTheSecondPersonAndSaysHowToGoOn(t *testing.T) {
 	}
 }
 
+// On a server with one person nobody can approve: the way out is to take the credential out of
+// the commit, and the answer names the file.
+func TestSessionShipSaysHowToShipWithoutTheCredential(t *testing.T) {
+	const earlier = "fedcba9876543210fedcba9876543210fedcba98"
+	for _, tc := range []struct{ name, commit, want, not string }{
+		{"in the commit", "", "git commit --amend", "git rebase"},
+		{"in an earlier commit", earlier, "git rebase -i " + earlier[:12] + "~1", "--amend"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := map[string]any{"state": "awaiting_approval", "branch": "olivares/feature", "commit": "0123456789abcdef0123456789abcdef01234567", "committed": true, "approval_id": "appr-1", "secret_path": "config/app.env"}
+			if tc.commit != "" {
+				answer["secret_commit"] = tc.commit
+			}
+			f := shipEngine(t, 202, answer, shipTarget1)
+			out, _, err := execSessionCLI(t, nil, append([]string{"session", "ship", "feature"}, sessionCreds(f.URL)...)...)
+			if exitcode.From(err) != exitcode.ApprovalRequired {
+				t.Fatalf("err = %v (exit %d), want the approval-required exit", err, exitcode.From(err))
+			}
+			for _, want := range []string{"approval appr-1", "a credential in config/app.env", "without an approval", tc.want, "olivares session ship feature"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("output = %q, want %q", out, want)
+				}
+			}
+			if strings.Contains(out, tc.not) {
+				t.Fatalf("output = %q names %q, which does not help here", out, tc.not)
+			}
+			// The server cannot always tell that the remote has an earlier commit already.
+			if tc.commit != "" && (!strings.Contains(out, "If the remote has that commit already, leave it as it is") || strings.Contains(out, "does not have")) {
+				t.Fatalf("output = %q", out)
+			}
+		})
+	}
+}
+
 func TestSessionShipSaysWhenThePullRequestFailedAfterThePush(t *testing.T) {
 	f := shipEngine(t, 202, map[string]any{"state": "incomplete", "branch": "olivares/feature", "commit": "0123456789abcdef", "push": map[string]any{"state": "applied"}, "pull_request_error": "base_not_allowed"}, shipTarget1)
 	out, _, err := execSessionCLI(t, nil, append([]string{"session", "ship", "feature"}, sessionCreds(f.URL)...)...)

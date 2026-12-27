@@ -119,6 +119,11 @@ func (m *Module) personalFilesIsolation(dir string) []confine.DirIsolate {
 // directory (mode 0700) and its registration the first time it is asked. An empty
 // ref with no error means the caller has none here: this node has no root wired,
 // or the caller is not a person.
+//
+// The folder is the person's, not their department's: one that is still kept in the
+// department they were in is moved to the one they are in now, or their own files would be
+// hidden from them as another department's. A token is confined to no department, so only
+// the signed-in person moves it.
 func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID, p auth.Principal) (string, error) {
 	owner, root := personalFolderOwner(p), m.rt.personalFilesRoot
 	if owner == "" || root == "" || m.Data == nil {
@@ -147,6 +152,8 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 		var ref string
 		var transferred model.ID
 		registered := false
+		department, _ := p.ConfinedWorkspaceIn(tenant)
+		moved := false
 		err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
 			repo, err := sc.Ext(workspaceKind)
 			if err != nil {
@@ -172,6 +179,7 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 				return errors.New("the personal folder path is registered as another folder")
 			}
 			ref = rows[0].String(colWsRef)
+			moved = p.Kind == auth.KindUser && resource.WorkspaceID != department
 			return nil
 		})
 		if err != nil {
@@ -202,9 +210,11 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 			return "", fmt.Errorf("make personal folder private: %w", err)
 		}
 		if ref != "" {
+			if moved {
+				return ref, m.movePersonalFolder(ctx, tenant, p, owner, dir, department)
+			}
 			return ref, nil
 		}
-		department, _ := p.ConfinedWorkspaceIn(tenant)
 		created, err := m.createWorkspace(ctx, tenant, CreateWorkspaceParams{Department: department, Name: personalFolderName, RootPath: resolved, MountMode: mountRW, Owner: owner, Actor: p.Actor(), ActorKind: p.ActorKind(), personal: true})
 		if err != nil {
 			return "", err
@@ -213,6 +223,35 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 	}
 
 	return "", errors.New("personal folder ownership history is too long")
+}
+
+// movePersonalFolder keeps owner's own folder, registered at root, in department: the one the
+// person is in now, or none. Who may open it does not change (personalFolderAdmits).
+func (m *Module) movePersonalFolder(ctx context.Context, tenant model.TenantID, p auth.Principal, owner, root string, department model.ID) error {
+	return m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(workspaceKind)
+		if err != nil {
+			return err
+		}
+		rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colWsPersonalRoot, root)}, Limit: 1})
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		resource, err := sc.Resources().Get(ctx, recordID(rows[0]))
+		if err != nil || resource.Owner != owner || resource.WorkspaceID == department {
+			return err // moved or handed over since it was read
+		}
+		from := resource.WorkspaceID
+		resource.WorkspaceID = department
+		if _, err := sc.Resources().Update(ctx, resource); err != nil {
+			return err
+		}
+		return appendWorkspaceAudit(ctx, sc, wsMutationInput{
+			workspaceID: resource.ID, workspaceRef: rows[0].String(colWsRef), op: "change-department", path: root,
+			actor: p.Actor(), actorKind: p.ActorKind(),
+			meta: map[string]any{"from_department": from.String(), "to_department": department.String()},
+		})
+	})
 }
 
 // orgSettingPersonalFolders is the tenant's Org.Settings key for personal folders.
@@ -254,6 +293,10 @@ func (m *Module) handlePersonalFoldersSettings(w http.ResponseWriter, r *http.Re
 			return
 		}
 		writeJSON(w, http.StatusOK, personalFoldersSettingDTO{enabled})
+		return
+	}
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
 	var body struct {

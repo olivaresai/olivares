@@ -205,6 +205,8 @@ type securityScheme struct {
 
 	// Type is the REMOVED v0.x OpenAPI-style discriminator (lenient-parse fallback).
 	Type string `json:"type,omitempty"`
+	// Scheme is the HTTP authentication scheme a v0.x card names beside `"type":"http"`.
+	Scheme string `json:"scheme,omitempty"`
 }
 
 // securityRequirement is one v1.0 SecurityRequirement: the scheme names (keys of
@@ -235,6 +237,18 @@ func (s securityScheme) kindLabel() string {
 	default:
 		return strings.TrimSpace(s.Type)
 	}
+}
+
+// httpSchemeName returns the HTTP authentication scheme (RFC 9110) an http security
+// scheme names, "Bearer" or "Basic" for example; "" when the card names none.
+func (s securityScheme) httpSchemeName() string {
+	if s.HTTPAuth != nil {
+		return strings.TrimSpace(s.HTTPAuth.Scheme)
+	}
+	if s.kindLabel() == "http" {
+		return strings.TrimSpace(s.Scheme)
+	}
+	return ""
 }
 
 // apiKeyScheme / openIDConnectScheme / mtlsScheme carry no fields the connector

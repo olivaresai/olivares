@@ -10,14 +10,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/brokerobs"
+	"github.com/olivaresai/olivares/connectors/internal/signin"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 )
+
+// pubsubScope lets a token of a service account list and publish; its roles decide which.
+const pubsubScope = "https://www.googleapis.com/auth/pubsub"
+
+// tokenURL is where a service account gets its tokens. Only a test changes it.
+var tokenURL = signin.GoogleTokenURL
+
+// googleSession is the sign-in to Pub/Sub, and nil for another provider.
+func (c config) googleSession() (*signin.Session, error) {
+	if c.provider != providerGCP {
+		return nil, nil
+	}
+	return signin.Google("Google Pub/Sub", tokenURL, c.accessToken, pubsubScope)
+}
 
 // gatherGCP runs one GCP Pub/Sub topology pass: list topics (project⊳topic edges),
 // then list subscriptions (topic⊳subscription read edges). A failure of either call
@@ -75,25 +91,20 @@ type pubsubSubsResponse struct {
 // edge per topic, in deterministic order, following nextPageToken pagination.
 func (s *Source) gatherPubSubTopics(ctx context.Context, sink sdk.Sink, origin string, at time.Time) error {
 	var names []string
-	pageToken := ""
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		u := s.pubsubURL("/v1/projects/"+s.cfg.project+"/topics", pageToken)
+	err := eachPage(ctx, func(token string) (string, error) {
 		var resp pubsubTopicsResponse
-		if err := s.gcpGet(ctx, u, &resp); err != nil {
-			return err
+		if err := s.gcpGet(ctx, s.pubsubURL("/v1/projects/"+s.cfg.project+"/topics", token), &resp); err != nil {
+			return "", err
 		}
 		for _, t := range resp.Topics {
 			if n := strings.TrimSpace(t.Name); n != "" {
 				names = append(names, n)
 			}
 		}
-		if resp.NextPageToken == "" {
-			break
-		}
-		pageToken = resp.NextPageToken
+		return resp.NextPageToken, nil
+	})
+	if err != nil {
+		return err
 	}
 	sort.Strings(names)
 	for _, n := range names {
@@ -111,15 +122,10 @@ func (s *Source) gatherPubSubTopics(ctx context.Context, sink sdk.Sink, origin s
 func (s *Source) gatherPubSubSubscriptions(ctx context.Context, sink sdk.Sink, at time.Time) error {
 	type subEdge struct{ topic, sub string }
 	var edges []subEdge
-	pageToken := ""
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		u := s.pubsubURL("/v1/projects/"+s.cfg.project+"/subscriptions", pageToken)
+	err := eachPage(ctx, func(token string) (string, error) {
 		var resp pubsubSubsResponse
-		if err := s.gcpGet(ctx, u, &resp); err != nil {
-			return err
+		if err := s.gcpGet(ctx, s.pubsubURL("/v1/projects/"+s.cfg.project+"/subscriptions", token), &resp); err != nil {
+			return "", err
 		}
 		for _, sub := range resp.Subscriptions {
 			name := strings.TrimSpace(sub.Name)
@@ -129,10 +135,10 @@ func (s *Source) gatherPubSubSubscriptions(ctx context.Context, sink sdk.Sink, a
 			}
 			edges = append(edges, subEdge{topic: topic, sub: name})
 		}
-		if resp.NextPageToken == "" {
-			break
-		}
-		pageToken = resp.NextPageToken
+		return resp.NextPageToken, nil
+	})
+	if err != nil {
+		return err
 	}
 	sort.Slice(edges, func(i, j int) bool {
 		if edges[i].topic != edges[j].topic {
@@ -177,9 +183,8 @@ func (o *Output) publishPubSub(ctx context.Context, body []byte) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+o.cfg.accessToken)
 
-	resp, err := o.httpClient().Do(req)
+	resp, err := o.google.Do(o.httpClient(), req)
 	if err != nil {
 		return err
 	}
@@ -198,7 +203,7 @@ func (o *Output) publishPubSub(ctx context.Context, body []byte) error {
 func (s *Source) pubsubURL(path, pageToken string) string {
 	u := strings.TrimRight(s.cfg.pubsubEndpoint, "/") + path
 	if pageToken != "" {
-		u += "?pageToken=" + pageToken
+		u += "?pageToken=" + url.QueryEscape(pageToken)
 	}
 	return u
 }
@@ -211,9 +216,8 @@ func (s *Source) gcpGet(ctx context.Context, u string, out any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+s.cfg.accessToken)
 
-	resp, err := s.httpClient().Do(req)
+	resp, err := s.google.Do(s.httpClient(), req)
 	if err != nil {
 		return err
 	}

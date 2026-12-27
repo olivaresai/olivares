@@ -279,7 +279,8 @@ olv_starttime() { # PID: field 22 of /proc/PID/stat, counted after the last ')';
 olv_replaced() {
   case "${1-}" in '' | *[!0-9]*) return 0 ;; esac
   olv_rf=/run/olivares.pkg-replaced
-  rm -f "$olv_rf" 2>/dev/null || true
+  olv_rpf=/run/olivares.pkg-replaced-path
+  rm -f "$olv_rf" "$olv_rpf" 2>/dev/null || true
   [ "$1" = 1 ] && [ -e /usr/lib/systemd/system/olivares.service ] || return 0
   olv_r_enabled=unknown
   olv_r_active=unknown
@@ -313,11 +314,86 @@ olv_replaced() {
     mv -f "$olv_rf.tmp" "$olv_rf" ) 2>/dev/null; then
     echo "olivares package: record-not-written replaced — this install replaces another Olivares AI package, whose removal next stops and disables olivares; then restore the state it had ($olv_r_enabled/$olv_r_active), for example: sudo systemctl enable --now olivares" >&2
   fi
+  if [ -e /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+    olv_rp_present=yes
+    olv_rp_enabled=unknown
+    olv_rp_active=unknown
+    if command -v systemctl >/dev/null 2>&1; then
+      olv_rp_enabled=$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)
+      olv_rp_active=$(systemctl is-active olivares-edition-switch.path 2>/dev/null || true)
+      case "$olv_rp_enabled" in '' | *[!a-z-]*) olv_rp_enabled=unknown ;; esac
+      case "$olv_rp_active" in '' | *[!a-z-]*) olv_rp_active=unknown ;; esac
+    fi
+  else
+    olv_rp_present=no
+    olv_rp_enabled=absent
+    olv_rp_active=absent
+  fi
+  if [ -n "$olv_boot" ] && [ "$olv_r_ppid_start" != unknown ]; then
+    ( umask 077; rm -f "$olv_rpf.tmp" &&
+      printf 'schema=olivares.pkg-replaced-path/v1\nboot=%s\nppid=%s\nppid_start=%s\npath_present=%s\npath_enabled=%s\npath_active=%s\n' \
+        "$olv_boot" "$PPID" "$olv_r_ppid_start" "$olv_rp_present" "$olv_rp_enabled" "$olv_rp_active" >"$olv_rpf.tmp" &&
+      mv -f "$olv_rpf.tmp" "$olv_rpf" ) 2>/dev/null || true
+  fi
   return 0
 }
 
+# The two functions that name the transaction are the ones of postinstall.sh and preremove.sh.
+olv_ppid=$PPID
+# olv_exe PID: the name of the program that process runs; empty when /proc does not say.
+olv_exe() {
+  olv_ex=$(readlink "/proc/$1/exe" 2>/dev/null) || olv_ex=
+  olv_ex=${olv_ex##*/}
+  echo "${olv_ex%% (deleted)}"
+}
+# olv_transaction: the package manager process this script runs under, and its start time. dnf runs the
+# scripts itself; apt runs dpkg, and zypper runs rpm, once per step, so for dpkg and rpm it is the
+# process that runs them, unless that is a shell, which outlives the command. An edition swap keeps it
+# from the removal to the install; a removal and an install made later have different ones. unknown
+# when /proc does not say.
+olv_transaction() {
+  olv_tx_pid=$olv_ppid
+  case "$(olv_exe "$olv_ppid")" in
+    '') echo unknown; return 0 ;;
+    dpkg|rpm)
+      olv_tx_st=
+      if [ -r "/proc/$olv_ppid/stat" ]; then read -r olv_tx_st 2>/dev/null <"/proc/$olv_ppid/stat" || true; fi
+      case "$olv_tx_st" in *\)*) ;; *) echo unknown; return 0 ;; esac
+      olv_tx_st=${olv_tx_st##*\)}
+      # shellcheck disable=SC2086
+      set -- $olv_tx_st
+      case "${2-}" in ''|*[!0-9]*) echo unknown; return 0 ;; esac
+      case "$(olv_exe "$2")" in
+        '') echo unknown; return 0 ;;
+        sh|ash|bash|dash|zsh|fish|csh|tcsh|ksh*|mksh|busybox) ;;
+        *) olv_tx_pid=$2 ;;
+      esac ;;
+  esac
+  olv_tx_start=$(olv_starttime "$olv_tx_pid")
+  if [ "$olv_tx_start" = unknown ]; then echo unknown; else echo "$olv_tx_pid:$olv_tx_start"; fi
+}
+
+# The record of a Debian install (written at the end of this script) that has not ended: dpkg calls this script with
+# "upgrade" when it unpacks the package again, in the same or another version, over one whose configure step failed. That
+# is still the same install when the record is of this boot and names this package and the version found on disk. dpkg
+# gives a first install ("install" alone) no version: its record says unknown, and none as the version before it.
+olv_deb_record=/run/olivares.pkg-deb-install
+olv_deb_pkg=${DPKG_MAINTSCRIPT_PACKAGE:-unknown}
+case "$olv_deb_pkg" in '' | *[!A-Za-z0-9.+-]*) olv_deb_pkg=unknown ;; esac
+olv_unfinished=no
+if [ "${1-}" = upgrade ] && [ -n "$olv_boot" ] && [ "$olv_deb_pkg" != unknown ] &&
+  [ -f "$olv_deb_record" ] && [ ! -L "$olv_deb_record" ] &&
+  grep -Fqx "boot=$olv_boot" "$olv_deb_record" && grep -Fqx "package=$olv_deb_pkg" "$olv_deb_record" &&
+  { grep -Fqx "version=${2-}" "$olv_deb_record" ||
+    { grep -Fqx version=unknown "$olv_deb_record" && grep -Fqx old=none "$olv_deb_record"; }; }; then
+  olv_unfinished=yes
+fi
 case "${1-}" in
+  install)
+    rm -f /run/olivares.pkg-deb-install 2>/dev/null || true
+    ;;
   upgrade | 2)
+    [ "$olv_unfinished" = yes ] || rm -f /run/olivares.pkg-deb-install 2>/dev/null || true
     # A Debian same-version reinstall (preinst upgrade VER VER) runs no migration and needs no snapshot.
     if [ "${1-}" = upgrade ] && [ -n "${2-}" ] && [ "${2-}" = "${3-}" ]; then
       :
@@ -326,7 +402,9 @@ case "${1-}" in
       exit 1
     fi
     ;;
-  abort-upgrade) exit 0 ;;
+  abort-upgrade)
+    rm -f /run/olivares.pkg-deb-install 2>/dev/null || true
+    exit 0 ;;
 esac
 case "${1-}" in
   1 | 2)
@@ -338,7 +416,7 @@ case "${1-}" in
 esac
 # On RPM and deb systems the account also needs a subordinate uid and gid range (/etc/subuid, /etc/subgid)
 # for the rootless session runtime; useradd and systemd-sysusers give a system user none. They are allocated
-# here, beyond every existing range, so that a failure refuses the install before the unpack: allocated after
+# here, outside every existing range, so that a failure refuses the install before the unpack: allocated after
 # it, in postinstall.sh, a PID-less /etc/passwd.lock (which usermod honors and systemd-sysusers does not)
 # failed post-install after the files were unpacked, leaving a half-configured deb or an rpm recorded
 # installed while the service never started. A lock held by a live process or an active POSIX/OFD lock on
@@ -415,6 +493,31 @@ olv_undo_accounts() { # a refusal after olv_accounts leaves no account of its ow
   if [ "${olv_group_created-false}" = true ]; then groupdel olivares >/dev/null 2>&1 || true; fi
   rm -f /run/olivares.pkg-accounts 2>/dev/null || true
 }
+# olv_subid_start FILE: the first of 65536 free ids. Above every range of FILE when they fit under the highest id there
+# is (4294967294), else in the lowest gap from 100000 up: a range can already reach the top, as the one the Podman guide
+# gives "containers" does. Status 3: no gap holds them.
+olv_subid_start() {
+  awk -F: '
+    function fits(a, i) {
+      if (a + 65536 > 4294967295) return 0
+      for (i = 1; i <= n; i++) if (a < last[i] && first[i] < a + 65536) return 0
+      return 1
+    }
+    BEGIN { n = 0; top = 100000 }
+    NF == 3 && $3 + 0 > 0 { n++; first[n] = $2 + 0; last[n] = $2 + $3; if (last[n] > top) top = last[n] }
+    END {
+      start = 0
+      if (fits(top)) start = top
+      else if (fits(100000)) start = 100000
+      else for (k = 1; k <= n; k++) if (last[k] > 100000 && (start == 0 || last[k] < start) && fits(last[k])) start = last[k]
+      if (start == 0) exit 3
+      printf "%.0f", start
+    }' "$1"
+}
+olv_drop_empty_subid_files() { # a subordinate-id file this run created, still empty, does not stay behind a refusal
+  if [ "$olv_subuid_created" = true ] && [ -e /etc/subuid ] && [ ! -s /etc/subuid ]; then rm -f /etc/subuid 2>/dev/null || true; fi
+  if [ "$olv_subgid_created" = true ] && [ -e /etc/subgid ] && [ ! -s /etc/subgid ]; then rm -f /etc/subgid 2>/dev/null || true; fi
+}
 olv_subids() {
   olv_subids_missing || return 0
   if ! command -v usermod >/dev/null 2>&1; then
@@ -432,7 +535,13 @@ olv_subids() {
       fi
     fi
     grep -q '^olivares:' "$olv_id_file" 2>/dev/null && continue
-    olv_id_start=$(awk -F: 'BEGIN { n=100000 } NF==3 && $2+$3>n { n=$2+$3 } END { printf "%.0f", n }' "$olv_id_file" 2>/dev/null) || olv_id_start=
+    olv_id_rc=0
+    olv_id_start=$(olv_subid_start "$olv_id_file" 2>/dev/null) || olv_id_rc=$?
+    if [ "$olv_id_rc" -eq 3 ]; then
+      olv_drop_empty_subid_files
+      olv_accounts_why="accounts-subids-not-allocated no 65536 free ids are left in $olv_id_file up to 4294967294, the highest there is, for the service account olivares; free a range there, or assign the account one of any size yourself (a line olivares:<first id>:<count>), then install this package again"
+      return 1
+    fi
     case "$olv_id_start" in '' | *[!0-9]*) olv_id_start=100000 ;; esac
     olv_id_args="$olv_id_args --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535))"
   done
@@ -442,9 +551,7 @@ olv_subids() {
   # usermod --del-subuids refuses while a process runs as the account, as the service does during an upgrade.
   # shellcheck disable=SC2086 # olv_id_args is the list of options built above, digits and dashes only
   if ! olv_a_out=$(usermod $olv_id_args olivares 2>&1); then
-    # Nor does a subordinate-id file this run created, still empty, stay behind a refusal.
-    if [ "$olv_subuid_created" = true ] && [ -e /etc/subuid ] && [ ! -s /etc/subuid ]; then rm -f /etc/subuid 2>/dev/null || true; fi
-    if [ "$olv_subgid_created" = true ] && [ -e /etc/subgid ] && [ ! -s /etc/subgid ]; then rm -f /etc/subgid 2>/dev/null || true; fi
+    olv_drop_empty_subid_files
     olv_accounts_why="accounts-subids-not-allocated usermod$olv_id_args olivares failed ($(printf '%s' "$olv_a_out" | tr '\n' ' ')); fix that (a stale lock file in /etc, a read-only /etc), or assign the ranges yourself (sudo usermod$olv_id_args olivares), then install this package again"
     return 1
   fi
@@ -476,5 +583,32 @@ if ! olv_subids; then
   olv_undo_accounts
   echo "error: olivares package: refused: ${olv_accounts_why%% *} — ${olv_accounts_why#* }" >&2
   exit 1
+fi
+# Debian Policy passes the previously configured version to both `preinst install OLD` and
+# `postinst configure OLD` when reinstalling a removed (rc) package, such as a round-trip edition
+# swap (`olivares` -> `olivares-business` -> `olivares`). Record that `preinst install` ran, bound
+# to this boot, package name, version and old version, so postinstall.sh classifies only the
+# matching `configure OLD` as an install and ignores stale or foreign records. `swap=yes` says that the
+# removal of the package this one replaces ran in this same transaction, so the state that removal
+# recorded (preremove.sh) counts also when another transaction ends this install.
+if { [ "${1-}" = install ] || [ "$olv_unfinished" = yes ]; } && [ -n "$olv_boot" ]; then
+  olv_deb_ver=${3:-unknown}
+  case "$olv_deb_ver" in '' | *[!0-9A-Za-z.+~:-]*) olv_deb_ver=unknown ;; esac
+  olv_deb_old=${2-}
+  case "$olv_deb_old" in '' | *[!0-9A-Za-z.+~:-]*) olv_deb_old=none ;; esac
+  olv_deb_swap=no
+  if [ "$olv_unfinished" = yes ]; then
+    olv_deb_old=$(sed -n 's/^old=//p' "$olv_deb_record")
+    ! grep -Fqx swap=yes "$olv_deb_record" || olv_deb_swap=yes
+  elif [ -f /run/olivares.pkg-swap-state ] && [ ! -L /run/olivares.pkg-swap-state ] &&
+    olv_deb_tx=$(olv_transaction) && [ "$olv_deb_tx" != unknown ] &&
+    grep -Fqx "boot=$olv_boot" /run/olivares.pkg-swap-state &&
+    grep -Fqx "transaction=$olv_deb_tx" /run/olivares.pkg-swap-state; then
+    olv_deb_swap=yes
+  fi
+  ( umask 077; rm -f /run/olivares.pkg-deb-install.tmp &&
+    printf 'schema=olivares.pkg-deb-install/v1\nboot=%s\npackage=%s\nversion=%s\nold=%s\nswap=%s\n' \
+      "$olv_boot" "$olv_deb_pkg" "$olv_deb_ver" "$olv_deb_old" "$olv_deb_swap" >/run/olivares.pkg-deb-install.tmp &&
+    mv -f /run/olivares.pkg-deb-install.tmp /run/olivares.pkg-deb-install ) 2>/dev/null || true
 fi
 exit 0

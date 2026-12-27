@@ -150,3 +150,32 @@ func TestAFolderPublicationNeedsItsSession(t *testing.T) {
 		}
 	}
 }
+
+// A session that no person launched has no launcher to ask as: its publication names the
+// person who publishes, whatever credential they use. An API token's own actor names nobody,
+// so the person's approval policy, and a policy that wants someone else, would not hold.
+func TestAFolderPublicationWithoutALauncherNamesThePersonWhoPublishes(t *testing.T) {
+	token := auth.Principal{Kind: auth.KindToken, UserID: userA, CredID: model.NewID()}
+	delegated := auth.Principal{Kind: auth.KindToken, UserID: adminU, CredID: model.NewID()}.WithActAs(userA)
+	for name, publisher := range map[string]auth.Principal{
+		"a person's API token": token, "a token that acts for them": delegated,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, gate := shipHarness(t)
+			gate.state = GatePending
+			folder := model.NewID()
+			h.custody.approved[FolderBinding(folder)] = true
+			tg, err := h.m.SetFolderTarget(t.Context(), h.tenant, FolderTarget{Folder: folder, Ref: "ws-folder", Workspace: h.ws, Base: "main", Actor: "user:" + userA.String(), ActorKind: "user"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.m.Ship(t.Context(), Caller{Tenant: h.tenant, Principal: publisher}, ShipInput{Target: tg.ID, OperationID: "ship-token", SessionRun: runOne, Message: "Add the feature", Title: "Add the feature", Body: "Why.", Base: "main"})
+			if err != nil || res.State != ShipAwaitingApproval {
+				t.Fatalf("ship = %+v %v, want it waiting for the approval", res, err)
+			}
+			if person := "user:" + userA.String(); len(gate.asked) != 1 || gate.asked[0].RequestedBy != person || gate.asked[0].LaunchedBy != person {
+				t.Fatalf("approval asked = %+v, want it to name the person who publishes, also where a policy reads who launched the session", gate.asked)
+			}
+		})
+	}
+}

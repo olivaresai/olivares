@@ -52,10 +52,40 @@ const (
 )
 
 // SessionCoreIDLabel carries the exact managed attempt's core Session ID on a
-// cost sample. Only an envelope stamped SessionProjection makes it authoritative;
+// cost sample and on a tool's access edge, so every plane hangs what a session did
+// from the one Session its launch opened, never from a second one it makes for the
+// canonical sid. Only an envelope stamped SessionProjection makes it authoritative;
 // ordinary connector/HTTP labels never authorize this link. Empty means an older
 // managed run had no core Session, not permission to search for one.
 const SessionCoreIDLabel = "olivares.core_session_id"
+
+// SessionGrantLabel says, on a managed session's access edge, which of the grants its
+// launch gave the session the access falls under (the SessionGrant values). Without it
+// no launch grant covers the access: it was observed and nothing permitted it. The
+// sessions host decides it from the terms the process was started with, while it runs;
+// like SessionCoreIDLabel it counts only on an envelope stamped SessionProjection.
+const SessionGrantLabel = "olivares.session_grant"
+
+// The values of SessionGrantLabel. An MCP server's value is SessionGrantMCPServer
+// followed by the server's name.
+const (
+	// SessionGrantFolder is the session's own folder, in the mode the launch gave it.
+	SessionGrantFolder = "folder"
+	// SessionGrantMCPServer prefixes the name of a server the launch assigned.
+	SessionGrantMCPServer = "mcp_server:"
+	// SessionGrantLaunch is a term of the launch that names no resource of its own in the
+	// map: a tool of the session's program (its shell, a skill), a path the confinement
+	// gives it beside the folder (the tool's home, its temporary directory), or a web
+	// address its network policy lets it reach.
+	SessionGrantLaunch = "launch"
+	// SessionGrantUndecided is an access the engine cannot judge, neither covered nor
+	// outside: its path is of a node that chose the session's folder itself, its tool did
+	// not say whether it wrote, or what would decide it could not be read.
+	SessionGrantUndecided = "undecided"
+)
+
+// MCPTransportLabel is the transport of the MCP server an edge names ("stdio", "http").
+const MCPTransportLabel = "olivares.mcp_transport"
 
 // Event is the immutable envelope distributed on the bus. It carries the
 // minimal-data fact (Payload), never raw payloads/secrets/PII (docs/SECURITY-HARDENING.md).

@@ -117,7 +117,7 @@ governs/observes by nature and has no actuation surface.
 |---|---|---|
 | Quality, evals & testing (Olivares AI Engineer) | - | Calibrated LLM-judge + a blocking CI regression gate; offline judge → SKIPPED, never a silent pass. |
 | Agent sandbox (Olivares AI Engineer) | on-demand | Safe environment to test agents before production; real OS isolation (gVisor/Firecracker) is on-demand. |
-| Red-teaming & adversarial testing (Olivares AI Business) | on-demand | Consent-gated adversarial battery; DEGRADED, never a false pass, until a sandbox runtime is provisioned. |
+| Red-teaming & adversarial testing (Olivares AI Business) | live | Consent-gated adversarial battery against your own agents; a run that tested nothing is DEGRADED, never a false pass. |
 
 ### Platform & integrations
 
@@ -132,8 +132,7 @@ no provisioning required (e.g. FinOps budget enforcement denies at the cap, the
 notification router dispatches); `on-demand` / `on-demand (503)` = the backend is
 built and wired to an injection point but stays **deny-closed or degraded until
 an operator provisions it** via env config (deploy, an Olivares AI Business feature, answers `501` in Olivares AI Community and `503` until an
-executor exists; orchestration/voice dispatch is deny-closed until configured;
-red-team runs DEGRADED until a sandbox runtime is provisioned; model execution
+executor exists; orchestration/voice dispatch is deny-closed until configured; model execution
 and semantic embeddings return `503` until a credential is provisioned);
 `PARTIAL` = the surface exists but is gated/opt-in or does not claim a verified
 downstream (the inference-proxy listener is opt-in and loopback-default;

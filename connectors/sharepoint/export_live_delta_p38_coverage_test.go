@@ -115,7 +115,7 @@ func TestSharePointLiveModeDeltaListFetchAndACLP38(t *testing.T) {
 			w.WriteHeader(http.StatusGone)
 		case strings.Contains(r.URL.Path, "/error-delta"):
 			w.WriteHeader(http.StatusInternalServerError)
-		case strings.HasSuffix(r.URL.Path, "/drive/root/delta"):
+		case r.URL.Path == "/drives/drv-9/root/delta" && !r.URL.Query().Has("token"):
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"@odata.nextLink":  srv.URL + "/next-page",
@@ -127,6 +127,8 @@ func TestSharePointLiveModeDeltaListFetchAndACLP38(t *testing.T) {
 					{"id": "doc-del", "name": "Old.txt", "deleted": map[string]string{"state": "deleted"}},
 				},
 			})
+		case r.URL.Path == "/drives/drv-9/root/delta":
+			_, _ = w.Write([]byte(`{"@odata.deltaLink":"` + srv.URL + `/today","value":[]}`))
 		case r.URL.Path == "/drives/drv-9/items/doc-content/content":
 			w.Header().Set("Content-Type", "text/markdown")
 			w.Header().Set("Content-Disposition", `attachment; filename="Notes.md"`)
@@ -137,12 +139,10 @@ func TestSharePointLiveModeDeltaListFetchAndACLP38(t *testing.T) {
 			w.Header()["Content-Type"] = nil
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("raw"))
-		case r.URL.Path == "/drives/drv-9/items/doc-acl":
+		case r.URL.Path == "/drives/drv-9/items/doc-acl/permissions":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":               "doc-acl",
-				"sensitivityLabel": map[string]string{"displayName": "Restricted"},
-				"permissions": []map[string]any{
+				"value": []map[string]any{
 					{"grantedToV2": map[string]any{"siteGroup": map[string]string{"displayName": "Members"}}},
 				},
 			})
@@ -163,28 +163,28 @@ func TestSharePointLiveModeDeltaListFetchAndACLP38(t *testing.T) {
 		t.Fatalf("Open live: %v", err)
 	}
 
-	// DeltaList classifies content, ACL, and deleted changes and returns tokens.
+	// DeltaList tells changed from deleted items and returns tokens.
 	page, err := s.DeltaList(context.Background(), "")
 	if err != nil {
 		t.Fatalf("DeltaList: %v", err)
 	}
-	if page.Expired || page.NextToken != srv.URL+"/next-page" || page.ResumeToken != srv.URL+"/delta-resume" {
+	if page.Expired || page.NextToken != "drv-9 "+srv.URL+"/next-page" || page.ResumeToken != "drv-9 "+srv.URL+"/delta-resume" {
 		t.Fatalf("unexpected delta page tokens: %+v", page)
 	}
 	if len(page.Changes) != 3 {
 		t.Fatalf("changes = %d, want 3", len(page.Changes))
 	}
-	if page.Changes[0].ChangeKind != contentsource.ChangeContent || page.Changes[1].ChangeKind != contentsource.ChangeACL || page.Changes[2].ChangeKind != contentsource.ChangeDeleted {
+	if page.Changes[0].ChangeKind != contentsource.ChangeContent || page.Changes[1].ChangeKind != contentsource.ChangeContent || page.Changes[2].ChangeKind != contentsource.ChangeDeleted {
 		t.Errorf("change kinds = %v, %v, %v", page.Changes[0].ChangeKind, page.Changes[1].ChangeKind, page.Changes[2].ChangeKind)
 	}
 
 	// DeltaList 410 Gone sets Expired=true.
-	expiredPage, err := s.DeltaList(context.Background(), srv.URL+"/expired-delta")
+	expiredPage, err := s.DeltaList(context.Background(), "drv-9 "+srv.URL+"/expired-delta")
 	if err != nil || !expiredPage.Expired {
 		t.Fatalf("expected Expired=true on 410, got (%+v, %v)", expiredPage, err)
 	}
 	// DeltaList 500 returns error.
-	if _, err := s.DeltaList(context.Background(), srv.URL+"/error-delta"); err == nil {
+	if _, err := s.DeltaList(context.Background(), "drv-9 "+srv.URL+"/error-delta"); err == nil {
 		t.Error("expected error on HTTP 500 delta")
 	}
 
@@ -215,13 +215,10 @@ func TestSharePointLiveModeDeltaListFetchAndACLP38(t *testing.T) {
 		t.Errorf("ContentType = %q, want application/octet-stream", rawDoc.ContentType)
 	}
 
-	// FetchACL parses permissions and sensitivity label.
+	// FetchACL reads the permissions of the item.
 	aclRes, err := s.FetchACL(context.Background(), "doc-acl")
 	if err != nil {
 		t.Fatalf("FetchACL: %v", err)
-	}
-	if aclRes.Classification != "restricted" || len(aclRes.ExternalLabels) != 1 || aclRes.ExternalLabels[0] != "purview:restricted" {
-		t.Errorf("unexpected ACLResult: %+v", aclRes)
 	}
 	if len(aclRes.ACL) != 1 || aclRes.ACL[0] != "group:Members" {
 		t.Errorf("ACL = %v, want [group:Members]", aclRes.ACL)

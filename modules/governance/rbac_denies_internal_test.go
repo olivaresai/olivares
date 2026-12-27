@@ -213,6 +213,45 @@ func TestOnlyAnOrganizationAdministratorGrantsADenyingRole(t *testing.T) {
 	}
 }
 
+// ConfinementRefuses names the placement in a department for what that placement refuses
+// and nothing else: a write with no department on it and a write to another department are
+// one answer, a write inside the person's own department is refused by some other rule, and
+// so is anything a person of the whole organization is refused. A read says nothing of
+// confinement unless it is an access-matrix one.
+func TestConfinementRefusesNamesOnlyThePlacement(t *testing.T) {
+	own, other := model.NewID(), model.NewID()
+	e := &scopedEngine{resolver: &scopeResolver{data: cd2NoStoreView{}}, now: func() time.Time { return cd2Clock }}
+	placed := auth.ConfinedScopedPrincipal(model.NewID(), "placed", deniesTenant, auth.RoleEditor, own)
+	whole := auth.ScopedPrincipal(model.NewID(), "whole", deniesTenant, auth.RoleEditor)
+	for _, c := range []struct {
+		name string
+		p    auth.Principal
+		perm auth.Permission
+		in   model.ID
+		want bool
+	}{
+		{"a write with no department", placed, "sessions:profile:write", "", true},
+		{"their own provider, which their placement does not refuse", placed, "sessions:provider:write", "", false},
+		{"their own provider asked in another department", placed, "sessions:provider:write", other, true},
+		{"a write to another department", placed, "agent:write", other, true},
+		{"a write to their own department", placed, "agent:write", own, false},
+		{"a read of another department", placed, "agent:read", other, false},
+		{"an access-matrix read", placed, "accessgraph:read", "", true},
+		{"a read of the whole organization, their own department named", placed, "audit:read", own, true},
+		{"a person of the whole organization", whole, "sessions:profile:write", "", false},
+	} {
+		if got := e.ConfinementRefuses(context.Background(), auth.Request{
+			Principal: c.p, Permission: c.perm, Tenant: deniesTenant,
+			Resource: auth.ResourceAttrs{Kind: "provider", WorkspaceID: c.in},
+		}); got != c.want {
+			t.Errorf("%s: ConfinementRefuses = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if (*scopedEngine)(nil).ConfinementRefuses(context.Background(), auth.Request{Principal: placed, Permission: "agent:write", Tenant: deniesTenant}) {
+		t.Error("an absent engine reported a placement")
+	}
+}
+
 // RoleDenies names a role's deny and nothing else: a viewer refused by the Helpdesk-like
 // role's forbid is told so, an editor who holds no denying role is not, the organization's
 // owner is spared by the forbid itself, and an operator's free-form forbid (which carries

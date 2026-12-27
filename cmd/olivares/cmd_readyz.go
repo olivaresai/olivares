@@ -18,8 +18,8 @@ import (
 )
 
 type readyzOptions struct {
-	server, caCert string
-	timeout        time.Duration
+	server, caCert, dataDir string
+	timeout                 time.Duration
 }
 
 // newReadyzCmd is the in-binary healthcheck for distroless images. It probes
@@ -35,7 +35,7 @@ func newReadyzCmd() *cobra.Command {
 		Long: "readyz performs one GET of /readyz on a numeric loopback origin. HTTP 200 is\n" +
 			"ready (exit 0); any other HTTP status is not ready (exit 1); input, TLS or\n" +
 			"transport failures mean the verdict could not be measured (exit 2). Redirects\n" +
-			"are not followed. This command is the distroless Compose healthcheck, and the\n" +
+			"are not followed. This command is the container's health check, and the\n" +
 			"local first-boot diagnosis the service installer surfaces when a start does not\n" +
 			"become ready. A not-ready answer in a first-boot state this build recognizes is\n" +
 			"followed by one diagnosis and one remedy held in this binary; no response body or\n" +
@@ -49,13 +49,31 @@ func newReadyzCmd() *cobra.Command {
 			if err := requireTextOutput(cmd); err != nil {
 				return err
 			}
-			if !cmd.Flags().Changed("server") {
+			if cmd.Flags().Changed("data-dir") {
+				origin, ca, _ := localEngineAt(o.dataDir, nil)
+				if origin == "" {
+					fmt.Fprintf(cmd.ErrOrStderr(), "cannot inspect readiness: no engine has recorded its address in %s\n", o.dataDir)
+					return exitcode.New(exitcode.Usage, nil)
+				}
+				o.server = origin
+				if !cmd.Flags().Changed("ca-cert") {
+					o.caCert = ca
+				}
+			} else if !cmd.Flags().Changed("server") {
 				origin, ca := readyzTarget()
 				if origin != "" {
 					o.server = origin
 				}
 				if !cmd.Flags().Changed("ca-cert") && ca != "" {
 					o.caCert = ca
+				}
+			}
+			// An address of this host's engine is trusted through the certificate that engine
+			// serves, as in every other command (localEngineTrust): a sign-in or a variable that
+			// names the address without a certificate left the probe with an unknown authority.
+			if o.caCert == "" && !cmd.Flags().Changed("ca-cert") {
+				if engine, _, ok := localEngineTrust(o.server); ok {
+					o.caCert = engine.caCert
 				}
 			}
 			result, err := readyzprobe.Check(cmd.Context(), readyzprobe.Config{
@@ -92,7 +110,10 @@ func newReadyzCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.server, "server", o.server, "local numeric-loopback HTTP(S) origin (default: the active "+
 		"context's engine when it runs on this host, else the engine this host recorded)")
-	cmd.Flags().StringVar(&o.caCert, "ca-cert", "", "PEM trust anchor for HTTPS (Compose: <data-dir>/tls.crt)")
+	cmd.Flags().StringVar(&o.dataDir, "data-dir", "", "probe the engine this data directory recorded, over TLS or plain HTTP "+
+		"as it serves and whatever the active context names (the image's health check)")
+	cmd.MarkFlagsMutuallyExclusive("server", "data-dir")
+	cmd.Flags().StringVar(&o.caCert, "ca-cert", "", "PEM trust anchor for HTTPS (default: the certificate this host's engine serves)")
 	cmd.Flags().DurationVar(&o.timeout, "timeout", o.timeout, "whole-probe deadline")
 	return cmd
 }

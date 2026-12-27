@@ -15,13 +15,15 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/governance/testsupport"
 )
 
 func TestCommunityAuthorizationManagementUnavailable(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "community")
+	// The same answer to a person who has not stepped up: no step-up makes this edition author.
+	owner := h.loginNoStepUp(admin, tenant, "owner@community.io", auth.RoleOwner)
+	h.requirePasskeyStepUp()
 	for _, tc := range []struct {
 		method, path string
 		body         any
@@ -34,9 +36,11 @@ func TestCommunityAuthorizationManagementUnavailable(t *testing.T) {
 		{"POST", "/pdp/rollback", map[string]any{"engine": "cedar", "revision": 1}},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
-			r := h.do(tc.method, "/v1/m/governance"+tc.path, admin, tc.body, tenantHdr(tenant))
-			if r.code != http.StatusNotImplemented {
-				t.Fatalf("Community authoring = %d %s; want 501", r.code, r.raw)
+			for who, credential := range map[string]string{"stepped up": admin, "at sign-in strength": owner} {
+				r := h.do(tc.method, "/v1/m/governance"+tc.path, credential, tc.body, tenantHdr(tenant))
+				if r.code != http.StatusNotImplemented {
+					t.Fatalf("Community authoring, %s = %d %s; want 501", who, r.code, r.raw)
+				}
 			}
 		})
 	}
@@ -102,7 +106,7 @@ func TestCommunityStoredCedarUpgrade(t *testing.T) {
 }
 
 func (h *harness) publishGrant(_ string, tenant model.TenantID, src string) {
-	testsupport.SeedCedar(h.t, h.st, tenant, src, h.gov)
+	h.storeGrant(tenant, src)
 }
 
 func createGrant(t *testing.T, h *harness, _ string, tenant model.TenantID, grant map[string]any) {

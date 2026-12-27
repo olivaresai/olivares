@@ -81,21 +81,32 @@
   },
   "steps": {
     "install": {
-      "title": "Ein Agentenwerkzeug installieren",
-      "body": "Olivares führt das offizielle Claude Code oder Codex auf diesem Server aus. Eines genügt.",
+      "title": "Ein KI-Werkzeug installieren",
+      "body": "Olivares führt die offizielle Version von {{tools}} auf diesem Server aus. Eines genügt.",
+      "bodyOne": "Olivares führt die offizielle Version von {{tool}} auf diesem Server aus.",
       "orUse": "Oder verwenden Sie stattdessen einen API-Schlüssel oder ein lokales Modell:",
       "addKey": "API-Schlüssel hinzufügen",
       "addLocal": "Lokales Modell hinzufügen"
     },
     "signIn": {
       "title": "Anmelden",
-      "body": "Verwenden Sie Ihr Claude- oder ChatGPT-Abonnement. Die Anmeldung bleibt auf diesem Server, wo das Werkzeug sie speichert."
+      "body": "Verwenden Sie das Konto oder Abonnement, das Sie schon haben. Die Anmeldung bleibt auf diesem Server, wo das Werkzeug sie speichert."
     },
     "start": {
       "title": "Eine Sitzung starten",
       "body": "Wählen Sie ein Werkzeug und sagen Sie, wenn Sie möchten, was zuerst zu tun ist."
     },
     "progress": "{{done}} von 3 erledigt"
+  },
+  "setup": {
+    "label": "Vor der ersten Sitzung",
+    "done": "Erledigt",
+    "tool": "Ein Werkzeug installieren",
+    "toolBody": "Claude Code, Codex oder ein anderes offizielles Werkzeug, unter KI-Werkzeuge.",
+    "model": "Mit einem Modell verbinden",
+    "modelBody": "Fügen Sie unter Anbieter einen API-Schlüssel oder ein lokales Modell hinzu, oder melden Sie sich unter KI-Werkzeuge mit dem eigenen Konto des Werkzeugs an.",
+    "folder": "Einen Ordner hinzufügen (optional)",
+    "folderBody": "Um in einem Projekt zu arbeiten, das schon auf diesem Server liegt, geben Sie dem Benutzer, unter dem Olivares AI läuft (olivares bei einer Paketinstallation), Schreibzugriff darauf und fügen Sie es unter Dateien hinzu. Auf einem Server mit SELinux zeigt „Ordner hinzufügen“ den Befehl, der ihn kennzeichnet."
   },
   "workStart": {
     "title": "Woran sollen wir arbeiten?",

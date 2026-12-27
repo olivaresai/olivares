@@ -62,6 +62,9 @@ var ErrLastSuperadmin = errors.New("auth: cannot disable the last active superad
 // is recoverable —
 // `olivares superadmin enable` revives an account offline.
 func (a *Authenticator) SetSuperadminActive(ctx context.Context, actor Principal, id model.ID, active bool) (model.User, error) {
+	if err := a.requireAccount(ctx, id); err != nil {
+		return model.User{}, err
+	}
 	if !active {
 		if err := a.guardDisable(ctx, id); err != nil {
 			return model.User{}, err
@@ -194,6 +197,17 @@ func revokeAllUserCredentials(ctx context.Context, as store.AuthScope, actor Pri
 		}
 	}
 	return nil
+}
+
+// requireAccount answers ErrNotFound for an id no account has. A write that a caller's id
+// reaches asks it before the authority lock: the directory refuses to lock an account it
+// holds no authority row for, and that refusal reads as the engine's own fault.
+func (a *Authenticator) requireAccount(ctx context.Context, id model.ID) error {
+	_, found, err := a.loadUserByID(ctx, id)
+	if err == nil && !found {
+		err = store.ErrNotFound
+	}
+	return err
 }
 
 // guardDisable asks the member-removal guard (SetMemberRemovalGuard) for every organization

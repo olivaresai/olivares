@@ -38,7 +38,6 @@
     "thisSavedView": "это сохранённое представление"
   },
   "workspaceRequired": {
-    "use": "Использовать {{name}}",
     "choose": "Выберите рабочую область"
   },
   "names": {

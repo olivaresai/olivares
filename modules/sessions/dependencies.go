@@ -43,6 +43,7 @@ type Dependencies struct {
 	WorkContent                      WorkContentGuard
 	WorkEventSink                    WorkEventSink
 	WorkAuthorizer                   WorkAuthorizer
+	LauncherStanding                 LauncherStanding
 	OrchestrationScopes              OrchestrationWorkScopeSource
 	WorkOutboxAuthority              WorkOutboxClaimPolicy
 	ProtocolBindingReconciler        ProtocolBindingRemoteReconciler
@@ -50,6 +51,7 @@ type Dependencies struct {
 	ProviderSources                  ProviderSourceResolver
 	ToolLogin                        ToolLoginStatus
 	ProfileLogin                     ProfileLoginStatus
+	AccountLogin                     AccountLoginFile
 	ServerToolLogin                  ServerToolLoginHome
 	ServerLoginOpen                  ServerLoginPolicy
 	AccountSignIn                    AccountSignIn
@@ -93,7 +95,11 @@ type Dependencies struct {
 	// OnRunEnded is called once a supervised session process exits and finalizes, before
 	// finalizedCh closes, so ephemeral session resources (such as one-use request_secret
 	// entries and 0400 files) are wiped immediately when the session ends.
-	OnRunEnded                func(ctx context.Context, tenant model.TenantID, runRef string)
+	OnRunEnded func(ctx context.Context, tenant model.TenantID, runRef string)
+	// OnSessionRevoked is told of each session that was taken from the person who started it,
+	// once its process is gone (session_revoked.go). The run's finalizer waits for it, so it
+	// must return at once. Nil tells nobody.
+	OnSessionRevoked          func(SessionRevocation)
 	WorkSessionCreds          WorkSessionCredentialSource
 	CommunicationSessionCreds CommunicationSessionCredentialSource
 	// The enabled bit distinguishes an intentional K3 OFF posture from a lost
@@ -103,6 +109,7 @@ type Dependencies struct {
 	RecoveryCommunicationSessionCreds CommunicationSessionCredentialSource
 	ProgramResolver                   func(driver string) string
 	VersionProgramResolver            func(context.Context, string, string) (string, error)
+	InstalledVersions                 func(ctx context.Context, driver string) ([]string, error)
 	// detectedPrograms lists the executables the engine itself detects for a tool, without
 	// running any; probeProgram runs one exact path's bounded version probe, confined like
 	// every tool probe (WithToolBinaries, provider_profile_launch_terms.go). Nil refuses a
@@ -155,12 +162,20 @@ type Dependencies struct {
 	// the store names under them (relocateRestoredHomes). A nil done: nothing was restored
 	// elsewhere. Nil: never restored.
 	RestoredHomes func() (trees []RestoredTree, done func(), err error)
+	// TurnBegins and TurnEnds start and end what else the composition runs on this machine only while
+	// this server leads in turn with others (follow): the first is called beside each takeover, the
+	// second when another server leads. Nil: nothing.
+	TurnBegins, TurnEnds func()
 	// RegisteredFolderTenants are the tenants whose registered folders a folder may not
 	// overlap (workspace_folder_overlap.go). Nil compares a folder with its own tenant's only.
-	RegisteredFolderTenants   func(context.Context) ([]model.TenantID, error)
-	QueuedCredentialCapture   func(context.Context, auth.QueuedCredential) (auth.QueuedCredential, error)
+	RegisteredFolderTenants func(context.Context) ([]model.TenantID, error)
+	QueuedCredentialCapture func(context.Context, auth.QueuedCredential) (auth.QueuedCredential, error)
+	// LaunchCredentialRelease withdraws, when a run ends, the launch credential the
+	// composition minted for it alone (a recurring session schedule's start), so none
+	// outlives its run. Nil: nothing is minted for one run, so nothing is withdrawn.
+	LaunchCredentialRelease   func(context.Context, model.TenantID, string) error
 	ProviderApprovalPolicy    ProviderApprovalPolicy
-	ProviderApprovalPrincipal func(context.Context, model.TenantID, string) (auth.Principal, string, error)
+	ProviderApprovalPrincipal func(context.Context, model.TenantID, string) (auth.Principal, auth.SessionScope, error)
 	QueuedLaunchAuthorization func(context.Context, model.TenantID, auth.QueuedCredential, string, model.ID) (auth.Principal, error)
 
 	// SteerOthers is the Business edition's oversight: with it, a caller the admission seam
@@ -238,6 +253,14 @@ type Dependencies struct {
 	// edition_required naming Business; a person's own limit does not ask it.
 	SpendLimitsForOthers func() error
 
+	// Suspended is the circuit breaker's answer about a running session (turn_suspended.go);
+	// nil suspends nobody.
+	Suspended TurnSuspended
+
+	// TurnBudget asks the spend limits and budgets before each turn of a running session
+	// (turn_budget.go). Nil asks nothing.
+	TurnBudget TurnBudget
+
 	// ProfileAccess decides who may use which provider profile and AI tool
 	// (provider_profile_access.go). The engine requires it (dependencyChecks); a module built
 	// without one, as the sessions tests build it, leaves every profile and tool open to
@@ -249,25 +272,15 @@ type Dependencies struct {
 	// module built without one, as the sessions tests build it, retires nothing.
 	SeatAssignments SeatAssignmentRetirer
 
-	// ProvidersGranted is the Business rule for the organization's providers: asked at each
-	// decision, true when a provider no person owns (a key, a shared
-	// account, the organization's login of a tool) reaches only the administrators of profiles
-	// and the people it was assigned to, on its profile or on the key it runs on
-	// (grantedProvider). Nil, or false, keeps the rule below Business: a key and a shared
-	// account nobody was assigned stay open to whoever holds the route's permission. A tenant
-	// the rule applied to keeps it from the store in every license state
-	// (provider_assignment_fact.go), until an administrator lifts it below the edition.
+	// ProvidersGranted reports whether the license keeps the Business rule of earlier releases
+	// on (every organization provider closed until assigned), also after it lapsed. Only the
+	// upgrade asks it, so what that rule kept closed is stored as closed (adoptPerKeySharing).
 	ProvidersGranted func() bool
 
-	// ProvidersEdition reports whether the edition that assigns providers is in force: the
-	// live license covers Business. Under it the tenant's stored assignment is written, and a
-	// lift is refused. Nil takes ProvidersGranted.
+	// ProvidersEdition reports whether the live license covers Business. It chooses the wording
+	// of a refusal and keeps an upgrade from opening what Business held; it opens nothing. Nil
+	// takes ProvidersGranted.
 	ProvidersEdition func() bool
-
-	// ProviderGrantsStored reports whether a tenant holds a provider grant (an allow on a
-	// provider profile, a provider key or an AI tool), so an existing store gets the stored
-	// assignment at start (recordProviderAssignment). Nil records it only under the edition.
-	ProviderGrantsStored func(context.Context, model.TenantID) (bool, error)
 
 	// TenantPeople lists a tenant's people, so a lift of a stored restriction says before it
 	// runs whom it opens to (restriction_lift.go). Nil: the preview names no one and the lift
@@ -314,6 +327,10 @@ type Dependencies struct {
 	// recovered run and its continuation then say that the request was cut. nil leaves
 	// those requests to expire, as before.
 	CutSessionApprovals func(context.Context, model.TenantID, []string, string, string) (int, error)
+	// CutApproval closes one request the engine's stop took from the call that waited on it,
+	// and reports whether it had no answer: a request its own call withdrew is then recorded
+	// as closed by the restart. nil leaves it as it is.
+	CutApproval func(context.Context, model.TenantID, string, string, string) (bool, error)
 
 	// ScheduleLeader optionally gates recurring session schedules on cluster leadership.
 	// Nil falls back to ManagedStopAuthority.elector when set, or single-node active.
@@ -337,6 +354,9 @@ type Dependencies struct {
 	// ScheduleSecurityBreaker optionally consults the commercial runtime circuit breaker
 	// (R27) before launching a scheduled session. Open or unreadable state fails closed.
 	ScheduleSecurityBreaker ScheduleSecurityBreaker
+	// ScheduleRules optionally holds recurring schedules to the rules the organization sets for
+	// them, when one is saved or activated and at every start. Unreadable rules fail closed.
+	ScheduleRules ScheduleRules
 	// ScheduleMaxFiresPerDay optionally overrides the rolling 24h fire cap per schedule (default 24).
 	ScheduleMaxFiresPerDay int
 	// ScheduleMaxConcurrentOwner optionally overrides the per-owner concurrent scheduled run cap (default 3).
@@ -458,6 +478,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"WorkContent", d.WorkContent, "durable content inspection", true},
 		{"WorkEventSink", d.WorkEventSink, "work event publication", true},
 		{"WorkAuthorizer", d.WorkAuthorizer, "shared work authorization", true},
+		{"LauncherStanding", d.LauncherStanding, "ending a session whose person lost its folder", true},
 		{"OrchestrationScopes", d.OrchestrationScopes, "orchestration work scope", true},
 		{"WorkOutboxAuthority", d.WorkOutboxAuthority, "outbox claim authority", true},
 		{"ProtocolBindingReconciler", d.ProtocolBindingReconciler, "authenticated remote protocol reconciliation", false},
@@ -465,6 +486,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"ProviderSources", d.ProviderSources, "provider source bindings", true},
 		{"ToolLogin", d.ToolLogin, "tool login resolution", true},
 		{"ProfileLogin", d.ProfileLogin, "profile login checks", true},
+		{"AccountLogin", d.AccountLogin, "whether an account's home holds its tool's own login", false},
 		{"ServerToolLogin", d.ServerToolLogin, "sessions on the engine user's own tool login", false},
 		{"ServerLoginOpen", d.ServerLoginOpen, "sessions on the engine user's own tool login", false},
 		{"AccountSignIn", d.AccountSignIn, "the vendor sign-in of a person's own account", false},
@@ -502,6 +524,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"RecoveryCommunicationSessionCreds", d.RecoveryCommunicationSessionCreds, "communication credential withdrawal during recovery", true},
 		{"ProgramResolver", d.ProgramResolver, "managed executable override", false},
 		{"VersionProgramResolver", d.VersionProgramResolver, "pinned tool resolution", false},
+		{"InstalledVersions", d.InstalledVersions, "the release a version ring leaves to everyone else", false},
 		{"ApprovalGate", configuredDependency(d.ApprovalGate), "provider approvals", true},
 		{"ProviderVault", d.ProviderVault, "provider credential custody", false},
 		{"MaskSealer", d.MaskSealer, "finishing a tool file's mask after its session", false},

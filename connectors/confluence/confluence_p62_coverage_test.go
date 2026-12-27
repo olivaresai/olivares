@@ -147,6 +147,7 @@ func TestLiveListDeltaAndFetchP62(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("Open live: %v", err)
 	}
+	s.live.spaceID = "ENG"
 
 	var authHeaders []string
 	s.live.http = &http.Client{
@@ -165,13 +166,13 @@ func TestLiveListDeltaAndFetchP62(t *testing.T) {
 					],
 					"_links": {"next": "/wiki/api/v2/spaces/ENG/pages?cursor=page2"}
 				}`), nil
-			case strings.Contains(req.URL.Path, "/wiki/rest/api/content/20"):
+			case strings.Contains(req.URL.Path, "/wiki/api/v2/pages/20"):
 				return p62JSONResp(http.StatusOK, `{
 					"id": "20",
 					"title": "New",
-					"space": {"key": "ENG"},
+					"spaceId": "98306",
 					"body": {"storage": {"value": "<p>Body</p>"}},
-					"version": {"when": "2026-06-12T10:00:00Z"}
+					"version": {"createdAt": "2026-06-12T10:00:00Z"}
 				}`), nil
 			default:
 				return p62JSONResp(http.StatusNotFound, `{}`), nil
@@ -220,12 +221,15 @@ func TestLiveFetchACLAndErrorPathsP62(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("Open live: %v", err)
 	}
+	s.live.spaceID = "ENG"
 
 	s.live.http = &http.Client{
 		Transport: p62ConfluenceRT(func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {
 			case "/wiki/api/v2/pages/p-ok":
 				return p62JSONResp(http.StatusOK, `{"id":"p-ok","spaceId":"sp-1"}`), nil
+			case "/wiki/api/v2/pages/p-ok/restriction-state":
+				return p62JSONResp(http.StatusOK, `{"state":"OPEN"}`), nil
 			case "/wiki/api/v2/spaces/sp-1/permissions":
 				return p62JSONResp(http.StatusOK, `{"results":[
 					{"principal":{"type":"group","name":"eng"},"operation":{"key":"read"}},
@@ -233,6 +237,8 @@ func TestLiveFetchACLAndErrorPathsP62(t *testing.T) {
 					{"principal":{"type":"user","name":"alice"},"operation":{"key":"read"}},
 					{"principal":{"type":"group","name":"admins"},"operation":{"key":"delete"}}
 				]}`), nil
+			case "/wiki/api/v2/spaces/sp-1/role-assignments":
+				return p62JSONResp(http.StatusNotFound, `{}`), nil // a site without roles
 			case "/wiki/api/v2/pages/p-nospace":
 				return p62JSONResp(http.StatusOK, `{"id":"p-nospace","spaceId":""}`), nil
 			default:

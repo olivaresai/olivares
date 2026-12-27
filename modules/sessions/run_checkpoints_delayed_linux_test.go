@@ -463,18 +463,12 @@ func TestADelayedTurnWithNoSnapshotRunningReadsFailed(t *testing.T) {
 	n.warmed()
 	n.turn("first", "v2\n")
 	n.checkpointIdle()
-	dir, err := n.m.checkpointRunDir(n.tenant, n.ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	turns, err := readCheckpointTurns(dir)
-	if err != nil || len(turns) != 1 {
-		t.Fatalf("turns = %v, %v, want 1", turns, err)
-	}
-	turns = append(turns, checkpointTurn{Seq: 2, Prompt: "before the restart", At: turns[0].At, Checkpoint: checkpointDelayed})
-	if err := writeCheckpointTurns(dir, turns); err != nil {
-		t.Fatal(err)
-	}
+	editCheckpointTurns(t, n.m, n.tenant, n.ref, func(turns []checkpointTurn) []checkpointTurn {
+		if len(turns) != 1 {
+			t.Fatalf("turns = %v, want 1", turns)
+		}
+		return append(turns, checkpointTurn{Seq: 2, Prompt: "before the restart", At: turns[0].At, Checkpoint: checkpointDelayed})
+	})
 	for _, turn := range n.checkpointTurns() {
 		if turn["seq"] == float64(2) {
 			if turn["checkpoint"] != "failed" || turn["checkpoint_reason"] == nil {

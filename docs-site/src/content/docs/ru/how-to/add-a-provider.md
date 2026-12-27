@@ -66,6 +66,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # Или из переменной окружения вашей собственной оболочки:
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# У локального Ollama нет ключа. Без --base-url используется http://127.0.0.1:11434.
+olivares provider add --kind ollama
 ```
 
 ## 2. Проверьте соединение
@@ -114,6 +117,9 @@ olivares provider test prv_01J8ABCDEF
 Возвращённая функция не исполняется.
 
 ## 3. Зарегистрируйте профиль и привяжите провайдера
+
+Без `--config-home` и `--user-home` сервер сам создаёт домашние каталоги профиля.
+Указать их путём может только администратор организации.
 
 Явно указанные домашние каталоги должны уже существовать на машине, где работает
 сервер. Сервер проверяет их там и не создаёт отсутствующие явно
@@ -229,10 +235,10 @@ olivares provider rm prv_01J8ABCDEF --yes               # необратимо
 На Olivares AI Server (appliance, SELinux в режиме enforcing) сессия, привязанная к провайдеру на loopback-адресе, может обратиться к нему только через порт, который политика помечает для локальных сред выполнения моделей: 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) и 8080 (`llama-server` из llama.cpp). Для среды выполнения на другом порту пометьте его один раз от имени root:
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+Если команда выводит строку, у порта уже есть метка, и ничего не меняется. Если эта метка принадлежит другой службе, используйте другой порт: из-за смены метки та служба может лишиться своего порта.
 
 Пока этого нет, сессия не запускается, а её ошибка называет эту команду.
 

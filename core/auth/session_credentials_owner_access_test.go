@@ -89,6 +89,45 @@ func TestSessionOwnerAccessCheckMissingBindingIsNotWithdrawal(t *testing.T) {
 	}
 }
 
+// The issuer names who launched or last resumed a run, whom its spend is recorded for: somebody
+// else's resume replaces the person who launched it, with an API token of theirs too, whose own
+// name does not say whose it is. A run of another tenant and a run it never minted for keep
+// their own answer, and a revoked bearer still names its person.
+func TestSessionPersonOfRunIsWhoLastLaunchedOrResumedIt(t *testing.T) {
+	f := newOwnerAccessFixture(t, nil)
+	ctx := t.Context()
+	want := func(when string, tenant model.TenantID, who auth.Principal) {
+		t.Helper()
+		if got, ok := f.issuer.PersonOfRun(tenant, "run"); !ok || got != auth.PersonRefOf(who) || got.User != who.UserID.String() {
+			t.Fatalf("%s: the run is %+v's (%v); want %+v", when, got, ok, auth.PersonRefOf(who))
+		}
+	}
+	want("launched", f.tenants[0], f.launcher)
+	secret, _, err := f.a.IssueToken(ctx, f.admin, auth.TokenSpec{Name: "resume", BoundTenant: f.tenants[0], Role: auth.RoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := f.a.Authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for when, who := range map[string]auth.Principal{"resumed by an administrator": f.admin, "resumed with their API token": token} {
+		if _, err := f.issuer.Mint(ctx, who, f.scopes[0]); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		want(when, f.tenants[0], who)
+		if p, _, err := f.issuer.ResolveRun(ctx, f.tenants[0], "run"); err != nil || p.Actor() != who.Actor() {
+			t.Fatalf("%s: the spend is recorded for %q, %v; want %q", when, p.Actor(), err, who.Actor())
+		}
+	}
+	want("another tenant's run of the same name", f.tenants[1], f.launcher)
+	f.issuer.Revoke(f.tenants[1], "run")
+	want("revoked", f.tenants[1], f.launcher)
+	if got, ok := f.issuer.PersonOfRun(f.tenants[0], "ordinary-unbound-run"); ok || got != (auth.PersonRef{}) {
+		t.Fatalf("a run this issuer never minted for is %+v's", got)
+	}
+}
+
 func TestSessionOwnerAccessCheckRetainsExpiredBindingAfterMintCleanup(t *testing.T) {
 	f := newOwnerAccessFixture(t, nil)
 	clock := &stepClock{t: time.Now()}

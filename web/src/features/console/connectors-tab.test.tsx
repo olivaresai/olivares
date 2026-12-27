@@ -474,9 +474,71 @@ describe('ConnectorsTab', () => {
     )
     await user.type(within(dialog).getByLabelText(/^token/), 'hvs.SECRET')
     await user.click(
-      within(dialog).getByRole('button', { name: /test connection/i }),
+      within(dialog).getByRole('button', { name: 'Check the settings' }),
     )
     await waitFor(() => expect(api.testConnector).toHaveBeenCalledTimes(1))
+    // The engine only opened the connector with its settings: nothing here may say it connected.
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        'The settings are complete. Nothing was contacted.',
+      ),
+    )
+    expect(
+      within(dialog).queryByRole('button', { name: /test connection/i }),
+    ).toBeNull()
+  })
+
+  it.each([
+    {
+      name: 'says the connection is OK for a document source whose documents the test read',
+      preview: [{ id: 'd1', title: 'Handbook', acl: ['group:staff'] }],
+      shown: 'Handbook',
+      said: toastMock.success,
+      text: 'Connection OK.',
+      notSaid: toastMock.warning,
+    },
+    {
+      // Left in export mode with no file, the source opens empty and nothing is contacted.
+      name: 'says only that a document source lists nothing when the test read no document',
+      preview: [],
+      shown: 'The source lists no documents.',
+      said: toastMock.warning,
+      text: 'The source lists no documents.',
+      notSaid: toastMock.success,
+    },
+  ])('$name', async ({ preview, shown, said, text, notSaid }) => {
+    api.listConnectors.mockResolvedValue({
+      connectors: [
+        {
+          kind: 'confluence',
+          title: 'Confluence',
+          transport: 'in_process',
+          class: 'document',
+          fields_known: true,
+          fields: [
+            { key: 'base_url', type: 'string', required: true, secret: false },
+          ],
+        },
+      ],
+    })
+    api.testConnector.mockResolvedValue({ ok: true, preview })
+    const user = userEvent.setup()
+    wrap(<ConnectorsTab />)
+    await user.click(
+      await screen.findByRole('button', { name: /add connector/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/^name/i), 'wiki')
+    await user.type(
+      within(dialog).getByLabelText(/^base_url/),
+      'https://wiki.example',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Test connection' }),
+    )
+    expect(await within(dialog).findByText(shown)).toBeVisible()
+    expect(said).toHaveBeenCalledWith(text)
+    expect(notSaid).not.toHaveBeenCalled()
   })
 
   it('a step_up_required on POST /test opens the ceremony, not a generic toast, and does not retry by itself', async () => {
@@ -499,7 +561,7 @@ describe('ConnectorsTab', () => {
     )
     await user.type(within(dialog).getByLabelText(/^token/), 'hvs.SECRET')
     await user.click(
-      within(dialog).getByRole('button', { name: /test connection/i }),
+      within(dialog).getByRole('button', { name: 'Check the settings' }),
     )
     await waitFor(() => expect(api.testConnector).toHaveBeenCalledTimes(1))
     await waitFor(() =>

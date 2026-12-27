@@ -1,6 +1,6 @@
 ---
 title: Scanned documents (OCR)
-description: Optional local Unlimited-OCR 2 backend for the Documents module.
+description: "Optionales lokales Unlimited-OCR 2 für das Modul Dokumente: liest gescannte Dokumente auf Ihrem eigenen Server."
 ---
 
 **Edition:** jede Edition, von Olivares AI Community an aufwärts.

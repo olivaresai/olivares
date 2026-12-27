@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/intel'
 import type { DRJob } from './types'
 
 const stream = vi.hoisted(() => ({
@@ -38,14 +38,8 @@ vi.mock('@tanstack/react-router', async () =>
 )
 
 function show() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
-  return render(
-    <QueryClientProvider client={client}>
-      <BackupsView />
-    </QueryClientProvider>,
-  )
+  // The backup form keeps what is typed for the person who types it, so it reads the sign-in.
+  return renderWithProviders(<BackupsView />, { auth: {} })
 }
 
 beforeEach(() => {

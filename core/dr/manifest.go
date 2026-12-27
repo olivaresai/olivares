@@ -7,6 +7,7 @@ package dr
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"time"
@@ -23,11 +24,16 @@ type BuildOptions struct {
 	EngineKind string
 	// Version is the engine binary version (operability).
 	Version string
+	// Edition is the product edition ("community", "engineer", "business").
+	Edition string
 	// Store is the snapshot descriptor (method/file/size/sha256), filled by the
 	// caller after it took the snapshot.
 	Store StoreSnapshot
 	// Keys is the list of sealed signing keys in the bundle, by public fingerprint.
 	Keys []KeyRef
+	// PriorKeys are the audit keys a rotation retired (audit.Signer.PriorKeys), oldest first.
+	// They verify what they signed, and the manifest names them (Manifest.PriorAuditKeys).
+	PriorKeys []ed25519.PublicKey
 	// TipMatch is TipExact (manifest built from the snapshot itself) or
 	// TipAdvisory (built from the live store). See the constants.
 	TipMatch string
@@ -88,6 +94,7 @@ func buildManifest(ctx context.Context, enumerate func() ([]model.TenantID, erro
 		CreatedAt:  opts.Now.UTC().Format(time.RFC3339),
 		EngineKind: opts.EngineKind,
 		Version:    opts.Version,
+		Edition:    opts.Edition,
 		Store:      opts.Store,
 		Keys:       opts.Keys,
 		TipMatch:   opts.TipMatch,
@@ -96,8 +103,11 @@ func buildManifest(ctx context.Context, enumerate func() ([]model.TenantID, erro
 	if err := m.recordAuditSigner(eventPub); err != nil {
 		return nil, err
 	}
+	for _, k := range opts.PriorKeys {
+		m.PriorAuditKeys = append(m.PriorAuditKeys, PriorAuditKey{PublicKey: base64.StdEncoding.EncodeToString(k), PubSHA256: PubFingerprint(k)})
+	}
 	for _, t := range tenants {
-		tip, err := tenantTip(ctx, view, t, eventPub, cpVerifier)
+		tip, err := tenantTip(ctx, view, t, eventPub, opts.PriorKeys, cpVerifier)
 		if err != nil {
 			return nil, fmt.Errorf("dr: tip for tenant %s: %w", t, err)
 		}
@@ -169,7 +179,7 @@ func (o BuildOptions) auditView(st store.Store) auditViewFunc {
 
 // tenantTip reads one tenant's chain tip and verifies the chain, per-event
 // signatures and checkpoints at backup time.
-func tenantTip(ctx context.Context, view auditViewFunc, t model.TenantID, eventPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (TenantTip, error) {
+func tenantTip(ctx context.Context, view auditViewFunc, t model.TenantID, eventPub ed25519.PublicKey, priors []ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (TenantTip, error) {
 	tip := TenantTip{Tenant: t.String(), System: t.IsSystem()}
 	// A custodial read, not the service door: reading a chain tip must work for a
 	// tenant whose service is withdrawn, so it still gets a real, verified tip in
@@ -191,7 +201,7 @@ func tenantTip(ctx context.Context, view auditViewFunc, t model.TenantID, eventP
 		if err != nil {
 			return err
 		}
-		events, err := audit.VerifyEvents(ctx, log, eventPub)
+		events, _, err := verifyEvents(ctx, log, eventPub, priors, nil, cpVerifier)
 		if err != nil {
 			return err
 		}

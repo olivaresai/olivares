@@ -181,6 +181,13 @@ envoient exactement les en-têtes que ce fichier définit. Sur le serveur :
    partagé, activez ce réglage uniquement si l’isolation réseau ou les règles
    d’accès réservent à nginx les connexions à ce port.
 
+Si la connexion indique que ce serveur ne fait pas confiance au proxy inverse, le journal du serveur
+nomme l'adresse depuis laquelle le proxy se connecte. Ajoutez-la à `OLIVARES_LOGIN_TRUSTED_PROXIES` et
+redémarrez le serveur.
+
+Un proxy dans un conteneur peut aussi se connecter au serveur en HTTP non chiffré : voir
+[Le proxy s'exécute dans un conteneur](/fr/how-to/docker-deployment/#le-proxy-sexécute-dans-un-conteneur).
+
 Ne changez pas le port du serveur quand un proxy est devant : changez le proxy.
 
 ## Si la console devient injoignable

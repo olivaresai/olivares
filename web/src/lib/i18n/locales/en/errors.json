@@ -31,6 +31,7 @@
     "title": "SELinux blocks access to this folder",
     "descriptionAdd": "SELinux on this server prevents Olivares from accessing {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
     "descriptionOpen": "SELinux on this server prevents Olivares from opening {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
+    "descriptionTaken": "SELinux on this server prevents Olivares from using {{folder}}. Its label, {{selinuxType}}, belongs to another service or to the system, and changing it would take the folder from that service. Use another folder.",
     "descriptionGeneric": "SELinux on this server prevents Olivares from accessing this folder. Label it on the server, then try again.",
     "commandLabel": "Run on the server"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "Choose your own password, then try again.",
     "password_confirmation_required": "Confirm your password where you are asked, then try again: a factor set up after this sign-in counts only with it.",
     "port_set_by_deployment": "Change --listen where this server is started, or remove it to choose the port in Settings › Server address.",
+    "proxy_address_missing": "Have the reverse proxy send the address the browser opened: https in X-Forwarded-Proto, and the host, with its port unless that is 443, in Host or X-Forwarded-Host.",
+    "proxy_not_trusted": "Add the reverse proxy's network to OLIVARES_LOGIN_TRUSTED_PROXIES (or --login-trusted-proxies) where this server is started, then restart it. The server's log names the proxy's address.",
     "rate_limited": "Wait a moment, then try again.",
     "recording_consent_required": "Acknowledge the recording notice, then try again.",
     "request_body_too_large": "Send a smaller request body.",
     "role_ceiling": "Ask someone whose role is at least the one you are granting to make this change.",
+    "role_ceiling_group_above": "Ask someone whose role is at least the one this group gives to make this change.",
     "role_ceiling_person_above": "Ask someone whose role is at least that person's to make this change.",
+    "role_ceiling_directory": "Ask an owner of the organization to make this change.",
     "scope_active_idp_exists": "Deactivate the current identity provider first.",
+    "secret_store_key_lost": "The key the stored secrets are sealed under is lost on the server: its file is empty or missing, as a power cut leaves it. Stored secrets cannot be opened and none can be saved. An administrator runs olivares doctor on the server: it names the file, what is lost and the one command that starts over.",
     "secret_store_key_mismatch": "Start this server with the store key the store's other servers use (OLIVARES_SECRET_STORE_KEY or the data directory's secret-store.key); `olivares doctor` says which key this server reads.",
     "setup_complete": "This engine is already set up: sign in with one of its accounts.",
     "setup_required": "Finish setup first: open the console and enter the one-time setup token the engine printed at its first start.",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "no organization",
   "roleCeiling": {
     "grant": "You cannot give a role above your own.",
-    "personAbove": "This person's role is above yours, so your role cannot make this change."
+    "personAbove": "This person's role is above yours, so your role cannot make this change.",
+    "groupAbove": "This group gives a role above yours, so your role cannot make this change.",
+    "directory": "The organization's directory gives this person their role, so only an owner can make this change."
   },
+  "proxyRefused": "The server refused this because of the reverse proxy in front of it.",
   "sourceBindingRefused": {
     "model": "Your organization does not let you use the model {{ref}} here. Choose another model, or ask an administrator to change its source binding.",
     "provider": "Your organization does not let you use the provider {{ref}} here. Choose another provider, or ask an administrator to change its source binding.",

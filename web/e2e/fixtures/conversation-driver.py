@@ -15,6 +15,8 @@ It also answers Claude Code's `initialize` control request with a command catalo
 the real tool does for the console's "/" menu, and pushes system/commands_changed when
 the catalog file (.fixture-commands.json in the session folder, a JSON object
 {"commands": [...], "agents": [...]}) changes. The shapes are the ones measured on Claude Code 2.1.296.
+The first of these requests registers the engine's hooks and the session's start waits for
+its answer. The hooks registered for a person's message are asked before each turn.
 
 When the session folder holds a file named .fixture-echo-user, each turn also echoes the
 person's message as a user record, as Claude Code does with --replay-user-messages
@@ -129,7 +131,7 @@ def watch_catalog() -> None:
         try:
             stamp = os.stat(CATALOG_FILE).st_mtime_ns
         except OSError:
-            stamp = None
+            stamp = 0  # no file yet: its creation is a change too
         if seen is not None and stamp != seen:
             emit({"type": "system", "subtype": "commands_changed", "commands": catalog()["commands"]})
         seen = stamp
@@ -137,6 +139,57 @@ def watch_catalog() -> None:
 
 
 threading.Thread(target=watch_catalog, daemon=True).start()
+
+
+PROMPT_HOOKS: list[str] = []  # the callbacks the engine registered for a person's message
+ANSWERED: set[str] = set()  # the driver's questions to them that the engine has answered
+MESSAGES: list[dict[str, object]] = []  # the person's messages no turn has taken yet
+
+
+def receive() -> bool:
+    """Take one line of the engine; False when there are no more."""
+    line = sys.stdin.readline()
+    if not line:
+        return False
+    try:
+        request = json.loads(line)
+    except ValueError:
+        request = {}
+    if request.get("type") == "control_response":
+        ANSWERED.add(request["response"]["request_id"])
+    elif request.get("type") != "control_request":
+        MESSAGES.append(request)
+    elif request.get("request", {}).get("subtype") == "initialize":
+        for matcher in (request["request"].get("hooks") or {}).get("UserPromptSubmit") or []:
+            PROMPT_HOOKS.extend(matcher["hookCallbackIds"])
+        emit(
+            {
+                "type": "control_response",
+                "response": {
+                    "subtype": "success",
+                    "request_id": request.get("request_id"),
+                    "response": {**catalog(), "models": [
+                        {"value": "claude-opus-5-5", "displayName": "Claude Opus 5.5", "supportedEffortLevels": ["low", "medium", "high"]},
+                        {"value": "claude-sonnet-5-5", "displayName": "Claude Sonnet 5.5", "supportedEffortLevels": ["low", "medium", "high"]},
+                    ] if SIGNED_IN else [], "account": {"tokenSource": "none"}},
+                },
+            }
+        )
+    return True
+
+
+def ask_prompt_hooks() -> None:
+    for callback in PROMPT_HOOKS:
+        ask = str(uuid.uuid4())
+        emit({"type": "control_request", "request_id": ask, "request": {
+            "subtype": "hook_callback", "callback_id": callback,
+            "input": {"session_id": SID, "cwd": CWD, "hook_event_name": "UserPromptSubmit"}}})
+        while ask not in ANSWERED:
+            if not receive():
+                sys.exit(0)
+
+
+receive()  # the registration, before the hold below: the start waits for its answer
 
 
 # Only the fresh-install runner copies this driver beside a hold file. Other
@@ -287,30 +340,11 @@ emit(
     }
 )
 
-while True:
-    line = sys.stdin.readline()
-    if not line:
-        break
-    try:
-        request = json.loads(line)
-    except ValueError:
-        request = {}
-    if request.get("type") == "control_request":
-        if request.get("request", {}).get("subtype") == "initialize":
-            emit(
-                {
-                    "type": "control_response",
-                    "response": {
-                        "subtype": "success",
-                        "request_id": request.get("request_id"),
-                        "response": {**catalog(), "models": [
-                            {"value": "claude-opus-5-5", "displayName": "Claude Opus 5.5", "supportedEffortLevels": ["low", "medium", "high"]},
-                            {"value": "claude-sonnet-5-5", "displayName": "Claude Sonnet 5.5", "supportedEffortLevels": ["low", "medium", "high"]},
-                        ] if SIGNED_IN else [], "account": {"tokenSource": "none"}},
-                    },
-                }
-            )
-        continue
+while MESSAGES or receive():
+    if not MESSAGES:
+        continue  # it was a control line
+    request = MESSAGES.pop(0)
+    ask_prompt_hooks()
     if LIVE:
         live_turn(request)
         continue

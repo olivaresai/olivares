@@ -102,6 +102,9 @@ func grantShape(g assignmentShape) error {
 		title += " with an end date" // R23
 	case strings.TrimSpace(g.ScopeClass) != "":
 		title += " with a class filter"
+	case g.RoleCustom && role == "helpdesk" && tree == "tenant" && recipient == "a person":
+		// P5: the one ready-made role Engineer carries.
+		edition, capability, title = license.EditionEngineer, "shared_providers", "Giving a person the helpdesk role"
 	case g.RoleCustom:
 		title += " with a custom role" // R20
 	case role == auth.RoleViewer || role == auth.RoleEditor:

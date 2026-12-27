@@ -32,10 +32,12 @@ import (
 // administrators and the people it was assigned to only; with no assignment port wired it
 // is assigned to nobody. A session that names no account runs on the caller's own
 // (ownLoginForCaller). Provider keys and the Engineer's deliberately shared accounts keep the
-// assignment rule: organization profiles nobody was assigned are administrator-only. In
-// Business (Dependencies.ProvidersGranted) every provider nobody owns is granted or does not
-// exist: it reaches its administrators and the people it was assigned to, on the profile or on
-// the key it runs on (grantedProvider), and nobody else.
+// assignment rule: organization profiles nobody was assigned are administrator-only unless
+// their organization provider key was marked shared = true (Engineer or Business) and has no
+// allow binding on it. Assigning the key adds people to those its profiles were assigned to
+// (keyAdmits): only a forbid on the key takes a profile on it from someone who was assigned
+// that profile. Any stored allow or forbid binding on a profile, key (prv_...) or tool keeps
+// applying in every edition and license state.
 
 // ProfileAccess answers whether the authenticated caller may use a tool and, when
 // profileRef is not empty, one profile of it (MayUse), and whether any assignment limits who
@@ -47,14 +49,81 @@ type ProfileAccess interface {
 	// Assigned reports whether an active allow assignment names the profile (a forbid alone
 	// assigns nothing).
 	Assigned(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error)
+	// Forbidden reports whether a prohibition on the profile or provider key names the
+	// caller. Not being on its allow list is no prohibition.
+	Forbidden(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error)
 }
 
 // ErrProfileNotAssigned is the refusal of a launch under a profile or tool the caller's
 // department, groups and person were not assigned.
 var ErrProfileNotAssigned = forbiddenErr("this provider profile or tool is not assigned to you; request access from a department admin or owner")
 
+// notTheirs reports whether err refuses the profile or key itself: nobody gave it to the
+// person asked about (ErrProfileNotAssigned), or it is an organization key nobody shared on a
+// server whose edition shares none (ownerlessKeyRefusal, which names that edition). A read that
+// asks about each of several leaves out what is refused this way. Any other error is a decision
+// that was not made.
+func notTheirs(err error) bool {
+	var edition *api.EditionRequiredError
+	return errors.Is(err, ErrProfileNotAssigned) || errors.As(err, &edition)
+}
+
+// profileAccessRefusal carries an edition-appropriate refusal sentence while matching
+// errors.Is(err, ErrProfileNotAssigned) for every internal caller (lists hide it, reads
+// conceal it as 404, reach omits it).
+type profileAccessRefusal struct{ *runErr }
+
+func (e profileAccessRefusal) Is(target error) bool { return target == ErrProfileNotAssigned }
+func (e profileAccessRefusal) Unwrap() error        { return e.runErr }
+
+// errProfileNotAssignedNoDepartments is the refusal below Business, where departments do not
+// exist: it sends the caller to an administrator rather than a department admin.
+var errProfileNotAssignedNoDepartments error = profileAccessRefusal{
+	forbiddenErr("this provider profile or tool is not assigned to you; ask an administrator for access"),
+}
+
+// profileNotAssignedErr returns ErrProfileNotAssigned when Business (which has departments)
+// is in force, and errProfileNotAssignedNoDepartments otherwise.
+func (m *Module) profileNotAssignedErr() error {
+	if m.providersEditionLive() {
+		return ErrProfileNotAssigned
+	}
+	return errProfileNotAssignedNoDepartments
+}
+
 // errKeyLimited is the refusal to share a provider record some assignment limits.
 var errKeyLimited = forbiddenErr("this provider key is limited to the departments its profiles were assigned to; only a profile administrator can use it for another profile")
+
+// personalProfileUsesOwnKey reports whether a personal profile (prof.OwnerRef != "")
+// runs on no provider record (a personal vendor login) or on a provider record owned by
+// that same person. A personal profile pointing at an ownerless organization record or
+// another person's record returns false so the full key access check still governs it.
+func (m *Module) personalProfileUsesOwnKey(ctx context.Context, tenant model.TenantID, prof ProviderProfile) (bool, error) {
+	if strings.TrimSpace(prof.ProviderRecordRef) == "" {
+		return true, nil
+	}
+	owner, person, err := m.recordOwners(ctx, tenant, prof.ProviderRecordRef)
+	if errors.Is(err, ErrProviderRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return owner == "" && person != "" && person == prof.OwnerRef, nil
+}
+
+// mayMaterializeOrgProfile reports whether mc may create a profile on a profileless
+// organization key (used so readiness and tool-level checks never advertise a profileless
+// organization key to department-confined callers or viewers who lack sessions:profile:write).
+func (m *Module) mayMaterializeOrgProfile(ctx context.Context, mc api.ModuleContext) bool {
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
+		return false
+	}
+	if m.WorkAuthorizer == nil {
+		return true
+	}
+	return m.mayWriteProfiles(ctx, mc)
+}
 
 // callerMayUse is the common use decision for profiles and tools. Personal
 // accounts belong only to their owner. Deliberate shared providers retain P5;
@@ -71,7 +140,15 @@ func (m *Module) callerMayUse(ctx context.Context, tenant model.TenantID, princi
 			if err := ownerRefuses(prof, principal); err != nil {
 				return err
 			}
-			return m.ownToolMayUse(ctx, tenant, principal, driver)
+			ownKey, err := m.personalProfileUsesOwnKey(ctx, tenant, prof)
+			if err != nil {
+				return err
+			}
+			if ownKey {
+				return m.ownToolMayUse(ctx, tenant, principal, driver)
+			}
+			// Defense in depth: a stored personal profile bound to an organization key
+			// is judged by the exact same organization-key rule as any other reach to it.
 		}
 		profile = prof
 	} else {
@@ -114,13 +191,13 @@ func (m *Module) callerMayUse(ctx context.Context, tenant model.TenantID, princi
 		} else if hasOwnKey {
 			return m.ownToolMayUse(ctx, tenant, principal, driver)
 		}
-		// No profile of the tool reaches the caller yet. Below Business, a launch that
-		// names none runs where the tenant's rule puts it, and on a key nobody owns that
-		// an administrator shared it makes a profile there that is everyone's:
-		// the tool question is then that key's (checkProviderAssignment). Under Business,
-		// shared never opens an unassigned key.
-		if !m.providersGranted(ctx, tenant) {
-			if preview, err := m.PreviewProfile(ctx, tenant, driver); err == nil && preview.Provider != nil && preview.Profile.Ref == "" {
+		// No profile of the tool reaches the caller yet. When a launch that names none runs
+		// on a shared organization key it makes a profile there that is open unless bindings
+		// restrict that key: the tool question is then that key's (checkProviderAssignment),
+		// but only for callers who can actually materialize a profile on it.
+		mc := api.ModuleContext{Tenant: tenant, Principal: principal}
+		if m.mayMaterializeOrgProfile(ctx, mc) {
+			if preview, err := m.PreviewProfileFor(ctx, mc, driver); err == nil && preview.Provider != nil && preview.Profile.Ref == "" {
 				profile.ProviderRecordRef = preview.Provider.Ref
 			}
 		}
@@ -132,23 +209,26 @@ func (m *Module) callerMayUse(ctx context.Context, tenant model.TenantID, princi
 // profile reference has a separate assignment from accounts using the same driver.
 func (m *Module) checkProviderAssignment(ctx context.Context, tenant model.TenantID, principal auth.Principal, profile ProviderProfile, driver string) error {
 	profileRef := profile.Ref
-	shared := profile.SharedProvider || m.soleOperatorLogin(ctx, tenant, principal, profile)
-	if !shared && profile.ProviderRecordRef != "" && !m.providersGranted(ctx, tenant) {
-		// A key nobody owns that an administrator shared on purpose is everyone's,
-		// every profile on it included, as the profile's own shared flag is; an unshared one
-		// stays its administrators' and its assignees' (the default-deny of what nobody was given).
+	shared := m.soleOperatorLogin(ctx, tenant, principal, profile)
+	if profile.ProviderRecordRef != "" {
+		// One rule shared with ownerAccess: a profile or account backed by an
+		// organization key is open iff the bound key itself is shared (on Engineer or
+		// Business) and no allow/forbid binding restricts it. Stopping sharing on the
+		// key closes every profile and account bound to it.
 		recordShared, err := m.recordShared(ctx, tenant, profile.ProviderRecordRef)
 		if err != nil {
 			return err
 		}
 		shared = recordShared
+	} else if profile.SharedProvider && m.sharedProvidersEdition() == nil {
+		shared = true
 	}
 	mc := api.ModuleContext{Tenant: tenant, Principal: principal}
 	if m.rt.ProfileAccess == nil {
 		if shared || m.mayAdministerProfiles(ctx, mc) {
 			return nil
 		}
-		return ErrProfileNotAssigned
+		return m.profileNotAssignedErr()
 	}
 	ok, err := m.rt.ProfileAccess.MayUse(ctx, tenant, principal, profileRef, driver)
 	if err != nil {
@@ -156,7 +236,21 @@ func (m *Module) checkProviderAssignment(ctx context.Context, tenant model.Tenan
 		return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
 	}
 	if !ok {
-		return ErrProfileNotAssigned
+		return m.profileNotAssignedErr()
+	}
+	// A provider key binding (source_type "profile", source_ref prv_...) holds in every
+	// edition: if the key has allow bindings only its assignees and those of this profile
+	// pass; if it has a forbid binding the forbidden person is refused; if it has no allow
+	// binding it stays open when shared.
+	if key := strings.TrimSpace(profile.ProviderRecordRef); key != "" {
+		keyOK, kerr := m.keyAdmits(ctx, tenant, principal, profileRef, key)
+		if kerr != nil {
+			m.assignmentUnread(ctx, kerr)
+			return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
+		}
+		if !keyOK {
+			return m.profileNotAssignedErr()
+		}
 	}
 	if shared {
 		return nil
@@ -164,11 +258,9 @@ func (m *Module) checkProviderAssignment(ctx context.Context, tenant model.Tenan
 	assigned := false
 	if profileRef != "" {
 		assigned, err = m.rt.ProfileAccess.Assigned(ctx, tenant, principal, profileRef)
-		// In Business a provider key is assigned as a whole (a binding whose source_ref is the
-		// key's prv_ reference): it reaches every profile that runs on the key, whichever tool,
-		// as grantedProvider grants it. Below Business, or with the license lapsed, only the
-		// profile's own assignment counts.
-		if key := strings.TrimSpace(profile.ProviderRecordRef); err == nil && !assigned && key != "" && m.providersGranted(ctx, tenant) {
+		// A provider key assignment (source_ref prv_...) reaches every profile that runs on
+		// that key, in every edition where the stored binding holds.
+		if key := strings.TrimSpace(profile.ProviderRecordRef); err == nil && !assigned && key != "" {
 			assigned, err = m.rt.ProfileAccess.Assigned(ctx, tenant, principal, key)
 		}
 	} else {
@@ -177,9 +269,9 @@ func (m *Module) checkProviderAssignment(ctx context.Context, tenant model.Tenan
 		}); ok {
 			assigned, err = tools.AssignedTool(ctx, tenant, principal, driver)
 		}
-		// Under Business, assigning a provider key (prv_...) grants every compatible tool
-		// that runs on it unless a tool assignment above (MayUse) refused this driver.
-		if err == nil && !assigned && driver != "" && m.providersGranted(ctx, tenant) {
+		// Assigning a provider key (prv_...) grants compatible tools that run on it unless a
+		// tool assignment above (MayUse) refused this driver.
+		if err == nil && !assigned && driver != "" {
 			assigned, err = m.hasAssignedProviderRecordForDriver(ctx, tenant, principal, driver)
 		}
 	}
@@ -190,7 +282,23 @@ func (m *Module) checkProviderAssignment(ctx context.Context, tenant model.Tenan
 	if assigned || m.mayAdministerProfiles(ctx, mc) {
 		return nil
 	}
-	return ErrProfileNotAssigned
+	return m.profileNotAssignedErr()
+}
+
+// keyAdmits reports whether the assignments on key let principal use profileRef, which runs on
+// it. An assignment on the key adds people: whoever was assigned the profile keeps it, and
+// only a prohibition on the key takes it from them.
+func (m *Module) keyAdmits(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef, key string) (bool, error) {
+	ok, err := m.rt.ProfileAccess.MayUse(ctx, tenant, principal, key, "")
+	if err != nil || ok || profileRef == "" {
+		return ok && err == nil, err
+	}
+	assigned, err := m.rt.ProfileAccess.Assigned(ctx, tenant, principal, profileRef)
+	if err != nil || !assigned {
+		return false, err
+	}
+	forbidden, err := m.rt.ProfileAccess.Forbidden(ctx, tenant, principal, key)
+	return !forbidden && err == nil, err
 }
 
 // hasAssignedProviderRecordForDriver reports whether principal was directly assigned at least
@@ -213,7 +321,7 @@ func (m *Module) hasAssignedProviderRecordForDriver(ctx context.Context, tenant 
 		if !recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) || resolveSkips(driver, rec.Kind) {
 			continue
 		}
-		switch gerr := m.grantedKey(read, mc, rec.Ref, false); {
+		switch gerr := m.grantedKey(read, mc, rec.Ref); {
 		case gerr == nil:
 			return true, nil
 		case errors.Is(gerr, ErrProfileNotAssigned):
@@ -257,7 +365,7 @@ func (m *Module) MayUseModelAccount(ctx context.Context, tenant model.TenantID, 
 			err = m.askProfileAccess(ctx, tenant, principal)(prof)
 		}
 	}
-	if errors.Is(err, ErrProfileNotFound) || errors.Is(err, ErrProfileNotAssigned) {
+	if errors.Is(err, ErrProfileNotFound) || notTheirs(err) {
 		return false, nil
 	}
 	return err == nil, err
@@ -305,39 +413,34 @@ func (m *Module) askProfileAccess(ctx context.Context, tenant model.TenantID, pr
 // its answer decides, at most once: its answer is retained as authorization evidence, so a
 // call it decides nothing for must not leave one.
 func (m *Module) ownerAccess(ctx context.Context, mc api.ModuleContext, adminMetadata bool) func(ProviderProfile) error {
-	var adminOnce, countOnce, grantedOnce sync.Once
-	var admin, single, rule bool
+	var adminOnce, countOnce sync.Once
+	var admin, single bool
 	isAdmin := func() bool {
 		adminOnce.Do(func() { admin = m.mayAdministerProfiles(ctx, mc) })
 		return admin
 	}
-	granted := func() bool {
-		grantedOnce.Do(func() { rule = m.providersGranted(ctx, mc.Tenant) })
-		return rule
-	}
 	return func(prof ProviderProfile) error {
 		if prof.OwnerRef != "" {
 			err := ownerRefuses(prof, mc.Principal)
-			if err != nil && adminMetadata && prof.ProviderRecordRef == "" && prof.AuthSource != AuthSourceManagedInjection && isAdmin() {
-				return nil
-			}
-			return err
-		}
-		if prof.SharedProvider && prof.AuthSource != AuthSourceAccountHome {
-			if !granted() || isAdmin() {
-				return nil
-			}
-			return m.grantedProvider(ctx, mc, prof)
-		}
-		if prof.ProviderRecordRef != "" {
-			if granted() {
-				if isAdmin() {
+			if err != nil {
+				if adminMetadata && prof.ProviderRecordRef == "" && prof.AuthSource != AuthSourceManagedInjection && isAdmin() {
 					return nil
 				}
-				return m.grantedProvider(ctx, mc, prof)
+				return err
 			}
-			// A key nobody owns: everyone's when it is shared, otherwise its
-			// administrators' and its assignees' (P11, P12).
+			ownKey, kerr := m.personalProfileUsesOwnKey(ctx, mc.Tenant, prof)
+			if kerr != nil {
+				return kerr
+			}
+			if ownKey {
+				return nil
+			}
+			// Defense in depth: a personal profile pointing at an organization key falls
+			// through to the ProviderRecordRef key rule below.
+		}
+		if prof.ProviderRecordRef != "" {
+			// A key nobody owns: open when shared (Engineer/Business; MayUse still enforces
+			// any per-key/profile/tool bindings), otherwise administrators and explicit assignees.
 			if shared, err := m.recordShared(ctx, mc.Tenant, prof.ProviderRecordRef); err != nil {
 				return err
 			} else if shared {
@@ -349,14 +452,25 @@ func (m *Module) ownerAccess(ctx context.Context, mc api.ModuleContext, adminMet
 			if err := m.assignedProfile(ctx, mc, prof); !errors.Is(err, ErrProfileNotAssigned) {
 				return err // nil: assigned; anything else: the read failed, and says so
 			}
+			if m.rt.ProfileAccess != nil {
+				if err := m.grantedKey(ctx, mc, prof.ProviderRecordRef); !errors.Is(err, ErrProfileNotAssigned) {
+					return err
+				}
+			}
+			return m.ownerlessKeyRefusal()
+		}
+		if prof.SharedProvider && prof.AuthSource != AuthSourceAccountHome {
+			if m.sharedProvidersEdition() == nil || isAdmin() {
+				return nil
+			}
+			if err := m.assignedProfile(ctx, mc, prof); !errors.Is(err, ErrProfileNotAssigned) {
+				return err
+			}
 			return m.ownerlessKeyRefusal()
 		}
 		if prof.AuthSource != AuthSourceAccountHome {
-			// Runs on no key and on nobody's login: nothing of anyone's to keep below Business.
-			if !granted() || isAdmin() {
-				return nil
-			}
-			return m.grantedProvider(ctx, mc, prof)
+			// Runs on no key and on nobody's login: open (MayUse still enforces any binding).
+			return nil
 		}
 		countOnce.Do(func() {
 			if m.ActiveUserCount != nil {
@@ -389,7 +503,7 @@ func (m *Module) assignedProfile(ctx context.Context, mc api.ModuleContext, prof
 			return nil
 		}
 	}
-	return ErrProfileNotAssigned
+	return m.profileNotAssignedErr()
 }
 
 // accountMetadataAccess is ownerAccess for the account routes: a person's own login (the
@@ -402,54 +516,19 @@ func (m *Module) accountMetadataAccess(ctx context.Context, mc api.ModuleContext
 	return m.ownerAccess(ctx, mc, true)
 }
 
-// grantedProvider is the Business rule for a provider no person owns, asked of a caller who
-// does not administer profiles: it was assigned to someone, on the profile or on the key the
-// profile runs on, and the key's own assignment and forbids do not leave the caller out. The
-// callers pair it with callerMayUse, which refuses everyone the profile's and the tool's
-// assignments do not name. A provider nobody was assigned reaches nobody but its
-// administrators, and an assignment that cannot be read grants nothing: it is an internal
-// failure, said as one (503), never «not assigned».
-func (m *Module) grantedProvider(ctx context.Context, mc api.ModuleContext, prof ProviderProfile) error {
-	if m.rt.ProfileAccess == nil {
-		return ErrProfileNotAssigned
+// grantedKey checks that the caller was assigned key itself and that the key's own bindings do
+// not refuse them. An unreadable assignment is a 503, never "not assigned".
+func (m *Module) grantedKey(ctx context.Context, mc api.ModuleContext, key string) error {
+	assigned, err := m.rt.ProfileAccess.Assigned(ctx, mc.Tenant, mc.Principal, key)
+	if err == nil && assigned {
+		assigned, err = m.rt.ProfileAccess.MayUse(ctx, mc.Tenant, mc.Principal, key, "")
 	}
-	assigned, err := m.rt.ProfileAccess.Assigned(ctx, mc.Tenant, mc.Principal, prof.Ref)
 	if err != nil {
 		m.assignmentUnread(ctx, err)
 		return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
 	}
-	key := strings.TrimSpace(prof.ProviderRecordRef)
-	if key == "" {
-		if assigned {
-			return nil
-		}
-		return ErrProfileNotAssigned
-	}
-	return m.grantedKey(ctx, mc, key, assigned)
-}
-
-// grantedKey is grantedProvider for the key: viaProfile reports that a profile on the key was
-// assigned to someone; otherwise the key itself must have been. Either way the key's own
-// assignment and forbids are asked of the caller. An assignment that cannot be read is the
-// 503 it is, as in grantedProvider.
-func (m *Module) grantedKey(ctx context.Context, mc api.ModuleContext, key string, viaProfile bool) error {
-	if !viaProfile {
-		assigned, err := m.rt.ProfileAccess.Assigned(ctx, mc.Tenant, mc.Principal, key)
-		if err != nil {
-			m.assignmentUnread(ctx, err)
-			return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
-		}
-		if !assigned {
-			return ErrProfileNotAssigned
-		}
-	}
-	ok, err := m.rt.ProfileAccess.MayUse(ctx, mc.Tenant, mc.Principal, key, "")
-	if err != nil {
-		m.assignmentUnread(ctx, err)
-		return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
-	}
-	if !ok {
-		return ErrProfileNotAssigned
+	if !assigned {
+		return m.profileNotAssignedErr()
 	}
 	return nil
 }
@@ -627,7 +706,8 @@ var contentRunRoutes = map[string]bool{
 // route that acts on the run (sessions:run:write, sessions:stop:write, sessions:git:write,
 // sessions:run:admin) also asks refuseAnotherPersonsRun: a session on a person's own login
 // is acted on by that person only, an administrator under oversight included. The engine
-// has already answered an unknown or concealed run with its 404.
+// has already answered an unknown or concealed run with its 404. A route that reaches the
+// folder of the session also asks what the caller may do in it now (folderActs).
 type ownedRunRoutes struct {
 	api.RouteRegistrar
 	m *Module
@@ -644,6 +724,7 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 		// is. The ports a session's tools listen on (GET /runs/{ref}/preview) are what runs
 		// inside it, not what it is.
 		overseen := perm == permRunRead && !notOverseenRoutes[method+" "+pattern] || perm == permRunStop
+		changesFolder, reachesFolder := folderActs[method+" "+pattern]
 		h = func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 			rec, err := o.m.loadRun(r.Context(), mc.Tenant, chi.URLParam(r, param))
 			if err == nil {
@@ -672,6 +753,9 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 					action = auditRunOversightAct
 				}
 				err = recordRunOversight(r.Context(), mc, action, method+" "+pattern, rec)
+			}
+			if err == nil && reachesFolder {
+				err = o.m.refuseActInLostFolder(r.Context(), mc, rec, changesFolder)
 			}
 			if err != nil {
 				if method == http.MethodPost && pattern == "/runs/{ref}/interrupt" {
@@ -722,6 +806,17 @@ func (m *Module) requireProfileAccess(ctx context.Context, mc api.ModuleContext,
 	return err
 }
 
+// readableProfile is requireProfileAccess for the routes that only read one profile (itself, its
+// models, its launch readiness, the tool programs seen for it), and returns the context they read
+// it with. A profile assigned to a person's department is the organization's, so the Scope of a
+// person confined to that department holds no row of it: the read uses the engine's authority, as
+// the preview and the launch that name the same profile do (launchConfig), after the owner and
+// assignment rules above admit the person. What those rules refuse stays not found.
+func (m *Module) readableProfile(ctx context.Context, mc api.ModuleContext, ref string) (context.Context, error) {
+	ctx = launchConfig(ctx)
+	return ctx, m.requireProfileAccess(ctx, mc, ref)
+}
+
 // authorizedProfile is requireProfileAccess returning the profile its decision read, so that
 // a write can recheck in its own transaction that the owner it was admitted on still holds.
 // found is false when the reference has nothing to hide and the route answers as it always did.
@@ -737,8 +832,7 @@ func (m *Module) authorizedProfile(ctx context.Context, mc api.ModuleContext, re
 	// key's profile nobody gave them do not exist for the caller (ownerAccess); then the
 	// assignment rule. A read that failed is not a refusal: it answers as the failure it is.
 	if err := m.ownerAccess(ctx, mc, false)(prof); err != nil {
-		var edition *api.EditionRequiredError
-		if errors.Is(err, ErrProfileNotAssigned) || errors.As(err, &edition) {
+		if notTheirs(err) {
 			return ProviderProfile{}, false, ErrProfileNotFound
 		}
 		return ProviderProfile{}, false, err
@@ -802,10 +896,19 @@ func (m *Module) mayListAccount(ctx context.Context, mc api.ModuleContext) func(
 func (m *Module) listProfilesBy(ctx context.Context, mc api.ModuleContext, allow func(ProviderProfile) error) func(ProviderProfile) error {
 	return func(p ProviderProfile) error {
 		if err := allow(p); err != nil {
+			var edition *api.EditionRequiredError
+			if errors.As(err, &edition) {
+				return ErrProfileNotAssigned
+			}
 			return err
 		}
 		if p.OwnerRef == "" {
-			return m.callerMayUse(ctx, mc.Tenant, mc.Principal, p.Ref, p.Driver)
+			err := m.callerMayUse(ctx, mc.Tenant, mc.Principal, p.Ref, p.Driver)
+			var edition *api.EditionRequiredError
+			if errors.As(err, &edition) {
+				return ErrProfileNotAssigned
+			}
+			return err
 		}
 		return nil
 	}
@@ -831,7 +934,7 @@ func (m *Module) ownToolMayUse(ctx context.Context, tenant model.TenantID, princ
 		return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
 	}
 	if !ok {
-		return ErrProfileNotAssigned
+		return m.profileNotAssignedErr()
 	}
 	return nil
 }
@@ -869,7 +972,16 @@ func (m *Module) requireNamedTool(ctx context.Context, mc api.ModuleContext, dri
 func (m *Module) visibleOrOwnKey(read, own context.Context, mc api.ModuleContext, tools []ToolReadiness) ([]ToolReadiness, error) {
 	out := make([]ToolReadiness, 0, len(tools))
 	for _, t := range tools {
-		err := m.callerMayUse(read, mc.Tenant, mc.Principal, "", t.Driver)
+		var err error
+		if t.Reason == ResolveOwnLogin {
+			// The server's default tool login is judged by the tool login's own assignment
+			// (never by the caller holding an own API key): otherwise a non-admin with an
+			// own API key would be handed the administrator's own_login readiness and usage
+			// windows instead of their own key.
+			err = m.checkProviderAssignment(read, mc.Tenant, mc.Principal, ProviderProfile{}, t.Driver)
+		} else {
+			err = m.callerMayUse(read, mc.Tenant, mc.Principal, "", t.Driver)
+		}
 		if err == nil {
 			out = append(out, t)
 			continue
@@ -912,14 +1024,15 @@ func visibleTo[T any](ctx context.Context, m *Module, mc api.ModuleContext, item
 	return visibleBy(items, mayUseEntry(ctx, m, mc, key))
 }
 
-// visibleBy keeps the entries allow does not refuse as unassigned; any other error fails the listing.
+// visibleBy keeps the entries allow does not refuse as somebody else's (notTheirs); any other error
+// fails the listing.
 func visibleBy[T any](items []T, allow func(T) error) ([]T, error) {
 	out := make([]T, 0, len(items))
 	for _, item := range items {
 		err := allow(item)
 		if err == nil {
 			out = append(out, item)
-		} else if !errors.Is(err, ErrProfileNotAssigned) {
+		} else if !notTheirs(err) {
 			return nil, err
 		}
 	}
@@ -991,17 +1104,34 @@ func (m *Module) requireRecordAccess(ctx context.Context, mc api.ModuleContext, 
 		// Its owner: ownedRecordRefuses let them through.
 		return nil
 	}
-	if m.providersGranted(ctx, mc.Tenant) {
-		return m.requireGrantedRecord(ctx, mc, recordRef)
+	// listed: the key's own assignments, when it has any, admit the caller. Someone they leave
+	// out still reaches the key through a profile on it they were assigned (keyAdmits, below).
+	listed := true
+	if m.rt.ProfileAccess != nil {
+		var kerr error
+		listed, kerr = m.rt.ProfileAccess.MayUse(ctx, mc.Tenant, mc.Principal, recordRef, "")
+		if kerr != nil {
+			m.assignmentUnread(ctx, kerr)
+			return &runErr{http.StatusServiceUnavailable, "provider profile assignment could not be read"}
+		}
 	}
 	shared, err := m.recordShared(ctx, mc.Tenant, recordRef)
 	if err != nil {
 		return err
 	}
-	// An organization key: a live profile on it the caller may use (an administrator's, an
-	// assignee's, or any on a shared key) makes it theirs; an assignment that keeps every
-	// profile on it from the caller keeps the key too, an administrator included; with
-	// neither, it is everyone's once shared and its administrators' until then.
+	// Shared, and no binding on the key leaves the caller out: open. A binding on one tool
+	// or profile limits that tool or profile, not the key.
+	if shared && listed {
+		return nil
+	}
+	// Otherwise: its assignees', whoever may use a live profile on it, and its administrators'.
+	if m.rt.ProfileAccess != nil && listed {
+		if err := m.grantedKey(ctx, mc, recordRef); err == nil {
+			return nil
+		} else if !errors.Is(err, ErrProfileNotAssigned) {
+			return err
+		}
+	}
 	allow := m.ownerAccess(ctx, mc, false)
 	var usable, denied bool
 	err = m.eachProfileOnRecord(ctx, mc.Tenant, recordRef, true, func(p ProviderProfile) (bool, error) {
@@ -1022,12 +1152,12 @@ func (m *Module) requireRecordAccess(ctx context.Context, mc api.ModuleContext, 
 		return err
 	case usable:
 		return nil
-	case denied:
-		return ErrProfileNotAssigned
-	case shared || m.mayAdministerProviders(ctx, mc):
+	case denied, !listed:
+		return m.profileNotAssignedErr()
+	case m.mayAdministerProviders(ctx, mc):
 		return nil
 	}
-	return ErrProfileNotAssigned
+	return m.profileNotAssignedErr()
 }
 
 // mayAdministerProviders reports whether the caller holds the tenant-wide
@@ -1046,48 +1176,6 @@ func (m *Module) mayAdministerProviders(ctx context.Context, mc api.ModuleContex
 		return mc.Admission(ctx, q)
 	}
 	return m.WorkAuthorizer != nil && m.WorkAuthorizer.Authorize(ctx, q).Allow
-}
-
-// requireGrantedRecord is requireRecordAccess under the Business rule (providersGranted): a key
-// no person owns is its profile administrators' and the people it was granted to, on the key
-// itself (grantedKey) or through a live profile on it the caller may launch (askProfileAccess).
-// A key nobody was assigned, with or without profiles, reaches nobody else.
-func (m *Module) requireGrantedRecord(ctx context.Context, mc api.ModuleContext, recordRef string) error {
-	account, person, err := m.recordOwners(ctx, mc.Tenant, recordRef)
-	if err != nil {
-		return err
-	}
-	// A person's own key is theirs (ownedRecordRefuses already refused everyone else).
-	if account != "" || person != "" || m.mayAdministerProfiles(ctx, mc) {
-		return nil
-	}
-	switch err := m.grantedKey(ctx, mc, recordRef, false); {
-	case err == nil:
-		return nil
-	case !errors.Is(err, ErrProfileNotAssigned):
-		// The key's assignment could not be read: the failure, never «not assigned».
-		return err
-	}
-	ask := m.askProfileAccess(ctx, mc.Tenant, mc.Principal)
-	var usable bool
-	err = m.eachProfileOnRecord(ctx, mc.Tenant, recordRef, false, func(p ProviderProfile) (bool, error) {
-		switch err := ask(p); {
-		case err == nil:
-			usable = true
-			return true, nil
-		case errors.Is(err, ErrProfileNotAssigned):
-			return false, nil
-		default:
-			return false, err
-		}
-	})
-	if err != nil {
-		return err
-	}
-	if !usable {
-		return ErrProfileNotAssigned
-	}
-	return nil
 }
 
 // addressedRecord is the record a route acts on for the caller. A record the caller may use no
@@ -1112,6 +1200,94 @@ func (m *Module) MayUseProviderRecord(ctx context.Context, tenant model.TenantID
 	return err == nil, err
 }
 
+// dropProfilelessOrgKeysForNonWriters clears readiness on profileless organization keys for
+// callers who cannot create profiles (department-confined users whose sessions:profile:write
+// is stripped, and viewers), so readiness never advertises a key they cannot launch on or
+// discloses its name/ref. If the caller has an active prepared profile on the key for the
+// driver, readiness stays intact; otherwise it falls back to nothing-to-run-on (so withOwnKeys
+// can still offer the caller's own key, and withUsableKey omits it if none exists).
+func (m *Module) dropProfilelessOrgKeysForNonWriters(read, callerCtx context.Context, mc api.ModuleContext, tools []ToolReadiness) ([]ToolReadiness, error) {
+	if m.mayMaterializeOrgProfile(callerCtx, mc) {
+		return tools, nil
+	}
+	allow := m.ownerAccess(read, mc, false)
+	out := make([]ToolReadiness, len(tools))
+	copy(out, tools)
+	for i, t := range out {
+		if !t.Ready || t.Provider == nil || t.Provider.OwnerRef != "" {
+			continue
+		}
+		hasPrepared := false
+		err := m.eachProfileOnRecord(read, mc.Tenant, t.Provider.Ref, false, func(p ProviderProfile) (bool, error) {
+			if p.State != ProfileActive || p.Driver != t.Driver {
+				return false, nil
+			}
+			if aerr := allow(p); aerr != nil {
+				var edition *api.EditionRequiredError
+				if errors.Is(aerr, ErrProfileNotAssigned) || errors.As(aerr, &edition) {
+					return false, nil
+				}
+				return false, aerr
+			}
+			if cerr := m.callerMayUse(read, mc.Tenant, mc.Principal, p.Ref, p.Driver); cerr != nil {
+				var edition *api.EditionRequiredError
+				if errors.Is(cerr, ErrProfileNotAssigned) || errors.As(cerr, &edition) {
+					return false, nil
+				}
+				return false, cerr
+			}
+			hasPrepared = true
+			return true, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !hasPrepared {
+			out[i] = ToolReadiness{
+				Driver:         t.Driver,
+				Code:           resolveCodeNothingToRunOn,
+				providerDenied: true,
+			}
+		}
+	}
+	return out, nil
+}
+
+// hasInaccessibleOrgKeyForDriver reports whether at least one active, driver-compatible
+// ownerless organization provider key exists in the tenant that mc was refused access to.
+func (m *Module) hasInaccessibleOrgKeyForDriver(ctx context.Context, mc api.ModuleContext, driverIn string) (bool, error) {
+	if m.Data == nil {
+		return false, nil
+	}
+	driver, _, err := resolveDriver(driverIn)
+	if err != nil {
+		return false, nil
+	}
+	records, _, err := m.ListProviderRecords(ctx, mc.Tenant, ProviderRecordActive, "",
+		model.Query{Limit: 500, Sort: []model.Sort{{Column: model.ColCreatedAt}}})
+	if err != nil {
+		return false, err
+	}
+	for _, rec := range records {
+		if rec.State != ProviderRecordActive || rec.OwnerAccountRef != "" || rec.OwnerRef != "" {
+			continue
+		}
+		if !recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) || resolveSkips(driver, rec.Kind) {
+			continue
+		}
+		rerr := m.requireRecordAccess(ctx, mc, rec.Ref)
+		if rerr == nil {
+			continue
+		}
+		var edition *api.EditionRequiredError
+		if errors.Is(rerr, ErrProfileNotAssigned) || errors.As(rerr, &edition) {
+			return true, nil
+		}
+		return false, rerr
+	}
+	return false, nil
+}
+
 // withUsableKey keeps the tools whose readiness the caller may be told. A tool that would run
 // on a key (not on its own login) is shown to who may use a profile on that key, as the preview
 // shows it: the answer names the key, its default model and its model list.
@@ -1133,11 +1309,14 @@ func (m *Module) withUsableKey(ctx context.Context, mc api.ModuleContext, tools 
 	return out, nil
 }
 
-// withOwnKeys answers, for a tool the tenant's rule has nothing to run on, the key the caller
-// added that runs it: the caller's own readiness, never anyone else's (ownKeyOf).
+// withOwnKeys names the key the caller added wherever a start that names no profile runs on it,
+// so what the readiness says and what the start does agree: the launch decision takes a key of
+// the caller's before any of the organization's (decideLaunchAs). That is a tool the tenant's
+// rule has nothing to run on, and one it would run on a key of the organization's, ready or
+// refused by its provider. It is the caller's own readiness, never anyone else's (ownKeyOf).
 func (m *Module) withOwnKeys(ctx context.Context, mc api.ModuleContext, tools []ToolReadiness) ([]ToolReadiness, error) {
 	for i, t := range tools {
-		if t.Ready || t.Code != resolveCodeNothingToRunOn {
+		if t.Reason != ResolveAPIKey && t.Code != resolveCodeNothingToRunOn {
 			continue
 		}
 		own, ok, err := m.ownKeyOf(ctx, mc, t.Driver)
@@ -1188,31 +1367,44 @@ func (m *Module) requireRecordShare(ctx context.Context, mc api.ModuleContext, r
 			return err
 		}
 		if account == "" && person == "" && !m.mayAdministerProviders(ctx, mc) {
-			if m.providersGranted(ctx, mc.Tenant) {
-				// Under Business a new profile is open to nobody until assigned, so
-				// binding it to a key granted to the caller widens nothing.
-				return m.requireRecordAccess(ctx, mc, recordRef)
-			}
-			// Everyone's once shared; otherwise the administrators give it.
+			// Everyone's once shared (unless a key-level binding limits it below), or if
+			// explicitly assigned at key level; otherwise administrators only.
 			shared, err := m.recordShared(ctx, mc.Tenant, recordRef)
 			if err != nil {
 				return err
 			}
 			if !shared {
-				return ErrProfileNotAssigned
+				if m.rt.ProfileAccess != nil {
+					if gerr := m.grantedKey(ctx, mc, recordRef); gerr == nil {
+						return nil
+					} else if !errors.Is(gerr, ErrProfileNotAssigned) {
+						return gerr
+					}
+				}
+				return m.profileNotAssignedErr()
 			}
 		}
 	}
 	if m.rt.ProfileAccess == nil || recordRef == "" || recordRef == current {
 		return nil
 	}
-	// Under the Business rule a new profile is open to nobody until it is assigned, so making
-	// one on a key widens nothing: the caller has only to reach the key.
-	if m.providersGranted(ctx, mc.Tenant) {
-		return m.requireRecordAccess(ctx, mc, recordRef)
+	keyLimited, err := m.callerLimited(ctx, mc.Tenant, mc.Principal, recordRef, "")
+	if err != nil {
+		return err
+	}
+	if keyLimited {
+		if m.mayAdministerProfiles(ctx, mc) {
+			return nil
+		}
+		// If the caller holds a key-level grant, they may reuse/resolve on the key unless
+		// they are trying to widen access; non-admins without a key-level grant are refused.
+		if gerr := m.grantedKey(ctx, mc, recordRef); gerr == nil {
+			return nil
+		}
+		return errKeyLimited
 	}
 	var limited bool
-	err := m.eachProfileOnRecord(ctx, mc.Tenant, recordRef, true, func(p ProviderProfile) (bool, error) {
+	err = m.eachProfileOnRecord(ctx, mc.Tenant, recordRef, true, func(p ProviderProfile) (bool, error) {
 		var err error
 		limited, err = m.callerLimited(ctx, mc.Tenant, mc.Principal, p.Ref, p.Driver)
 		return limited, err
@@ -1366,6 +1558,22 @@ func (m *Module) decideLaunchAs(ctx, callerCtx context.Context, mc api.ModuleCon
 		}
 		return m.ownKeyForCaller(ctx, mc, driverIn)
 	}
+	// What the caller holds themselves, before anything of the organization's is refused to them:
+	// their signed-in account of the tool, else a key they added (the tenant's rule never chooses
+	// a person's key, pickRecord). signIn keeps «sign in to your own account» for when nothing
+	// else answers.
+	var signIn error
+	ownDefault := func() (ResolvedProfile, bool, error) {
+		own, ok, err := m.ownLoginForCaller(ctx, mc, driverIn)
+		var coded *codedRunErr
+		if ok && errors.As(err, &coded) && coded.code == resolveCodeSignInRequired {
+			signIn, ok = err, false
+		}
+		if ok {
+			return own, true, err
+		}
+		return ownKey()
+	}
 	// The engine's key a person adopted is their own choice for the tool: their default
 	// launch runs there, and nobody else's resolution ever reaches it (pickRecord).
 	if err := m.requireNamedTool(ctx, mc, driverIn); err != nil {
@@ -1385,19 +1593,16 @@ func (m *Module) decideLaunchAs(ctx, callerCtx context.Context, mc api.ModuleCon
 		if refusal := m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err); refusal != err {
 			return ResolvedProfile{}, refusal
 		}
-		own, ok, ownErr := m.ownLoginForCaller(ctx, mc, driverIn)
-		var coded *codedRunErr
-		if ok && (ownErr == nil || !errors.As(ownErr, &coded) || coded.code != resolveCodeSignInRequired) {
+		if own, ok, ownErr := ownDefault(); ok || ownErr != nil {
 			return own, ownErr
 		}
-		// No account of their own: a key they added runs the tool, as where the organization's
-		// login is theirs (below). Without this the person who added a working key was told to
-		// sign in, and their key ran only once an account of the tool happened to exist.
-		if key, keyOK, keyErr := ownKey(); keyOK || keyErr != nil {
-			return key, keyErr
+		if denied, derr := m.hasInaccessibleOrgKeyForDriver(ctx, mc, driverIn); derr != nil {
+			return ResolvedProfile{}, derr
+		} else if denied {
+			return ResolvedProfile{}, m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err)
 		}
-		if ok {
-			return own, ownErr
+		if signIn != nil {
+			return ResolvedProfile{}, signIn
 		}
 		return ResolvedProfile{}, err
 	}
@@ -1409,48 +1614,44 @@ func (m *Module) decideLaunchAs(ctx, callerCtx context.Context, mc api.ModuleCon
 		}
 		return ResolvedProfile{Profile: prof, Reason: ResolveAccount}, nil
 	}
-	{
-		if err := m.requireNamedTool(ctx, mc, driverIn); err != nil {
-			return ResolvedProfile{}, err
-		}
-		preview, err := m.PreviewProfileFor(ctx, mc, driverIn)
-		var coded *codedRunErr
-		switch {
-		case errors.Is(err, ErrProfileNotFound), err != nil && errors.As(err, &coded) && coded.code == resolveCodeNothingToRunOn:
-			// Nothing of the organisation's to ask a share of (its login is not the
-			// caller's, or there is none): the caller's own login answers below
-			// (ownLoginForCaller), or the rule's own refusal does.
-		case errors.Is(err, ErrProfileNotAssigned):
-			// Every compatible organization key was refused to this caller; the caller's own
-			// key answers first, else the refusal.
-			if key, keyOK, keyErr := ownKey(); keyOK || keyErr != nil {
-				return key, keyErr
-			}
-			return ResolvedProfile{}, m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err)
-		case err != nil:
-			return ResolvedProfile{}, err
-		case preview.Provider != nil:
-			if preview.Profile.Ref == "" {
-				err = m.requireRecordShare(ctx, mc, preview.Provider.Ref, "", preview.Provider.OwnerRef)
-			} else {
-				err = m.requireRecordAccess(ctx, mc, preview.Provider.Ref)
-			}
-			if err != nil {
-				return ResolvedProfile{}, m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err)
-			}
-		}
-	}
-	own, ok, err := m.ownLoginForCaller(ctx, mc, driverIn)
+	// refused is why nothing of the organization's is the caller's: said (403) only once their
+	// own account and key have not answered.
+	var refused error
+	preview, err := m.PreviewProfileFor(ctx, mc, driverIn)
 	var coded *codedRunErr
-	if ok && (err == nil || !errors.As(err, &coded) || coded.code != resolveCodeSignInRequired) {
+	switch {
+	case errors.Is(err, ErrProfileNotAssigned):
+		refused = err
+	case errors.Is(err, ErrProfileNotFound), errors.As(err, &coded) && coded.code == resolveCodeNothingToRunOn:
+		denied, derr := m.hasInaccessibleOrgKeyForDriver(ctx, mc, driverIn)
+		if derr != nil {
+			return ResolvedProfile{}, derr
+		}
+		if denied {
+			refused = m.profileNotAssignedErr()
+		}
+	case err != nil:
+		return ResolvedProfile{}, err
+	case preview.Provider != nil:
+		if preview.Profile.Ref == "" {
+			// A new profile would be made on the key: only on one that is shared or assigned
+			// to the caller, never on an unshared one of the administrators'.
+			err = m.requireRecordShare(ctx, mc, preview.Provider.Ref, "", preview.Provider.OwnerRef)
+		} else {
+			err = m.requireRecordAccess(ctx, mc, preview.Provider.Ref)
+		}
+		if err != nil && !errors.Is(err, ErrProfileNotAssigned) && !errors.Is(err, errKeyLimited) {
+			return ResolvedProfile{}, m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err)
+		}
+		refused = err
+	}
+	if own, ok, err := ownDefault(); ok || err != nil {
 		return own, err
 	}
-	// The keys the caller added are their own default where they have no signed-in account of
-	// the tool: the tenant's rule never chooses a person's key (pickRecord).
-	if key, keyOK, keyErr := ownKey(); keyOK || keyErr != nil {
-		return key, keyErr
+	if refused != nil {
+		return ResolvedProfile{}, m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, refused)
 	}
-	if ok {
+	if signIn != nil {
 		// No account and no key of their own. Where the server's default would run on a key
 		// nobody owns that nobody shared, and the edition holds no organization keys, the
 		// answer is that key's (ownerlessKeyRefusal): it names the edition and the way to their
@@ -1461,15 +1662,7 @@ func (m *Module) decideLaunchAs(ctx, callerCtx context.Context, mc api.ModuleCon
 				return ResolvedProfile{}, refusal
 			}
 		}
-		return own, err
-	}
-	// Below Business, the rule may pick an unshared key nobody owns, which is its
-	// administrators': making a profile on it for anyone else would give it away, so only they
-	// make one. Under Business, requireRecordShare above already verified the caller's grant.
-	if !m.mayAdministerProviders(ctx, mc) && !m.providersGranted(ctx, mc.Tenant) {
-		if preview, perr := m.PreviewProfileFor(ctx, mc, driverIn); perr == nil && preview.Provider != nil && preview.Profile.Ref == "" && !preview.Provider.Shared {
-			return ResolvedProfile{}, m.ownerlessKeyRefusal()
-		}
+		return ResolvedProfile{}, signIn
 	}
 	var got ResolvedProfile
 	if mode == launchPreview {
@@ -1528,10 +1721,10 @@ func (m *Module) callerWithoutSetUp(ctx context.Context, mc api.ModuleContext, d
 		}
 	}
 	if !ownsAccounts {
-		// A caller who may not make an account of their own either (a viewer, a person placed
-		// in a department, a custom role that reads profiles) is told the one refusal they
+		// A caller who may not make an account of their own either (a viewer, a custom role
+		// that reads profiles, a person an authored rule refuses it) is told the one refusal they
 		// were always told: nothing here is theirs to start on, whatever anyone else holds.
-		return ResolvedProfile{}, ErrProfileNotAssigned
+		return ResolvedProfile{}, m.profileNotAssignedErr()
 	}
 	return ResolvedProfile{}, nothingToStartOn(driver)
 }
@@ -1572,9 +1765,9 @@ func (m *Module) ownLoginForCaller(ctx context.Context, mc api.ModuleContext, dr
 	switch {
 	case err == nil && preview.Reason == ResolveAPIKey:
 		return ResolvedProfile{}, false, nil
-	case errors.Is(err, ErrProfileNotFound):
-		// The organisation's login of the tool exists and the preview refused it to the
-		// caller (findChosenProfile): it is asked below as a login the caller was not given.
+	case errors.Is(err, ErrProfileNotFound), errors.Is(err, ErrProfileNotAssigned):
+		// The organization's login or keys were refused to the caller: ask below for the
+		// caller's own signed-in account.
 		preview = ResolvedProfile{}
 	case err != nil && (!errors.As(err, &coded) || coded.code != resolveCodeNothingToRunOn):
 		return ResolvedProfile{}, false, nil

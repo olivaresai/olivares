@@ -7,6 +7,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -303,7 +304,7 @@ func verifyAccessEvidenceStartShape(
 
 	if shape.Directory == accessEvidenceFamilyExact {
 		if err := verifyCoreDirectoryRelationsExact(ctx, tx, dia, descs); err != nil {
-			return fmt.Errorf("%w: start class %q requires the exact directory contract: %v",
+			return fmt.Errorf("%w: start class %q requires the exact directory contract: %w",
 				ErrGuardManifestNoEdge, class, err)
 		}
 	}
@@ -313,7 +314,7 @@ func verifyAccessEvidenceStartShape(
 			return oerr
 		}
 		if err := verifyAccessEvidenceRelationsInTx(ctx, tx, dia, ordered); err != nil {
-			return fmt.Errorf("%w: start class %q requires the exact access-evidence contract: %v",
+			return fmt.Errorf("%w: start class %q requires the exact access-evidence contract: %w",
 				ErrGuardManifestNoEdge, class, err)
 		}
 	}
@@ -753,6 +754,7 @@ func selectGuardEditionStanding(
 	graph guardEditionGraph,
 ) (int64, guardEditionHistory, error) {
 	var attempts []string
+	var causes []error
 	for _, epoch := range graph.epochsDescending() {
 		if epoch < 2 {
 			continue
@@ -761,6 +763,7 @@ func selectGuardEditionStanding(
 		history, err := verifyGuardEditionHistory(ctx, q, dia, node.Manifest)
 		if err != nil {
 			attempts = append(attempts, fmt.Sprintf("epoch %d: %v", epoch, err))
+			causes = append(causes, err)
 			continue
 		}
 		standing := epoch
@@ -769,9 +772,13 @@ func selectGuardEditionStanding(
 		}
 		return standing, history, nil
 	}
-	return 0, guardEditionHistory{}, fmt.Errorf(
+	summary := fmt.Errorf(
 		"%w: the guard history matches no compiled edition of this binary (%s)",
 		ErrGuardManifestNoEdge, strings.Join(attempts, "; "))
+	if len(causes) == 0 {
+		return 0, guardEditionHistory{}, summary
+	}
+	return 0, guardEditionHistory{}, errors.Join(append([]error{summary}, causes...)...)
 }
 
 // guardControlPlaneRelationsPresent reports whether all three control-plane relations

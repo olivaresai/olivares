@@ -5,8 +5,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -14,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
@@ -54,6 +58,8 @@ func (h *harness) login(t *testing.T, email, password string) string {
 	return login.Token
 }
 
+// excludedIn reports whether the store in dir keeps the erased person out: excluded from the tenant,
+// and out of their account. Every ledger must still verify there.
 func excludedIn(t *testing.T, dir string, tenant model.TenantID, user model.ID) bool {
 	t.Helper()
 	prepareCompositionTestBoot(t)
@@ -79,7 +85,26 @@ func excludedIn(t *testing.T, dir string, tenant model.TenantID, user model.ID) 
 			t.Fatalf("verify chain of %s: %v", id, err)
 		}
 	}
-	return excluded
+	return excluded && auth.AccountErased(storedUser(t, eng.store, user))
+}
+
+// readableInStore fails the test when words can be read in the store's files in dir, wherever in
+// them they are: that is what a person who can read the data directory sees.
+func readableInStore(t *testing.T, dir, words string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "olivares.db*"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no store file in %s: %v", dir, err)
+	}
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(bytes.ToLower(raw), []byte(strings.ToLower(words))); n > 0 {
+			t.Errorf("%s still holds %q %d time(s)", filepath.Base(file), words, n)
+		}
+	}
 }
 
 // erasedEstate is a data dir whose tenant member was erased after bundle was taken.
@@ -183,11 +208,13 @@ func TestDRRestoreReappliesAnErasureTheBackupPredates(t *testing.T) {
 			if !strings.Contains(out, "erasure replay: 1 reapplied, 0 already in the backup") {
 				t.Errorf("the restore report does not say the erasure was reapplied:\n%s", out)
 			}
-			if !excludedIn(t, e.dir, e.tenant, e.subject) {
-				t.Fatal("the erased subject came back with the restore")
-			}
 			if _, err := os.Stat(filepath.Join(e.dir, dr.ErasureReplayMarker)); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("the replay marker is still there after a complete replay: %v", err)
+			}
+			// The bundle holds the person's row; the store the restore leaves holds none of it.
+			readableInStore(t, e.dir, "maria@replay.test")
+			if !excludedIn(t, e.dir, e.tenant, e.subject) {
+				t.Fatal("the erased subject came back with the restore")
 			}
 		})
 	}
@@ -210,8 +237,28 @@ func TestServeBootReappliesAnErasureAfterAConsoleRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := dr.CopyFile(e.beforeErasure, filepath.Join(e.dir, "olivares.db")); err != nil {
+	restored := filepath.Join(e.dir, "olivares.db")
+	if err := dr.CopyFile(e.beforeErasure, restored); err != nil {
 		t.Fatal(err)
+	}
+	// Text of the person that a version before this one deleted and left in the file's free pages.
+	const leftover = "maria@replay.test told the assistant"
+	raw, err := sql.Open("sqlite", restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMaxOpenConns(1)
+	tamperExec(t, raw, "PRAGMA secure_delete = OFF")
+	tamperExec(t, raw, "CREATE TABLE deleted_before (words TEXT)")
+	for i := range 200 {
+		tamperExec(t, raw, "INSERT INTO deleted_before VALUES (?)", strings.Repeat(fmt.Sprintf("%s, part %d. ", leftover, i), 40))
+	}
+	tamperExec(t, raw, "DROP TABLE deleted_before")
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if before, err := os.ReadFile(restored); err != nil || !bytes.Contains(before, []byte(leftover)) {
+		t.Fatalf("the restored store does not hold the text to clear (%v): this test would prove nothing", err)
 	}
 
 	prepareCompositionTestBoot(t)
@@ -219,6 +266,8 @@ func TestServeBootReappliesAnErasureAfterAConsoleRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("serve boot after the restore: %v", err)
 	}
+	// Read while the engine runs, as its data directory is on a server.
+	readableInStore(t, e.dir, "maria@replay.test")
 	if err := eng.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -240,10 +289,8 @@ func eraseAsStored(t *testing.T, _ *harness, eng *engine, dataDir string, tenant
 	accounts := &accountEraserAdapter{log: discardLogger()}
 	accounts.use(eng.store, eng.authr)
 	refs := []string{email, "user:" + subject.String()}
-	// A tenant's erasure contains the account: its membership here goes, and its global record waits
-	// for the deployment's erasure ceremony (erasurewiring.go accountContainmentNote).
-	if out, err := accounts.EraseAccount(ctx, tenant, refs, "user:dpo", "user"); err != nil || !out.Attempted || out.Erased != 0 || !strings.Contains(out.Detail, accountContainmentNote) {
-		t.Fatalf("account leg = %+v err=%v, want the membership removed and the global record left to the ceremony", out, err)
+	if out, err := accounts.EraseAccount(ctx, tenant, refs, "user:dpo", "user"); err != nil || out.Erased != 1 || !strings.Contains(out.Detail, accountAnonymizedNote) {
+		t.Fatalf("account leg = %+v err=%v, want the account, which no other organization holds, anonymized", out, err)
 	}
 	records := complianceschema.NewRecords(nil, nil, accounts, &erasureTombstoneLog{dir: dataDir})
 	key := complianceschema.SubjectKey{ID: model.NewID(), Kind: complianceschema.ErasureSubjectUser, Ref: email, Aliases: refs[1:]}

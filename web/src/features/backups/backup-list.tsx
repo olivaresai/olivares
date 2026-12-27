@@ -34,7 +34,10 @@ export interface BackupListProps {
   /** The schedule's last restore test: which copy it checked, how and when. */
   checked?: Pick<
     DRSchedule,
-    'last_verify_bundle' | 'last_verify_status' | 'last_verify'
+    | 'last_verify_bundle'
+    | 'last_verify_status'
+    | 'last_verify_failure_reason'
+    | 'last_verify'
   >
 }
 
@@ -309,6 +312,17 @@ function CheckedCell({ checked }: { checked?: BackupListProps['checked'] }) {
         </StatusChip>
       )
     case 'failed':
+      if (checked.last_verify_failure_reason === 'unknown_content') {
+        return (
+          <StatusChip tone="warn">
+            {t('list.checkIncomplete', {
+              time: checked.last_verify
+                ? formatDateTime(checked.last_verify)
+                : '',
+            })}
+          </StatusChip>
+        )
+      }
       return <StatusChip tone="bad">{t('list.checkFailed')}</StatusChip>
     case 'running':
       return <StatusChip>{t('list.checking')}</StatusChip>

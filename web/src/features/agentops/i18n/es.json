@@ -35,7 +35,7 @@
     "hint": "Para este lanzamiento sólo se pueden seleccionar las plantillas cargadas. Una plantilla ausente puede estar más allá de esta página."
   },
   "title": "Claude Code",
-  "subtitle": "Crea, adjunta y gobierna sesiones de Claude Code — sin SSH. Cada arranque se controla; cada sesión es observable.",
+  "subtitle": "Inicia sesiones de Claude Code, únete a ellas y mira lo que hacen. Sin SSH.",
   "untitled": "Sesión sin título",
   "refresh": "Actualizar",
   "search": "Buscar sesiones…",
@@ -109,10 +109,10 @@
     "lastActivity": "Última actividad"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "Las tool-calls se controlan en línea con el PEP gobernado.",
-    "denyClosed": "sin PEP",
-    "denyClosedHint": "Sin PEP aprovisionado — toda tool-call se deniega (la sesión piensa, no actúa).",
+    "governed": "Comprobada",
+    "governedHint": "Cada llamada a una herramienta se comprueba antes de ejecutarse.",
+    "denyClosed": "Sin herramientas",
+    "denyClosedHint": "Esta sesión no tiene con qué comprobar sus llamadas a herramientas, así que se rechazan todas.",
     "recording": "REC",
     "recordingHint": "E/S puenteada anclada como evidencia firmada en el ledger.",
     "critical": "Crítica",
@@ -234,7 +234,7 @@
     "governance": "Gobernanza",
     "events": "Ciclo de vida",
     "info": "Detalles",
-    "minimalData": "Dato mínimo: no se guardan secretos, tokens, valores de env, prompts ni transcripciones — solo referencias y flags."
+    "minimalData": "Los secretos, los valores de entorno, los prompts y las transcripciones no se guardan en este registro."
   },
   "info": {
     "runRef": "Ref de run",
@@ -254,6 +254,7 @@
     "workspaceDirectoryOwn": "su propio directorio para esta sesión",
     "worktreeBranch": "Rama del worktree",
     "sourceItem": "Iniciada desde",
+    "startedBySchedule": "Iniciada por la programación",
     "created": "Creada",
     "started": "Arrancada",
     "lastActivity": "Última actividad",
@@ -303,18 +304,17 @@
     }
   },
   "gov": {
-    "title": "Postura de gobernanza",
-    "subtitle": "Qué gobierna esta sesión ahora mismo.",
-    "pep": "PEP en línea (tool-calls)",
-    "pepProvisioned": "Gobernada — toda tool-call se controla en línea",
-    "pepDenyClosed": "Deny-closed — sin PEP aprovisionado, así que toda tool-call se deniega",
-    "pepRemote": "No puenteada — la E/S remote-control la gobierna Anthropic",
+    "title": "Qué se aplica a esta sesión",
+    "pep": "Llamadas a herramientas",
+    "pepProvisioned": "Cada una se comprueba antes de ejecutarse",
+    "pepDenyClosed": "Todas rechazadas: esta sesión no tiene con qué comprobarlas",
+    "pepRemote": "No se comprueban aquí: esta sesión se maneja desde claude.ai y se aplican las reglas de Anthropic",
     "budget": "Presupuesto",
     "budgetOk": "Dentro de presupuesto al arrancar",
     "budgetHint": "El presupuesto por inferencia se aplica en el gateway.",
     "killSwitch": "Kill switch",
     "killClear": "Despejado — sin parada activa",
-    "killUnreadable": "Ilegible — se trata como no-despejado (deny-closed)",
+    "killUnreadable": "No se pudo leer, así que puede estar activado",
     "killEngaged": "ACTIVO — esta sesión está congelada",
     "killScopeEstate": "a nivel de parque",
     "killScopeAgent": "agente {{ref}}",
@@ -497,6 +497,9 @@
     "deleteRecursive": "Borrar la carpeta y todo su contenido (recursivo)",
     "created": "Creado",
     "saved": "Guardado",
+    "keptEdit": "Tienes cambios en este fichero que no se guardaron.",
+    "keptContinue": "Seguir editando",
+    "keptDiscard": "Descartar los cambios",
     "stale": "Este fichero cambió en el servidor desde que lo abriste. Tu texto sigue aquí: cópialo o vuelve a cargar la versión del servidor.",
     "staleReopen": "Este fichero no se puede guardar hasta que se vuelva a abrir. Tu texto sigue aquí: cópialo o vuelve a cargar la versión del servidor.",
     "staleGone": "Este fichero ya no está en el servidor. Tu texto sigue aquí: cópialo.",
@@ -540,7 +543,7 @@
   },
   "empty": {
     "title": "No hay sesiones de Claude Code",
-    "description": "Crea una sesión gobernada para ejecutar Claude Code desde la consola — sin SSH. Olivares lanza el proceso y controla cada tool-call."
+    "description": "Inicia una sesión para ejecutar Claude Code desde la consola. Cada una de sus llamadas a herramientas se comprueba antes de ejecutarse."
   },
   "forbidden": {
     "title": "Sin acceso",
@@ -624,7 +627,9 @@
       "homesOptionalManaged": "Con una clave de API de Proveedores, deja vacías las dos carpetas: este servidor crea las carpetas propias del perfil.",
       "missingProvider": "Elige la clave de API que usa este perfil.",
       "missingHomesOrNone": "Indica las dos carpetas o deja ambas vacías.",
-      "missingHomes": "Indica las dos carpetas. Deben existir ya en este servidor."
+      "missingHomes": "Indica las dos carpetas. Deben existir ya en este servidor.",
+      "homesMade": "Este servidor crea las carpetas del perfil. Solo un administrador de la organización puede elegir otras.",
+      "missingSource": "Elige cómo inicia sesión la herramienta."
     },
     "rename": {
       "title": "Renombrar perfil",
@@ -1146,7 +1151,10 @@
     "open": "Abrir {{name}} a tamaño completo",
     "fullSize": "La imagen adjunta a tamaño completo",
     "unavailable": "Imagen no disponible",
-    "movedOn": "cambiaste de sesión antes de guardarla"
+    "movedOn": "cambiaste de sesión antes de guardarla",
+    "addImagesOnly": "Adjuntar una imagen (conversión de documentos no disponible)",
+    "documentsUnavailable": "Los adjuntos de documentos (PDF, Office, CSV) no están disponibles en este equipo. Las imágenes siguen funcionando; pide a un administrador que instale olivares-documents o use la imagen de contenedor u Olivares AI Server.",
+    "documentsUnavailableConfinement": "Los adjuntos de documentos (PDF, Office, CSV) no están disponibles en este equipo porque el núcleo no dispone de confinamiento Landlock. Las imágenes siguen funcionando; pide a un administrador que habilite Landlock o use un núcleo Linux compatible."
   },
   "usage": {
     "fiveHour": "5 horas",

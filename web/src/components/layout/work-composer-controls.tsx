@@ -2,13 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE SMALL CONTROLS OF THE COMPOSER'S FOOTER that act on the turn: commands and skills,
-// Plan first, Stop, and bringing back a draft set aside. Each only draws and reports a press; the
-// composer owns what it does.
+// THE COMPOSER'S FIELD, and THE SMALL CONTROLS OF ITS FOOTER that act on the turn: commands
+// and skills, Plan first, Stop, and bringing back a draft set aside. Each only draws and reports
+// what the person did; the composer owns what it does.
 import { ArchiveRestore } from 'lucide-react'
+import { useLayoutEffect, type ComponentProps, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useOfWords, type DraftWords } from './work-composer-words'
+
+/** Eight rows of 24 px and the field's own padding. */
+const MAX_FIELD_PX = 8 * 24 + 16
+const allOf = (text: string) => text
+
+/** THE FIELD HOLDS THE WORDS: a key draws this again and nothing else of the composer. */
+export function ComposerField({
+  words,
+  fieldRef,
+  ...field
+}: {
+  words: DraftWords
+  fieldRef: RefObject<HTMLTextAreaElement | null>
+} & Omit<ComponentProps<'textarea'>, 'value' | 'ref'>) {
+  const text = useOfWords(words, allOf)
+  // The field grows with its text from 2 to 8 rows, then scrolls.
+  useLayoutEffect(() => {
+    const el = fieldRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_PX)}px`
+  }, [fieldRef, text])
+  return <textarea {...field} ref={fieldRef} value={text} />
+}
 
 /** A picker of the composer's footer: a flat combo, a quiet word and a chevron, its menu
  * on click; 30 px high, 44 px at phone width, where the chevron goes. Plan first is

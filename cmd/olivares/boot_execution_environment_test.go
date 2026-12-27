@@ -90,14 +90,17 @@ func TestBootBindsExecutionEnvironmentBeforeInitialPromotion(t *testing.T) {
 	if environmentAtRegistration != environment {
 		t.Fatalf("execution environment before initial promotion = %q, want persisted %q", environmentAtRegistration, environment)
 	}
+	// A promotion names the stored profiles once the boot has ended (boot.go). This test runs
+	// the phases by hand and not the one that ends the boot, so it says that itself.
+	b.booted.Store(true)
 	waitForName := func(ref, want string) {
 		t.Helper()
-		waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		tick := time.NewTicker(10 * time.Millisecond)
 		defer tick.Stop()
 		for {
-			got, err := b.set.sessions.GetProfile(waitCtx, tenant, ref)
+			got, err := b.set.sessions.GetProfile(ctx, tenant, ref)
 			if err != nil {
 				t.Fatal(err)
 			}

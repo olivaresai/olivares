@@ -1090,6 +1090,18 @@ func TestRequireValidLicenseAnswersEachState(t *testing.T) {
 		}
 	})
 
+	// A server activated with a key that lost its license was told to install a license file, which it never had.
+	t.Run("none refuses, naming the activation key's command and then the license file's", func(t *testing.T) {
+		_, err := requireValidLicense("", t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "no license installed") {
+			t.Fatalf("no license: err = %v, want the refusal", err)
+		}
+		key, file := strings.Index(err.Error(), "sudo olivares activate"), strings.Index(err.Error(), "olivares license install <file>")
+		if key < 0 || file < key {
+			t.Fatalf("%q does not name the activation key's command and then the license file's", err.Error())
+		}
+	})
+
 	t.Run("grace refuses, naming the term end and the way out", func(t *testing.T) {
 		expires := time.Now().UTC().Add(-time.Hour)
 		dir := write(t, license.Claims{

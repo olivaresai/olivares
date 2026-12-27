@@ -487,16 +487,25 @@ expect_rc 0 "a user service keeps chosen temporary folders visible" \
   /bin/sh "$root/scripts/install-service.sh" --user --root "$user_tmp_root" --init systemd \
   --binary "$user_home/.local/bin/olivares" --data-dir /tmp/user-estate
 user_unit="$user_tmp_root$user_home/.config/systemd/user/olivares.service"
-grep -Fqx 'PrivateTmp=false' "$user_unit"
-grep -Fqx 'ProtectHome=false' "$user_unit"
+grep -Fqx 'NoNewPrivileges=true' "$user_unit"
 grep -Fqx 'RestrictNamespaces=user net mnt pid ipc uts' "$user_unit"
 grep -Fqx 'SystemCallFilter=mount' "$user_unit"
-# A user service manager has no capability to give: the user unit asks for none.
-grep -Fqx 'CapabilityBoundingSet=' "$user_unit"
-grep -Fqx 'AmbientCapabilities=' "$user_unit"
-if grep -vqFx 'BindPaths=-/dev/net/tun' <(grep '^BindPaths=' "$user_unit"); then exit 1; fi
+grep -Fqx 'SystemCallFilter=seccomp' "$user_unit"
+grep -Fqx 'SystemCallErrorNumber=EPERM' "$user_unit"
+grep -Fqx 'UMask=0027' "$user_unit"
+# Offline --root staging with unknown target systemd version selects the reduced
+# user-unit profile (retaining ProtectSystem=full, ProtectHome=false, PrivateTmp=false,
+# BindPaths, DeviceAllow, RestrictNamespaces, SystemCallFilter, UMask while omitting
+# the 4 systemd-252-incompatible directives) and strips root '+'/'!' prefixes from Exec*.
+grep -Fqx 'ProtectSystem=full' "$user_unit"
+grep -Fqx 'ProtectHome=false' "$user_unit"
+grep -Fqx 'PrivateTmp=false' "$user_unit"
 grep -Fqx 'BindPaths=-/dev/net/tun' "$user_unit"
 grep -Fqx 'DeviceAllow=/dev/net/tun rw' "$user_unit"
+if grep -Eq '^Exec[A-Za-z]*=[-@:!+]*[+!]' "$user_unit"; then
+  printf 'user unit kept root +/! prefix on Exec* directive\n' >&2
+  exit 1
+fi
 
 expect_rc 1 "mutant: data directory under /proc is refused as an API file system" \
   env OLIVARES_OS=linux OLIVARES_ASSET_ROOT="$root" \
@@ -751,6 +760,7 @@ grep -Fq 'result-json: {"schema":"olivares.ai/service-install-result/v1","mode":
   "$scratch/out"
 grep -Fq 'systemctl --user enable --now olivares' "$healthy/init.log"
 grep -Fq "$window" "$scratch/out"
+grep -Eq '^open the console: https://[^ /]+:8443/setup$' "$scratch/out"
 grep -Fq 'first boot: /livez and /readyz healthy after 0s (1 attempt(s), bounded at 180 attempts and 180s)' "$scratch/out"
 grep -Fq '/livez' "$healthy/requests.log"
 grep -Fq '/readyz' "$healthy/requests.log"
@@ -898,6 +908,7 @@ make_mutant() {
   cp "$root/scripts/install.sh" "$root/scripts/install-bootstrap.sh" \
     "$root/scripts/install-service.sh" "$dest/scripts/"
   cp "$root/packaging/service/"* "$dest/packaging/service/"
+  cp "$root/RELEASE-VERSION" "$root/CHANGELOG.md" "$dest/"
   cp "$root/cmd/olivares/cmd_doctor.go" "$root/cmd/olivares/main.go" "$dest/cmd/olivares/"
   cp "$root/docs/RELEASE-INSTALLER.md" "$dest/docs/"
   cp -R "$root/packaging/systemd" "$dest/packaging/"
@@ -1003,10 +1014,158 @@ sed -i 's/^SystemCallErrorNumber=EPERM$/&\nSystemCallErrorNumber=kill/' "$mutant
 expect_docs_red 1 "mutant: a later line that ends the caller again is red" \
   "packaging/service/systemd.service ends the caller of a refused system call"
 
+mutant="$(make_mutant unit-oom-stops-engine)"
+sed -i '/^OOMPolicy=continue$/d' "$mutant/packaging/systemd/olivares.service"
+expect_docs_red 1 "mutant: a unit that stops the engine when one program runs out of memory is red" \
+  "packaging/systemd/olivares.service stops the engine when one of its programs runs out of memory"
+
 mutant="$(make_mutant frozen-template-edited)"
 printf '# edited\n' >> "$mutant/packaging/service/systemd-0.2.service"
 expect_docs_red 1 "mutant: an edit to a frozen upgrade-recognition template is red" \
   'packaging/service/systemd-0.2.service is a frozen upgrade-recognition template and changed'
+
+mutant="$(make_mutant frozen-105-deleted)"
+rm -f -- "$mutant/packaging/service/systemd-1.0.5.service"
+expect_docs_red 1 "mutant: deleting a frozen published template is red" \
+  'file is missing: packaging/service/systemd-1.0.5.service'
+
+mutant="$(make_mutant frozen-105-edited)"
+printf '# tampered 1.0.5\n' >> "$mutant/packaging/service/systemd-1.0.5.service"
+expect_docs_red 1 "mutant: editing frozen 1.0.5 template is red" \
+  'packaging/service/systemd-1.0.5.service sha256 mismatch'
+
+mutant="$(make_mutant current-template-unfrozen)"
+printf '# unrecorded template edit\n' >> "$mutant/packaging/service/systemd.service"
+expect_docs_red 1 "mutant: changing packaging/service/systemd.service without freezing the previous template is red" \
+  'packaging/service/systemd.service changed without freezing the previous published template'
+
+mutant="$(make_mutant current-template-pin-only)"
+cp "$root/scripts/check-service-install.sh" "$mutant/scripts/check-service-install.sh"
+printf '# edit with only current_pin bumped\n' >> "$mutant/packaging/service/systemd.service"
+new_sha="$(sha256sum "$mutant/packaging/service/systemd.service" | awk '{print $1}')"
+sed -i "s/^current_pin = \".*\"/current_pin = \"$new_sha\"/" "$mutant/scripts/check-service-install.sh"
+expect_rc 1 "mutant: editing systemd.service and bumping only current_pin is red" \
+  env OLIVARES_ROOT="$mutant" bash "$mutant/scripts/check-service-install.sh"
+grep -Fq 'manifest current_template.sha256' "$scratch/err"
+
+mutant="$(make_mutant published-template-unfrozen-after-pin-bump)"
+cp "$root/scripts/check-service-install.sh" "$mutant/scripts/check-service-install.sh"
+old_cur_sha="$(sha256sum "$mutant/packaging/service/systemd.service" | awk '{print $1}')"
+python3 - "$mutant/packaging/service/published-systemd-units.json" "$mutant/RELEASE-VERSION" "$mutant/CHANGELOG.md" "$mutant/scripts/check-service-install.sh" "$old_cur_sha" <<'PY'
+import hashlib, json, pathlib, re, sys
+mp, rp, cp, chk = [pathlib.Path(a) for a in sys.argv[1:5]]
+old_sha = sys.argv[5]
+m = json.loads(mp.read_text(encoding="utf-8"))
+m["published"]["1.0.6"] = {"file": "packaging/service/systemd.service", "sha256": old_sha}
+list_sha = hashlib.sha256(
+    json.dumps({"published": m["published"], "extra_frozen": m["extra_frozen"]}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+).hexdigest()
+m["list_sha256"] = list_sha
+mp.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+rp.write_text("1.0.6\n", encoding="utf-8")
+cp.write_text(cp.read_text(encoding="utf-8").replace("## [Unreleased]", "## [Unreleased]\n\n## [1.0.6] - 2026-12-22"), encoding="utf-8")
+chk.write_text(re.sub(r'^manifest_list_pin = ".*"$', f'manifest_list_pin = "{list_sha}"', chk.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+PY
+printf '# breaking edit after 1.0.6 published without freezing it\n' >> "$mutant/packaging/service/systemd.service"
+new_sha2="$(sha256sum "$mutant/packaging/service/systemd.service" | awk '{print $1}')"
+sed -i "s/^current_pin = \".*\"/current_pin = \"$new_sha2\"/" "$mutant/scripts/check-service-install.sh"
+python3 - "$mutant/packaging/service/published-systemd-units.json" "$new_sha2" <<'PY'
+import json, pathlib, sys
+mp = pathlib.Path(sys.argv[1])
+m = json.loads(mp.read_text(encoding="utf-8"))
+m["current_template"]["sha256"] = sys.argv[2]
+mp.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+PY
+expect_rc 1 "mutant: editing published systemd.service and bumping both pin and current_template without freezing is red" \
+  env OLIVARES_ROOT="$mutant" bash "$mutant/scripts/check-service-install.sh"
+grep -Fq 'manifest published[1.0.6] packaging/service/systemd.service sha256 mismatch' "$scratch/err"
+
+mutant="$(make_mutant manifest-version-missing)"
+python3 - "$mutant/packaging/service/published-systemd-units.json" <<'PY'
+import json, pathlib, sys
+mp = pathlib.Path(sys.argv[1])
+m = json.loads(mp.read_text(encoding="utf-8"))
+del m["published"]["1.0.4"]
+mp.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+PY
+expect_docs_red 1 "mutant: omitting a published version from published-systemd-units.json is red" \
+  'published release 1.0.4 is missing from packaging/service/published-systemd-units.json'
+
+mutant="$(make_mutant manifest-110-missing)"
+printf '1.1.0\n' > "$mutant/RELEASE-VERSION"
+expect_docs_red 1 "mutant: RELEASE-VERSION 1.1.0 without manifest entry is red" \
+  'published release 1.1.0 is missing from packaging/service/published-systemd-units.json'
+
+mutant="$(make_mutant manifest-200-missing)"
+printf '2.0.0\n' > "$mutant/RELEASE-VERSION"
+expect_docs_red 1 "mutant: RELEASE-VERSION 2.0.0 without manifest entry is red" \
+  'published release 2.0.0 is missing from packaging/service/published-systemd-units.json'
+
+mutant="$(make_mutant manifest-self-attested-repoint)"
+python3 - "$mutant/packaging/service/published-systemd-units.json" <<'PY'
+import hashlib, json, pathlib, sys
+mp = pathlib.Path(sys.argv[1])
+m = json.loads(mp.read_text(encoding="utf-8"))
+# Repoint 1.0.5 to 1.0.0's template with its valid file sha256 AND recompute list_sha256 inside the JSON;
+# check-service-install.sh's pinned manifest_list_pin must still reject this self-attested tamper.
+m["published"]["1.0.5"] = dict(m["published"]["1.0.0"])
+m["list_sha256"] = hashlib.sha256(
+    json.dumps({"published": m["published"], "extra_frozen": m["extra_frozen"]}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+).hexdigest()
+mp.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+PY
+expect_docs_red 1 "mutant: repointing a manifest version without matching manifest_list_pin is red" \
+  'does not match manifest_list_pin'
+
+mutant="$(make_mutant manifest-list-pin-only-bump)"
+cp "$root/scripts/check-service-install.sh" "$mutant/scripts/check-service-install.sh"
+sed -i 's/^manifest_list_pin = ".*"/manifest_list_pin = "0000000000000000000000000000000000000000000000000000000000000000"/' "$mutant/scripts/check-service-install.sh"
+expect_rc 1 "mutant: changing manifest_list_pin without matching manifest is red" \
+  env OLIVARES_ROOT="$mutant" bash "$mutant/scripts/check-service-install.sh"
+grep -Fq 'does not match manifest_list_pin' "$scratch/err"
+
+mutant="$(make_mutant probe-drops-template-hardening)"
+sed -i 's/key == "ReadWritePaths"/key == "ReadWritePaths" || key == "RestrictRealtime"/' "$mutant/scripts/install-service.sh"
+expect_docs_red 1 "mutant: dropping a template hardening directive from probe -p list is red" \
+  'full probe -p list differs from rendered full user unit hardening lines'
+
+mutant="$(make_mutant template-hardening-added-only)"
+sed -i 's/^LockPersonality=true$/LockPersonality=true\nPrivateIPC=true/' "$mutant/packaging/service/systemd.service"
+expect_rc 1 "mutant: adding an unpinned hardening directive to systemd.service is red" \
+  env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
+# Also verify install-service.sh single-source derivation automatically passes the new template directive to systemd-run -p.
+expect_rc 0 "single-source probe passes a template-added hardening directive directly to systemd-run" \
+  python3 - "$mutant" "$scratch" <<'PYR2'
+import os, pathlib, subprocess, sys
+mutant, scratch = map(pathlib.Path, sys.argv[1:])
+d = scratch / "r2-single-source"
+home = d / "home"
+fake = d / "fakebin"
+fake.mkdir(parents=True)
+(home / ".local/bin").mkdir(parents=True)
+binp = home / ".local/bin/olivares"
+binp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+binp.chmod(0o755)
+logp = d / "props.log"
+srun = fake / "systemd-run"
+srun.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" >>\"$PROPS_LOG\"\nexit 0\n", encoding="utf-8")
+srun.chmod(0o755)
+res = subprocess.run(
+    ["/bin/sh", str(mutant / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(binp)],
+    env={"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(home), "OLIVARES_OS": "linux",
+         "OLIVARES_ASSET_ROOT": str(mutant), "PROPS_LOG": str(logp)},
+    capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, (res.returncode, res.stderr)
+logged = logp.read_text(encoding="utf-8").splitlines()
+assert "PrivateIPC=true" in logged, f"template-added directive not passed to systemd-run: {logged}"
+PYR2
+
+mutant="$(make_mutant legacy-loop-missing-template)"
+sed -i 's/for legacy in 1\.0\.5 /for legacy in /' "$mutant/scripts/install-service.sh"
+expect_docs_red 1 "mutant: omitting a frozen template from install-service.sh legacy loop is red" \
+  'scripts/install-service.sh legacy list'
 
 mutant="$(make_mutant dropin-protecthome)"
 sed -i 's/^ProtectHome=false$/ProtectHome=true/' \
@@ -1051,6 +1210,18 @@ sed -i 's/^  while :; do$/  while [ "$attempts" -lt 180 ]; do/' "$mutant/scripts
 expect_rc 1 "mutant: counting 180 attempts again instead of keeping a deadline is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
 
+mutant="$(make_mutant user-privileged-leak)"
+sed -i '/CapabilityBoundingSet=\/d/d' "$mutant/scripts/install-service.sh"
+expect_rc 1 "mutant: leaking CapabilityBoundingSet into the reduced user unit is red" \
+  env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
+
+mutant="$(make_mutant user-exec-dashplus-leak)"
+sed -i 's|if (c != "+" && c != "!")|if (c != "!")|' "$mutant/scripts/install-service.sh"
+sed -i 's|^ExecStartPre=+|ExecStartPre=-+|' "$mutant/packaging/service/systemd.service"
+expect_rc 1 "mutant: leaking -+ root prefix on ExecStartPre into user unit is red" \
+  env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
+grep -Fq 'kept root modifier in ExecStartPre=' "$scratch/err"
+
 mutant="$(make_mutant silent-first-boot-failure)"
 sed -i '/^    first_boot_diagnosis$/d' "$mutant/scripts/install-service.sh"
 expect_rc 1 "mutant: a first-boot failure that diagnoses nothing is red" \
@@ -1092,8 +1263,8 @@ expect_rc 1 "mutant: reading the remaining budget only after both requests still
 grep -Fq 'over 181s, bounded at 180 attempts and 180s' "$scratch/err"
 case_ok "mutant: it overruns the deadline it names, which the wall-clock case forbids"
 
-# Implicit privilege: the installers never run sudo, but they may print a root step for the person
-# to run (install.sh's AppArmor step). The scan reads the installers as the shell does. Text a print
+# Implicit privilege: the installers run sudo once, after a yes at the terminal, and they may print a
+# root step for the person to run (install.sh's AppArmor step). The scan reads the installers as the shell does. Text a print
 # command writes to the terminal is no privilege; every form the shell runs, or that turns text into
 # a command, is: text written to a file, a pipe or a substitution, and a shell behind a wrapper.
 # The line-matching scan before it failed the printed step and the usage text, and missed every
@@ -1164,6 +1335,34 @@ privilege_case 1 "privilege: a written file sourced is red" "say \"\$step\" > \"
 privilege_case 1 "privilege: a written file given to a shell is red" "say \"\$step\" > \"\$tmp/step\"; sh \"\$tmp/step\"" \
   "sh runs a file this script writes as commands"
 privilege_case 0 "privilege: command -v sh runs nothing" "command -v sh >/dev/null"
+
+# The one sudo of install.sh is accepted only as it is: after the question, for the command shown.
+consent_case() { # consent_case <label> <text in install.sh> <what replaces it>
+  privilege=$((privilege + 1))
+  mutant="$(make_mutant "privilege-$privilege")"
+  python3 -I - "$mutant/scripts/install.sh" "$2" "$3" <<'PYCONSENT'
+import pathlib
+import sys
+
+path, old, new = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+text = path.read_text(encoding="utf-8")
+if text.count(old) != 1:
+    sys.exit(f"{text.count(old)} of {old!r} in install.sh, wanted 1")
+path.write_text(text.replace(old, new), encoding="utf-8")
+PYCONSENT
+  expect_docs_red 1 "$1" "runs sudo"
+}
+consent_case "privilege: sudo without waiting for an answer is red" 'IFS= read -r answer </dev/tty || say "" >/dev/tty' 'answer=y'
+consent_case "privilege: sudo after an empty answer is red" 'y|Y|yes|Yes|YES) ;;' "y|Y|yes|Yes|YES|'') ;;"
+consent_case "privilege: sudo after a no is red" 'when you are ready." >/dev/tty; exit 1 ;;' 'when you are ready." >/dev/tty ;;'
+consent_case "privilege: sudo that runs other words than the command shown is red" '| sudo $(root_words)' '| sudo sh'
+consent_case "privilege: a second sudo beside the consented one is red" '    exit "$rc"
+  }' '    sudo true
+    exit "$rc"
+  }'
+mutant="$(make_mutant privilege-have)"
+sed -i 's|^have() .*|have() { "$1" --version >/dev/null 2>\&1; }|' "$mutant/scripts/install.sh"
+expect_docs_red 1 "privilege: have sudo is a lookup only while have runs nothing" "sudo outside quoted text"
 
 mutant="$(make_mutant privilege-unit)"
 sed -i 's|^ExecStart=|ExecStartPre=/usr/bin/sudo true\nExecStart=|' "$mutant/packaging/service/systemd.service"
@@ -1245,10 +1444,47 @@ exit 0
 
 (fakebin / "systemctl").write_text("""#!/bin/sh
 case "$1" in
-  --version) printf 'systemd 257 (257.13-1)\\n'; exit 0 ;;
+  --version) printf 'systemd %s (%s.0-1)\\n' "${SYSTEMD_VERSION:-257}" "${SYSTEMD_VERSION:-257}"; exit 0 ;;
+  --user)
+    shift
+    case "$1" in
+      is-active)
+        printf 'systemctl --user %s\\n' "$*" >>"$INIT_LOG"
+        [ "${SYSTEMCTL_ACTIVE:-no}" = yes ] && exit 0 || exit 3
+        ;;
+      is-failed)
+        printf 'systemctl --user %s\\n' "$*" >>"$INIT_LOG"
+        [ "${SYSTEMCTL_FAILED:-no}" = yes ] && exit 0 || exit 1
+        ;;
+      show)
+        if [ "${SYSTEMCTL_SHOW_FAILED:-no}" = yes ]; then
+          printf 'ActiveState=failed\\nSubState=failed\\nResult=exit-code\\nExecMainStatus=2\\n'
+        fi
+        exit 0
+        ;;
+      enable)
+        printf 'systemctl --user %s\\n' "$*" >>"$INIT_LOG"
+        mkdir -p "$HOME/.local/share/olivares"
+        printf 'not-a-real-cert\\n' >"$HOME/.local/share/olivares/tls.crt"
+        exit 0
+        ;;
+    esac
+    printf 'systemctl --user %s\\n' "$*" >>"$INIT_LOG"
+    exit 0
+    ;;
   is-active)
     printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
     [ "${SYSTEMCTL_ACTIVE:-no}" = yes ] && exit 0 || exit 3
+    ;;
+  is-failed)
+    printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
+    [ "${SYSTEMCTL_FAILED:-no}" = yes ] && exit 0 || exit 1
+    ;;
+  show)
+    if [ "${SYSTEMCTL_SHOW_FAILED:-no}" = yes ]; then
+      printf 'ActiveState=failed\\nSubState=failed\\nResult=exit-code\\nExecMainStatus=2\\n'
+    fi
+    exit 0
     ;;
   enable)
     printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
@@ -1259,6 +1495,79 @@ esac
 printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
 exit 0
 """, encoding="utf-8")
+
+(fakebin / "systemd-run").write_text("""#!/bin/sh
+# Fake systemd-run driven by PROBE_MODE:
+#   bus_down          -> baseline fails (simulates unreachable user bus / no linger)
+#   full_ok           -> baseline and full probe both pass
+#   full_fail_218_red -> baseline passes, full probe fails 218/CAPABILITIES, reduced passes
+#   full_fail_243_rc  -> baseline passes, full probe exits 243 directly (EXIT_CREDENTIALS), reduced passes
+#   full_unrelated    -> baseline passes, full probe fails with unrelated status=203/EXEC (and unit name has digits 218), reduced would pass
+#   both_fail         -> baseline passes, both full and reduced probes fail 226/NAMESPACE
+#   hang_full         -> baseline passes, full probe sleeps 10s (outer timeout kills it)
+#   timeout_base      -> baseline prints systemd 'Finished with result: timeout' and exits 1
+mode="${PROBE_MODE:-bus_down}"
+has_prop=0
+has_full_only=0
+has_rtmax=0
+for arg in "$@"; do
+  case "$arg" in
+    NoNewPrivileges=true) has_prop=1 ;;
+    CapabilityBoundingSet=|ProtectClock=true|ProtectKernelModules=true) has_full_only=1 ;;
+    RuntimeMaxSec=*) has_rtmax=1 ;;
+  esac
+done
+if [ -n "${PROBE_LOG:-}" ]; then
+  printf 'probe has_prop=%d has_full_only=%d has_rtmax=%d\\n' "$has_prop" "$has_full_only" "$has_rtmax" >>"$PROBE_LOG"
+fi
+if [ "$mode" = bus_down ]; then
+  printf 'Failed to connect to bus: No medium found\\n' >&2
+  exit 1
+fi
+if [ "$mode" = timeout_base ] && [ "$has_prop" -eq 0 ]; then
+  printf 'Finished with result: timeout\\n' >&2
+  exit 1
+fi
+if [ "$has_prop" -eq 0 ]; then
+  exit 0
+fi
+if [ "$mode" = full_ok ]; then
+  exit 0
+fi
+if [ "$mode" = full_fail_218_red ]; then
+  if [ "$has_full_only" -eq 1 ]; then
+    printf 'Main processes terminated with: code=exited, status=218/CAPABILITIES\\n' >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [ "$mode" = full_fail_243_rc ]; then
+  if [ "$has_full_only" -eq 1 ]; then
+    exit 243
+  fi
+  exit 0
+fi
+if [ "$mode" = full_unrelated ]; then
+  if [ "$has_full_only" -eq 1 ]; then
+    printf 'Running as unit: run-u218226.service\\nFinished with result: exit-code\\nMain processes terminated with: code=exited, status=203/EXEC\\n' >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [ "$mode" = hang_full ]; then
+  if [ "$has_full_only" -eq 1 ]; then
+    /bin/sleep 10
+    exit 0
+  fi
+  exit 0
+fi
+if [ "$mode" = both_fail ]; then
+  printf 'Main processes terminated with: code=exited, status=226/NAMESPACE\\n' >&2
+  exit 1
+fi
+exit 1
+""", encoding="utf-8")
+(fakebin / "systemd-run").chmod(0o755)
 
 (fakebin / "loginctl").write_text("""#!/bin/sh
 printf 'loginctl %s\\n' "$*" >>"$INIT_LOG"
@@ -1376,7 +1685,415 @@ assert res_d.returncode == 0, res_d.stderr
 init_lines_d = (cdir_d / "init.log").read_text(encoding="utf-8").splitlines()
 assert "loginctl enable-linger olivares" not in init_lines_d, f"preexisting account must not be lingered: {init_lines_d}"
 assert "systemctl try-restart olivares" not in init_lines_d, init_lines_d
-print("ok - system --start staging, restorecon, linger and try-restart verified")
+
+# Case E: Active system service upgrading from an unedited 1.0.5 unit with Linger ALREADY yes ->
+# unit is replaced, daemon-reload runs, and systemctl try-restart olivares runs even though
+# system_linger_changed == 0.
+def render_legacy(tpl_name, mode, binary, data_dir, config):
+    text = (root / "packaging/service" / tpl_name).read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines(keepends=True) if line.strip() != "@STATE_DIRECTORY_LINE@"]
+    out = "".join(lines)
+    repls = {
+        "@USER_LINE@": "User=olivares" if mode == "system" else "# user service runs as the invoking account",
+        "@GROUP_LINE@": "Group=olivares" if mode == "system" else "# group is inherited from the invoking account",
+        "@CONFIG@": config,
+        "@BINARY@": binary,
+        "@DATA_DIR@": data_dir,
+        "@WANTED_BY@": "multi-user.target" if mode == "system" else "default.target",
+        "@CAPABILITIES@": "CAP_NET_BIND_SERVICE" if mode == "system" else "",
+    }
+    for k, v in repls.items():
+        out = out.replace(k, v)
+    return out
+
+cdir_e, troot_e, acct_e, _, env_e = make_case("u105")
+(troot_e / "etc/systemd/system").mkdir(parents=True)
+unit_e = troot_e / "etc/systemd/system/olivares.service"
+unit_e.write_text(render_legacy("systemd-1.0.5.service", "system", "/usr/local/bin/olivares", "/var/lib/olivares", "/etc/olivares/olivares.env"), encoding="utf-8")
+assert "SystemCallFilter=seccomp" not in unit_e.read_text(encoding="utf-8")
+(acct_e / "linger").write_text("yes\n", encoding="utf-8")
+bus_dir = troot_e / "run/user/999"
+bus_dir.mkdir(parents=True)
+import socket as _sock
+_s = _sock.socket(_sock.AF_UNIX)
+_cwd = os.getcwd()
+try:
+    os.chdir(str(bus_dir))
+    _s.bind("bus")
+finally:
+    os.chdir(_cwd)
+res_e = run_sys(env_e, {"SYSTEMCTL_ACTIVE": "yes", "LINGER_INITIAL": "yes"})
+_s.close()
+assert res_e.returncode == 0, (res_e.returncode, res_e.stdout, res_e.stderr)
+assert "SystemCallFilter=seccomp" in unit_e.read_text(encoding="utf-8")
+init_lines_e = (cdir_e / "init.log").read_text(encoding="utf-8").splitlines()
+assert "loginctl enable-linger olivares" not in init_lines_e, init_lines_e
+assert "systemctl daemon-reload" in init_lines_e, init_lines_e
+assert "systemctl try-restart olivares" in init_lines_e, f"upgraded active system unit must try-restart even when linger was already yes: {init_lines_e}"
+
+# Case F: Active user service upgrading from an unedited 1.0.5 unit -> unit replaced,
+# systemctl --user daemon-reload and try-restart run; idempotent rerun does NOT try-restart.
+cdir_f = work / "upgrade-105-user"
+home_f = cdir_f / "home"
+(home_f / ".local/bin").mkdir(parents=True)
+(home_f / ".config/systemd/user").mkdir(parents=True)
+(home_f / ".local/share/olivares").mkdir(parents=True)
+(home_f / ".local/share/olivares").chmod(0o700)
+bin_f = home_f / ".local/bin/olivares"
+bin_f.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_f.chmod(0o755)
+unit_f = home_f / ".config/systemd/user/olivares.service"
+unit_f.write_text(render_legacy("systemd-1.0.5.service", "user", str(bin_f), str(home_f / ".local/share/olivares"), str(home_f / ".config/olivares/olivares.env")), encoding="utf-8")
+assert "SystemCallFilter=seccomp" not in unit_f.read_text(encoding="utf-8")
+(cdir_f / "acct").mkdir(parents=True)
+(cdir_f / "acct/linger").write_text("yes\n", encoding="utf-8")
+env_f = {
+    "PATH": f"{fakebin}:/usr/bin:/bin",
+    "HOME": str(home_f),
+    "OLIVARES_OS": "linux",
+    "OLIVARES_ASSET_ROOT": str(root),
+    "ACCT_STATE": str(cdir_f / "acct"),
+    "INIT_LOG": str(cdir_f / "init.log"),
+    "MKTEMP_LOG": str(cdir_f / "mktemp.log"),
+    "RESTORECON_LOG": str(cdir_f / "restorecon.log"),
+    "OWNER_LOG": str(cdir_f / "owner.log"),
+    "SYSTEMCTL_ACTIVE": "yes",
+    "LINGER_INITIAL": "yes",
+    "PROBE_MODE": "full_ok",
+}
+res_f = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_f), "--start"],
+    env=env_f, capture_output=True, text=True, timeout=30,
+)
+assert res_f.returncode == 0, (res_f.returncode, res_f.stdout, res_f.stderr)
+unit_f_lines = [l.strip() for l in unit_f.read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+assert "SystemCallFilter=seccomp" in unit_f_lines
+# Full probe passed: all full hardening directives stay intact, while root '+'/'!' Exec* prefixes and
+# PrivateDevices= are left out: under a user manager it gives a /dev/ptmx that no process can open.
+for keep in ("CapabilityBoundingSet=", "ProtectClock=true", "ProtectKernelModules=true",
+             "ProtectSystem=full", "ProtectControlGroups=true", "BindPaths=-/dev/net/tun", "DeviceAllow=/dev/net/tun rw"):
+    assert keep in unit_f_lines, f"full-probe user unit lost {keep}"
+assert not any(l.startswith(("ExecCondition=+", "ExecStartPre=+")) for l in unit_f_lines)
+assert not any(l.startswith("PrivateDevices=") for l in unit_f_lines), "a user unit must not have PrivateDevices="
+init_lines_f = (cdir_f / "init.log").read_text(encoding="utf-8").splitlines()
+assert "systemctl --user daemon-reload" in init_lines_f, init_lines_f
+assert "systemctl --user try-restart olivares" in init_lines_f, f"upgraded active user unit must try-restart: {init_lines_f}"
+# Idempotent rerun over already-upgraded user unit must not try-restart.
+(cdir_f / "init.log").unlink()
+res_f2 = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_f), "--start"],
+    env=env_f, capture_output=True, text=True, timeout=30,
+)
+assert res_f2.returncode == 0, (res_f2.returncode, res_f2.stdout, res_f2.stderr)
+init_lines_f2 = (cdir_f / "init.log").read_text(encoding="utf-8").splitlines()
+assert "systemctl --user try-restart olivares" not in init_lines_f2, init_lines_f2
+
+# Case G: Failed (never-started) 1.0.5 user unit on Debian 12 (full probe fails 218/CAPABILITIES,
+# reduced probe passes) -> upgrade replaces the unit with only the directives systemd 252 refuses also stripped,
+# keeps ProtectSystem=full/ProtectControlGroups=true/ReadOnlyPaths=/BindPaths=/DeviceAllow=,
+# calls systemctl --user reset-failed olivares before enable --now olivares, and does not try-restart.
+cdir_g = work / "upgrade-105-user-failed"
+home_g = cdir_g / "home"
+(home_g / ".local/bin").mkdir(parents=True)
+(home_g / ".config/systemd/user").mkdir(parents=True)
+(home_g / ".local/share/olivares").mkdir(parents=True)
+(home_g / ".local/share/olivares").chmod(0o700)
+bin_g = home_g / ".local/bin/olivares"
+bin_g.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_g.chmod(0o755)
+unit_g = home_g / ".config/systemd/user/olivares.service"
+unit_g.write_text(render_legacy("systemd-1.0.5.service", "user", str(bin_g), str(home_g / ".local/share/olivares"), str(home_g / ".config/olivares/olivares.env")), encoding="utf-8")
+(cdir_g / "acct").mkdir(parents=True)
+(cdir_g / "acct/linger").write_text("yes\n", encoding="utf-8")
+env_g = {
+    "PATH": f"{fakebin}:/usr/bin:/bin",
+    "HOME": str(home_g),
+    "OLIVARES_OS": "linux",
+    "OLIVARES_ASSET_ROOT": str(root),
+    "ACCT_STATE": str(cdir_g / "acct"),
+    "INIT_LOG": str(cdir_g / "init.log"),
+    "MKTEMP_LOG": str(cdir_g / "mktemp.log"),
+    "RESTORECON_LOG": str(cdir_g / "restorecon.log"),
+    "OWNER_LOG": str(cdir_g / "owner.log"),
+    "PROBE_LOG": str(cdir_g / "probe.log"),
+    "PROBE_MODE": "full_fail_218_red",
+    "SYSTEMD_VERSION": "252",
+    "SYSTEMCTL_ACTIVE": "no",
+    "SYSTEMCTL_FAILED": "yes",
+    "LINGER_INITIAL": "yes",
+}
+res_g = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_g), "--start"],
+    env=env_g, capture_output=True, text=True, timeout=30,
+)
+assert res_g.returncode == 0, (res_g.returncode, res_g.stdout, res_g.stderr)
+assert "cannot apply CapabilityBoundingSet, ProtectClock, or ProtectKernelModules" in res_g.stdout, res_g.stdout
+unit_g_lines = [l.strip() for l in unit_g.read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+assert "SystemCallFilter=seccomp" in unit_g_lines
+for omitted in ("CapabilityBoundingSet=", "PrivateDevices=", "ProtectClock=", "ProtectKernelModules="):
+    assert not any(l.startswith(omitted) for l in unit_g_lines), f"reduced user unit must omit {omitted}"
+for kept in ("ProtectSystem=full", "ProtectControlGroups=true", "BindPaths=-/dev/net/tun",
+             "DeviceAllow=/dev/net/tun rw", "ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing"):
+    assert kept in unit_g_lines, f"reduced user unit must keep {kept}"
+init_lines_g = (cdir_g / "init.log").read_text(encoding="utf-8").splitlines()
+assert "systemctl --user daemon-reload" in init_lines_g, init_lines_g
+assert "systemctl --user reset-failed olivares" in init_lines_g, f"failed upgraded user unit must reset-failed: {init_lines_g}"
+assert init_lines_g.index("systemctl --user reset-failed olivares") < init_lines_g.index("systemctl --user enable --now olivares"), init_lines_g
+assert "systemctl --user try-restart olivares" not in init_lines_g, init_lines_g
+
+# Case H1: Upgrade path reduced -> full (e.g., Debian 12 -> Debian 13 dist-upgrade where the
+# full probe now passes): unedited reduced unit is upgraded to full and active service restarts;
+# operator-edited reduced unit is still refused.
+(cdir_g / "init.log").unlink()
+env_g_full = dict(env_g, PROBE_MODE="full_ok", SYSTEMD_VERSION="257", SYSTEMCTL_ACTIVE="yes", SYSTEMCTL_FAILED="no")
+res_g_up = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_g), "--start"],
+    env=env_g_full, capture_output=True, text=True, timeout=30,
+)
+assert res_g_up.returncode == 0, (res_g_up.returncode, res_g_up.stdout, res_g_up.stderr)
+assert "upgrading the unedited reduced service unit:" in res_g_up.stdout, res_g_up.stdout
+unit_g_full_lines = [l.strip() for l in unit_g.read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+for restored in ("CapabilityBoundingSet=", "ProtectClock=true", "ProtectKernelModules=true"):
+    assert restored in unit_g_full_lines, f"upgraded reduced->full unit must restore {restored}"
+assert not any(l.startswith("PrivateDevices=") for l in unit_g_full_lines), "a user unit must not have PrivateDevices="
+init_lines_g_up = (cdir_g / "init.log").read_text(encoding="utf-8").splitlines()
+assert "systemctl --user try-restart olivares" in init_lines_g_up, init_lines_g_up
+
+# Edited unit still refused.
+unit_g.write_text(unit_g.read_text(encoding="utf-8") + "# operator edit\n", encoding="utf-8")
+res_g_ed = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_g)],
+    env=dict(env_g_full, PROBE_MODE="full_fail_218_red"), capture_output=True, text=True, timeout=30,
+)
+assert res_g_ed.returncode == 1 and "refusing to replace existing service file:" in res_g_ed.stderr, (res_g_ed.returncode, res_g_ed.stderr)
+
+# Case H2: Both full and reduced probes fail -> refuses (exit 1) and writes NOTHING to disk.
+cdir_h2 = work / "probe-both-fail"
+home_h2 = cdir_h2 / "home"
+(home_h2 / ".local/bin").mkdir(parents=True)
+bin_h2 = home_h2 / ".local/bin/olivares"
+bin_h2.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_h2.chmod(0o755)
+env_h2 = dict(env_g, HOME=str(home_h2), PROBE_MODE="both_fail", PROBE_LOG=str(cdir_h2 / "probe.log"))
+res_h2 = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_h2)],
+    env=env_h2, capture_output=True, text=True, timeout=30,
+)
+assert res_h2.returncode == 1, (res_h2.returncode, res_h2.stdout, res_h2.stderr)
+assert "rejected both the full" in res_h2.stderr and "226/NAMESPACE" in res_h2.stderr and "nothing was written" in res_h2.stderr, res_h2.stderr
+assert not (home_h2 / ".config/systemd/user/olivares.service").exists(), "unit must not be written when probes fail"
+assert not (home_h2 / ".config/olivares/olivares.env").exists(), "config must not be written when probes fail"
+assert not (home_h2 / ".local/share/olivares").exists(), "data dir must not be created when probes fail"
+
+# Case H3: Probe bus unreachable -> version fallback (252 -> reduced with fallback note; 257 -> full with fallback note).
+for ver_tag, want_reduced in (("252", True), ("257", False)):
+    cdir_fb = work / f"probe-fallback-{ver_tag}"
+    home_fb = cdir_fb / "home"
+    (home_fb / ".local/bin").mkdir(parents=True)
+    bin_fb = home_fb / ".local/bin/olivares"
+    bin_fb.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    bin_fb.chmod(0o755)
+    env_fb = dict(env_g, HOME=str(home_fb), PROBE_MODE="bus_down", SYSTEMD_VERSION=ver_tag, PROBE_LOG=str(cdir_fb / "probe.log"))
+    res_fb = subprocess.run(
+        ["/bin/sh", str(root / "scripts/install-service.sh"),
+         "--user", "--init", "systemd", "--binary", str(bin_fb)],
+        env=env_fb, capture_output=True, text=True, timeout=30,
+    )
+    assert res_fb.returncode == 0, (ver_tag, res_fb.returncode, res_fb.stdout, res_fb.stderr)
+    assert "probe unavailable" in res_fb.stdout and "fallback" in res_fb.stdout, res_fb.stdout
+    fb_lines = [l.strip() for l in (home_fb / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    if want_reduced:
+        assert not any(l.startswith("CapabilityBoundingSet=") for l in fb_lines)
+        assert "ProtectSystem=full" in fb_lines
+    else:
+        assert "CapabilityBoundingSet=" in fb_lines
+        assert "ProtectClock=true" in fb_lines
+    assert not any(l.startswith("PrivateDevices=") for l in fb_lines), "a user unit must not have PrivateDevices="
+
+# Case H4 (Remark 2): first_boot_diagnosis prints `systemd unit state:` even when tls.crt
+# already exists from a prior boot.
+cdir_h4 = work / "diag-with-existing-tls"
+home_h4 = cdir_h4 / "home"
+(home_h4 / ".local/bin").mkdir(parents=True)
+(home_h4 / ".local/share/olivares").mkdir(parents=True)
+(home_h4 / ".local/share/olivares").chmod(0o700)
+(home_h4 / ".local/share/olivares/tls.crt").write_text("prior-boot-cert\n", encoding="utf-8")
+bin_h4 = home_h4 / ".local/bin/olivares"
+bin_h4.write_text("#!/bin/sh\nif [ \"$1\" = readyz ] && [ \"$2\" = --help ]; then exit 0; fi\nif [ \"$1\" = readyz ]; then echo 'connect: connection refused'; exit 1; fi\nexit 0\n", encoding="utf-8")
+bin_h4.chmod(0o755)
+failbin = cdir_h4 / "failbin"
+failbin.mkdir()
+(failbin / "curl").write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+(failbin / "curl").chmod(0o755)
+(failbin / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+(failbin / "sleep").chmod(0o755)
+env_h4 = dict(env_g, PATH=f"{failbin}:{fakebin}:/usr/bin:/bin", HOME=str(home_h4),
+              PROBE_MODE="full_ok", SYSTEMCTL_ACTIVE="no", SYSTEMCTL_FAILED="yes",
+              SYSTEMCTL_SHOW_FAILED="yes", INIT_LOG=str(cdir_h4 / "init.log"))
+res_h4 = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_h4), "--start"],
+    env=env_h4, capture_output=True, text=True, timeout=30,
+)
+assert res_h4.returncode == 1, (res_h4.returncode, res_h4.stderr)
+assert "local readiness diagnosis (one 5s probe" in res_h4.stderr, res_h4.stderr
+assert "systemd unit state: ActiveState=failed SubState=failed Result=exit-code ExecMainStatus=2" in res_h4.stderr, res_h4.stderr
+
+# Case H5 (R1): Unrelated full-probe failure (status=203/EXEC, even with 'exit-code' and '218' in
+# unit name, when reduced would succeed) MUST refuse with the real error, NEVER try reduced, and
+# write NOTHING to disk. Direct exit status 243 (EXIT_CREDENTIALS) DOES fall through to reduced.
+cdir_h5 = work / "probe-unrelated-fail"
+home_h5 = cdir_h5 / "home"
+(home_h5 / ".local/bin").mkdir(parents=True)
+bin_h5 = home_h5 / ".local/bin/olivares"
+bin_h5.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_h5.chmod(0o755)
+plog_h5 = cdir_h5 / "probe.log"
+res_h5 = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_h5)],
+    env=dict(env_g, HOME=str(home_h5), PROBE_MODE="full_unrelated", PROBE_LOG=str(plog_h5)),
+    capture_output=True, text=True, timeout=30,
+)
+assert res_h5.returncode == 1, (res_h5.returncode, res_h5.stdout, res_h5.stderr)
+assert "203/EXEC" in res_h5.stderr and "nothing was written" in res_h5.stderr, res_h5.stderr
+assert "rejected both" not in res_h5.stderr, f"unrelated failure must not try reduced: {res_h5.stderr}"
+plog_lines_h5 = plog_h5.read_text(encoding="utf-8").splitlines()
+assert len(plog_lines_h5) == 2 and plog_lines_h5[1].startswith("probe has_prop=1 has_full_only=1"), plog_lines_h5
+assert not (home_h5 / ".config/systemd/user/olivares.service").exists()
+assert not (home_h5 / ".config/olivares/olivares.env").exists()
+assert not (home_h5 / ".local/share/olivares").exists()
+
+# Direct rc=243 (EXIT_CREDENTIALS) -> reduced installs cleanly.
+res_h5_243 = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_h5)],
+    env=dict(env_g, HOME=str(home_h5), PROBE_MODE="full_fail_243_rc", PROBE_LOG=str(cdir_h5 / "probe243.log")),
+    capture_output=True, text=True, timeout=30,
+)
+assert res_h5_243.returncode == 0, (res_h5_243.returncode, res_h5_243.stderr)
+u_243 = (home_h5 / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines()
+assert not any(l.startswith("CapabilityBoundingSet=") for l in u_243)
+
+# Case H6 (R3): Unknown systemd version (no systemctl on PATH) -> reduced + note;
+# offline --root reads TARGET root's version (not host's):
+#   - target root 252 (dpkg status and libsystemd-shared) from a 257 host -> reduced + note
+#   - target root 257 (libsystemd-shared) from a 252 host -> full + note
+#   - empty target root (unknown) from a 257 host -> reduced + note
+cdir_h6 = work / "r3-target-root"
+# 6a. No systemctl on PATH (only basic POSIX utilities, no systemctl/systemd-run)
+nosys_bin = cdir_h6 / "nosys-bin"
+nosys_bin.mkdir(parents=True)
+for cmd in ("sh", "awk", "sed", "grep", "tr", "head", "mkdir", "chmod", "mv", "rm", "cp", "cmp", "mktemp", "dirname", "basename", "id", "stat", "cat", "uname", "env", "date", "printf", "touch"):
+    p = shutil.which(cmd)
+    if p:
+        os.symlink(p, nosys_bin / cmd)
+home_6a = cdir_h6 / "home-6a"
+(home_6a / ".local/bin").mkdir(parents=True)
+bin_6a = home_6a / ".local/bin/olivares"
+bin_6a.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_6a.chmod(0o755)
+res_6a = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--init", "systemd", "--binary", str(bin_6a)],
+    env={"PATH": str(nosys_bin), "HOME": str(home_6a), "OLIVARES_OS": "linux", "OLIVARES_ASSET_ROOT": str(root)},
+    capture_output=True, text=True, timeout=30,
+)
+assert res_6a.returncode == 0, (res_6a.returncode, res_6a.stdout, res_6a.stderr)
+assert "systemd version unknown, using reduced user-unit hardening" in res_6a.stdout, res_6a.stdout
+u_6a = (home_6a / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines()
+assert not any(l.startswith("CapabilityBoundingSet=") for l in u_6a)
+assert "ProtectSystem=full" in u_6a
+
+# 6b. Staged root with dpkg systemd 252 on a 257 host -> reduced + note
+root_6b = cdir_h6 / "root-252-dpkg"
+home_6b = cdir_h6 / "home-6b"
+(root_6b / "var/lib/dpkg").mkdir(parents=True)
+(root_6b / "var/lib/dpkg/status").write_text("Package: systemd\nStatus: install ok installed\nVersion: 252.39-1~deb12u2\n\n", encoding="utf-8")
+bin_6b_staged = root_6b / str(home_6b).lstrip("/") / ".local/bin/olivares"
+bin_6b_staged.parent.mkdir(parents=True)
+bin_6b_staged.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_6b_staged.chmod(0o755)
+res_6b = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--root", str(root_6b), "--init", "systemd", "--binary", str(home_6b / ".local/bin/olivares")],
+    env=dict(env_g, HOME=str(home_6b), SYSTEMD_VERSION="257"),
+    capture_output=True, text=True, timeout=30,
+)
+assert res_6b.returncode == 0, (res_6b.returncode, res_6b.stdout, res_6b.stderr)
+assert "systemd 252 < 257 fallback" in res_6b.stdout, res_6b.stdout
+u_6b = (root_6b / str(home_6b).lstrip("/") / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines()
+assert not any(l.startswith("CapabilityBoundingSet=") for l in u_6b)
+
+# 6c. Staged root with libsystemd-shared-257.so on a 252 host -> full + note
+root_6c = cdir_h6 / "root-257-lib"
+home_6c = cdir_h6 / "home-6c"
+(root_6c / "usr/lib/systemd").mkdir(parents=True)
+(root_6c / "usr/lib/systemd/libsystemd-shared-257.so").write_text("", encoding="utf-8")
+bin_6c_staged = root_6c / str(home_6c).lstrip("/") / ".local/bin/olivares"
+bin_6c_staged.parent.mkdir(parents=True)
+bin_6c_staged.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_6c_staged.chmod(0o755)
+res_6c = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--root", str(root_6c), "--init", "systemd", "--binary", str(home_6c / ".local/bin/olivares")],
+    env=dict(env_g, HOME=str(home_6c), SYSTEMD_VERSION="252"),
+    capture_output=True, text=True, timeout=30,
+)
+assert res_6c.returncode == 0, (res_6c.returncode, res_6c.stdout, res_6c.stderr)
+assert "systemd 257 >= 257 fallback" in res_6c.stdout, res_6c.stdout
+u_6c = (root_6c / str(home_6c).lstrip("/") / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines()
+assert "CapabilityBoundingSet=" in u_6c and "ProtectClock=true" in u_6c
+assert not any(l.startswith("PrivateDevices=") for l in u_6c), "a user unit must not have PrivateDevices="
+
+# 6d. Empty staged root (version unknown) on a 257 host -> reduced + note
+root_6d = cdir_h6 / "root-empty"
+home_6d = cdir_h6 / "home-6d"
+bin_6d_staged = root_6d / str(home_6d).lstrip("/") / ".local/bin/olivares"
+bin_6d_staged.parent.mkdir(parents=True)
+bin_6d_staged.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+bin_6d_staged.chmod(0o755)
+res_6d = subprocess.run(
+    ["/bin/sh", str(root / "scripts/install-service.sh"),
+     "--user", "--root", str(root_6d), "--init", "systemd", "--binary", str(home_6d / ".local/bin/olivares")],
+    env=dict(env_g, HOME=str(home_6d), SYSTEMD_VERSION="257"),
+    capture_output=True, text=True, timeout=30,
+)
+assert res_6d.returncode == 0, (res_6d.returncode, res_6d.stdout, res_6d.stderr)
+assert "systemd version unknown, using reduced user-unit hardening" in res_6d.stdout, res_6d.stdout
+u_6d = (root_6d / str(home_6d).lstrip("/") / ".config/systemd/user/olivares.service").read_text(encoding="utf-8").splitlines()
+assert not any(l.startswith("CapabilityBoundingSet=") for l in u_6d)
+
+# Case H7 (R4): Probe timeout (outer timeout killing a hung full probe, AND systemd
+# 'Finished with result: timeout' on baseline probe) -> refuses (rc=1) with plain message,
+# writes NOTHING to disk.
+for tmode, tname in (("hang_full", "outer-timeout"), ("timeout_base", "runtime-max-timeout")):
+    cdir_t = work / f"r4-{tname}"
+    home_t = cdir_t / "home"
+    (home_t / ".local/bin").mkdir(parents=True)
+    bin_t = home_t / ".local/bin/olivares"
+    bin_t.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    bin_t.chmod(0o755)
+    res_t = subprocess.run(
+        ["/bin/sh", str(root / "scripts/install-service.sh"),
+         "--user", "--init", "systemd", "--binary", str(bin_t)],
+        env=dict(env_g, HOME=str(home_t), PROBE_MODE=tmode, OLIVARES_SYSTEMD_PROBE_TIMEOUT="1",
+                 PROBE_LOG=str(cdir_t / "probe.log")),
+        capture_output=True, text=True, timeout=20,
+    )
+    assert res_t.returncode == 1, (tname, res_t.returncode, res_t.stdout, res_t.stderr)
+    assert "timed out" in res_t.stderr and "nothing was written" in res_t.stderr, (tname, res_t.stderr)
+    assert not (home_t / ".config/systemd/user/olivares.service").exists(), tname
+    assert not (home_t / ".config/olivares/olivares.env").exists(), tname
+    assert not (home_t / ".local/share/olivares").exists(), tname
+
+print("ok - system & user --start probe, R1-R5 guards, fallback, reduced->full upgrade, failed-unit reset, diagnostics and try-restart verified")
 PYSYS
 
 

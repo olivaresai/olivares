@@ -46,6 +46,7 @@
     "withheld": "Visible uniquement par les administrateurs de cibles",
     "noMergeBases": "Aucune",
     "bindingHint": "Les push restent sous le préfixe de push, et les pull requests et fusions ne vont que vers les bases de fusion. Le moteur vérifie que les deux liaisons sont approuvées dans l’espace de travail à chaque envoi de demande.",
+    "networkHint": "Si ce dépôt est en HTTP ou HTTPS, une session de cet espace de travail dont le réseau est limité peut atteindre tout son serveur sur ce port, et pas seulement ce dépôt.",
     "actions": "Actions",
     "administration": "Administration de la cible",
     "notHeld": "Permission non détenue",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "Le dépôt n’appartient pas aux propriétaires qu’autorise la liaison d’identifiant.",
     "runtime_credential_refused": "L’identifiant de runtime d’une session ne peut pas publier. Agissez avec votre propre identifiant.",
     "scoped_grant_required": "Cette action nécessite un octroi à portée limitée sur cette cible.",
-    "secret_detected": "Le commit contient ce qui ressemble à un identifiant secret, donc rien n’a été envoyé. Retirez-le du commit, puis refaites la demande.",
+    "secret_detected": "Ce qui serait envoyé contient ce qui ressemble à un identifiant secret, donc rien n’a été envoyé.",
     "secret_scan_unavailable": "La présence d’identifiants dans le commit n’a pas pu être vérifiée ; rien n’a donc été publié.",
     "separation_of_duty": "Vous avez lancé la session à l’origine de cette modification. Demandez à une autre personne de la vérifier et de la fusionner.",
     "session_source_refused": "L’exécution de session n’est pas dans l’espace de travail de cette cible, ou son dossier n’est pas un dépôt dont le moteur peut récupérer le commit.",
@@ -230,6 +231,10 @@
     "session_required": "Une publication vers le dépôt distant propre d'un dossier vient d'une session : indiquez l'exécution de session qu'elle publie.",
     "invalid_pull_request_url": "Le lien n’est pas l’adresse d’une pull request d’un dépôt approuvé.",
     "pull_request_not_found": "L’hôte n’a pas cette pull request, ou l’identifiant approuvé ne peut pas la voir."
+  },
+  "secret": {
+    "amend": "Il se trouve dans {{path}}. Retirez-le du fichier, corrigez le commit (git commit --amend), puis réessayez.",
+    "rewrite": "Le commit {{commit}} l’ajoute dans {{path}}. Réécrivez ce commit sans lui (git rebase -i {{commit}}~1, ou git rebase -i --root si c’est le premier), puis réessayez. Le retirer dans un commit ultérieur le laisse dans l’historique. Si le dépôt distant a déjà ce commit, laissez-le tel quel : mettez la branche à jour avec le dépôt distant, puis réessayez."
   },
   "commitRefused": {
     "read_only": "Le dossier de la session est en lecture seule, ou votre accès y est restreint : le commit ne peut pas y être écrit.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Ouvrir la pull request",
     "awaitingTitle": "En attente de l’approbation d’une autre personne",
     "awaitingBody": "Vos changements sont validés. Une autre personne doit approuver le push (approbation {{id}}) avant qu’il parte. Une fois fait, livrez à nouveau.",
+    "awaitingSecret": "Le push attend, car il contient ce qui ressemble à un identifiant secret. Une approbation l’envoie tel quel.",
     "again": "Livrer à nouveau",
     "incompleteTitle": "La livraison n’a pas abouti",
     "incompletePush": "Le push de <branch /> n’a pas été appliqué ({{state}}). Vérifiez les intentions de cette cible, puis livrez à nouveau.",
@@ -386,6 +392,8 @@
     "pushTruncated": "La branche contient plus de commits que cette liste n’en affiche."
   },
   "refusalReasons": {
+    "base_not_in_folder": "La branche de destination de cette modification contient sur l’hôte Git des commits que le dossier de la session n’a pas : les deux ne peuvent pas être comparés. Récupérez cette branche (fetch) et fusionnez-la dans le dossier, ou rebasez dessus, puis publiez de nouveau.",
+    "branch_not_in_folder": "La branche contient déjà sur l’hôte Git des commits que le dossier de la session n’a pas. Rien n’a été écrasé. Récupérez cette branche (fetch) et fusionnez-la dans le dossier, ou travaillez sur une branche portant un autre nom, puis publiez de nouveau.",
     "nothing_of_this_session": "Il ne reste rien de modifié par cette session à committer. Les autres modifications du dossier n’ont pas été faites par cette session et restent non committées."
   }
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/core/license/connectv1"
 	"github.com/olivaresai/olivares/core/secure"
 )
@@ -173,6 +174,10 @@ type connectState struct {
 	Last       *connectLastResult      `json:"last,omitempty"`
 }
 
+// hasDeployment reports a data directory that belongs to a deployment: bound, deactivated, or with a verified
+// recovery to complete.
+func (st *connectState) hasDeployment() bool { return st.Binding != nil || st.Completion != nil }
+
 // connectStore is an open, leased connected-client directory. Every mutation of the directory
 // happens while the lease is held.
 type connectStore struct {
@@ -255,9 +260,9 @@ func (s *connectStore) Close() error {
 	handover := s.handover
 	s.handover = nil
 	// Its callers drop this error: a failure to give is said on stderr as well.
-	herr := handover.Finish(func(line string) { fmt.Fprintln(os.Stderr, line) }, nil)
+	herr := handover.Finish(bootHandoverNote, nil)
 	if herr != nil {
-		fmt.Fprintln(os.Stderr, herr)
+		fmt.Fprintln(os.Stderr, termrender.Visible(herr.Error()))
 	}
 	return errors.Join(err, herr)
 }

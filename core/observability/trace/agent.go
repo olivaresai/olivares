@@ -131,7 +131,7 @@ func (p *Provider) InvokeAgent(agentName, conversationID string) *AgentSpan {
 	if conversationID != "" {
 		attrs = append(attrs, attribute.String(attrGenAIConversationID, conversationID))
 	}
-	_, span := p.tracer.Start(context.Background(), name,
+	_, span := p.spans().Start(context.Background(), name,
 		oteltrace.WithSpanKind(oteltrace.SpanKindInternal),
 		oteltrace.WithAttributes(attrs...))
 	return &AgentSpan{span: span}
@@ -164,7 +164,7 @@ func (p *Provider) ExecuteTool(parent oteltrace.SpanContext, agentName, toolName
 	if conversationID != "" {
 		attrs = append(attrs, attribute.String(attrGenAIConversationID, conversationID))
 	}
-	_, span := p.tracer.Start(ctx, opExecuteTool+" "+toolName,
+	_, span := p.spans().Start(ctx, opExecuteTool+" "+toolName,
 		oteltrace.WithSpanKind(oteltrace.SpanKindInternal),
 		oteltrace.WithAttributes(attrs...))
 	return &AgentSpan{span: span}
@@ -190,7 +190,7 @@ func (p *Provider) LoadSkill(conversationID, skillName string) *AgentSpan {
 	if conversationID != "" {
 		attrs = append(attrs, attribute.String(attrGenAIConversationID, conversationID))
 	}
-	_, span := p.tracer.Start(context.Background(), opLoadSkill+" "+skillName,
+	_, span := p.spans().Start(context.Background(), opLoadSkill+" "+skillName,
 		oteltrace.WithSpanKind(oteltrace.SpanKindInternal),
 		oteltrace.WithAttributes(attrs...))
 	return &AgentSpan{span: span}

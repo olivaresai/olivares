@@ -41,7 +41,7 @@ herramienta y no necesita ninguna de las dos variables. Consulta
 ## Inicia y conversa
 
 Abre **Sesiones → Nueva sesión** y elige una herramienta lista. El motor rellena
-el perfil y la carpeta. Para la instalación de Compose del README, elige
+el perfil y la carpeta. Para la instalación de Compose del [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose), elige
 **Carpeta → Otra carpeta…** e introduce `/project` para trabajar en tu proyecto del host
 montado. Dejar la carpeta predeterminada no requiere escribir ninguna ruta. Deja
 **Primer mensaje** vacío para empezar y escribe después en la conversación, o
@@ -53,7 +53,7 @@ obligatorio pero la prueba no ha devuelto ninguno, prueba primero la conexión e
 **Proveedores**. Claude Code puede usar su modelo
 predeterminado nativo.
 
-Para la instalación de Compose del README, ejecuta la CLI dentro del contenedor
+Para la instalación de Compose del [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose), ejecuta la CLI dentro del contenedor
 del motor. Allí encuentra el motor local y su certificado. Inicia sesión con la
 cuenta de administrador de Olivares AI que creaste durante la configuración, no con
 tu suscripción a la herramienta.

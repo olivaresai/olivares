@@ -49,6 +49,22 @@ type harness struct {
 	setupTok string
 }
 
+// activeAgents is the agent lifecycle the composition root wires (the governance module), for
+// a deployment whose agents are all registered and may act.
+type activeAgents struct{}
+
+func (activeAgents) CheckAgentForExchange(context.Context, model.TenantID, string, string) error {
+	return nil
+}
+
+func (activeAgents) AgentStanding(context.Context, model.TenantID, string, []string) (registered bool, stopped string, err error) {
+	return true, "", nil
+}
+
+func (activeAgents) AgentStopped(context.Context, model.TenantID, string) (why string, err error) {
+	return "", nil
+}
+
 func newHarness(t *testing.T, m *Module, configure ...func(*api.Options)) *harness {
 	t.Helper()
 	return newHarnessWithPolicy(t, m, nil, configure...)
@@ -88,8 +104,10 @@ func newHarnessOnStore(t *testing.T, m *Module, st store.Store, policy auth.Poli
 	}
 	authorizer := auth.NewAuthorizer(policy)
 	WithWorkAuthorizer(authorizer)(m)
+	authenticator := auth.NewAuthenticator(st, nil)
+	authenticator.SetAgentLifecycleChecker(activeAgents{})
 	opts := api.Options{
-		Store: st, Authenticator: auth.NewAuthenticator(st, nil), Authorizer: authorizer,
+		Store: st, Authenticator: authenticator, Authorizer: authorizer,
 		Signer: signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},
 	}
 	if m.CommunicationAuthority == nil {

@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +21,6 @@ import (
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -326,8 +327,8 @@ func TestTokenReleasedOnEveryExitPath(t *testing.T) {
 		"post-mint preflight refusal": func(h *harness) error {
 			h.host.refs["olivares/moved"] = shaOther
 			_, err := h.push(h.user(), "p0", "refs/heads/olivares/moved", shaBase)
-			if h.host.mints != 1 {
-				return errors.New("the preflight refusal did not follow a mint")
+			if !slices.Equal(h.host.mintEffects, []gp.Effect{gp.EffectObserve, gp.EffectPush}) {
+				return fmt.Errorf("the preflight refusal followed %v, want the read of what is published and the push", h.host.mintEffects)
 			}
 			return err
 		},
@@ -548,31 +549,45 @@ func TestPublicationKindCustomCustodyKeepsGitHubDefaults(t *testing.T) {
 	h.balanced()
 }
 
+// Only an approval that names the credential lets it out, and only a ship asks for one. A
+// session's own proposal was approved on a text that says nothing of it.
 func TestPublicationSecretRequiresRecordedApproval(t *testing.T) {
 	h := newHarness(t)
-	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string) ([]string, error) {
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, _ []string) ([]FoundSecret, error) {
 		if commit != shaCommit {
 			t.Fatal("scanned a different commit")
 		}
-		return []string{"config.txt"}, nil
+		return []FoundSecret{{Path: "config.txt", Commit: commit}}, nil
 	}
-	for _, effect := range []string{"push", "pull_request"} {
-		var err error
-		if effect == "push" {
-			_, err = h.push(h.user(), "blocked-push", "refs/heads/olivares/secret", "")
-		} else {
-			_, err = h.m.OpenPullRequest(context.Background(), h.user(), PullRequestInput{Target: h.target.ID, OperationID: "blocked-pr", HeadRef: "olivares/run-1", Base: "main", Commit: shaCommit, Title: "Review"})
-		}
+	push := PushInput{Target: h.target.ID, OperationID: "blocked-push", Ref: "refs/heads/olivares/secret", Commit: shaCommit, Tree: shaTree}
+	pull := PullRequestInput{Target: h.target.ID, OperationID: "blocked-pr", HeadRef: "olivares/run-1", Base: "main", Commit: shaCommit, Title: "Review"}
+	proposedPush, proposedPull := push, pull
+	proposedPush.OperationID, proposedPush.Proposal = "proposal:push", h.proposal()
+	proposedPull.OperationID, proposedPull.Proposal = "proposal:pr", h.proposal()
+	receipt := func(_ Receipt, err error) error { return err }
+	for effect, publish := range map[string]func(context.Context) error{
+		"push":                               func(ctx context.Context) error { return receipt(h.m.Push(ctx, h.user(), push)) },
+		"pull request":                       func(ctx context.Context) error { return receipt(h.m.OpenPullRequest(ctx, h.user(), pull)) },
+		"session's approved push":            func(ctx context.Context) error { return receipt(h.m.Push(ctx, h.user(), proposedPush)) },
+		"session's approved pull request":    func(ctx context.Context) error { return receipt(h.m.OpenPullRequest(ctx, h.user(), proposedPull)) },
+		"push before it is proposed":         func(ctx context.Context) error { return h.m.CheckPush(ctx, h.user(), h.ws, push) },
+		"pull request before it is proposed": func(ctx context.Context) error { return h.m.CheckPullRequest(ctx, h.user(), h.ws, pull) },
+	} {
+		err := publish(t.Context())
 		if codeOf(err) != "secret_detected" {
 			t.Fatalf("%s did not refuse credentials: %v", effect, err)
+		}
+		// The answer names the file and what a person alone can do about it.
+		answer := httptest.NewRecorder()
+		writeErr(answer, err)
+		for _, want := range []string{"config.txt", "git commit --amend"} {
+			if !strings.Contains(answer.Body.String(), want) {
+				t.Fatalf("%s: answer %s, want %q", effect, answer.Body.String(), want)
+			}
 		}
 	}
 	if h.git.count() != 0 || h.host.creates != 0 {
 		t.Fatal("secret publication dispatched")
-	}
-	r, err := h.m.Push(context.Background(), h.user(), PushInput{Target: h.target.ID, OperationID: "approved-publish", Ref: "refs/heads/olivares/secret", Commit: shaCommit, Tree: shaTree, Proposal: h.proposal()})
-	if err != nil || r.Intent.State != StateApplied || r.Intent.Proposal.Approval != approvalOne {
-		t.Fatalf("approved publication = %s %v", r.Intent.State, err)
 	}
 	h.balanced()
 	// Use actual Git objects and the existing catalog, then verify the receiving
@@ -604,20 +619,11 @@ func TestPublicationSecretRequiresRecordedApproval(t *testing.T) {
 	if err := x.Fetch(t.Context(), server, work, commit); err != nil {
 		t.Fatal(err)
 	}
-	f.m.UseSecretScanner(func(ctx context.Context, repo, commit string) ([]string, error) {
-		var paths []string
-		err := x.AddedLines(ctx, repo, commit, func(path, text string) {
-			for _, hit := range sensitivity.Classify(text) {
-				if hit.Class == sensitivity.SecretCredential {
-					paths = append(paths, path)
-					break
-				}
-			}
-		})
-		return paths, err
-	})
-	in := PushInput{Target: f.tg.ID, OperationID: "checked-publish", Ref: "refs/heads/olivares/secret", Commit: commit, Tree: tree}
-	_, err = f.m.Push(t.Context(), f.c, in)
+	f.m.UseSecretScanner(catalogScan(x))
+	f.m.UseSessions(&fakeSessions{workspace: f.tg.Workspace, run: runOne, dir: work, launcher: f.c.Principal.UserID})
+	in := PushInput{Target: f.tg.ID, OperationID: "checked-publish", Ref: "refs/heads/olivares/secret", Commit: commit, Tree: tree, SessionRun: runOne,
+		Proposal: Proposal{SessionRun: runOne, Workspace: f.tg.Workspace, Approval: approvalOne}}
+	_, err := f.m.Push(t.Context(), f.c, in)
 	var refusal *Error
 	if !errors.As(err, &refusal) || refusal.Code != "secret_detected" || refusal.Path != "config.txt" || refusal.Class != "secret.credential" {
 		t.Fatalf("content refusal: %v", err)
@@ -628,10 +634,18 @@ func TestPublicationSecretRequiresRecordedApproval(t *testing.T) {
 	if got := git(filepath.Dir(work), "--git-dir="+f.remote, "for-each-ref", "--format=%(objectname)", in.Ref); got != "" {
 		t.Fatal("refused push reached remote")
 	}
-	in.Proposal = Proposal{SessionRun: runOne, Workspace: f.tg.Workspace, Approval: approvalOne}
-	rec, err := f.m.Push(t.Context(), f.c, in)
-	if err != nil || rec.Answer != StateApplied {
+	// The ship of the same commit: its approval names the file.
+	gate := &fakeGate{state: GateGranted, ref: approvalOne}
+	f.m.UseShipGate(gate)
+	in.OperationID, in.Proposal = "ship-1:push", Proposal{}
+	ship := pushSpec(in)
+	ship.ship = "ship-1"
+	rec, err := f.m.publish(t.Context(), f.c, ship)
+	if err != nil || rec.Answer != StateApplied || rec.Intent.Proposal.Approval != approvalOne {
 		t.Fatalf("approved real push: %v %s", err, rec.Answer)
+	}
+	if len(gate.asked) != 1 || !gate.asked[0].RequireApproval || !strings.Contains(gate.asked[0].Reason, "secret.credential in config.txt") {
+		t.Fatalf("approval requests = %+v, want one that names the file", gate.asked)
 	}
 	if got := git(filepath.Dir(work), "--git-dir="+f.remote, "rev-parse", in.Ref); got != commit {
 		t.Fatal("approved commit not at remote")

@@ -65,6 +65,7 @@ import {
 import { NamedRef } from '@/features/shared'
 import { FormError } from './roles-shared'
 import { FillingTable, TableRegion } from '@/components/data/filling-table'
+import { useKeptForm } from '@/lib/kept-text'
 import {
   useConsoleDraft,
   useDiscardConsoleDraft,
@@ -82,9 +83,18 @@ const AGENT_LIST_PARAMS = { limit: 1000 }
 const WORKSPACE_NONE = '__none__'
 const AGENT_STATUSES: AgentStatus[] = ['active', 'inactive', 'archived']
 
+/** Identities are the organization's: who is confined to a department binds no agent to one,
+ *  also when their role holds the permission. The server refuses it the same way. */
+function mayBindAgents(
+  can: (permission: string) => boolean,
+  confinedWorkspace: string | null,
+): boolean {
+  return can('governance:identity:admin') && !confinedWorkspace
+}
+
 export function AgentsTab() {
   const { t } = useTranslation(['console', 'common'])
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, confinedWorkspace } = useAuth()
   const canRead = can('agent:read')
   const creation = useConsoleOperation(AGENT_CREATION, 'agent:write')
   const canWrite = can('agent:write') && creation.current
@@ -136,7 +146,6 @@ export function AgentsTab() {
           name: agent.name,
           kind: agent.kind,
           external_id: agent.external_id,
-          identity_id: agent.identity_id,
           workspace_id: agent.workspace_id,
           labels: agent.labels,
           metadata: agent.metadata,
@@ -257,6 +266,7 @@ export function AgentsTab() {
             agents={rows}
             workspaces={workspaceMap}
             canWrite={canWrite}
+            canUnbind={mayBindAgents(can, confinedWorkspace)}
             onCreate={() => setCreateOpen(true)}
             onEdit={setEditing}
             onDeactivate={setDeactivateTarget}
@@ -359,6 +369,7 @@ function AgentsTable({
   agents,
   workspaces,
   canWrite,
+  canUnbind,
   onCreate,
   onEdit,
   onDeactivate,
@@ -367,6 +378,8 @@ function AgentsTable({
   agents: AgentDTO[]
   workspaces: Map<string, WorkspaceDTO>
   canWrite: boolean
+  /** May delete an agent that has an identity: the server refuses it to anybody else. */
+  canUnbind: boolean
   onCreate: () => void
   onEdit: (agent: AgentDTO) => void
   onDeactivate: (agent: AgentDTO) => void
@@ -458,13 +471,15 @@ function AgentsTable({
                         {t('agents.deactivate')}
                       </DropdownMenuItem>
                     ) : null}
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => onDelete(agent)}
-                    >
-                      <Trash2 />
-                      {t('agents.delete')}
-                    </DropdownMenuItem>
+                    {canUnbind || !agent.identity_id ? (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => onDelete(agent)}
+                      >
+                        <Trash2 />
+                        {t('agents.delete')}
+                      </DropdownMenuItem>
+                    ) : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
@@ -488,11 +503,17 @@ function AgentForm({
   onClose: () => void
 }) {
   const { t } = useTranslation(['console', 'common'])
-  const { activeTenant, can } = useAuth()
+  const kept = useKeptForm(`agent:${agent?.id ?? 'new'}`)
+  const { activeTenant, can, confinedWorkspace } = useAuth()
   const isEdit = !!agent
   // An administrator places an agent in a department, as a person: editing an existing
-  // agent keeps its department unless the caller may place people (membership:write).
-  const mayPlace = !isEdit || can('membership:write')
+  // agent keeps its department unless the caller may place people (membership:write) in the
+  // whole organization. Who is confined to a department moves no agent out of it.
+  const mayPlace = !isEdit || (can('membership:write') && !confinedWorkspace)
+  // And binds it to an identity, as in Governance: the server refuses the change to anybody
+  // else, and that of the external ID by which the identity of a bound agent is found.
+  const mayBind = mayBindAgents(can, confinedWorkspace)
+  const mayRename = mayBind || !agent?.identity_id
   const preflight = useConsolePreflight(AGENT_CREATION, department)
   const draftDispatch = useConsoleDraftDispatch('agent:create:')
   const [name, setName] = useConsoleDraft(
@@ -540,8 +561,16 @@ function AgentForm({
       const input: AgentInput = {
         name: name.trim(),
         kind: kind.trim(),
-        external_id: emptyToUndefined(externalId),
-        identity_id: emptyToUndefined(identityId),
+        // An update that leaves out the identity of an agent keeps it, and the external ID
+        // of one that has an identity: a change is sent, also to an empty value.
+        external_id:
+          externalId === (agent?.external_id ?? '')
+            ? agent?.external_id
+            : externalId.trim(),
+        identity_id:
+          identityId === (agent?.identity_id ?? '')
+            ? undefined
+            : identityId.trim(),
         workspace_id:
           workspaceId === WORKSPACE_NONE
             ? undefined
@@ -567,7 +596,10 @@ function AgentForm({
       isEdit
         ? t('console:agents.updated', { name: data.name })
         : t('console:agents.created', { name: data.name }),
-    onDone: onClose,
+    onDone: () => {
+      kept.forget()
+      onClose()
+    },
   })
 
   const valid = name.trim() !== '' && kind.trim() !== ''
@@ -673,22 +705,30 @@ function AgentForm({
           <Field
             label={t('console:agents.externalId')}
             htmlFor="agent-external-id"
+            description={
+              mayRename ? undefined : t('console:agents.identityAdministrator')
+            }
           >
             <Input
               id="agent-external-id"
               value={externalId}
               onChange={(event) => setExternalId(event.target.value)}
+              disabled={!mayRename}
               mono
             />
           </Field>
           <Field
             label={t('console:agents.identityId')}
             htmlFor="agent-identity-id"
+            description={
+              mayBind ? undefined : t('console:agents.identityAdministrator')
+            }
           >
             <Input
               id="agent-identity-id"
               value={identityId}
               onChange={(event) => setIdentityId(event.target.value)}
+              disabled={!mayBind}
               mono
             />
           </Field>
@@ -701,6 +741,7 @@ function AgentForm({
           fix={t('common:fix.json')}
         >
           <Textarea
+            kept={kept.field('labels')}
             id="agent-labels"
             value={labels}
             onChange={(event) => setLabels(event.target.value)}
@@ -714,6 +755,7 @@ function AgentForm({
           description={t('console:agents.jsonHint')}
         >
           <Textarea
+            kept={kept.field('metadata')}
             id="agent-metadata"
             value={metadata}
             onChange={(event) => setMetadata(event.target.value)}

@@ -132,3 +132,57 @@ func (az *Authorizer) RefusedByRoleDeny(ctx context.Context, req Request) (denie
 	}()
 	return x.RoleDenies(ctx, req)
 }
+
+// RuleExplainer is an optional companion to ScopedAuthorizer: the name of the rule an
+// administrator wrote that forbids req for its principal, "" when none does or the rule has
+// no name. Like RoleDenyExplainer it explains a refusal already made and never decides one.
+type RuleExplainer interface {
+	RefusingRule(ctx context.Context, req Request) string
+}
+
+// RefusingRule is the name of the authored rule that refuses req, for the sentence of a
+// refusal: a person whose role includes the permission is told which rule stands in the way
+// and an administrator finds it by that name. An engine that does not implement it, or
+// panics, names none.
+func (az *Authorizer) RefusingRule(ctx context.Context, req Request) (rule string) {
+	if az == nil || az.scoped == nil {
+		return ""
+	}
+	x, ok := az.scoped.(RuleExplainer)
+	if !ok {
+		return ""
+	}
+	defer func() {
+		if recover() != nil {
+			rule = ""
+		}
+	}()
+	return x.RefusingRule(ctx, req)
+}
+
+// ConfinementExplainer is an optional companion to ScopedAuthorizer: it reports whether the
+// principal's confinement to one department is what refuses req. Like RoleDenyExplainer it
+// explains a refusal already made and never decides one.
+type ConfinementExplainer interface {
+	ConfinementRefuses(ctx context.Context, req Request) bool
+}
+
+// RefusedByConfinement reports whether the principal's placement in a department refuses
+// req, for the sentence of a refusal: the person's role includes the permission and the
+// rule that refuses them is their placement, which an administrator can find and change.
+// An engine that does not implement it, or panics, reports false.
+func (az *Authorizer) RefusedByConfinement(ctx context.Context, req Request) (refused bool) {
+	if az == nil || az.scoped == nil {
+		return false
+	}
+	x, ok := az.scoped.(ConfinementExplainer)
+	if !ok {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			refused = false
+		}
+	}()
+	return x.ConfinementRefuses(ctx, req)
+}

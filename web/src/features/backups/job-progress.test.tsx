@@ -60,6 +60,33 @@ it('shows the engine custody warning and preservation receipt when restore compl
   expect(screen.getByRole('status')).toHaveTextContent(receipt)
 })
 
+it('names each path a backup failed with unknown_content does not carry and what to do', () => {
+  show('unknown-job')
+  act(() =>
+    stream.snapshot?.({
+      id: 'unknown-job',
+      kind: 'backup',
+      status: 'failed',
+      failure_reason: 'unknown_content',
+      phase: 'complete',
+      progress: 100,
+      created_at: '',
+      unknown_content: [
+        '/var/lib/olivares/stray-notes.txt',
+        '/var/lib/olivares/old-exports',
+      ],
+    }),
+  )
+  const notice = screen.getByRole('alert')
+  expect(notice).toHaveTextContent('/var/lib/olivares/stray-notes.txt')
+  expect(notice).toHaveTextContent('/var/lib/olivares/old-exports')
+  expect(notice).toHaveTextContent(
+    'OLIVARES_DR_LEAVE_OUT=stray-notes.txt,old-exports',
+  )
+  expect(notice).toHaveTextContent('/etc/olivares/olivares.env')
+  expect(screen.getByText('Failed')).toBeInTheDocument()
+})
+
 it.each([
   ['backup', 'completed'],
   ['backup', 'failed'],

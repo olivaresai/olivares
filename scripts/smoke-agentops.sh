@@ -126,6 +126,11 @@ while True:
     line = sys.stdin.readline()
     if not line:
         break
+    msg = json.loads(line)
+    if msg.get("type") == "control_request":  # the start's registration (modules/sessions/claude_tool_hooks.go)
+        sys.stdout.write(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {"commands": []}}}) + "\n")
+        sys.stdout.flush()
+        continue
     sys.stdout.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": "ack"}}) + "\n")
     sys.stdout.flush()
 sys.exit(0)

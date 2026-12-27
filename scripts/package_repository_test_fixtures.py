@@ -10,10 +10,14 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 import os
+import shutil
 import struct
 import tarfile
 from pathlib import Path
+
+from package_repository_lib import PREVIOUS_RELEASE_FILE, has_documents, previous_record_specs
 
 
 EPOCH = 1704067200
@@ -51,9 +55,9 @@ def ar_member(name: str, payload: bytes) -> bytes:
     return header + payload + (b"\n" if len(payload) % 2 else b"")
 
 
-def make_deb(arch: str, variant: str, version: str = VERSION) -> bytes:
+def make_deb(arch: str, variant: str, version: str = VERSION, package: str = "olivares") -> bytes:
     control = (
-        "Package: olivares\n"
+        f"Package: {package}\n"
         f"Version: {version}\n"
         f"Architecture: {arch}\n"
         "Maintainer: Olivares AI <release@olivares.ai>\n"
@@ -63,7 +67,8 @@ def make_deb(arch: str, variant: str, version: str = VERSION) -> bytes:
     ).encode("utf-8")
     executable = f"#!/bin/sh\nprintf '%s\\n' '{variant}'\n".encode("utf-8")
     control_archive = gzip_bytes(tar_bytes([("./control", control, 0o644)]))
-    data_archive = gzip_bytes(tar_bytes([("./usr/bin/olivares", executable, 0o755)]))
+    target = "./usr/bin/olivares" if package == "olivares" else f"./usr/share/doc/{package}/fixture"
+    data_archive = gzip_bytes(tar_bytes([(target, executable, 0o755)]))
     return (
         b"!<arch>\n"
         + ar_member("debian-binary", b"2.0\n")
@@ -105,7 +110,9 @@ def make_rpm(
     provides: list[str] | None = None,
     conflicts: list[str] | None = None,
     obsoletes: list[str] | None = None,
+    build: int = 0,
 ) -> bytes:
+    """One rpm. The same package of another BUILD has another build time, build host and payload, as rpmbuild leaves it."""
     # The lead a package builder writes: format 3.0, a binary package, architecture and OS number 1,
     # the name-version-release, and the header-style signature type (5).
     lead = bytearray(96)
@@ -124,7 +131,8 @@ def make_rpm(
         (1003, 4, 0),
         (1004, 6, f"DIST-24-06 {variant} fixture"),
         (1005, 6, f"DIST-24-06 {variant} deterministic fixture"),
-        (1006, 4, EPOCH),
+        (1006, 4, EPOCH + build),
+        (1007, 6, f"builder-{build}"),
         (1009, 4, 64),
         (1011, 6, "Olivares AI"),
         (1014, 6, "AGPL-3.0-only"),
@@ -140,7 +148,8 @@ def make_rpm(
     if obsoletes:
         entries.append((1090, 8, obsoletes))
     padding = b"\0" * ((8 - ((len(lead) + len(signature)) % 8)) % 8)
-    payload = f"DIST-24-06:{package}:{variant}:{arch}:{release}\n".encode("utf-8")
+    payload = f"DIST-24-06:{package}:{variant}:{arch}:{release}:{build}\n".encode("utf-8")
+    entries.append((5092, 8, hashlib.sha256(payload).hexdigest()))
     return bytes(lead) + signature + padding + rpm_header(entries) + payload
 
 
@@ -165,13 +174,33 @@ def make_apk(arch: str, variant: str, version: str = VERSION) -> bytes:
     return gzip_bytes(control) + gzip_bytes(data)
 
 
+def previous_release(repository: Path, out: Path) -> None:
+    """Write to OUT what inspect-package-channel.py --previous-out takes from the stable channel rendered at REPOSITORY."""
+    manifest = json.loads((repository / "stable/repository-manifest.json").read_text(encoding="utf-8"))
+    version = manifest["version"]
+    kept = {spec.asset for spec in previous_record_specs(version)}
+    rows = [row for row in manifest["packages"] if row["asset"] in kept]
+    out.mkdir(mode=0o755)
+    for row in rows:
+        shutil.copyfile(repository / row["repo_path"], out / row["asset"])
+    (out / PREVIOUS_RELEASE_FILE).write_text(json.dumps({"version": version, "packages": rows}) + "\n", encoding="utf-8")
+    print(f"package-repository-test-fixtures: OK — the previous release {version}, {len(rows)} packages")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--variant", required=True, choices=("stable", "security"))
+    parser.add_argument("--variant", choices=("stable", "security"))
+    parser.add_argument(
+        "--previous-of", type=Path, help="write to --out the previous release a channel takes from this rendered repository"
+    )
     parser.add_argument("--version", default=VERSION)
     parser.add_argument(
         "--without-policy", action="store_true", help="omit olivares-selinux, the noarch policy rpm (a red case)"
+    )
+    parser.add_argument(
+        "--without-documents", action="store_true",
+        help="omit olivares-documents deb/rpm packages (a red case; a version from before them never has them)"
     )
     parser.add_argument(
         "--without-appliance-policy",
@@ -192,6 +221,12 @@ def main() -> int:
         "--policy-release", default="53.el10", help="RPM Release for olivares-selinux (default 53.el10)"
     )
     parser.add_argument(
+        "--policy-build", type=int, default=0, help="which build of the two policy packages: another number, another build of the same package"
+    )
+    parser.add_argument(
+        "--policy-variant", choices=("stable", "security"), help="the content of the two policy packages (defaults to --variant)"
+    )
+    parser.add_argument(
         "--appliance-policy-build",
         choices=("linux", "community"),
         default="linux",
@@ -210,6 +245,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.out.exists() or not args.out.parent.is_dir():
         parser.error("--out must be an absent path below an existing parent")
+    if args.previous_of is not None:
+        previous_release(args.previous_of, args.out)
+        return 0
+    if args.variant is None:
+        parser.error("--variant is required")
     args.out.mkdir(mode=0o755)
     formats = {
         "deb": (make_deb, {"amd64": "amd64", "arm64": "arm64"}),
@@ -226,11 +266,23 @@ def main() -> int:
             path.chmod(0o644)
             os.utime(path, (EPOCH, EPOCH))
             rows.append((name, hashlib.sha256(payload).hexdigest()))
+    if has_documents(args.version) and not args.without_documents:
+        for fmt, (builder, arches) in (("deb", (make_deb, {"amd64": "amd64", "arm64": "arm64"})),
+                                       ("rpm", (make_rpm, {"amd64": "x86_64", "arm64": "aarch64"}))):
+            for asset_arch, internal_arch in arches.items():
+                name = f"olivares-documents_{args.version}_linux_{asset_arch}.{fmt}"
+                payload = builder(internal_arch, args.variant, args.version, "olivares-documents")
+                path = args.out / name
+                path.write_bytes(payload)
+                path.chmod(0o644)
+                os.utime(path, (EPOCH, EPOCH))
+                rows.append((name, hashlib.sha256(payload).hexdigest()))
     policy_version = args.policy_version or args.version
+    policy_variant = args.policy_variant or args.variant
     if not args.without_policy:
         # The product's SELinux policy package, which every rpm-md tree serves beside its olivares rpm.
         name = f"olivares-selinux_{args.version}_linux_noarch.rpm"
-        payload = make_rpm("noarch", args.variant, policy_version, "olivares-selinux", release=args.policy_release)
+        payload = make_rpm("noarch", policy_variant, policy_version, "olivares-selinux", release=args.policy_release, build=args.policy_build)
         path = args.out / name
         path.write_bytes(payload)
         path.chmod(0o644)
@@ -247,7 +299,7 @@ def main() -> int:
     if not args.without_appliance_policy:
         app_rel = args.appliance_policy_release or args.policy_release
         name = f"olivares-appliance-selinux_{args.version}_{args.appliance_policy_build}_noarch.rpm"
-        payload = make_rpm("noarch", args.variant, policy_version, "olivares-appliance-selinux", release=app_rel)
+        payload = make_rpm("noarch", policy_variant, policy_version, "olivares-appliance-selinux", release=app_rel, build=args.policy_build)
         path = args.out / name
         path.write_bytes(payload)
         path.chmod(0o644)

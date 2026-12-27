@@ -34,31 +34,42 @@ func newAuditCmd() *cobra.Command {
 	return root
 }
 
-// auditBoot wires a minimal engine (store + signer) for an audit CLI command
-// that MUTATES state (checkpoint, key-transition, recover, secrets put/rm, …).
-// It initializes the data directory when absent, exactly as `serve` does.
+// auditBoot wires a minimal engine (store + signer) for a CLI command that CHANGES the store
+// (checkpoint, secrets put/rm, admin password, …), and refuses beside a running one
+// (requireStoreWriter). It initializes the data directory when absent, exactly as `serve` does.
 func auditBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
-	return auditBootCrossTenant(cmd, dataDir, engine, dsn, "")
+	eng, err := storeBoot(cmd, dataDir, engine, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireStoreWriter(eng); err != nil {
+		_ = eng.Close()
+		return nil, err
+	}
+	return eng, nil
 }
 
-// auditBootCrossTenant is auditBoot for the ceremonies that ENUMERATE TENANTS, and
-// it exists because auditBoot could not carry an --admin-dsn at all.
+// storeBoot is auditBoot for a command that can also only read (a dry run, a test delivery), which
+// a running engine does not stop.
 //
-// On Postgres, a cross-tenant System read runs RLS-limited unless a dedicated
-// BYPASSRLS admin pool is configured, and store.SystemScope.ListOrgs now refuses to
-// report such a read as the whole estate. A ceremony booted WITHOUT the admin DSN
-// therefore fails closed rather than sweeping a short list — correct, but useless:
-// the operator has no flag to give it the pool it needs. This is that flag's wiring.
-//
-// `serve` has carried --admin-dsn since R2; the audit CLI never did, so
-// `audit key-transition` on a hardened Postgres could not cover the estate even when
-// the admin role existed.
-func auditBootCrossTenant(cmd *cobra.Command, dataDir, engine, dsn, adminDSN string) (*engine, error) {
-	return boot(cmd.Context(), bootConfig{
-		DataDir: dataDir, Engine: engine, DSN: dsn, AdminDSN: adminDSN,
-		Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelWarn),
-		NoImplicitInstall:   true,
-		storeEngineExplicit: cmd.Flags().Changed("engine"),
+// A ceremony that ENUMERATES TENANTS on PostgreSQL needs the dedicated BYPASSRLS role: without it
+// store.SystemScope.ListOrgs refuses to report an RLS-limited read as the whole estate.
+func storeBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
+	return bootServiceStore(cmd, bootConfig{
+		DataDir: dataDir, Engine: engine, DSN: dsn, Logger: cliBootLogger(slog.LevelWarn),
+		NoImplicitInstall: true,
+	})
+}
+
+// keyTransitionBoot is storeBoot for `audit key-transition`. It leaves the end of every ledger
+// where it was (DRVerify). The command runs with the new key and seals each ledger's last entry as
+// the last one the retired key signed: an entry that the boot itself wrote with the new key, such
+// as the record of a secret it read, would be on the retired key's side of the boundary, where
+// verification rejects it for good.
+func keyTransitionBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
+	return bootServiceStore(cmd, bootConfig{
+		DataDir: dataDir, Engine: engine, DSN: dsn, Logger: cliBootLogger(slog.LevelWarn),
+		NoImplicitInstall: true, NoIngest: true, DRVerify: true,
 	})
 }
 
@@ -67,19 +78,17 @@ func auditBootCrossTenant(cmd *cobra.Command, dataDir, engine, dsn, adminDSN str
 // in a directory that holds no installation reports NotFound instead of building
 // one there. Everything that lists, shows, verifies or exports uses this.
 func auditBootRO(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
-	return boot(cmd.Context(), bootConfig{
-		DataDir: dataDir, Engine: engine, DSN: dsn, Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelError),
-		ReadOnly:            true,
-		storeEngineExplicit: cmd.Flags().Changed("engine"),
+	return bootServiceStore(cmd, bootConfig{
+		DataDir: dataDir, Engine: engine, DSN: dsn, Logger: cliBootLogger(slog.LevelError),
+		ReadOnly: true,
 	})
 }
 
 // sourceProbeBoot prepares only the explicitly requested source probe.
 func sourceProbeBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
-	return boot(cmd.Context(), bootConfig{
-		DataDir: dataDir, Engine: engine, DSN: dsn, Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelError),
+	return bootServiceStore(cmd, bootConfig{
+		DataDir: dataDir, Engine: engine, DSN: dsn, Logger: cliBootLogger(slog.LevelError),
 		ReadOnly: true, NoIngest: true,
-		storeEngineExplicit: cmd.Flags().Changed("engine"),
 	})
 }
 
@@ -207,7 +216,7 @@ func auditCheckpointCmd() *cobra.Command {
 			}, map[string]any{"scope": "tenant", "tenant": tenant, "outcome": "checkpointed", "seq": ev.Seq})
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id (empty = all tenants)")
 	return cmd
 }
@@ -349,4 +358,17 @@ func addStoreFlags(cmd *cobra.Command, dataDir, engine, dsn *string) {
 	_ = cmd.RegisterFlagCompletionFunc("engine", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"sqlite", "postgres"}, cobra.ShellCompDirectiveNoFileComp
 	})
+}
+
+// addServiceStoreFlags adds the store flags of a command that boots the engine (bootServiceStore).
+// A server with separate PostgreSQL roles opens its store with three connections, and the
+// application role alone cannot.
+func addServiceStoreFlags(cmd *cobra.Command, dataDir, engine, dsn *string) {
+	addStoreFlags(cmd, dataDir, engine, dsn)
+	addOwnerDSNFlag(cmd)
+	cmd.Flags().String("admin-dsn", "", "Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference)")
+}
+
+func addOwnerDSNFlag(cmd *cobra.Command) {
+	cmd.Flags().String("owner-dsn", "", "Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE)")
 }

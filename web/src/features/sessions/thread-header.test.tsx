@@ -25,7 +25,6 @@ import {
   type AccountMark,
 } from '@/features/agent-tools/account-marks'
 import type { ProviderAccountDTO, RunDTO } from '@/lib/api/sessions/types'
-import { viewById } from '@/features/navigation/model'
 import { useClientSettings } from '@/features/settings/preferences'
 import { mergeSessions } from './provenance'
 import type { LiveDTO } from './types'
@@ -720,10 +719,8 @@ describe('thread header — the session, then its tool', () => {
   it('keeps session cost when Usage does not open for the person', () => {
     // U1: the cost of this session is independent of the Engineer Usage page. A tree
     // without that page (features/usage) opens it for nobody: nothing to deny.
-    if (HOLDS_EDITION_FOLDERS) {
-      const usage = viewById('usage')!.permission!
-      auth.can = (permission) => permission !== usage
-    }
+    if (HOLDS_EDITION_FOLDERS)
+      auth.can = (permission) => permission !== 'sessions:account:read'
     renderThread(run({ cost_micro_usd: 1_840_000 }))
     expect(within(header()).getByTestId('thread-cost')).toHaveTextContent(
       '$1.84',

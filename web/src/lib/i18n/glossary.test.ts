@@ -154,7 +154,7 @@ const withoutCode = (text: string) => text.replace(/\{\{[^}]*\}\}|`[^`]*`/g, '')
  * session viewer; the entry stays because a Business build assembles that file back in.
  */
 const PROXY_SENSE = new Set(['session-viewer:detail.actAs'])
-/** A product name that keeps its English words inside a Chinese sentence. */
+/** A product name that keeps its English words inside a translated sentence. */
 const AGENT_PRODUCT_NAME = new Set([
   'rate-limits:caveats.managedAgents',
   // GLM Agent, the ACP Registry agent's own product name.
@@ -302,6 +302,8 @@ const LANGUAGES: Record<string, Language> = {
       'eventing:dialog.sinkKinds.newrelic',
       'catalog:admission.bundlePlaceholder',
       'common:app.name',
+      // The product itself, as the sender of a message.
+      'communications:party.system',
       'auth:firstRun.namePlaceholder',
       // The editions are named in full and never translated («Names»): three words of
       // English that are a product's name, not a sentence.
@@ -399,8 +401,9 @@ const LANGUAGES: Record<string, Language> = {
       },
       {
         name: 'an agent is not left in English inside a sentence',
-        bad: (en, own) =>
+        bad: (en, own, id) =>
           AGENT.test(en) &&
+          !AGENT_PRODUCT_NAME.has(id) &&
           HANGUL.test(own) &&
           LATIN_AGENT.test(withoutCode(own)),
         example: ['Agent artifacts', 'Agent 에이전트'],

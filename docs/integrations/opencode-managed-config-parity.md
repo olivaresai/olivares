@@ -3,14 +3,10 @@
 
 # OpenCode managed configuration: what Olivares AI reports and does not guarantee
 
-> Editorial draft for the public documentation.
-
 This page is the reference for how the `opencode` connector (`connectors/opencode`) treats
 OpenCode's managed configuration layer. It lists the OpenCode configuration sources the connector
 reads, the limits of a managed configuration file, and the channel through which each limit reaches
 an operator. Read it before you describe an OpenCode posture as enforced.
-
-For registration and the complete finding list, see [Integrate OpenCode with Olivares AI](./opencode-guide.md).
 
 ## Summary
 

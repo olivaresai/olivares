@@ -259,7 +259,9 @@ function SearchResults({
                 onSelect={() => onOpen(match)}
               >
                 <FileTypeIcon path={match.path} />
-                <span className="shrink-0 truncate">{match.name}</span>
+                <span className="max-w-[60%] shrink-0 truncate">
+                  {match.name}
+                </span>
                 <PathText
                   value={match.path}
                   copy={false}

@@ -44,16 +44,12 @@ func (s *Source) gatherBatchPolicy(ctx context.Context, sink sdk.Sink, batches [
 	if s.policy == nil {
 		return nil
 	}
-	allowedModels := toSet(s.policy.AllowedModels)
-	allowedCreators := toSet(s.policy.AllowedCreators)
-
 	for _, b := range batches {
 		if b.ID == "" {
 			continue
 		}
 		at := parseTime(b.CreatedAt, s.clock())
-		violations := s.checkBatch(b, allowedModels, allowedCreators)
-		for _, v := range violations {
+		for _, v := range s.checkBatch(b) {
 			if err := sink.Emit(ctx, v.finding(b, at, s.orgRef)); err != nil {
 				return err
 			}
@@ -97,51 +93,17 @@ func (v violation) edge(b batchEntry, at time.Time) model.EdgeObservation {
 	}
 }
 
-// checkBatch returns the list of policy violations for one batch.
-func (s *Source) checkBatch(b batchEntry, allowedModels, allowedCreators map[string]struct{}) []violation {
-	var vv []violation
-
-	// The Batch API response does not echo the model per batch (it is per-request
-	// inside the batch). The connector cannot check per-batch model compliance from
-	// the list endpoint alone — that would require reading the batch payload, which
-	// violates minimal-data. If allowed_models is configured, emit a posture note
-	// that model-level enforcement requires the compliance ingest correlation.
-	// NOTE: we still check max_lines and allowed_creators, which ARE on the list.
-
-	if s.policy.MaxLines > 0 {
-		total := b.RequestCounts.totalLines()
-		if total > s.policy.MaxLines {
-			vv = append(vv, violation{
-				rule:     "max_lines",
-				detail:   fmt.Sprintf("%d lines exceeds limit of %d", total, s.policy.MaxLines),
-				severity: model.SeverityMedium,
-			})
-		}
+// checkBatch returns the list of policy violations for one batch. The list of batches
+// says neither a batch's models (each request has its own, inside the payload this
+// connector does not read) nor its creator: uncheckedPolicyFinding reports those rules.
+func (s *Source) checkBatch(b batchEntry) []violation {
+	total := b.RequestCounts.totalLines()
+	if s.policy.MaxLines <= 0 || total <= s.policy.MaxLines {
+		return nil
 	}
-
-	// The Batch list API does not expose the creator. If allowed_creators is
-	// configured, emit a posture note that creator enforcement requires the
-	// compliance correlation. This is honest degradation — the connector documents
-	// what it cannot check, never silently skips.
-	_ = allowedCreators
-	_ = allowedModels
-
-	return vv
-}
-
-// Descriptor-level model/creator policy posture: the Batch list API does not
-// expose model-per-batch or creator fields, so those policy dimensions require
-// correlation with the Compliance Activity Feed or reading individual batch
-// results (which this read-only connector deliberately avoids). gatherBatchPolicy
-// enforces what it CAN (max_lines) and the compliance posture finding (emitted by
-// gatherCompliancePosture) documents the gap.
-
-// toSet builds a lookup set from a string slice. An empty input returns an empty
-// (not nil) map.
-func toSet(ss []string) map[string]struct{} {
-	m := make(map[string]struct{}, len(ss))
-	for _, s := range ss {
-		m[s] = struct{}{}
-	}
-	return m
+	return []violation{{
+		rule:     "max_lines",
+		detail:   fmt.Sprintf("%d lines exceeds limit of %d", total, s.policy.MaxLines),
+		severity: model.SeverityMedium,
+	}}
 }

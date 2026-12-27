@@ -284,28 +284,33 @@ func pushMessageFor(kind string, run model.Record) ([]byte, webpush.Options) {
 	return body, webpush.Options{TTL: pushEndedTTL, Urgency: webpush.UrgencyNormal}
 }
 
-// pushAttention tells the person who launched the run that it needs them or has ended, on
-// their browsers and, when they chose it, by email. It never blocks the run's own
-// transition and never fails it: both are a courtesy to someone away from the console,
-// which still shows the state. Each channel runs on its own goroutine with its own budget,
-// counted so Stop can wait for it: a push service that hangs cannot use up the mail's time,
-// nor a slow mail server the push's.
+// pushAttention tells the person who launched the run that it needs them or has ended.
 func (m *Module) pushAttention(tenant model.TenantID, run model.Record, kind string) {
+	body, opts := pushMessageFor(kind, run)
+	m.tellPerson(tenant, run.String(colRunLauncherUserID), kind, body, opts,
+		AttentionMail{Kind: kind, Name: mailName(run), URL: noticePath(run)})
+}
+
+// tellPerson sends one message to a person's browsers and, when they chose it, by email.
+// choice is the event of their Settings › Notifications it counts as. It never blocks the
+// caller's own transition and never fails it: both are a courtesy to someone away from the
+// console, which still shows the state. Each channel runs on its own goroutine with its own
+// budget, counted so Stop can wait for it: a push service that hangs cannot use up the mail's
+// time, nor a slow mail server the push's.
+func (m *Module) tellPerson(tenant model.TenantID, person, choice string, body []byte, opts webpush.Options, mail AttentionMail) {
 	sender, mailer := m.pushSender(), m.sessionMailer()
-	owner := run.String(colRunLauncherUserID)
-	if (sender == nil && mailer == nil) || owner == "" || m.Data == nil {
+	if (sender == nil && mailer == nil) || person == "" || m.Data == nil {
 		return
 	}
 	var channels []func(context.Context)
 	if sender != nil {
-		body, opts := pushMessageFor(kind, run)
 		channels = append(channels, func(ctx context.Context) {
-			m.deliverPush(ctx, sender, tenant, owner, kind, body, opts)
+			m.deliverPush(ctx, sender, tenant, person, choice, body, opts)
 		})
 	}
 	if mailer != nil {
 		channels = append(channels, func(ctx context.Context) {
-			m.deliverMail(ctx, mailer, tenant, owner, kind, run)
+			m.deliverMail(ctx, mailer, tenant, person, choice, mail)
 		})
 	}
 	m.rt.mu.Lock()

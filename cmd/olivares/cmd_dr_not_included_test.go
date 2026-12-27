@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // TestDRBackupSaysWhatItLeavesOut is the statement kept true now that the
@@ -75,5 +77,33 @@ func TestDRBackupSaysWhatItLeavesOut(t *testing.T) {
 	}
 	if _, carried := left[filepath.Join(src, "profile-homes")]; carried {
 		t.Errorf("profile-homes is carried by the bundle but dr inspect lists it as left out: %v", left)
+	}
+}
+
+// A backup taken where the servers' files are not says so: the bundle of a high availability
+// deployment whose data directory was not mounted ended as complete with no file in it.
+func TestABackupSaysWhenTheDataDirectoryHasNoServersFiles(t *testing.T) {
+	left := func(dir string) (reason string) {
+		t.Helper()
+		_, left, err := drTreeSources(t.Context(), dir, drStoreSnapshot{engine: store.EnginePostgres})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range left {
+			if n.Name == "data-directory" {
+				reason = n.Reason
+			}
+		}
+		return reason
+	}
+	dir := t.TempDir()
+	if got := left(dir); !strings.Contains(got, "profile-homes") || !strings.Contains(got, "the data directory they share") {
+		t.Errorf("an empty data directory: %q", got)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(dir); got != "" {
+		t.Errorf("a data directory with a server's files: %q", got)
 	}
 }

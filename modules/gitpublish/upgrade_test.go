@@ -25,13 +25,13 @@ import (
 )
 
 // withoutProposalColumns registers the intent table as 26.10.0 created it,
-// before the two proposal columns.
+// before the two proposal columns and the session's launcher.
 type withoutProposalColumns struct{ store.ExtensionRegistry }
 
 func (r withoutProposalColumns) Register(d model.EntityDescriptor) error {
 	if d.Kind == kindIntent {
 		d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool {
-			return f.Name == "proposal_session_run" || f.Name == "proposal_approval"
+			return f.Name == "proposal_session_run" || f.Name == "proposal_approval" || f.Name == "session_launcher"
 		})
 	}
 	return r.ExtensionRegistry.Register(d)
@@ -94,7 +94,7 @@ func testIssueCommentColumnsUpgrade(t *testing.T, cfg store.Config, beforePropos
 	commentColumns := []string{"req_comment_state", "req_pull_request_url", "req_cost_micro_usd", "obs_comment_id", "obs_comment_url"}
 	upgradeColumns := commentColumns
 	if beforeProposals {
-		upgradeColumns = append(upgradeColumns, "proposal_session_run", "proposal_approval")
+		upgradeColumns = append(upgradeColumns, "proposal_session_run", "proposal_approval", "session_launcher")
 	}
 	assertIntentColumns(t, ctx, catalogDSN, upgradeColumns, 0)
 	h := newScopeHarnessOn(t, cfg, func(reg store.ExtensionRegistry) store.ExtensionRegistry {

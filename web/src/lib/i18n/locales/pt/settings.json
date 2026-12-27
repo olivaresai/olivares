@@ -107,6 +107,7 @@
     "denied": "As notificações estão bloqueadas neste navegador.",
     "unavailable": "As notificações do navegador não estão disponíveis aqui.",
     "needsYou": "Esta sessão precisa de si.",
+    "asked": "Um pedido precisa da aprovação deste grupo.",
     "finished": "A intervenção terminou.",
     "ended": "A sessão terminou.",
     "failed": "A sessão parou com um erro.",
@@ -276,7 +277,13 @@
       "off": "Desativado",
       "needsRestart": "Precisa de reinício",
       "willTurnOn": "Ativo após Aplicar",
-      "willTurnOff": "Desativado após Aplicar"
+      "willTurnOff": "Desativado após Aplicar",
+      "unavailable": "Indisponível"
+    },
+    "unavailableReasons": {
+      "converter_missing": "O conversor de documentos não está instalado neste host. Instale o pacote olivares-documents ou use a imagem de contêiner ou o Olivares AI Server.",
+      "confinement_unavailable": "A conversão de documentos requer confinamento Linux Landlock, que o kernel deste host não suporta. Ative o Landlock ou execute em um kernel Linux compatível.",
+      "unknown": "Este módulo não pode ser executado neste host. Execute olivares doctor no servidor para mais detalhes."
     },
     "names": {
       "accessmap": "Mapa de acessos",
@@ -312,7 +319,9 @@
       "sessions": "Sessões",
       "siemforward": "Reencaminhamento para SIEM",
       "sourcescope": "Âmbito das origens",
-      "voice": "Voz"
+      "voice": "Voz",
+      "documents": "Documentos",
+      "ocr": "Documentos digitalizados (OCR)"
     },
     "lines": {
       "accessmap": "Quem e o que pode aceder a que recurso.",
@@ -348,7 +357,9 @@
       "sessions": "Sessões, execuções e trabalho de agentes.",
       "siemforward": "Envia eventos de auditoria para o seu SIEM.",
       "sourcescope": "Que origens os agentes podem ler.",
-      "voice": "Agentes de voz e chamadas."
+      "voice": "Agentes de voz e chamadas.",
+      "documents": "Converte localmente documentos PDF, Office, CSV e outros em Markdown.",
+      "ocr": "Lê páginas PDF digitalizadas e imagens por meio de um modelo OCR local."
     },
     "noChanges": "Não há alterações a aplicar. Ative ou desative primeiro um módulo.",
     "saving": "A guardar a seleção de módulos…",
@@ -547,6 +558,7 @@
     },
     "rollback": "Para voltar atrás, restaure na versão anterior a cópia feita antes. No appliance Olivares AI, este comando faz isso e repõe os dados e pacotes de antes da última atualização:",
     "checkedAt": "Verificado {{time}}",
+    "foundAutomatically": "A verificação automática de {{time}} encontrou {{version}}. Use «Verificar novamente» para ver as novidades e instalá-la.",
     "precheck": {
       "title": "Antes desta atualização",
       "clear": "A verificação não encontrou nada a corrigir antes de instalar."

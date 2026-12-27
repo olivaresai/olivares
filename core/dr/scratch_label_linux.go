@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // A restore the engine runs hands each sealed member of the accounts tree to its child, which
@@ -60,8 +62,12 @@ func engineScratchLabelRefusal(dir, place string) (why, fix string) {
 	} else {
 		why = fmt.Sprintf("the SELinux label of a folder made there cannot be read (%v)", err)
 	}
-	return why, fmt.Sprintf("give that folder the backups' type (semanage fcontext -a -t olivares_backups_t '%s(/.*)?' and restorecon -R %s), "+
-		"or set TMPDIR in the engine's service environment to /var/tmp and restart the engine, then try again", place, place)
+	const tmpdir = "set TMPDIR in the engine's service environment to /var/tmp and restart the engine, then try again"
+	if err == nil && !hostcmd.FolderFree(place, typ) {
+		return why, "do not change the label of that folder: the type belongs to another service or to the system. Move the backups to a folder of their own, or " + tmpdir
+	}
+	return why, fmt.Sprintf("give that folder the backups' type (semanage fcontext -a -t olivares_backups_t %s and restorecon -R %s), or "+tmpdir,
+		hostcmd.Word(hostcmd.FileContextRule(place)), hostcmd.Word(place))
 }
 
 func selinuxType(context string) string {

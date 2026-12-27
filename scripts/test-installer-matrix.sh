@@ -606,5 +606,25 @@ mutate all "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" 
 expect_rc 1 "mutant ix-q: the checkout action not pinned by a commit id is refused" contract_check
 cp "$pristine" "$contract/.github/workflows/installer-matrix.yml"
 
+# The live legs' stand-in systemctl. A leg fails when anything was recorded before --start, so the installer's
+# question about the version leaves no record, and a start always does.
+sed -n "/<<'FAKESYSTEMCTL'\$/,/^FAKESYSTEMCTL\$/p" "$root/scripts/installer-matrix-ci.sh" | sed '1d;$d' >"$scratch/systemctl"
+chmod 0755 "$scratch/systemctl"
+stand_in() {
+	env MATRIX_INIT_TRACE="$scratch/init.trace" MATRIX_PID_FILE="$scratch/engine.pid" MATRIX_BINARY=/bin/true \
+		MATRIX_DATA="$scratch/data" MATRIX_ENGINE_LOG="$scratch/engine.log" "$scratch/systemctl" "$@"
+}
+expect_rc 0 "the stand-in systemctl answers --version" stand_in --version
+grep -Eq '^systemd [0-9]+' "$scratch/out" || { printf 'not ok - the stand-in names no systemd version\n' >&2; exit 1; }
+[[ ! -e "$scratch/init.trace" ]] || { printf 'not ok - the version question was recorded as a start\n' >&2; exit 1; }
+ok "the version question leaves no record"
+for start in "enable --now olivares" "--user enable --now olivares"; do
+	rm -f "$scratch/init.trace"
+	# shellcheck disable=SC2086 # the words of one systemctl call
+	expect_rc 0 "the stand-in systemctl starts: $start" stand_in $start
+	grep -Fxq -- "$start" "$scratch/init.trace" || { printf 'not ok - a start left no record: %s\n' "$start" >&2; exit 1; }
+	ok "a start is recorded: $start"
+done
+
 printf 'CI-ONLY: real 1.8.0 cosign/download/install, five Docker userlands, hosted macOS, actual service start and TLS doctor probes.\n'
 printf '1..%d\n' "$passes"

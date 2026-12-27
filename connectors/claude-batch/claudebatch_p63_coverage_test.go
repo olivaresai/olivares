@@ -173,14 +173,12 @@ func TestClaudeBatchRetentionAndSecretFilenameScanP63(t *testing.T) {
 		{
 			ID:        "file_fresh",
 			Filename:  "clean-prompts.jsonl",
-			Purpose:   "batch",
 			SizeBytes: 2048,
 			CreatedAt: "2026-06-25T06:00:00Z", // 6h old (within 24h TTL)
 		},
 		{
 			ID:        "file_stale_secret",
 			Filename:  "export-AKIA" + "IOSFODNN7EXAMPLE.jsonl",
-			Purpose:   "batch",
 			SizeBytes: 4096,
 			CreatedAt: "2026-06-20T12:00:00Z", // 5d old (expired)
 		},
@@ -233,7 +231,7 @@ func TestClaudeBatchFullGatherPaginationAndErrorsP63(t *testing.T) {
 			return p63BatchResp(http.StatusOK, `{"data":[{"id":"b2","processing_status":"in_progress","request_counts":{"processing":50},"created_at":"2026-06-25T02:00:00Z"}],"has_more":false,"last_id":"b2"}`), nil
 		case filesPath:
 			fileCalls++
-			return p63BatchResp(http.StatusOK, `{"data":[{"id":"f1","filename":"data.jsonl","purpose":"batch","size_bytes":100,"created_at":"2026-05-01T00:00:00Z"}],"has_more":false,"last_id":"f1"}`), nil
+			return p63BatchResp(http.StatusOK, `{"data":[{"id":"f1","filename":"data.jsonl","size_bytes":100,"created_at":"2026-05-01T00:00:00Z"}],"next_page":null}`), nil
 		default:
 			return p63BatchResp(http.StatusNotFound, `{}`), nil
 		}

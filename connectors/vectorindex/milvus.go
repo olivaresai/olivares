@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -102,7 +103,7 @@ func openMilvus(cfg Config) (Backend, error) {
 	case nil:
 		doer = &http.Client{
 			Timeout:       timeout,
-			Transport:     defaultMilvusHTTPTransport,
+			Transport:     keyguard.Transport(defaultMilvusHTTPTransport),
 			CheckRedirect: refuseMilvusCrossOriginRedirect,
 		}
 	case *http.Client:
@@ -115,7 +116,7 @@ func openMilvus(cfg Config) (Backend, error) {
 				hardened.CheckRedirect = refuseMilvusCrossOriginRedirect
 			}
 			if hardened.Transport == nil {
-				hardened.Transport = defaultMilvusHTTPTransport
+				hardened.Transport = keyguard.Transport(defaultMilvusHTTPTransport)
 			}
 			doer = &hardened
 		}

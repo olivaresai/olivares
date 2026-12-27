@@ -10,10 +10,10 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/hostcmd"
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
@@ -49,14 +49,14 @@ func FolderLabelCommand(folder string) string {
 // that does not exist yet: whoever makes it then gives it the rule's type with restorecon (a restore
 // does so for the folders it writes).
 func FolderLabelRuleCommand(folder string) string {
-	return fmt.Sprintf("sudo semanage fcontext -a -t %s %s", FolderSELinuxType, shellQuote(regexp.QuoteMeta(folder)+"(/.*)?"))
+	return fmt.Sprintf("sudo semanage fcontext -a -t %s %s", FolderSELinuxType, shellQuote(hostcmd.FileContextRule(folder)))
 }
 
 // folderLinkLabelCommand is FolderLabelCommand for the folder a link leads to, without naming that
 // folder: the shell resolves it on the server, escapes regex metacharacters in the resolved path for
 // semanage fcontext, and labels it without exposing where the link leads in the refusal.
 func folderLinkLabelCommand(link string) string {
-	return fmt.Sprintf(`f=$(realpath -e %s) && r=$(printf '%%s\n' "$f" | sed 's/[][\\.^$*+?(){}|]/\\&/g') && sudo semanage fcontext -a -t %s "$r(/.*)?" && sudo restorecon -RF "$f"`,
+	return fmt.Sprintf(`f=$(realpath -e %s) && r=$(printf '%%s\n' "$f" | sed 's/[][\\.^$*+?(){}|]/\\&/g; s/[ \t]/[[:space:]]/g') && sudo semanage fcontext -a -t %s "$r(/.*)?" && sudo restorecon -RF "$f"`,
 		shellQuote(link), FolderSELinuxType)
 }
 
@@ -71,6 +71,20 @@ var selinuxCurrentAttrFile = "/proc/thread-self/attr/current"
 // folderLabel reads the SELinux label of path itself (not what a link names). A variable so a test
 // can stand for a labeled folder.
 var folderLabel = readFolderLabel
+
+// FolderTakenType is the SELinux type of the folder at path when it belongs to another service or to the system
+// (hostcmd.FolderFree), and "" when it does not or the folder has no label to read.
+func FolderTakenType(path string) string {
+	label, err := folderLabel(path)
+	if err != nil {
+		return ""
+	}
+	parts := strings.SplitN(strings.TrimRight(label, "\x00"), ":", 4)
+	if len(parts) < 3 || parts[2] == FolderSELinuxType || hostcmd.FolderFree(path, parts[2]) {
+		return ""
+	}
+	return parts[2]
+}
 
 // folderModeAllows reports whether path's owner, group, mode bits and POSIX ACL let the engine's user
 // do what was refused (write and search, or read and search). A variable so a test can stand for it.
@@ -148,7 +162,7 @@ type selinuxFolderRefusalDetail struct {
 	Folder       string
 	SELinuxType  string
 	RequiredType string
-	Command      string
+	Command      string // empty for a folder of another service, which no command here relabels
 	Action       string
 	Message      string
 }
@@ -179,6 +193,20 @@ func selinuxFolderRefusalInfo(name, realPath string, cause error, write bool, ac
 	msg := fmt.Sprintf("SELinux keeps the engine out of the folder %s: its type is %s, and the engine and its sessions "+
 		"may use a folder only of type %s. Label it once, as root on this server: %s; then %s.",
 		name, parts[2], FolderSELinuxType, command, then)
+	switch {
+	case hostcmd.SystemFolder(realPath):
+		// The command would label everything in it: the folders of every other program.
+		command = ""
+		msg = fmt.Sprintf("SELinux keeps the engine out of the folder %s: its type is %s, and the engine and its sessions "+
+			"may use a folder only of type %s. Do not change its label, because the folder holds the files of other programs: "+
+			"use another folder, for example a new one inside it.", name, parts[2], FolderSELinuxType)
+	case !hostcmd.FolderFree(realPath, parts[2]):
+		// The command would take the folder from the service that has it, a web server's site for example.
+		command = ""
+		msg = fmt.Sprintf("SELinux keeps the engine out of the folder %s: its type is %s, which belongs to another service "+
+			"or to the system, and the engine and its sessions may use a folder only of type %s. Do not change its label, "+
+			"which would take the folder from that service: use another folder.", name, parts[2], FolderSELinuxType)
+	}
 	return selinuxFolderRefusalDetail{
 		Folder:       name,
 		SELinuxType:  parts[2],

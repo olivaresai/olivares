@@ -519,7 +519,7 @@ run_group() { # <package> <-run expression> <clock>
     cd "$ROOT/$dir" || exit 2
     bash "$ROOT/scripts/with-pg-env.sh" "$OLIVARES_SHARD_TEST_BINARIES/$file" -test.count=1 "-test.timeout=$clock" "-test.run=$re" \
       -test.v=test2json -test.paniconexit0 2>&1
-  ) | go tool test2json -p "$pkg"
+  ) | go tool test2json -t -p "$pkg"
   # Both sides of the pipe, read at once: a converter that dies after the binary passed leaves the skip reader a
   # missing or cut stream, and earlier groups' results would hide it. The binary's own failure keeps its status.
   local -a statuses=("${PIPESTATUS[@]}")

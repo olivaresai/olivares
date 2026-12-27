@@ -28,9 +28,14 @@ func doctorSecretStoreKey(ctx context.Context, dataDir, engine, dsn string, gete
 	switch {
 	case errors.Is(err, dr.ErrStoreKeyRotationInterrupted):
 		c.Status, c.Required, c.Detail = "fail", true, from+" is left from an interrupted rotation of the store's key"
-		c.Remediation = "run `olivares keys rotate-store --data-dir " + dataDir + "` to finish it, or the same command with --abandon to give it up"
+		c.Remediation = "run `olivares keys rotate-store --data-dir " + shellQuote(dataDir) + "` to finish it, or the same command with --abandon to give it up"
 		return c
 	case err != nil:
+		if state := sealerKeyFileState(from); state == keyFileEmpty || state == keyFileNotWhole {
+			// No account can read a key that is not there: sealer-keys says what is lost and the way out.
+			c.Status, c.Detail, c.Remediation = "unknown", from+" holds no whole key", "see the sealer-keys check"
+			return c
+		}
 		c.Status, c.Detail, c.Remediation = "unknown", "the store key in "+from+" cannot be read", "run doctor as the account that runs the engine, with its environment"
 		return c
 	case key == nil:
@@ -65,7 +70,7 @@ func doctorSecretStoreKey(ctx context.Context, dataDir, engine, dsn string, gete
 	case errors.Is(err, auth.ErrSecretStoreKeyMismatch):
 		c.Status, c.Required = "fail", true
 		c.Detail = auth.ErrSecretStoreKeyMismatch.Error() + ": this host reads it from " + from
-		c.Remediation = secretStoreKeyMismatchRemedy
+		c.Remediation = secretStoreKeyMismatchRemedy(dataDir)
 	case err != nil:
 		c.Status, c.Detail = "unknown", "the store's secrets cannot be read"
 		c.Remediation = "run doctor as the account that runs the engine, with its environment, while the store is reachable"

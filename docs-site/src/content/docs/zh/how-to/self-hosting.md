@@ -1,8 +1,8 @@
 ---
 title: 自托管 Olivares AI
 description: >-
-  自行运行 Olivares AI — 单一二进制文件、Docker Compose 或 Kubernetes — 采用安全的默认配置：无默认凭据、一次性安装令牌、默认启用
-  TLS、没有强制遥测，且默认不向 Olivares AI 发起出站调用。只有你明确配置为跨越边界的内容才会跨越你的边界，例如对你的模型 API 的调用和你接入的 SIEM/webhook 输出。
+  自行运行 Olivares AI（单个二进制文件、Docker Compose 或 Kubernetes），默认配置安全：
+  没有默认凭据、一次性安装令牌、TLS 默认启用、没有强制遥测。
 ---
 
 > 部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
@@ -10,10 +10,13 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.5`<!-- /release --> 的发布产物已通过 cosign / Sigstore 签名，并附带 SBOM 与 SLSA 来源证明。运行前请先校验下载的每个产物。
+Olivares AI <!-- release -->`1.0.6`<!-- /release --> 的发布产物已通过 cosign / Sigstore 签名，并附带 SBOM 与 SLSA 来源证明。运行前请先校验下载的每个产物。
 
-Olivares AI 是 **自托管优先（self-host-first）** 的。整个产品就是一个内嵌了 Web UI 的静态二进制文件，因此最简单的部署方式就是一个文件；Compose 与
-Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同的安全默认配置 — 无默认凭据、一次性安装令牌、默认启用 TLS —，没有强制遥测，默认也不向 Olivares AI 发起出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。
+Olivares AI **以自托管为先**。整个产品是一个内嵌 Web 界面的静态二进制文件，因此最简单的部署就是一个文件；
+多节点和生产环境可以使用 Compose 与 Kubernetes。所有方式的默认配置都同样安全：没有默认凭据、
+安装令牌只能使用一次、TLS 默认启用。
+
+没有强制遥测。Olivares AI Community 从不连接 Olivares AI。在线购买的 Olivares AI Engineer 和 Olivares AI Business 会连接 `licenses.olivares.ai`，用于激活许可证并续订其 72 小时租约。Olivares AI Enterprise 合同可以包含由服务器自行验证的许可证，无需该连接。除此之外，离开你网络的只有你自己配置或运行的内容：对你的模型 API 的调用、SIEM 和 webhook 输出、外部嵌入提供商、`olivares upgrade`。
 
 本指南是部署的 **决策页面** — 一览各个选项及其安全默认配置。各场景的逐步安装说明，请参阅从头到尾走完每条路径的入门教程：
 [单节点（systemd）](/tutorials/getting-started/single-node/) ·
@@ -33,7 +36,7 @@ Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同
 | **TLS** | 默认启用。`--insecure`（明文）仅用于本地开发。 |
 | **绑定** | 默认绑定**所有网络接口**（`:8443`、`:8444`）——这是一台服务器。传入 `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` 可将其限制在本机。 |
 | **许可证** | 在开放（AGPL）二进制文件中，许可证采用 **离线**校验（Ed25519），且仅用于证明，它绝不对开放产品设门槛或使其降级，这一点不会改变。Olivares AI Business 在一个订阅中包含 Regulated Operations、AI Runtime Security、Compliance Packs 和 Identity & Scale。客户可以启用或禁用每个产品系列。Olivares AI Engineer 和 Olivares AI Business 使用同一份授权二进制文件。其余商业代码不公开。 |
-| **遥测回传（Telemetry-home）** | 关闭。引擎在启动时不发起任何强制的出站调用。 |
+| **遥测回传（Telemetry-home）** | 关闭。使用在线购买的 Olivares AI Engineer 或 Olivares AI Business 时，服务器会在每次启动后约一分钟内通过 `licenses.olivares.ai` 续订许可证。 |
 
 ## 软件包仓库（推荐）
 
@@ -172,7 +175,7 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
+`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
 若要使用多租户的 Postgres 后端，请设置好密码并叠加 Postgres override：
 
@@ -183,7 +186,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 ```
 
 :::note[端口在哪些主机接口上监听]
-容器的默认命令在 *容器内部* 绑定 `0.0.0.0`；谁能访问它由主机侧的端口映射决定。Compose 栈默认在主机的所有接口上发布端口 8443 和 8444：在 `deploy/compose/.env` 中设置 `OLIVARES_BIND=127.0.0.1` 可将它们限制在主机本身。若不使用 Compose 运行单个容器，请按照[使用 Docker 部署](/how-to/docker-deployment/)中加固的 `docker run` 步骤操作。
+容器的默认命令在 *容器内部* 绑定 `0.0.0.0`；谁能访问它由主机侧的端口映射决定。Compose 栈默认在主机的所有接口上发布端口 8443 和 8444：在 `deploy/compose/.env` 中设置 `OLIVARES_BIND=127.0.0.1` 可将它们限制在主机本身。若不使用 Compose 运行单个容器，请按照[使用 Docker 部署](/how-to/docker-deployment/)中加固的 `docker run` 步骤操作。如果由容器中的反向代理终止 TLS，请使用不发布任何端口的 `docker-compose.proxy.yml`：[代理在容器中运行](/zh/how-to/docker-deployment/#代理在容器中运行)。
 :::
 
 ## 选项 3 — Kubernetes（Helm）

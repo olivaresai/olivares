@@ -135,6 +135,10 @@ func (m *Module) RecordToolDecision(principal auth.Principal, denied bool, reaso
 	if !ok || lr.claim.SID != principal.SessionIdentity || lr.claim.Fence != principal.SessionFence {
 		return auth.ErrUnauthenticated
 	}
+	if m.engineStopping() {
+		// The engine's stop refuses the calls it cuts, which is no policy refusing.
+		return nil
+	}
 	maxConsecutive, maxTotal := budget.limits()
 	lr.mu.Lock()
 	if lr.finalized || lr.stopRequested || lr.launchFailed {
@@ -228,7 +232,7 @@ func (m *Module) escalateDenials(lr *liveRun, b *denialBreach) {
 			action = denialInterrupted
 		}
 	}
-	if action == denialStopped && (!lr.breachCurrent(b) || !m.stopOwnedRun(lr, detail)) {
+	if action == denialStopped && (!lr.breachCurrent(b) || !m.stopOwnedRun(lr, detail, RevokedRepeatedDenials)) {
 		return // answered meanwhile, or somebody else ended the run first
 	}
 	// The entry gets its own deadline: a slow interrupt must not cost the record.

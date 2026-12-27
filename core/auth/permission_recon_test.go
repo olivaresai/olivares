@@ -6,26 +6,29 @@ package auth
 
 import "testing"
 
-// TestIsAccessGraphReconPerm pins the tenant-wide access-matrix recon set a workspace-confined
-// principal must be forbidden (F2). It must cover EVERY route that exposes the access
-// graph — the core /v1/access-edges, the access-map module's graph/drift/attack-path reads, and
-// the authz reverse query — so the scoped-engine forbid closes the disclosure everywhere.
-func TestIsAccessGraphReconPerm(t *testing.T) {
+// TestIsOrganizationWideRead pins the reads of the whole organization a workspace-confined
+// principal must be forbidden. It must cover EVERY route that exposes the access graph — the
+// core /v1/access-edges, the access-map module's graph/drift/attack-path reads, and the authz
+// reverse query — every route of the audit record, and the list of the organization's API
+// tokens, so the scoped-engine forbid closes the disclosure everywhere.
+func TestIsOrganizationWideRead(t *testing.T) {
 	forbidden := []Permission{
 		"accessgraph:read",     // core GET /v1/access-edges
 		"accessmap:graph:read", // access-map /graph, /neighbors, /attack-paths/*
 		"accessmap:drift:read", // access-map /drift
 		"authz:read",           // Who-can-access reverse query
+		"audit:read",           // core GET /v1/audit and its routes, /v1/security/posture
+		"token:read",           // core GET /v1/tokens
 	}
 	for _, p := range forbidden {
-		if !IsAccessGraphReconPerm(p) {
-			t.Errorf("%q must be an access-graph recon perm (a confined operator could read the access matrix via its route)", p)
+		if !IsOrganizationWideRead(p) {
+			t.Errorf("%q must be a read of the whole organization (a confined operator could read other departments via its route)", p)
 		}
 	}
-	// Non-recon perms must NOT be swept in (that would over-deny confined operators).
+	// Any other perm must NOT be swept in (that would over-deny confined operators).
 	for _, p := range []Permission{"agent:read", "tenant:read", "adoption:developer:read", "security:observed:read", "governance:policy:admin"} {
-		if IsAccessGraphReconPerm(p) {
-			t.Errorf("%q must NOT be an access-graph recon perm (over-denial of a confined operator)", p)
+		if IsOrganizationWideRead(p) {
+			t.Errorf("%q must NOT be a read of the whole organization (over-denial of a confined operator)", p)
 		}
 	}
 }

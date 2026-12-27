@@ -159,8 +159,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-Avec SQLite, arrêtez le moteur avant une modification hors ligne du roster ou utilisez la console
-active. Avec PostgreSQL, la commande peut s'exécuter en parallèle du moteur. `--actor` et
+Arrêtez le moteur avant une modification hors ligne du roster, avec SQLite comme avec PostgreSQL, ou
+utilisez la console active. `--actor` et
 `--reason` attribuent la modification de provenance.
 
 Pour les chemins non standard, ajoutez des valeurs de configuration explicites :
@@ -190,14 +190,14 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 Le processus s'est terminé avec le code `0`. Cet hôte avait une session Grok active et un fichier
 `~/.grok/config.toml` présent ; `/etc/grok/requirements.toml` et `~/.grok/disabled-hooks` étaient
 absents. `sources test` n'en a lu aucun : `Open` se contente de résoudre la configuration et
-`test` ferme immédiatement sans appeler `Gather`. Par conséquent, `ANSWERED` ne prouve ni la
+`test` ferme immédiatement sans appeler `Gather`. Par conséquent, `SETTINGS COMPLETE` ne prouve ni la
 session, ni le sandbox, ni les constats. Pour tester la lecture des fichiers, rechargez le moteur
 et examinez les constats émis par le poll suivant.
 

@@ -470,6 +470,68 @@ func (m *Module) SessionSecretsGrantedTo(ctx context.Context, tenant model.Tenan
 	return out, nil
 }
 
+// SessionSecretBelowEdition is a secret that agents use which a stored grant names a person
+// for and the running edition does not give them. Edition is the least edition that does.
+type SessionSecretBelowEdition struct {
+	SessionSecretGrant
+	Edition string
+}
+
+// SessionSecretsBelowTheirEdition lists the secrets that agents use which p was granted and
+// is not given, because every grant that names p is of a shape the running edition does not
+// author: one stored while a license was active, or under a higher edition. A launch of p's
+// says so instead of leaving the secret out unsaid. It gives nothing, opens no value and
+// asks no policy: a secret this edition does give, or withholds for another reason, is not here.
+func (m *Module) SessionSecretsBelowTheirEdition(ctx context.Context, tenant model.TenantID, p auth.Principal) ([]SessionSecretBelowEdition, error) {
+	rules, offered := m.sessionSecretRules()
+	if !launchesAsAPerson(p) {
+		return nil, nil
+	}
+	if m.data == nil {
+		return nil, errNoData
+	}
+	// The organization's policy, read with the engine's authority as SessionSecretsGrantedTo does.
+	read := api.EngineAuthority(ctx)
+	var secrets []sessionSecret
+	var grants []scopedGrant
+	if err := m.data.View(read, tenant, func(sc store.Scope) error {
+		var err error
+		if secrets, err = loadSessionSecrets(read, sc); err != nil || len(secrets) == 0 {
+			return err
+		}
+		grants, err = loadScopedGrants(read, sc)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	now := m.clock.Now().Time()
+	var out []SessionSecretBelowEdition
+	for _, s := range secrets {
+		if s.Host == "" {
+			continue
+		}
+		edition, authored := "", false
+		for _, g := range grants {
+			if !sessionSecretGrantAt(g, s.ID) || !grantAppliesToActor(g, p, tenant) || !grantCurrent(g, now) {
+				continue
+			}
+			if offered && rules.offersSecretSubject(g.SubjectKind) {
+				authored = true
+				break
+			}
+			if least, ok := GrantSubjectEdition(g.SubjectKind); ok && (edition == "" || license.EditionCovers(edition, least)) {
+				edition = least
+			}
+		}
+		if !authored && edition != "" {
+			out = append(out, SessionSecretBelowEdition{
+				SessionSecretGrant: SessionSecretGrant{ID: s.ID.String(), Secret: s.Secret, Env: s.Env, Host: s.Host}, Edition: edition,
+			})
+		}
+	}
+	return out, nil
+}
+
 // sessionSecretCandidates are the registered secrets that have an address and a stored
 // grant, of a shape the rules author, whose subject is p or a group of p's.
 func sessionSecretCandidates(ctx context.Context, sc store.Scope, rules grantRules, p auth.Principal, tenant model.TenantID) ([]sessionSecret, error) {
@@ -676,7 +738,9 @@ func (m *Module) handleGetSessionSecret(w http.ResponseWriter, r *http.Request, 
 // handleRegisterSessionSecret makes an env/ entry something that can be granted: it names
 // the variable the secret declares and the one HTTPS address where it is used, or changes
 // them. A registration with no address is refused. It stores no value: the value is entered
-// in the organization's store.
+// in the organization's store. The address is where the server sends that value, so this asks
+// for what storing it asks (core/api handlePutSecret): a signed-in person with the step-up of
+// the saved policy, never an API token.
 func (m *Module) handleRegisterSessionSecret(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in sessionSecretInput
 	if !decodeJSON(w, r, &in) {
@@ -687,6 +751,9 @@ func (m *Module) handleRegisterSessionSecret(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if refuseConfinedSecretAdmin(w, mc) {
+		return
+	}
+	if !mc.RequireDispositionStepUp(w, r) {
 		return
 	}
 	name, env := strings.TrimSpace(in.Secret), strings.TrimSpace(in.Env)
@@ -813,6 +880,9 @@ func (m *Module) sessionSecretVariableProblem(env string) string {
 // changes nothing.
 // A person, a group or a department that is not of this organization answers not found,
 // as the groups route answers a person who is not a member, and nothing is stored.
+// Whoever is granted the secret has it used in their sessions, so this asks for the step-up a
+// registration asks. Taking a grant or a registration away gives nobody anything: it asks for
+// the permission only, as removing any other scoped grant does.
 func (m *Module) handleGrantSessionSecret(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in sessionSecretSubjectInput
 	if !decodeJSON(w, r, &in) {
@@ -833,6 +903,9 @@ func (m *Module) handleGrantSessionSecret(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if refuseConfinedSecretAdmin(w, mc) {
+		return
+	}
+	if !mc.RequireDispositionStepUp(w, r) {
 		return
 	}
 	id := model.ID(chi.URLParam(r, "id"))

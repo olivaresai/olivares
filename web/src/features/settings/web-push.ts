@@ -28,6 +28,8 @@ const TEXTS_URL = '/push-texts.json'
 export interface PushTexts {
   app: string
   approval: string
+  /** A request escalated to a group this person is in; the group's name is the title. */
+  asked: string
   finished: string
   failed: string
 }
@@ -37,6 +39,7 @@ export function pushTextsFrom(t: (key: string) => string): PushTexts {
   return {
     app: 'Olivares AI',
     approval: t('settings:sessionNotifications.needsYou'),
+    asked: t('settings:sessionNotifications.asked'),
     finished: t('settings:sessionNotifications.ended'),
     failed: t('settings:sessionNotifications.failed'),
   }

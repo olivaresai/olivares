@@ -11,7 +11,9 @@ import "errors"
 
 // The exit-code contract (documented in `olivares help exit-codes`).
 const (
-	// OK — the command succeeded.
+	// OK — the command succeeded. From `activate` it means that the license is in
+	// place on this server: when the licensed build still has to follow (a restart,
+	// or a package channel that does not give it yet), the output names the next step.
 	OK = 0
 	// Err — generic failure with no more specific classification.
 	Err = 1
@@ -31,7 +33,12 @@ const (
 	// Degraded — the command succeeded but reports a degraded condition
 	// (`status` when the engine is not fully ok; `security check` on an
 	// affected version; `activate` when the activation is stored but its
-	// license waits for this server's clock or has already ended at it).
+	// license waits for this server's clock or has already ended at it, or the
+	// server keeps another license; `deactivate` when the key is released and the
+	// server still uses a license or keeps an add-on on; `license uninstall` when
+	// the license is removed and the add-ons it turned on could not be turned off;
+	// `dr backup`, `dr verify`, and `dr drill --from` when the data directory or
+	// bundle contains undeclared content omitted from the bundle).
 	Degraded = 7
 	// Indeterminate — the command could not reach a verdict because an input it
 	// needs is UNKNOWN, as distinct from a verdict of "fine" (0) or "bad" (7)
@@ -56,9 +63,16 @@ const (
 	SessionLimit = 14
 	// Refused means the engine refused to boot on a configuration or a store that
 	// only an operator can change: a store whose core or module schema a newer release
-	// wrote, or a PostgreSQL package upgrade without the --admin-dsn its
-	// pre-migration snapshot needs. Starting the same binary again fails the same
-	// way, so the systemd unit does not restart `serve` on it.
+	// wrote, a permanent store-guard refusal (incompatible edition or guard history,
+	// invalid bootstrap receipts, divergent control-plane shape or function, broken or
+	// operator-blocked guard gate, receipt conflict, or unsupported PostgreSQL major),
+	// a PostgreSQL package upgrade without the --admin-dsn its pre-migration
+	// snapshot needs, or an audit signing key that a key transition in the ledger
+	// retired. Applies to `serve` and commands that start the engine's store,
+	// such as `audit` (excluding `audit verify`), `dr`, `eventing`, `admin`, `keys`,
+	// `secrets`, `sources`, `superadmin`, `support`, and `ddil import`. Starting the
+	// same binary again fails the same way, so the systemd unit does not restart
+	// `serve` on it; after fixing the cause, start the unit explicitly.
 	Refused = 15
 )
 

@@ -16,12 +16,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/loopback"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -46,11 +48,11 @@ import (
 // GATE → (HITL queue) → ACTUATE → RECEIPT — mapped onto the Claude Agent SDK
 // permission model (allow | deny | ask | defer):
 //
-//   - PROPOSE   The actuating module asks the gate (Request/Authorize). The PROPOSER
-//               is a SERVICE identity, never a human: an operator-provisioned,
+//   - PROPOSE   The actuating module asks the gate (Request/Authorize). What a person asks
+//               for is proposed as theirs, so governance's separation-of-duty knows them.
+//               The rest is proposed as a SERVICE identity: an operator-provisioned,
 //               editor-scoped API token (governance:approval:{read,write}, NOT admin)
-//               — so the bridge can OPEN and READ approvals but can never DECIDE one,
-//               and governance's separation-of-duty keys on a principal that never approves.
+//               — so the bridge can OPEN and READ approvals but can never DECIDE one.
 //   - GATE      A new approval starts pending → the gate reports a DENY ("ask"); the
 //               actuation blocks. The approval is bound to the EXACT PlanHash a human
 //               will see (anti-TOCTOU): a re-plan changes the hash and voids it.
@@ -76,8 +78,10 @@ import (
 // inbound decision. This half only PROPOSES, time-boxed and bound to the plan.
 //
 // PROPOSER IDENTITY (operator responsibility, NOT enforced here). The bridge proposes
-// as the configured token; governance stamps the approval's requested_by_user with that
-// token's OWNER (a bound token inherits its minter's user id — core/auth/accounts.go).
+// as the configured token, except for a session, for the person who makes the request, or
+// for the person behind a call outside a session, whose requests the engine proposes
+// (createApproval). For the rest, governance stamps the approval's requested_by_user with
+// that token's OWNER (a bound token inherits its minter's user id — core/auth/accounts.go).
 // Governance's separation-of-duty then forbids that owner from DECIDING the approval. So the
 // service token MUST be owned by a DEDICATED service account that is never in the
 // approver pool — otherwise that human is locked out of approving the bridge's
@@ -375,7 +379,7 @@ func (b *Bridge) Request(ctx context.Context, tenant model.TenantID, action, sub
 		b.warnUnconfigured(tenant)
 		return NoGateRefPrefix + planHash, NoGate, planHash, nil
 	}
-	return b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, ReuseNone)
+	return b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, ReuseNone, Change{LaunchedBy: requestedBy})
 }
 
 // GateOnce is the ONE-SHOT, plan-bound gate the hooks PEP uses: it opens (or
@@ -394,7 +398,7 @@ func (b *Bridge) GateOnce(ctx context.Context, tenant model.TenantID, action, su
 
 // GateOnceForSession is GateOnce that also records sessionRef on an approval it opens.
 func (b *Bridge) GateOnceForSession(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef string) (ref, status, boundHash string, err error) {
-	return b.gateOnce(ctx, tenant, ReuseApproved, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef)
+	return b.gateOnce(ctx, tenant, ReuseApproved, action, subjectKind, subjectRef, planHash, reason, requestedBy, Change{SessionRef: sessionRef, LaunchedBy: requestedBy})
 }
 
 // GateUnspentForSession is GateOnceForSession for a caller whose spend can never match an
@@ -402,16 +406,32 @@ func (b *Bridge) GateOnceForSession(ctx context.Context, tenant model.TenantID, 
 // consumer already spent is no grant to that caller, so it is skipped and a fresh request
 // opens instead of the caller being told the spent one is used up.
 func (b *Bridge) GateUnspentForSession(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef string) (ref, status, boundHash string, err error) {
-	return b.gateOnce(ctx, tenant, ReuseUnspent, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef)
+	return b.gateOnce(ctx, tenant, ReuseUnspent, action, subjectKind, subjectRef, planHash, reason, requestedBy, Change{SessionRef: sessionRef, LaunchedBy: requestedBy})
 }
 
-func (b *Bridge) gateOnce(ctx context.Context, tenant model.TenantID, mode Reuse, action, subjectKind, subjectRef, planHash, reason, requestedBy, sessionRef string) (ref, status, boundHash string, err error) {
+// Change is what an approval records besides its subject: the session it comes from, who launched
+// that session, and, for a publication an approval policy decides by what it touches, the class of
+// what it changes with the paths that decided it. Class is "" for any other request.
+type Change struct {
+	SessionRef, LaunchedBy string
+	Class                  string
+	Paths                  []string
+}
+
+// GateUnspentForChange is GateUnspentForSession for a publication an approval policy may decide
+// by what it changes. The caller binds the class in planHash: an approval given for a change of
+// one class is then never found for another.
+func (b *Bridge) GateUnspentForChange(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef, planHash, reason, requestedBy string, change Change) (ref, status, boundHash string, err error) {
+	return b.gateOnce(ctx, tenant, ReuseUnspent, action, subjectKind, subjectRef, planHash, reason, requestedBy, change)
+}
+
+func (b *Bridge) gateOnce(ctx context.Context, tenant model.TenantID, mode Reuse, action, subjectKind, subjectRef, planHash, reason, requestedBy string, change Change) (ref, status, boundHash string, err error) {
 	cred, ok := b.Cred(tenant)
 	if !ok {
 		b.warnUnconfigured(tenant)
 		return NoGateRefPrefix + planHash, NoGate, planHash, nil
 	}
-	ref, status, boundHash, err = b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, mode, sessionRef)
+	ref, status, boundHash, err = b.ensureApproval(ctx, cred, action, subjectKind, subjectRef, planHash, reason, requestedBy, mode, change)
 	return b.withBreakGlass(ctx, cred, ApprovalView{
 		Action: action, SubjectKind: subjectKind, SubjectRef: EncodeSubjectRef(subjectRef, planHash),
 	}, ref, status, boundHash, err)
@@ -461,7 +481,7 @@ func (b *Bridge) Notify(ctx context.Context, tenant model.TenantID, action, subj
 		return nil
 	}
 	ref, status, err := b.createApproval(ctx, cred, action, subjectKind, encoded,
-		composeReason(action, subjectKind, subjectRef, planHash, requestedBy, reason), "")
+		reason, requestedBy, Change{})
 	if err != nil {
 		return err
 	}
@@ -649,7 +669,7 @@ func (b *Bridge) ConsumeApproval(ctx context.Context, tenant model.TenantID, ref
 	if policyVersion != "" {
 		body["policy_version"] = policyVersion
 	}
-	if b.localDefault && b.LocalProposer != nil {
+	if b.engineHolds(ctx, tenant, ref) {
 		out, err := b.LocalProposer.Consume(ctx, tenant, ref, consumerID, policyVersion)
 		return out.Granted, out.Replay, err
 	}
@@ -715,7 +735,7 @@ func isChangeSystemOutage(err error) bool {
 // gate, an already-approved) approval for this identity, else open a fresh one bound to
 // the exact plan hash. The returned boundHash is the plan hash this approval is bound
 // to (equal to planHash by construction on every reuse/create path).
-func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, subjectKind, subjectRef, planHash, reason, requestedBy string, mode Reuse, sessionRef ...string) (ref, status, boundHash string, err error) {
+func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, subjectKind, subjectRef, planHash, reason, requestedBy string, mode Reuse, change Change) (ref, status, boundHash string, err error) {
 	encoded := EncodeSubjectRef(subjectRef, planHash)
 	key := idemKey(cred.Tenant, action, subjectKind, encoded)
 	unlock := b.locks.lock(key)
@@ -723,21 +743,22 @@ func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, s
 
 	// 1. In-process memo (fast idempotency within this process lifetime).
 	if memoRef := b.memoGet(key); memoRef != "" {
-		if v, rerr := b.ReadApproval(ctx, cred, memoRef); rerr == nil && b.Reusable(cred, v, mode) {
+		if v, rerr := b.ReadApproval(ctx, cred, memoRef); rerr == nil && b.Reusable(cred, v, mode) && v.answers(ctx, change) {
 			status, herr := b.StillHolds(ctx, cred.Tenant, memoRef, v.Status)
 			if herr != nil {
 				return "", "", "", herr
 			}
 			return memoRef, status, v.BoundHash, nil
 		}
-		// Terminal/expired/stale/gone: drop the stale memo and open a fresh request.
+		// Terminal/expired/stale/gone, or opened for another change: drop the memo and look
+		// for one that answers this request, or open it.
 		b.memoDel(key)
 	}
 
 	// 2. Durable lookup (idempotency across restarts; recover a still-valid approved
 	//    posture for the one-shot security gate). Best-effort: a list error opens a
 	//    fresh approval rather than blocking a legitimate actuation.
-	if foundRef, v, ferr := b.FindReusable(ctx, cred, action, subjectKind, encoded, mode); ferr != nil {
+	if foundRef, v, ferr := b.FindReusable(ctx, cred, action, subjectKind, encoded, mode, change); ferr != nil {
 		b.Log.Warn("approval-bridge: idempotency lookup failed; opening a fresh approval", "tenant", cred.TenantStr, "action", action, "err", ferr)
 	} else if foundRef != "" {
 		status, herr := b.StillHolds(ctx, cred.Tenant, foundRef, v.Status)
@@ -752,7 +773,7 @@ func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, s
 	// A session-launch approval is proposed by the session (separation of duty
 	// compares people); the person who launched it rides beside it, display only.
 	newRef, newStatus, cerr := b.createApproval(ctx, cred, action, subjectKind, encoded,
-		composeReason(action, subjectKind, subjectRef, planHash, requestedBy, reason), requestedBy, sessionRef...)
+		reason, requestedBy, change)
 	if cerr != nil {
 		return "", "", "", cerr
 	}
@@ -765,8 +786,9 @@ func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, s
 
 // ApprovalView is the bridge's read of one governance approval: its effective status, the plan
 // hash it was bound to (decoded from the stored subject_ref, never the queried one),
-// when it was decided (backing the approved-grant freshness window), and the stored
-// action/subject identity (what a break-glass consume is recorded against).
+// when it was decided (backing the approved-grant freshness window), the stored
+// action/subject identity (what a break-glass consume is recorded against), and the
+// session, launcher, class and paths it was opened with.
 type ApprovalView struct {
 	Status      string
 	Action      string
@@ -775,12 +797,45 @@ type ApprovalView struct {
 	BoundHash   string
 	DecidedAt   string
 	Consumed    bool // a consumer already spent the approval's single use
+	Change      Change
+}
+
+func viewOf(a governance.Approval) ApprovalView {
+	return ApprovalView{
+		Status: a.Status, Action: a.Action, SubjectKind: a.SubjectKind,
+		SubjectRef: a.SubjectRef, BoundHash: DecodePlanHash(a.SubjectRef), DecidedAt: a.DecidedAt, Consumed: a.Consumed,
+		Change: Change{SessionRef: a.SessionRef, LaunchedBy: a.LaunchedBy, Class: a.ChangeClass, Paths: a.ChangePaths},
+	}
+}
+
+// answers reports whether v is the approval a request for change opens: the policy that governed
+// it and the people it kept from deciding came from the session, the launcher, the class and the
+// paths it says. The subject alone does not tell it apart: anyone who may file a request can name
+// the same one, and what a caller files over the API says no class and no launcher. One outside a
+// session that names a person (governance.WithRequestPerson) answers for them alone.
+func (v ApprovalView) answers(ctx context.Context, change Change) bool {
+	return v.Change.SessionRef == change.SessionRef && v.Change.Class == change.Class &&
+		(change.Class == "" || slices.Equal(v.Change.Paths, change.Paths)) &&
+		v.Change.LaunchedBy == governance.RecordedLauncher(change.SessionRef, change.Class, change.LaunchedBy, governance.RequestPerson(ctx))
+}
+
+// engineHolds reports whether the bridge reads and spends ref through the engine's approval
+// service: always without a service credential, and otherwise for a tool request, whether a
+// session asked it or a person outside one. Such a request is proposed through the same service
+// (createApproval), and the approval routes show it only to whoever it is of and to whoever may
+// decide it, which a service token is not.
+func (b *Bridge) engineHolds(ctx context.Context, tenant model.TenantID, ref string) bool {
+	if b.LocalProposer == nil || b.localDefault {
+		return b.LocalProposer != nil
+	}
+	out, err := b.LocalProposer.Read(ctx, tenant, ref)
+	return err == nil && governance.IsSessionToolRequest(out.Action, out.SubjectKind)
 }
 
 // ReadApproval GETs one approval as the service principal and returns its view. A
 // missing/foreign approval is a lapsed terminal deny (never an authorization).
 func (b *Bridge) ReadApproval(ctx context.Context, cred ServiceCred, ref string) (ApprovalView, error) {
-	if b.localDefault && b.LocalProposer != nil {
+	if b.engineHolds(ctx, cred.Tenant, ref) {
 		out, err := b.LocalProposer.Read(ctx, cred.Tenant, ref)
 		if errors.Is(err, store.ErrNotFound) {
 			return ApprovalView{Status: Expired}, nil
@@ -788,7 +843,7 @@ func (b *Bridge) ReadApproval(ctx context.Context, cred ServiceCred, ref string)
 		if err != nil {
 			return ApprovalView{}, err
 		}
-		return ApprovalView{Status: out.Status, Action: out.Action, SubjectKind: out.SubjectKind, SubjectRef: out.SubjectRef, BoundHash: DecodePlanHash(out.SubjectRef), DecidedAt: out.DecidedAt, Consumed: out.Consumed}, nil
+		return viewOf(out), nil
 	}
 	code, raw := b.Do(ctx, cred, http.MethodGet, "/v1/m/governance/approvals/"+url.PathEscape(ref), nil)
 	switch {
@@ -801,21 +856,11 @@ func (b *Bridge) ReadApproval(ctx context.Context, cred ServiceCred, ref string)
 	case code < 200 || code >= 300:
 		return ApprovalView{}, fmt.Errorf("approval-bridge: governance status read failed (%d)", code)
 	}
-	var dto struct {
-		Status      string `json:"status"`
-		Action      string `json:"action"`
-		SubjectKind string `json:"subject_kind"`
-		SubjectRef  string `json:"subject_ref"`
-		DecidedAt   string `json:"decided_at"`
-		Consumed    bool   `json:"consumed"`
-	}
+	var dto governance.Approval
 	if jerr := json.Unmarshal(raw, &dto); jerr != nil {
 		return ApprovalView{}, fmt.Errorf("approval-bridge: malformed status response: %w", jerr)
 	}
-	return ApprovalView{
-		Status: dto.Status, Action: dto.Action, SubjectKind: dto.SubjectKind,
-		SubjectRef: dto.SubjectRef, BoundHash: DecodePlanHash(dto.SubjectRef), DecidedAt: dto.DecidedAt, Consumed: dto.Consumed,
-	}, nil
+	return viewOf(dto), nil
 }
 
 // stillHolds is asked wherever the bridge is about to tell a gate "approved" that the gate
@@ -873,24 +918,50 @@ func (b *Bridge) withinGrant(decidedAt string, windowSecs int64) bool {
 	return b.Clock().Before(ts.Time().Add(time.Duration(windowSecs) * time.Second))
 }
 
+// recordedAs reports whether the engine's record of caller, whose own request opens an approval,
+// already names asker. When it cannot tell whether they are the same account, it does not: the
+// request then says who asked.
+func recordedAs(caller auth.Principal, asker string) bool {
+	if caller.UserID.IsZero() {
+		return false
+	}
+	distinct, verdict := auth.TwoDistinctPeople(auth.PersonRefOf(caller), auth.PersonRefFromActor(asker), auth.RefuseWhenUndetermined)
+	return !distinct && verdict != auth.PersonUndetermined
+}
+
 // createApproval POSTs a new pending approval as the service principal (write-tier),
 // time-boxed. Governance self-audits the create to the action→human ledger.
-func (b *Bridge) createApproval(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef, reason, launchedBy string, sessionRef ...string) (ref, status string, err error) {
-	sessionID := ""
-	if len(sessionRef) > 0 {
-		sessionID = sessionRef[0]
-	}
-	// Session proposals use the engine port: a service token cannot attest to a session.
-	if (b.localDefault || sessionID != "") && b.LocalProposer != nil {
-		out, err := b.LocalProposer.Request(ctx, cred.Tenant, auth.Principal{SessionIdentity: sessionID}, governance.ApprovalRequest{SessionRef: sessionID, Action: action, SubjectKind: subjectKind, SubjectRef: encodedSubjectRef, Reason: reason, ExpiresInSeconds: cred.ExpiresIn, EscalateInSeconds: cred.EscalateIn, LaunchedBy: launchedBy})
+func (b *Bridge) createApproval(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef, words, asker string, change Change) (ref, status string, err error) {
+	review := governance.ApprovalReviewFrom(ctx)
+	// A service token cannot attest to a session, to the person who makes the request, or to the
+	// one behind it (governance.WithRequestPerson): separation of duty and their policies would
+	// not know them. Those proposals use the engine port. So does a classified change: the class
+	// is the engine's finding, never what a token sends.
+	caller, _ := api.RequestPrincipal(ctx)
+	if (b.localDefault || change.SessionRef != "" || change.Class != "" || governance.RequestPerson(ctx) != "" || !caller.UserID.IsZero()) && b.LocalProposer != nil {
+		said := asker
+		// The engine records these itself: the session that asks, with who launched it, the
+		// person whose own request opened the approval and the one it verified behind it.
+		if change.SessionRef != "" || recordedAs(caller, asker) ||
+			governance.RecordedLauncher(change.SessionRef, change.Class, change.LaunchedBy, governance.RequestPerson(ctx)) == asker {
+			said = ""
+		}
+		out, err := b.LocalProposer.Request(ctx, cred.Tenant, auth.Principal{SessionIdentity: change.SessionRef}, governance.ApprovalRequest{SessionRef: change.SessionRef, Action: action, SubjectKind: subjectKind, SubjectRef: encodedSubjectRef, Reason: approvalWords(words, said), Review: review, ExpiresInSeconds: cred.ExpiresIn, EscalateInSeconds: cred.EscalateIn, LaunchedBy: change.LaunchedBy, ChangeClass: change.Class, ChangePaths: change.Paths})
 		return out.ID, out.Status, err
 	}
+	if change.Class != "" {
+		return "", "", errBridgeUnavailable // the request would be opened with no class
+	}
 	body := map[string]any{
-		"session_ref":  sessionID,
+		"session_ref":  change.SessionRef,
 		"subject_kind": subjectKind,
 		"subject_ref":  encodedSubjectRef,
 		"action":       action,
-		"reason":       reason,
+		// The service opens this one, so only its words can say who asked.
+		"reason": approvalWords(words, asker),
+	}
+	if review != nil {
+		body["review"] = review
 	}
 	if cred.ExpiresIn > 0 {
 		body["expires_in_seconds"] = cred.ExpiresIn
@@ -919,15 +990,17 @@ func (b *Bridge) createApproval(ctx context.Context, cred ServiceCred, action, s
 // is always scanned (a small, bounded set of open requests). APPROVED is scanned only
 // for the one-shot security gate (ReuseApproved) and only within the grant time-box, so
 // a stale approved grant is skipped and a fresh approval is required. With ReuseUnspent a
-// spent grant is skipped the same way, so it cannot hide an unspent one behind it.
-func (b *Bridge) FindReusable(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef string, mode Reuse) (ref string, v ApprovalView, err error) {
-	if foundRef, found, view, serr := b.ScanForApproval(ctx, cred, action, subjectKind, encodedSubjectRef, Pending, 0, false); serr != nil {
+// spent grant is skipped the same way, and so is, in every mode, an approval opened for
+// another change or for another person: neither hides the one behind it.
+func (b *Bridge) FindReusable(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef string, mode Reuse, change Change) (ref string, v ApprovalView, err error) {
+	opened := func(v ApprovalView) bool { return v.answers(ctx, change) }
+	if foundRef, found, view, serr := b.scan(ctx, cred, action, subjectKind, encodedSubjectRef, Pending, 0, false, opened); serr != nil {
 		return "", ApprovalView{}, serr
 	} else if found {
 		return foundRef, view, nil
 	}
 	if mode != ReuseNone {
-		if foundRef, found, view, serr := b.ScanForApproval(ctx, cred, action, subjectKind, encodedSubjectRef, Approved, cred.ExpiresIn, mode == ReuseUnspent); serr != nil {
+		if foundRef, found, view, serr := b.scan(ctx, cred, action, subjectKind, encodedSubjectRef, Approved, cred.ExpiresIn, mode == ReuseUnspent, opened); serr != nil {
 			return "", ApprovalView{}, serr
 		} else if found {
 			return foundRef, view, nil
@@ -941,9 +1014,21 @@ func (b *Bridge) FindReusable(ctx context.Context, cred ServiceCred, action, sub
 // freshWindowSecs > 0, was decided within that window). It re-checks the EFFECTIVE
 // status equals what was asked, so a stored-pending request already past its expiry is
 // never reused as if it were live. skipSpent also passes over an approval a consumer
-// already spent.
+// already spent. It sees everyone's approvals: break-glass asks it whether anyone canceled
+// the same call. A tool request is looked up through the engine's approval service, as
+// engineHolds reads it.
 func (b *Bridge) ScanForApproval(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef, wantStatus string, freshWindowSecs int64, skipSpent bool) (ref string, found bool, v ApprovalView, err error) {
-	if b.localDefault && b.LocalProposer != nil {
+	return b.scan(ctx, cred, action, subjectKind, encodedSubjectRef, wantStatus, freshWindowSecs, skipSpent, nil)
+}
+
+// scan is ScanForApproval that passes over what accept refuses; nil accepts everything.
+func (b *Bridge) scan(ctx context.Context, cred ServiceCred, action, subjectKind, encodedSubjectRef, wantStatus string, freshWindowSecs int64, skipSpent bool, accept func(ApprovalView) bool) (ref string, found bool, v ApprovalView, err error) {
+	match := func(v ApprovalView) bool {
+		return v.Status == wantStatus && v.SubjectKind == subjectKind && v.SubjectRef == encodedSubjectRef &&
+			(freshWindowSecs <= 0 || b.withinGrant(v.DecidedAt, freshWindowSecs)) && // an approved grant outside its time-box is not reusable
+			(!skipSpent || !v.Consumed) && (accept == nil || accept(v))
+	}
+	if b.LocalProposer != nil && (b.localDefault || governance.IsSessionToolRequest(action, subjectKind)) {
 		cursor := ""
 		for {
 			items, page, err := b.LocalProposer.List(ctx, cred.Tenant, action, wantStatus, cursor)
@@ -951,10 +1036,9 @@ func (b *Bridge) ScanForApproval(ctx context.Context, cred ServiceCred, action, 
 				return "", false, ApprovalView{}, err
 			}
 			for _, it := range items {
-				if it.Status != wantStatus || it.SubjectKind != subjectKind || it.SubjectRef != encodedSubjectRef || (freshWindowSecs > 0 && !b.withinGrant(it.DecidedAt, freshWindowSecs)) || (skipSpent && it.Consumed) {
-					continue
+				if v := viewOf(it); match(v) {
+					return it.ID, true, v, nil
 				}
-				return it.ID, true, ApprovalView{Status: it.Status, BoundHash: DecodePlanHash(it.SubjectRef), DecidedAt: it.DecidedAt, Consumed: it.Consumed}, nil
 			}
 			if !page.HasMore || page.Cursor == "" {
 				return "", false, ApprovalView{}, nil
@@ -980,31 +1064,17 @@ func (b *Bridge) ScanForApproval(ctx context.Context, cred ServiceCred, action, 
 			return "", false, ApprovalView{}, fmt.Errorf("approval-bridge: governance list failed (%d)", code)
 		}
 		var resp struct {
-			Items []struct {
-				ID          string `json:"id"`
-				SubjectKind string `json:"subject_kind"`
-				SubjectRef  string `json:"subject_ref"`
-				Status      string `json:"status"`
-				DecidedAt   string `json:"decided_at"`
-				Consumed    bool   `json:"consumed"`
-			} `json:"items"`
-			Cursor  string `json:"cursor"`
-			HasMore bool   `json:"has_more"`
+			Items   []governance.Approval `json:"items"`
+			Cursor  string                `json:"cursor"`
+			HasMore bool                  `json:"has_more"`
 		}
 		if jerr := json.Unmarshal(raw, &resp); jerr != nil {
 			return "", false, ApprovalView{}, fmt.Errorf("approval-bridge: malformed list response: %w", jerr)
 		}
 		for _, it := range resp.Items {
-			if it.Status != wantStatus || it.SubjectKind != subjectKind || it.SubjectRef != encodedSubjectRef {
-				continue
+			if v := viewOf(it); match(v) {
+				return it.ID, true, v, nil
 			}
-			if freshWindowSecs > 0 && !b.withinGrant(it.DecidedAt, freshWindowSecs) {
-				continue // an approved grant outside its time-box is not reusable
-			}
-			if skipSpent && it.Consumed {
-				continue
-			}
-			return it.ID, true, ApprovalView{Status: it.Status, BoundHash: DecodePlanHash(it.SubjectRef), DecidedAt: it.DecidedAt, Consumed: it.Consumed}, nil
 		}
 		if !resp.HasMore || resp.Cursor == "" {
 			return "", false, ApprovalView{}, nil
@@ -1103,38 +1173,21 @@ func idemKey(tenant model.TenantID, action, subjectKind, encodedSubjectRef strin
 	return tenant.String() + "\x1f" + action + "\x1f" + subjectKind + "\x1f" + encodedSubjectRef
 }
 
-// composeReason builds the human + machine receipt the approver sees: a short, non-
-// secret prose line carrying the action, subject and plan fingerprint, plus the
-// requesting service actor and any caller-supplied reason. Bounded to the engine's
-// note limit. The reason field is not credential-scanned by the engine, but every part
-// here is an identifier/fingerprint, never a secret.
-func composeReason(action, subjectKind, subjectRef, planHash, requestedBy, extra string) string {
-	// A session launch reads as the sentence the launch gate wrote; the plan is
-	// bound in subject_ref and the person is launched_by, so the approver is not handed
-	// the bridge's provenance string.
-	if action == SessionLaunchAction && extra != "" {
-		return ClampStr(extra, maxReasonChars)
+// approvalWords is what the approver reads: the words of whoever asks. The action, the
+// subject and the plan it is bound to are fields of the request, so they are not repeated
+// here, and a request without words is named by its action. asker is who asked for the
+// actuation, said on a last line of its own only when the request has no field for them.
+// Bounded to the engine's note limit. No part is a secret.
+func approvalWords(words, asker string) string {
+	words = strings.TrimSpace(words)
+	if asker == "" {
+		return ClampStr(words, maxReasonChars)
 	}
-	var sb strings.Builder
-	sb.WriteString("governed actuation approval opened by the engine approval bridge. action=")
-	sb.WriteString(action)
-	sb.WriteString(" subject=")
-	sb.WriteString(subjectKind)
-	sb.WriteString(":")
-	sb.WriteString(subjectRef)
-	if planHash != "" {
-		sb.WriteString(" plan=")
-		sb.WriteString(planHash)
+	line := ClampStr("Asked by "+asker, maxReasonChars)
+	if words == "" || len(line)+1 >= maxReasonChars {
+		return line
 	}
-	if requestedBy != "" {
-		sb.WriteString(" requested_by=")
-		sb.WriteString(requestedBy)
-	}
-	if extra != "" {
-		sb.WriteString(" | ")
-		sb.WriteString(extra)
-	}
-	return ClampStr(sb.String(), maxReasonChars)
+	return ClampStr(words, maxReasonChars-len(line)-1) + "\n" + line
 }
 
 // ClampStr truncates s to at most maxLen bytes, backing off to a valid UTF-8 boundary.

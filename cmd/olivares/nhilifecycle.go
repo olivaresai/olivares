@@ -33,7 +33,8 @@ type nhiActuatorsConfig struct {
 // independent types). Secrets live here, never the store, never logged.
 type nhiActuatorTenant struct {
 	Tenant string `json:"tenant"`
-	// Vault: a token allowed to mint AppRole secret-ids and toggle entity disabled.
+	// Vault: a token allowed to mint AppRole secret-ids, to read an entity by its name and
+	// to update it by its id.
 	VaultBaseURL   string `json:"vault_base_url,omitempty"`
 	VaultToken     string `json:"vault_token,omitempty"`
 	VaultNamespace string `json:"vault_namespace,omitempty"`

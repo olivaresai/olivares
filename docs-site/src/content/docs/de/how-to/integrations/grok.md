@@ -162,8 +162,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-Stoppen Sie bei SQLite die Engine vor einer Offline-Roster-Änderung oder verwenden Sie die
-Live-Konsole. Bei PostgreSQL kann der Befehl parallel zur Engine laufen. `--actor` und `--reason`
+Stoppen Sie die Engine vor einer Offline-Roster-Änderung, bei SQLite wie bei PostgreSQL, oder
+verwenden Sie die Live-Konsole. `--actor` und `--reason`
 ordnen die Änderung der Datenherkunft zu.
 
 Fügen Sie für vom Standard abweichende Pfade explizite Konfigurationswerte hinzu:
@@ -193,14 +193,14 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 Der Prozess wurde mit Code `0` beendet. Auf diesem Host lief eine Grok-Session und
 `~/.grok/config.toml` war vorhanden; `/etc/grok/requirements.toml` und
 `~/.grok/disabled-hooks` fehlten. `sources test` las keine dieser Dateien: `Open` löst nur die
-Konfiguration auf, und `test` schließt sofort, ohne `Gather` aufzurufen. Daher beweist `ANSWERED`
+Konfiguration auf, und `test` schließt sofort, ohne `Gather` aufzurufen. Daher beweist `SETTINGS COMPLETE`
 weder die Session noch die Sandbox oder Findings. Um das Lesen der Dateien zu testen, laden Sie
 die Engine neu und prüfen Sie die vom nächsten Poll ausgegebenen Findings.
 

@@ -68,13 +68,19 @@ func (m *Module) stopForLostSecret(ctx context.Context, lr *liveRun) bool {
 // recorded as the stop's reason first, as stopPipelineRun does, so the stopped session says
 // why, not "stopped on request"; a stop already under way keeps its own reason.
 func (m *Module) stopForSecret(lr *liveRun, secret string) {
-	detail := revokedSecretStop(secret)
+	m.stopForReason(lr, revokedSecretStop(secret), RevokedSecretGrant)
+}
+
+// stopForReason starts the stop of lr with detail as its recorded reason and returns: the
+// process ends off this path. revoked says what takes the session from its launcher, "" when
+// nothing does (session_revoked.go).
+func (m *Module) stopForReason(lr *liveRun, detail string, revoked SessionRevocationCause) {
 	lr.mu.Lock()
 	if !lr.stopRequested && !lr.finalized {
 		lr.stopReason = detail
 	}
 	lr.mu.Unlock()
-	go m.stopOwnedRun(lr, detail)
+	go m.stopOwnedRun(lr, detail, revoked)
 }
 
 // SecretsOfLauncher returns, sorted and by name only, every secret the sessions user started

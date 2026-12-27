@@ -38,20 +38,23 @@ func TestWrapClosesAllUnexpectedFileDescriptorsOnExec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(self, "__owned_list_open_fds")
-	cmd.ExtraFiles = leaked
-	if _, err := Wrap(cmd, Policy{
-		ReadOnly: []string{filepath.Dir(self), "/proc", "/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("confined child failed: %v\noutput: %s", err, out)
-	}
-	got := strings.TrimSpace(string(out))
-	if got != "FDS=0,1,2" {
-		t.Fatalf("confined child inherited unexpected open FDs: got %q, want \"FDS=0,1,2\"", got)
+	// A caller that hands the program a file of its own says so, and only that one is left open.
+	for handed, want := range []string{"FDS=0,1,2", "FDS=0,1,2,3"} {
+		cmd := exec.Command(self, "__owned_list_open_fds")
+		cmd.ExtraFiles = leaked
+		if _, err := Wrap(cmd, Policy{
+			ReadOnly:    []string{filepath.Dir(self), "/proc", "/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache"},
+			HandedFiles: handed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("confined child failed: %v\noutput: %s", err, out)
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Fatalf("with %d files handed the confined child has %q open, want %q", handed, got, want)
+		}
 	}
 }
 

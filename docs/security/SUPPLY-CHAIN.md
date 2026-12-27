@@ -153,7 +153,7 @@ Olivares AI's release pipeline enforces the following build-time controls:
   sha256sum bin/olivares
   ```
 - **FIPS 140-3 Mode (Olivares AI Business):** The standard Community build does not enable FIPS mode. For regulated environments, the Olivares AI Business FIPS variant builds with Go's native, CGO-free FIPS 140-3 mode (`GOFIPS140=v1.0.0`, CMVP certificate 5247) and runs with `GODEBUG=fips140=on`.
-- **Blocking Vulnerability & Secret Gates:** Before any release candidate is signed or published, CI runs `scripts/govulncheck-gate.sh` across every Go module (failing on unwaived reachable vulnerabilities or expired allowlist entries), `gitleaks` secret scanning, and `scripts/sbom-check-cisa.sh` over the generated SPDX-JSON SBOM.
+- **Blocking Vulnerability & Secret Gates:** Before any release candidate is signed or published, CI runs `scripts/govulncheck-gate.sh` across every Go module (failing on unwaived reachable vulnerabilities or expired allowlist entries), `scripts/npm-vuln-gate.sh` over the JavaScript packages that ship (failing on unwaived high and critical advisories), `gitleaks` secret scanning, and `scripts/sbom-check-cisa.sh` over the generated SPDX-JSON SBOM.
 
 ---
 

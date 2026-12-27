@@ -20,6 +20,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	finopsschema "github.com/olivaresai/olivares/modules/schema/finops"
 )
 
 // The module selection is product state: it lives in the deployment settings
@@ -176,31 +177,9 @@ func usedModules(ctx context.Context, st store.Store, census store.CompositionCe
 	}
 	var used []string
 	for ns, kinds := range byModule {
-		hasRows := false
-		for _, tenant := range tenants {
-			err := st.View(ctx, tenant, func(sc store.Scope) error {
-				for _, kind := range kinds {
-					repo, err := sc.Ext(kind)
-					if err != nil {
-						return err
-					}
-					rows, _, err := repo.List(ctx, model.Query{Limit: 1})
-					if err != nil {
-						return fmt.Errorf("%s: %w", kind, err)
-					}
-					if len(rows) > 0 {
-						hasRows = true
-						return nil
-					}
-				}
-				return nil
-			})
-			if err != nil {
-				return nil, fmt.Errorf("read the %s tables: %w", ns, err)
-			}
-			if hasRows {
-				break
-			}
+		hasRows, err := anyRow(ctx, st, tenants, kinds)
+		if err != nil {
+			return nil, fmt.Errorf("read the %s tables: %w", ns, err)
 		}
 		if hasRows {
 			used = append(used, ns)
@@ -208,6 +187,78 @@ func usedModules(ctx context.Context, st store.Store, census store.CompositionCe
 	}
 	sort.Strings(used)
 	return used, nil
+}
+
+// anyRow reports whether one of the tables of kinds holds a row in one of tenants.
+func anyRow(ctx context.Context, st store.Store, tenants []model.TenantID, kinds []model.Kind) (bool, error) {
+	hasRows := false
+	for _, tenant := range tenants {
+		err := st.View(ctx, tenant, func(sc store.Scope) error {
+			for _, kind := range kinds {
+				repo, err := sc.Ext(kind)
+				if err != nil {
+					return err
+				}
+				rows, _, err := repo.List(ctx, model.Query{Limit: 1})
+				if err != nil {
+					return fmt.Errorf("%s: %w", kind, err)
+				}
+				if len(rows) > 0 {
+					hasRows = true
+					return nil
+				}
+			}
+			return nil
+		})
+		if err != nil || hasRows {
+			return hasRows, err
+		}
+	}
+	return false, nil
+}
+
+// spendLedgerKinds are the FinOps tables the engine itself writes while FinOps is off, in every
+// edition that holds a limit per person: the spend that limit is held against
+// (subscribePersonSpendLedger) and the admissions and changes of the limit. Each session adds to
+// them, and no route opens them below the edition of FinOps.
+var spendLedgerKinds = []model.Kind{
+	finopsschema.CostSampleKind, finopsschema.SpendLimitAuditKind, finopsschema.BudgetReservationKind,
+	finopsschema.AdmissionIdempotencyKind, finopsschema.AttemptKind, finopsschema.LifecycleScopeKind,
+}
+
+// modulesWithEngineRowsOnly names, among used, the modules whose rows are all the engine's own:
+// FinOps when it holds the spend ledger and nothing a person stored, neither a definition or
+// record of its other tables nor a budget, which is stored with the policies.
+func modulesWithEngineRowsOnly(ctx context.Context, st store.Store, census store.CompositionCensus, used []string) ([]string, error) {
+	if !slices.Contains(used, "finops") {
+		return nil, nil
+	}
+	var stored []model.Kind
+	for _, d := range census.CensusDescriptors() {
+		if d.Kind.Namespace() == "finops" && !slices.Contains(spendLedgerKinds, d.Kind) {
+			stored = append(stored, d.Kind)
+		}
+	}
+	tenants, err := servedWorkTenants(ctx, st)
+	if err != nil {
+		return nil, fmt.Errorf("list the tenants: %w", err)
+	}
+	if hasRows, err := anyRow(ctx, st, tenants, stored); err != nil || hasRows {
+		return nil, err
+	}
+	budgets := model.Query{Limit: 1, Filters: []model.Filter{{Column: "kind", Op: model.OpEq, Value: finopsschema.PolicyKindBudget}}}
+	for _, tenant := range tenants {
+		found := false
+		err := st.View(ctx, tenant, func(sc store.Scope) error {
+			rows, _, err := sc.Policies().List(ctx, budgets)
+			found = len(rows) > 0
+			return err
+		})
+		if err != nil || found {
+			return nil, err
+		}
+	}
+	return []string{"finops"}, nil
 }
 
 // moduleReconcile is what the settings reconcile needs to bring the module
@@ -220,6 +271,9 @@ type moduleReconcile struct {
 	// demo: this start seeded the demo estate, which a new installation's
 	// navigation must still list (its pages are what the demo shows).
 	demo bool
+	// licensed is the edition the license in effect at this start entitles; "" gives the
+	// selection nothing (offerEditionModules).
+	licensed string
 	// liveApply, when set, makes the running engine follow the deployment settings'
 	// modules (liveActivation.Apply), so a change it can follow needs no restart; nil
 	// applies every change by restarting.
@@ -249,6 +303,9 @@ func moduleInstallationExists(ctx context.Context, st store.Store) (bool, error)
 //     preserve the 26.10.0 default for an existing installation, otherwise
 //     select the standard modules and this new installation's seeded data; a
 //     new installation also records previews_hidden (productSettingsDoc);
+//   - an edition this deployment's selection has not been given yet, which is how a
+//     license installed while the engine was stopped, or a move from the Community build to
+//     the licensed one, reaches it: its modules are added once (offerEditionModules);
 //   - otherwise this node's copy is rewritten from the record when it differs.
 func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconcile, log *slog.Logger) (bool, error) {
 	doc, found, err := p.load(ctx)
@@ -295,6 +352,12 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 		// only, unless it is the seeded demo.
 		newInstallation = !mr.demo && (!mr.booted.existingInstallation || (nodeErr == nil && nodeFound && node.ImportPending))
 	}
+	if action == "" {
+		read := doc
+		if _, changed := read.offerEditionModules(mr.licensed); changed {
+			action = "deployment.settings.modules.license"
+		}
+	}
 	if action != "" {
 		actor, aerr := auth.NewSystemOperator("boot/module-profile", "record this installation's module selection in the deployment settings")
 		if aerr != nil {
@@ -302,8 +365,10 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 		}
 		at := p.now().UTC().Format(time.RFC3339)
 		meta := map[string]any{}
+		var added []string
 		err = p.update(ctx, actor, action, meta, func(current *productSettingsDoc) {
 			delete(meta, "previews_hidden") // a retry after a conflict may not record it
+			delete(meta, "added")
 			if current.Modules == nil {
 				current.Modules = &moduleSelectionDoc{Version: moduleProfileVersion, Selected: slices.Clone(selection), UpdatedAt: at}
 				if current.Modules.Selected == nil {
@@ -318,7 +383,11 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 				current.Modules.Version = moduleProfileVersion
 				current.Modules.UpdatedAt = at
 			}
-			// Import and upgrade both follow the current record; a newer admin selection wins.
+			if added, _ = current.offerEditionModules(mr.licensed); len(added) > 0 {
+				current.Modules.UpdatedAt = at
+				meta["added"] = added
+			}
+			// Every change here follows the current record; a newer admin selection wins.
 			selection = current.Modules.Selected
 			meta["selected"] = selection
 		})
@@ -326,6 +395,9 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 			return false, err
 		}
 		log.Info("modules: recorded this installation's module selection", "selected", selection, "in_use", used)
+		if len(added) > 0 {
+			log.Info("modules: the license adds the modules this edition runs by default; Settings > Modules turns any of them off", "modules", added)
+		}
 	}
 	known, unknown := knownModules(selection)
 	if len(unknown) > 0 {
@@ -369,12 +441,19 @@ type moduleSelectionService struct {
 	log     *slog.Logger
 	// used names the modules whose tables hold rows (usedModules); nil reads none.
 	used func(context.Context) ([]string, error)
+	// engineRows names, among used, the modules that hold only rows the engine writes itself
+	// (modulesWithEngineRowsOnly); nil names none.
+	engineRows func(ctx context.Context, used []string) ([]string, error)
 	// sessions counts the sessions running now, which a restart stops; nil counts none.
 	sessions func() int
 	// engineRuns, when set, says whether the engine runs a module now (the runtime,
 	// liveActivation.Runs); the module list's "running" reads it rather than the
 	// profile last applied, so an engine that differs from its record shows it.
 	engineRuns func(name string) bool
+	// moduleUnavailable, when set, returns a non-empty reason why a module cannot
+	// run on this host (for example, the packaged document converter is absent),
+	// overriding running to false so the API and UI report the truth.
+	moduleUnavailable func(name string) (code, reason string)
 }
 
 // dto describes the modules for selected, with "running" from the engine.
@@ -384,6 +463,16 @@ func (s moduleSelectionService) dto(selected, used []string) api.ModuleSelection
 		for i := range dto.Modules {
 			m := &dto.Modules[i]
 			m.Running = m.AlwaysOn || s.engineRuns(m.Name)
+		}
+	}
+	if s.moduleUnavailable != nil {
+		for i := range dto.Modules {
+			m := &dto.Modules[i]
+			if code, reason := s.moduleUnavailable(m.Name); code != "" || reason != "" {
+				m.UnavailableCode = code
+				m.UnavailableReason = reason
+				m.Running = false
+			}
 		}
 	}
 	dto.RunningSessions = s.runningSessions()
@@ -431,10 +520,26 @@ func (s moduleSelectionService) ModuleSelection(ctx context.Context) (api.Module
 	if err != nil {
 		return api.ModuleSelectionDTO{}, err
 	}
-	return s.dto(selected, used), nil
+	dto := s.dto(selected, used)
+	if s.engineRows != nil {
+		engineRows, err := s.engineRows(ctx, used)
+		if err != nil {
+			return api.ModuleSelectionDTO{}, fmt.Errorf("find the modules that hold only the engine's rows: %w", err)
+		}
+		for i := range dto.Modules {
+			dto.Modules[i].EngineRowsOnly = slices.Contains(engineRows, dto.Modules[i].Name)
+		}
+	}
+	return dto, nil
 }
 
 func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Principal, selected []string) (api.ModuleSelectionDTO, error) {
+	return s.selectModules(ctx, actor, selected, "")
+}
+
+// selectModules is SelectModules for a selection that was given the modules of the edition
+// offered (offerEditionModules); "" gave it none.
+func (s moduleSelectionService) selectModules(ctx context.Context, actor auth.Principal, selected []string, offered string) (api.ModuleSelectionDTO, error) {
 	activation, err := s.settings.Activation(ctx)
 	if err != nil {
 		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: %v", api.ErrModulesNotRecorded, err)
@@ -443,7 +548,7 @@ func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Pr
 	if err != nil {
 		return api.ModuleSelectionDTO{}, auth.ClientErrorf(api.ErrUnknownModule, "%v", err)
 	}
-	if err := s.settings.writeModules(ctx, actor, "deployment.settings.modules", want.Selected()); err != nil {
+	if err := s.settings.writeModulesOffered(ctx, actor, "deployment.settings.modules", want.Selected(), offered); err != nil {
 		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: %v", api.ErrModulesNotRecorded, err)
 	}
 	if err := saveNodeModuleSelection(s.settings.dataDir, want.Selected(), s.settings.now()); err != nil {
@@ -477,15 +582,17 @@ func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Pr
 		}
 	}
 	// Read the count again: a session may have started while Apply ran, and the
-	// restart below would stop it.
-	if dto.RunningSessions = s.runningSessions(); dto.RunningSessions > 0 {
-		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: the change is saved and takes effect the next time the engine starts; no session was stopped", api.ErrModulesRestartUnavailable)
-	}
-	if s.restart == nil {
-		return api.ModuleSelectionDTO{}, api.ErrModulesRestartUnavailable
+	// restart below would stop it. A change that is saved and waits for the next
+	// start did what it was asked: the reply says when it applies.
+	dto.RunningSessions = s.runningSessions()
+	if dto.RunningSessions > 0 || s.restart == nil {
+		dto.RestartRequired = true
+		return dto, nil
 	}
 	if err := s.restart("module selection"); err != nil {
-		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: %v", api.ErrModulesRestartUnavailable, err)
+		s.log.Warn("modules: recorded; the engine could not restart itself, so the change applies the next time it starts", "err", err)
+		dto.RestartRequired = true
+		return dto, nil
 	}
 	dto.Restarting = true
 	return dto, nil

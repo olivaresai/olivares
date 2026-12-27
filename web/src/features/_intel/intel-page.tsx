@@ -116,7 +116,11 @@ export function SectionCard({
           ) : null}
         </CardHeader>
       ) : null}
-      <CardContent className={cn(noPadding && 'p-0', contentClassName)}>
+      <CardContent
+        // Edge to edge: a table set straight in here pads its own search row (DataTable).
+        data-flush={noPadding ? '' : undefined}
+        className={cn(noPadding && 'p-0', contentClassName)}
+      >
         {children}
       </CardContent>
     </Card>

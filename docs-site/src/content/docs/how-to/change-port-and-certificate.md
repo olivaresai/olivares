@@ -168,6 +168,13 @@ send exactly the headers this file sets. On the server:
    this setting only when network isolation or access controls restrict
    connections to the listener to nginx.
 
+If sign-in says that this server does not trust the reverse proxy, the server's log names the
+address the proxy connects from. Add it to `OLIVARES_LOGIN_TRUSTED_PROXIES` and restart the
+server.
+
+A proxy in a container can also connect to the server over plain HTTP: see
+[The proxy runs in a container](/how-to/docker-deployment/#the-proxy-runs-in-a-container).
+
 Do not change the server's port when a proxy is in front: change the proxy.
 
 ## If the console becomes unreachable

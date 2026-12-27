@@ -502,6 +502,9 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 	if !ad.slot.AllowJIT || ad.storedOnly {
 		return model.User{}, joinedMembership{}, ErrUnauthenticated
 	}
+	if err := refuseDirectorySyncID(ad.identity.Subject); err != nil {
+		return model.User{}, joinedMembership{}, err
+	}
 	name := ad.identity.DisplayName
 	if name == "" {
 		name = normalizeEmail(ad.identity.Email)

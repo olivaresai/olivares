@@ -429,17 +429,17 @@ func (a *appSet) resolve(uri string) (UITemplatePolicy, bool) {
 }
 
 // ConsentStore is the consent-tracking seam for MCP App renders: it answers
-// whether the subject has a RECORDED consent for rendering the template. The
+// whether the subject of the issuer has a RECORDED consent for rendering the template. The
 // real adapter (the control plane's consent registry) is wired by the
 // composition root; a connector cannot import the AGPL modules.
 type ConsentStore interface {
-	Granted(ctx context.Context, subject, templateURI string) (bool, error)
+	Granted(ctx context.Context, issuer, subject, templateURI string) (bool, error)
 }
 
 // denyConsentStore is the deny-closed default: with no store wired, every
 // consent-gated template render is refused (never silently rendered).
 type denyConsentStore struct{}
 
-func (denyConsentStore) Granted(context.Context, string, string) (bool, error) {
+func (denyConsentStore) Granted(context.Context, string, string, string) (bool, error) {
 	return false, nil
 }

@@ -278,7 +278,7 @@ const memoryFallback = new Map<
 >()
 const snapshotCache = new Map<
   string,
-  { raw: string | null; items: readonly DraftCitation[] }
+  { raw: string | null; items: readonly DraftCitation[]; updatedAt: number }
 >()
 let nextLocalId = 0
 
@@ -297,7 +297,9 @@ function isFresh(at: unknown): boolean {
   )
 }
 
-function parseStored(raw: string): DraftCitation[] | null {
+function parseStored(
+  raw: string,
+): { items: DraftCitation[]; updatedAt: number } | null {
   try {
     const data: unknown = JSON.parse(raw)
     if (
@@ -319,7 +321,10 @@ function parseStored(raw: string): DraftCitation[] | null {
         valid.push(item as DraftCitation)
       }
     }
-    return valid
+    return {
+      items: valid,
+      updatedAt: (data as { updatedAt: number }).updatedAt,
+    }
   } catch {
     return null
   }
@@ -339,21 +344,30 @@ function writeList(draftKey: string, items: DraftCitation[]): void {
     } else {
       const raw = JSON.stringify(payload)
       sessionStorage.setItem(key, raw)
-      snapshotCache.set(key, { raw, items: Object.freeze([...items]) })
+      snapshotCache.set(key, {
+        raw,
+        items: Object.freeze([...items]),
+        updatedAt: payload.updatedAt,
+      })
     }
     memoryFallback.delete(key)
   } catch {
     if (items.length === 0) memoryFallback.delete(key)
     else memoryFallback.set(key, payload)
-    snapshotCache.set(key, { raw: null, items: Object.freeze([...items]) })
+    snapshotCache.set(key, {
+      raw: null,
+      items: Object.freeze([...items]),
+      updatedAt: payload.updatedAt,
+    })
   }
   notify()
 }
 
 export function subscribeDraftCitations(listener: () => void): () => void {
   changes.addEventListener('change', listener)
+  // Every key of the draft is heard here too: the snapshots stay, so the same citations
+  // are the same list (a read compares each with what the tab stores).
   const unsubDrafts = subscribeSessionDrafts(() => {
-    snapshotCache.clear()
     memoryFallback.clear()
     listener()
   })
@@ -375,7 +389,11 @@ export function readDraftCitations(
       const cached = snapshotCache.get(key)
       if (cached && cached.raw === null) return cached.items
       const frozen = Object.freeze([...mem.items])
-      snapshotCache.set(key, { raw: null, items: frozen })
+      snapshotCache.set(key, {
+        raw: null,
+        items: frozen,
+        updatedAt: mem.updatedAt,
+      })
       return frozen
     }
     memoryFallback.delete(key)
@@ -391,9 +409,10 @@ export function readDraftCitations(
     return EMPTY_CITATIONS
   }
   const cached = snapshotCache.get(key)
-  if (cached && cached.raw === raw) return cached.items
+  if (cached && cached.raw === raw && isFresh(cached.updatedAt))
+    return cached.items
   const parsed = parseStored(raw)
-  if (!parsed || parsed.length === 0) {
+  if (!parsed || parsed.items.length === 0) {
     snapshotCache.delete(key)
     try {
       sessionStorage.removeItem(key)
@@ -402,8 +421,8 @@ export function readDraftCitations(
     }
     return EMPTY_CITATIONS
   }
-  const frozen = Object.freeze(parsed)
-  snapshotCache.set(key, { raw, items: frozen })
+  const frozen = Object.freeze(parsed.items)
+  snapshotCache.set(key, { raw, items: frozen, updatedAt: parsed.updatedAt })
   return frozen
 }
 

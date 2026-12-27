@@ -238,9 +238,13 @@ STUB
 		[[ -e "$box/bin/$t" ]] && continue
 		printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nexit 0\n' "$t" >"$box/bin/$t"
 	done
+	# hostname sets the host's name when it is given one, so it is a stub too: it answers a name and changes nothing.
+	printf '#!/bin/sh\nprintf "hostname %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nprintf "box.example.test\\n"\n' >"$box/bin/hostname"
+	# So is ip, which can change the network: it answers the route the installer asks for.
+	printf '#!/bin/sh\nprintf "ip %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nprintf "192.0.2.1 via 198.51.100.1 dev eth0 src 198.51.100.7 uid 0\\n"\n' >"$box/bin/ip"
 	chmod 0755 "$box/bin/"* "$box/usr/bin/olivares"
 	# Linked after the chmod above: chmod follows a link, and the host's own tools are not this suite's to change.
-	for t in cat date grep install mkdir mktemp sed tr wc awk cut head tail touch ln cp readlink dirname basename sleep id sort find env; do
+	for t in cat date grep install mkdir mktemp sed tr wc awk cut head tail touch ln cp readlink dirname basename sleep id sort find env uname; do
 		[[ -e "$box/bin/$t" ]] && continue
 		real=$(PATH=/usr/bin:/bin command -v "$t") || could_not_look "missing $t"
 		ln -s "$real" "$box/bin/$t"

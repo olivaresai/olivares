@@ -22,8 +22,7 @@ import (
 
 // The way out when the store's key is lost (olivares keys reset-store), and doctor
 // reading a store that serve is given only by --dsn. These run as subtests of the store
-// key's tests in secret_store_key_check_test.go, so the root package does not grow
-// (scripts/check-root-test-count.py).
+// key's tests in secret_store_key_check_test.go, so the root package does not grow.
 
 // recordOf returns the record's entries of one action, each with its meta, and the
 // stored meta as written.

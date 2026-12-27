@@ -26,11 +26,14 @@ type shape struct {
 	owasp string
 }
 
+// sensitiveKey matches a sensitive key, what separates it from its value (= or :) and the quote
+// that opens the value.
+const sensitiveKey = `(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|auth|client[_-]?secret|cookie|hmac|session[_-]?id|credential|nonce|salt|signature|session[_-]?key|csrf|xsrf)["']?\s*[:=]\s*["']?`
+
 // keyValueSecretRe matches a sensitive key followed by its value (= or :), keeping
 // the key (submatch 1) so a scrub yields "api_key=[redacted]" — structure without
 // the secret. Shared with the excerpt scrubber (scrub.go).
-var keyValueSecretRe = regexp.MustCompile(
-	`(?i)((?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|auth|client[_-]?secret|cookie|hmac|session[_-]?id|credential|nonce|salt|signature|session[_-]?key|csrf|xsrf)["']?\s*[:=]\s*["']?)([^\s"'&;]{4,})`)
+var keyValueSecretRe = regexp.MustCompile(`(?i)(` + sensitiveKey + `)([^\s"'&;]{4,})`)
 
 // urlUserinfoRe matches the userinfo of a URL authority (scheme://userinfo@host),
 // keeping the scheme (submatch 1) so a scrub yields "postgres://[redacted]@host"
@@ -68,6 +71,17 @@ var keyValueSecretRe = regexp.MustCompile(
 // and nothing is denied. The narrow rule lives where a false positive is an outage.
 var urlUserinfoRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)([^\s/?#@"']*:[^\s/?#@"']*)@`)
 
+// openAIKey matches the keys OpenAI issues: the ones of a project, of a service account and of
+// an administrator (sk-proj-…, sk-svcacct-…, sk-admin-…), whose random part has hyphens and
+// underscores, and the older sk-…, which other services issue too. T3BlbkFJ is OpenAI's mark
+// inside a key of any kind; without it, only a long value after a known prefix counts, with a
+// capital letter in it: a long name in small letters is no key.
+//
+// Every form ends where the characters of a key end. The engine reads that far for the first form
+// whatever matches, so a form that ended sooner would have the same text read again for each match,
+// for minutes in one long text.
+const openAIKey = `sk-(?:[0-9A-Za-z_-]{16,}T3BlbkFJ[0-9A-Za-z_-]{16,}|[0-9A-Za-z]{20}[0-9A-Za-z_-]*|(?:proj|svcacct|admin)-[0-9a-z_-]*[A-Z][0-9A-Za-z_-]{39,})`
+
 // Honest boundary: an opaque secret in free text with neither a recognized
 // key/value label, a URL authority nor a high-precision secret shape cannot be
 // detected without treating arbitrary diagnostic text as secret and producing
@@ -85,7 +99,7 @@ var secretShapes = []shape{
 	{rule: "slack-token", re: regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`), sev: sdkmodel.SeverityHigh, title: "Slack token exposed", owasp: "LLM02:2025"},
 	{rule: "google-api-key", re: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35}`), sev: sdkmodel.SeverityHigh, title: "Google API key exposed", owasp: "LLM02:2025"},
 	{rule: "anthropic-key", re: regexp.MustCompile(`sk-ant-[0-9A-Za-z_-]{20,}`), sev: sdkmodel.SeverityHigh, title: "Anthropic API key exposed", owasp: "LLM02:2025"},
-	{rule: "openai-key", re: regexp.MustCompile(`sk-[0-9A-Za-z]{20,}`), sev: sdkmodel.SeverityHigh, title: "OpenAI-style API key exposed", owasp: "LLM02:2025"},
+	{rule: "openai-key", re: regexp.MustCompile(openAIKey), sev: sdkmodel.SeverityHigh, title: "OpenAI-style API key exposed", owasp: "LLM02:2025"},
 	{rule: "jwt", re: regexp.MustCompile(`eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}`), sev: sdkmodel.SeverityHigh, title: "JWT exposed", owasp: "LLM02:2025"},
 	{rule: "private-key", re: regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z ]+ )?PRIVATE KEY-----`), sev: sdkmodel.SeverityCritical, title: "Private key exposed", owasp: "LLM02:2025"},
 	{rule: "bearer-token", re: regexp.MustCompile(`(?i)bearer\s+[0-9A-Za-z._~+/=-]{12,}`), sev: sdkmodel.SeverityHigh, title: "Bearer token exposed", owasp: "LLM02:2025"},
@@ -165,6 +179,7 @@ func PIIShapes() []Rule { return rulesOf(piiShapes) }
 
 // KeyValueSecret, URLUserinfo and CardCandidate are the catalog's three rules that are
 // not whole-match shapes; see keyValueSecretRe, urlUserinfoRe and ccCandidateRe.
+// KeyValueSecret is for redaction: a decision asks HasWrittenSecret.
 var (
 	KeyValueSecret = keyValueSecretRe
 	URLUserinfo    = urlUserinfoRe

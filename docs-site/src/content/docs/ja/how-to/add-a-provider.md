@@ -63,6 +63,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # あるいは自分のシェルの環境変数から:
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# ローカルの Ollama にキーはありません。--base-url を省くと http://127.0.0.1:11434 を使います。
+olivares provider add --kind ollama
 ```
 
 ## 2. 接続をテストする
@@ -109,6 +112,9 @@ vLLM の自動パーサーを迂回してしまい、起動フラグの不足を
 参照してください。返された関数が実際に実行されることはありません。
 
 ## 3. プロファイルを登録してプロバイダーを紐づける
+
+`--config-home` と `--user-home` を省略すると、サーバーがプロファイル専用のホームを作成します。
+パスで指定できるのは組織の管理者だけです。
 
 明示的に指定するホームのパスは、サーバーを動かしているマシン上に
 あらかじめ存在している必要があります。サーバーはそこで検証し、明示的に指定された
@@ -222,10 +228,10 @@ olivares provider rm prv_01J8ABCDEF --yes               # 取り消せません
 Olivares AI Server（アプライアンス、SELinux enforcing）では、ループバックアドレスのプロバイダーに紐づいたセッションは、ポリシーがローカルモデルランタイム用にラベルを付けたポートにのみ到達できます。11434（Ollama）、1234（LM Studio）、8000（vLLM）、8080（llama.cpp の `llama-server`）です。別のポートのランタイムについては、root として一度ラベルを付けてください:
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+コマンドが行を表示した場合、そのポートにはすでにラベルがあり、何も変更されません。そのラベルが別のサービスのものなら、別のポートを使ってください。ラベルを変えると、そのサービスがポートを使えなくなるおそれがあります。
 
 それまではセッションは起動せず、そのエラーにこのコマンドが示されます。
 

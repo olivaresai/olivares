@@ -13,11 +13,75 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
+
+type procSelfNetTCPRow struct {
+	localIP   netip.Addr
+	localPort uint16
+	remIP     netip.Addr
+	remPort   uint16
+	state     uint8
+	uid       uint32
+	inode     uint64
+	inodeText string
+	ipv6      bool
+}
+
+// readProcSelfNetTCP reads the engine's own /proc/self/net/tcp and /proc/self/net/tcp6
+// tables (never the /proc/net symlink, which SELinux restricts). A missing tcp6 file is
+// ignored when IPv6 is disabled; every other open or read error is returned.
+func readProcSelfNetTCP(procfs string) ([]procSelfNetTCPRow, error) {
+	var rows []procSelfNetTCPRow
+	for _, table := range []string{"tcp", "tcp6"} {
+		f, err := os.Open(filepath.Join(procfs, "self", "net", table))
+		if err != nil {
+			if table == "tcp6" && os.IsNotExist(err) {
+				continue // IPv6 is disabled on this host
+			}
+			return nil, err
+		}
+		isV6 := table == "tcp6"
+		lines := bufio.NewScanner(f)
+		lines.Scan() // header
+		for lines.Scan() {
+			// sl local rem st queues tr retrnsmt uid timeout inode
+			fields := strings.Fields(lines.Text())
+			if len(fields) < 10 {
+				continue
+			}
+			localIP, localPort, ok1 := procNetAddrPort(fields[1])
+			remIP, remPort, ok2 := procNetAddrPort(fields[2])
+			stVal, errSt := strconv.ParseUint(fields[3], 16, 8)
+			uidVal, errUID := strconv.ParseUint(fields[7], 10, 32)
+			inodeVal, errInode := strconv.ParseUint(fields[9], 10, 64)
+			if !ok1 || !ok2 || errSt != nil || errUID != nil || errInode != nil {
+				continue
+			}
+			rows = append(rows, procSelfNetTCPRow{
+				localIP:   localIP,
+				localPort: localPort,
+				remIP:     remIP,
+				remPort:   remPort,
+				state:     uint8(stVal),
+				uid:       uint32(uidVal),
+				inode:     inodeVal,
+				inodeText: fields[9],
+				ipv6:      isV6,
+			})
+		}
+		err = lines.Err()
+		_ = f.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
 
 // ollamaListenerHeldBy confirms that the socket listening on addr in the engine's own
 // network is one that process pid holds open. A 200 on the loopback port alone may come
@@ -32,11 +96,12 @@ func ollamaListenerHeldBy(pid int, addr string) error {
 // pid's sockets, and there must be one.
 func listenerHeldBy(procfs string, pid int, addr string) error {
 	host, portText, err := net.SplitHostPort(addr)
-	want := net.ParseIP(host)
+	wantIP, aerr := netip.ParseAddr(host)
 	port, perr := strconv.ParseUint(portText, 10, 16)
-	if err != nil || perr != nil || want == nil {
+	if err != nil || perr != nil || aerr != nil {
 		return fmt.Errorf("%s is not an IP address and port", addr)
 	}
+	wantIP = wantIP.Unmap()
 	held := map[string]bool{}
 	dir := filepath.Join(procfs, strconv.Itoa(pid), "fd")
 	entries, err := os.ReadDir(dir)
@@ -59,38 +124,23 @@ func listenerHeldBy(procfs string, pid int, addr string) error {
 	if len(held) == 0 && unread != nil {
 		return errors.New("the started Ollama's descriptors could not be read: " + unread.Error())
 	}
+	rows, err := readProcSelfNetTCP(procfs)
+	if err != nil {
+		return errors.New("the engine's listening sockets could not be read: " + err.Error())
+	}
 	found := false
-	for _, table := range []string{"tcp", "tcp6"} {
-		f, err := os.Open(filepath.Join(procfs, "self", "net", table))
-		if err != nil {
-			if table == "tcp6" && os.IsNotExist(err) {
-				continue // IPv6 is disabled on this host
-			}
-			return errors.New("the engine's listening sockets could not be read: " + err.Error())
+	for _, r := range rows {
+		if r.state != 0x0A || uint64(r.localPort) != port {
+			continue
 		}
-		lines := bufio.NewScanner(f)
-		lines.Scan() // header
-		for lines.Scan() {
-			// sl local rem st queues tr retrnsmt uid timeout inode
-			fields := strings.Fields(lines.Text())
-			if len(fields) < 10 || fields[3] != "0A" {
-				continue
-			}
-			ip, p, ok := procNetAddress(fields[1])
-			if !ok || p != port || (!ip.Equal(want) && !ip.IsUnspecified()) {
-				continue
-			}
-			if !held[fields[9]] {
-				_ = f.Close()
-				return fmt.Errorf("another process listens on %s", addr)
-			}
-			found = true
+		ip := r.localIP.Unmap()
+		if ip != wantIP && !ip.IsUnspecified() {
+			continue
 		}
-		err = lines.Err()
-		_ = f.Close()
-		if err != nil {
-			return errors.New("the engine's listening sockets could not be read: " + err.Error())
+		if !held[r.inodeText] {
+			return fmt.Errorf("another process listens on %s", addr)
 		}
+		found = true
 	}
 	if !found {
 		return fmt.Errorf("the started Ollama does not listen on %s", addr)
@@ -98,18 +148,22 @@ func listenerHeldBy(procfs string, pid int, addr string) error {
 	return nil
 }
 
-// procNetAddress decodes a /proc/net/tcp{,6} local address: hex, each 32-bit word in
+// procNetAddrPort decodes a /proc/self/net/tcp{,6} address: hex, each 32-bit word in
 // host order, then the port.
-func procNetAddress(local string) (net.IP, uint64, bool) {
-	hexIP, hexPort, ok := strings.Cut(local, ":")
+func procNetAddrPort(field string) (netip.Addr, uint16, bool) {
+	hexIP, hexPort, ok := strings.Cut(field, ":")
 	raw, err := hex.DecodeString(hexIP)
 	port, perr := strconv.ParseUint(hexPort, 16, 16)
 	if !ok || err != nil || perr != nil || (len(raw) != 4 && len(raw) != 16) {
-		return nil, 0, false
+		return netip.Addr{}, 0, false
 	}
-	ip := make(net.IP, len(raw))
+	ip := make([]byte, len(raw))
 	for i := 0; i < len(raw); i += 4 {
 		binary.NativeEndian.PutUint32(ip[i:], binary.BigEndian.Uint32(raw[i:]))
 	}
-	return ip, port, true
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return netip.Addr{}, 0, false
+	}
+	return addr, uint16(port), true
 }

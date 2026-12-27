@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +21,7 @@ import (
 )
 
 func TestSessionClaudeApprovalWaitsAndRechecksLiveAuthority(t *testing.T) {
-	for _, scenario := range []string{"approve", "reject", "policy-deny", "revoke"} {
+	for _, scenario := range []string{"approve", "reject", "policy-deny", "revoke", "folder-changed"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newHarness(t)
 			tenant := model.TenantID(h.tenantA)
@@ -29,6 +31,7 @@ func TestSessionClaudeApprovalWaitsAndRechecksLiveAuthority(t *testing.T) {
 			}
 			c := newSessionHookCredentials(h.authr, h.st, h.set.sessions, h.set.gov)
 			intent := claimHookTestSession(t, h, human, tenant, "wait-"+scenario)
+			intent.FolderPath, intent.HostFolderPath = "/workspace", t.TempDir()
 			token, err := c.mintForPrincipal(human, tenant, intent)
 			if err != nil {
 				t.Fatal(err)
@@ -75,6 +78,11 @@ func TestSessionClaudeApprovalWaitsAndRechecksLiveAuthority(t *testing.T) {
 			if scenario == "revoke" {
 				c.Revoke(tenant, intent.RunRef)
 			}
+			if scenario == "folder-changed" {
+				if err := os.WriteFile(filepath.Join(intent.HostFolderPath, "added"), []byte("since"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			decision := "approve"
 			if scenario == "reject" {
 				decision = "reject"
@@ -90,6 +98,9 @@ func TestSessionClaudeApprovalWaitsAndRechecksLiveAuthority(t *testing.T) {
 				}
 				if out.Permission != want {
 					t.Fatalf("verdict=%+v scenario=%s", out, scenario)
+				}
+				if scenario == "folder-changed" && !strings.Contains(out.Reason, "Nothing ran.") {
+					t.Fatalf("the refusal does not name the folder: %q", out.Reason)
 				}
 			case <-ctx.Done():
 				t.Fatal("hook did not finish after human review")

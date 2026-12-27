@@ -49,6 +49,7 @@ func TestCommunityIdentityInventoryServedAndBusinessSeamsRefuse(t *testing.T) {
 		{"POST", "/v1/m/governance/nhi/svc-1/offboard"},
 		{"POST", "/v1/m/governance/nhi/svc-1/offboard/finalize"},
 		{"POST", "/v1/m/governance/nhi/svc-1/restore"},
+		{"POST", "/v1/m/governance/nhi/svc-1/quarantine/lift"},
 		{"POST", "/v1/m/governance/nhi/sweep"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

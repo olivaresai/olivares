@@ -172,6 +172,9 @@ type Desired struct {
 	EnvRefs     []SecretBinding   // env values BY REFERENCE to a secret-store
 	Wirings     []Wiring          // declared agent→resource connections (references only)
 	SpecHash    string            // hex hash of the canonical desired spec (drift compare)
+	// AppliedBefore says that this organization applied this very workload before. Only then is a
+	// workload that carries no owner taken for its own (checkOwner).
+	AppliedBefore bool
 
 	// Workspace / hardening fields. All OPTIONAL and additive: a Desired with
 	// none of them set produces exactly the pre create body (no drift churn for
@@ -311,6 +314,7 @@ type Executor struct {
 	creds    CredentialSource
 	policy   BlastRadiusPolicy
 	log      *slog.Logger
+	turns    turns
 }
 
 // Option configures an Executor at construction.
@@ -384,6 +388,16 @@ func (e *Executor) Runtimes() []string {
 	return out
 }
 
+// BackendID returns the id of the backend that serves a runtime, the one a Result carries
+// ("" for none).
+func (e *Executor) BackendID(runtime string) string {
+	b, err := e.backendFor(runtime)
+	if err != nil {
+		return ""
+	}
+	return b.Kind()
+}
+
 // backendFor selects the backend for a runtime, failing closed with ErrNoBackend.
 func (e *Executor) backendFor(runtime string) (Backend, error) {
 	b, ok := e.backends[strings.ToLower(strings.TrimSpace(runtime))]
@@ -425,6 +439,11 @@ func (e *Executor) Apply(ctx context.Context, d Desired) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	done, err := e.turn(ctx, b, d)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
 	cred, err := e.mint(ctx, d, ModeWrite)
 	if err != nil {
 		return Result{}, err
@@ -473,6 +492,11 @@ func (e *Executor) Retire(ctx context.Context, d Desired) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	done, err := e.turn(ctx, b, d)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
 	cred, err := e.mint(ctx, d, ModeWrite)
 	if err != nil {
 		return Result{}, err
@@ -483,6 +507,12 @@ func (e *Executor) Retire(ctx context.Context, d Desired) (Result, error) {
 	}
 	defer plan.Cleanup()
 	if plan.Diff.Empty() {
+		if t, ok := b.(*TofuBackend); ok {
+			// An apply that failed before it created anything has left the workspace recorded as ours.
+			if err := t.settle(ctx, plan); err != nil {
+				return Result{}, err
+			}
+		}
 		return Result{Detail: "nothing to retire (already absent)", BackendID: b.Kind(), CredentialID: cred.ID}, nil
 	}
 	if err := e.gate(plan.Diff, IntentDestroy); err != nil {
@@ -509,8 +539,13 @@ func (e *Executor) gate(d Diff, intent Intent) error {
 	return nil
 }
 
-// mint obtains a short-lived, environment-scoped credential for an operation.
+// mint obtains a short-lived, environment-scoped credential for an operation. Every operation
+// passes here, so here is where a request that names no organization stops: without one nothing
+// could tell whose workload it finds.
 func (e *Executor) mint(ctx context.Context, d Desired, mode Mode) (Credential, error) {
+	if strings.TrimSpace(d.Tenant) == "" {
+		return Credential{}, errors.New("executor: the request names no organization (fail-closed)")
+	}
 	cred, err := e.creds.Mint(ctx, MintRequest{Environment: d.Environment, Target: d.Target, Runtime: d.Runtime, Mode: mode})
 	if err != nil {
 		return Credential{}, fmt.Errorf("executor: short-lived credential unavailable (fail-closed): %w", err)

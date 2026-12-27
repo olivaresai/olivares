@@ -4,7 +4,8 @@
     "wordmark": "Olivares AI",
     "footerNote": "Dies ist eine Transaktionsnachricht von Olivares AI.",
     "fallbackIntro": "Falls die Schaltfläche nicht funktioniert, kopieren Sie diese Adresse in Ihren Browser:",
-    "signoff": "Olivares AI"
+    "signoff": "Olivares AI",
+    "unnamedServer": "(Server ohne Namen)"
   },
   "signin": {
     "subject": "Bei Ihrem Olivares AI-Portal anmelden",
@@ -44,7 +45,7 @@
     "keySerial": "Seriennummer: {{LICENSE_SERIAL}}",
     "keyFingerprint": "Fingerabdruck: {{KEY_FINGERPRINT}}",
     "keyFingerprintNote": "Der Fingerabdruck besteht aus den ersten vier Zeichen des Schlüssels und den ersten zwölf Hexadezimalziffern seines SHA-256; sha256sum olivares-license.key gibt dieselben Ziffern aus. Weder die Seriennummer noch der Fingerabdruck lassen sich installieren.",
-    "keyPortalNote": "Um den Schlüssel zu kopieren oder seine Datei erneut herunterzuladen, melden Sie sich in Ihrem Kundenportal an und öffnen Sie Lizenzen: Dort steht derselbe Fingerabdruck, und Copy sowie Download license file liefern den Schlüssel, ohne ihn anzuzeigen.",
+    "keyPortalNote": "Um den Schlüssel zu kopieren oder seine Datei erneut herunterzuladen, melden Sie sich in Ihrem Kundenportal an und öffnen Sie Licenses: Dort steht derselbe Fingerabdruck, und Copy sowie Download license file liefern den Schlüssel, ohne ihn anzuzeigen.",
     "keyFileNote": "Bewahren Sie die angehängte Datei auf: Sie ist Ihr Lizenzschlüssel, und wer sie hat, kann ihn installieren.",
     "attestation": "Diese reine Attestierungslizenz dokumentiert Ihre kommerzielle Ausnahme und berechtigt Sie zur Nutzung der kommerziellen Funktionen. Sie begrenzt niemals die Benutzerzahl (selbst gehostete Benutzerkonten sind in jeder Edition unbegrenzt), und ihre Prüfung nimmt keinen Kontakt zu uns auf: Sie wird vollständig offline validiert, und einen Remote-Kill-Switch gibt es nicht. Der Bezug dessen, wofür Sie bezahlt haben, nimmt sehr wohl Kontakt auf: Dieses Abonnement ist der Zugangsnachweis für die kommerziellen Funktionen, ihre Updates und ihre Patches. Es gibt keine verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an Olivares AI.",
     "preheaderActivate": "Ihr signierter Lizenzschlüssel ist bereit: Installieren Sie ihn, aktivieren Sie Ihren Server und halten Sie ihn aktiviert.",
@@ -53,7 +54,7 @@
     "statusPaidThrough": "Ihr Abonnement ist bis zum {{DATE}} bezahlt. Seine kommerziellen Funktionen werden auf dem Server freigeschaltet, den Sie unten aktivieren, und bleiben es, solange dieser Server seine Aktivierung behält.",
     "activateHeading": "Installieren, Server aktivieren, aktiviert halten",
     "stepInstall": "1. Installieren Sie den Schlüssel im Datenverzeichnis der laufenden Engine.",
-    "stepActivate": "2. Aktivieren Sie den Server. Die kommerziellen Funktionen werden nur auf einem für diesen Kauf aktivierten Server freigeschaltet, jeweils auf einem Server. Der Befehl zeigt den Fingerabdruck eines Schlüssels und bittet den Inhaber des Kaufs um Freigabe: Melden Sie sich in Ihrem Kundenportal an, öffnen Sie Lizenzen, prüfen Sie diesen Fingerabdruck unter Pending deployment approvals und geben Sie ihn frei; führen Sie danach denselben Befehl noch einmal aus. Die drei Kennungen darin gehören zu diesem Kauf, und die Seite Downloads in Ihrem Portal zeigt dieselben Befehle.",
+    "stepActivate": "2. Aktivieren Sie den Server. Die kommerziellen Funktionen werden nur auf einem für diesen Kauf aktivierten Server freigeschaltet, jeweils auf einem Server. Der Befehl zeigt den Fingerabdruck eines Schlüssels und bittet den Inhaber des Kaufs um Freigabe: Melden Sie sich in Ihrem Kundenportal an, öffnen Sie Licenses, prüfen Sie diesen Fingerabdruck unter Pending deployment approvals und geben Sie ihn frei; führen Sie danach denselben Befehl noch einmal aus. Die drei Kennungen darin gehören zu diesem Kauf, und die Seite Downloads in Ihrem Portal zeigt dieselben Befehle.",
     "stepKeep": "3. Aktiviert halten. Der laufende Server erneuert seine Aktivierung alle 12 Stunden und bei jedem Start über licenses.olivares.ai, solange er diesen Dienst erreicht; jeder Aktivierungszeitraum gilt höchstens 72 Stunden und nie über den bezahlten Zeitraum hinaus. Für eine sofortige Erneuerung starten Sie die Engine neu. Lehnt licenses.olivares.ai eine Erneuerung ab, weil die Lizenz erstattet wurde, der bezahlte Zeitraum abgelaufen ist oder dieser Server freigegeben wurde, enden die kostenpflichtigen Funktionen sofort; eine Ablehnung wegen eines Konflikts, weil ein anderer Server die Aktivierung hält, beendet eine laufende Aktivierung nicht. Ist der Dienst nicht erreichbar, enden die kostenpflichtigen Funktionen, sobald der Aktivierungszeitraum abläuft. Ihre Daten bleiben auf Ihrem Server. Der dritte Befehl aktualisiert die signierte Bindung des Servers bei Bedarf (die Aktivierung wird durch einen Neustart der Engine erneuert).",
     "kindBinary": "Eine selbst installierte Binärdatei (als der Benutzer ausführen, dem das Datenverzeichnis gehört; ersetzen Sie /var/lib/olivares, wenn Ihres woanders liegt):",
     "kindPackage": "Ein deb-, rpm-, Alpine- (apk) oder Arch-Linux-Paket (sein Dienst läuft als Benutzer olivares; führen Sie zuerst diese Befehle aus und wechseln Sie ein Community-Paket danach über die Seite Downloads in Ihrem Portal. Bei deb- und rpm-Paketen laufen die Zugangsdaten von apt-refresh oder dnf-refresh nach 24 Stunden ab; löschen Sie nach dem Wechsel /etc/apt/sources.list.d/olivares-entitled.sources und /etc/apt/auth.conf.d/olivares-entitled.conf bzw. /etc/yum.repos.d/olivares-entitled.repo, damit Systemupdates sauber bleiben, und führen Sie apt-refresh oder dnf-refresh vor späteren kostenpflichtigen Updates erneut aus. Für Alpine (apk) und Arch Linux gibt es kein lizenziertes Paket: Entfernen Sie das Paket olivares (sudo apk del olivares oder sudo pacman -R olivares) und betreiben Sie das lizenzierte Binärarchiv an einem Pfad, der keinem Paket gehört; /var/lib/olivares, /etc/olivares/olivares.env und das Konto olivares bleiben erhalten, wie auf der Seite Downloads in Ihrem Portal beschrieben):",
@@ -70,16 +71,32 @@
     "howItUpdates": "Ihr aktivierter Server übernimmt das neue Bezahlt-bis-Datum selbst, wenn er seine Aktivierung das nächste Mal bei licenses.olivares.ai erneuert."
   },
   "licenseV2": {
-    "intro": "Ihr Aktivierungsschlüssel für {{EDITION}} steht unten (einmalig angezeigt). Aktivieren Sie ihn über die Webkonsole oder mit einem Terminalbefehl; olivares-license.key ist für Olivares AI 1.0.0-Server ebenfalls angehängt.",
-    "keyHeading": "Ihr Aktivierungsschlüssel",
-    "keyOnceNote": "Dieser Schlüssel wird hier einmalig angezeigt. Bewahren Sie ihn in einem Passwortmanager auf; Sie können ihn im Kundenportal jederzeit rotieren.",
-    "consoleHeading": "Option 1 — Über die Webkonsole aktivieren (empfohlen)",
-    "consoleNote": "Öffnen Sie als Administrator Einstellungen › Edition, fügen Sie den Aktivierungsschlüssel ein und klicken Sie auf Aktivieren und wechseln. Ihr Server aktiviert die Lizenz, wechselt zur lizenzierten Version und behält alle Ihre Daten.",
-    "terminalHeading": "Option 2 — Über das Server-Terminal aktivieren",
-    "terminalNote": "Führen Sie den passenden Befehl unten aus. Er fragt den Schlüssel ohne Anzeige ab, sodass er nie im Befehlsverlauf oder in sudo-Protokollen landet (Linux-Pakete/Server, Docker Compose oder docker run mit dem Containernamen olivares, oder eine selbst installierte Binärdatei). Im Container wechselt der Server selbst zum lizenzierten Build seiner Version und behält Ihre Daten:",
-    "stdinNote": "Für Automatisierungen übergeben Sie - zum Lesen von der Standardeingabe (zum Beispiel: sudo olivares activate -). Ältere 1.0.0-Server können weiterhin die angehängte Datei olivares-license.key mit den Befehlen weiter unten verwenden.",
-    "kubernetesNote": "Kubernetes (das Helm-Chart; eine ControlPlane des Operators nennt dasselbe Secret in spec.activation): Speichern Sie den Schlüssel in activation-key.txt, legen Sie ihn in einem Secret ab und nennen Sie es im Release. Der Server aktiviert sich beim nächsten Start und erneuert die Lizenz selbst:",
-    "legacyActivateHeading": "Nur für Olivares AI 1.0.0-Server: Mit Lizenzdatei installieren und aktivieren"
+    "subject": "Ihr Schlüssel für {{EDITION}} und die ersten Schritte",
+    "preheader": "Aktivieren Sie Ihren Server mit einem Befehl. Ihre Daten bleiben, wo sie sind.",
+    "heading": "Ihr Schlüssel für {{EDITION}}",
+    "replaces": "Diese Nachricht ersetzt jede frühere zu diesem Kauf. Nur der Schlüssel unten funktioniert.",
+    "intro": "Vielen Dank für den Kauf von {{EDITION}}. Das ist Ihr Aktivierungsschlüssel:",
+    "keep": "Bewahren Sie ihn in einem Passwortmanager auf. Wir speichern ihn nicht und können ihn daher nicht erneut senden; im Kundenportal können Sie jederzeit einen neuen erstellen.",
+    "keepNoPortal": "Bewahren Sie ihn in einem Passwortmanager auf. Wir speichern ihn nicht und können ihn daher nicht erneut senden.",
+    "runHeading": "1. Olivares AI muss laufen",
+    "runNote": "Falls es noch nicht installiert ist, beginnen Sie hier:",
+    "activateHeading": "2. Aktivieren",
+    "consoleNote": "Öffnen Sie in der Konsole als Administrator Einstellungen › Edition, fügen Sie den Schlüssel ein und wählen Sie Aktivieren und wechseln.",
+    "terminalNote": "Oder führen Sie einen Befehl auf dem Server aus. Er fragt nach dem Schlüssel, sodass dieser nicht im Befehlsverlauf landet.",
+    "kindPackage": "Linux-Paket:",
+    "kindContainer": "Docker:",
+    "kindBinary": "Ihre eigene Binärdatei:",
+    "changes": "Der Server wechselt zu {{EDITION}} und startet neu. Ihre Personen, Sitzungen und Dateien bleiben erhalten.",
+    "checkHeading": "3. Prüfen",
+    "checkNote": "Einstellungen › Edition zeigt {{EDITION}}.",
+    "goodHeading": "Gut zu wissen",
+    "oneServer": "Der Schlüssel funktioniert auf jeweils einem Server. Um auf einen anderen umzuziehen, führen Sie dort diesen Befehl aus, bis zu 3-mal in 30 Tagen:",
+    "renews": "Der Server erneuert seine Lizenz selbst, solange er licenses.olivares.ai erreicht.",
+    "otherInstalls": "Server mit Version 1.0.0, Kubernetes oder Windows: Folgen Sie der Anleitung unten. Version 1.0.0 verwendet die angehängte Datei olivares-license.key statt des Schlüssels oben.",
+    "portalHeading": "Ihr Kundenportal",
+    "portalNote": "Lizenzen, Downloads und Support:",
+    "portalSignin": "Melden Sie sich mit dieser E-Mail-Adresse an. Wir senden Ihnen einen Link; es gibt kein Passwort.",
+    "statusPaidThrough": "Ihr Abonnement ist bis zum {{DATE}} bezahlt."
   },
   "licenseRefunded": {
     "subject": "Ihre Olivares AI-Lizenz wurde nach einer Rückerstattung beendet",
@@ -87,6 +104,86 @@
     "heading": "Ihre Lizenz wurde beendet",
     "ended": "Ihre kommerzielle Olivares AI-Lizenz wurde mit Ihrer Rückerstattung am {{REFUND_DATE}} beendet. Kommerzielle Funktionen enden bei der nächsten Verlängerungsprüfung sowie sofort für Paket-Downloads.",
     "dataIntact": "Alle auf Ihrem Server gespeicherten Daten bleiben erhalten und die Community-Funktionen stehen weiterhin zur Verfügung."
+  },
+  "licensePlanChanged": {
+    "subject": "Sie haben jetzt {{EDITION}}",
+    "preheader": "Starten Sie Ihren Server neu, um es sofort zu nutzen. Es gibt nichts zu installieren.",
+    "heading": "Sie haben jetzt {{EDITION}}",
+    "paidThrough": "Ihr Abonnement wurde auf {{EDITION}} umgestellt und ist bis zum {{PAID_THROUGH}} bezahlt.",
+    "restart": "Starten Sie Ihren Server neu, um {{EDITION}} sofort zu nutzen. Andernfalls wechselt er innerhalb von 12 Stunden selbst, wenn er seine Lizenz das nächste Mal erneuert.",
+    "kindPackage": "Linux-Paket:",
+    "kindContainer": "Docker:",
+    "nothingElse": "Es gibt keinen neuen Schlüssel und nichts zu installieren. Ihre Personen, Sitzungen und Dateien bleiben erhalten."
+  },
+  "licenseRestored": {
+    "subject": "Ihre Rückerstattung ist erfasst: Sie haben {{EDITION}}",
+    "preheader": "Es funktioniert bis zu dem Datum, das Sie bezahlt haben. Wir beenden Ihr Abonnement.",
+    "heading": "{{EDITION}} funktioniert bis zum {{PAID_THROUGH}}",
+    "recorded": "Ihre Rückerstattung vom {{REFUND_DATE}} ist erfasst und hat die Lizenz dieser Zahlung beendet.",
+    "now": "Sie haben wieder {{EDITION}}. Es funktioniert bis zum {{PAID_THROUGH}}, dem Datum, bis zu dem Sie bezahlt haben. Wir beenden Ihr Abonnement. Sie können das in Ihrem Kundenportal unter „Plan and modules“ prüfen. Falls erneut abgebucht wird, schreiben Sie uns, und wir erstatten den Betrag.",
+    "updates": "Ihr Server wechselt innerhalb von 12 Stunden selbst zu {{EDITION}}, wenn er seine Lizenz das nächste Mal erneuert, oder sofort, wenn Sie ihn neu starten. Ihre Personen, Sitzungen und Dateien bleiben erhalten.",
+    "after": "Danach läuft Ihr Server als Olivares AI Community, und Ihre Daten bleiben erhalten.",
+    "keep": "Um {{EDITION}} nach diesem Datum zu behalten, schließen Sie hier ein neues Abonnement ab. Sie erhalten einen neuen Schlüssel und die Schritte per E-Mail:"
+  },
+  "renewalFailed": {
+    "subject": "Wir konnten Ihre Olivares AI-Verlängerung nicht abbuchen",
+    "preheader": "Aktualisieren Sie Ihre Zahlungsmethode, damit Ihr Server seine Edition behält.",
+    "heading": "Ihre Verlängerungszahlung ist fehlgeschlagen",
+    "failed": "Die Zahlung zur Verlängerung von {{EDITION}} ist fehlgeschlagen. Ihr bezahlter Zeitraum endet am {{PAID_THROUGH}}.",
+    "until": "Ihr Server behält {{EDITION}} bis zum {{WORKS_UNTIL}}, solange er licenses.olivares.ai erreicht. Danach läuft er als Olivares AI Community, und Ihre Daten bleiben erhalten.",
+    "fix": "Aktualisieren Sie Ihre Zahlungsmethode im Kundenportal:",
+    "late": "Wird die Zahlung erst nach dem {{PAID_THROUGH}} eingezogen, verlängert sich Ihre Lizenz möglicherweise nicht von selbst. Falls sie nicht verlängert wurde, öffnen Sie im Portal ein Support-Ticket, und wir verlängern sie für Sie."
+  },
+  "planChange": {
+    "portal": "Ihren Plan und Ihre Module sehen Sie im Kundenportal:",
+    "monthly": "{{PLAN}}, monatliche Abrechnung",
+    "yearly": "{{PLAN}}, jährliche Abrechnung",
+    "modules": "{{PLAN}}, mit {{MODULES}}",
+    "noModules": "{{PLAN}}, ohne Module"
+  },
+  "changeConfirmed": {
+    "subject": "Ihre Olivares AI-Planänderung ist wirksam",
+    "preheader": "Starten Sie Ihren Server neu, um sie sofort zu nutzen. Es gibt nichts zu installieren.",
+    "heading": "Ihre Planänderung ist wirksam",
+    "took": "Ihre Planänderung ist am {{EFFECTIVE_DATE}} wirksam geworden.",
+    "plan": "Ihr Plan: {{PLAN}}.",
+    "update": "Ihre Lizenz ist entsprechend aktualisiert. Starten Sie Ihren Server neu, um die Änderung sofort zu nutzen; andernfalls wechselt er innerhalb von 12 Stunden selbst, wenn er seine Lizenz das nächste Mal erneuert. Es gibt keinen neuen Schlüssel und nichts zu installieren."
+  },
+  "changeScheduled": {
+    "subject": "Ihre Olivares AI-Planänderung ist geplant",
+    "preheader": "Bis dahin behalten Sie Ihren aktuellen Plan.",
+    "heading": "Ihre Planänderung ist geplant",
+    "takes": "Ihre Planänderung wird am {{EFFECTIVE_DATE}} wirksam, am Ende Ihres bezahlten Zeitraums. Bis dahin behalten Sie Ihren aktuellen Plan.",
+    "plan": "Ihr Plan ab dem {{EFFECTIVE_DATE}}: {{PLAN}}.",
+    "cancel": "Sie können die geplante Änderung vor diesem Datum im Kundenportal stornieren."
+  },
+  "changeCanceled": {
+    "subject": "Ihre geplante Olivares AI-Planänderung wurde storniert",
+    "preheader": "Ihr Plan bleibt unverändert.",
+    "heading": "Ihre geplante Planänderung wurde storniert",
+    "canceled": "Die für den {{EFFECTIVE_DATE}} geplante Planänderung wurde storniert. Ihr Plan bleibt unverändert."
+  },
+  "changePaymentFailed": {
+    "subject": "Die Zahlung für Ihre Olivares AI-Planänderung ist fehlgeschlagen",
+    "preheader": "Ihr Plan hat sich nicht geändert.",
+    "heading": "Die Zahlung für Ihre Planänderung ist fehlgeschlagen",
+    "failed": "Die Zahlung für Ihre Planänderung ist am {{EFFECTIVE_DATE}} fehlgeschlagen. Ihr Plan hat sich daher nicht geändert.",
+    "retry": "Um die Änderung vorzunehmen, aktualisieren Sie Ihre Zahlungsmethode und beginnen Sie im Kundenportal von vorn. Dort sehen Sie einen neuen Preis."
+  },
+  "changeWithdrawn": {
+    "subject": "Ihre Olivares AI-Planänderung wurde verworfen",
+    "preheader": "Ihr Plan hat sich nicht geändert.",
+    "heading": "Ihre Planänderung wurde verworfen",
+    "cleared": "Am {{EFFECTIVE_DATE}} wurde die Planänderung verworfen, deren Zahlung fehlgeschlagen war. Ihr Plan hat sich nicht geändert.",
+    "again": "Um eine Änderung vorzunehmen, wählen Sie Ihre Module im Kundenportal und sehen Sie sich einen neuen Preis an."
+  },
+  "ticketReply": {
+    "subject": "Wir haben Ihr Olivares AI-Support-Ticket beantwortet",
+    "preheader": "Unsere Antwort steht unten und in Ihrem Kundenportal.",
+    "heading": "Wir haben Ihr Ticket beantwortet",
+    "about": "Ticket: {{TICKET_SUBJECT}}",
+    "howToReply": "Um zu antworten, öffnen Sie das Ticket in Ihrem Kundenportal. Eine Antwort auf diese E-Mail erreicht das Ticket nicht.",
+    "cta": "Ticket öffnen"
   },
   "v2ActivationAlert": {
     "subject": "Sicherheitshinweis: Ein Server hat Ihre Olivares AI-Lizenz aktiviert",
@@ -144,6 +241,13 @@
       "preheader": "Eine Sitzung in Ihrer Olivares AI-Konsole ist fehlgeschlagen.",
       "heading": "Eine Sitzung ist fehlgeschlagen",
       "line": "Die Sitzung „{{SESSION_NAME}}“ ist fehlgeschlagen."
+    },
+    "asked": {
+      "subject": "Olivares AI: Eine Anfrage braucht Ihre Freigabe",
+      "preheader": "Eine Freigabeanfrage in Ihrer Olivares AI-Konsole wartet auf Sie.",
+      "heading": "Eine Anfrage braucht Ihre Freigabe",
+      "line": "Niemand hat rechtzeitig über diese Anfrage entschieden. Sie wartet jetzt auf die Entscheidung einer Person aus „{{SESSION_NAME}}“, und Sie gehören zu dieser Gruppe.",
+      "cta": "Anfrage öffnen"
     },
     "cta": "Sitzung öffnen",
     "why": "Sie erhalten diese E-Mail, weil Sie sie in Ihrer Olivares AI-Konsole unter Einstellungen › Benachrichtigungen eingeschaltet haben. Die Spalte E-Mail und die Ruhezeiten dort bestimmen, was gesendet wird."

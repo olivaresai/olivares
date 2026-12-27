@@ -98,18 +98,50 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 检查签名记录
 
-在控制台中打开 **审计账本**，阅读签名记录。要检查它是否完好，请在命令行中验证。在新服务器上，
-报告可能会说还不存在已签名的检查点。这不是篡改：服务器按计划写入检查点。
+在控制台中打开 **审计账本**，阅读签名记录。要检查它是否完好，请在命令行中验证。
 
-在服务器上：
+先保存服务器自己的证书颁发机构。这些命令需要 `curl` 和 `python3`：
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+然后读取你的租户 ID。按提示输入你的邮箱和密码。这些命令可在 bash 和 zsh 中运行：
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+然后，在服务器上，以运行它的用户身份：
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-[快速上手](/zh/start/quickstart/#7-检查签名记录)说明了如何读取 `$TENANT` 和报告。该命令会读取
-`./bin/olivares quickstart` 使用的数据目录。对于通过打包的 systemd 单元启动的服务器，请以
-`olivares` 用户身份运行，并加上 `--data-dir /var/lib/olivares`。
+两条审计命令都会读取 `./bin/olivares quickstart` 使用的数据目录。通过打包的 systemd 单元启动的服务器
+把数据保存在 `/var/lib/olivares`，只有 `olivares` 用户能读取：请以该用户身份运行，并加上
+`--data-dir /var/lib/olivares`，例如
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`。
+
+报告是 JSON。`chain` 和 `event_sigs` 覆盖每一个事件。当有已签名的检查点覆盖整条链时，`status`
+为 `ok`，`latest_attested_at` 说明该检查点的签名时间。服务器在初始设置完成时、每次启动时以及按计划
+签署检查点，所以新服务器已经显示 `ok`。`unattested` 表示还没有已签名的检查点，这不是篡改。最新检查点
+之后写入的条目由下一个检查点覆盖。要现在就覆盖它们，写一个检查点，再验证一次。加上 `--strict` 后，
+只有 status 为 `ok` 时命令才以状态码 0 退出：
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer 的访问图
 

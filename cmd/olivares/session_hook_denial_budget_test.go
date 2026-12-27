@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/hookpep"
+	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
 type budgetCall struct {
@@ -143,7 +145,8 @@ const (
 	hookBashAsk     = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf budget"}}`
 )
 
-// askAnd sends a gated Bash call and ends its review with outcome: approve, reject or cancel.
+// askAnd sends a gated Bash call and ends its review with outcome: approve, reject, cancel or
+// restart.
 func (f *denialBudgetHook) askAnd(outcome string) (string, string) {
 	f.t.Helper()
 	ctx, cancel := context.WithTimeout(f.t.Context(), 10*time.Second)
@@ -173,6 +176,8 @@ func (f *denialBudgetHook) askAnd(outcome string) (string, string) {
 	}
 	if outcome == "cancel" {
 		cancel()
+	} else if outcome == "restart" {
+		f.h.set.sessions.BeginStop(f.t.Context())
 	} else if code, _ := f.h.req(http.MethodPost, "/v1/m/governance/approvals/"+ref+"/decisions", f.h.adminToken, f.h.tenantA, map[string]any{"decision": outcome}); code != http.StatusCreated && code != http.StatusOK {
 		f.t.Fatalf("decision=%d", code)
 	}
@@ -232,6 +237,51 @@ func TestSessionHookReportsOnlyPolicyDecisionsToTheDenialBudget(t *testing.T) {
 	}
 }
 
+// A written rule's refusal is the session's doing and says which session it was, also under
+// the launch preset that asks for a review of each write; a person's refusal says nobody's. The
+// circuit breaker of Olivares AI Business counts by that name.
+func TestSessionHookNamesTheSessionAWrittenRuleRefused(t *testing.T) {
+	var m *sessions.Module
+	var credentials *sessionHookCredentials
+	var mu sync.Mutex
+	var findings []sdkmodel.FindingReport
+	f := newDenialBudgetHookWith(t, sessions.DenialBudget{Consecutive: 50, Total: 50},
+		func(mod *sessions.Module, c *sessionHookCredentials) { m, credentials = mod, c },
+		func(d *hookpep.Decider) {
+			d.Bus = &plainStubBus{}
+			d.SessionObservation = func(ctx context.Context, p auth.Principal, obs sdkmodel.Observation) error {
+				err := m.RecordSessionObservation(ctx, p, obs)
+				if finding, ok := obs.(sdkmodel.FindingReport); ok && err == nil {
+					mu.Lock()
+					findings = append(findings, finding)
+					mu.Unlock()
+				}
+				return err
+			}
+		})
+	_, scope, err := credentials.Resolve(t.Context(), f.token)
+	if err != nil || scope.SessionRef == "" {
+		t.Fatalf("the session of the run = %q, err=%v", scope.SessionRef, err)
+	}
+	for i, want := range []struct {
+		refuse  func() (string, string)
+		session string
+	}{
+		{func() (string, string) { return f.fire(t.Context(), hookWriteDenied) }, scope.SessionRef},
+		{func() (string, string) { return f.askAnd("reject") }, ""},
+	} {
+		if d, r := want.refuse(); d != "deny" {
+			t.Fatalf("call %d = %s %q, want deny", i, d, r)
+		}
+		mu.Lock()
+		got := append([]sdkmodel.FindingReport(nil), findings...)
+		mu.Unlock()
+		if len(got) != i+1 || got[i].Kind != "session.governed_deny" || got[i].SessionRef != want.session || got[i].AgentRef != "" {
+			t.Fatalf("findings after call %d = %+v; want one more, of session %q and no agent: a person started it", i, got, want.session)
+		}
+	}
+}
+
 // A tool-call canceled after its review is queued but before the run registers the
 // wait is the same canceled call as one canceled while it waits: not a policy refusal.
 func TestSessionHookDoesNotCountACallCanceledBeforeItsReviewWaitRegisters(t *testing.T) {
@@ -277,6 +327,38 @@ func TestSessionHookStopsAnUnwatchedRunAtTheTenantsDenialBudget(t *testing.T) {
 			t.Fatal("the run was not stopped after 3 policy denials in a row")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A restart refuses the call it finds waiting, and one that asks while the engine stops. Neither
+// is a policy refusing: after two policy denials in a row the run still ends as the engine's own
+// stop, which the next start resumes, and not as a spent budget.
+func TestARestartDoesNotSpendTheDenialBudget(t *testing.T) {
+	f := newDenialBudgetHook(t, sessions.DenialBudget{Consecutive: 3})
+	f.h.set.sessionDependencies.CutSessionApprovals = f.h.set.gov.CutSessionApprovals // as wireSessionGovernance binds them
+	f.h.set.sessionDependencies.CutApproval = f.h.set.gov.CutApproval
+	ctx := t.Context()
+	f.fire(ctx, hookWriteDenied)
+	f.fire(ctx, hookWriteDenied)
+	if d, _ := f.askAnd("restart"); d != "deny" {
+		t.Fatalf("the call the restart found waiting = %s, want deny", d)
+	}
+	if d, _ := f.fire(ctx, hookBashAsk); d != "deny" {
+		t.Fatalf("a call that asks while the engine stops = %s, want deny", d)
+	}
+	time.Sleep(200 * time.Millisecond) // a spent budget stops the run off the hook's path
+	if state := f.runState(); state != "running" {
+		t.Fatalf("run is %s before the engine ended it, want running", state)
+	}
+	if err := f.h.set.sessions.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var run map[string]any
+	if code := f.h.reqInto(http.MethodGet, "/v1/m/sessions/runs/"+f.run, f.h.adminToken, f.h.tenantA, nil, &run); code != http.StatusOK {
+		t.Fatalf("run=%d", code)
+	}
+	if reason, _ := run["reason"].(string); run["state"] != "stopped" || !strings.HasPrefix(reason, "the engine stopped; resume the session to continue") {
+		t.Fatalf("run = %v %q, want stopped by the engine", run["state"], reason)
 	}
 }
 

@@ -46,6 +46,7 @@ import {
   jsonParseLinter,
   languageExtension,
 } from './code-languages'
+import { endingsFor, fileText, lineEndings } from './line-endings'
 
 /** A schema/lint finding the editor renders inline (offsets into the document). */
 export interface CodeDiagnostic {
@@ -221,6 +222,14 @@ function buildCommentGutter(
   })
 }
 
+/** The accessible name, and optional description, of the editor's textbox. */
+function contentLabel(ariaLabel: string, describedById?: string): Extension {
+  return EditorView.contentAttributes.of({
+    'aria-label': ariaLabel,
+    ...(describedById ? { 'aria-describedby': describedById } : {}),
+  })
+}
+
 function toCmDiagnostics(
   items: CodeDiagnostic[],
   docLength: number,
@@ -270,6 +279,7 @@ export function CodeEditor({
   const languageComp = useRef(new Compartment())
   const readOnlyComp = useRef(new Compartment())
   const lintComp = useRef(new Compartment())
+  const labelComp = useRef(new Compartment())
   const wrapComp = useRef(new Compartment())
   const commentGutterComp = useRef(new Compartment())
   const fallbackId = useId()
@@ -330,6 +340,7 @@ export function CodeEditor({
         highlightRangeField,
         drawSelection(),
         history(),
+        lineEndings(value),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         baseHighlightExtensions,
         languageComp.current.of(languageExtension(language)),
@@ -339,16 +350,13 @@ export function CodeEditor({
         ]),
         lintComp.current.of(lintExts),
         placeholder ? placeholderExt(placeholder) : [],
-        EditorView.contentAttributes.of({
-          'aria-label': ariaLabel,
-          ...(describedById ? { 'aria-describedby': describedById } : {}),
-        }),
+        labelComp.current.of(contentLabel(ariaLabel, describedById)),
         EditorView.updateListener.of((update) => {
           if (
             update.docChanged &&
             !update.transactions.some((tr) => tr.annotation(External))
           ) {
-            onChangeRef.current?.(update.state.doc.toString())
+            onChangeRef.current?.(fileText(update.state))
           }
         }),
         wrapComp.current.of(lineWrapping ? EditorView.lineWrapping : []),
@@ -367,10 +375,10 @@ export function CodeEditor({
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
-    const current = view.state.doc.toString()
-    if (value !== current) {
+    if (value !== fileText(view.state)) {
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: value },
+        changes: { from: 0, to: view.state.doc.length, insert: value },
+        effects: endingsFor(value),
         annotations: External.of(true),
       })
     }
@@ -414,6 +422,15 @@ export function CodeEditor({
       ]),
     })
   }, [readOnly])
+
+  // One editor can hold another document: the policy editor changes engine in place.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: labelComp.current.reconfigure(
+        contentLabel(ariaLabel, describedById),
+      ),
+    })
+  }, [ariaLabel, describedById])
 
   useEffect(() => {
     viewRef.current?.dispatch({

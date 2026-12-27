@@ -82,6 +82,22 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 	return out, nil
 }
 
+// AccountHeld answers an ErasureHeldError when an active hold covers the account by any of
+// its names, whichever one the erasure was asked for (holdsNaming), in sc's transaction. An
+// erasure asks it before it anonymizes the account: afterwards the e-mail and the external
+// id a hold may name are gone, and nothing would find the hold again.
+func AccountHeld(ctx context.Context, sc store.Scope, req auth.RetirementRequest) error {
+	recs, err := holdsNaming(ctx, sc, req)
+	if err != nil || len(recs) == 0 {
+		return err
+	}
+	held := &ErasureHeldError{}
+	for _, rec := range recs {
+		held.Holds = append(held.Holds, holdRefOf(rec))
+	}
+	return held
+}
+
 // holdsNaming returns active tenant holds and subject holds naming the account
 // by one of its aliases: its id, "user:<id>", its email (compared
 // case-insensitively) or its external id. Released holds remain in custody but

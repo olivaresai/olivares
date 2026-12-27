@@ -890,6 +890,9 @@ func upgradeInnerMessage(err error) string {
 	if errors.As(err, &stalled) {
 		return stalled.Error()
 	}
+	if errors.Is(err, airgap.ErrAirgapEgressBlocked) {
+		return "air-gap mode refused this address; it is not in " + airgap.EnvAirgapAllowCIDRs
+	}
 	return "network error"
 }
 

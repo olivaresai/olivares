@@ -95,7 +95,7 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -133,11 +133,11 @@ The block verifies the digest you just pulled with cosign and stops if the check
 | `--tmpfs /tmp` | a writable scratch tmpfs, required because the rootfs is read-only |
 | `--cap-drop ALL` | the engine needs no Linux capabilities |
 | `--security-opt no-new-privileges` | block privilege escalation via setuid binaries |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | the session seccomp profile, read from the image by the first command: Docker's default plus the user, network, mount, PID and IPC namespaces a session confines its tool in (where AppArmor restricts user namespaces, as on Debian 13 and Ubuntu 24.04 and later, `$apparmor` also selects the session AppArmor profile the block loads) |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | the session seccomp profile, read from the image by the first command: Docker's default plus the user, network, mount, PID and IPC namespaces a session confines its tool in (where Docker uses AppArmor, as on Debian and Ubuntu, `$apparmor` also selects the session AppArmor profile the block loads) |
 | `--security-opt systempaths=unconfined` | on a server of two or more people a session mounts a `/proc` of its own, which the kernel refuses while Docker covers entries of the container's `/proc`; without this option such a session is not started, and the refusal names the option. The session AppArmor profile refuses the paths Docker stops covering ([what was measured](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)) |
 | `--device /dev/net/tun` | the TUN device a session's route to your network needs (pasta, in the image, gives each session a network of its own); without it a session reaches HTTP and HTTPS through its proxy only, and Git over SSH or a database on your network does not answer |
 | `-v olivares-data:/var/lib/olivares` | persist the data directory (see [§5](#5-operating-notes)) |
-| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name, the one the packages print. If people reach the server by another name, put that name there, with the port the first `-p` publishes. |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name. If people reach the server by another name, put that name there, with the port the first `-p` publishes. |
 | `-p 8443:8443` | publish HTTPS (REST + web UI) on **every host interface** |
 | `-p 8444:8444` | publish gRPC (ingest and gRPC API) on every host interface |
 
@@ -181,12 +181,42 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
+The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
 The base file defaults the image to that release's tag on `docker.io/olivaresai/olivares`; for a
 verifiable production deploy set `OLIVARES_IMAGE` in `deploy/compose/.env` to a
 digest-pinned reference (see [§8](#8-pin-by-digest-for-production)). Data persists in
 the `olivares-data` volume.
+
+### Choose the setup token
+
+The server makes the one-time token and prints it in its log. You can choose it instead,
+for example on a platform that generates values and shows them on its form. Set at least
+32 random characters (`openssl rand -hex 32` prints 64) in one of these settings:
+
+| Setting | Use |
+|---|---|
+| `OLIVARES_SETUP_TOKEN` | The token itself. With Compose, set it in `deploy/compose/.env`. A person who administers Docker can read it with `docker inspect`. |
+| `OLIVARES_SETUP_TOKEN_FILE` | The path, in the container, of a file that holds the token, such as a Compose or Kubernetes secret. UID `65532` must be able to read it. |
+
+The server then prints no token: its log names the setting. It refuses to start with a short
+or guessable token, and no longer reads the setting when the first account exists.
+
+### If terminals and tool sessions do not start
+
+A container without the session profiles serves the console, but refuses terminals and tool
+sessions. The refusal, the first steps of the console and the **People** page name the option
+that is missing.
+
+| What is missing | What you see |
+|---|---|
+| the session seccomp profile | No session starts: `operation not permitted`. |
+| the session AppArmor profile, where Docker uses AppArmor | The sessions of one person start, and no session starts when the server has a second person. With Docker before 29.5 on Debian 13, no session starts at all. |
+| `systempaths=unconfined` | No session starts when the server has a second person. |
+
+Create the container again with the block above; the data volume keeps what the server holds.
+A platform that creates the container from a template cannot load an AppArmor profile: load it
+once on the host, with the commands in the block.
 
 ## 3. Multi-tenant Postgres
 
@@ -258,10 +288,9 @@ runbook; the higher-level walkthrough is [Back up and restore](/how-to/backup-an
 
 ## 5. Operating notes
 
-**Probe health from the host, not the container.** The image
-intentionally defines no in-container `HEALTHCHECK`.
-The engine exposes `/livez` and `/readyz` on the HTTPS port; probe them from the host
-(or your orchestrator):
+**Health.** The image's health check runs `olivares readyz`, so `docker ps` and your platform
+show `healthy` when the engine is ready. The engine also answers `/livez` and `/readyz` on the
+HTTPS port, for a probe from the host or from your orchestrator:
 
 ```bash
 # liveness — process is up; no dependency checks, so a store outage never restart-loops:
@@ -274,7 +303,8 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 `/readyz` reachability is the availability signal: wire it into your external
 monitoring (see [Monitor with Prometheus](/how-to/monitor-with-prometheus/)).
 
-**The setup token only appears once, in the logs.** First boot prints a single-use
+**The setup token only appears once, in the logs**, unless you chose it
+([§2](#choose-the-setup-token)). First boot prints a single-use
 `olst_…` token in the container output. Capture it with
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'` (or the Compose equivalent) before
 the buffer rotates; it is consumed when you create the first administrator.
@@ -347,21 +377,64 @@ Keep the engine's host ports bound to `127.0.0.1` (the defaults above) so only t
 proxy is reachable. The gRPC ingest port (`8444`) is for collectors; expose it
 deliberately, with its own TLS path, only if you run the distributed topology.
 
+### The proxy runs in a container
+
+Traefik, nginx or Caddy in a container of its own, or the proxy of a platform such as Dokploy,
+Coolify or Easypanel, can connect to the engine over plain HTTP on a Docker network that both
+share. Use `docker-compose.proxy.yml` in place of `docker-compose.yml`:
+
+```bash
+OLIVARES_PUBLIC_URL=https://olivares.example.com \
+  docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+docker network connect olivares_default <proxy container>
+```
+
+Send the domain to `http://olivares:8443`. In a platform, choose this file from the repository,
+send your domain to the service `olivares`, port 8443, over HTTP, and set `OLIVARES_PUBLIC_URL`
+to the `https://` address of the domain.
+
+If people open the console from private addresses, such as a company network or a VPN, set
+`OLIVARES_LOGIN_TRUSTED_PROXIES` to the network of the proxy only. The default of this file trusts
+every private range, so a browser in one of them could choose the address that its failed sign-ins
+count against. Make the proxy replace `X-Forwarded-For` too; in nginx:
+`proxy_set_header X-Forwarded-For $remote_addr;`.
+
+With `docker run`, start from the block in [§2](#with-docker-run-hardened) and change this:
+
+- Leave out both `-p` options.
+- Add `--network <network>`, the network of the proxy.
+- Add `-e OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true`.
+- Set `OLIVARES_PUBLIC_URL` to the `https://` address of the proxy. The server refuses to start
+  without it.
+- Add `-e OLIVARES_LOGIN_TRUSTED_PROXIES=<range>`, the range of that network:
+  `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` prints it.
+
+:::caution[Never publish these ports]
+Passwords and tokens cross 8443 and 8444 without encryption here. Only the containers on the
+network of the proxy may reach them.
+:::
+
+If sign-in says that the server does not trust the reverse proxy, add the address of the proxy
+to `OLIVARES_LOGIN_TRUSTED_PROXIES` and create the container again. The server's log names that
+address.
+
 ## 7. Upgrades
 
 The data volume persists across container replacements, so an upgrade is: back up,
 pull the new pinned tag, recreate the container.
 
 ```bash
-# 1. Back up first (see §4).
-# 2. Pull the new release and re-verify it (see §1):
+# docker run: back up first (see §4), then run the whole §2 block again with this line added right
+# before its "docker run -d". The old container is removed only once the new image is verified and
+# its session profiles are ready, and the olivares-data volume is reused. If a step fails, correct
+# what it names and run the whole block again.
+if docker container inspect olivares >/dev/null 2>&1; then docker stop olivares && docker rm olivares; fi &&
+```
+
+```bash
+# Compose: back up first (see §4), pull the new release and re-verify it (see §1):
 docker pull docker.io/olivaresai/olivares:<new-version>
-
-# docker run:
-docker stop olivares && docker rm olivares
-# re-run the §2 command with the new tag — the olivares-data volume is reused.
-
-# Compose: set OLIVARES_IMAGE to the new digest in .env, then:
+# then set OLIVARES_IMAGE to the new digest in .env, and:
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
 

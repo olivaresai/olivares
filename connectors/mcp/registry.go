@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk/model"
 )
@@ -73,7 +74,7 @@ func newRegistryClient(baseURL string, timeout time.Duration) *registryClient {
 		timeout = defaultTimeout
 	}
 	return &registryClient{
-		client:  &http.Client{Timeout: timeout},
+		client:  &http.Client{Timeout: timeout, Transport: keyguard.Transport(nil)},
 		baseURL: strings.TrimRight(baseURL, "/"),
 	}
 }

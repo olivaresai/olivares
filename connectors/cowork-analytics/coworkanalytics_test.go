@@ -128,7 +128,7 @@ func connectorsJSON() string {
 // counts, and one breakdown finding per skills/connectors family — and never leaks
 // user email.
 func TestGatherEmitsEngagement(t *testing.T) {
-	const day = "2026-06-09" // fixedClock's UTC day
+	const day = "2026-06-09"
 	var skillsQueries, connectorsQueries []url.Values
 	doer := &routeDoer{handler: func(req *http.Request) (int, string) {
 		if req.Method != http.MethodGet {
@@ -168,7 +168,7 @@ func TestGatherEmitsEngagement(t *testing.T) {
 	s := New()
 	s.doer = doer
 	s.now = fixedClock
-	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "sk-ant-admin01-test", "org_ref": "acme"}}); err != nil {
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "test-key", "org_ref": "acme", "date": day}}); err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	sink := &captureSink{}
@@ -282,6 +282,79 @@ func TestGatherEmitsEngagement(t *testing.T) {
 		if strings.Contains(f.Title, secretEmail) || strings.Contains(f.SubjectRef, secretEmail) {
 			t.Errorf("user email leaked into a finding: %+v", f)
 		}
+	}
+}
+
+// TestGatherDefaultDayIsTheLatestAvailable proves that without a date the connector asks for
+// the latest day the API has. The stand-in refuses a day that is not ready, as the vendor
+// does, names the rows the way anthropic-version 2023-06-01 does, and pages the users with
+// next_page alone.
+func TestGatherDefaultDayIsTheLatestAvailable(t *testing.T) {
+	const latest = "2026-06-07" // two days before fixedClock's UTC day: 09:00 is before the next one is ready
+	refuse := `{"type":"error","error":{"type":"invalid_request_error","message":"the most recent available day is ` + latest + `"}}`
+	doer := &routeDoer{handler: func(req *http.Request) (int, string) {
+		q := req.URL.Query()
+		if req.URL.Path == summariesPath {
+			if q.Get("starting_date") > latest || q.Get("ending_date") > "2026-06-09" {
+				return http.StatusBadRequest, refuse
+			}
+			return http.StatusOK, `{"summaries":[
+				{"starting_at":"2026-06-06T00:00:00Z","ending_at":"2026-06-07T00:00:00Z","cowork_daily_active_user_count":3},
+				{"starting_at":"2026-06-07T00:00:00Z","ending_at":"2026-06-08T00:00:00Z","cowork_daily_active_user_count":8,"assigned_seat_count":null}]}`
+		}
+		if q.Get("date") != latest {
+			return http.StatusBadRequest, refuse
+		}
+		if req.URL.Path == usersPath {
+			row := `{"user":{"id":"u"},"cowork_metrics":{"message_count":1}}`
+			if q.Get("page") == "" {
+				return http.StatusOK, `{"data":[` + row + `],"next_page":"p2"}`
+			}
+			return http.StatusOK, `{"data":[` + row + `],"next_page":null}`
+		}
+		return http.StatusOK, `{"data":[],"next_page":null}`
+	}}
+	s := New()
+	s.doer = doer
+	s.now = fixedClock
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "test-key"}}); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	sink := &captureSink{}
+	if err := s.Gather(context.Background(), sink); err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	findings := sink.findings()
+	if len(findings) != 4 {
+		t.Fatalf("got %d findings, want 4", len(findings))
+	}
+	for _, want := range []string{"Cowork engagement " + latest, "DAU=8", "active=2", "messages=2"} {
+		if !strings.Contains(findings[1].Title, want) {
+			t.Errorf("engagement title %q, missing %q", findings[1].Title, want)
+		}
+	}
+}
+
+// TestGatherNoDayYet proves that an organization with no day of data gets the coverage
+// record alone, not a day full of zeros.
+func TestGatherNoDayYet(t *testing.T) {
+	s := New()
+	s.now = fixedClock
+	s.doer = &routeDoer{handler: func(req *http.Request) (int, string) {
+		if req.URL.Path != summariesPath {
+			t.Errorf("unexpected request %s", req.URL.Path)
+		}
+		return http.StatusOK, `{"summaries":[]}`
+	}}
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "test-key"}}); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	sink := &captureSink{}
+	if err := s.Gather(context.Background(), sink); err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	if f := sink.findings(); len(f) != 1 || f[0].Kind != findingKindCoverage {
+		t.Fatalf("got %+v, want the coverage finding alone", f)
 	}
 }
 

@@ -13,15 +13,11 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/olivaresai/olivares/connectors/internal/backlog"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
-
-// dispatchBuffer is the depth of the observation hand-off channel. A full buffer
-// applies backpressure to the OTLP/hook handlers (slowing ingestion) rather than
-// dropping facts — the same backpressure contract the SDK Sink documents.
-const dispatchBuffer = 1024
 
 // shutdownGrace bounds the graceful stop of the HTTP server and the final drain
 // so a hung client connection cannot wedge Stop.
@@ -121,38 +117,19 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 }
 
 // Gather runs the receiver: it starts the OTLP/gRPC and OTLP/HTTP servers, the
-// hook endpoint, the correlation/anti-evasion janitor and a single dispatcher
-// that serializes emission to the sink, then blocks until ctx is canceled and
-// shuts everything down cleanly. It returns nil on a ctx-driven stop and a
-// non-nil error only on a genuine serve fault.
+// hook endpoint and the correlation/anti-evasion janitor, whose observations reach
+// the sink through a backlog, then blocks until ctx is canceled and shuts
+// everything down cleanly. It returns nil on a ctx-driven stop and a non-nil error
+// only on a genuine serve fault.
 func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	now := func() time.Time { return time.Now().UTC() }
 
-	// Dispatcher: the only caller of sink.Emit, so emission is serial regardless
-	// of the SDK's concurrency contract. emitCtx outlives ctx so shutdown-flushed
-	// observations still deliver; it is canceled once the drain completes.
-	obsCh := make(chan model.Observation, dispatchBuffer)
-	emitCtx, emitCancel := context.WithCancel(context.Background())
-	var dispatcherDone sync.WaitGroup
-	dispatcherDone.Add(1)
-	go func() {
-		defer dispatcherDone.Done()
-		for o := range obsCh {
-			_ = sink.Emit(emitCtx, o)
-		}
-	}()
-
-	// dispatch hands an observation to the dispatcher, blocking under backpressure
-	// (the SDK Sink contract). It selects on emitCtx, NOT the Gather ctx: emitCtx
-	// stays alive through the shutdown drain (it is canceled only after the
-	// dispatcher has finished), so the final corr.drain() flush is delivered rather
-	// than dropped once ctx is canceled.
-	dispatch := func(o model.Observation) {
-		select {
-		case obsCh <- o:
-		case <-emitCtx.Done():
-		}
-	}
+	// A tool call waits for its hook and a session for its exporter: what they report
+	// is queued, and neither waits for the engine. Close still delivers what the
+	// shutdown below flushes.
+	queue := backlog.New(sink, Name)
+	defer queue.Close()
+	dispatch := func(o model.Observation) { _ = queue.Emit(ctx, o) }
 
 	corr := newCorrelator(s.cfg.correlationWait, dispatch)
 	wd := newWatchdog(s.cfg.silenceThreshold, dispatch)
@@ -224,9 +201,6 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	// that crossed the silence threshold is reported, then flush buffered edges.
 	wd.sweep(now())
 	corr.drain()
-	close(obsCh)
-	dispatcherDone.Wait()
-	emitCancel()
 	return nil
 }
 
@@ -518,7 +492,7 @@ func (s *Source) janitor(ctx context.Context, corr *correlator, wd *watchdog, no
 // toolSignalFromOTEL builds the correlator's OTEL side from a tool_result event,
 // resolving (and redacting) the resource at ingest so no raw input is retained.
 func toolSignalFromOTEL(ev claudeEvent) toolSignal {
-	kind, ref, mode := resourceFromTool(ev.toolName, ev.toolInput)
+	kind, ref, mode := observedResource(ev.toolName, ev.toolInput)
 	return toolSignal{
 		sessionID:   ev.sessionID,
 		toolName:    ev.toolName,
@@ -536,7 +510,7 @@ func toolSignalFromOTEL(ev claudeEvent) toolSignal {
 // toolSignalFromHook builds the correlator's hook side from a PostToolUse hook,
 // resolving (and redacting) the resource at ingest.
 func toolSignalFromHook(h hookEvent) toolSignal {
-	kind, ref, mode := resourceFromTool(h.toolName, h.input)
+	kind, ref, mode := observedResource(h.toolName, h.input)
 	return toolSignal{
 		sessionID:   h.sessionID,
 		toolName:    h.toolName,
