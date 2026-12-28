@@ -274,6 +274,21 @@ _y_fmt="$(python3 -c 'import json,sys; print(" ".join(sorted({fmt for entry in j
 [ -n "$_r_fmt" ] && [ "$_r_fmt" = "$_y_fmt" ]
 check "the recipe's package formats match nfpms" "drift: '$_r_fmt' vs '$_y_fmt'" $?
 
+_r_doc_fmt="$(sorted_words "$(recipe_const RECIPE_DOCUMENTS_FORMATS)")"
+_y_doc_fmt="$(python3 -c 'import ast,sys; tree=ast.parse(open(sys.argv[1]).read()); vals=[ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="FORMATS" for t in n.targets)]; print(" ".join(sorted(vals[0])) if vals else "")' "$ROOT/scripts/build-documents-package.py")"
+[ -n "$_r_doc_fmt" ] && [ "$_r_doc_fmt" = "$_y_doc_fmt" ]
+check "the recipe's documents package formats match build-documents-package.py" "drift: '$_r_doc_fmt' vs '$_y_doc_fmt'" $?
+
+_r_doc_arch="$(sorted_words "$(recipe_const RECIPE_DOCUMENTS_GOARCH)")"
+_y_doc_arch="$(python3 -c 'import ast,sys; tree=ast.parse(open(sys.argv[1]).read()); vals=[ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="ARCHES" for t in n.targets)]; print(" ".join(sorted(vals[0])) if vals else "")' "$ROOT/scripts/build-documents-package.py")"
+[ -n "$_r_doc_arch" ] && [ "$_r_doc_arch" = "$_y_doc_arch" ]
+check "the recipe's documents package arches match build-documents-package.py" "drift: '$_r_doc_arch' vs '$_y_doc_arch'" $?
+
+_y_companion="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build_native_release_packages as m; print(" ".join(sorted([m.policy_package_name("1.0.0"), *m.documents_package_names("1.0.0")])))' "$ROOT/scripts" 2>/dev/null || python3 -c 'import importlib.util,sys; sys.path.insert(0, sys.argv[1]); spec=importlib.util.spec_from_file_location("m", sys.argv[1]+"/build-native-release-packages.py"); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); print(" ".join(sorted([m.policy_package_name("1.0.0"), *m.documents_package_names("1.0.0")])))' "$ROOT/scripts")"
+_r_companion="$(sorted_words "olivares-selinux_1.0.0_linux_noarch.rpm $(for _f in $(recipe_const RECIPE_DOCUMENTS_FORMATS); do for _a in $(recipe_const RECIPE_DOCUMENTS_GOARCH); do printf 'olivares-documents_1.0.0_linux_%s.%s ' "$_a" "$_f"; done; done)")"
+[ -n "$_r_companion" ] && [ "$_r_companion" = "$_y_companion" ]
+check "the recipe's companion packages match build-native-release-packages.py" "drift: '$_r_companion' vs '$_y_companion'" $?
+
 # The archive NAMES the finalizer builds must be the templates GoReleaser renders. Community
 # builds no FIPS variant (FIPS is a Business build), so the recipe must not render one either:
 # the finalizer would then require archives the release never carries, or ship ones it never checks.
@@ -707,6 +722,11 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 	printf 'apk\n' >"$ASSETS/olivares_${VERSION}_x86_64.apk"
 	printf 'apk\n' >"$ASSETS/olivares_${VERSION}_aarch64.apk"
 	printf 'pkg\n' >"$ASSETS/olivares_${VERSION}_linux_amd64.pkg.tar.zst"
+	printf 'selinux\n' >"$ASSETS/olivares-selinux_${VERSION}_linux_noarch.rpm"
+	printf 'docs-deb\n' >"$ASSETS/olivares-documents_${VERSION}_linux_amd64.deb"
+	printf 'docs-deb\n' >"$ASSETS/olivares-documents_${VERSION}_linux_arm64.deb"
+	printf 'docs-rpm\n' >"$ASSETS/olivares-documents_${VERSION}_linux_amd64.rpm"
+	printf 'docs-rpm\n' >"$ASSETS/olivares-documents_${VERSION}_linux_arm64.rpm"
 
 	printf '%s\n' "$COMMIT" >"$ASSETS/release-commit.txt"
 	build_context_bytes >"$ASSETS/release-build-context.json"
@@ -714,7 +734,7 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 	printf 'MZ-windows-setup %s\n' "$VERSION" >"$ASSETS/OlivaresAI-Setup-${VERSION}-x64.exe"
 
 	# checksums.txt covers exactly the members GoReleaser checksums: archives, packages,
-	# the commit evidence, the build context, the installer and the Windows setup.
+	# companion packages, the commit evidence, the build context, the installer and the Windows setup.
 	(
 		cd "$ASSETS" &&
 			sha256sum $(printf '%s\n' "${BASE_ARCHIVES[@]}" | LC_ALL=C sort) \
@@ -722,6 +742,9 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 				olivares-${VERSION}-1.x86_64.rpm olivares-${VERSION}-1.aarch64.rpm \
 				olivares_${VERSION}_x86_64.apk olivares_${VERSION}_aarch64.apk \
 				olivares_${VERSION}_linux_amd64.pkg.tar.zst \
+				olivares-selinux_${VERSION}_linux_noarch.rpm \
+				olivares-documents_${VERSION}_linux_amd64.deb olivares-documents_${VERSION}_linux_arm64.deb \
+				olivares-documents_${VERSION}_linux_amd64.rpm olivares-documents_${VERSION}_linux_arm64.rpm \
 				release-commit.txt release-build-context.json "olivares-install-${VERSION}.sh" \
 				"OlivaresAI-Setup-${VERSION}-x64.exe" \
 				>"$stage/checksums.txt"
@@ -1322,6 +1345,43 @@ rebuild_assets_json
 run_finalizer
 [ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says "olivares_${VERSION}_linux_arm64.pkg.tar.zst is for arm64"
 check "an Arch package for arm64 refuses by name" "archlinux is amd64 only" $?
+
+# Companion packages are required by exact name; dropping one refuses and names it.
+build_release_state || blind "fixture"
+command grep -v "olivares-documents_${VERSION}_linux_arm64\.rpm$" "$ASSETS/checksums.txt" >"$STATE/cs.next" && mv "$STATE/cs.next" "$ASSETS/checksums.txt"
+rm -f "$ASSETS/olivares-documents_${VERSION}_linux_arm64.rpm"
+rebuild_assets_json
+run_finalizer
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says "olivares-documents_${VERSION}_linux_arm64.rpm"
+check "a missing olivares-documents package refuses and names it" "companion packages are required" $?
+
+build_release_state || blind "fixture"
+command grep -v "olivares-selinux_${VERSION}_linux_noarch\.rpm$" "$ASSETS/checksums.txt" >"$STATE/cs.next" && mv "$STATE/cs.next" "$ASSETS/checksums.txt"
+rm -f "$ASSETS/olivares-selinux_${VERSION}_linux_noarch.rpm"
+rebuild_assets_json
+run_finalizer
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says "olivares-selinux_${VERSION}_linux_noarch.rpm"
+check "a missing olivares-selinux package refuses and names it" "policy package is required" $?
+
+# A lookalike companion package is NOT exempted from base-package coverage and refuses as ambiguous.
+build_release_state || blind "fixture"
+printf 'extra\n' >"$ASSETS/olivares-documents-extra_${VERSION}_linux_amd64.deb"
+printf '%s  %s\n' "$(sha256sum "$ASSETS/olivares-documents-extra_${VERSION}_linux_amd64.deb" | cut -d' ' -f1)" \
+	"olivares-documents-extra_${VERSION}_linux_amd64.deb" >>"$ASSETS/checksums.txt"
+rebuild_assets_json
+run_finalizer
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says '2 deb packages match amd64'
+check "a lookalike companion deb refuses as ambiguous" "exact companion exemption only" $?
+
+# A stray noarch RPM outside the required companion set is refused as unexplained.
+build_release_state || blind "fixture"
+printf 'rogue\n' >"$ASSETS/rogue_${VERSION}_linux_noarch.rpm"
+printf '%s  %s\n' "$(sha256sum "$ASSETS/rogue_${VERSION}_linux_noarch.rpm" | cut -d' ' -f1)" \
+	"rogue_${VERSION}_linux_noarch.rpm" >>"$ASSETS/checksums.txt"
+rebuild_assets_json
+run_finalizer
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says "rogue_${VERSION}_linux_noarch.rpm"
+check "a stray noarch rpm refuses as unexplained" "only declared noarch companion is admitted" $?
 
 build_release_state || blind "fixture"
 rm -f "$ASSETS/olivares.spdx.sbom.json"
