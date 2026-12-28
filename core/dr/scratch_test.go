@@ -140,6 +140,117 @@ func TestMakeScratchWithoutTMPDIRUsesADiskWithRoom(t *testing.T) {
 	}
 }
 
+// On a new volume no engine has started on, the data directory has no tmp. With a read-only /var/tmp
+// (a container's root) a restore used to refuse there, with a volume it could write: the command now
+// makes tmp, private, and removes it with its scratch folder.
+func TestMakeScratchMakesTheDataDirectorysTmp(t *testing.T) {
+	t.Setenv("TMPDIR", "")
+	const prefix = "olivares-dr-restore-"
+	noSystem := filepath.Join(t.TempDir(), "not-there")
+	var refused *NoScratchError
+
+	t.Run("a new volume", func(t *testing.T) {
+		dataDir := t.TempDir()
+		dataTmp := filepath.Join(dataDir, "tmp")
+		scratchHost(t, noSystem, nil)
+		s, err := MakeScratch(prefix, 1<<20, dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scratchPlaceAndMode(t, s.Dir, dataTmp, prefix)
+		if info, err := os.Lstat(dataTmp); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Fatalf("the data directory's tmp: %v (%v), want a 0700 folder", info, err)
+		}
+		// A second command there at the same time keeps it.
+		other, err := MakeScratch(prefix, 1<<20, dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Remove()
+		scratchPlaceAndMode(t, other.Dir, dataTmp, prefix)
+		other.Remove()
+
+		s, err = MakeScratch(prefix, 1<<20, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Remove()
+		if _, err := os.Lstat(filepath.Dir(s.Dir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the tmp the command made is still there: %v", err)
+		}
+	})
+
+	t.Run("one that is there keeps its mode", func(t *testing.T) {
+		dataDir := t.TempDir()
+		dataTmp := filepath.Join(dataDir, "tmp")
+		if err := os.Mkdir(dataTmp, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		scratchHost(t, noSystem, nil)
+		s, err := MakeScratch(prefix, 1, dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Remove()
+		if info, err := os.Lstat(dataTmp); err != nil || info.Mode().Perm() != 0o750 {
+			t.Fatalf("the tmp that was there: %v (%v), want it as it was", info, err)
+		}
+	})
+
+	t.Run("nothing is made through a link", func(t *testing.T) {
+		dataDir, target := t.TempDir(), filepath.Join(t.TempDir(), "elsewhere")
+		if err := os.Symlink(target, filepath.Join(dataDir, "tmp")); err != nil {
+			t.Fatal(err)
+		}
+		scratchHost(t, noSystem, nil)
+		if _, err := MakeScratch(prefix, 1, dataDir); !errors.As(err, &refused) {
+			t.Fatalf("a tmp that is a link to nothing = %v, want a refusal", err)
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the link's target was made: %v", err)
+		}
+	})
+
+	t.Run("a data directory that is not there is not made", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		scratchHost(t, noSystem, nil)
+		if _, err := MakeScratch(prefix, 1, dataDir); !errors.As(err, &refused) {
+			t.Fatalf("no data directory = %v, want a refusal", err)
+		}
+		if _, err := os.Lstat(dataDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the data directory was made: %v", err)
+		}
+	})
+
+	t.Run("a refusal leaves no tmp", func(t *testing.T) {
+		for _, fs := range []RoomFilesystem{{Avail: 1 << 10}, {Memory: true, Avail: 1 << 40}} {
+			dataDir := t.TempDir()
+			scratchHost(t, noSystem, map[string]RoomFilesystem{dataDir: fs})
+			if _, err := MakeScratch(prefix, 1<<20, dataDir); !errors.As(err, &refused) {
+				t.Fatalf("a volume of %+v = %v, want a refusal", fs, err)
+			}
+			if entries, err := os.ReadDir(dataDir); err != nil || len(entries) != 0 {
+				t.Fatalf("a refused command wrote in the data directory: %v (%v)", entries, err)
+			}
+		}
+	})
+
+	t.Run("a data directory it cannot write says so", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes in a folder of mode 0500")
+		}
+		dataDir := t.TempDir()
+		if err := os.Chmod(dataDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dataDir, 0o700) })
+		scratchHost(t, noSystem, nil)
+		if _, err := MakeScratch(prefix, 1, dataDir); !errors.As(err, &refused) || !strings.Contains(err.Error(), "permission denied") {
+			t.Fatalf("a data directory of mode 0500 = %v, want a refusal that says why", err)
+		}
+	})
+}
+
 // The engine's own scratch (a restore from the console) is made in the backup directory, never
 // made itself, or in the engine's TMPDIR when its service sets one; without room it writes nothing
 // and says what to free, without telling anyone to run a command again.
