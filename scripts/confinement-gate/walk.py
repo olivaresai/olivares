@@ -140,8 +140,28 @@ restorecon -RF /srv/w-plain /srv/w-git /srv/w-skills""")
         st["folders"][name] = A("POST", "/v1/m/sessions/workspaces", {"root_path": "/srv/" + name, "name": name})[1]
 
 
+# A plan asks the tool's publisher for its current release, so this step depends on the network outside the guest. A
+# hosted runner's resolver sometimes answers api.github.com with a loopback address, and a resolver keeps an answer for
+# about a minute: longer than the engine's own retries. So a `transport` refusal is asked again after that time. Any
+# other refusal, and the last one, fails the walk as it came.
+PUBLISHER_TRIES, PUBLISHER_PAUSE = 4, 75
+
+
+def tool_plan(driver):
+    for tries_left in reversed(range(PUBLISHER_TRIES)):
+        code, plan = A("POST", "/v1/m/agenttools/plans", {"driver": driver, "version": "stable"}, ok=None)
+        if code in (200, 201, 202):
+            return plan
+        said = f"POST /v1/m/agenttools/plans -> {code} {str(plan)[:600]}"
+        error = plan.get("error") if isinstance(plan, dict) else None
+        if not tries_left or code != 502 or not isinstance(error, dict) or error.get("code") != "transport":
+            raise Failed(said)
+        print(f"{said}; asked again in {PUBLISHER_PAUSE} s", flush=True)
+        time.sleep(PUBLISHER_PAUSE)
+
+
 def install_tool(driver):
-    _, plan = A("POST", "/v1/m/agenttools/plans", {"driver": driver, "version": "stable"})
+    plan = tool_plan(driver)
     _, job = A("POST", "/v1/m/agenttools/installs", {"plan_digest": plan["digest"], "request_id": str(uuid.uuid4())})
     jid = job.get("id") or job.get("job_id")
     j = {}

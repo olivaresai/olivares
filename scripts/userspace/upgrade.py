@@ -23,6 +23,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -153,6 +154,12 @@ def refusal(body) -> str:
     if isinstance(error, dict):
         error = error.get('message') or error.get('code')
     return str(error or '')
+
+
+# The engine looks up a session's provider before it starts, with the resolver of the host that runs this check. A lookup
+# that fails there for a moment is not what this check measures, so that refusal alone is asked again.
+LOOKUP_REFUSAL = 'session provider DNS resolution failed for '
+LOOKUP_TRIES, LOOKUP_PAUSE = 4, 20
 
 
 def last_line(text: str) -> str:
@@ -902,6 +909,16 @@ class Upgrade:
             raise RuntimeError('the administrator could not claim the subscription seat: HTTP ' + str(status) + ': ' +
                                refusal(account))
 
+    def start_session(self, path, body):
+        """POST the start or the resume of a session; asked again while the only refusal is the provider's lookup."""
+        for tries_left in reversed(range(LOOKUP_TRIES)):
+            status, answer = self.call('POST', path, body)
+            if not tries_left or status != 502 or LOOKUP_REFUSAL not in refusal(answer):
+                return status, answer
+            print(path + ': ' + self.scrub(refusal(answer)) + '; asked again in ' + str(LOOKUP_PAUSE) + ' s',
+                  file=sys.stderr, flush=True)
+            time.sleep(LOOKUP_PAUSE)
+
     def session(self, label):
         """A session in the registered folder answers a turn; afterwards it is still listed by its name, the
         stored events of that turn are still there, and it resumes and answers again."""
@@ -909,7 +926,7 @@ class Upgrade:
         if label == seed_label:
             if self.profile_ref is None or self.folder_ref is None:
                 raise RuntimeError('no Claude Code account or folder to run a session in')
-            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+            status, run = self.start_session('/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
                                     'workspace_ref': self.folder_ref, 'transport': 'stream-json',
                                     'permission_mode': 'default', 'name': 'upgrade-session'})
             if status not in (200, 201) or not isinstance(run, dict):
@@ -934,7 +951,7 @@ class Upgrade:
                 raise RuntimeError('the session is not listed by its name')
             if len(self.run_events()) < self.result['session_events'][seed_label]:
                 raise RuntimeError('the session\'s record of its earlier turn is gone')
-            status, body = self.call('POST', '/v1/m/sessions/runs/' + self.run_ref + '/resume', {})
+            status, body = self.start_session('/v1/m/sessions/runs/' + self.run_ref + '/resume', {})
             if status not in (200, 201, 202):
                 raise RuntimeError('resume: HTTP ' + str(status) + ': ' + refusal(body))
         self.turn(self.run_ref, 'answer on the ' + label + ' server')
@@ -1021,7 +1038,7 @@ class Upgrade:
             raise RuntimeError(', '.join(lost) + ': no')
 
     def session_secret_opens(self):
-        status, run = self.call('POST', '/v1/m/sessions/runs', {
+        status, run = self.start_session('/v1/m/sessions/runs', {
             'provider_profile_ref': self.profile_ref, 'workspace_ref': self.folder_ref,
             'transport': 'stream-json', 'permission_mode': 'default',
             'secret_env': [{'env': 'UPGRADE_SESSION_SECRET', 'secret': 'env/UPGRADE_SESSION_SECRET'}]})
@@ -1157,7 +1174,7 @@ class Upgrade:
             self.result['not_measured'].append('resume after published restore: the initial server started no '
                                                'session to carry across')
         else:
-            status, body = self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
+            status, body = self.start_session('/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
             older['resume'] = {'status': status, 'refusal': refusal(body)}
         if expected:
             if self.run_ref is not None:
@@ -1165,7 +1182,7 @@ class Upgrade:
                     raise RuntimeError('resume after published restore: HTTP ' + str(status) + ': ' + refusal(body))
                 self.turn(self.run_ref, 'answer after published restore')
                 self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/stop', {})
-            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+            status, run = self.start_session('/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
                                     'workspace_ref': self.folder_ref, 'transport': 'stream-json',
                                     'permission_mode': 'default', 'name': 'with-the-restored-account'})
             older['start_with_restored_account'] = {'status': status, 'refusal': refusal(run)}
@@ -1186,7 +1203,7 @@ class Upgrade:
             if status != 201 or not ref:
                 raise RuntimeError('the account could not be added again: HTTP ' + str(status) + ': ' + refusal(profile))
             self.own_seat(ref, who, self.args.candidate, 'older-restored')
-            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
+            status, run = self.start_session('/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
                                     'transport': 'stream-json', 'permission_mode': 'default', 'name': 'after-older-restore'})
             if status not in (200, 201) or not isinstance(run, dict):
                 raise RuntimeError('a session with the account added again: HTTP ' + str(status) + ': ' + refusal(run))

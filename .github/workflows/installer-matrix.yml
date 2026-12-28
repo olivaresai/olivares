@@ -131,7 +131,7 @@ jobs:
             image: alpine:latest@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 10
         with:
           # The workflow's own commit: refs/pull/<N>/merge on pull_request (the PR's own changes), this run's commit
           # on workflow_dispatch and release. The release train's draft qualification is called from the default
@@ -275,7 +275,7 @@ jobs:
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 10
         with:
           # The workflow's own commit: refs/pull/<N>/merge on pull_request (the PR's own changes), this run's commit
           # on workflow_dispatch and release. The release train's draft qualification is called from the default
