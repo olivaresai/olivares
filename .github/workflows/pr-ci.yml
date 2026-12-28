@@ -613,7 +613,7 @@ jobs:
       # rest of the suite — which is the report the author needs most at that moment.
       fail-fast: false
       matrix:
-        shard: [root-a, root-b, root-c, root-d, root-e, root-f, root-g, root-h, root-i, root-rest, root-core, store-a, store-b, store-rest, sessions-a, sessions-b, sessions, modules]
+        shard: [root-a, root-b, root-c, root-d, root-e, root-f, root-g, root-h, root-i, root-rest, root-core, store-a, store-b, store-rest, sessions-a, sessions-b, sessions-c, sessions, modules]
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     # The gate pins these ceilings to ci/pr-suite-shards.txt. Hosted root-rest
     # exhausted 35m twice; allow the measured 1.8x variation over its 19.8m cmd group
@@ -1238,6 +1238,7 @@ jobs:
       - name: preserve published contracts and upgrade both stores
         timeout-minutes: 52
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           USERSPACE_POSTGRES_DSN: postgres://postgres:userspace-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: bash scripts/userspace/compat.sh "$USERSPACE_OUT/candidate-bin/olivares"
       - name: remove the published source worktree

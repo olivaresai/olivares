@@ -54,8 +54,12 @@ ensure_pg_client() {
 	fi
 }
 
-python3 scripts/userspace/resolve_baseline.py "${baseline_args[@]}" > "$USERSPACE_OUT/baseline.json"
+# Keep the GitHub API token out of the environment of every server and upgrade helper below.
+baseline_github_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+unset GITHUB_TOKEN GH_TOKEN
+GITHUB_TOKEN="$baseline_github_token" python3 scripts/userspace/resolve_baseline.py "${baseline_args[@]}" > "$USERSPACE_OUT/baseline.json"
 if jq -e 'type == "null"' "$USERSPACE_OUT/baseline.json" >/dev/null; then
+	unset baseline_github_token
 	# Capture the first release directly from the candidate, then exercise clean-server backup and restore on both engines.
 	(
 		export GOMAXPROCS=4 GOFLAGS=-p=2
@@ -82,6 +86,14 @@ assets="$USERSPACE_OUT/published-assets"
 mkdir -m 700 "$assets"
 archive="olivares_${tag}_linux_amd64.tar.gz"
 fetch() { curl --fail --silent --show-error --location --retry 3 --max-time 90 "$@"; }
+# Pass the API token through a file descriptor so it never appears in curl's process arguments.
+fetch_api() {
+	if [[ -n "$baseline_github_token" ]]; then
+		fetch -H @<(printf 'Authorization: Bearer %s\n' "$baseline_github_token") "$@"
+	else
+		fetch "$@"
+	fi
+}
 for name in "$archive" checksums.txt checksums.txt.sig checksums.txt.pem release-commit.txt; do
 	url="https://github.com/olivaresai/olivares/releases/download/$tag/$name"
 	if ! fetch "$url" -o "$assets/$name"; then
@@ -90,11 +102,12 @@ for name in "$archive" checksums.txt checksums.txt.sig checksums.txt.pem release
 		# still decide what is trusted.
 		api="https://api.github.com/repos/olivaresai/olivares/releases/tags/$tag"
 		echo "compat.sh: $url failed; fetching the same asset through $api" >&2
-		asset="$(fetch "$api" | jq -er --arg name "$name" '.assets[] | select(.name == $name) | .url')" &&
-			fetch -H 'Accept: application/octet-stream' "$asset" -o "$assets/$name" ||
+		asset="$(fetch_api "$api" | jq -er --arg name "$name" '.assets[] | select(.name == $name) | .url')" &&
+			fetch_api -H 'Accept: application/octet-stream' "$asset" -o "$assets/$name" ||
 			{ echo "compat.sh: $name of $tag is available neither from $url nor from the release API" >&2; exit 1; }
 	fi
 done
+unset baseline_github_token
 bash scripts/cosign-verified.sh verify-blob \
 	--certificate "$assets/checksums.txt.pem" --signature "$assets/checksums.txt.sig" \
 	--certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \

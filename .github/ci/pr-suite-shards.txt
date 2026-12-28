@@ -55,6 +55,7 @@ shard store-b
 shard store-rest
 shard sessions-a
 shard sessions-b
+shard sessions-c
 shard sessions
 shard modules
 
@@ -93,13 +94,16 @@ pkg store-a github.com/olivaresai/olivares/clients/...
 pkg store-a github.com/olivaresai/olivares/sdk/...
 
 # modules/sessions stays alone: its test binary must not run beside the root package's.
-# Its root package has three generated test-name groups: in 0.8 the whole package passed the
+# Its root package has four generated test-name groups: in 0.8 the whole package passed the
 # 45m Go clock on the hosted runner twice (0.7 took 40.5 min), so one binary no longer fits; on
 # 2026-11-17 the sessions harness cure brought group a to 43 minutes of its 45 with two
-# groups, so a third group (shard sessions-b) splits the package three ways under the same clock.
+# groups, so a third group (shard sessions-b) split the package three ways; on 2026-12-28
+# the rest group's test step took 43m 23s on a hosted runner, close to the 45m Go clock, so a fourth group
+# (shard sessions-c) splits the package four ways under the same clock.
 # The subpackages ride with the rest group. The other modules keep their own shard.
 group sessions-a github.com/olivaresai/olivares/modules/sessions a
 group sessions-b github.com/olivaresai/olivares/modules/sessions b
+group sessions-c github.com/olivaresai/olivares/modules/sessions c
 group sessions   github.com/olivaresai/olivares/modules/sessions rest
 pkg sessions github.com/olivaresai/olivares/modules/sessions/accounthome/...
 pkg sessions github.com/olivaresai/olivares/modules/sessions/accountname/...
