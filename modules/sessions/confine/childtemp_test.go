@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The engine sweeps what a previous run left in the child temporary root (a child killed with the engine), and makes
@@ -180,6 +181,67 @@ func TestTheSweepLeavesTheFoldersThisEngineMade(t *testing.T) {
 	}
 	if _, err := os.Stat(mine); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a folder this engine had removed was still taken for its own: %v", err)
+	}
+}
+
+// What a person's package managers downloaded is there for the person's next session, after a restart
+// of the engine too, and goes once nobody used it for personCacheKept, also what Go left read-only.
+func TestAPersonsCacheDirOutlivesTheSweepUntilNobodyUsesIt(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tool-tmp")
+	UseChildTempRoot(root)
+	t.Cleanup(func() { UseChildTempRoot("") })
+	dir, err := PersonCacheDir("somebody")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := PersonCacheDir("somebody else")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || filepath.Dir(dir) != root || dir == other || info.Mode().Perm() != 0o700 {
+		t.Fatalf("cache directories %s and %s (%v, %v), want two 0700 directories under %s", dir, other, info, err, root)
+	}
+	module := filepath.Join(dir, "go", "pkg", "mod", "example.com")
+	if err := os.MkdirAll(module, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), nil, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(module, 0o500); err != nil { // #nosec G302 -- the mode of a folder of Go's module cache
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-personCacheKept - time.Hour)
+	age := func(dir string) {
+		t.Helper()
+		if err := os.Chtimes(dir, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(dir)
+	age(other)
+	if again, err := PersonCacheDir("somebody"); err != nil || again != dir {
+		t.Fatalf("the person's cache directory the second time: %s (%v), want %s", again, err, dir)
+	}
+	if err := SweepChildTemp(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(module, "go.mod")); err != nil {
+		t.Fatalf("the sweep removed a cache its person has just used: %v", err)
+	}
+	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the sweep left a cache nobody used for %s: %v", personCacheKept, err)
+	}
+	age(dir)
+	if err := SweepChildTemp(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the sweep left a cache with a read-only folder: %v", err)
+	}
+	if _, err := PersonCacheDir(""); err == nil {
+		t.Fatal("a cache directory was made for nobody")
 	}
 }
 
