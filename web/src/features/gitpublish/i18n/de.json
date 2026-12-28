@@ -180,7 +180,7 @@
     "authority_unavailable": "Die Engine konnte über diese Anfrage nicht entscheiden, daher wurde sie nicht ausgeführt.",
     "base_not_allowed": "Der Basis-Branch gehört nicht zu den Merge-Basen dieses Ziels.",
     "binding_not_approved": "Eine Anmeldedaten-Bindung oder Repository-Bindung ist in diesem Arbeitsbereich nicht genehmigt.",
-    "content_mismatch": "Der Commit oder Tree stimmt nicht mit dem Inhalt des verwalteten Repositorys überein.",
+    "content_mismatch": "Der Commit oder Tree stimmt nicht mit dem Inhalt des verwalteten Repositorys überein. Ist ein Branch auf dem Git-Host weiter als hier, holen Sie ihn im Ordner der Sitzung (fetch) und mergen Sie ihn, oder wählen Sie einen anderen Branch oder ein anderes Ziel, und veröffentlichen Sie dann erneut.",
     "default_branch_refused": "Der Branch ist der Standard-Branch des Repositorys; das Veröffentlichen darauf wird abgelehnt.",
     "dispatch_deadline_passed": "Die Absendefrist ist abgelaufen, bevor die Anfrage gesendet wurde. Es wurde nichts abgesendet.",
     "field_not_accepted": "Die Anfrage enthielt ein Feld, das diese Route nicht akzeptiert.",

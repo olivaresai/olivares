@@ -180,7 +180,7 @@
     "authority_unavailable": "O motor não conseguiu decidir sobre este pedido, pelo que não foi executado.",
     "base_not_allowed": "A ramificação base não é uma das bases de merge deste destino.",
     "binding_not_approved": "Um vínculo de credencial ou de repositório não está aprovado neste espaço de trabalho.",
-    "content_mismatch": "O commit ou a árvore não corresponde ao que o repositório gerido contém.",
+    "content_mismatch": "O commit ou a árvore não corresponde ao que o repositório gerido contém. Se uma ramificação avançou no anfitrião Git, faça fetch e merge dessa ramificação na pasta da sessão, ou escolha outra ramificação ou outro destino, e publique de novo.",
     "default_branch_refused": "A ramificação é a predefinida do repositório, e a publicação nela é recusada.",
     "dispatch_deadline_passed": "O prazo de envio terminou antes de o pedido ser enviado. Nada foi enviado.",
     "field_not_accepted": "O pedido continha um campo que esta rota não aceita.",

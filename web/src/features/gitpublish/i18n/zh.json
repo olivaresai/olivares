@@ -180,7 +180,7 @@
     "authority_unavailable": "引擎无法对此请求作出判定，因此未执行该请求。",
     "base_not_allowed": "该基础分支不是此目标的合并基础分支之一。",
     "binding_not_approved": "凭据绑定或仓库绑定未在此工作区中获得批准。",
-    "content_mismatch": "提交或树与受管仓库中的内容不匹配。",
+    "content_mismatch": "提交或树与受管仓库中的内容不匹配。如果 Git 主机上的分支已有新的提交，请在会话文件夹中获取（fetch）并合并该分支，或选择其他分支或目标，然后重新发布。",
     "default_branch_refused": "该分支是仓库的默认分支，拒绝向其发布。",
     "dispatch_deadline_passed": "在请求发送之前，派发截止时间已过。未派发任何内容。",
     "field_not_accepted": "请求包含此路由不接受的字段。",

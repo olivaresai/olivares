@@ -168,7 +168,7 @@ when a handler returns a code that is not in it.
 | `connector_test_failed` |  |
 | `connector_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `container_image_missing` |  |
-| `content_mismatch` |  |
+| `content_mismatch` | Correct what the message names, then publish again. When it is a branch on the Git host, fetch and merge that branch in the session's folder, or choose another branch or publication target. |
 | `conversation_not_found` |  |
 | `conversation_owner_unknown` | Ask an administrator of the server to copy the conversation's transcript file from the shared account's home into the home of your own account of the tool, then import it from your own account. |
 | `coordination_unavailable` |  |

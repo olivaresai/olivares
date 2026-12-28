@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Change your own password from the Account menu (Change password), with the one you have now.",
     "certificate_address_required": "Save the server address in Settings › Server address first.",
     "confirm_step_up": "Confirm with a passkey or security key, or with your authenticator code when the message asks for it. Enroll either under Settings › Sign-in.",
+    "content_mismatch": "Correct what the message names, then publish again. When it is a branch on the Git host, fetch and merge that branch in the session's folder, or choose another branch or publication target.",
     "conversation_owner_unknown": "Ask an administrator of the server to copy the conversation's transcript file from the shared account's home into the home of your own account of the tool, then import it from your own account.",
     "correct_and_resend": "Correct what the message names, then send the request again.",
     "domain_claimed": "Choose the one identity provider or directory that signs people in with this domain; the message names the one that holds it now.",
