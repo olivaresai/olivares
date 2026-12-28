@@ -59,6 +59,8 @@ type worktreeDiffFile struct {
 	// Blob is the file's git blob id on the newer side (the branch tip, or the later
 	// snapshot): a file whose id is unchanged did not change again. Absent for a deleted file.
 	Blob string `json:"blob,omitempty"`
+	// link is true when the newer side holds a symbolic link.
+	link bool
 }
 
 type runWorktreeDiffDTO struct {
@@ -304,7 +306,7 @@ func worktreeDiffFiles(out string, keep func(path string) bool, limit int) (file
 		if len(meta) != 5 {
 			continue
 		}
-		file := worktreeDiffFile{Path: fields[i+1], Status: worktreeStatusWord(meta[4])}
+		file := worktreeDiffFile{Path: fields[i+1], Status: worktreeStatusWord(meta[4]), link: meta[1] == "120000"}
 		if strings.Trim(meta[3], "0") != "" {
 			file.Blob = meta[3]
 		}

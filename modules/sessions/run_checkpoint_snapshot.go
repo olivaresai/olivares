@@ -30,7 +30,8 @@ import (
 // each link, and hands git the bytes. No git process stands in the folder or is given a path
 // of it, so nothing git does on its own (it goes to its work tree by the path the kernel
 // reports for it, a name) can read what the folder's name leads to by then. This is the same
-// on every host: it needs no confinement, and the snapshot's git is given none.
+// on every host: it needs no confinement, and the snapshot's git is given none. Only where
+// SELinux keeps a link's text from the engine does another program read it (held_links.go).
 //
 // Git still decides one thing, which paths the folder's .gitignore files leave out, and it
 // decides it on a copy of those files alone: the engine mirrors each .gitignore, and the
@@ -97,7 +98,9 @@ import (
 //     and between the pieces of a large file, and the opened file's fstat after the read,
 //     equal to the walk's stamp. Gone, or no longer a regular file, fails (wentAway).
 //  9. blob, a link: Readlink by path, then Lstat by path. Judged: the walk's stamp before,
-//     the Lstat equal to it after. Gone fails (wentAway). Limit below.
+//     the Lstat equal to it after. Gone fails (wentAway). Limit below. Where SELinux confines
+//     the engine, readlink reads it with the other links of its directory (linkText); each is
+//     judged the same way, after that read.
 //  10. holdRunFolder (run_checkpoints.go) opens and judges the folder's root before the
 //     snapshot waits for the repository. A hold that lands after the message went on
 //     fails the turn (errHeldLate): it never vouches for the folder, since a directory
@@ -288,6 +291,10 @@ type folderSnapshot struct {
 	order        []string
 	// read are the paths whose content must be handed to git.
 	read []string
+	// links are the texts of the links read apart from the engine, by path, and linksIn the
+	// names of those still to read, by directory (linkText).
+	links   map[string]string
+	linksIn map[string][]string
 	// nameLimit, when set, ends the walk once the names kept add up to it (snapshotNames).
 	nameLimit, nameBytes int
 	// watch is set for a message's snapshot.
@@ -687,7 +694,7 @@ func (s *folderSnapshot) walk(ctx context.Context, at *os.Root, dir string, kept
 			}
 			s.watch.at("dir", c.name)
 			oid, nested := nestedRepository(at, c.base, s.root, c.name)
-			if s.wentOn() && !s.sameRepositoryAnswer(at, c) {
+			if s.wentOn() && !s.sameRepositoryAnswer(ctx, at, c) {
 				return errFolderMovedOn
 			}
 			if nested {
@@ -745,7 +752,7 @@ func (s *folderSnapshot) walk(ctx context.Context, at *os.Root, dir string, kept
 // .git that is a link is judged by its own stamp alone: no question is asked through it. A
 // HEAD that is a link is judged with what it leads to (headLinkAsFound).
 // The commit HEAD names is a written limit; which files the tree holds is not.
-func (s *folderSnapshot) sameRepositoryAnswer(at *os.Root, c walkChild) bool {
+func (s *folderSnapshot) sameRepositoryAnswer(ctx context.Context, at *os.Root, c walkChild) bool {
 	info, err := at.Lstat(c.base)
 	if err != nil || fileChangeStamp(info) != fileChangeStamp(c.info) || s.movedOn(fileChangeStamp(info)) {
 		return false
@@ -768,7 +775,7 @@ func (s *folderSnapshot) sameRepositoryAnswer(at *os.Root, c walkChild) bool {
 				return true
 			}
 			// A HEAD that is a link was read through it: the answer is what it leads to.
-			return s.headLinkAsFound(at, gitDir, fileChangeStamp(info))
+			return s.headLinkAsFound(ctx, at, gitDir, fileChangeStamp(info))
 		case !goneFromFolder(err):
 			return false // cannot be read: not known
 		}
@@ -787,8 +794,8 @@ func (s *folderSnapshot) sameRepositoryAnswer(at *os.Root, c walkChild) bool {
 // The target is judged as written, never cleaned: the read of HEAD follows each part that is
 // a link before it applies "..", so p/../q is read where p leads, not at q. A target that is
 // not already clean, or that has a ".." part, is not judged, and fails.
-func (s *folderSnapshot) headLinkAsFound(at *os.Root, gitDir, stamp string) bool {
-	target, err := at.Readlink(gitDir + "/HEAD")
+func (s *folderSnapshot) headLinkAsFound(ctx context.Context, at *os.Root, gitDir, stamp string) bool {
+	target, err := readHeldLink(ctx, at, gitDir+"/HEAD")
 	if err != nil || !filepath.IsLocal(target) {
 		return false
 	}
@@ -1099,7 +1106,7 @@ func (s *folderSnapshot) blob(ctx context.Context, out *bufio.Writer, name strin
 		return 0, errFolderMovedOn // changed too near the message to be known as it was
 	}
 	if link {
-		to, err := s.root.Readlink(name)
+		to, err := s.linkText(ctx, name)
 		if err != nil {
 			if errors.Is(err, syscall.EINVAL) { // not a link any more
 				return 0, errNotAFile
@@ -1183,6 +1190,32 @@ func (s *folderSnapshot) blob(ctx context.Context, out *bufio.Writer, name strin
 	}
 	_, err = out.WriteString("\n")
 	return size, err
+}
+
+// linkText is readHeldLink of a link the walk saw. Where a program reads links, it reads those
+// of one directory together, when the first of them is asked for: a folder may hold thousands.
+func (s *folderSnapshot) linkText(ctx context.Context, name string) (string, error) {
+	if s.links == nil {
+		s.links, s.linksIn = map[string]string{}, map[string][]string{}
+		if selinuxEngineConfined() {
+			for _, p := range s.read {
+				if s.entries[p].Mode == "120000" {
+					s.linksIn[path.Dir(p)] = append(s.linksIn[path.Dir(p)], path.Base(p))
+				}
+			}
+		}
+	}
+	dir := path.Dir(name)
+	for names := range slices.Chunk(s.linksIn[dir], heldLinksAtOnce) {
+		for i, text := range readLinksApart(ctx, s.root, dir, names...) {
+			s.links[path.Join(dir, names[i])] = text
+		}
+	}
+	delete(s.linksIn, dir)
+	if text, ok := s.links[name]; ok {
+		return text, nil
+	}
+	return readHeldLink(ctx, s.root, name)
 }
 
 // fastImportPath is a path as `git fast-import` reads it: as it is, or quoted when it has a
