@@ -7,10 +7,8 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/migrate"
@@ -753,7 +751,10 @@ func selectGuardEditionStanding(
 	dia dialect.Dialect,
 	graph guardEditionGraph,
 ) (int64, guardEditionHistory, error) {
-	var attempts []string
+	if err := refuseUnknownGuardStanding(ctx, q, dia, graph); err != nil {
+		return 0, guardEditionHistory{}, err
+	}
+	var firstAttempt string
 	var causes []error
 	for _, epoch := range graph.epochsDescending() {
 		if epoch < 2 {
@@ -762,8 +763,10 @@ func selectGuardEditionStanding(
 		node, _ := graph.node(epoch)
 		history, err := verifyGuardEditionHistory(ctx, q, dia, node.Manifest)
 		if err != nil {
-			attempts = append(attempts, fmt.Sprintf("epoch %d: %v", epoch, err))
 			causes = append(causes, err)
+			if len(causes) == 1 {
+				firstAttempt = fmt.Sprintf("epoch %d: %v", epoch, err)
+			}
 			continue
 		}
 		standing := epoch
@@ -772,13 +775,52 @@ func selectGuardEditionStanding(
 		}
 		return standing, history, nil
 	}
+	detail := firstAttempt
+	if others := len(causes) - 1; others > 0 {
+		detail = fmt.Sprintf("%s; %d other compiled editions also refused", firstAttempt, others)
+	}
+	return 0, guardEditionHistory{}, guardNoStandingError(detail, causes)
+}
+
+func guardNoStandingError(detail string, causes []error) error {
 	summary := fmt.Errorf(
 		"%w: the guard history matches no compiled edition of this binary (%s)",
-		ErrGuardManifestNoEdge, strings.Join(attempts, "; "))
+		ErrGuardManifestNoEdge, detail)
 	if len(causes) == 0 {
-		return 0, guardEditionHistory{}, summary
+		return summary
 	}
-	return 0, guardEditionHistory{}, errors.Join(append([]error{summary}, causes...)...)
+	return &guardCompletedV7WalkError{summary: summary, causes: causes}
+}
+
+// refuseUnknownGuardStanding refuses a store another product wrote: one holding a bootstrap
+// receipt whose code digest no compiled edition of graph carries. It compares the ledger with
+// graph alone, because the walk compiles a graph and its receipt histories for each edition it
+// asks, and none of them can match. It returns nil when the store is not that case, when this
+// build is incomplete, and when the ledger does not have its shape or cannot be read: the walk
+// decides those and names the cause.
+func refuseUnknownGuardStanding(
+	ctx context.Context,
+	q guardEditionQuerier,
+	dia dialect.Dialect,
+	graph guardEditionGraph,
+) error {
+	node, ok := graph.currentNode()
+	if !ok || node.Epoch < 2 || len(missingGuardTablesForEpoch(node.Manifest, node.Epoch)) != 0 {
+		return nil
+	}
+	if err := verifyGuardControlPlaneShape(ctx, q, dia); err != nil {
+		return nil
+	}
+	actual, err := readGuardBootstrapReceiptHistory(ctx, q, dia)
+	if err != nil || !guardUnknownBootstrapReceipts(graph, actual) {
+		return nil
+	}
+	differences, err := (&guardBootVariants{graph: graph}).mismatchDiagnostic(node.Epoch, actual)
+	if err != nil {
+		return err
+	}
+	cause := guardBootstrapReceiptsMismatch(differences)
+	return guardNoStandingError(fmt.Sprintf("epoch %d: %v", node.Epoch, cause), []error{cause})
 }
 
 // guardControlPlaneRelationsPresent reports whether all three control-plane relations

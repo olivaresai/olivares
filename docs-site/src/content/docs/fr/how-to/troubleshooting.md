@@ -161,6 +161,8 @@ la clé de son `--next-key-file`), ou remettez la `secret-store.key` sous laquel
 Pour un store que `olivares serve` reçoit seulement par `--dsn`, passez à doctor les
 mêmes `--engine` et `--dsn` (aussi en référence `file:` ou `env:`) ; sans eux, doctor ne
 peut pas nommer ce store et indique `unknown`.
+Sur une installation par paquet, doctor prend la clé et le store que vous n'indiquez pas
+dans la configuration du service, `/etc/olivares/olivares.env`.
 
 Si la clé du store est perdue pour de bon (aucun nœud ne l'a et aucune sauvegarde ne la
 contient), lancez, moteur arrêté,

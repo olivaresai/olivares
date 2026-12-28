@@ -260,6 +260,8 @@ The check is required once there is a key to compare.
 For a store `olivares serve` is given only by `--dsn`, pass doctor the same
 `--engine` and `--dsn` (a `file:` or `env:` reference too); without them doctor
 cannot name that store and reports `unknown`.
+On a package install, doctor takes the key and the store that you do not name from the
+service's configuration, `/etc/olivares/olivares.env`.
 
 When the store's key is lost for good (no node has it and no backup holds it), run
 `olivares keys reset-store --confirm-lost-key --actor <who> --reason <why>` with the

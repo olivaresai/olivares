@@ -115,6 +115,8 @@ required。引擎打印的修复字符串包括
 
 对于 `olivares serve` 仅通过 `--dsn` 获得的存储，请给 doctor 传入相同的 `--engine` 和
 `--dsn`（也可以是 `file:` 或 `env:` 引用）；否则 doctor 无法确定该存储，并报告 `unknown`。
+通过软件包安装时，对于您未指定的密钥和存储，doctor 会从服务的配置
+`/etc/olivares/olivares.env` 中读取。
 
 如果存储的密钥已彻底丢失（没有节点持有，也没有备份包含它），请在引擎停止时运行
 `olivares keys reset-store --confirm-lost-key --actor <执行者> --reason <原因>`。它在一个事务中

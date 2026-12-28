@@ -333,6 +333,13 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 			return rerr
 		}
 		sqliteTarget = resolved
+		if admission == nil { // a boot's admission took it before it loaded or made a key
+			release, serr := lockSQLiteSetup(ctx, sqliteTarget)
+			if serr != nil {
+				return serr
+			}
+			b.releaseSetup = release
+		}
 		localFence, localReq, lerr := acquireLocalPublicationFence(sqliteTarget, admission)
 		if lerr != nil {
 			return lerr

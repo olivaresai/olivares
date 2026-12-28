@@ -3278,7 +3278,7 @@ olivares doctor
 | `--check-updates` | `bool` | `false` | also run the signed channel check (network; may record fresh CRL observations) |
 | `--config` | `string` | none | service env file (default follows --mode) |
 | `--data-dir` | `string` | none | service data directory (default $OLIVARES_DATA_DIR, else follows --mode) |
-| `--dsn` | `string` | none | store DSN, as serve is given it (a file:&lt;path&gt; or env:&lt;VAR&gt; reference too); default the store the data directory records |
+| `--dsn` | `string` | none | store DSN, as serve is given it (a file:&lt;path&gt; or env:&lt;VAR&gt; reference too); default the store of the service, else the one the data directory records |
 | `--engine` | `string` | `sqlite` | store engine, as serve is given it: sqlite or postgres |
 | `--init` | `string` | `auto` | init adapter: auto \| systemd \| openrc \| launchd |
 | `--mode` | `string` | `auto` | service scope: auto \| user \| system (auto: system as root, else this account's installation or the host's only one) |

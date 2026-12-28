@@ -156,6 +156,8 @@ hecha con ella la contiene). La comprobación es obligatoria en cuanto hay una c
 Para un store que `olivares serve` recibe solo con `--dsn`, pase a doctor los mismos
 `--engine` y `--dsn` (también como referencia `file:` o `env:`); sin ellos doctor no
 puede nombrar ese store e informa `unknown`.
+En una instalación con paquete, doctor toma la clave y el store que usted no indique de
+la configuración del servicio, `/etc/olivares/olivares.env`.
 
 Si la clave del store se ha perdido para siempre (ningún nodo la tiene y ninguna copia de
 seguridad la guarda), ejecute con el motor detenido

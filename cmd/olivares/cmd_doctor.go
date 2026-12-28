@@ -440,7 +440,7 @@ func newDoctorCmd() *cobra.Command {
 	f.BoolVar(&o.checkUpdates, "check-updates", false, "also run the signed channel check (network; may record fresh CRL observations)")
 	f.BoolVar(&o.airgapCheck, "airgap", false, "verify air-gap zero-egress posture (fail-closed mode, allowlist syntax, offline repos)")
 	f.StringVar(&o.engine, "engine", "sqlite", "store engine, as serve is given it: sqlite or postgres")
-	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store the data directory records")
+	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store of the service, else the one the data directory records")
 	_ = cmd.RegisterFlagCompletionFunc("engine", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"sqlite", "postgres"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -563,7 +563,11 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(store)
 	if deps.storeKey != nil {
 		keyCtx, cancel := context.WithTimeout(ctx, o.timeout)
-		add(deps.storeKey(keyCtx, o.dataDir, o.engine, o.dsn, deps.getenv))
+		engine := o.engine
+		if !o.engineExplicit && o.dsn == "" {
+			engine = "" // the flag's default names no store
+		}
+		add(deps.storeKey(keyCtx, o.dataDir, engine, o.dsn, deps.getenv))
 		cancel()
 	}
 	if deps.sealerKeys != nil {

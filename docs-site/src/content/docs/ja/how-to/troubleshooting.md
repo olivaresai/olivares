@@ -150,6 +150,8 @@ installation without printing secrets
 `olivares serve` に `--dsn` だけで渡しているストアでは、doctor にも同じ `--engine` と
 `--dsn`（`file:` や `env:` の参照も可）を渡してください。渡さないと doctor はそのストアを
 特定できず `unknown` と報告します。
+パッケージでインストールした場合、指定していないキーとストアは、サービスの設定
+`/etc/olivares/olivares.env` から読み取ります。
 
 ストアのキーが完全に失われた場合（どのノードも持たず、どのバックアップにも含まれない）、
 エンジンを停止したうえで
