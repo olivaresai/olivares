@@ -28,6 +28,7 @@ done
 scratch="$(mktemp -d "${TMPDIR:-}/dist24-06.XXXXXX")"
 runner_like_tmp=""
 unicode_tmp=""
+bucket_server=""
 # The renderer and the verifier place a gpg home in TMPDIR, and gpg-agent's socket path must
 # fit sun_path (108 bytes). A caller's TMPDIR may be long, so both run with a short one, and the
 # test keys (whose gpg homes are <key dir>/gnupg) are made there too: under a runner's TMPDIR
@@ -37,6 +38,11 @@ short_tmp="$(mktemp -d /tmp/g.XXXXXX)" || {
 	exit 2
 }
 cleanup() {
+	if [[ -n "$bucket_server" ]]; then
+		kill "$bucket_server" 2>/dev/null || true
+		wait "$bucket_server" 2>/dev/null || true
+		bucket_server=""
+	fi
 	case "$short_tmp" in
 	/tmp/g.*)
 		gpgconf --kill all >/dev/null 2>&1 || true
@@ -859,6 +865,7 @@ Debug::NoLocking "true";
 APT::Architecture "amd64";
 APT::Architectures "amd64";
 Acquire::Languages "none";
+Acquire::http::Proxy::127.0.0.1 "DIRECT";
 APT::Sandbox::User "";
 CONF
 }
@@ -1039,6 +1046,22 @@ publish_release_2() {
 		--tree "$scratch/r2/release-2" --staging-id run-42-attempt-1 \
 		--test-install-pins-script "$scratch/r2/install-pins.sh" "$@"
 }
+# serve_bucket: the hosts read the bucket over HTTP, as they read https://packages.olivares.ai. apt 3 does not use the
+# by-hash indexes of a file: origin: it reads the plain names there, which belong to two releases during a publication.
+serve_bucket() {
+	local _
+	python3 -I -u -m http.server --bind 127.0.0.1 --directory "$bucket" 0 >"$scratch/bucket-http.out" 2>"$scratch/bucket-http.log" &
+	bucket_server=$!
+	for _ in {1..100}; do
+		bucket_origin="$(sed -nE 's#^Serving HTTP on 127\.0\.0\.1 port ([0-9]+) .*#http://127.0.0.1:\1#p' "$scratch/bucket-http.out")"
+		[[ -z "$bucket_origin" ]] || return 0
+		kill -0 "$bucket_server" 2>/dev/null || break
+		sleep 0.1
+	done
+	printf '%s\n' 'test-package-repositories: COULD NOT CHECK — the loopback HTTP server of the bucket did not start' >&2
+	sed -n '1,20p' "$scratch/bucket-http.log" >&2
+	exit 2
+}
 # bucket_hosts_get STATE VERSION: a new host and the one that held release 1 before the run, on both channels.
 bucket_hosts_get() {
 	local state="$1" want="$2" channel age host
@@ -1053,7 +1076,8 @@ bucket_hosts_get() {
 		done
 	done
 }
-sed "s#file://$served#file://$bucket#" "$served/olivares.sources" >"$scratch/bucket-stable.sources"
+serve_bucket
+sed "s#file://$served#$bucket_origin#" "$served/olivares.sources" >"$scratch/bucket-stable.sources"
 sed -e 's#/stable/apt#/security/apt#' -e 's/^Suites: stable$/Suites: security/' "$scratch/bucket-stable.sources" >"$scratch/bucket-security.sources"
 for channel in stable security; do apt_host "$scratch/bucket-old-$channel" "$scratch/bucket-$channel.sources" 1.9.0; done
 bucket_hosts_get before 1.9.0

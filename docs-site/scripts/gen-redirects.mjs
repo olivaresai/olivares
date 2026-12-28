@@ -161,6 +161,12 @@ if (fromContent) {
     console.error('gen-redirects: no content pages in src/content/docs')
     process.exit(2)
   }
+  // The build serves every page in every language: a page without a translation shows the English
+  // text at that language's address. Those addresses exist, so they take no rule.
+  for (const url of [...pages]) {
+    const { loc, slug } = split(url)
+    if (!loc) for (const l of PUBLISHED_LOCALES) pages.add(urlOf(l, '', slug))
+  }
 } else {
   for await (const f of walk(DIST)) {
     if (f.endsWith('/index.html')) pages.add(f.slice(DIST.length, -'index.html'.length))
