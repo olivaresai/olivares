@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// The boot splash, while the shell waits for the sign-in and the engine's tool table: the
-// frame of the shell it opens, the brand mark and one status line, never a spinner. A load
-// faster than 300 ms shows only the frame's color, so nothing blinks away.
+// The boot splash, while the shell waits for the sign-in: the frame of the shell it opens,
+// the brand mark and one status line, never a spinner. A load faster than 300 ms shows only
+// the frame's color, so nothing blinks away.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'

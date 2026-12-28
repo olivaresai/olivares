@@ -17,6 +17,7 @@ import {
   engineToolsQuery,
 } from '@/lib/api/sessions/api'
 import { boundaryEpochFor } from '@/lib/api/sessions/auth-boundary'
+import { EngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Navigate,
@@ -60,8 +61,8 @@ import { useRouteFocus } from './use-route-focus'
  * the frame's color, never a mark that blinks away (the console's loading rule). */
 const SPLASH_DELAY_MS = 300
 
-/** The wait for the sign-in and the engine's tool table: the shell's frame, then the brand
- * mark and one status line. Nothing moves, so there is nothing for reduced motion to stop;
+/** The wait for the sign-in and the person's one organization: the shell's frame, then the
+ * brand mark and one status line. Nothing moves, so there is nothing for reduced motion to stop;
  * `aria-busy` marks the wait for whoever waits on the console to settle. */
 function Splash() {
   const { t } = useTranslation('common')
@@ -213,20 +214,19 @@ function TenantShell() {
   // to choose it first, asks for nothing on the way.
   const answered =
     status === 'authenticated' && !principal?.password_change_required
-  // The engine's tool table (engine-tools.ts), read before the shell paints: every tool
-  // name, list and binding rule below answers from it. The splash waits while the answer
-  // is coming (an organization is chosen, or about to be: one membership); a failed read
-  // paints, and the status bar says so with Retry.
+  // The engine's tool table (engine-tools.ts): every tool name, list and binding rule below
+  // answers from it. The shell does not wait for it, since the server checks each installed
+  // release before it answers: what needs a tool fills in when the table is here
+  // (EngineToolsComing); a failed read is said in the status bar, with Retry.
   const tools = useQuery(engineToolsQuery(answered ? activeTenant : null))
-  const toolsComing =
-    status === 'authenticated' &&
-    !tools.data &&
-    (tools.fetchStatus === 'fetching' || (!activeTenant && grants.length === 1))
+  // The person's one organization is about to be chosen (AuthProvider).
+  const organizationComing =
+    status === 'authenticated' && !activeTenant && grants.length === 1
   // The frame is a function of the ROUTE, resolved here and not declared by each view:
   // how the viewport is divided is the shell's decision (page-frames.tsx).
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  // Start the /sessions initial reads in parallel with the engine's tool table so the
-  // sessions view paints its interactive controls without a second serial round trip.
+  // Start the /sessions initial reads while the view's own code loads, so the sessions view
+  // paints its interactive controls without a second serial round trip.
   useEffect(() => {
     if (
       !answered ||
@@ -288,69 +288,72 @@ function TenantShell() {
   // The engine answers nothing else until the person chooses their own password.
   if (principal?.password_change_required)
     return <Navigate to="/choose-password" replace />
-  if (status === 'loading' || signInRoute || toolsComing) return <Splash />
+  if (status === 'loading' || signInRoute || organizationComing)
+    return <Splash />
 
   return (
-    <PersonalNavigationProvider engineFavorites={engineFavorites}>
-      <EngineOfflineProvider>
-        <SessionNotifications />
-        {/* One read of the accounts: every list that names a session wears its account
-            (dot and short label) from it, and so does the New session picker's host. */}
-        <AccountMarksProvider>
-          <PreferencesSync>
-            <PaneWidthsSync />
-            <SidePanelProvider>
-              <TopbarSearchProvider>
-                <PageActionsProvider shell>
-                  <TitleGate>
-                    <AppFrame
-                      sidebar={<Sidebar />}
-                      notice={<EngineOfflineLine />}
-                      topbar={<Topbar />}
-                      statusBar={<StatusBar />}
-                      overlays={
-                        <>
-                          <NavigationDrawer
-                            open={drawer}
-                            onOpenChange={setDrawer}
-                            returnFocus={more}
-                          />
-                          <PhoneNavigation
-                            onMore={() => setDrawer(true)}
-                            moreRef={more}
-                          />
-                          <CommandMenuHost />
-                          {AskPanel ? <AskPanel /> : null}
-                          <GlobalShortcuts />
-                          <NewSessionHost />
-                        </>
-                      }
-                    >
-                      <LicenseExpiryNotice />
-                      <StoredControlsNotice />
-                      {/* No active tenant ⇒ the routed view is never mounted, so it cannot
-                  fire the tenant-scoped reads the engine would answer with 400
-                  "tenant required". See TenantGate. */}
-                      {/* One host per page for the verb a TABBED screen declares from
-                  inside its active tab. It wraps the routed content, so the header and
-                  the tab that fills its primary-action slot share it. */}
-                      <RouteFrame pathname={pathname}>
-                        <TenantGate>
-                          <ShellSuspense>
-                            <Outlet />
-                            <BusinessRows />
-                          </ShellSuspense>
-                          <SettingsVisit />
-                        </TenantGate>
-                      </RouteFrame>
-                    </AppFrame>
-                  </TitleGate>
-                </PageActionsProvider>
-              </TopbarSearchProvider>
-            </SidePanelProvider>
-          </PreferencesSync>
-        </AccountMarksProvider>
-      </EngineOfflineProvider>
-    </PersonalNavigationProvider>
+    <EngineToolsComing.Provider value={tools.isLoading}>
+      <PersonalNavigationProvider engineFavorites={engineFavorites}>
+        <EngineOfflineProvider>
+          <SessionNotifications />
+          {/* One read of the accounts: every list that names a session wears its account
+              (dot and short label) from it, and so does the New session picker's host. */}
+          <AccountMarksProvider>
+            <PreferencesSync>
+              <PaneWidthsSync />
+              <SidePanelProvider>
+                <TopbarSearchProvider>
+                  <PageActionsProvider shell>
+                    <TitleGate>
+                      <AppFrame
+                        sidebar={<Sidebar />}
+                        notice={<EngineOfflineLine />}
+                        topbar={<Topbar />}
+                        statusBar={<StatusBar />}
+                        overlays={
+                          <>
+                            <NavigationDrawer
+                              open={drawer}
+                              onOpenChange={setDrawer}
+                              returnFocus={more}
+                            />
+                            <PhoneNavigation
+                              onMore={() => setDrawer(true)}
+                              moreRef={more}
+                            />
+                            <CommandMenuHost />
+                            {AskPanel ? <AskPanel /> : null}
+                            <GlobalShortcuts />
+                            <NewSessionHost />
+                          </>
+                        }
+                      >
+                        <LicenseExpiryNotice />
+                        <StoredControlsNotice />
+                        {/* No active tenant ⇒ the routed view is never mounted, so it cannot
+                    fire the tenant-scoped reads the engine would answer with 400
+                    "tenant required". See TenantGate. */}
+                        {/* One host per page for the verb a TABBED screen declares from
+                    inside its active tab. It wraps the routed content, so the header and
+                    the tab that fills its primary-action slot share it. */}
+                        <RouteFrame pathname={pathname}>
+                          <TenantGate>
+                            <ShellSuspense>
+                              <Outlet />
+                              <BusinessRows />
+                            </ShellSuspense>
+                            <SettingsVisit />
+                          </TenantGate>
+                        </RouteFrame>
+                      </AppFrame>
+                    </TitleGate>
+                  </PageActionsProvider>
+                </TopbarSearchProvider>
+              </SidePanelProvider>
+            </PreferencesSync>
+          </AccountMarksProvider>
+        </EngineOfflineProvider>
+      </PersonalNavigationProvider>
+    </EngineToolsComing.Provider>
   )
 }

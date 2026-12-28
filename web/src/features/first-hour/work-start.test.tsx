@@ -7,8 +7,9 @@
 // signs in a tool; anyone else is told who gets it ready.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderWithProviders } from '@/test/intel'
+import { createTestQueryClient, renderWithProviders } from '@/test/intel'
 
 const auth = vi.hoisted(() => ({ superadmin: true }))
 // Every right but opening AI tools (sessions:account:read): the composer's note then
@@ -44,8 +45,11 @@ import { http } from '@/lib/api'
 import { NetworkError } from '@/lib/api/errors'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { useTenantStore } from '@/stores/tenant'
+import engineTools from '@/features/agentops/engine-tools.fixture.json'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
+import { EngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { NewSessionDialog, WorkStart } from './first-hour'
-import { sessionTools } from './api'
+import { firstHourKeys, sessionTools } from './api'
 import { readinessOf } from './readiness.fixture'
 
 const INSTALL_SENTENCE =
@@ -446,6 +450,72 @@ describe('what a new server still needs', () => {
     expect(
       screen.queryByRole('list', { name: 'Before the first session' }),
     ).toBeNull()
+  })
+})
+
+// The shell paints before the engine's tool table is here (engine-tools-coming.ts), and the
+// readiness answer can come first: every list of tools is then empty, and an empty list
+// says «no tool» only once the table has been read.
+describe("while the engine's tool table is on its way", () => {
+  const NO_TOOL = 'Install and sign in a tool first.'
+  const at = (coming: boolean, view: ReactElement) => (
+    <EngineToolsComing.Provider value={coming}>
+      {view}
+    </EngineToolsComing.Provider>
+  )
+  // The readiness answer is held from the first render, the table is not.
+  const answered = (answers: Parameters<typeof readinessOf>[0]) => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(
+      firstHourKeys.readiness('tnt-a'),
+      readinessOf(answers),
+    )
+    setEngineTools([])
+    return { queryClient }
+  }
+
+  it('the first screen loads its composer and names no missing tool, then fills in', async () => {
+    const { rerender } = renderWithProviders(
+      at(true, <WorkStart />),
+      answered({ claude: 'own_login' }),
+    )
+    expect(
+      screen.getByRole('heading', { name: 'What should we work on?' }),
+    ).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+    expect(screen.queryByText(NO_TOOL)).toBeNull()
+    expect(screen.queryByText(INSTALL_SENTENCE)).toBeNull()
+    expect(screen.queryByTestId('tool-claude')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+
+    setEngineTools(engineTools.tools)
+    rerender(at(false, <WorkStart />))
+    expect(
+      await screen.findByRole('button', { name: 'Start session' }),
+    ).toBeVisible()
+    expect(screen.queryByText(NO_TOOL)).toBeNull()
+  })
+
+  it('says that no tool is ready once the table is here and none is', async () => {
+    const { rerender } = renderWithProviders(
+      at(true, <WorkStart />),
+      answered({}),
+    )
+    expect(screen.queryByTestId('tool-claude')).toBeNull()
+
+    setEngineTools(engineTools.tools)
+    rerender(at(false, <WorkStart />))
+    expect(await screen.findByTestId('tool-claude')).toBeVisible()
+  })
+
+  it('the New session dialog loads, and offers no tool to install', async () => {
+    renderWithProviders(
+      at(true, <NewSessionDialog open onOpenChange={() => {}} />),
+      answered({ claude: 'own_login' }),
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…')
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+    expect(screen.queryByText(NO_TOOL)).toBeNull()
   })
 })
 

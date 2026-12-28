@@ -75,6 +75,7 @@ import {
   toolName as nameOf,
   toolOffered,
 } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { toolFacts } from './inventory'
 import './i18n'
 
@@ -121,6 +122,7 @@ function Tools({ epoch }: { epoch: number }) {
   // Whether the release a new session of each tool runs is one this release supports: the
   // engine's tool table, the shell's own read, asked again when an install ends.
   const engineTools = useQuery(engineToolsQuery(activeTenant))
+  const toolsComing = useEngineToolsComing()
   const pins = useQuery({
     queryKey: [...scope, 'pins', tenant],
     queryFn: ({ signal }) => agentToolsApi.pins(tenant!, signal),
@@ -294,11 +296,13 @@ function Tools({ epoch }: { epoch: number }) {
   }, [])
   const snaps = providers.data?.providers ?? []
   const facts = toolFacts(inventory.data, snaps)
-  // A cold background read omits unchecked tools: absence is not an answer yet.
+  // A cold background read omits unchecked tools: absence is not an answer yet. Nor is a
+  // tool offered before the engine's tool table says that this release still offers it.
   const pinnedDrivers = new Set(pins.data?.pins.map((p) => p.driver))
   const missing = facts.filter(
     (f) =>
       !f.installed &&
+      !toolsComing &&
       toolOffered(f.driver) &&
       !pinnedDrivers.has(f.driver) &&
       (f.snapshots.length > 0 ||
@@ -747,7 +751,8 @@ function Tools({ epoch }: { epoch: number }) {
           )}
         </>
       ) : null}
-      {addingTo ? (
+      {/* Its name and its way in start from what the engine's tool table says of the tool. */}
+      {addingTo && !toolsComing ? (
         <Suspense fallback={null}>
           <AddProfile
             driver={addingTo}

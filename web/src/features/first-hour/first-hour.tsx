@@ -101,6 +101,7 @@ import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { isRefusal } from '@/lib/api/query'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import type { RequestOptions } from '@/lib/api/client'
 import { START_SESSION_TEXT, useKeptForm } from '@/lib/kept-text'
 import { chordHint, resolveBinding } from '@/lib/keybindings/model'
@@ -276,14 +277,17 @@ function KeyOrLocalModel({ className }: { className?: string }) {
  * system administrator may ask (the engine answers anyone else 403), so the
  * console does not ask for anyone else (WEB on 09b: two 403s per Home load). A
  * tool with no sign-in of its own (Qwen Code, Mistral Vibe, GLM Agent) is not
- * asked: the route refuses it (400) on every load of AI tools. */
+ * asked: the route refuses it (400) on every load of AI tools. Which tools have one is
+ * the engine's tool table's to say, so nothing is asked before it is here. */
 export function useToolStatus(driver: SignInTool, enabled = true) {
   const tenant = useTenantStore((s) => s.activeTenant)
+  const toolsComing = useEngineToolsComing()
   const { isSuperadmin } = useAuth()
   return useQuery({
     queryKey: firstHourKeys.signIn(tenant, driver),
     queryFn: ({ signal }) => signInApi.status(driver, tenant, signal),
-    enabled: isSuperadmin && enabled && toolSignsIn(driver) !== false,
+    enabled:
+      isSuperadmin && enabled && !toolsComing && toolSignsIn(driver) !== false,
     refetchInterval: (query) =>
       isUnsettled(query.state.data) ? SIGNING_IN_POLL_MS : false,
   })
@@ -304,6 +308,7 @@ export function useToolReadiness(driver: string): ToolReadinessDTO | undefined {
  * not ready carries the engine's own sentence. */
 export function useReadyTools(enabled = true) {
   const answer = useToolsReadiness(enabled)
+  const toolsComing = useEngineToolsComing()
   const { t } = useTranslation('firstHour')
   const of = (driver: SessionTool) =>
     answer.data?.tools.find((tool) => tool.driver === driver)
@@ -341,14 +346,15 @@ export function useReadyTools(enabled = true) {
   }
   // Only the FIRST answer is waited for: a refetch keeps the shown answer, and a failed
   // first read asked again at a mount stays failed, not loading (09 IP journey: waiting
-  // on every refetch unmounted the form in a loop of about 1,700 GET resolve).
+  // on every refetch unmounted the form in a loop of about 1,700 GET resolve). The lists
+  // above are empty until the engine's tool table is here: that is not «no tool» either.
   return {
     ready,
     installed,
     reported,
     refusal,
     boundKey,
-    isLoading: answer.isPending && !answer.isFetched,
+    isLoading: toolsComing || (answer.isPending && !answer.isFetched),
   }
 }
 

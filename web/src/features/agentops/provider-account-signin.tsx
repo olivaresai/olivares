@@ -23,6 +23,7 @@ import { useStepUpOwner } from '@/stores/step-up'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { toolName } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { type InstallToolAction, useInstallTool } from './install-tool'
 
@@ -76,6 +77,9 @@ export function useAccountSignInStatus(
   const boundary = useAuthBoundary()
   // Refetching status must not retire the active login's owner.
   const captureStatusOwner = useStepUpOwner()
+  // The caller asks for a tool that signs in, which the engine's tool table says: before it
+  // is here a tool that runs on a key alone would be asked too, and refused (400).
+  const toolsComing = useEngineToolsComing()
   const driver = account.driver as SignInTool
   return useQuery({
     queryKey: [
@@ -102,7 +106,7 @@ export function useAccountSignInStatus(
         owner.retire()
       }
     },
-    enabled,
+    enabled: enabled && !toolsComing,
     gcTime: 0,
     retry: false,
     refetchInterval: (query) =>

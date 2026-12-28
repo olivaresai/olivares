@@ -38,7 +38,10 @@ vi.mock('@/lib/api/sessions/api', async (original) => ({
   agentOpsApi: api,
 }))
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
-import { createTestQueryClient } from '@/test/intel'
+import engineTools from '@/features/agentops/engine-tools.fixture.json'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
+import { EngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
+import { createTestQueryClient, renderWithProviders } from '@/test/intel'
 import { ProviderBindDialog } from './provider-bind-dialog'
 const profile = {
   profile_ref: 'pp_codex',
@@ -281,6 +284,44 @@ it('offers a session on the key when no account runs on it yet, and no Engineer 
     open: true,
     draft: { tool: 'claude' },
   })
+})
+
+// Which accounts run on the key is the engine's tool table's to say, and the console paints
+// before the table is here (engine-tools-coming.ts).
+it("does not say that no account runs on the key before the engine's tool table is here", async () => {
+  setEngineTools([])
+  const view = (coming: boolean) => (
+    <EngineToolsComing.Provider value={coming}>
+      <ProviderBindDialog
+        record={{
+          default_model: null,
+          provider_ref: 'prv_local',
+          kind: 'ollama',
+          display_name: 'Ollama local',
+          state: 'active',
+        }}
+        open
+        onOpenChange={() => {}}
+      />
+    </EngineToolsComing.Provider>
+  )
+  const queryClient = createTestQueryClient()
+  const { rerender } = renderWithProviders(view(true), { queryClient })
+  await waitFor(() =>
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ predicate: (query) => query.state.status === 'success' }),
+    ).not.toHaveLength(0),
+  )
+  // Drawn with the accounts' answer in hand.
+  rerender(view(true))
+  expect(screen.queryByText(/^No account of a tool that runs on/)).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+
+  setEngineTools(engineTools.tools)
+  rerender(view(false))
+  expect(await screen.findByRole('combobox')).toBeVisible()
 })
 
 it('offers AI tools only where an account can be added there (Olivares AI Engineer)', async () => {

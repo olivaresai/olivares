@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { useProfileList } from '@/features/agent-tools/use-profiles'
 import { useModelChoices, modelLabel } from '@/features/agentops/model-choices'
 import '@/features/first-hour/i18n'
@@ -53,6 +54,7 @@ export function SessionDefaultsSettings() {
   // Settings opens for a person with no organization; these reads are tenant-scoped.
   const tools = useReadyTools(!!boundary.tenant)
   const list = useProfileList(!!boundary.tenant)
+  const toolsComing = useEngineToolsComing()
   const availableTools = sessionTools().filter(
     (d) =>
       tools.ready.includes(d) ||
@@ -170,7 +172,11 @@ export function SessionDefaultsSettings() {
                     </SelectItem>
                     {value && !items.some((item) => item.value === value) ? (
                       <SelectItem value={value}>
-                        {t('newSessions.unavailable')}
+                        {t(
+                          toolsComing
+                            ? 'common:states.loading'
+                            : 'newSessions.unavailable',
+                        )}
                       </SelectItem>
                     ) : null}
                     {items.map((item) => (

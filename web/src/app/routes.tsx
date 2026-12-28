@@ -27,6 +27,7 @@ import { MOVED_SECTIONS } from '@/features/settings/moved-sections'
 import { rememberComponentStack } from '@/lib/errors/report-boundary-error'
 import { LoginPage, permitsNow, startPath } from './pages/login'
 import { isSsoRefusal, type SsoRefusal } from './pages/login-sso-refusal'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { useAuth } from '@/lib/auth/context'
 import { NotFoundInShell, NotFoundPage } from './pages/not-found'
 import { RouteErrorPage } from './pages/route-error'
@@ -240,6 +241,15 @@ const appRoute = createRoute({
   onCatch: rememberComponentStack,
 })
 
+function SettingsAtAddress() {
+  useEngineToolsComing() // as ViewAtAddress
+  return (
+    <Suspense fallback={<ViewLoading />}>
+      <SettingsPage />
+    </Suspense>
+  )
+}
+
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
@@ -253,11 +263,7 @@ const settingsRoute = createRoute({
         : undefined
     if (to) throw redirect({ to, search: rest, hash: true, replace: true })
   },
-  component: () => (
-    <Suspense fallback={<ViewLoading />}>
-      <SettingsPage />
-    </Suspense>
-  ),
+  component: SettingsAtAddress,
   errorComponent: ViewError,
   onCatch: rememberComponentStack,
 })
@@ -307,6 +313,9 @@ const unknownRoute = createRoute({
  * open at the edition held here, the page that yields its address to it, under that page's
  * own gate (useStandIn). */
 function ViewAtAddress({ view }: { view: FeatureView }) {
+  // The router does not draw a page again with the shell: a page drawn before the engine's
+  // tool table was here takes the tools' names from this read when it arrives.
+  useEngineToolsComing()
   const shown = useStandIn()(view) ?? view
   return (
     <RequirePermissionGate key={shown.id} view={shown}>

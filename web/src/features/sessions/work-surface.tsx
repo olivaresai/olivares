@@ -77,6 +77,7 @@ import {
   type WorkPane,
 } from './session-address'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { SessionContextPane } from './session-context-pane'
 import { useSessionMenu, useSessionVerbsInPalette } from './session-menu'
 import { isPinnable, isPinned, preferenceStorageKey } from './session-pins'
@@ -673,7 +674,14 @@ export function WorkSurface({
     person: null,
   })
   const statusWord = useStatusWord()
-  const facetChoices = useMemo(() => facetOptions(sessions), [sessions])
+  // The tool chips and the names the field searches say the tool by its name, which is the
+  // engine's tool table's: both are worked out again when it arrives.
+  const toolsComing = useEngineToolsComing()
+  const facetChoices = useMemo(
+    () => facetOptions(sessions),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toolName reads the table that toolsComing says is here
+    [sessions, toolsComing],
+  )
   const facetState =
     chosen.state && facetChoices.states.includes(chosen.state)
       ? chosen.state
@@ -745,7 +753,9 @@ export function WorkSurface({
       t('untitled'),
       workspaceNames,
     )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toolName reads the table that toolsComing says is here
   }, [
+    toolsComing,
     show,
     folder,
     sessions,

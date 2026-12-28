@@ -5,8 +5,9 @@
 // The tools this engine knows, as its own driver table says (GET /v1/m/sessions/tools,
 // core/driverfacts; read by engineToolsQuery in ./api). The console names, offers and binds tools from that answer and keeps
 // no list of its own, so a new tool row needs no console change. The shell reads it once
-// before it paints (AppLayout), so every reader below answers from that read; a failed
-// read is said in the status bar, with Retry.
+// (AppLayout) and paints without waiting for it: until it is here a tool is named by its key
+// and none is listed, and ./engine-tools-coming says so. A failed read is said in the status
+// bar, with Retry.
 
 import type { paths } from '@/lib/api/openapi.gen'
 

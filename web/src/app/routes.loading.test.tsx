@@ -36,30 +36,38 @@ vi.mock('@/lib/auth/context', () => ({
   }),
 }))
 
-vi.mock('@/features/registry', () => ({
-  FEATURE_VIEWS: [
-    {
-      id: 'audit',
-      path: '/audit',
-      navigation: {
-        kind: 'feature',
-        areaId: 'observation',
-        sectionId: 'audit-recordings',
+vi.mock('@/features/registry', async () => {
+  const { toolName } = await import('@/lib/api/sessions/engine-tools')
+  return {
+    FEATURE_VIEWS: [
+      {
+        id: 'audit',
+        path: '/audit',
+        navigation: {
+          kind: 'feature',
+          areaId: 'observation',
+          sectionId: 'audit-recordings',
+        },
+        permission: 'audit:read',
+        element: () => (
+          <>
+            <p>Protected audit screen</p>
+            <p>Run by {toolName('hermes')}</p>
+          </>
+        ),
       },
-      permission: 'audit:read',
-      element: () => <p>Protected audit screen</p>,
-    },
-  ],
-  NAV_AREAS: [],
-  ROUTE_ALIASES: [],
-  TAB_ALIASES: [],
-  // A console without the Cost view. The shell's edition slots (features/edition-slots.ts)
-  // load the folders this tree holds, and one of them reaches the keybinding table, which
-  // reads this export when it loads.
-  COST_VIEW: undefined,
-  // No view yields its address here; the navigation model reads this when it loads.
-  YIELDED_VIEWS: new Map(),
-}))
+    ],
+    NAV_AREAS: [],
+    ROUTE_ALIASES: [],
+    TAB_ALIASES: [],
+    // A console without the Cost view. The shell's edition slots (features/edition-slots.ts)
+    // load the folders this tree holds, and one of them reaches the keybinding table, which
+    // reads this export when it loads.
+    COST_VIEW: undefined,
+    // No view yields its address here; the navigation model reads this when it loads.
+    YIELDED_VIEWS: new Map(),
+  }
+})
 vi.mock('@/features/anonymous-registry', () => ({ ANONYMOUS_VIEWS: [] }))
 vi.mock('./pages/login', () => ({ LoginPage: () => <p>Login screen</p> }))
 vi.mock('./pages/setup', () => ({ SetupPage: () => <p>Setup screen</p> }))
@@ -113,6 +121,9 @@ vi.mock('@/features/navigation/permitted-visit', () => ({
   PermittedVisit: () => null,
 }))
 
+import engineTools from '@/features/agentops/engine-tools.fixture.json'
+import { http } from '@/lib/api'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import { routeTree } from './routes'
 
 async function visit(path: string) {
@@ -204,6 +215,43 @@ it('retains the permission check on a protected deep link', async () => {
 it('opens protected content when authentication, tenant and permission allow it', async () => {
   await visit('/audit')
   expect(await screen.findByText('Protected audit screen')).toBeInTheDocument()
+})
+
+// The router keeps the page it drew (its Outlet is memoized), so the shell drawn again is
+// not enough: the page itself takes the names when the engine's tool table arrives.
+it("opens the page before the engine's tool table is here, and names its tools when it is", async () => {
+  setEngineTools([])
+  let answer!: (value: unknown) => void
+  const get = http.get
+  vi.spyOn(http, 'get').mockImplementation(((
+    path: string,
+    ...rest: unknown[]
+  ) =>
+    path === '/v1/m/sessions/tools'
+      ? new Promise((resolve) => (answer = resolve))
+      : (get as (...args: unknown[]) => unknown)(path, ...rest)) as never)
+  await visit('/audit')
+  const page = await screen.findByText('Protected audit screen')
+  expect(screen.getByText('Run by hermes')).toBeInTheDocument()
+  await act(async () =>
+    answer({
+      tools: [
+        ...engineTools.tools,
+        {
+          key: 'hermes',
+          name: 'Hermes Agent',
+          name_stem: 'hermes',
+          vendor: 'nous',
+          monogram: 'HA',
+          color: '#888892',
+          session: true,
+          bindings: [],
+        },
+      ],
+    }),
+  )
+  expect(await screen.findByText('Run by Hermes Agent')).toBeInTheDocument()
+  expect(screen.getByText('Protected audit screen')).toBe(page)
 })
 
 it('retains tenant admission after loading the shell', async () => {

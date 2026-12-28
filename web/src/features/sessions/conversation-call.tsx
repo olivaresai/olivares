@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import { toolName } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { useClock } from '@/features/shared/clock'
 import {
   formatDateTime,
@@ -154,6 +155,8 @@ export function ThoughtRow({
   driver?: string
 }) {
   const { t, i18n } = useTranslation('sessions')
+  // A thread draws a row again only when its item changes: the tool's name comes with this.
+  useEngineToolsComing()
   const { open, detailsProps, summaryProps } = useDetailsOpen(item.id)
   const state = item.thinkingState ?? 'full'
   const note =
