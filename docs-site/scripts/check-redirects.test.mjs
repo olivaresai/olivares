@@ -229,3 +229,45 @@ test('rejects a locale retired API source that falls through to the English spla
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stderr, /\/es\/reference\/api-beta\/operations\/v1mreportingreportstype\/ \(retired API\) should 301 to \/es\/reference\/modules\/overview\/, got 301 -> \/reference\/api-beta\/operations\/v1mreportingreportstype\//)
 })
+
+// The public export has no dist/ when it writes public/_redirects: gen-redirects.mjs reads the source pages there.
+test('a page without a translation gets no rule when the rules are written from the source pages', async (t) => {
+  const root = await mkdtemp(join(repo, '.redirects-test-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const put = async (path, content) => {
+    const target = join(root, 'docs-site', path)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, content)
+  }
+  const run = (name, ...args) => {
+    const r = spawnSync(process.execPath, [join(root, 'docs-site/scripts', name), ...args], { encoding: 'utf8', timeout: 10000 })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+  }
+  await put('scripts/gen-redirects.mjs', genScript)
+  await put('scripts/check-redirects.mjs', script)
+  await put('src/site-locales.mjs', locales)
+  const marker = (name) => genScript.match(new RegExp(`const ${name} = '([^']+)'`))[1]
+  await put('public/_redirects', [
+    ...exact, ...wExact, marker('BEGIN'), marker('END'), ...splats, ...wSplats, '',
+  ].join('\n'))
+
+  const translated = ['index', 'start/quickstart', 'explanation/index', 'explanation/open-core-and-licensing',
+    ...ALL_FALLBACK_TARGETS.filter((slug) => !isApiSlug(slug))]
+  const englishOnly = 'how-to/english-only'
+  for (const slug of [...translated, englishOnly]) {
+    const address = slug.replace(/(^|\/)index$/, '')
+    for (const loc of ALL_LOCS) {
+      // The site builds the page in every language, and only the source of the English one is there.
+      await put(['dist', loc, address, 'index.html'].filter(Boolean).join('/'), '<html></html>')
+      if (loc && slug === englishOnly) continue
+      await put(['src/content/docs', loc, `${slug}.md`].filter(Boolean).join('/'), '')
+    }
+  }
+  for (const slug of ALL_FALLBACK_TARGETS.filter(isApiSlug)) await put(`dist/${slug}/index.html`, '<html></html>')
+
+  run('gen-redirects.mjs', '--from-content')
+  const rules = await readFile(join(root, 'docs-site/public/_redirects'), 'utf8')
+  assert.deepEqual(rules.split('\n').filter((line) => line.includes('english-only')), [])
+  await put('dist/_redirects', rules)
+  run('check-redirects.mjs')
+})
