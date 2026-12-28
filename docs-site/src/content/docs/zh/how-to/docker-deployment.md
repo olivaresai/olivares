@@ -56,6 +56,7 @@ Olivares AI 运行在你自己的主机上，所以运行前先验证。签名�
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
@@ -81,6 +82,7 @@ cosign verify-attestation "$REF" --type spdxjson \
 capabilities 的方式运行：
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
 docker pull "docker.io/olivaresai/olivares:$tag" &&

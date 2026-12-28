@@ -65,6 +65,7 @@ même :
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
@@ -92,6 +93,7 @@ ci-dessous décide de l'exposition : il publie sur toutes les interfaces de l'h�
 avec toutes les capabilities retirées :
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
 docker pull "docker.io/olivaresai/olivares:$tag" &&

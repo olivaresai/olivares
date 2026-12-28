@@ -52,9 +52,10 @@ The OpenPGP repository key's fingerprint is `AE27B5B818C9BCFE485B4D8B155E5EC6550
 
 ## Docker
 
-<img src="../.github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine, `curl` and `cosign`:
+<img src="../.github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine, `curl` and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker pull docker.io/olivaresai/olivares:$tag &&
 img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
@@ -104,6 +105,7 @@ irm https://olivares.ai/olivares/install.ps1 | iex
 AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45, with its SELinux policy.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
@@ -124,6 +126,7 @@ On a running systemd host the package starts the service itself. On ARM servers,
 The `.rpm` file with `zypper`, with its SELinux policy.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
@@ -144,6 +147,7 @@ The release signs `checksums.txt`, not each `.rpm`, so `zypper` needs `--allow-u
 Debian, Ubuntu and their derivatives.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
@@ -163,6 +167,7 @@ On a running systemd host the package starts the service itself, and on Ubuntu 2
 `.pkg.tar.zst`.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.pkg.tar.zst" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
@@ -283,6 +288,7 @@ The other images are `olivares-appliance-server-gnome-amd64.iso`, `olivares-appl
 `.tar.gz` for Linux and macOS, amd64 and arm64.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.tar.gz" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \

@@ -18,7 +18,7 @@ Olivares AI emplea PostgreSQL para escala multitenant, seguridad a nivel de fila
 - **Modelo de roles de mínimo privilegio:**
   - `--dsn` (rol de aplicación, p. ej., `olivares_app`): debe ser `NOSUPERUSER NOBYPASSRLS`. El motor rechaza arrancar con un superusuario o un rol con `BYPASSRLS`.
   - `--owner-dsn` (separación opcional propietario/aplicación, p. ej., `olivares_owner`): debe ser `NOSUPERUSER NOBYPASSRLS`; es propietario de las tablas y ejecuta las migraciones DDL.
-  - `--admin-dsn` (rol administrativo multitenant opcional, p. ej., `olivares_admin`): debe ser `NOSUPERUSER BYPASSRLS`; se usa para respaldos DR, inventario de inquilinos y tareas multitenant.
+  - `--admin-dsn` (rol administrativo multitenant, p. ej., `olivares_admin`; Olivares AI Community lo necesita, o bien la rutina de inventario de inquilinos, para arrancar): debe ser `NOSUPERUSER BYPASSRLS`; se usa para respaldos DR, inventario de inquilinos y tareas multitenant.
 - **Referencias DSN seguras:** Pasa las DSN mediante `file:/etc/olivares/secrets/app.dsn` (`0600`) o `env:DATABASE_URL`, nunca como credenciales en texto claro en los argumentos del proceso.
 
 ## 1. Dimensionar los pools de conexiones de PostgreSQL
@@ -29,7 +29,7 @@ Cada nodo de Olivares AI abre más conexiones que las de su pool de aplicación.
 | --- | --- | --- | --- |
 | Pool de aplicación | `OLIVARES_DB_MAX_CONNS` (por defecto `20`) | Hasta `OLIVARES_DB_MAX_CONNS` | Lecturas y escrituras en ejecución aisladas por inquilino bajo RLS |
 | Bloqueo de líder HA | Sesión dedicada con keepalive | `1` conexión persistente | Mantiene el bloqueo consultivo de sesión `olivares.leader.v1` |
-| Pool administrativo multitenant | `--admin-dsn` (opcional) | Pool administrativo acotado | Inventario de inquilinos en segundo plano, volcados DR y trabajos multitenant |
+| Pool administrativo multitenant | `--admin-dsn` | Pool administrativo acotado | Inventario de inquilinos en segundo plano, volcados DR y trabajos multitenant |
 | Sesión de DDL / migración | `--owner-dsn` (o `--dsn` en modo de rol único) | Transitoria al arrancar o en `migrate apply` | Ejecuta migraciones expand-contract bajo bloqueo consultivo |
 | Bloqueo de coordinación DR | Sesión única dedicada | Transitoria durante `olivares dr` | Serializa copias y restauraciones sin competir con el pool de aplicación |
 
