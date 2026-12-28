@@ -215,6 +215,41 @@ func TestRefuseIsBeginsDecisionWithoutReadingTheDirectory(t *testing.T) {
 	}
 }
 
+// AccountOf is the account a Handover would give to, for a command that needs no Handover. Behind a link
+// at the data directory it is the account of the directory the link leads to.
+func TestAccountOfIsTheAccountOfTheDirectoryALinkLeadsTo(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "olivares")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(SetTestHost(Host{
+		AsRoot: func() bool { return true },
+		DirOwner: func(d string) (int, int, error) {
+			if d != dir {
+				return 0, 0, errors.New(d + " is not a directory")
+			}
+			return 64042, 64043, nil
+		},
+	}))
+	for _, at := range []string{dir, link} {
+		if uid, gid, ok, err := AccountOf(at); err != nil || !ok || uid != 64042 || gid != 64043 {
+			t.Errorf("AccountOf(%s) = %d:%d, %v, %v, want 64042:64043", at, uid, gid, ok, err)
+		}
+	}
+	if _, _, ok, err := AccountOf(filepath.Join(dir, "absent")); ok || err != nil {
+		t.Errorf("a data directory that does not exist: %v, %v, want nothing to give", ok, err)
+	}
+	restore := SetTestHost(Host{AsRoot: func() bool { return false }})
+	defer restore()
+	if _, _, ok, err := AccountOf(dir); ok || err != nil {
+		t.Errorf("an account other than root: %v, %v, want nothing to give", ok, err)
+	}
+}
+
 // A fresh Kubernetes persistent volume is root's: fsGroup gives the pod's group the right to
 // write in it, never its owner. The engine's account runs a command there (`dr restore` in a
 // pod hardened as the chart's), and what it writes is its own: nothing to give, no refusal.

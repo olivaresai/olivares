@@ -58,6 +58,11 @@ func TestDRParentMadeAndTreesSummaryCoverage(t *testing.T) {
 			want: "mode 0750 as the backup found it; its owner is the account the restore ran as",
 		},
 		{
+			name: "as recorded, the service account's",
+			m:    dr.TreeParentMade{Path: "/srv/e", Mode: 0o751, AsRecorded: true, OwnerGiven: true, OwnerMapped: true},
+			want: "mode 0751 as the backup found it, and the service account's here as it was there",
+		},
+		{
 			name: "elsewhere default",
 			m:    dr.TreeParentMade{Path: "/srv/c", Mode: 0o755, Elsewhere: true},
 			want: "default mode 0755 applied: the folder goes elsewhere than where the backup was taken",

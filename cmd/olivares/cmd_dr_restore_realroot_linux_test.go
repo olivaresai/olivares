@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/olivaresai/olivares/core/secure"
 )
 
@@ -31,7 +34,17 @@ const (
 	realRootRestoreDirEnv    = "OLIVARES_TEST_REAL_ROOT_DR_RESTORE_DIR"
 	realRootServiceAccountID = 64042
 	realRootServiceGroupID   = 64043
+	// The service account and a person's on the server the backup was taken on.
+	realRootSourceAccountID = 64099
+	realRootSourceGroupID   = 64089
+	realRootPersonID        = 64500
 )
+
+// realRootFolder is the registered folder outside the data directory, under the workspace the
+// data directory of the test lies in.
+func realRootFolder(dataDir string) string {
+	return filepath.Join(filepath.Dir(dataDir), "srv", "platform-api")
+}
 
 func init() {
 	switch os.Getenv(realRootRestoreStageEnv) {
@@ -69,6 +82,15 @@ func runRealRootServiceVerifyChild(dataDir string) int {
 		return 6
 	}
 	_ = st.Close()
+	// Positive check 3: the registered folder outside the data directory, mode 0770, opens, and
+	// its 0640 file, the service account's where the backup was taken, reads. The one an ACL
+	// opens to the account reads too.
+	for _, name := range []string{"plan.md", "persons.md"} {
+		if b, err := os.ReadFile(filepath.Join(realRootFolder(dataDir), name)); err != nil || string(b) != name {
+			fmt.Fprintf(os.Stderr, "the registered folder's %s as service user: %q, %v\n", name, b, err)
+			return 7
+		}
+	}
 	fmt.Println("SERVICE-ACCOUNT-READ-OK")
 	return 0
 }
@@ -214,6 +236,60 @@ func runRealRootDRRestoreSubtest(t *testing.T) {
 	})
 }
 
+// userReadACL is the access ACL rw-r-----, with an entry that lets uid read.
+func userReadACL(uid uint32) []byte {
+	const anyone = 0xffffffff
+	acl := binary.LittleEndian.AppendUint32(nil, 2)
+	for _, e := range [][3]uint32{{0x01, 6, anyone}, {0x02, 4, uid}, {0x04, 4, anyone}, {0x10, 4, anyone}, {0x20, 0, anyone}} {
+		acl = binary.LittleEndian.AppendUint16(acl, uint16(e[0]))
+		acl = binary.LittleEndian.AppendUint16(acl, uint16(e[1]))
+		acl = binary.LittleEndian.AppendUint32(acl, e[2])
+	}
+	return acl
+}
+
+// checkRegisteredFolderOwners checks the registered folder restored at dir: what the service
+// account owned where the backup was taken is this machine's service account's, a person's file
+// and modes are as they were, and the restore said what it gave: mapped files and folders.
+func checkRegisteredFolderOwners(t *testing.T, dir, out string, mapped int) {
+	t.Helper()
+	for name, want := range map[string]struct {
+		uid, gid uint32
+		mode     os.FileMode
+	}{
+		".":          {realRootServiceAccountID, realRootServiceGroupID, 0o770},
+		"plan.md":    {realRootServiceAccountID, realRootServiceGroupID, 0o640},
+		"persons.md": {realRootPersonID, realRootPersonID, 0o640},
+		// Another account's there, whose number is the service account's here: kept, and said.
+		"taken.md": {realRootServiceAccountID, realRootPersonID, 0o640},
+	} {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := info.Sys().(*syscall.Stat_t); st.Uid != want.uid || st.Gid != want.gid || info.Mode().Perm() != want.mode {
+			t.Errorf("the registered folder's %s is %d:%d %#o, want %d:%d %#o", name, st.Uid, st.Gid, info.Mode().Perm(), want.uid, want.gid, want.mode)
+		}
+	}
+	acl := make([]byte, 256)
+	n, err := unix.Getxattr(filepath.Join(dir, "persons.md"), "system.posix_acl_access", acl)
+	if err != nil || !bytes.Equal(acl[:n], userReadACL(realRootServiceAccountID)) {
+		t.Errorf("persons.md: ACL %x, %v, want its entry to name uid %d", acl[:max(n, 0)], err, realRootServiceAccountID)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("registered folders: %d files and folders (for example %s/", mapped, filepath.Dir(dir)),
+		") belonged to the service account (64099:64089) on the server the backup was taken on, and belong to it here (64042:64043);",
+		"WARNING: 1 files and folders",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the restore does not say %q:\n%s", want, out)
+		}
+	}
+	if taken := filepath.Join(dir, "taken.md"); !strings.HasSuffix(strings.TrimSpace(out), taken) {
+		t.Errorf("the last line of the restore is not %s, the file another account's number gives the service account:\n%s", taken, out)
+	}
+}
+
 func executeRealRootDRRestoreAssertions(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
@@ -249,6 +325,68 @@ func executeRealRootDRRestoreAssertions(t *testing.T) {
 		t.Fatalf("seed source activation manifest: %v", err)
 	}
 
+	// The server the backup is taken on: its service account has other numbers, and owns the data
+	// directory and a registered folder outside it, where a person has files too.
+	folder := realRootFolder(srcDir)
+	links := filepath.Join(filepath.Dir(folder), "links")
+	// A folder whose top is root's, with a file of the service account's.
+	roots := filepath.Join(filepath.Dir(folder), "roots")
+	for _, dir := range []string{folder, links, roots} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"plan.md", "persons.md", "taken.md"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(name), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(folder, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(srcDir, "tools", "claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registerFolder(t, srcDir, "platform-api", folder, "rw", nil)
+	registerFolder(t, srcDir, "links", links, "rw", nil)
+	registerFolder(t, srcDir, "roots", roots, "rw", nil)
+	if err := os.WriteFile(filepath.Join(roots, "mine.md"), []byte("mine"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(filepath.Join(roots, "mine.md"), realRootSourceAccountID, realRootSourceGroupID); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{srcDir, folder} {
+		if err := filepath.Walk(dir, func(p string, _ os.FileInfo, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			return os.Lchown(p, realRootSourceAccountID, realRootSourceGroupID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, uid := range map[string]int{"persons.md": realRootPersonID, "taken.md": realRootServiceAccountID} {
+		if err := os.Chown(filepath.Join(folder, name), uid, realRootPersonID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Another registered folder, with a link that leads outside it, to a file of root's the
+	// restore must not touch.
+	outside := filepath.Join(workRoot, "outside")
+	if err := os.WriteFile(outside, []byte("root's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(links, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Lchown(filepath.Join(links, "link"), realRootSourceAccountID, realRootSourceGroupID); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(filepath.Join(folder, "persons.md"), "system.posix_acl_access", userReadACL(realRootSourceAccountID), 0); err != nil {
+		t.Fatalf("give the service account an ACL entry on a person's file: %v", err)
+	}
+
 	bundlePath := filepath.Join(workRoot, "olivares-dr.drbundle")
 	passPath := filepath.Join(workRoot, "dr.pass")
 	if err := os.WriteFile(passPath, []byte("a strong DR passphrase\n"), 0o600); err != nil {
@@ -256,6 +394,11 @@ func executeRealRootDRRestoreAssertions(t *testing.T) {
 	}
 	if out, err := runDR(t, "backup", "--data-dir", srcDir, "--engine", "sqlite", "--out", bundlePath, "--passphrase-file", passPath); err != nil {
 		t.Fatalf("backup: %v\n%s", err, out)
+	}
+
+	// The server it is restored on has no such folder.
+	if err := os.RemoveAll(filepath.Dir(folder)); err != nil {
+		t.Fatal(err)
 	}
 
 	targetDir := filepath.Join(workRoot, "var-lib-olivares")
@@ -298,6 +441,61 @@ func executeRealRootDRRestoreAssertions(t *testing.T) {
 	out, err := runDR(t, e.howToRestore(t)...)
 	if err != nil {
 		t.Fatalf("real-root dr restore failed: %v\n%s", err, out)
+	}
+	checkRegisteredFolderOwners(t, folder, out, 4)
+	for path, want := range map[string]uint32{filepath.Join(links, "link"): realRootServiceAccountID, outside: 0} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := info.Sys().(*syscall.Stat_t); st.Uid != want {
+			t.Errorf("%s is uid %d's after the restore, want %d: the link changes owner and what it leads to does not", path, st.Uid, want)
+		}
+	}
+	if info, err := os.Lstat(outside); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the file a link of the bundle leads to: %v, %v, want mode 0600 as before", info, err)
+	}
+	// The same restore again finds every file with its owner, and says so of none. The file another
+	// account's number gives the service account still is so, and is named again.
+	out, err = runDR(t, e.howToRestore(t)...)
+	if err != nil {
+		t.Fatalf("the same restore again: %v\n%s", err, out)
+	}
+	if taken := filepath.Join(folder, "taken.md"); strings.Count(out, "WARNING: 1 files and folders") != 1 || !strings.HasSuffix(strings.TrimSpace(out), taken) {
+		t.Errorf("the second restore does not warn of %s once, last:\n%s", taken, out)
+	}
+	for _, not := range []string{"registered folders:", "service account (64099"} {
+		if strings.Contains(out, not) {
+			t.Errorf("the second restore says %q of owners it did not change:\n%s", not, out)
+		}
+	}
+	// The folder alone, beside it: the same owners.
+	elsewhere := filepath.Join(workRoot, "recovered")
+	out, err = runDR(t, "restore", "--in", bundlePath, "--data-dir", targetDir, "--passphrase-file", passPath,
+		"--folder", "platform-api", "--files-root", elsewhere)
+	if err != nil {
+		t.Fatalf("real-root dr restore --folder failed: %v\n%s", err, out)
+	}
+	checkRegisteredFolderOwners(t, filepath.Join(elsewhere, "folder-platform-api"), out, 2)
+	if n := strings.Count(out, "WARNING: 1 files and folders"); n != 1 {
+		t.Errorf("the restore of one folder warns %d times, want once:\n%s", n, out)
+	}
+	// A folder whose top is root's, recovered inside the data directory: only what the service
+	// account owned is given to it.
+	inside := filepath.Join(targetDir, "recovered")
+	out, err = runDR(t, "restore", "--in", bundlePath, "--data-dir", targetDir, "--passphrase-file", passPath,
+		"--folder", "roots", "--files-root", inside)
+	if err != nil {
+		t.Fatalf("real-root dr restore --folder into the data directory failed: %v\n%s", err, out)
+	}
+	for name, want := range map[string]uint32{".": 0, "mine.md": realRootServiceAccountID} {
+		info, err := os.Lstat(filepath.Join(inside, "folder-roots", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := info.Sys().(*syscall.Stat_t); st.Uid != want {
+			t.Errorf("the folder recovered inside the data directory: %s is uid %d's, want %d", name, st.Uid, want)
+		}
 	}
 
 	// Verify real kernel ownership and mode 0600 on enterprise-activation.json.

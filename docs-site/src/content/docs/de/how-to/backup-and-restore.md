@@ -300,10 +300,19 @@ root gehörte, behält seinen Eigentümer. Mit `--force` bleiben der vorherige S
 die Schlüssel als `*.pre-restore-*` neben den wiederhergestellten; entfernen Sie sie,
 sobald Sie zufrieden sind.
 
-Für registrierte Ordner außerhalb des Datenverzeichnisses gilt das nicht: Ihre Dateien
-behalten die Eigentümer- und Gruppennummern des ersten Servers. Hat `olivares` auf
+In registrierten Ordnern außerhalb des Datenverzeichnisses gehen die Dateien, die auf dem
+ersten Server `olivares` gehörten, an `olivares` auf diesem Server, welche Nummer es hier
+auch hat, ebenso die ACL-Einträge, die es nannten. Die Wiederherstellung gibt aus, wie
+viele Dateien und Ordner sie geändert hat, mit einem Beispiel. Dateien anderer Konten
+behalten ihre Nummern. Ist eine dieser Nummern die, die `olivares` auf diesem Server hat,
+warnen die letzten Zeilen der Wiederherstellung davor und nennen bis zu fünf der Dateien:
+Prüfen Sie, wem sie gehören.
+
+Eine Wiederherstellung mit einer früheren Version tut das nicht: Die Dateien in diesen
+Ordnern behalten die Eigentümer- und Gruppennummern des ersten Servers. Hat `olivares` auf
 diesem Server eine andere Nummer, kann der Dienst einen solchen Ordner nicht öffnen und
-antwortet `workspace root is not a directory on this node`. Das passiert, wenn der erste
+antwortet, dass die Berechtigung zum Öffnen fehlt. Eine frühere Version antwortet
+`workspace root is not a directory on this node`. Das passiert, wenn der erste
 Server mit 1.0.0<!-- release-fixed --> oder 1.0.1<!-- release-fixed --> installiert wurde und
 dieser mit einer späteren Version, oder wenn das Konto aus einem anderen Grund eine
 andere Nummer bekam. Vergleichen Sie nach der Wiederherstellung die Nummern, mit dem

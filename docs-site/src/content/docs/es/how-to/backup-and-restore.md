@@ -284,10 +284,18 @@ restaurados sin nada más que hacer. Lo que root ya tenía allí conserva su
 propietario. Con `--force`, el store y las claves anteriores quedan junto a los
 restaurados como `*.pre-restore-*`; elimínalos cuando estés conforme.
 
-Con las carpetas registradas fuera del directorio de datos no ocurre lo mismo: sus
-archivos conservan los números de propietario y grupo que tenían en el primer servidor. Si
+En las carpetas registradas fuera del directorio de datos, los archivos que eran de
+`olivares` en el primer servidor pasan a `olivares` en este, sea cual sea su número aquí, y
+también las entradas ACL que lo nombraban. La restauración muestra cuántos archivos y
+carpetas cambió, con un ejemplo. Los archivos de otras cuentas conservan sus números.
+Cuando uno de esos números es el que `olivares` tiene en este servidor, las últimas líneas
+de la restauración lo avisan y nombran hasta cinco de los archivos: comprueba de quién son.
+
+Una restauración hecha con una versión anterior no lo hace: los archivos de esas carpetas
+conservan los números de propietario y grupo que tenían en el primer servidor. Si
 `olivares` tiene otro número en este servidor, el servicio no puede abrir esa carpeta y
-responde `workspace root is not a directory on this node`. Ocurre cuando el primer servidor se
+responde que no tiene permiso para abrirla. Una versión anterior responde
+`workspace root is not a directory on this node`. Ocurre cuando el primer servidor se
 instaló con la 1.0.0<!-- release-fixed --> o la 1.0.1<!-- release-fixed --> y este con una versión
 posterior, o cuando la cuenta recibió otro número por cualquier otro motivo. Después de
 restaurar, compara los números, con la ruta de tu carpeta:

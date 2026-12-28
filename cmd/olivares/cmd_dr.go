@@ -1019,6 +1019,16 @@ func drRestoreCmd() *cobra.Command {
 					"an engine is serving this data directory (it answers at %s): stop it first (on a package install or Olivares AI Server: sudo systemctl stop olivares; in a container: stop the container), run this command again, and start the engine once the restore is verified (sudo systemctl start olivares); nothing was changed",
 					origin))
 			}
+			// The files that another account's number gives the engine's account are named last,
+			// after every other line, also of a restore that fails and leaves them on the disk
+			// (dr_restore_source.go).
+			var owners restoredOwners
+			var restoredTrees dr.TreeRestoreReport
+			defer func() {
+				if line := owners.taken(restoredTrees); line != "" {
+					drNote(cmd, line)
+				}
+			}()
 			// Run by root, the restore gives what it writes to the account that owns
 			// the data directory, the one the engine runs as (dr_restore_handover_unix.go).
 			// It reads that account before anything is written, and gives the files on
@@ -1196,21 +1206,21 @@ func drRestoreCmd() *cobra.Command {
 			}
 			drRestorePlanned()
 
-			// Every tree restored inside the data directory gives the entries the engine
-			// owned where the backup was taken to the account, whatever its numeric ids on
-			// this machine; the entries the backup recorded as root's stay root's.
-			if uid, gid, ok := handover.Account(); ok {
-				for i := range treeTargets {
-					if dataowner.Inside(treeTargets[i].Dest, sf.dataDir) {
-						treeTargets[i].Account = &dr.TreeAccount{UID: uid, GID: gid}
-					}
-				}
+			// Every tree gives the entries the engine owned where the backup was taken to the
+			// account, whatever its numeric ids on this machine, the registered folders outside
+			// the data directory too (dr_restore_source.go); the entries the backup recorded as
+			// root's or another account's stay theirs.
+			uid, gid, ok := handover.Account()
+			if owners, err = giveRestoredTrees(cipher, work, m, sf.dataDir, treeTargets, uid, gid, ok); err != nil {
+				return err
 			}
-			var restoredTrees dr.TreeRestoreReport
 			restoreFiles := func(ts string) error {
 				var err error
 				restoredTrees, err = restoreTreeFiles(cmd, cipher, work, treeTargets, inPlace, ts)
 				handover.Keep(restoredTrees.RootOwned...)
+				if line := owners.note(restoredTrees); line != "" && err == nil {
+					drNote(cmd, line)
+				}
 				for _, target := range treeTargets {
 					if !dataowner.Inside(target.Dest, sf.dataDir) {
 						if _, statErr := os.Stat(target.Dest); statErr == nil {
@@ -1262,6 +1272,9 @@ func drRestoreCmd() *cobra.Command {
 						return cause
 					}
 					restoredOutside = nil
+					if uerr == nil {
+						restoredTrees = dr.TreeRestoreReport{}
+					}
 					return restoreUndone(cause, uerr, sf.dataDir, ts)
 				}
 				if err := restoreInPlaceSQLite(cmd.Context(), cmd, work, sf.dataDir, m, cipher, ts,
@@ -1330,6 +1343,9 @@ func drRestoreCmd() *cobra.Command {
 				}
 				// The folders it wrote are given back, not labeled for the engine.
 				restoredOutside = nil
+				if uerr == nil {
+					restoredTrees = dr.TreeRestoreReport{}
+				}
 				return restoreUndone(cause, uerr, sf.dataDir, ts)
 			}
 			var preserved map[string]string

@@ -275,9 +275,17 @@ file the restore writes there is given to that account, with the mode the engine
 gives it, so the service starts on the restored files with nothing more to do.
 What root owned there before keeps its owner.
 
-Registered folders outside the data directory are different: their files keep the
-owner and group numbers they had on the first server. Where `olivares` has another
-number on this server, the service cannot open such a folder and answers
+In registered folders outside the data directory, the files that belonged to `olivares`
+on the first server go to `olivares` on this one, whatever its number is here, and so do
+the ACL entries that named it. The restore prints how many files and folders it changed,
+with one example. Files of other accounts keep their numbers. When one of those numbers
+is the one `olivares` has on this server, the last lines of the restore warn of it and
+name up to five of the files: check whose they are.
+
+A restore run with an earlier version does not do this: the files in those folders keep
+the owner and group numbers they had on the first server. Where `olivares` has another
+number on this server, the service cannot open such a folder and answers that it has no
+permission to open it. An earlier version answers
 `workspace root is not a directory on this node`. This happens when the first server was
 installed with 1.0.0<!-- release-fixed --> or 1.0.1<!-- release-fixed --> and this one with a
 later version, or when the account got another number for any other reason. After

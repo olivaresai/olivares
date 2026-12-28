@@ -478,6 +478,11 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 	switch {
 	case errors.Is(err, errRootNotResponding):
 		return nil, rootNotResponding(root)
+	case errors.Is(err, fs.ErrPermission):
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, root, root, err, false, "open", "open it again"); selinuxErr != nil {
+			return nil, selinuxErr
+		}
+		return nil, rootNotPermitted(root)
 	case rootReal == "":
 		return nil, &runErr{http.StatusFailedDependency, "workspace root path is unavailable on this node"}
 	case err != nil || !info.IsDir():
@@ -501,6 +506,9 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 		// does not label its path) is named with the command that labels it.
 		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, rootReal, rootReal, err, false, "open", "open it again"); selinuxErr != nil {
 			return nil, selinuxErr
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, rootNotPermitted(rootReal)
 		}
 		return nil, &runErr{http.StatusFailedDependency, "workspace root is not a directory on this node"}
 	}
