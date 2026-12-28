@@ -14901,6 +14901,7 @@ export interface paths {
                 fast_mode?: boolean
                 git_read?: string
                 handoff_of?: string
+                hibernated?: boolean
                 /** Format: int64 */
                 input_tokens?: number
                 isolation: string
@@ -14949,6 +14950,7 @@ export interface paths {
                 pending_approval_ref?: string
                 pep_provisioned: boolean
                 permission_mode: string
+                phase?: string
                 /** Format: int64 */
                 pid?: number
                 pinned?: boolean
@@ -14994,6 +14996,7 @@ export interface paths {
                 reads_conversation: boolean
                 reason?: string
                 record_io: boolean
+                restart_cut_approval?: boolean
                 resume_approval_ref?: string
                 resume_at?: string
                 resume_cancelled?: boolean
@@ -15047,6 +15050,8 @@ export interface paths {
                 }
                 /** @description The run's derived lifecycle state. */
                 state: string
+                status_line?: string
+                status_updated_at?: string
                 stopped_at?: string
                 template_id?: string
                 /** Format: int64 */
@@ -15306,6 +15311,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15354,6 +15360,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -15399,6 +15406,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -15452,6 +15460,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -15577,6 +15587,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15625,6 +15636,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -15670,6 +15682,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -15723,6 +15736,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -15945,6 +15960,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15993,6 +16009,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -16038,6 +16055,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -16091,6 +16109,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -16786,6 +16806,116 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+     * @description Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+          /** @description Path parameter agent. */
+          agent: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK (text/event-stream) */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'text/event-stream': string
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/runs/{ref}/activity/calls/{call}': {
     parameters: {
       query?: never
@@ -17036,6 +17166,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -17084,6 +17215,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -17129,6 +17261,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -17182,6 +17315,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -17391,6 +17526,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -17439,6 +17575,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -17484,6 +17621,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -17537,6 +17675,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -18778,6 +18918,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -18826,6 +18967,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -18871,6 +19013,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -18924,6 +19067,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -22157,6 +22302,7 @@ export interface paths {
               first_turn?: string
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22199,6 +22345,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22230,6 +22377,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -22274,6 +22422,8 @@ export interface paths {
                 schedule_id: string
               }
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               summary_state: string
               template_id?: string
@@ -22368,6 +22518,7 @@ export interface paths {
               first_turn?: string
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22410,6 +22561,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22441,6 +22593,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -22485,6 +22638,8 @@ export interface paths {
                 schedule_id: string
               }
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               summary_state: string
               template_id?: string
@@ -22886,6 +23041,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22934,6 +23090,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22979,6 +23136,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23032,6 +23190,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -23434,6 +23594,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -23482,6 +23643,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -23527,6 +23689,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23580,6 +23743,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -23810,6 +23975,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -23858,6 +24024,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -23903,6 +24070,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23956,6 +24124,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -24419,6 +24589,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -24467,6 +24638,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -24512,6 +24684,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -24565,6 +24738,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26045,6 +26220,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -26093,6 +26269,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -26138,6 +26315,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -26191,6 +26369,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26657,6 +26837,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -26705,6 +26886,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -26750,6 +26932,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -26803,6 +26986,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26943,6 +27128,1105 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/runs/{ref}/switch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+     * @description Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            dry_run?: boolean | null
+            effort?: string | null
+            model?: string | null
+            name?: string | null
+            provider_profile_ref?: string | null
+            summary?: string | null
+            work_lease_fence?: number | null
+          }
+        }
+      }
+      responses: {
+        /** @description The switch preview (dry_run) or completed switch result */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              allowed: boolean
+              dry_run?: boolean
+              handoff?: {
+                acts_for?: {
+                  kind: string
+                  name?: string
+                  reason?: string
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  reason?: string
+                  /** Format: int64 */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /** Format: int64 */
+                  limit_micro_usd?: number
+                  limit_period?: string
+                  micro_usd: number | null
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                delegation_relation?: string
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                first_turn?: string
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  started_at: string
+                  state: string
+                }
+                limit?: {
+                  account_ref?: string
+                  kind: string
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  code: string
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                peers_rule?: string
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  folders: {
+                    access: string
+                    path: string
+                  }[]
+                  granted?: string[]
+                  hosts: string[]
+                  network?: string
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                run_ref: string
+                runs_as?: {
+                  account?: string
+                  label: string
+                  profile_ref?: string
+                  reason?: string
+                  tool: string
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  waiting_for: string
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                summary_state: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                work_lease_state?: string
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: string[]
+                  grant_id?: string
+                  role: string
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              }
+              /** @enum {string} */
+              mode_applied: 'live_hot' | 'in_place_relaunch' | 'handoff_created'
+              refusal_code?: string
+              refusal_reason?: string
+              resume_approval_ref?: string
+              run?: {
+                acts_for?: {
+                  /**
+                   * @description A person launched it, a work item or agent dispatched it, or the session predates the launcher record.
+                   * @enum {string}
+                   */
+                  kind: 'user' | 'automation' | 'unknown'
+                  /** @description The account's display name. */
+                  name?: string
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /** @description The account that launched the session. */
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /**
+                   * Format: int64
+                   * @description Actions of this session waiting for a person now.
+                   */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /**
+                   * Format: int64
+                   * @description The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.
+                   */
+                  limit_micro_usd?: number
+                  /**
+                   * @description The period that budget counts over.
+                   * @enum {string}
+                   */
+                  limit_period?: 'daily' | 'weekly' | 'monthly' | 'total'
+                  micro_usd: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                /** @enum {string} */
+                delegation_relation?: 'child' | 'sibling'
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  /** Format: date-time */
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  /** Format: date-time */
+                  started_at: string
+                  /** @enum {string} */
+                  state: 'open' | 'completed' | 'interrupted' | 'failed' | 'cut'
+                }
+                limit?: {
+                  account_ref?: string
+                  /** @enum {string} */
+                  kind: 'usage' | 'rate'
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  /** @enum {string} */
+                  code: 'repeated_policy_denials'
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                /** @enum {string} */
+                peers_rule?: 'same-template' | 'own-sessions'
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  /** @description The session folder and the read-only folders of its workspace. */
+                  folders: {
+                    /**
+                     * @description unknown when the folder's workspace could not be read or no longer exists.
+                     * @enum {string}
+                     */
+                    access: 'write' | 'read' | 'unknown'
+                    /** @description A folder on the engine host. */
+                    path: string
+                  }[]
+                  /** @description Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none. */
+                  granted?: string[]
+                  /** @description Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts. */
+                  hosts: string[]
+                  /**
+                   * @description The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.
+                   * @enum {string}
+                   */
+                  network?: 'server' | 'limited'
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                /** @description The operated session's stable reference. */
+                run_ref: string
+                runs_as?: {
+                  /** @description The provider account name of that profile. */
+                  account?: string
+                  /** @description Tool and account, ready to show: Claude Code · team-a. */
+                  label: string
+                  /** @description The provider profile the session runs under. */
+                  profile_ref?: string
+                  /** @description Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists. */
+                  reason?: string
+                  /** @description The session driver key, e.g. claude. */
+                  tool: string
+                  /** @description The tool's display name, e.g. Claude Code. */
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  /** @enum {string} */
+                  waiting_for: 'server' | 'tool_home'
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                /** @description The run's derived lifecycle state. */
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                /** @enum {string} */
+                work_lease_state?: 'active' | 'ended' | 'unknown'
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: (
+                    | 'work.read'
+                    | 'work.create'
+                    | 'work.assign'
+                    | 'work.review'
+                    | 'decision.read'
+                    | 'decision.write'
+                  )[]
+                  /** Format: uuid */
+                  grant_id?: string
+                  /** @enum {string} */
+                  role: 'worker' | 'orchestrator'
+                  /** Format: uuid */
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              } & {
+                [key: string]: unknown
+              }
+              waiting_approval?: boolean
+            }
+          }
+        }
+        /** @description The switch, waiting for human launch approval (Location names the approval) */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              allowed: boolean
+              dry_run?: boolean
+              handoff?: {
+                acts_for?: {
+                  kind: string
+                  name?: string
+                  reason?: string
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  reason?: string
+                  /** Format: int64 */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /** Format: int64 */
+                  limit_micro_usd?: number
+                  limit_period?: string
+                  micro_usd: number | null
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                delegation_relation?: string
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                first_turn?: string
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  started_at: string
+                  state: string
+                }
+                limit?: {
+                  account_ref?: string
+                  kind: string
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  code: string
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                peers_rule?: string
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  folders: {
+                    access: string
+                    path: string
+                  }[]
+                  granted?: string[]
+                  hosts: string[]
+                  network?: string
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                run_ref: string
+                runs_as?: {
+                  account?: string
+                  label: string
+                  profile_ref?: string
+                  reason?: string
+                  tool: string
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  waiting_for: string
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                summary_state: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                work_lease_state?: string
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: string[]
+                  grant_id?: string
+                  role: string
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              }
+              /** @enum {string} */
+              mode_applied: 'live_hot' | 'in_place_relaunch' | 'handoff_created'
+              refusal_code?: string
+              refusal_reason?: string
+              resume_approval_ref?: string
+              run?: {
+                acts_for?: {
+                  /**
+                   * @description A person launched it, a work item or agent dispatched it, or the session predates the launcher record.
+                   * @enum {string}
+                   */
+                  kind: 'user' | 'automation' | 'unknown'
+                  /** @description The account's display name. */
+                  name?: string
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /** @description The account that launched the session. */
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /**
+                   * Format: int64
+                   * @description Actions of this session waiting for a person now.
+                   */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /**
+                   * Format: int64
+                   * @description The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.
+                   */
+                  limit_micro_usd?: number
+                  /**
+                   * @description The period that budget counts over.
+                   * @enum {string}
+                   */
+                  limit_period?: 'daily' | 'weekly' | 'monthly' | 'total'
+                  micro_usd: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                /** @enum {string} */
+                delegation_relation?: 'child' | 'sibling'
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  /** Format: date-time */
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  /** Format: date-time */
+                  started_at: string
+                  /** @enum {string} */
+                  state: 'open' | 'completed' | 'interrupted' | 'failed' | 'cut'
+                }
+                limit?: {
+                  account_ref?: string
+                  /** @enum {string} */
+                  kind: 'usage' | 'rate'
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  /** @enum {string} */
+                  code: 'repeated_policy_denials'
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                /** @enum {string} */
+                peers_rule?: 'same-template' | 'own-sessions'
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  /** @description The session folder and the read-only folders of its workspace. */
+                  folders: {
+                    /**
+                     * @description unknown when the folder's workspace could not be read or no longer exists.
+                     * @enum {string}
+                     */
+                    access: 'write' | 'read' | 'unknown'
+                    /** @description A folder on the engine host. */
+                    path: string
+                  }[]
+                  /** @description Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none. */
+                  granted?: string[]
+                  /** @description Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts. */
+                  hosts: string[]
+                  /**
+                   * @description The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.
+                   * @enum {string}
+                   */
+                  network?: 'server' | 'limited'
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                /** @description The operated session's stable reference. */
+                run_ref: string
+                runs_as?: {
+                  /** @description The provider account name of that profile. */
+                  account?: string
+                  /** @description Tool and account, ready to show: Claude Code · team-a. */
+                  label: string
+                  /** @description The provider profile the session runs under. */
+                  profile_ref?: string
+                  /** @description Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists. */
+                  reason?: string
+                  /** @description The session driver key, e.g. claude. */
+                  tool: string
+                  /** @description The tool's display name, e.g. Claude Code. */
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  /** @enum {string} */
+                  waiting_for: 'server' | 'tool_home'
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                /** @description The run's derived lifecycle state. */
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                /** @enum {string} */
+                work_lease_state?: 'active' | 'ended' | 'unknown'
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: (
+                    | 'work.read'
+                    | 'work.create'
+                    | 'work.assign'
+                    | 'work.review'
+                    | 'decision.read'
+                    | 'decision.write'
+                  )[]
+                  /** Format: uuid */
+                  grant_id?: string
+                  /** @enum {string} */
+                  role: 'worker' | 'orchestrator'
+                  /** Format: uuid */
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              } & {
+                [key: string]: unknown
+              }
+              waiting_approval?: boolean
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/runs/{ref}/tasks/{task}/stop': {
     parameters: {
       query?: never
@@ -27056,6 +28340,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -27104,6 +28389,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -27149,6 +28435,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -27202,6 +28489,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -28153,6 +29442,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -28201,6 +29491,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -28246,6 +29537,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -28299,6 +29591,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */

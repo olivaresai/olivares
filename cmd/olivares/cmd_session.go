@@ -111,6 +111,7 @@ func newSessionCmd() *cobra.Command {
 		newSessionMaskForwardedCmd(),
 		newSessionGiveUpMaskCmd(),
 		newSessionEventsCmd(),
+		newSessionStatusCmd(),
 	)
 	return cmd
 }

@@ -26,6 +26,18 @@ const engineContinuationMessage = "[Engine restart] Your previous turn was cut w
 // while it waited (cutWaitingApprovals): the request is closed, not granted.
 const approvalCutDetail = "a tool call was waiting for human approval: the request was cut and closed, not approved"
 
+// approvalCutRecoveredDetail is appended once the cut-approval continuation instruction
+// has actually been accepted by the resumed run so the historical approvalCutDetail stays
+// readable on Reason while restart_cut_approval clears and 1-click recovery will not
+// double-send the instruction.
+const approvalCutRecoveredDetail = "continuation sent for cut approval"
+
+// restartCutApprovalPending reports whether a run still awaits 1-click recovery for a
+// restart-interrupted approval.
+func restartCutApprovalPending(reason string) bool {
+	return strings.Contains(reason, approvalCutDetail) && !strings.Contains(reason, approvalCutRecoveredDetail)
+}
+
 // engineApprovalCutContinuationMessage is the continuation of a turn whose tool call was
 // waiting on a person's approval when the engine stopped: the request was cut, so the
 // call did not run, and the agent must not take it as granted.
@@ -119,6 +131,23 @@ func (m *Module) continueCutTurn(ctx, wctx context.Context, tenant model.TenantI
 	attempted, err := m.sendTextInputLoaded(context.WithValue(ctx, engineContinuationKey{}, struct{}{}), tenant, runRef, message, nil, rec)
 	if err != nil {
 		return m.endUncontinuedRun(wctx, tenant, runRef, actor, actorKind, rec, attempted, err)
+	}
+	if _, cutApproval := ctx.Value(approvalCutKey{}).(struct{}); cutApproval {
+		if _, err := m.transition(wctx, tenant, runRef, transitionInput{
+			event:      "approval_cut_continued",
+			actor:      actor,
+			actorKind:  actorKind,
+			detail:     approvalCutRecoveredDetail,
+			keepReason: true,
+			mutate: func(r model.Record) {
+				cur := r.String(colReason)
+				if strings.Contains(cur, approvalCutDetail) && !strings.Contains(cur, approvalCutRecoveredDetail) {
+					r[colReason] = joinDetail(cur, approvalCutRecoveredDetail)
+				}
+			},
+		}); err != nil {
+			m.warnf("sessions: the cut-approval continuation completion could not be recorded", "run_ref", runRef, "err", redactErr(err))
+		}
 	}
 	return nil
 }

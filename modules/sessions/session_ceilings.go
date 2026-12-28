@@ -38,9 +38,20 @@ func WithSessionLimits(l SessionLimits) Option {
 // counted: the cap is per person. Two launches of one person that race may both
 // pass; the cap is a guard for a shared host, not a quota.
 func (m *Module) refuseOverSessionCap(ctx context.Context, tenant model.TenantID, person model.ID) error {
+	return m.refuseOverSessionCapExcluding(ctx, tenant, person, "")
+}
+
+// refuseOverSessionCapExcluding checks the per-person session cap while optionally excluding
+// one already-running session (used by Tier-2 switch pre-stop checks on a live run that will
+// stop itself before relaunching).
+func (m *Module) refuseOverSessionCapExcluding(ctx context.Context, tenant model.TenantID, person model.ID, excludeRunRef string) error {
 	limit := m.rt.limits.MaxPerUser
 	if limit <= 0 || person.IsZero() {
 		return nil
+	}
+	queryLimit := limit
+	if excludeRunRef != "" {
+		queryLimit = limit + 1
 	}
 	var running int
 	err := m.runtimeData(ctx).View(ctx, tenant, func(sc store.Scope) error {
@@ -48,12 +59,20 @@ func (m *Module) refuseOverSessionCap(ctx context.Context, tenant model.TenantID
 		if err != nil {
 			return err
 		}
-		recs, _, err := repo.List(ctx, model.Query{Limit: limit, Filters: []model.Filter{
+		recs, _, err := repo.List(ctx, model.Query{Limit: queryLimit, Filters: []model.Filter{
 			eq(colRunLauncherUserID, person.String()),
 			{Column: colState, Op: model.OpIn, Value: []string{statePending, stateRunning}},
 		}})
-		running = len(recs)
-		return err
+		if err != nil {
+			return err
+		}
+		for _, rec := range recs {
+			if excludeRunRef != "" && rec.String(colRunRef) == excludeRunRef {
+				continue
+			}
+			running++
+		}
+		return nil
 	})
 	if err != nil {
 		return denyClosedErr("the person's running sessions could not be counted", err)

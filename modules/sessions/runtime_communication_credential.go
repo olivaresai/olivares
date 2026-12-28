@@ -1134,10 +1134,7 @@ func (m *Module) terminateForRuntimeAccessFailure(lr *liveRun, reason string, ac
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*m.rt.waitDelay+30*time.Second)
 		defer cancel()
-		var stopErr error
-		if lr.proc != nil {
-			stopErr = secretSafeCredentialError("session process stop after credential failure", lr.proc.Stop(ctx))
-		}
+		stopErr := secretSafeCredentialError("session process stop after credential failure", lr.stopProcess(ctx))
 		lr.cancel()
 		revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)
 		if stopErr != nil || revokeErr != nil {
@@ -1167,7 +1164,7 @@ func (m *Module) recoverLocalRuntimeProcess(ctx context.Context, lr *liveRun) er
 	m.stopRuntimeCredentialHeartbeat(lr)
 	stopErr := secretSafeCredentialError(
 		"session process promotion-recovery stop",
-		lr.proc.Stop(context.WithoutCancel(ctx)),
+		lr.stopProcess(context.WithoutCancel(ctx)),
 	)
 	// Revocation is independent of Stop success and always follows the attempt.
 	revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)

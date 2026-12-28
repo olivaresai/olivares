@@ -299,6 +299,10 @@ var agentPermissionModes = sessions.PermissionModes()
 // agentToolAliases maps a tool's common name to its driver key.
 var agentToolAliases = map[string]string{"gemini": "gemini-cli", "claude-code": "claude", "claude code": "claude"}
 
+// agentToolSuccessors names the tool a vendor replaced another with: Google's official tool is
+// Antigravity, and Gemini CLI runs only where it is still installed (driverfacts NotOffered).
+var agentToolSuccessors = map[string]string{"gemini-cli": "antigravity"}
+
 func (t agentTool) catalog() mcpc.Tool {
 	tool := sessionTool(t.name, t.description, t.input, t.required, t.read)
 	var schema map[string]any
@@ -1186,7 +1190,8 @@ func (c *agentCall) startBody(args sessionStartArgs, grant sessions.AgentStartGr
 
 // startProfile is the tool account a start runs under: the one named, else this session's
 // own when the tool is its own or unnamed, else the first of the launcher's accounts for
-// that tool, a ready one first.
+// that tool, a ready one first. A tool its vendor replaced, with no account of the launcher's,
+// is answered with the tool that replaced it.
 func (c *agentCall) startProfile(args sessionStartArgs, grant sessions.AgentStartGrant) (string, error) {
 	if args.Account != "" {
 		return args.Account, nil
@@ -1216,17 +1221,27 @@ func (c *agentCall) startProfile(args sessionStartArgs, grant sessions.AgentStar
 	if json.Unmarshal(response.body.Bytes(), &list) != nil {
 		return "", &agentRefusal{status: http.StatusBadGateway, message: "the tool accounts could not be read; name account"}
 	}
-	chosen := ""
-	for _, item := range list.Items {
-		if item.Driver != tool {
-			continue
+	account := func(driver string) string {
+		chosen := ""
+		for _, item := range list.Items {
+			if item.Driver != driver {
+				continue
+			}
+			if item.Operable {
+				return item.Ref
+			}
+			if chosen == "" {
+				chosen = item.Ref
+			}
 		}
-		if item.Operable {
-			return item.Ref, nil
+		return chosen
+	}
+	chosen := account(tool)
+	if next, ok := agentToolSuccessors[tool]; ok && chosen == "" {
+		if next == self.Tool {
+			return grant.ProfileRef, nil
 		}
-		if chosen == "" {
-			chosen = item.Ref
-		}
+		chosen = account(next)
 	}
 	if chosen == "" {
 		return "", &agentRefusal{status: http.StatusNotFound, message: fmt.Sprintf("your launcher has no account for %s; olivares_session_capabilities lists the tools and accounts", tool)}

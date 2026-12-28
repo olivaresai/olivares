@@ -7,6 +7,7 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"runtime"
 	"slices"
@@ -68,5 +69,23 @@ func TestStopWaitsForWhatStartLeftRunning(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "cannot read the registered folders at start") {
 		t.Errorf("a stop was logged as a failure to read the folders:\n%s", logs.String())
+	}
+}
+
+// Background work that outlives the stop's bound reads a store that is about to close: Stop says so.
+func TestStopSaysThatBackgroundWorkIsStillRunning(t *testing.T) {
+	m, _, _, _ := newRuntimeHarness(t)
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	m.startRunFollowUp(func() { <-release })
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	err := m.Stop(ctx)
+	close(release)
+	m.rt.followWG.Wait()
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "background work was still running") {
+		t.Fatalf("Stop = %v, want the background work that was still running", err)
 	}
 }

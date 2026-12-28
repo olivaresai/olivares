@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -19,8 +21,9 @@ import (
 // Each entry exists only while the registered process waits on the existing
 // governance queue. The pointer identifies this wait, including during cleanup.
 type runApprovalWait struct {
-	ref       string
-	expiresAt time.Time
+	ref         string
+	requestedAt time.Time
+	expiresAt   time.Time
 }
 
 // BeginApprovalWait projects one engine-requested human wait onto its supervised
@@ -54,7 +57,7 @@ func (m *Module) BeginApprovalWait(ctx context.Context, principal auth.Principal
 	if rec.String(colState) != stateRunning || rec.String(colRunClaimSID) != principal.SessionIdentity || rec.Int(colClaimFence) != principal.SessionFence || rec.String(colRunAuthzWorkspaceID) != principal.SessionWorkspaceID.String() {
 		return nil, auth.ErrUnauthenticated
 	}
-	wait := &runApprovalWait{ref: ref, expiresAt: expiresAt}
+	wait := &runApprovalWait{ref: ref, requestedAt: m.now(), expiresAt: expiresAt}
 	lr.mu.Lock()
 	if lr.finalized || lr.stopRequested || lr.launchFailed {
 		lr.mu.Unlock()
@@ -164,4 +167,105 @@ func (m *Module) pendingRunApprovals(rec model.Record) []string {
 		refs = append(refs, wait.ref)
 	}
 	return refs
+}
+
+// pendingApprovalRequestedAt returns when the live run began waiting on ref, or the zero
+// time when no live wait holds ref.
+func (m *Module) pendingApprovalRequestedAt(rec model.Record, ref string) time.Time {
+	if ref == "" {
+		return time.Time{}
+	}
+	lr, ok := m.currentLiveOf(rec)
+	if !ok {
+		return time.Time{}
+	}
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	for _, wait := range lr.pendingApprovals {
+		if wait.ref == ref {
+			return wait.requestedAt
+		}
+	}
+	return time.Time{}
+}
+
+// continueRestartCutApproval provides 1-click recovery for a session whose pending human
+// approval was closed by a server restart: if the session is stopped or hibernated it
+// resumes cleanly under all launch gates, clears the stale restart-cut approval notice,
+// and sends the governed continuation instruction once so the agent re-issues the
+// interrupted tool call for fresh human approval without ever auto-approving it.
+func (m *Module) continueRestartCutApproval(ctx context.Context, mc api.ModuleContext, runRef string) (runDTO, error) {
+	tenant := mc.Tenant
+	release, err := m.lockRunControl(ctx, tenant, runRef)
+	if err != nil {
+		return runDTO{}, err
+	}
+	defer release()
+
+	rec, err := m.loadRun(ctx, tenant, runRef)
+	if err != nil {
+		return runDTO{}, err
+	}
+	if err := m.refuseUnfencedActiveWork(ctx, tenant, rec); err != nil {
+		return runDTO{}, err
+	}
+	reason := rec.String(colReason)
+	if !restartCutApprovalPending(reason) {
+		return runDTO{}, conflictErr("this session has no restart-interrupted approval to re-request")
+	}
+
+	asks := m.callerQuestions(ctx, mc)
+	actor, actorKind := controlActor(ctx, mc.Principal)
+	switch rec.String(colState) {
+	case stateStopped, stateFailed:
+		if needsRunAdministration(rec.String(colPermissionMode)) {
+			if err := refuseUnrestrictedFor(rec.String(colPermissionMode), asks.runUnrestricted != nil && asks.runUnrestricted()); err != nil {
+				return runDTO{}, err
+			}
+		}
+		// Skip automatic continueCutTurn inside resumeRunLocked so this handler sends the
+		// governed continuation instruction exactly once (avoiding double-sends and ACP 409s).
+		if _, err := m.resumeRunLocked(withSkipAutoContinueCutTurn(ctx), tenant, runRef, actor, actorKind, mc.Principal.AgentIdentity, false, asks, ""); err != nil {
+			return runDTO{}, err
+		}
+		rec, err = m.loadRun(ctx, tenant, runRef)
+		if err != nil {
+			return runDTO{}, err
+		}
+	case stateRunning:
+	default:
+		return runDTO{}, conflictErr("session cannot re-request a cut approval in state " + rec.String(colState))
+	}
+
+	// Send the cut-approval continuation instruction BEFORE clearing the marker so a
+	// refused or failed send never loses the recovery banner.
+	if _, err := m.sendTextInputLoaded(ctx, tenant, runRef, engineApprovalCutContinuationMessage, nil, rec); err != nil {
+		return runDTO{}, err
+	}
+	if _, err := m.transition(context.WithoutCancel(ctx), tenant, runRef, transitionInput{
+		event:      "approval_rerequested",
+		actor:      actor,
+		actorKind:  actorKind,
+		detail:     "operator requested continuation after restart-closed approval",
+		keepReason: true,
+		mutate: func(r model.Record) {
+			setOrNull(r, colReason, stripApprovalCutDetail(r.String(colReason)))
+		},
+	}); err != nil {
+		return runDTO{}, err
+	}
+	return m.getRun(context.WithoutCancel(ctx), tenant, runRef)
+}
+
+func stripApprovalCutDetail(reason string) string {
+	parts := strings.Split(reason, ";")
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" || trimmed == approvalCutDetail || trimmed == approvalCutRecoveredDetail {
+			continue
+		}
+		kept = append(kept, trimmed)
+	}
+	return strings.Join(kept, "; ")
 }

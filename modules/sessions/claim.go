@@ -1026,6 +1026,12 @@ func NewClaimAdmission(inner LaunchGate, m *Module, provider string,
 // Authorize refuses a launch whose session holds no live claim, and only then
 // defers to the inner gate.
 func (a *ClaimAdmission) Authorize(ctx context.Context, tenant model.TenantID, intent LaunchIntent) (LaunchDecision, error) {
+	if intent.DryRun {
+		if a.inner == nil {
+			return LaunchDecision{Allowed: true}, nil
+		}
+		return a.inner.Authorize(ctx, tenant, intent)
+	}
 	ref := intent.RunRef
 	if ref == "" {
 		// No reference to admit on. Deny-closed: an anonymous launch is exactly

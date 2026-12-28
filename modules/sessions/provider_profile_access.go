@@ -681,6 +681,7 @@ var errRunPersonRequired = errors.New("sessions: a person acts on a session; thi
 var launcherOnlyRoutes = map[string]bool{
 	http.MethodPost + " /runs/{ref}/handoff": true,
 	http.MethodPost + " /runs/{ref}/move":    true,
+	http.MethodPost + " /runs/{ref}/switch":  true,
 }
 
 // notOverseenRoutes are the run routes under sessions:run:read that the read of what sessions

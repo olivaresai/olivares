@@ -169,6 +169,8 @@ type runtimeState struct {
 	idleSettingMissed           string        // cause of the previous sweep's failed read; cleared when a read succeeds
 	idleSettingWarned           string        // cause of the last unreadable-setting warning; cleared when the read succeeds
 	idleSweepInterval           time.Duration // zero: idlePolicySweepInterval
+	maxBootResumes              int           // <= 0: derived from host RAM budget (runtime_engine_stop_resume.go)
+	bootResumeConcurrency       int           // <= 0: defaultBootResumeConcurrency
 	sweepCancel                 func()
 
 	// rewindAdmitted, when set, runs in a rewind once openRunGit judged the folder and
@@ -225,6 +227,9 @@ type runtimeState struct {
 	traceMu                sync.Mutex
 	traceTokens            map[[32]byte]*liveRun
 	approvalWorkers        map[string]context.CancelFunc
+	resumeApprovalWatchers map[string]resumeApprovalWatcher
+	resumeApprovalSeq      uint64
+	pendingResumeIntents   map[string]pendingResumeIntent
 	approvalWorkersStopped bool
 	// stopping is closed when the engine begins to stop (BeginStop); hostStopping asks the
 	// host whether it is going down, and stopGrace is how long a tool ended by SIGTERM waits
@@ -837,6 +842,23 @@ func wsReadOnlyFolders(ws *resolvedWorkspace) []string {
 
 func liveKey(tenant model.TenantID, runRef string) string {
 	return tenant.String() + "|" + runRef
+}
+
+// process is the run's process, or nil when the run was registered without one.
+func (lr *liveRun) process() Process {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return lr.proc
+}
+
+// stopProcess asks the run's process to stop. A run without one has nothing to stop, which
+// is no error: a stop goes on to the run's credentials and its row.
+func (lr *liveRun) stopProcess(ctx context.Context) error {
+	proc := lr.process()
+	if proc == nil {
+		return nil
+	}
+	return proc.Stop(ctx)
 }
 
 // collectionConfirmed distinguishes a retained attach tail from unresolved child custody.
@@ -1567,6 +1589,17 @@ func (m *Module) createRunInternal(
 	if err := m.refuseRemoteInputs(p); err != nil {
 		return runDTO{}, err
 	}
+	// Apply requested model/effort overrides when a cross-driver switch creates a handoff run.
+	if p.HandoffOf != "" {
+		if ov, ok := switchOverridesFrom(ctx); ok {
+			if ov.model != "" {
+				p.Model = ov.model
+			}
+			if ov.effort != "" {
+				p.Effort = ov.effort
+			}
+		}
+	}
 	// The person's preset is what the launch NAMED, read before the template below can
 	// change it: read after, a template's wider mode would count as the person's choice.
 	p.permissionModeNamed = strings.TrimSpace(p.PermissionMode) != ""
@@ -2283,6 +2316,60 @@ func (m *Module) resumeRunInternal(ctx context.Context, tenant model.TenantID, r
 	return m.resumeRunLocked(ctx, tenant, runRef, actor, actorKind, agentIdentity, queued, asks, "")
 }
 
+// storedRunBaseParams builds the shared CreateRunParams baseline from a persisted run row
+// for both resumeRunLocked and switchRun preflight checks.
+func (m *Module) storedRunBaseParams(
+	rec model.Record,
+	actor, actorKind, agentIdentity string,
+	standardsRefs, egressGrants []string,
+	asks callerAsks,
+) (CreateRunParams, []SecretEnvRef, error) {
+	storedSecretEnv, err := decodeSecretEnv(rec.String(colRunSecretEnv))
+	if err != nil {
+		return CreateRunParams{}, nil, err
+	}
+	creds, err := decodeCredentialNames(rec.String(colRunCredentials))
+	if err != nil {
+		m.warnUnreadableNames(rec.String(colRunRef), err)
+		return CreateRunParams{}, nil, err
+	}
+	p := CreateRunParams{
+		CostCapMicroUSD:     rec.Int(colRunCostCap),
+		costSpent:           rec.Int(colRunCostMicroUSD),
+		WorktreeBranch:      rec.String(colRunWorktreeBranch),
+		Transport:           Transport(rec.String(colTransport)),
+		PermissionMode:      rec.String(colPermissionMode),
+		Effort:              rec.String(colEffort),
+		Model:               rec.String(colRunModelRef),
+		FastMode:            runFastMode(rec),
+		ServiceTier:         rec.String(colRunServiceTier),
+		WorkspaceRef:        rec.String(colWorkspaceRef),
+		RunOn:               rec.String(colRunOn),
+		Isolation:           Isolation(rec.String(colIsolation)),
+		Name:                rec.String(colRunName),
+		Actor:               actor,
+		ActorKind:           actorKind,
+		AgentRef:            agentIdentity,
+		TemplateID:          rec.String(colTemplateID),
+		standardsRefs:       standardsRefs,
+		egressGrants:        egressGrants,
+		permissionModeNamed: true,
+		resuming:            true,
+		asks:                asks,
+		SecretEnv:           slices.Clone(storedSecretEnv),
+		GitRead:             rec.String(colRunGitRead),
+		Credentials:         creds,
+	}
+	if raw := rec.String(colRunDeadline); raw != "" {
+		deadline, derr := time.Parse(time.RFC3339Nano, raw)
+		if derr != nil {
+			return CreateRunParams{}, nil, badRequest("the run deadline is unreadable")
+		}
+		p.runDeadline = deadline
+	}
+	return p, storedSecretEnv, nil
+}
+
 // resumeRunLocked holds the run operation lock through process replacement.
 func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, runRef, actor, actorKind, agentIdentity string, queued bool, asks callerAsks, mode string) (runDTO, error) {
 	// A stop that comes while this resume is still in setup, before it joins the start queue,
@@ -2370,6 +2457,8 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	placementPrincipal, _ := api.RequestPrincipal(ctx)
 	if engineResume {
 		placementPrincipal = engineLauncher
+	} else if wp, ok := wakeApprovedPrincipalFrom(ctx); ok {
+		placementPrincipal = wp
 	}
 	if queued {
 		placementPrincipal = queuedLauncher
@@ -2394,6 +2483,9 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	}
 	transport := Transport(rec.String(colTransport))
 	claudeID := rec.String(colClaudeSessionID)
+	if isWakeFreshFallback(ctx) {
+		claudeID = ""
+	}
 	// A session that ended before its first turn has no conversation to continue;
 	// resuming it starts it again, in the same folder, with the same settings
 	// (an empty resume id launches without --resume).
@@ -2404,9 +2496,73 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	// credential is minted. A legacy run (no snapshot) is not assigned today's HOME.
 	// The caller's assignment is asked of the profile first, read as a launch reads it
 	// (revalidateResumeProfile): a person confined to a department holds no profile in their Scope.
-	profile, storedPolicy, admittedProfile, err := m.revalidateResumeProfile(ctx, tenant, rec, asks.profileAccess)
-	if err != nil {
-		return runDTO{}, err
+	var pendingSw *pendingSwitchSpec
+	if ov, ok := switchOverridesFrom(ctx); ok && ov.pending != nil {
+		cp := *ov.pending
+		pendingSw = &cp
+	} else if storedSw, ok := decodePendingSwitch(rec.String(colRunPendingSwitch)); ok {
+		if storedSw.ApprovalRef != "" && storedSw.ApprovalRef == rec.String(colRunResumeApprovalRef) {
+			pendingSw = &storedSw
+		}
+	}
+	storedSrc := storedProfileSnapshot(rec)
+	var (
+		profile              ProviderHomeSnapshot
+		storedPolicy         sessionPolicy
+		admittedProfile      model.ID
+		switchProfileChanged bool
+		switchSrcHome        ProviderHomeSnapshot
+		switchDstHome        ProviderHomeSnapshot
+		switchTargetOwner    string
+		switchCarried        claudeStateCopy
+	)
+	if pendingSw != nil && pendingSw.ToProfile != "" && storedSrc.ProfileID != "" && pendingSw.ToProfile != storedSrc.ProfileID {
+		// Leaving a profile (including a disabled, retired, or unassigned source profile)
+		// proves the source home with provenSourceHome only — matching preflightTier2Switch
+		// and session_move.go — and validates the target profile as a fresh launch.
+		switchSrcHome = storedSrc
+		if err := m.provenSourceHome(ctx, tenant, rec, switchSrcHome); err != nil {
+			return runDTO{}, err
+		}
+		targetProf, err := m.GetProfile(launchConfig(ctx), tenant, pendingSw.ToProfile)
+		if err != nil {
+			return runDTO{}, err
+		}
+		if asks.profileAccess != nil {
+			if err := asks.profileAccess(targetProf); err != nil {
+				return runDTO{}, err
+			}
+		}
+		resolvedDst, resolvedPolicy, err := m.resolveLaunchProfile(launchConfig(ctx), tenant, pendingSw.ToProfile)
+		if err != nil {
+			return runDTO{}, err
+		}
+		if resolvedDst.Driver != switchSrcHome.Driver {
+			return runDTO{}, conflictErr("the target profile belongs to another tool; use a handoff to continue in it")
+		}
+		// Resolve target homes read-only until preflight/approval succeeds so a waiting or
+		// refused approval never writes directories or conversation files to disk.
+		resolvedDst, err = m.resolveSwitchTargetHomes(ctx, tenant, targetProf, resolvedDst, runHomeOwner(rec), true)
+		if err != nil {
+			return runDTO{}, err
+		}
+		if claudeID != "" {
+			if err := m.refuseBoundScopedAlias(ctx, tenant, resolvedDst, claudeID, rec.String(colRunClaimSID)); err != nil {
+				return runDTO{}, err
+			}
+		}
+		profile = resolvedDst
+		storedPolicy = resolvedPolicy
+		admittedProfile = targetProf.ID
+		switchProfileChanged = true
+		switchDstHome = resolvedDst
+		switchTargetOwner = targetProf.OwnerRef
+	} else {
+		var err error
+		profile, storedPolicy, admittedProfile, err = m.revalidateResumeProfile(ctx, tenant, rec, asks.profileAccess)
+		if err != nil {
+			return runDTO{}, err
+		}
 	}
 	// The templates it was given standards from: a record that cannot be read refuses the resume
 	// before anything of its workspace is touched.
@@ -2441,6 +2597,9 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	}
 	resumeOwner := model.ID(rec.String(colRunLauncherUserID))
 	resumeHome := &ProviderHomeSnapshot{Driver: rec.String(colRunProfileDriver), ProfileID: rec.String(colRunProfileID), ProviderRecordRef: rec.String(colRunProviderRecordRef)}
+	if switchProfileChanged {
+		resumeHome = &ProviderHomeSnapshot{Driver: profile.Driver, ProfileID: profile.ProfileID, ProviderRecordRef: profile.ProviderRecordRef}
+	}
 	if err := m.preflightStop(ctx, tenant, stopDimsOf(runRef, agentRef, resumeOwner, asks.userGroups, rec.String(colRunOn), resumeHome)); err != nil {
 		return runDTO{}, err
 	}
@@ -2479,30 +2638,20 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	} else {
 		resumeDir = ws.rootReal
 	}
-	p := CreateRunParams{
-		WorkspaceDir: resumeDir, WorkspaceDirOwned: ws == nil,
-		CostCapMicroUSD: rec.Int(colRunCostCap), costSpent: rec.Int(colRunCostMicroUSD),
-		WorktreeBranch: rec.String(colRunWorktreeBranch),
-		Transport:      transport, PermissionMode: rec.String(colPermissionMode),
-		Effort: rec.String(colEffort), Model: rec.String(colRunModelRef),
-		FastMode: runFastMode(rec), ServiceTier: rec.String(colRunServiceTier),
-		WorkspaceRef: rec.String(colWorkspaceRef), RunOn: rec.String(colRunOn), Isolation: Isolation(rec.String(colIsolation)),
-		// Both are needed: AgentRef is the AUTHENTICATED agent identity
-		// sessionStopGate.Check decides on, and TemplateID re-resolves the template on
-		// resume. Without either the resume runs with no identity or a stale posture.
-		Name: rec.String(colRunName), Actor: actor, ActorKind: actorKind, AgentRef: agentIdentity,
-		TemplateID: rec.String(colTemplateID),
-		// The standards it was launched with, not those of whoever resumes it.
-		standardsRefs: standardsRefs,
-		egressGrants:  egressGrants,
-		// The stored mode is the session's preset unless this request changes it;
-		// today's profile defaults do not replace it on resume.
-		permissionModeNamed: true,
-		resuming:            true,
-		// A queued launch's questions are the restored launcher's CURRENT run and
-		// tenant administration (set above); a queue approval alone never grants
-		// either, and with no launcher to restore there is none.
-		asks: asks,
+	p, storedSecretEnv, err := m.storedRunBaseParams(rec, actor, actorKind, agentIdentity, standardsRefs, egressGrants, asks)
+	if err != nil {
+		return runDTO{}, err
+	}
+	p.WorkspaceDir = resumeDir
+	p.WorkspaceDirOwned = ws == nil
+	p.Transport = transport
+	if pendingSw != nil {
+		if pendingSw.ToModel != "" {
+			p.Model = pendingSw.ToModel
+		}
+		if pendingSw.ToEffort != "" {
+			p.Effort = pendingSw.ToEffort
+		}
 	}
 	if mode != "" {
 		p.PermissionMode = mode
@@ -2511,22 +2660,6 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 			return runDTO{}, err
 		}
 	}
-	// The vault secrets are the ones the run row names. An access change carries
-	// no secret bindings, and the current template can neither add one nor rebind
-	// a variable to another secret. The template merges into a COPY; the stored
-	// binding, untouched, is restored after it and validated again.
-	if raw := rec.String(colRunDeadline); raw != "" {
-		deadline, err := time.Parse(time.RFC3339Nano, raw)
-		if err != nil {
-			return runDTO{}, badRequest("the run deadline is unreadable")
-		}
-		p.runDeadline = deadline
-	}
-	storedSecretEnv, err := decodeSecretEnv(rec.String(colRunSecretEnv))
-	if err != nil {
-		return runDTO{}, err
-	}
-	p.SecretEnv = slices.Clone(storedSecretEnv)
 	if queued {
 		p.RecordRequested = rec.Bool(colRecordIO)
 		if raw := rec.String(colRunEnvAllow); raw != "" {
@@ -2539,8 +2672,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		}
 	}
 	if profile.ProfileID != "" {
-		// The persisted profile, revalidated above. The client cannot name another one
-		// on resume: the request has no body that reaches this.
+		// The persisted profile, revalidated above (or the pending switch target).
 		p.ProviderProfileRef = profile.ProfileID
 		snap := profile
 		p.ProviderHome = &snap
@@ -2552,6 +2684,11 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	tpl, tplConflicts, err := m.prepareLaunchTerms(ctx, tenant, &p, storedPolicy)
 	if err != nil {
 		return runDTO{}, err
+	}
+	if pendingSw != nil {
+		if err := refuseTemplatePinnedSwitch(tpl, p.TemplateID, launchDriverKey(p), pendingSw.ToModel, pendingSw.ToEffort, p.Model, p.Effort); err != nil {
+			return runDTO{}, err
+		}
 	}
 	// A resume is decided on its launcher's bindings as they are now, in the session's own
 	// department and folder, so a model or provider forbidden since the launch stops here.
@@ -2597,12 +2734,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		}
 	}
 	// The repository the run row names, asked again like its secrets; a fresh
-	// token is minted for this launch.
-	p.GitRead = rec.String(colRunGitRead)
-	if p.Credentials, err = decodeCredentialNames(rec.String(colRunCredentials)); err != nil {
-		m.warnUnreadableNames(runRef, err)
-		return runDTO{}, err
-	}
+	// token is minted for this launch (already populated by storedRunBaseParams).
 	if err := m.refuseRemoteInputs(p); err != nil {
 		return runDTO{}, err
 	}
@@ -2625,7 +2757,12 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	}
 	// The session continues in the home it ran in: its own, or one it shares only with
 	// sessions handed the same values (shared_profile_home_session.go).
-	homePlace, err := m.enterStoredHome(tenant, rec, p)
+	var homePlace *homeHold
+	if switchProfileChanged && p.ProviderHome != nil && p.RunOn == "" {
+		homePlace, err = m.rt.homes.enter(*p.ProviderHome, runRef, handedOwnValues(p))
+	} else {
+		homePlace, err = m.enterStoredHome(tenant, rec, p)
+	}
 	if err != nil {
 		return runDTO{}, err
 	}
@@ -2707,11 +2844,10 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		return runDTO{}, err
 	}
 	previousState := rec.String(colState)
-	// What the row says before this launch adds its own tokens. Until a launch has
-	// reported the tool's conversation id there is no transcript an earlier launch
-	// wrote that a read can reach (a queued launch, or a first launch that failed
-	// before the tool started), and this one starts a conversation of its own.
-	earlierValuesUnheld := claudeID != "" && m.earlierLaunchValuesMayBeUnheld(ctx, tenant, rec)
+	// What the row says before this launch adds its own tokens. Check the stored
+	// conversation id (not the cleared fresh-fallback local) so an earlier transcript
+	// that may quote unheld registry tokens never bypasses the registry-token refusal.
+	earlierValuesUnheld := rec.String(colClaudeSessionID) != "" && m.earlierLaunchValuesMayBeUnheld(ctx, tenant, rec)
 	previousReason := rec.String(colReason)
 	launchID := model.NewID()
 	// Cross-node reservation BEFORE Claim rotation and every mint. The in-process
@@ -2743,7 +2879,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 			}
 			// The policy's note describes the stop it ended; a later stop by a
 			// person must not read as one made to free memory.
-			if previousReason == idlePolicyReason {
+			if isHibernatedReason(previousReason) {
 				record[colReason] = ""
 			}
 		},
@@ -2761,20 +2897,34 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		_, transitionErr := m.transition(context.WithoutCancel(ctx), tenant, runRef, transitionInput{
 			event: "resume_aborted", toState: previousState,
 			detail: "resume refused before process launch", actor: actor, actorKind: actorKind,
-			// The engine's own stop reason (or an upgrade launch failure) is what the next start looks for to try this run again.
-			keepReason: endedByTheEngine(previousReason) || launchFailedByUpdateReason(previousReason),
+			// Preserve engine-stop, update-failure, hibernation, and failed stop reasons across
+			// an aborted resume reservation so hibernated and failed sessions retain their reason.
+			keepReason: endedByTheEngine(previousReason) || launchFailedByUpdateReason(previousReason) || isHibernatedReason(previousReason) || previousState == stateFailed,
 			guard:      guardRuntimeLaunch(launchID),
 			mutate: func(record model.Record) {
 				record[colRuntimeLaunchID] = nil
+				if isHibernatedReason(previousReason) {
+					record[colReason] = previousReason
+				}
 				// The reservation wrote the agent that asked; it ran nothing, so the run is
 				// still of the agent, or the person, that ran it last.
 				setOrNull(record, colRunAgentRef, rec.String(colRunAgentRef))
 				if waiting, _, ok := waitingApprovalFrom(cause); ok && waiting.ref != "" {
 					record[colRunResumeApprovalRef] = waiting.ref
+					// Persist the pending switch descriptor without mutating the committed
+					// profile/model/effort columns so a rejected or expired approval leaves
+					// the session's original settings untouched, while a granted approval
+					// applies the switch and seals sessions.run.switched atomically.
+					if pendingSw != nil {
+						toSave := *pendingSw
+						toSave.ApprovalRef = waiting.ref
+						record[colRunPendingSwitch] = encodePendingSwitch(toSave)
+					}
 				} else {
 					var refusal *runErr
 					if errors.As(cause, &refusal) && refusal.status < http.StatusInternalServerError {
 						record[colRunResumeApprovalRef] = nil
+						record[colRunPendingSwitch] = nil
 					}
 				}
 				// No process ran with this launch's registry tokens, so the row says again
@@ -2824,6 +2974,8 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		}
 	} else if engineResume {
 		intent.LauncherPrincipal = engineLauncher
+	} else if wp, ok := wakeApprovedPrincipalFrom(ctx); ok {
+		intent.LauncherPrincipal = wp
 	}
 	launchDims := stopDimsOf(runRef, intent.AgentRef, resumeOwner, intent.UserGroupRefs, p.RunOn, p.ProviderHome)
 	pr, err := m.preflight(ctx, tenant, intent, launchDims, launchDriverKey(p))
@@ -2871,6 +3023,33 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		revokeErr := m.revokeRuntimeCredentialSet(ctx, runtimeCreds, false).err
 		return abortReservation(errors.Join(err, revokeErr), lease)
 	}
+	if switchProfileChanged {
+		targetProf, err := m.GetProfile(launchConfig(ctx), tenant, switchDstHome.ProfileID)
+		if err != nil {
+			revokeErr := m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
+			return abortReservation(errors.Join(err, revokeErr), lease)
+		}
+		switchDstHome, err = m.sessionHomes(ctx, tenant, targetProf, switchDstHome, runHomeOwner(rec))
+		if err != nil {
+			revokeErr := m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
+			return abortReservation(errors.Join(err, revokeErr), lease)
+		}
+		snap := switchDstHome
+		p.ProviderHome = &snap
+		if claudeID != "" {
+			switchCarried, err = copyClaudeSessionState(ctx, switchSrcHome.ConfigHome, switchDstHome.ConfigHome, claudeID)
+			if err != nil {
+				revokeErr := m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
+				return abortReservation(errors.Join(err, revokeErr), lease)
+			}
+		}
+	}
+	cleanupSwitchCopy := func() {
+		if len(switchCarried.created) > 0 {
+			removeClaudeStateFiles(switchDstHome.ConfigHome, switchCarried.created)
+			switchCarried.created = nil
+		}
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	m.rt.toolMu.RLock()
 	defer m.rt.toolMu.RUnlock()
@@ -2895,6 +3074,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		})
 	}
 	if lerr != nil || proc == nil {
+		cleanupSwitchCopy()
 		m.warnf("session resume launch failed", "run_ref", runRef, "reason", launchLogReason(stage, lerr))
 		var compensationErr error
 		if proc != nil {
@@ -2940,6 +3120,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		cancel()
 		compensationErr = m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
 		m.releaseLaunchClaim(wctx, tenant, lease) // same reason as the create path
+		m.forgetPendingResumeIntent(tenant, runRef)
 		event, toState, detail := launchEndOf(stage, lerr)
 		_, transitionErr := m.transition(wctx, tenant, runRef, transitionInput{
 			event: event, toState: toState,
@@ -2948,6 +3129,8 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 			mutate: func(record model.Record) {
 				record[colExitCode] = int64(-1)
 				record[colRuntimeLaunchID] = nil
+				record[colRunResumeApprovalRef] = nil
+				record[colRunPendingSwitch] = nil
 				markWorktreeSetupCleanupFailure(record, lerr)
 				markWorktreeSetupCleanupOutcome(record, stage, proc)
 			},
@@ -3015,6 +3198,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	// A resume that the provider refuses is a REFUSAL, not an invitation to start a
 	// different conversation under the same run.
 	if herr := m.finishDriverLaunch(wctx, lr); herr != nil {
+		cleanupSwitchCopy()
 		herr = m.endHandshake(lr, herr, "driver_resume_refused")
 		stopped, teardownErr := m.teardownLiveWithContext(wctx, lr)
 		if !stopped {
@@ -3031,14 +3215,39 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		accessDetail = "access changed from " + rec.String(colPermissionMode) + " to " + mode
 	}
 	gf := govFactsFor(intent, pr)
+	var switchAuditWithin func(context.Context, store.Scope, model.Record) error
+	var switchMoveDetail, switchNote string
+	if pendingSw != nil {
+		ps := *pendingSw
+		if switchProfileChanged {
+			switchMoveDetail = moveDetail(switchSrcHome.ProfileID, switchDstHome.ProfileID, switchCarried)
+		}
+		switchNote = switchDetail(ps.Mode, ps.FromProfile, ps.ToProfile, ps.FromModel, p.Model, ps.FromEffort, p.Effort)
+		switchAuditWithin = func(ctx context.Context, sc store.Scope, r model.Record) error {
+			if switchProfileChanged {
+				if err := retargetManagedLive(ctx, sc, runRef, switchDstHome.ProfileID); err != nil {
+					return err
+				}
+			}
+			return appendRunSwitchedAudit(ctx, sc, actor, actorKind, r, ps.Mode, ps.FromProfile, ps.ToProfile, ps.FromModel, p.Model, ps.FromEffort, p.Effort, "")
+		}
+	}
 	updated, err := m.transition(wctx, tenant, runRef, transitionInput{
 		event: "resumed", toState: stateRunning,
-		detail: joinDetail(engineResumeNote(ctx), approvalCutNote(previousReason), accessDetail, templateDetail(tpl, tplConflicts), m.confinementDetail(proc, runRef),
+		detail: joinDetail(engineResumeNote(ctx), approvalCutNote(previousReason), accessDetail, switchMoveDetail, switchNote, templateDetail(tpl, tplConflicts), m.confinementDetail(proc, runRef),
 			secretEnvDetail(p.SecretEnv), grantedSecretDetail(p.grantedSecretEnv), endedSecretGrantDetail(p.endedSecretGrants), p.gitReadDetail, p.credentialDetail, p.registryDetail, p.egressDetail, codexSandboxDetail(p, spec)),
 		actor: actor, actorKind: actorKind, lease: lease, guard: guardRuntimeLaunch(launchID),
 		confinement: reportedConfinement(proc),
+		within:      switchAuditWithin,
 		mutate: func(rec model.Record) {
 			rec[colRunResumeApprovalRef] = nil
+			rec[colRunPendingSwitch] = nil
+			if switchProfileChanged {
+				setProfileSnapshot(rec, &switchDstHome)
+				setOrNull(rec, colRunProfileOwnerRef, switchTargetOwner)
+				rec[colRunUsageLimit] = nil
+				rec[colRunTurnFailed] = nil
+			}
 			rec[colStartedAt] = model.NewTimestamp(m.now()).String()
 			rec[colLastActivityAt] = model.NewTimestamp(m.now()).String()
 			rec[colExitCode] = nil
@@ -3090,6 +3299,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		},
 	})
 	if err != nil {
+		cleanupSwitchCopy()
 		stopped, teardownErr := m.teardownLiveWithContext(wctx, lr)
 		if isRunConflict(err) {
 			return m.racedFinalizeDTO(wctx, tenant, runRef, lr, stopped, err, teardownErr)
@@ -3097,6 +3307,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		return runDTO{}, errors.Join(err, teardownErr)
 	}
 	completion := runtimeLaunchCompletion(tenant, runRef, launchID, updated)
+	m.forgetPendingResumeIntent(tenant, runRef)
 	dto := m.toRunDTO(m.settleDriverLaunch(wctx, lr, updated))
 	dto.Completion = completion
 	m.publishLaunchReach(wctx, lr, spec, launchDriverKey(p), updated.String(colRunCoreSessionID), ws)
@@ -3108,7 +3319,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		if _, err := m.sendTextInputLoaded(ctx, tenant, runRef, limitResumeMessage, nil, updated); err != nil {
 			return dto, err
 		}
-	} else if engineResume || endedByTheEngine(previousReason) {
+	} else if !skipAutoContinueCutTurnFrom(ctx) && (engineResume || endedByTheEngine(previousReason) || isBootHibernatedCut(previousReason)) {
 		contCtx := ctx
 		if !engineResume {
 			contCtx = withApprovalCut(ctx, previousReason)
@@ -3325,13 +3536,17 @@ func (m *Module) cancelEngineResume(ctx context.Context, tenant model.TenantID, 
 	m.stopResumeApprovalWatcher(tenant, runRef)
 	reason := rec.String(colReason)
 	if rec.String(colState) != stateStopped || (!endedByTheEngine(reason) && reason != leftProcessUnconfirmedReason) {
-		if rec.String(colState) == stateStopped && rec.String(colRunResumeApprovalRef) != "" {
+		if (rec.String(colState) == stateStopped || rec.String(colState) == stateFailed) && rec.String(colRunResumeApprovalRef) != "" {
 			_, err := m.transition(ctx, tenant, runRef, transitionInput{
-				event:     "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
-				actor:     actor,
-				actorKind: actorKind,
-				detail:    reason,
-				mutate:    func(record model.Record) { record[colRunResumeApprovalRef] = nil },
+				event:      "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
+				actor:      actor,
+				actorKind:  actorKind,
+				detail:     reason,
+				keepReason: rec.String(colState) == stateFailed,
+				mutate: func(record model.Record) {
+					record[colRunResumeApprovalRef] = nil
+					record[colRunPendingSwitch] = nil
+				},
 			})
 			return err
 		}
@@ -3344,14 +3559,20 @@ func (m *Module) cancelEngineResume(ctx context.Context, tenant model.TenantID, 
 	if err == nil && gone {
 		_, err = m.transition(ctx, tenant, runRef, transitionInput{
 			event: "resume_cancelled", actor: actor, actorKind: actorKind, detail: detail, //nolint:misspell // stored value, kept for compatibility
-			mutate: func(record model.Record) { record[colRunResumeApprovalRef] = nil },
+			mutate: func(record model.Record) {
+				record[colRunResumeApprovalRef] = nil
+				record[colRunPendingSwitch] = nil
+			},
 		})
 		return err
 	}
 	if reason != leftProcessUnconfirmedReason {
 		if _, cancelErr := m.transition(ctx, tenant, runRef, transitionInput{
 			event: "resume_cancelled", actor: actor, actorKind: actorKind, detail: leftProcessUnconfirmedReason, //nolint:misspell // stored value, kept for compatibility
-			mutate: func(record model.Record) { record[colRunResumeApprovalRef] = nil },
+			mutate: func(record model.Record) {
+				record[colRunResumeApprovalRef] = nil
+				record[colRunPendingSwitch] = nil
+			},
 		}); cancelErr != nil {
 			return errors.Join(err, cancelErr)
 		}
@@ -3417,7 +3638,7 @@ func (m *Module) stopLiveEffect(
 		lr.session.Shutdown(sctx)
 		cancelShutdown()
 	}
-	stopErr := errors.Join(callErr, secretSafeCredentialError("session process stop", lr.proc.Stop(ctx)))
+	stopErr := errors.Join(callErr, secretSafeCredentialError("session process stop", lr.stopProcess(ctx)))
 	rctx, cancelRevoke := revoke()
 	revokeErr := m.revokeLiveRuntimeCredentials(rctx, lr)
 	// The revocation phase ends HERE. The finalize wait below is a separate stage
@@ -3593,6 +3814,13 @@ func (m *Module) sendTextInputAttempt(ctx context.Context, tenant model.TenantID
 	if err := m.refuseUnfencedActiveWork(ctx, tenant, rec); err != nil {
 		return false, err
 	}
+	if rec.String(colState) == stateStopped {
+		wokeRec, werr := m.wakeStoppedRunForInputLocked(ctx, tenant, runRef, rec, text, nil, nil)
+		if werr != nil {
+			return false, werr
+		}
+		rec = wokeRec
+	}
 	if expandMentions {
 		text, err = m.expandDocumentMentions(ctx, tenant, rec, text)
 		if err != nil {
@@ -3634,6 +3862,13 @@ func (m *Module) sendImageInputAttempt(ctx context.Context, tenant model.TenantI
 	}
 	if err := m.refuseUnfencedActiveWork(ctx, tenant, rec); err != nil {
 		return false, err
+	}
+	if rec.String(colState) == stateStopped {
+		wokeRec, werr := m.wakeStoppedRunForInputLocked(ctx, tenant, runRef, rec, text, images, nil)
+		if werr != nil {
+			return false, werr
+		}
+		rec = wokeRec
 	}
 	attempted, err := m.sendTextInputLoaded(ctx, tenant, runRef, text, images, rec)
 	if err != nil {
@@ -4194,11 +4429,340 @@ func (m *Module) sendInput(ctx context.Context, tenant model.TenantID, runRef st
 	if err := m.refuseUnfencedActiveWork(ctx, tenant, rec); err != nil {
 		return err
 	}
+	if rec.String(colState) == stateStopped {
+		wokeRec, werr := m.wakeStoppedRunForInputLocked(ctx, tenant, runRef, rec, inputLineText(line), nil, line)
+		if werr != nil {
+			return werr
+		}
+		rec = wokeRec
+	}
 	if _, err = m.sendInputLoaded(ctx, tenant, runRef, line, rec); err != nil {
 		return err
 	}
 	m.answerDenialBreach(tenant, runRef)
 	return nil
+}
+
+// skipAutoContinueCutTurnKey suppresses resumeRunLocked's automatic continueCutTurn
+// when the caller is immediately sending its own turn (wake-on-message or 1-click
+// continue_cut_approval), preventing double-sends and ACP in-flight turn 409 collisions.
+type skipAutoContinueCutTurnKey struct{}
+
+func withSkipAutoContinueCutTurn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipAutoContinueCutTurnKey{}, struct{}{})
+}
+
+func skipAutoContinueCutTurnFrom(ctx context.Context) bool {
+	_, ok := ctx.Value(skipAutoContinueCutTurnKey{}).(struct{})
+	return ok
+}
+
+// wakeApprovedPrincipalKey carries the revalidated launcher principal when an async
+// wake/switch approval watcher resumes a non-engine-stopped session.
+type wakeApprovedPrincipalKey struct{}
+
+func withWakeApprovedPrincipal(ctx context.Context, p auth.Principal) context.Context {
+	return context.WithValue(ctx, wakeApprovedPrincipalKey{}, p)
+}
+
+func wakeApprovedPrincipalFrom(ctx context.Context) (auth.Principal, bool) {
+	p, ok := ctx.Value(wakeApprovedPrincipalKey{}).(auth.Principal)
+	return p, ok
+}
+
+// wakeCaller carries the authenticated caller's authority into POST /runs/{ref}/input so
+// sending a message to a hibernated or stopped resumable session atomically resumes it
+// under the same lockRunContext without weakening any launch, policy, budget, or approval gate.
+type wakeCallerKey struct{}
+
+type wakeCaller struct {
+	actor           string
+	actorKind       string
+	agentIdentity   string
+	asks            callerAsks
+	credential      auth.QueuedCredential
+	principalRef    auth.PrincipalRef
+	hasPrincipalRef bool
+	rawText         string
+	attachments     []string
+	commandID       string
+	woke            *bool
+}
+
+func withWakeCaller(ctx context.Context, wc wakeCaller) context.Context {
+	return context.WithValue(ctx, wakeCallerKey{}, wc)
+}
+
+func wakeCallerFrom(ctx context.Context) (wakeCaller, bool) {
+	wc, ok := ctx.Value(wakeCallerKey{}).(wakeCaller)
+	return wc, ok
+}
+
+// wakeFreshFallbackKey marks the one-shot fallback inside wakeStoppedRunForInputLocked when
+// a hibernated session's vendor resume fails: starts a fresh process keeping history
+// visible and emits one clear notice line.
+type wakeFreshFallbackKey struct{}
+
+func withWakeFreshFallback(ctx context.Context) context.Context {
+	return context.WithValue(ctx, wakeFreshFallbackKey{}, struct{}{})
+}
+
+func isWakeFreshFallback(ctx context.Context) bool {
+	_, ok := ctx.Value(wakeFreshFallbackKey{}).(struct{})
+	return ok
+}
+
+// wakeApprovalRequiredErr reports that waking a stopped/hibernated session on message
+// opened (or already awaits) a human launch approval and stashed the caller's message.
+type wakeApprovalRequiredErr struct {
+	approvalRef string
+	stashed     bool
+}
+
+func (e *wakeApprovalRequiredErr) Error() string {
+	return "waking this session requires human approval: " + e.approvalRef
+}
+
+func (m *Module) hasQueuedMessages(ctx context.Context, tenant model.TenantID, runRef string) bool {
+	if m.Data == nil {
+		return false
+	}
+	var has bool
+	_ = m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		rows, err := queueRows(ctx, sc, runRef)
+		has = err == nil && len(rows) > 0
+		return err
+	})
+	return has
+}
+
+// wakeStoppedRunForInputLocked atomically resumes a resumable stopped/hibernated session
+// under the caller's already-held lockRunContext before delivering their message.
+func (m *Module) wakeStoppedRunForInputLocked(
+	ctx context.Context,
+	tenant model.TenantID,
+	runRef string,
+	rec model.Record,
+	text string,
+	images []turnImage,
+	rawLine []byte,
+) (model.Record, error) {
+	wc, ok := wakeCallerFrom(ctx)
+	if !ok {
+		return rec, nil
+	}
+	if Transport(rec.String(colTransport)) == TransportRemoteControl {
+		return rec, nil
+	}
+	// If this stopped run is not resumable (e.g. cost cap reached), leave the existing
+	// conflict error intact rather than trying to resume.
+	if rec.Int(colRunCostCap) > 0 && (rec.String(colReason) == "run cost cap reached" || rec.String(colReason) == "run cost unavailable") {
+		return rec, nil
+	}
+	// If raw input is invalid (embedded newline or forbidden control_request), reject it
+	// BEFORE waking the session so malformed input never spawns a process.
+	if len(rawLine) > 0 {
+		if bytes.IndexByte(rawLine, '\n') >= 0 || bytes.IndexByte(rawLine, '\r') >= 0 {
+			return rec, badRequest("input must be a single line (no embedded newlines)")
+		}
+		if controlFrame(rawLine) {
+			return rec, badRequest(`a JSON input line must be a stream-json user message ({"type":"user",...}): the session's permission mode, model, tools and environment stay as launched`)
+		}
+	}
+	// If a launch resume approval is recorded, inspect its current status instead of
+	// blindly stashing forever: pending approvals stash, approved ones proceed straight
+	// to resume, and terminal (rejected/canceled/expired) refs are cleared and re-evaluated.
+	if pendingRef := rec.String(colRunResumeApprovalRef); pendingRef != "" {
+		if reader, hasReader := m.rt.LaunchGate.(LaunchApprovalReader); hasReader {
+			if intent, hasIntent := m.lookupPendingResumeIntent(tenant, runRef, pendingRef); hasIntent {
+				status, serr := reader.ApprovalStatus(ctx, tenant, intent, pendingRef)
+				if serr == nil {
+					switch status {
+					case "pending":
+						if err := m.stashWakeInput(ctx, tenant, rec, wc, text, images); err != nil {
+							return rec, err
+						}
+						if !wc.credential.ID.IsZero() && wc.credential.Seal != "" {
+							m.watchResumeApproval(tenant, runRef, pendingRef, intent, wc.credential, rec.String(model.ColID), model.ID(rec.String(colRunAuthzWorkspaceID)), false)
+						}
+						return rec, &wakeApprovalRequiredErr{approvalRef: pendingRef, stashed: true}
+					case "approved", "break_glass":
+						// Fall through to resumeRunLocked, which honors colRunResumeApprovalRef.
+					default:
+						// Terminal non-approved status (rejected/canceled/expired/not_found):
+						// clear the stale ref while preserving hibernation reason, then re-evaluate.
+						updated, cerr := m.transition(ctx, tenant, runRef, transitionInput{
+							event:      "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
+							actor:      wc.actor,
+							actorKind:  wc.actorKind,
+							detail:     "cleared terminal resume approval (" + status + ") before re-evaluating wake",
+							keepReason: true,
+							mutate: func(r model.Record) {
+								r[colRunResumeApprovalRef] = nil
+								r[colRunPendingSwitch] = nil
+							},
+						})
+						if cerr != nil {
+							return rec, cerr
+						}
+						m.forgetPendingResumeIntent(tenant, runRef)
+						rec = updated
+					}
+				}
+			}
+		}
+	}
+	// Enforce full-permission administration check and turn budget BEFORE spawning a process.
+	if needsRunAdministration(rec.String(colPermissionMode)) {
+		if err := refuseUnrestrictedFor(rec.String(colPermissionMode), wc.asks.runUnrestricted != nil && wc.asks.runUnrestricted()); err != nil {
+			return rec, err
+		}
+	}
+	if err := m.refuseTurnOverBudget(ctx, tenant, runRef, rec); err != nil {
+		return rec, err
+	}
+	wasHibernated := isHibernatedRecord(rec)
+	// Skip automatic continueCutTurn because the caller's wake message IS the next turn
+	// (preventing ACP in-flight turn 409 collisions on cut sessions).
+	resumeCtx := withSkipAutoContinueCutTurn(ctx)
+	_, err := m.resumeRunLocked(resumeCtx, tenant, runRef, wc.actor, wc.actorKind, wc.agentIdentity, false, wc.asks, "")
+	if err != nil {
+		if waiting, intent, isWaiting := waitingApprovalFrom(err); isWaiting && waiting.ref != "" {
+			if stashErr := m.stashWakeInput(ctx, tenant, rec, wc, text, images); stashErr != nil {
+				return rec, stashErr
+			}
+			m.rememberPendingResumeIntent(tenant, runRef, waiting.ref, intent)
+			if !wc.credential.ID.IsZero() && wc.credential.Seal != "" {
+				m.watchResumeApproval(tenant, runRef, waiting.ref, intent, wc.credential, rec.String(model.ColID), model.ID(rec.String(colRunAuthzWorkspaceID)), false)
+			}
+			return rec, &wakeApprovalRequiredErr{approvalRef: waiting.ref, stashed: true}
+		}
+		// If a hibernated session's vendor resume fails, start a fresh process keeping
+		// earlier history visible and emit a one-line notice. Never bypass auth, profile,
+		// policy, confinement, secret, or approval refusals.
+		if wasHibernated && rec.String(colClaudeSessionID) != "" && isVendorResumeRefusal(err) {
+			if _, fallbackErr := m.resumeRunLocked(withWakeFreshFallback(resumeCtx), tenant, runRef, wc.actor, wc.actorKind, wc.agentIdentity, false, wc.asks, ""); fallbackErr != nil {
+				return rec, fallbackErr
+			}
+			if lr, live := m.rt.getLive(tenant, runRef); live {
+				notice, _ := json.Marshal(struct {
+					Type    string `json:"type"`
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				}{"olivares_notice", "resume_fallback_fresh", "The tool could not resume its previous conversation ID; started a fresh process with the earlier history still visible."})
+				m.publishRuntimeOutput(lr, streamStdout, lr.redact.apply(notice), m.now())
+			}
+			err = nil
+		}
+		if err != nil {
+			return rec, err
+		}
+	}
+	if wc.woke != nil {
+		*wc.woke = true
+	}
+	return m.loadRun(ctx, tenant, runRef)
+}
+
+func isVendorResumeRefusal(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "could not resume the stored conversation") ||
+		strings.Contains(msg, "does not advertise session") ||
+		strings.Contains(msg, "resumed a different conversation")
+}
+
+// stashWakeInput persists the caller's message into the session's durable queue when waking
+// requires human launch approval so it is delivered automatically once approved and resumed.
+// It remembers the caller's PrincipalRef for authorizeQueuedDispatch, enforces command_id
+// idempotency, keeps unexpanded raw text for document attachments to avoid double-expansion,
+// and returns an honest error whenever stashing cannot succeed.
+func (m *Module) stashWakeInput(ctx context.Context, tenant model.TenantID, rec model.Record, wc wakeCaller, text string, images []turnImage) error {
+	runRef := rec.String(colRunRef)
+	// Prefer the caller's unexpanded raw text when present (especially with attachments) so
+	// sendQueued expands @mentions and document attachments exactly once at dispatch time.
+	stashText := text
+	if wc.rawText != "" || len(wc.attachments) > 0 {
+		stashText = wc.rawText
+	}
+	if strings.TrimSpace(stashText) == "" && len(images) == 0 && len(wc.attachments) == 0 {
+		return conflictErr("this session requires approval to wake and this input cannot be stashed")
+	}
+	var refs []attachmentRef
+	if len(wc.attachments) > 0 {
+		validated, err := m.validateQueuedAttachments(tenant, runRef, rec, wc.attachments)
+		if err != nil {
+			return err
+		}
+		refs = validated
+	} else if len(images) > 0 {
+		for _, img := range images {
+			refs = append(refs, img.ref())
+		}
+	}
+	cmd, hasCmd := runCommandFrom(ctx)
+	rememberedID := ""
+	err := m.runtimeData(ctx).Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runQueueKind)
+		if err != nil {
+			return err
+		}
+		if hasCmd {
+			dupRows, _, err := repo.List(ctx, model.Query{
+				Filters: []model.Filter{eq(colRunQueueRun, runRef), eq(colRunQueueCommand, cmd.key)},
+				Limit:   1,
+			})
+			if err != nil {
+				return err
+			}
+			if len(dupRows) > 0 {
+				if dupRows[0].String(colRunQueueDigest) == cmd.digest {
+					return nil
+				}
+				return errCommandReused
+			}
+		}
+		existing, err := queueRows(ctx, sc, runRef)
+		if err != nil {
+			return err
+		}
+		if len(existing) >= maxQueuedMessages {
+			return conflictErr("the session is awaiting wake approval and its message queue is full")
+		}
+		nextPos := int64(1)
+		if len(existing) > 0 {
+			nextPos = existing[len(existing)-1].Int(colRunQueuePos) + 1
+		}
+		row := model.Record{
+			colRunQueueRun:  runRef,
+			colRunQueueBy:   wc.actor,
+			colRunQueueText: stashText,
+			colRunQueuePos:  nextPos,
+		}
+		if ws := rec.String(colRunAuthzWorkspaceID); ws != "" {
+			row[colRunAuthzWorkspaceID] = ws
+		}
+		if encoded := encodeQueuedAttachments(refs); encoded != "" {
+			row[colRunQueueAttachments] = encoded
+		}
+		if hasCmd {
+			row[colRunQueueCommand] = cmd.key
+			row[colRunQueueDigest] = cmd.digest
+		}
+		created, err := repo.Create(ctx, row)
+		if err == nil && wc.hasPrincipalRef {
+			id := created.String(model.ColID)
+			m.rememberQueuedPrincipal(id, wc.principalRef)
+			rememberedID = id
+		}
+		return err
+	})
+	if err != nil && rememberedID != "" {
+		m.forgetQueuedPrincipal(rememberedID)
+	}
+	return err
 }
 
 // sendInputLoaded reports whether Process.Send was invoked after the caller
@@ -4427,7 +4991,7 @@ func (m *Module) preflight(ctx context.Context, tenant model.TenantID, intent La
 		return preflightResult{}, denyClosedErr("launch gate error", err)
 	}
 	if !dec.Allowed {
-		if dec.DeniedStatus == http.StatusAccepted && dec.ApprovalRef != "" {
+		if dec.DeniedStatus == http.StatusAccepted && (dec.ApprovalRef != "" || intent.DryRun) {
 			return preflightResult{recordIO: dec.RecordIO || intent.RecordRequested, critical: dec.Critical, approvalRef: dec.ApprovalRef}, &waitingApprovalError{ref: dec.ApprovalRef}
 		}
 		reason := dec.Reason
@@ -5382,7 +5946,7 @@ func (m *Module) teardownLiveWithContext(parent context.Context, lr *liveRun) (b
 	callErr := m.endSessionCalls(lr, "")
 	// The process has crossed the OS launch boundary. End it before withdrawing
 	// either bearer, then attempt both revocations independently.
-	stopErr := secretSafeCredentialError("session process teardown", lr.proc.Stop(ctx))
+	stopErr := secretSafeCredentialError("session process teardown", lr.stopProcess(ctx))
 	lr.cancel()
 	revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)
 	// The bool answers "is that process gone?", and a forced teardown that had to
@@ -5510,7 +6074,7 @@ func (m *Module) stopOwnedRun(lr *liveRun, detail string, revoked SessionRevocat
 	}); err != nil {
 		m.warnf("sessions: could not record the policy stop", "run_ref", lr.runRef, "err", redactErr(err))
 	}
-	if err := secretSafeCredentialError("session process duration stop", lr.proc.Stop(ctx)); err != nil {
+	if err := secretSafeCredentialError("session process duration stop", lr.stopProcess(ctx)); err != nil {
 		m.warnf("sessions: a policy stop could not end the process gracefully; canceling its context",
 			"run_ref", lr.runRef)
 		lr.cancel() // SIGKILL the process group — a policy stop is not advisory
@@ -5803,21 +6367,26 @@ func (m *Module) stopAllRuns(ctx context.Context) error {
 		m.stopRuntimeCredentialHeartbeat(lr)
 		// Once a bearer has crossed LaunchSpec, process termination precedes both
 		// independent revocations on every compensation path.
-		if err := secretSafeCredentialError("session process shutdown stop", lr.proc.Stop(ctx)); err != nil {
+		if err := secretSafeCredentialError("session process shutdown stop", lr.stopProcess(ctx)); err != nil {
 			shutdownErrs = append(shutdownErrs,
 				fmt.Errorf("stop session process for run %s: %w", lr.runRef, err))
 		}
-		lr.cancel()
+		if lr.cancel != nil {
+			lr.cancel()
+		}
 		if err := m.revokeLiveRuntimeCredentials(ctx, lr); err != nil {
 			shutdownErrs = append(shutdownErrs,
 				fmt.Errorf("revoke runtime credentials for run %s: %w", lr.runRef, err))
 		}
 	}
 	for _, lr := range runs {
-		select {
-		case <-lr.finalizedCh:
-		case <-ctx.Done():
-			shutdownErrs = append(shutdownErrs, ctx.Err())
+		// Only the bridge of a process finalizes a run: without one there is no end to wait for.
+		if lr.process() != nil {
+			select {
+			case <-lr.finalizedCh:
+			case <-ctx.Done():
+				shutdownErrs = append(shutdownErrs, ctx.Err())
+			}
 		}
 		// The first synchronous revoke may have failed, and finalize is also
 		// best-effort. Retry while auth storage is still open; a failure here is

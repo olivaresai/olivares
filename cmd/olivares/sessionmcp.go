@@ -283,7 +283,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		sessionRPCResult(w, in.ID, map[string]any{})
 	case "tools/list":
-		tools := append(append(append(append(sessionMCPTools(p, h.issuedSessionOnly, h.issuedWriter(r.Context(), p)), h.configTools()...), h.publishTools()...), h.autonomyTools()...), h.secretRequestTools()...)
+		tools := append(append(append(append(append(sessionMCPTools(p, h.issuedSessionOnly, h.issuedWriter(r.Context(), p)), h.agentStatusTools(p)...), h.configTools()...), h.publishTools()...), h.autonomyTools()...), h.secretRequestTools()...)
 		if h.managedTools != nil {
 			extra, err := h.managedTools(r.Context(), p, tenant)
 			if err != nil {
@@ -327,6 +327,9 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.callSecretRequestTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
+			return
+		}
+		if h.callAgentStatusTool(w, r, p, tenant, in.ID, call.Name, call.Arguments) {
 			return
 		}
 		allowed := false

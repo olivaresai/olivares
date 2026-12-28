@@ -724,6 +724,66 @@ func readAntigravityAgentConversation(ctx context.Context, r io.Reader, redact *
 	}
 }
 
+// antigravityAgentLine converts one raw Antigravity subagent transcript record into a
+// redacted attach-format JSONL line. unreadable is true on redaction or JSON failure;
+// ok is true when the record produces a display line.
+func antigravityAgentLine(raw []byte, redact *secretRedactor) (string, bool, bool) {
+	if raw = redact.apply(raw); len(raw) == 0 {
+		return "", true, false
+	}
+	var rec antigravityRecord
+	if json.Unmarshal(raw, &rec) != nil {
+		return "", true, false
+	}
+	var frame any
+	switch rec.Type {
+	case "USER_INPUT":
+		txt := cleanAntigravityUserText(rec.Content)
+		if txt == "" {
+			return "", false, false
+		}
+		frame = map[string]any{
+			"type":      messageRoleUser,
+			"timestamp": rec.CreatedAt,
+			"message": map[string]any{
+				"role":    messageRoleUser,
+				"content": []any{map[string]any{"type": "text", "text": txt}},
+			},
+		}
+	case "PLANNER_RESPONSE":
+		var blocks []any
+		if txt := strings.TrimSpace(rec.Content); txt != "" {
+			blocks = append(blocks, map[string]any{"type": "text", "text": txt})
+		}
+		for i, tc := range rec.ToolCalls {
+			blocks = append(blocks, map[string]any{
+				"type":  "tool_use",
+				"id":    fmt.Sprintf("step-%d-%d", rec.StepIndex, i),
+				"name":  tc.Name,
+				"input": tc.Args,
+			})
+		}
+		if len(blocks) == 0 {
+			return "", false, false
+		}
+		frame = map[string]any{
+			"type":      messageRoleAssistant,
+			"timestamp": rec.CreatedAt,
+			"message": map[string]any{
+				"role":    messageRoleAssistant,
+				"content": blocks,
+			},
+		}
+	default:
+		return "", false, false
+	}
+	b, err := json.Marshal(frame)
+	if err != nil {
+		return "", true, false
+	}
+	return string(b), false, true
+}
+
 func readAntigravityAgentLines(ctx context.Context, r io.Reader, redact *secretRedactor, after, limit int, out *activityAgentLinesDTO) error {
 	br := bufio.NewReaderSize(r, 64<<10)
 	seen := 0
@@ -736,63 +796,15 @@ func readAntigravityAgentLines(ctx context.Context, r io.Reader, redact *secretR
 			out.More = true
 			return
 		}
-		if raw = redact.apply(raw); len(raw) == 0 {
+		line, unreadable, ok := antigravityAgentLine(raw, redact)
+		if unreadable {
 			out.Unreadable++
 			return
 		}
-		var rec antigravityRecord
-		if json.Unmarshal(raw, &rec) != nil {
-			out.Unreadable++
+		if !ok {
 			return
 		}
-		var frame any
-		switch rec.Type {
-		case "USER_INPUT":
-			txt := cleanAntigravityUserText(rec.Content)
-			if txt == "" {
-				return
-			}
-			frame = map[string]any{
-				"type":      messageRoleUser,
-				"timestamp": rec.CreatedAt,
-				"message": map[string]any{
-					"role":    messageRoleUser,
-					"content": []any{map[string]any{"type": "text", "text": txt}},
-				},
-			}
-		case "PLANNER_RESPONSE":
-			var blocks []any
-			if txt := strings.TrimSpace(rec.Content); txt != "" {
-				blocks = append(blocks, map[string]any{"type": "text", "text": txt})
-			}
-			for i, tc := range rec.ToolCalls {
-				blocks = append(blocks, map[string]any{
-					"type":  "tool_use",
-					"id":    fmt.Sprintf("step-%d-%d", rec.StepIndex, i),
-					"name":  tc.Name,
-					"input": tc.Args,
-				})
-			}
-			if len(blocks) == 0 {
-				return
-			}
-			frame = map[string]any{
-				"type":      messageRoleAssistant,
-				"timestamp": rec.CreatedAt,
-				"message": map[string]any{
-					"role":    messageRoleAssistant,
-					"content": blocks,
-				},
-			}
-		default:
-			return
-		}
-		b, err := json.Marshal(frame)
-		if err != nil {
-			out.Unreadable++
-			return
-		}
-		out.Lines = append(out.Lines, string(b))
+		out.Lines = append(out.Lines, line)
 		out.Next = seen
 	}
 	for {

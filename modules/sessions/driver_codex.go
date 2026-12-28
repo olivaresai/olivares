@@ -294,6 +294,9 @@ type codexSession struct {
 	// model and modelProvider are what the thread answer named: the model its
 	// usage is metered on, and who serves it (what a list price is looked up under).
 	model, modelProvider string
+	// nextModel and nextEffort override the model/effort sent on the next turn/start
+	// after a live mid-session hot switch (LiveSettingsSession).
+	nextModel, nextEffort string
 	// earlierUsage is a resumed thread's earlier total that arrived before the
 	// handshake bound the thread; the handshake hands it over as the baseline.
 	earlierUsage *modelUsage
@@ -455,6 +458,7 @@ type codexUserInputText = codexUserInput
 type codexTurnStartParams struct {
 	ThreadID string               `json:"threadId"`
 	Input    []codexUserInputText `json:"input"`
+	Model    *string              `json:"model,omitempty"`
 	Effort   *string              `json:"effort,omitempty"`
 }
 
@@ -742,9 +746,21 @@ func (s *codexSession) InputImages(ctx context.Context, text string, images []tu
 	s.turnSent = true
 	s.mu.Unlock()
 	if turn == "" {
+		s.mu.Lock()
+		turnModel := s.nextModel
+		turnEffort := s.nextEffort
+		if turnEffort == "" {
+			turnEffort = s.cfg.Effort
+		}
+		s.mu.Unlock()
 		raw, err := s.conn.callInOrder(ctx, codexMethodTurnStart, codexTurnStartParams{
-			ThreadID: thread, Input: input, Effort: codexOptionalString(s.cfg.Effort),
+			ThreadID: thread, Input: input, Model: codexOptionalString(turnModel), Effort: codexOptionalString(turnEffort),
 		}, s.cfg.CallTimeout, func(result json.RawMessage) {
+			if turnModel != "" {
+				s.mu.Lock()
+				s.model = modelRefValue(turnModel)
+				s.mu.Unlock()
+			}
 			var started codexTurnStartResponse
 			if json.Unmarshal(result, &started) == nil && started.Turn.ID != "" {
 				s.setActiveTurn(started.Turn.ID, started.Turn.Status)
@@ -775,6 +791,28 @@ func (s *codexSession) InputImages(ctx context.Context, text string, images []tu
 		return true, codexTurnErr("steer", err)
 	}
 	return true, nil
+}
+
+func (s *codexSession) LiveSettingsCapabilities() LiveSettingsCapabilities {
+	return LiveSettingsCapabilities{Model: true, Effort: true}
+}
+
+// ApplyLiveSettings updates the model and/or reasoning effort applied to the next Codex
+// turn/start without restarting the app-server process. s.model is updated only when the
+// next turn starts so any in-flight turn stays metered on the model it ran under.
+func (s *codexSession) ApplyLiveSettings(_ context.Context, req LiveSettingsRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.threadID == "" {
+		return conflictErr("the provider conversation is not bound yet")
+	}
+	if model := strings.TrimSpace(req.Model); model != "" {
+		s.nextModel = model
+	}
+	if effort := strings.TrimSpace(req.Effort); effort != "" {
+		s.nextEffort = effort
+	}
+	return nil
 }
 
 // Interrupt cancels the ACTIVE turn and leaves the owned process alive. Pending

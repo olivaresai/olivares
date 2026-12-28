@@ -287,6 +287,38 @@ func TestASessionRunningAtEngineStopIsStoppedNotFailed(t *testing.T) {
 	}
 }
 
+// A run that is registered without a process has nothing to end and nobody who finalizes it.
+// The engine's stop goes past it and still ends every other session.
+func TestStopAllRunsGoesPastARunWithoutAProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
+	defer cancel()
+	fr := &fakeRunner{}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+	create := func(sid string) runDTO {
+		t.Helper()
+		fr.initSID = sid
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "running", func() bool { d, _ := m.getRun(ctx, tenant, run.RunRef); return d.ClaudeSessionID == sid })
+		return run
+	}
+	ended, working := create("engine-stop-without-process-ended"), create("engine-stop-without-process-working")
+	if _, err := m.stopRun(ctx, tenant, ended.RunRef, actorU, actorKindU); err != nil {
+		t.Fatal(err)
+	}
+	m.rt.putLive(&liveRun{tenant: tenant, runRef: ended.RunRef})
+
+	if err := m.stopAllRuns(ctx); err != nil {
+		t.Fatalf("the engine's stop beside a run without a process: %v", err)
+	}
+	d, err := m.getRun(ctx, tenant, working.RunRef)
+	if err != nil || d.State != stateStopped || d.Reason != engineStoppedReason {
+		t.Fatalf("the other run after the engine stopped: state %q reason %q (%v), want %q %q", d.State, d.Reason, err, stateStopped, engineStoppedReason)
+	}
+}
+
 // allowRunAdmin answers every permission question with yes: an administrator.
 type allowRunAdmin struct{}
 

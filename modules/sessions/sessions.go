@@ -6,6 +6,8 @@ package sessions
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -331,8 +333,7 @@ func (m *Module) Stop(ctx context.Context) error {
 		m.stopLegalHoldSweep()
 		m.terminals.closeAll("shutdown")
 		m.stopSFTP()
-		stopErr := m.stopAllRuns(ctx)
-		m.awaitRunFollowUps(ctx)
+		stopErr := errors.Join(m.stopAllRuns(ctx), m.awaitRunFollowUps(ctx))
 		turns.finish()
 		m.broker.close()
 		return stopErr
@@ -358,8 +359,9 @@ func (m *Module) startRunFollowUp(fn func()) {
 
 // awaitRunFollowUps stops new tracked follow-up work and waits, within ctx, for work already in
 // flight (followWG). It runs once every run is stopped: an engine stop settles a run without a
-// report, and a stopped run's context ends the queue's send.
-func (m *Module) awaitRunFollowUps(ctx context.Context) {
+// report, and a stopped run's context ends the queue's send. Work still running when ctx ends
+// reads a store that is about to close: that is an error, which the engine logs as it closes.
+func (m *Module) awaitRunFollowUps(ctx context.Context) error {
 	m.rt.mu.Lock()
 	m.rt.followStopped = true
 	m.rt.mu.Unlock()
@@ -367,7 +369,9 @@ func (m *Module) awaitRunFollowUps(ctx context.Context) {
 	go func() { m.rt.followWG.Wait(); close(done) }()
 	select {
 	case <-done:
+		return nil
 	case <-ctx.Done():
+		return fmt.Errorf("sessions: background work was still running when the wait for it ended: %w", ctx.Err())
 	}
 }
 

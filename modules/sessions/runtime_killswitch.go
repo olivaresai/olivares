@@ -349,7 +349,7 @@ func (m *Module) terminateForKillSwitch(ctx context.Context, lr *liveRun, stopRe
 	}); err != nil {
 		m.warnf("kill-switch sweep: could not record stopping transition (stopping anyway)", "run_ref", lr.runRef, "err", redactErr(err))
 	}
-	if err := secretSafeCredentialError("session process kill-switch stop", lr.proc.Stop(ctx)); err != nil {
+	if err := secretSafeCredentialError("session process kill-switch stop", lr.stopProcess(ctx)); err != nil {
 		m.warnf("kill-switch sweep: process stop failed", "run_ref", lr.runRef)
 	}
 	if err := m.revokeLiveRuntimeCredentials(ctx, lr); err != nil {

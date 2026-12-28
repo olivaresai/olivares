@@ -1977,6 +1977,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream — Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivityAgentsByAgentStream(ref: string, agent: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/agents/${encodeURIComponent(agent)}/stream`, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/runs/{ref}/activity/calls/{call} — Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.
    *
    * Stability: stable.
@@ -2485,6 +2494,15 @@ export class Client extends ClientCore {
    */
   postV1MSessionsRunsByRefStop(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.do("POST", "/v1/m/sessions/runs/{ref}/stop", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/stop`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/switch — Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefSwitch(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/switch", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/switch`, body, opts);
   }
 
   /**

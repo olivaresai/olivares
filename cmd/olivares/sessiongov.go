@@ -566,7 +566,37 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	//    budgets) and wherever the edition holds the limits per person, whether FinOps
 	//    runs or not (admissionInForce).
 	if g.fin != nil && admissionInForce(g.runs) && g.budgetAdmissionEngaged(ctx, tenant) {
-		if dec, ok := g.admitBudget(ctx, tenant, intent, "launched"); !ok {
+		if intent.DryRun {
+			adm := launchAdmission(intent)
+			chk, err := g.fin.CheckBudget(ctx, tenant, adm.Dims)
+			if err != nil {
+				if dec, ok := g.budgetUnavailable("dry-run", err); !ok {
+					return dec, nil
+				}
+			} else if !chk.Allowed {
+				return sessions.LaunchDecision{
+					Allowed: false,
+					Reason: launchBudgetRefusal(coreadmission.Reservation{
+						Allowed: false, Action: chk.Action, BudgetID: chk.BudgetID, BudgetName: chk.BudgetName, Reason: chk.Reason,
+					}),
+					DeniedStatus: budgetStatus(chk.Action),
+				}, nil
+			}
+			if strings.TrimSpace(adm.ActorRef) != "" {
+				sl, err := g.fin.CheckSpendLimit(ctx, tenant, adm.ActorRef, adm.Groups)
+				if err != nil {
+					if dec, ok := g.budgetUnavailable("dry-run", err); !ok {
+						return dec, nil
+					}
+				} else if !sl.Allowed {
+					return sessions.LaunchDecision{
+						Allowed:      false,
+						Reason:       launchBudgetRefusal(coreadmission.Reservation{Allowed: false, Action: "block", SpendLimit: true}),
+						DeniedStatus: http.StatusPaymentRequired,
+					}, nil
+				}
+			}
+		} else if dec, ok := g.admitBudget(ctx, tenant, intent, "launched"); !ok {
 			return dec, nil
 		}
 	}
@@ -587,6 +617,19 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	// and, for a privileged launch, the deployment's shared administrative step-up policy.
 	var approvalRef string
 	if why != "" {
+		if intent.DryRun {
+			_, _, launch, privileged := launchApproval(intent)
+			if g.bridge == nil {
+				return denyLaunch(launch + " requires human approval but the HITL bridge is not wired (deny-closed)"), nil
+			}
+			return sessions.LaunchDecision{
+				Allowed:      false,
+				DeniedStatus: http.StatusAccepted,
+				Reason:       "waiting for human approval",
+				Critical:     privileged,
+				RecordIO:     privileged,
+			}, nil
+		}
 		ref, dec, ok := g.gateCriticalLaunch(ctx, tenant, intent, why)
 		if !ok {
 			return dec, nil
@@ -597,8 +640,10 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	// 4. Provision the shared bearer. Mint reads the stop history after admission,
 	// budget and approval, so a stop committed during them refuses the launch here.
 	// A stop engaged after that read leaves a bearer whose first use refuses it.
+	// KeepLiveBearer (live_hot switch) and DryRun skip Mint so an already-running
+	// session's active bearer is never revoked.
 	var injectEnv []sessions.EnvVar
-	if g.pep != nil {
+	if g.pep != nil && !intent.KeepLiveBearer && !intent.DryRun {
 		env, err := g.pep.provisionLaunch(ctx, tenant, intent)
 		if errors.Is(err, governance.ErrSessionStopActive) {
 			return g.stopEngagedDuringLaunch(ctx, tenant, intent, err), nil
