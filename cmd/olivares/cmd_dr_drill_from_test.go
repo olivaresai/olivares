@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
@@ -167,5 +168,70 @@ func seedProvider(t *testing.T, dir, baseURL string) {
 	}
 	if err := eng.signer.CheckpointAll(ctx, eng.store); err != nil {
 		t.Fatalf("checkpoint: %v", err)
+	}
+}
+
+// TestDRDrillFromHalfWrittenRestoreIsRefused verifies that when a data directory
+// holds dr-restore.in-progress from an interrupted restore, `dr drill --from`
+// refuses before running or recording in the ledger, names the marker and the
+// recovery step, leaves the ledger untouched, and still permits `--no-record`.
+func TestDRDrillFromHalfWrittenRestoreIsRefused(t *testing.T) {
+	prevVersion := version
+	version = "1.9.0"
+	t.Cleanup(func() { version = prevVersion })
+
+	src := t.TempDir()
+	seedDataDir(t, src)
+	pf := filepath.Join(t.TempDir(), "pass")
+	if err := os.WriteFile(pf, []byte("a strong DR passphrase\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "estate.drbundle")
+	if out, err := runDR(t, "backup", "--data-dir", src, "--engine", "sqlite", "--out", bundle, "--passphrase-file", pf); err != nil {
+		t.Fatalf("backup: %v\n%s", err, out)
+	}
+
+	beforeBytes, err := os.ReadFile(filepath.Join(src, "olivares.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dr.MarkRestoreInProgress(src, "estate.drbundle"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refused before opening the bundle (even a nonexistent bundle path refuses on the marker first).
+	out, err := runDR(t, "drill", "--from", filepath.Join(t.TempDir(), "never-opened.drbundle"), "--data-dir", src, "--passphrase-file", pf)
+	if err == nil {
+		t.Fatalf("drill --from on half-restored directory succeeded:\n%s", out)
+	}
+	combined := out + err.Error()
+	for _, want := range []string{dr.RestoreInProgressMarker, "olivares dr restore --force"} {
+		if !strings.Contains(combined, want) {
+			t.Errorf("refusal does not mention %q: %v\n%s", want, err, out)
+		}
+	}
+
+	// `--no-record` writes nothing to the data directory and continues to pass.
+	out, err = runDR(t, "drill", "--from", bundle, "--data-dir", src, "--passphrase-file", pf, "--no-record")
+	if err != nil {
+		t.Fatalf("drill --from --no-record: %v\n%s", err, out)
+	}
+	var rep drDrillReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("report JSON: %v\n%s", err, out)
+	}
+	if !rep.ChainOK || rep.LedgerSeq != 0 {
+		t.Fatalf("--no-record report = %+v", rep)
+	}
+
+	if err := dr.ClearRestoreInProgress(src); err != nil {
+		t.Fatal(err)
+	}
+	afterBytes, err := os.ReadFile(filepath.Join(src, "olivares.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterBytes) != string(beforeBytes) {
+		t.Fatal("store bytes changed while restore-in-progress marker was present")
 	}
 }

@@ -71,6 +71,20 @@ var toolRegistry = map[string]toolSpec{
 	// generic claude.tool usage edge.
 	"Agent": {resAgent, model.ModeUnknown, "subagent_type", sanitizePath},
 	"Task":  {resAgent, model.ModeUnknown, "subagent_type", sanitizePath},
+	// Internal session-state checklist and deferred-schema lookup tools (verified
+	// against live Claude Code 2.1.x traffic: TodoWrite/TodoRead, TaskCreate/TaskUpdate/
+	// TaskList/TaskGet, and ToolSearch). They mutate or inspect only Claude Code's
+	// ephemeral in-session checklist/schema state and never touch workspace files,
+	// shell processes, sub-agents, network endpoints, or MCP servers; Task, Agent,
+	// TaskOutput and TaskStop remain ModeUnknown so delegation and background shell
+	// controls still require approval.
+	"TodoRead":   {resTool, model.ModeRead, "", nil},
+	"TodoWrite":  {resTool, model.ModeRead, "", nil},
+	"TaskCreate": {resTool, model.ModeRead, "", nil},
+	"TaskUpdate": {resTool, model.ModeRead, "", nil},
+	"TaskList":   {resTool, model.ModeRead, "", nil},
+	"TaskGet":    {resTool, model.ModeRead, "", nil},
+	"ToolSearch": {resTool, model.ModeRead, "", nil},
 }
 
 // resourceFromTool derives the redacted resource (kind, ref) and the inferred
@@ -88,9 +102,12 @@ func resourceFromTool(toolName string, input map[string]any) (kind, ref string, 
 		return resTool, toolName, model.ModeUnknown
 	}
 
-	// WebSearch and any spec without an input field have no per-call resource
-	// beyond the tool itself; the query/content is deliberately not stored.
+	// WebSearch and internal session-state specs without an input field have no
+	// external per-call resource beyond the tool itself; query/todo text is not stored.
 	if spec.field == "" {
+		if spec.kind == resTool {
+			return resTool, toolName, spec.mode
+		}
 		return spec.kind, spec.kind, spec.mode
 	}
 

@@ -330,10 +330,10 @@ func (m *Module) canonicalPRURL(ctx context.Context, tenant model.TenantID, tg T
 		return ""
 	}
 	webBase = strings.TrimRight(webBase, "/")
-	switch cb.Host {
-	case "gitlab":
+	switch {
+	case cb.Host == "gitlab":
 		return webBase + "/" + repoPath + "/-/merge_requests/" + strconv.Itoa(number)
-	case "gitea", "forgejo":
+	case gp.GiteaFamily(cb.Host):
 		return webBase + "/" + repoPath + "/pulls/" + strconv.Itoa(number)
 	default:
 		return webBase + "/" + repoPath + "/pull/" + strconv.Itoa(number)
@@ -352,7 +352,7 @@ func (m *Module) matchTargetPRURL(ctx context.Context, tenant model.TenantID, tg
 		return 0, "", false
 	}
 	baseURL, err := url.Parse(strings.TrimRight(webBase, "/"))
-	if err != nil || !strings.EqualFold(baseURL.Host, u.Host) {
+	if err != nil || !strings.EqualFold(baseURL.Hostname(), u.Hostname()) || commentURLPort(baseURL) != commentURLPort(u) {
 		return 0, "", false
 	}
 	prefix := strings.TrimRight(baseURL.Path, "/") + "/" + strings.Trim(repoPath, "/") + "/"
@@ -361,13 +361,23 @@ func (m *Module) matchTargetPRURL(ctx context.Context, tenant model.TenantID, tg
 		return 0, "", false
 	}
 	rest := strings.Trim(path[len(prefix):], "/")
-	// Match: pull/{n}, pulls/{n}, -/merge_requests/{n}
-	for _, marker := range []string{"pull/", "pulls/", "-/merge_requests/"} {
+	markers := []string{"pull/", "pulls/", "-/merge_requests/"}
+	if cb, cerr := m.opts.Custody.CredentialBinding(ctx, tenant, tg.Workspace, tg.CredentialBinding); cerr == nil {
+		switch {
+		case cb.Host == "gitlab":
+			markers = []string{"-/merge_requests/"}
+		case gp.GiteaFamily(cb.Host):
+			markers = []string{"pulls/"}
+		case cb.Host == "github":
+			markers = []string{"pull/"}
+		}
+	}
+	for _, marker := range markers {
 		if strings.HasPrefix(strings.ToLower(rest), marker) {
 			tail := rest[len(marker):]
 			numPart, _, _ := strings.Cut(tail, "/")
 			n, nerr := strconv.Atoi(numPart)
-			if nerr == nil && n > 0 {
+			if nerr == nil && n > 0 && strconv.Itoa(n) == numPart {
 				return n, m.canonicalPRURL(ctx, tenant, tg, n), true
 			}
 		}

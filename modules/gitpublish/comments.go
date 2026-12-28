@@ -143,7 +143,16 @@ func commentLinkAllowed(raw string, rb RepositoryBinding, webBase, hostKind stri
 }
 
 func commentHTTPSURL(u *url.URL) bool {
-	return u != nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Port() == "" || u.Port() == "443")
+	if u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p {
+			return false
+		}
+	}
+	return true
 }
 
 func commentURLPort(u *url.URL) string {

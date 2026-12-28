@@ -29,6 +29,18 @@ func TestResourceFromToolKnownTools(t *testing.T) {
 		// classify the supervisor→worker delegation on current traffic).
 		{"Agent", map[string]any{"subagent_type": "code-reviewer"}, resAgent, "code-reviewer", model.ModeUnknown},
 		{"Task", map[string]any{"subagent_type": "researcher"}, resAgent, "researcher", model.ModeUnknown},
+		// Internal session-state checklist and deferred-schema lookup tools: safe
+		// ModeRead against claude.tool/<ToolName>, never storing todo text, while
+		// background shell/process tools (TaskOutput, TaskStop) stay ModeUnknown.
+		{"TodoWrite", map[string]any{"todos": []any{map[string]any{"content": "secret plan", "status": "in_progress"}}}, resTool, "TodoWrite", model.ModeRead},
+		{"TodoRead", nil, resTool, "TodoRead", model.ModeRead},
+		{"TaskCreate", map[string]any{"subject": "private item", "description": "detail"}, resTool, "TaskCreate", model.ModeRead},
+		{"TaskUpdate", map[string]any{"taskId": "1", "status": "completed"}, resTool, "TaskUpdate", model.ModeRead},
+		{"TaskList", nil, resTool, "TaskList", model.ModeRead},
+		{"TaskGet", map[string]any{"taskId": "1"}, resTool, "TaskGet", model.ModeRead},
+		{"ToolSearch", map[string]any{"query": "select:TodoWrite"}, resTool, "ToolSearch", model.ModeRead},
+		{"TaskOutput", map[string]any{"task_id": "bg-1"}, resTool, "TaskOutput", model.ModeUnknown},
+		{"TaskStop", map[string]any{"task_id": "bg-1"}, resTool, "TaskStop", model.ModeUnknown},
 		{"mcp__github__create_issue", nil, resMCP, "github/create_issue", model.ModeUnknown},
 	}
 	for _, tc := range cases {
