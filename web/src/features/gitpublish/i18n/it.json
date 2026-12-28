@@ -180,7 +180,7 @@
     "authority_unavailable": "Il motore non ha potuto decidere su questa richiesta, quindi non è stata eseguita.",
     "base_not_allowed": "Il branch di base non è una delle basi di merge di questa destinazione.",
     "binding_not_approved": "Un binding di credenziale o di repository non è approvato in questo workspace.",
-    "content_mismatch": "Il commit o il tree non corrisponde a quanto contiene il repository gestito.",
+    "content_mismatch": "Il commit o il tree non corrisponde a quanto contiene il repository gestito. Se un branch è andato avanti sull’host Git, esegui fetch e merge di quel branch nella cartella della sessione, oppure scegli un altro branch o un’altra destinazione, poi pubblica di nuovo.",
     "default_branch_refused": "Il branch è quello predefinito del repository e la pubblicazione su di esso è rifiutata.",
     "dispatch_deadline_passed": "La scadenza di invio è passata prima che la richiesta fosse inviata. Non è stato inviato nulla.",
     "field_not_accepted": "La richiesta conteneva un campo che questa route non accetta.",

@@ -212,8 +212,8 @@ export type PublicationOutcome =
   | { kind: 'rejected'; intent: PublicationIntent }
   /** The engine refused before dispatch, with a code and sometimes the intent it names.
    * A commit_refused names its one cause (`reason`, COMMIT_REFUSED_REASONS) and, where the
-   * cause is Git's or the session's, the engine's words for it (`detail`). A secret_detected
-   * says where the credential is (`secret`). */
+   * cause is Git's or the session's, the engine's words for it (`detail`). A content_mismatch
+   * has one or the other. A secret_detected says where the credential is (`secret`). */
   | {
       kind: 'refused'
       code: string
@@ -280,9 +280,12 @@ export function outcomeOf(
     // Nothing to ship because no change of the folder is this session's: said as that.
     if (code === 'nothing_to_ship' && flat.reason === 'nothing_of_this_session')
       refused.reason = flat.reason
-    // The host's branch holds commits the folder lacks: the copy says the way out.
-    if (code === 'content_mismatch' && isNotInFolderReason(flat.reason))
-      refused.reason = flat.reason
+    // The host's branch holds commits the folder lacks: the copy says the way out. Any other
+    // cause is said in the engine's words; an older engine sends the code in their place.
+    if (code === 'content_mismatch') {
+      if (isNotInFolderReason(flat.reason)) refused.reason = flat.reason
+      else if (error.message !== code) refused.detail = error.message
+    }
     if (code === 'commit_refused' && isCommitRefusedReason(flat.reason)) {
       refused.reason = flat.reason
       if (COMMIT_REFUSED_IN_ENGINE_WORDS.has(flat.reason))

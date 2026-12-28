@@ -436,9 +436,8 @@ func (m *Module) publish(ctx context.Context, c Caller, s spec) (Receipt, error)
 		return Receipt{}, e
 	}
 	if s.effect != effectMerge && s.effect != effectIssueComment {
-		tree, err := m.opts.Git.CommitTree(actx, rb.LocalPath, s.req.Commit)
-		if err != nil || (s.req.Tree != "" && tree != s.req.Tree) {
-			return Receipt{}, refuse("content_mismatch", http.StatusUnprocessableEntity)
+		if e := m.checkCommit(actx, rb, s.req); e != nil {
+			return Receipt{}, e
 		}
 	}
 	// The record names who the publication's credential is opened for.
@@ -687,7 +686,7 @@ func (m *Module) feed(ctx context.Context, c Caller, tg Target, rb RepositoryBin
 	case errors.Is(err, gp.ErrSource):
 		return "", refuse("session_source_refused", http.StatusUnprocessableEntity)
 	case errors.Is(err, gp.ErrContent):
-		return "", refuse("content_mismatch", http.StatusUnprocessableEntity)
+		return "", mismatched("Commit %s could not be read from the session's folder. Check that the folder has that commit, or publish from the session that made it, then publish again.", shortSHA(s.req.Commit))
 	case errors.Is(err, gp.ErrRepositoryConfig):
 		return "", refuse("repository_config_refused", http.StatusUnprocessableEntity)
 	default:
@@ -836,7 +835,7 @@ func (m *Module) preflight(ctx context.Context, host gp.Host, tok gp.Token, tg T
 		}
 		o, err := host.Ref(ctx, tok, s.req.HeadRef)
 		if err != nil || o.State != gp.RefPresent || o.SHA != s.req.Commit {
-			return refused("content_mismatch", http.StatusUnprocessableEntity)
+			return preflight{}, mismatched("The Git host does not show branch %s at commit %s. Push that commit to the branch, or name the commit the branch has now, then open the pull request again.", s.req.HeadRef, shortSHA(s.req.Commit))
 		}
 		sha, e := baseHead(s.req.Base)
 		if e != nil {

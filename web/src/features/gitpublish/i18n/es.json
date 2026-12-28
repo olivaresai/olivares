@@ -180,7 +180,7 @@
     "authority_unavailable": "El motor no pudo decidir sobre esta solicitud, así que no se llevó a cabo.",
     "base_not_allowed": "La rama base no es una de las bases de fusión de este destino.",
     "binding_not_approved": "Una vinculación de credencial o de repositorio no está aprobada en este espacio de trabajo.",
-    "content_mismatch": "El commit o el árbol no coinciden con lo que contiene el repositorio gestionado.",
+    "content_mismatch": "El commit o el árbol no coinciden con lo que contiene el repositorio gestionado. Si una rama ha avanzado en el servidor Git, haz fetch y merge de esa rama en la carpeta de la sesión, o elige otra rama u otro destino, y vuelve a publicar.",
     "default_branch_refused": "La rama es la rama predeterminada del repositorio y se rechaza publicar en ella.",
     "dispatch_deadline_passed": "El plazo de despacho venció antes de que se enviara la solicitud. No se despachó nada.",
     "field_not_accepted": "La solicitud incluía un campo que esta ruta no acepta.",

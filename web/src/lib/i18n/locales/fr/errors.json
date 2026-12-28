@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Changez votre propre mot de passe depuis le menu Compte (Changer le mot de passe), avec celui que vous avez maintenant.",
     "certificate_address_required": "Enregistrez d’abord l’adresse du serveur dans Paramètres › Adresse du serveur.",
     "confirm_step_up": "Confirmez avec une clé d’accès ou une clé de sécurité, ou avec le code de votre application d’authentification lorsque le message le demande. Enregistrez l’une ou l’autre dans Paramètres › Connexion.",
+    "content_mismatch": "Corrigez ce que le message indique, puis publiez de nouveau. S’il s’agit d’une branche de l’hôte Git, récupérez cette branche (fetch) et fusionnez-la dans le dossier de la session, ou choisissez une autre branche ou une autre cible de publication.",
     "conversation_owner_unknown": "Demandez à un administrateur du serveur de copier le fichier de transcription de la conversation du répertoire personnel du compte partagé vers celui de votre propre compte de l’outil, puis importez-la depuis votre propre compte.",
     "correct_and_resend": "Corrigez ce que le message indique, puis renvoyez la requête.",
     "domain_claimed": "Choisissez l’unique fournisseur d’identité ou annuaire qui connecte les personnes avec ce domaine ; le message indique celui qui le détient actuellement.",

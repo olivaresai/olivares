@@ -241,6 +241,83 @@ func TestShipNamesTheBranchTheFolderIsBehind(t *testing.T) {
 	}
 }
 
+// The code alone says neither what does not match nor what to do, so every content_mismatch
+// says both, and its remedy with it. The code and the status are one for all of them.
+func TestEveryContentMismatchSaysWhatDoesNotMatchAndHowToGoOn(t *testing.T) {
+	merge := func(h *harness) error {
+		h.git.pathsErr = gp.ErrContent
+		h.host.changes = []gp.Change{{Number: 7, Open: true, HeadRef: "olivares/pr", HeadSHA: shaCommit, BaseRef: "main"}}
+		return h.merge(h.admin(), "op", 7, shaCommit)
+	}
+	for name, tc := range map[string]struct {
+		publish      func(h *harness) error
+		what, wayOut string
+	}{
+		"the target names no merge base": {func(h *harness) error {
+			target, err := h.m.UpdateTarget(context.Background(), h.admin(), h.target.ID, TargetUpdate{ExpectedVersion: h.target.Version, PushPrefix: "olivares/"})
+			if err != nil {
+				return err
+			}
+			h.target = target
+			_, err = h.push(h.user(), "op", "refs/heads/olivares/x", "")
+			return err
+		}, "names no merge base", "Ask an administrator to add the branch"},
+		"the server never had the commit": {func(h *harness) error {
+			delete(h.git.treeFor, shaCommit)
+			_, err := h.push(h.user(), "op", "refs/heads/olivares/x", "")
+			return err
+		}, "Commit 222222222222 could not be read from the repository this server publishes from", "Push it from the session whose folder has it"},
+		"the tree is another commit's": {func(h *harness) error {
+			_, err := h.m.Push(context.Background(), h.user(), PushInput{Target: h.target.ID, OperationID: "op", Ref: "refs/heads/olivares/x", Commit: shaCommit, Tree: shaOther})
+			return err
+		}, "is not the tree of commit 222222222222", "Publish again with the commit's own tree (git rev-parse 222222222222^{tree})"},
+		"the session's folder lacks the commit": {func(h *harness) error {
+			h.git.sessionTrees = nil
+			_, err := h.pushSession(h.user(), "op", runOne)
+			return err
+		}, "Commit 666666666666 could not be read from the session's folder", "publish from the session that made it"},
+		"the pull request's branch is at another commit": {func(h *harness) error {
+			h.host.refs["olivares/pr"] = shaOther
+			return h.pullRequest(h.user(), "op", "olivares/pr", "main", shaCommit)
+		}, "does not show branch olivares/pr at commit 222222222222", "Push that commit to the branch"},
+		"the server lacks the base of a merge": {func(h *harness) error {
+			delete(h.git.treeFor, shaBase)
+			return merge(h)
+		}, "does not have the latest commit of the pull request or of the branch it goes into", "fetch and merge that branch and ship again"},
+		"the server lacks the head of a merge": {func(h *harness) error {
+			delete(h.git.treeFor, shaCommit)
+			return merge(h)
+		}, "does not have the latest commit of the pull request or of the branch it goes into", "fetch and merge that branch and ship again"},
+		"git cannot compare two commits it has": {func(h *harness) error {
+			h.git.pathsErr = gp.ErrContent
+			_, err := h.push(h.user(), "op", "refs/heads/olivares/x", "")
+			return err
+		}, "could not be compared with those on the Git host", "publish the change in smaller parts"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := sessionHarness(t)
+			out := httptest.NewRecorder()
+			writeErr(out, tc.publish(h))
+			var body struct {
+				Error struct{ Code, Message, Remedy string }
+			}
+			if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if out.Code != http.StatusUnprocessableEntity || body.Error.Code != "content_mismatch" {
+				t.Fatalf("answered %d %s, want 422 content_mismatch", out.Code, out.Body)
+			}
+			if !strings.Contains(body.Error.Message, tc.what) || !strings.Contains(body.Error.Message, tc.wayOut) || body.Error.Remedy == "" {
+				t.Fatalf("the answer does not say %q, %q and a remedy: %s", tc.what, tc.wayOut, out.Body)
+			}
+			if h.git.count() != 0 || h.host.creates != 0 || h.host.merges != 0 {
+				t.Fatalf("a refused publication pushed %d times, opened %d pull requests and merged %d", h.git.count(), h.host.creates, h.host.merges)
+			}
+			h.balanced()
+		})
+	}
+}
+
 func TestShipNeedsAPersonWithPublishAuthority(t *testing.T) {
 	h, work, _ := shipHarness(t)
 	runtime := h.caller(auth.KindUser, userA, credA, 1)

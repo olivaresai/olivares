@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Cambia la tua password dal menu Account (Cambia password), con quella che hai ora.",
     "certificate_address_required": "Salva prima l'indirizzo del server in Impostazioni › Indirizzo del server.",
     "confirm_step_up": "Conferma con una passkey o una chiave di sicurezza, oppure con il codice della tua app di autenticazione quando il messaggio lo chiede. Registra l'una o l'altra in Impostazioni › Accesso.",
+    "content_mismatch": "Correggi ciò che indica il messaggio, poi pubblica di nuovo. Se si tratta di un branch sull'host Git, esegui fetch e merge di quel branch nella cartella della sessione, oppure scegli un altro branch o un'altra destinazione di pubblicazione.",
     "conversation_owner_unknown": "Chiedi a un amministratore del server di copiare il file della trascrizione della conversazione dalla home dell'account condiviso alla home del tuo account dello strumento, poi importala dal tuo account.",
     "correct_and_resend": "Correggi ciò che indica il messaggio, poi invia di nuovo la richiesta.",
     "domain_claimed": "Scegli l'unico provider di identità o directory con cui le persone accedono con questo dominio; il messaggio indica quello che lo detiene ora.",
