@@ -83,6 +83,8 @@ BUILD_CONTEXT_MAX_BYTES=4096
 # quarters of the platforms this release promises are simply absent.
 RECIPE_GOOS=(linux darwin)
 RECIPE_GOARCH=(amd64 arm64)
+RECIPE_DOCUMENTS_FORMATS=(deb rpm)
+RECIPE_DOCUMENTS_GOARCH=(amd64 arm64)
 # --- package recipe: begin (scripts/test-release-archlinux-members.sh runs this block alone)
 RECIPE_PACKAGE_FORMATS=(deb rpm apk archlinux)
 RECIPE_PACKAGE_GOARCH=(amd64 arm64)
@@ -892,8 +894,21 @@ ALL_ARCHIVES=("${BASE_ARCHIVES[@]}")
 INSTALLER="olivares-install-${VERSION}.sh"
 WINDOWS_SETUP="OlivaresAI-Setup-${VERSION}-x64.exe"
 
+# Companion native packages produced by scripts/build-native-release-packages.py and
+# scripts/build-documents-package.py with exact filenames: the noarch SELinux policy RPM
+# and the offline document converter (.deb and .rpm for amd64 and arm64).
+COMPANION_PACKAGES=("olivares-selinux_${VERSION}_linux_noarch.rpm")
+for fmt in "${RECIPE_DOCUMENTS_FORMATS[@]}"; do
+	for goarch in "${RECIPE_DOCUMENTS_GOARCH[@]}"; do
+		COMPANION_PACKAGES+=("olivares-documents_${VERSION}_linux_${goarch}.${fmt}")
+	done
+done
+
 # Members the signed checksums MUST list, derived from the recipe above.
-REQUIRED_CHECKSUMMED=(release-commit.txt release-build-context.json "$INSTALLER" "$WINDOWS_SETUP" "${ALL_ARCHIVES[@]}")
+REQUIRED_CHECKSUMMED=(
+	release-commit.txt release-build-context.json "$INSTALLER" "$WINDOWS_SETUP"
+	"${ALL_ARCHIVES[@]}" "${COMPANION_PACKAGES[@]}"
+)
 
 # Members the release must carry that the checksums deliberately do NOT cover: they are
 # produced after goreleaser has written checksums.txt, by the workflow steps named beside
@@ -930,13 +945,25 @@ fi
 # (format, architecture) and that every combination is covered. A missing .rpm for arm64 is
 # caught, and an Arch package for arm64 is refused by name; the exact spelling is not
 # asserted, and that limit is written down rather than papered over.
-mapfile -t pkg_unclassified < <(package_member_findings "$WORK/sum-names.txt")
+# Check base package format x architecture coverage after removing ONLY the exact
+# required companion packages verified above. Any extra or lookalike companion package
+# remains here and is refused as ambiguous or outside the recipe.
+: >"$WORK/base-package-sum-names.txt"
+while IFS= read -r name; do
+	is_companion=0
+	for companion in "${COMPANION_PACKAGES[@]}"; do
+		[ "$name" = "$companion" ] && is_companion=1 && break
+	done
+	[ "$is_companion" -eq 1 ] || printf '%s\n' "$name" >>"$WORK/base-package-sum-names.txt"
+done <"$WORK/sum-names.txt"
+mapfile -t pkg_unclassified < <(package_member_findings "$WORK/base-package-sum-names.txt")
 [ "${#pkg_unclassified[@]}" -eq 0 ] ||
 	refuse "the native package set is incomplete, ambiguous or outside the recipe" "${pkg_unclassified[@]}"
 
 # EXTRA ORDINARY ARTIFACTS ARE NAMED, NOT TOLERATED. Every checksums row must be one of the
-# derived members or an admitted package; anything else is a file in the signed set that
-# this recipe does not explain, and "I do not recognise it" is not "it is fine".
+# derived members or an admitted base package for an architecture its format builds; anything
+# else is a file in the signed set that this recipe does not explain, and "I do not recognise
+# it" is not "it is fine".
 unexplained=()
 while IFS= read -r name; do
 	explained=0
@@ -945,7 +972,18 @@ while IFS= read -r name; do
 	done
 	if [ "$explained" -eq 0 ]; then
 		for fmt in "${RECIPE_PACKAGE_FORMATS[@]}"; do
-			case "$name" in *."$(format_ext "$fmt")") explained=1 ;; esac
+			case "$name" in
+			*."$(format_ext "$fmt")")
+				while IFS= read -r goarch; do
+					while IFS= read -r alias; do
+						case "$name" in
+						*"$alias"*) explained=1; break 2 ;;
+						esac
+					done < <(arch_aliases "$goarch")
+				done < <(recipe_package_goarch "$fmt")
+				[ "$explained" -eq 1 ] && break
+				;;
+			esac
 		done
 	fi
 	[ "$explained" -eq 1 ] || unexplained+=("$name")
