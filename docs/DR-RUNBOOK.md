@@ -329,8 +329,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   snapshot in the command's scratch folder, so keep free space of about twice the snapshot
   there during `dr backup`, `dr restore` and `dr verify`. The scratch folder is made in
   `TMPDIR` when you set it; otherwise in `/var/tmp`, or in the data directory's `tmp` when
-  `/var/tmp` is held in memory or has no room. A `dr restore` that root runs over a data
-  directory of another account does not use that `tmp`. Without `TMPDIR` a DR command never uses a
+  `/var/tmp` is held in memory, cannot be written or has no room. On a new volume that has no
+  `tmp` yet, the command makes it (mode 0700) and removes it when it ends. A `dr restore` that
+  root runs over a data directory of another account does not use that `tmp`. Without `TMPDIR` a DR command never uses a
   folder held in memory, such as a tmpfs `/tmp`. When no folder has room for what the
   command writes there (the bundle, or the store), it stops before writing anything, with
   exit code 5, and names the bytes it needs and each folder's free space: set `TMPDIR` to
