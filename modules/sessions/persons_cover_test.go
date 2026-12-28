@@ -388,6 +388,7 @@ var childStarts = map[string]string{
 	"modules/sessions:containerGroupOf":                                "outside: the container runtime's own CLI with fixed arguments",
 	"modules/sessions:Module.CheckCeilings":                            "outside: a fixed probe of the host's systemd",
 	"modules/sessions:hostStopping":                                    "outside: asks the host's systemd whether it is going down, with fixed arguments",
+	"modules/sessions:linkProgram":                                     "outside: the system's readlink or ln on plain names in a directory the engine holds open; it follows no path, and the engine judges where a link leads",
 	"modules/sessions:installGitGuard":                                 "outside: runs the host's git --exec-path with fixed arguments during guard staging; no repository or person's code runs",
 	"modules/sessions:driftGitTo":                                      "outside: git that only reads a session's folder for its approval, with hooks, fsmonitor, transports and system/global config off (approval_workspace_drift_state.go); matches git_census_test.go",
 	"modules/sessions:Module.gitTrustInspect":                          "outside: the engine's own git reading a repository's configuration, confined by Landlock to that folder and its linked Git directories",
