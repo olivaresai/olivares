@@ -59,7 +59,7 @@ func decodePulls(t *testing.T, body []byte) (items []map[string]any, more bool) 
 // mints an observation capability, releases it, creates no server repository and
 // writes nothing; the minted token is never in the answer.
 func TestHostPullRequestsListTheRepositorysOpenPullRequests(t *testing.T) {
-	for _, kind := range []string{"github", "gitlab"} {
+	for _, kind := range []string{"github", "gitlab", "forgejo", "gitea"} {
 		t.Run(kind, func(t *testing.T) {
 			h := pullsHarness(t)
 			h.custody.hostKind = kind

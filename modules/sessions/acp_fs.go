@@ -76,6 +76,11 @@ type fileScope struct {
 	// afterJudged runs between the look at the path and the open; a test swaps a
 	// folder for a link there. Nil in production.
 	afterJudged func()
+	// stageReader, inPlaceFile and syncDir allow tests to inject mid-write and directory
+	// fsync I/O failures directly on namedEntry and parent directory syncs. Nil in production.
+	stageReader func([]byte) io.Reader
+	inPlaceFile func(*os.File) contentFile
+	syncDir     func(*os.File) error
 	// guardOverwrite, when set, runs write, which replaces the file at entry, once nothing the
 	// organization keeps stands there (Module.onEntries).
 	guardOverwrite func(ctx context.Context, entry *namedEntry, write func(context.Context) error) error
@@ -213,7 +218,16 @@ func (f *fileScope) writeFileExpected(path, expectedCanonical, content string, l
 	if err != nil {
 		return asRefusal(err)
 	}
-	entry := &namedEntry{root: root, dir: dir, dirAbs: filepath.Dir(wantCanonical), base: filepath.Base(rel), abs: wantCanonical, name: rel}
+	entry := &namedEntry{
+		root:        root,
+		dir:         dir,
+		dirAbs:      filepath.Dir(wantCanonical),
+		base:        filepath.Base(rel),
+		abs:         wantCanonical,
+		name:        rel,
+		stageReader: f.stageReader,
+		inPlaceFile: f.inPlaceFile,
+	}
 	defer entry.close()
 	entry.noRename = f.inPlace || f.judge(rootReal, filepath.Join(entry.dirAbs, asideName())) != nil
 	if dirIs(dir, entry.dirAbs) != nil {
@@ -242,11 +256,14 @@ func (f *fileScope) writeFileExpected(path, expectedCanonical, content string, l
 			err = replace(context.Background())
 		}
 	}
+	if err == nil {
+		done = true
+		err = f.syncWrittenDirs(dir, root, made)
+	}
 	var refused *runErr
 	var changed *versionErr
 	switch {
 	case err == nil:
-		done = true
 		return nil
 	case errors.As(err, new(*codedRunErr)):
 		return err // a hold's or a retention period's own answer
@@ -256,6 +273,40 @@ func (f *fileScope) writeFileExpected(path, expectedCanonical, content string, l
 		return fileRefusal(changed.msg)
 	}
 	return asRefusal(err)
+}
+
+func openDirForSync(root *os.Root, rel string) (*os.File, error) {
+	rel = filepath.Clean(rel)
+	if rel == "." {
+		return root.OpenFile(".", syscall.O_RDONLY|syscall.O_DIRECTORY, 0)
+	}
+	dir, _, err := openDirBelow(root, rel, false)
+	return dir, err
+}
+
+func (f *fileScope) syncFile(d *os.File) error {
+	if f.syncDir != nil {
+		return f.syncDir(d)
+	}
+	return d.Sync()
+}
+
+func (f *fileScope) syncWrittenDirs(dir *os.File, root *os.Root, made []string) error {
+	if err := f.syncFile(dir); err != nil {
+		return err
+	}
+	for _, created := range made {
+		parent, err := openDirForSync(root, filepath.Dir(created))
+		if err != nil {
+			return err
+		}
+		syncErr := f.syncFile(parent)
+		closeErr := parent.Close()
+		if err := errors.Join(syncErr, closeErr); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // target judges the path the agent named and returns the session folder and the

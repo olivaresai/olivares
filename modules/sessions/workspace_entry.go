@@ -85,6 +85,11 @@ type namedEntry struct {
 	// says that this entry's does.
 	kept      map[fileID]recordsRule
 	keptBelow bool
+
+	// stageReader and inPlaceFile allow tests to inject mid-write I/O failures without
+	// duplicating namedEntry's production write path. Nil in production.
+	stageReader func([]byte) io.Reader
+	inPlaceFile func(*os.File) contentFile
 }
 
 func (e *namedEntry) close() {
@@ -317,8 +322,14 @@ func (e *namedEntry) write(content []byte, onlyNew bool) error {
 	if like && e.noRename {
 		return e.writeInPlace(content)
 	}
+	reader := func() io.Reader {
+		if e.stageReader != nil {
+			return e.stageReader(content)
+		}
+		return bytes.NewReader(content)
+	}
 	tmp := asideName()
-	err := e.stage(tmp, bytes.NewReader(content), 0o644, like)
+	err := e.stage(tmp, reader(), 0o644, like)
 	if err == nil {
 		err = e.putStaged(tmp, onlyNew)
 	}
@@ -326,7 +337,7 @@ func (e *namedEntry) write(content []byte, onlyNew bool) error {
 	case like && (errors.Is(err, fs.ErrPermission) || errors.Is(err, unix.EROFS) || errors.Is(err, unix.EBUSY)):
 		return e.writeInPlace(content) // EBUSY: the file is a mount of its own
 	case !like && !e.exists && errors.Is(err, errors.ErrUnsupported):
-		return e.stage(e.base, bytes.NewReader(content), 0o644, false) // an exclusive create at the name itself
+		return e.stage(e.base, reader(), 0o644, false) // an exclusive create at the name itself
 	}
 	return err
 }
@@ -439,10 +450,14 @@ func (e *namedEntry) writeInPlace(content []byte) error {
 	if err := e.rule.refuses(statMtime(&e.st)); err != nil {
 		return err
 	}
-	if err := overwriteInPlace(f, old, e.st.Size, string(content)); err != nil {
+	var dst contentFile = f
+	if e.inPlaceFile != nil {
+		dst = e.inPlaceFile(f)
+	}
+	if err := overwriteInPlace(dst, old, e.st.Size, string(content)); err != nil {
 		return err
 	}
-	return f.Sync() // where the file ends, too
+	return dst.Sync() // where the file ends, too
 }
 
 // contentFile is what an overwrite in place needs of the open file.
