@@ -405,8 +405,14 @@ func checkpointNodes(t *testing.T, test func(t *testing.T, n *checkpointNode)) {
 }
 
 // checkpointLoopMinimum is the least number of checkpoints the rename loop test needs before
-// it says the rule held: below it the test fails, it does not pass.
-const checkpointLoopMinimum = 20
+// it says the rule held: below it the test fails, it does not pass. The test sends messages for
+// checkpointLoopTime and, while it is below the minimum, on up to checkpointLoopLimit: about one
+// message in five gets a checkpoint, and a busy host with the race detector is slow.
+const (
+	checkpointLoopMinimum = 20
+	checkpointLoopTime    = 30 * time.Second
+	checkpointLoopLimit   = 3 * time.Minute
+)
 
 // The name of the folder's root is exchanged with a link, again and again, while the person
 // sends messages. A message may go without a checkpoint; no checkpoint holds a file of what
@@ -439,8 +445,12 @@ func TestCheckpointsUnderARenameLoopHoldOnlyTheSessionsFolder(t *testing.T) {
 			}
 		}()
 		taken, refused, checkpoints := 0, 0, 0
-		deadline := time.Now().Add(30 * time.Second)
-		for i := 0; time.Now().Before(deadline) && i < 600 && checkpoints < 2*checkpointLoopMinimum; i++ {
+		begun := time.Now()
+		for i := 0; i < 600 && checkpoints < 2*checkpointLoopMinimum; i++ {
+			spent := time.Since(begun)
+			if spent > checkpointLoopLimit || (spent > checkpointLoopTime && checkpoints >= checkpointLoopMinimum) {
+				break
+			}
 			if n.say("message " + strconv.Itoa(i)) {
 				taken++
 				n.endTurn()
