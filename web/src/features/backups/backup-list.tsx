@@ -323,6 +323,10 @@ function CheckedCell({ checked }: { checked?: BackupListProps['checked'] }) {
           </StatusChip>
         )
       }
+      // The server stopped during the test: it says nothing about the copy.
+      if (checked.last_verify_failure_reason === 'interrupted') {
+        return <StatusChip>{t('summary.notReported')}</StatusChip>
+      }
       return <StatusChip tone="bad">{t('list.checkFailed')}</StatusChip>
     case 'running':
       return <StatusChip>{t('list.checking')}</StatusChip>

@@ -46,6 +46,17 @@ Consultez `GET /v1/console/dr/schedule` pour suivre `last_run`, `next_run`,
 `rto_exceeded` et `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` ou `unknown`).
 
+Une sauvegarde ou un test de restauration planifié qu'un arrêt ou un redémarrage
+du serveur interrompt se termine en `failed` avec la raison `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) et s'exécute une
+nouvelle fois, quelques minutes après le démarrage suivant. Un serveur qui s'est
+terminé sans prévenir (plantage, coupure de courant) l'enregistre à son
+redémarrage. Si le second essai est interrompu lui aussi, le suivant s'exécute à
+l'heure planifiée. Avec plusieurs nœuds sur une même base PostgreSQL, seul le nœud
+actif l'exécute. Un serveur restauré depuis une sauvegarde planifiée démarre lui
+aussi avec cette sauvegarde marquée `interrupted`, car la copie a été faite
+pendant son exécution, et en crée une nouvelle.
+
 ## Exécuter des exercices de restauration non destructifs
 
 ### Exercice de continuité synthétique

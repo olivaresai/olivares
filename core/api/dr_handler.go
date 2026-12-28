@@ -125,6 +125,9 @@ type drService struct {
 	smu          sync.Mutex
 	scheduleOpMu sync.Mutex
 	schedule     *drSchedule
+	// interruptedSeen is when this process last found a run nobody finished
+	// (settleInterruptedRuns); under scheduleOpMu.
+	interruptedSeen time.Time
 	// Pending approvals are process-local; restart requires a new restore request.
 	pmu     sync.Mutex
 	pending map[string]*pendingRestore
@@ -162,7 +165,8 @@ type drSchedule struct {
 	NextRun          string  `json:"next_run,omitempty"`
 	// LastRunStatus/LastRunError record the outcome of the most recent SCHEDULED
 	// run ("completed"/"failed"), so the console shows a failing schedule honestly
-	// instead of a silent gap in the backup directory. When undeclared data-dir
+	// instead of a silent gap in the backup directory. A run cut short is "failed" with
+	// LastRunFailureReason "interrupted". When undeclared data-dir
 	// content was present, LastRunStatus is "failed", LastRunFailureReason is
 	// "unknown_content", and LastRunUnknownContent lists the omitted paths while
 	// keeping the written bundle.
@@ -170,6 +174,10 @@ type drSchedule struct {
 	LastRunError          string   `json:"last_run_error,omitempty"`
 	LastRunFailureReason  string   `json:"last_run_failure_reason,omitempty"`
 	LastRunUnknownContent []string `json:"last_run_unknown_content,omitempty"`
+	// LastRunRetry and LastVerifyRetry say that the last run was the second try of an
+	// interrupted one: there is no third (dr_interrupted.go).
+	LastRunRetry    bool `json:"-"`
+	LastVerifyRetry bool `json:"-"`
 	// OffsiteLock is the offsite bucket's S3 Object Lock as the last scheduled copy
 	// read it: "compliance", "governance", "no_default" (Object Lock without a
 	// default retention), "none" or "unknown" (not readable). The engine's puts
@@ -1089,6 +1097,15 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	if err := f.Close(); err != nil {
 		fail(fmt.Errorf("close bundle: %w", err))
 		return
+	}
+
+	// A scheduled backup belongs to the leader. A node that was frozen and lost its leadership
+	// meanwhile learns it here, before it publishes one the new leader may already be taking.
+	if actor == drScheduleActor {
+		if err := s.stillLeading(ctx); err != nil {
+			fail(fmt.Errorf("no bundle was published: %w", err))
+			return
+		}
 	}
 
 	// A backup is one audited act: its entry names who took it, the bundle, and how many stored

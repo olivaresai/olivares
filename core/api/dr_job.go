@@ -27,6 +27,10 @@ const (
 	// data directory holds undeclared content (UnknownContent). The bundle is still written
 	// and kept on disk (matching `olivares dr backup` exit 7), but is not certified complete.
 	drFailureUnknownContent = "unknown_content"
+	// drFailureInterrupted marks a scheduled backup or restore test that the server's stop, its
+	// end without warning or the loss of its leadership cut short (dr_interrupted.go). It runs
+	// again once.
+	drFailureInterrupted = "interrupted"
 )
 
 // drJobDone reports whether status is a job's last state.

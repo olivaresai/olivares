@@ -46,6 +46,17 @@ Lesen Sie `GET /v1/console/dr/schedule`, um `last_run`, `next_run`,
 `rto_exceeded` und `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` oder `unknown`) zu überwachen.
 
+Ein geplantes Backup oder ein geplanter Restore-Test, den ein Stopp oder Neustart
+des Servers abbricht, endet als `failed` mit dem Grund `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) und läuft innerhalb
+weniger Minuten nach dem nächsten Start noch einmal. Ein Server, der ohne
+Vorwarnung endete (Absturz, Stromausfall), vermerkt das beim nächsten Start. Wird
+auch der zweite Versuch abgebrochen, läuft der nächste zur geplanten Zeit. Bei
+mehreren Knoten an einer PostgreSQL-Datenbank führt ihn nur der aktive Knoten
+aus. Auch ein aus einem geplanten Backup wiederhergestellter Server startet mit
+diesem Backup als `interrupted`, weil die Kopie während des Laufs entstand, und
+erstellt ein neues.
+
 ## Zerstörungsfreie Restore-Drills ausführen
 
 ### Synthetischer Kontinuitäts-Drill
