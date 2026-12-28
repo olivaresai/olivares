@@ -37,6 +37,7 @@ import { OwnAccountSheet } from '@/features/agent-tools/profile-sheet'
 import { useProfileList } from '@/features/agent-tools/use-profiles'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import {
   AccountSignIn,
   useAccountSignInStatus,
@@ -484,6 +485,7 @@ export function YourAccounts() {
   // Drawn only for whoever holds sessions:own-account:write, a person placed in a department
   // included: an account of one's own is in every edition everyone's to add.
   const list = useProfileList()
+  const toolsComing = useEngineToolsComing()
   // The notice offers an account of the default tool only when one can be made for it: not
   // a tool the console does not offer (Gemini CLI) nor one that runs on a key only.
   const accountTool = (d: string): boolean =>
@@ -530,8 +532,10 @@ export function YourAccounts() {
     (a) => !!a.owner_id && a.owner_id === principal?.user_id,
   )
   // "None of your own" is said only of a whole list; a retired one is not one they can
-  // use, and Create my account makes a new one (the retired ones stay listed).
+  // use, and Create my account makes a new one (the retired ones stay listed). Nor before
+  // the engine's tool table is here: it says which tool that new one can be of.
   const none =
+    !toolsComing &&
     !!list.data &&
     !list.data.truncated &&
     own.every((a) => a.state === 'retired')

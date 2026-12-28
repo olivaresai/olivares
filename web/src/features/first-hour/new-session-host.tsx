@@ -3,7 +3,6 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { sessionTools } from './api'
 import { useNewSessionDialog } from './new-session-store'
 
 // Loaded once it is first asked for, not with the shell.
@@ -32,12 +31,13 @@ export function NewSessionHost() {
     }
     if (consumed.current === search) return
     consumed.current = search
-    const tool = params.get('tool') ?? ''
     useNewSessionDialog.setState({
       open: true,
       advanced: null,
       draft: {
-        tool: sessionTools().find((d) => d === tool),
+        // The form takes it only where the engine lists it (StartSessionChoices): the tool
+        // table may not be here yet when the address is read.
+        tool: params.get('tool') ?? undefined,
         workspace: params.get('workspace') ?? undefined,
         prompt: params.get('prompt') ?? undefined,
       },

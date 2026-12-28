@@ -28,6 +28,7 @@ import { EDITION_SLOTS } from '@/features/edition-slots'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { sessionTools, toolName } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { profileName, type ProviderProfileDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import {
@@ -70,6 +71,8 @@ export function ProviderBindDialog({
     getNextPageParam: (last) => (last.has_more ? last.cursor : undefined),
     enabled: open && allowed,
   })
+  // Which accounts can run on the key is the engine's tool table's to say.
+  const pending = useEngineToolsComing() || profiles.isPending
   const candidates = (
     profiles.data?.pages.flatMap((page) => page.items) ?? []
   ).filter(
@@ -97,6 +100,7 @@ export function ProviderBindDialog({
   const mayStart = keyTools.length > 0 && can('sessions:run:write')
   const empty =
     allowed &&
+    !pending &&
     profiles.isSuccess &&
     candidates.length === 0 &&
     !profiles.hasNextPage
@@ -170,7 +174,7 @@ export function ProviderBindDialog({
         </DialogHeader>
         {!allowed ? (
           <p role="alert">{t('bind.unavailable')}</p>
-        ) : profiles.isPending ? (
+        ) : pending ? (
           <Spinner />
         ) : profiles.isError ? (
           <p role="alert">{t('bind.loadError')}</p>

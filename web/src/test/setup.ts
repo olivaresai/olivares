@@ -20,7 +20,7 @@ import {
   resetFileModules,
 } from './isolate-reset'
 
-// The engine's tool table as the shell reads it before it paints (GET /v1/m/sessions/tools).
+// The engine's tool table as the shell reads it (GET /v1/m/sessions/tools).
 // modules/sessions/tools_api_test.go holds the fixture to the engine's answer; each test
 // starts from it, so one that adds a tool row cannot leak it into the next.
 import engineTools from '@/features/agentops/engine-tools.fixture.json'

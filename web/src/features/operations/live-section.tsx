@@ -5,7 +5,6 @@
 // The live sessions by the tool each runs and the person it acts for. It reads the sessions
 // Now already reads (one hook, one cache key), so this page never counts a session Now does
 // not; a live page that was cut says the counts are a minimum.
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TableColumn } from '@/components/data/data-table'
 import { useRecentSessions } from '@/features/home/use-recent-sessions'
@@ -20,10 +19,7 @@ export function LiveSection() {
   const { t, i18n } = useTranslation('operations')
   const lang = i18n.language
   const { liveAnswer, recentSessions, sessionsQ } = useRecentSessions()
-  const breakdown = useMemo(
-    () => (recentSessions ? liveBreakdown(recentSessions) : null),
-    [recentSessions],
-  )
+  const breakdown = recentSessions ? liveBreakdown(recentSessions) : null
 
   const rowsOf = (buckets: Bucket[]): Row[] =>
     buckets.map((b) => ({

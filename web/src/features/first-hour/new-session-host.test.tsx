@@ -6,9 +6,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const address = vi.hoisted(() => ({ search: '' }))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
-  useRouterState: () => '',
+  useRouterState: () => address.search,
   useRouter: () => undefined,
 }))
 
@@ -102,6 +103,7 @@ vi.mock('./first-hour', async () => {
 })
 
 import { act } from 'react'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import { NewSessionHost } from './new-session-host'
@@ -109,6 +111,7 @@ import { useNewSessionDialog } from './new-session-store'
 
 beforeEach(() => {
   mounts.advanced = 0
+  address.search = ''
   useNewSessionDialog.setState({ open: false, opener: null, advanced: null })
 })
 
@@ -123,6 +126,21 @@ function shell(door: string, open: (opener: HTMLElement) => void) {
 }
 
 describe('the one New session host', () => {
+  // The address is read as soon as the shell paints, which may be before the engine's tool
+  // table is here; the form takes the tool only where the engine lists it.
+  it("keeps the address's tool while the engine's tool table is on its way", async () => {
+    setEngineTools([])
+    address.search = '?newSession=1&tool=codex&prompt=Go'
+    render(<NewSessionHost />)
+    expect(
+      await screen.findByRole('dialog', { name: 'New session' }),
+    ).toBeVisible()
+    expect(useNewSessionDialog.getState().draft).toMatchObject({
+      tool: 'codex',
+      prompt: 'Go',
+    })
+  })
+
   it('passes explicit Fast Off and service tier to separate launch drafts', async () => {
     shell('Door', () => undefined)
     act(() =>

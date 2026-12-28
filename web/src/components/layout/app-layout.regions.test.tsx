@@ -26,7 +26,7 @@
 // real ones here would make this file fail for their reasons and say nothing new about
 // the regions.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -93,7 +93,14 @@ vi.mock('@tanstack/react-router', () => ({
   // The guard reads the requested page from the router's state in its effect. One
   // router instance, as the real hook returns.
   useRouter: () => routerInstance,
-  Outlet: () => <div data-testid="routed-content">routed content</div>,
+  Outlet: () => (
+    <div
+      data-testid="routed-content"
+      data-tools-coming={useEngineToolsComing()}
+    >
+      routed content
+    </div>
+  ),
   Link: ({ children, to, ...props }: ComponentProps<'a'> & { to?: string }) => (
     <a href={to} {...props}>
       {children}
@@ -164,7 +171,8 @@ vi.mock('@/features/navigation/personal-navigation', () => ({
 }))
 
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
-import { toolName } from '@/lib/api/sessions/engine-tools'
+import { setEngineTools, toolName } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
@@ -382,9 +390,10 @@ describe('one left navigation', () => {
   })
 })
 
-// The engine's tool table (GET /v1/m/sessions/tools) is read before the shell paints:
-// every tool name and list under it answers from that read (engine-tools.ts).
-describe("the shell waits for the engine's tool table", () => {
+// The engine's tool table (GET /v1/m/sessions/tools) can take the server ten seconds: it
+// checks every installed release first. The shell paints meanwhile, and what needs a tool
+// fills in when the table is here (engine-tools-coming.ts).
+describe("the shell does not wait for the engine's tool table", () => {
   const NEW_TOOL = {
     key: 'hermes',
     name: 'Hermes Agent',
@@ -398,9 +407,10 @@ describe("the shell waits for the engine's tool table", () => {
   const asksForTools = (get: { mock: { calls: unknown[][] } }) =>
     get.mock.calls.some((call) => call[0] === '/v1/m/sessions/tools')
 
-  it('paints once the engine has answered, and names tools from that answer', async () => {
+  it('paints while the engine has not answered, and names tools once it has', async () => {
     auth.activeTenant = 'tnt-a'
     auth.grants = [{ tenant: 'tnt-a' }]
+    setEngineTools([])
     let answer!: (value: unknown) => void
     const get = vi
       .spyOn(http, 'get')
@@ -411,11 +421,25 @@ describe("the shell waits for the engine's tool table", () => {
           ) as never,
       )
     renderLayout()
-    expect(work()).toBeNull()
+    // The whole shell, at once: the navigation, the bar, the page and the status bar.
     expect(asksForTools(get)).toBe(true)
-    answer({ tools: [...engineTools.tools, NEW_TOOL] })
-    expect(await screen.findByTestId('routed-content')).toBeInTheDocument()
+    const page = screen.getByTestId('routed-content')
+    expect(work()).toContainElement(page)
+    for (const slot of ['sidebar', 'topbar', 'status-bar'])
+      expect(
+        document.querySelector(`[data-slot="${slot}"]`),
+        slot,
+      ).toBeVisible()
+    // The page knows that the table is on its way, so an empty list is not «no tool».
+    expect(page).toHaveAttribute('data-tools-coming', 'true')
+    expect(toolName('hermes')).toBe('hermes')
+    await act(async () => answer({ tools: [...engineTools.tools, NEW_TOOL] }))
+    await waitFor(() =>
+      expect(page).toHaveAttribute('data-tools-coming', 'false'),
+    )
     expect(toolName('hermes')).toBe('Hermes Agent')
+    // The same page, filled in: it was not mounted again.
+    expect(screen.getByTestId('routed-content')).toBe(page)
     get.mockRestore()
   })
 
@@ -428,7 +452,13 @@ describe("the shell waits for the engine's tool table", () => {
         new ApiError(403, 'forbidden', 'Not allowed.', undefined),
       )
     renderLayout()
-    expect(await screen.findByTestId('routed-content')).toBeInTheDocument()
+    // A refused read is settled: what needs a tool no longer says it is loading.
+    await waitFor(() =>
+      expect(screen.getByTestId('routed-content')).toHaveAttribute(
+        'data-tools-coming',
+        'false',
+      ),
+    )
     get.mockRestore()
   })
 

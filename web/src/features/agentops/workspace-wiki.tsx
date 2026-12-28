@@ -32,6 +32,7 @@ import {
   toolName,
   type SessionTool,
 } from '@/lib/api/sessions/engine-tools'
+import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { SensitivityBadges } from './workspace-browser'
 import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 import './i18n'
@@ -164,6 +165,7 @@ function WikiContents({
     enabled: exists && canStart,
     retry: false,
   })
+  const toolsPending = useEngineToolsComing() || tools.isPending
   const readyTools = sessionTools().filter((tool) =>
     tools.data?.tools.some((r) => r.driver === tool && r.ready),
   )
@@ -451,7 +453,7 @@ function WikiContents({
               <select
                 className={selectClass}
                 value={driver ?? ''}
-                disabled={action.isPending || tools.isPending}
+                disabled={action.isPending || toolsPending}
                 onChange={(event) =>
                   setChosenTool(event.target.value as SessionTool)
                 }
@@ -475,7 +477,7 @@ function WikiContents({
               retry={() => tools.refetch()}
             />
           )}
-          {canStart && tools.isSuccess && !ready && (
+          {canStart && !toolsPending && tools.isSuccess && !ready && (
             <p role="status" className="text-body text-text-2">
               {t('wiki.needTool')}{' '}
               <AppLink className={linkClass} href="/agent-tools">

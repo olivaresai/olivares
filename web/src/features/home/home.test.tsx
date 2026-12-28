@@ -32,6 +32,7 @@ import {
   setEngineTools,
   toolName,
 } from '@/lib/api/sessions/engine-tools'
+import { EngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { useStepUpStore } from '@/stores/step-up'
 import { useClientSettings } from '@/features/settings/preferences'
@@ -1798,6 +1799,38 @@ describe('Overview: the accounts a person makes their own', () => {
     expect(
       screen.getAllByRole('button', { name: 'Create my account' }),
     ).toHaveLength(1)
+  })
+
+  // The page paints before the engine's tool table is here (engine-tools-coming.ts), and
+  // the table says which tool an account can be made for.
+  it("lists their accounts before the engine's tool table is here, and offers one only after", async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account({ owner_id: 'u-ana', state: 'retired' })]),
+    )
+    setEngineTools([])
+    const home = (coming: boolean) => (
+      <EngineToolsComing.Provider value={coming}>
+        <HomeView />
+      </EngineToolsComing.Provider>
+    )
+    const { rerender } = renderIntel(home(true))
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    expect(within(list).getByRole('listitem')).toHaveTextContent(
+      'claudeRetired.',
+    )
+    expect(screen.queryByText(/^You have no account of your own/)).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Create my account' }),
+    ).toBeNull()
+
+    setEngineTools(engineToolsFixture.tools)
+    rerender(home(false))
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Create my account' }),
+    ).toBeInTheDocument()
   })
 
   // A Sign out or a Create my account pressed offline waits; resumed after the

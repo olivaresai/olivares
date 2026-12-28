@@ -33,8 +33,8 @@ async function failShell(page: Page, signedIn = false) {
           : { status: 401, json: { error: { code: 'unauthorized' } } },
       )
     } else if (path === '/v1/m/sessions/tools') {
-      // The signed-in shell paints only once it holds the engine's tool table
-      // (layout/app-layout.tsx): it is the shell's own read, not a decoration.
+      // The signed-in shell reads the engine's tool table itself
+      // (layout/app-layout.tsx): every tool name on the page answers from it.
       await route.fulfill({ json: engineTools })
     } else if (path === '/v1/auth/whoami') {
       await route.fulfill({
