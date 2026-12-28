@@ -482,6 +482,10 @@ Auf deb- und rpm-Hosts mit systemd erstellen Paket-Updates und Editionswechsel v
 Sicherheitsrelease.** Das Paket schaltet nichts ein: Der Dienst startet nur dort von selbst neu, wo ein
 Administrator es so eingerichtet hat. Führen Sie bis dahin nach jedem Release den Upgrade-Befehl oben aus.
 
+`sudo olivares doctor` sagt, ob dieser Server Releases von selbst übernimmt: ja, nein oder unbekannt, mit dem
+Grund, dem nächsten Lauf und dem Befehl, der ein Nein auf diesem System ändert. Ein Nein ist kein Fehler, der
+Exit-Code bleibt also gleich.
+
 Diese Schritte setzen das Paket-Repository von Olivares AI auf dem Host voraus. Wenn Sie aus einer
 heruntergeladenen Datei installiert haben, richten Sie es zuerst ein:
 [apt, dnf, zypper und apk](#aus-dem-paket-repository-apt-dnf-und-apk). Mit einer Lizenz für Olivares AI Engineer

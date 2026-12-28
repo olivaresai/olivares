@@ -761,6 +761,42 @@
         ],
         "type": "object"
       },
+      "AutomaticUpdates": {
+        "description": "Whether this server takes Olivares AI releases by itself, read from local files and timers only; the same answer as `olivares doctor`. It never changes healthy or ready.",
+        "properties": {
+          "answer": {
+            "description": "yes: every condition was read and holds; no: something leaves the releases out, which is a valid choice; unknown: a condition could not be read.",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "command": {
+            "description": "What an administrator runs to change a no or an unknown on this system. The server never runs it.",
+            "type": "string"
+          },
+          "next_run": {
+            "description": "With yes: when the tool runs next; the service restarts when it installs a release. Absent when the host does not say.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What decided the answer, in one or two sentences.",
+            "type": "string"
+          },
+          "tool": {
+            "description": "With yes: what installs the releases.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "reason"
+        ],
+        "type": "object"
+      },
       "BrowserSessionResponse": {
         "properties": {
           "csrf_token": {
@@ -2892,6 +2928,9 @@
               "engaged"
             ],
             "type": "object"
+          },
+          "automatic_updates": {
+            "$ref": "#/components/schemas/AutomaticUpdates"
           },
           "connectors_available": {
             "description": "Connector KINDS this build can wire (the catalog). A capability of the binary, not a live fleet: non-zero on a clean install with nothing configured.",

@@ -106,6 +106,9 @@ type doctorReport struct {
 	Build        doctorBuild   `json:"build"`
 	Paths        doctorPaths   `json:"paths"`
 	Checks       []doctorCheck `json:"checks"`
+	// AutomaticUpdates is whether this server takes releases by itself, as the health summary says it.
+	// Absent for a client host, which runs no server.
+	AutomaticUpdates *api.AutomaticUpdates `json:"automatic_updates,omitempty"`
 }
 
 type doctorDeps struct {
@@ -166,6 +169,9 @@ type doctorDeps struct {
 	// namedHomes lists the stored provider profiles whose homes someone named by path
 	// (doctorNamedProfileHomes). nil means doctor does not ask.
 	namedHomes func(context.Context, string) doctorCheck
+	// automaticUpdates says whether the installation of a binary takes releases by itself. nil means
+	// doctor does not ask.
+	automaticUpdates func(binary string) api.AutomaticUpdates
 }
 
 // doctorCommands is the CLOSED SET of external programs `doctor` may run by NAME, and it exists
@@ -207,6 +213,7 @@ func defaultDoctorDeps() doctorDeps {
 		sharedHomes:            doctorSharedHomesInFolders,
 		overlapHomes:           doctorHomesOverPeoplesHomes,
 		namedHomes:             doctorNamedProfileHomes,
+		automaticUpdates:       automaticUpdates,
 		confinement:            confine.Probe,
 		userBusUnhideable:      confine.UserBusUnhideable,
 		executable:             os.Executable,
@@ -370,7 +377,9 @@ func newDoctorCmd() *cobra.Command {
 		Long: "doctor checks the installed binary and verification anchors, local paths and modes,\n" +
 			"service account and init state, TLS live/ready probes, store status, what the\n" +
 			"server's last check of its database file found, license, and\n" +
-			"optional audit/update checks. It also reports first-hour readiness: whether an\n" +
+			"optional audit/update checks. It says whether this server takes Olivares AI\n" +
+			"releases by itself, read from local files and timers, and never as a fault.\n" +
+			"It also reports first-hour readiness: whether an\n" +
 			"official coding agent is on PATH, whether the hook PEP env is set, and the next\n" +
 			"first-hour step. Those first-hour checks are optional and never fail a healthy\n" +
 			"install. Values from the env file and hook PEP URLs are never read into output.\n\n" +
@@ -492,6 +501,10 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		}
 	}
 	add := func(c doctorCheck) { report.Checks = append(report.Checks, c) }
+	if deps.automaticUpdates != nil {
+		answer := deps.automaticUpdates(o.binary)
+		report.AutomaticUpdates = &answer
+	}
 
 	add(doctorBuildCheck(licKey, otaKey))
 	add(doctorFileCheck(deps, "binary", o.binary, true, []fs.FileMode{0o755, 0o750, 0o700}))
@@ -510,6 +523,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 			Remediation: "run the other checks as root: " + doctorAsRootCommand(*raw, o, deps)})
 		add(doctorServiceUnitCheck(deps, o, unitModes))
 		add(doctorInitCheck(ctx, deps, o))
+		if report.AutomaticUpdates != nil {
+			add(doctorAutomaticUpdatesCheck(*report.AutomaticUpdates))
+		}
 		return report, doctorVerdict(&report), nil
 	}
 	dataModes := []fs.FileMode{0o700}
@@ -607,6 +623,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorPasswordlessCheck(ctx, deps, o))
 	add(doctorDecoysCheck(ctx, o))
 	add(doctorChannelCheck(ctx, deps, o))
+	if report.AutomaticUpdates != nil {
+		add(doctorAutomaticUpdatesCheck(*report.AutomaticUpdates))
+	}
 	if o.airgapCheck || airgap.EnabledFrom(deps.getenv) {
 		add(doctorAirgapCheck(deps, o))
 	}
@@ -2398,6 +2417,28 @@ func doctorChannelCheck(ctx context.Context, deps doctorDeps, o doctorOptions) d
 		if c.Status == "pass" {
 			c.Detail = fmt.Sprintf("current=%s available=%s status=%s", result.Current, result.Available, result.Status)
 		}
+	}
+	return c
+}
+
+// doctorAutomaticUpdatesCheck shows whether this server takes releases by itself. A no is the administrator's
+// choice, so it is neither a fault nor a warning, and nothing here is required: the exit code stays as it was.
+func doctorAutomaticUpdatesCheck(a api.AutomaticUpdates) doctorCheck {
+	c := doctorCheck{Name: "automatic-updates", Detail: a.Answer + ": " + a.Reason}
+	switch a.Answer {
+	case api.AutomaticUpdatesYes:
+		c.Status = "pass"
+	case api.AutomaticUpdatesNo:
+		c.Status = "not_applicable"
+	default:
+		c.Status = "unknown"
+		c.Remediation = "rerun as sudo olivares doctor, which may read more of this host; if the answer stays the same, repair what it could not read"
+	}
+	if a.NextRun != "" {
+		c.Detail += " Next run: " + a.NextRun + "."
+	}
+	if a.Command != "" {
+		c.Detail += " To change it: " + a.Command
 	}
 	return c
 }

@@ -393,6 +393,9 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 **在出厂设置的系统上，任何 Olivares AI 版本都不会自行安装，安全版本也不例外。** 软件包不会启用任何自动更新：
 只有在管理员主动要求的主机上，服务才会自行重启。在启用之前，请在每次发布新版本后运行上面的升级命令。
 
+`sudo olivares doctor` 会说明这台服务器是否会自行安装新版本：是、否或未知，并给出原因、下一次运行时间，以及在此系统上
+把“否”改过来的命令。“否”不是故障，因此退出码不变。
+
 以下步骤要求主机上已有 Olivares AI 软件包仓库。如果你是从下载的文件安装的，请先添加该仓库：
 [apt、dnf、zypper 和 apk](#从软件包仓库升级aptdnf-和-apk)。持有 Olivares AI Engineer 或 Business 许可证时，
 `olivares activate` 会改为添加[已授权软件包渠道](/zh/how-to/install-a-license/)。

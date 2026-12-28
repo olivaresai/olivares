@@ -161,6 +161,16 @@
     "jobQueue": "Auftragswarteschlange",
     "jobQueueCaption": "Ereignisse, die auf ihre Verarbeitung warten"
   },
+  "automaticUpdates": {
+    "title": "Automatische Aktualisierungen",
+    "answer": {
+      "yes": "Dieser Server installiert Releases von Olivares AI selbst.",
+      "no": "Dieser Server installiert Releases von Olivares AI nicht selbst.",
+      "unknown": "Es ist nicht bekannt, ob dieser Server Releases von Olivares AI selbst installiert."
+    },
+    "nextRun": "Nächster Lauf: {{time}}",
+    "command": "Auf dem Server ausführen"
+  },
   "chartEmpty": {
     "title": "Noch nichts darzustellen",
     "description": "Dieses Diagramm füllt sich, sobald der Server einen Wert dafür hat."

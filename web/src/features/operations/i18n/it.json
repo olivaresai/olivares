@@ -166,6 +166,16 @@
     "jobQueue": "Coda di lavoro",
     "jobQueueCaption": "Eventi in attesa di elaborazione"
   },
+  "automaticUpdates": {
+    "title": "Aggiornamenti automatici",
+    "answer": {
+      "yes": "Questo server installa da solo le versioni di Olivares AI.",
+      "no": "Questo server non installa da solo le versioni di Olivares AI.",
+      "unknown": "Non si sa se questo server installa da solo le versioni di Olivares AI."
+    },
+    "nextRun": "Prossima esecuzione: {{time}}",
+    "command": "Esegui sul server"
+  },
   "chartEmpty": {
     "title": "Ancora niente da disegnare",
     "description": "Questo grafico si riempie non appena il server ha un valore da mostrarvi."

@@ -161,6 +161,16 @@
     "jobQueue": "Job queue",
     "jobQueueCaption": "Events waiting for their handlers"
   },
+  "automaticUpdates": {
+    "title": "Automatic updates",
+    "answer": {
+      "yes": "This server installs Olivares AI releases by itself.",
+      "no": "This server does not install Olivares AI releases by itself.",
+      "unknown": "It is not known whether this server installs Olivares AI releases by itself."
+    },
+    "nextRun": "Next run: {{time}}",
+    "command": "Run on the server"
+  },
   "chartEmpty": {
     "title": "Nothing to draw yet",
     "description": "This chart fills in as soon as the server has a value to show in it."

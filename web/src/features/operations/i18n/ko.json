@@ -156,6 +156,16 @@
     "jobQueue": "작업 대기열",
     "jobQueueCaption": "처리를 기다리는 이벤트"
   },
+  "automaticUpdates": {
+    "title": "자동 업데이트",
+    "answer": {
+      "yes": "이 서버는 Olivares AI 릴리스를 스스로 설치합니다.",
+      "no": "이 서버는 Olivares AI 릴리스를 스스로 설치하지 않습니다.",
+      "unknown": "이 서버가 Olivares AI 릴리스를 스스로 설치하는지 알 수 없습니다."
+    },
+    "nextRun": "다음 실행: {{time}}",
+    "command": "서버에서 실행"
+  },
   "chartEmpty": {
     "title": "아직 표시할 내용이 없습니다",
     "description": "서버에 표시할 값이 생기면 이 차트가 채워집니다."

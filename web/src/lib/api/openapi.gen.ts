@@ -50395,6 +50395,25 @@ export interface components {
         type?: string
       }[]
     }
+    /** @description Whether this server takes Olivares AI releases by itself, read from local files and timers only; the same answer as `olivares doctor`. It never changes healthy or ready. */
+    AutomaticUpdates: {
+      /**
+       * @description yes: every condition was read and holds; no: something leaves the releases out, which is a valid choice; unknown: a condition could not be read.
+       * @enum {string}
+       */
+      answer: 'yes' | 'no' | 'unknown'
+      /** @description What an administrator runs to change a no or an unknown on this system. The server never runs it. */
+      command?: string
+      /**
+       * Format: date-time
+       * @description With yes: when the tool runs next; the service restarts when it installs a release. Absent when the host does not say.
+       */
+      next_run?: string
+      /** @description What decided the answer, in one or two sentences. */
+      reason: string
+      /** @description With yes: what installs the releases. */
+      tool?: string
+    }
     BrowserSessionResponse: {
       csrf_token: string
       /** Format: date-time */
@@ -51179,6 +51198,7 @@ export interface components {
         /** Format: int64 */
         used_bytes: number
       }
+      automatic_updates?: components['schemas']['AutomaticUpdates']
       /** @description Connector KINDS this build can wire (the catalog). A capability of the binary, not a live fleet: non-zero on a clean install with nothing configured. */
       connectors_available: number
       /** @description Connector INSTANCES in the durable source roster, enabled or not. */

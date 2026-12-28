@@ -500,6 +500,9 @@ type healthSummaryDTO struct {
 	// Update is the OTA update-availability indicator: present only when
 	// update checking is configured; absent on air-gapped deployments (silence).
 	Update *updatecheck.Status `json:"update,omitempty"`
+	// AutomaticUpdates is whether this server takes releases by itself. It never changes healthy or
+	// ready; absent when the engine was not given the reader.
+	AutomaticUpdates *AutomaticUpdates `json:"automatic_updates,omitempty"`
 	// AuditSpool is present only when an audit-ledger budget is declared; absent
 	// otherwise — silence, not error.
 	AuditSpool *auditSpoolDTO `json:"audit_spool,omitempty"`

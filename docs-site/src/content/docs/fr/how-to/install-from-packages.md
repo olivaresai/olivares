@@ -481,6 +481,10 @@ Sur les hôtes deb et rpm avec systemd, les mises à jour de paquet et les chang
 version de sécurité.** Le paquet n'active rien : le service ne redémarre de lui-même que là où un
 administrateur l'a demandé. D'ici là, lancez la commande de mise à jour ci-dessus après chaque version.
 
+`sudo olivares doctor` dit si ce serveur installe les versions de lui-même : oui, non ou inconnu, avec la
+raison, la prochaine exécution et la commande qui change un non sur ce système. Un non n'est pas un défaut : le
+code de sortie reste le même.
+
 Ces étapes ont besoin du dépôt de paquets d'Olivares AI sur l'hôte. Si vous avez installé depuis un fichier
 téléchargé, ajoutez-le d'abord : [apt, dnf, zypper et apk](#depuis-le-dépôt-de-paquets-apt-dnf-et-apk). Avec une licence Olivares AI Engineer ou
 Business, `olivares activate` ajoute à la place le [canal de paquets sous licence](/fr/how-to/install-a-license/).
