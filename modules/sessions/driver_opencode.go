@@ -533,7 +533,8 @@ func (openCodeDriver) OpenSession(cfg DriverSessionConfig) DriverSession {
 
 type openCodeSession struct {
 	acpSession
-	caps acpAgentCapabilities
+	caps           acpAgentCapabilities
+	currentOptions []openCodeConfigOption
 	// failedCalls counts the failed model calls OpenCode logged: only the latest one's
 	// wait may stop its turn, so a retry that fails again is waited for afresh.
 	failedCalls uint64
@@ -761,6 +762,9 @@ func (s *openCodeSession) resumeConversation(ctx context.Context, resume string)
 }
 
 func (s *openCodeSession) honorSettings(ctx context.Context, options []openCodeConfigOption) error {
+	s.mu.Lock()
+	s.currentOptions = append([]openCodeConfigOption(nil), options...)
+	s.mu.Unlock()
 	model := openCodeModelValue(s.cfg.BoundProvider, strings.TrimSpace(s.cfg.Model), false)
 	effort := strings.TrimSpace(s.cfg.Effort)
 	if model == "" && effort == "" {
@@ -777,10 +781,80 @@ func (s *openCodeSession) honorSettings(ctx context.Context, options []openCodeC
 			return err
 		}
 		current = next
+		s.mu.Lock()
+		s.currentOptions = append([]openCodeConfigOption(nil), current...)
+		s.mu.Unlock()
 	}
 	if effort != "" {
-		_, err := s.setConfigOption(ctx, openCodeConfigIDEffort, effort, current)
-		return err
+		next, err := s.setConfigOption(ctx, openCodeConfigIDEffort, effort, current)
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.currentOptions = append([]openCodeConfigOption(nil), next...)
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+func (s *openCodeSession) LiveSettingsCapabilities() LiveSettingsCapabilities {
+	return LiveSettingsCapabilities{Model: true, Effort: true}
+}
+
+func (s *openCodeSession) ApplyLiveSettings(ctx context.Context, req LiveSettingsRequest) error {
+	if s.ConversationID() == "" {
+		return conflictErr("the provider conversation is not bound yet")
+	}
+	s.mu.Lock()
+	current := append([]openCodeConfigOption(nil), s.currentOptions...)
+	prevRawModel := s.cfg.Model
+	s.mu.Unlock()
+	var prevWireModel string
+	for _, opt := range current {
+		if opt.ID == openCodeConfigIDModel && len(opt.CurrentValue) > 0 {
+			var curVal string
+			if json.Unmarshal(opt.CurrentValue, &curVal) == nil {
+				prevWireModel = strings.TrimSpace(curVal)
+			}
+			break
+		}
+	}
+	rawModel := strings.TrimSpace(req.Model)
+	modelApplied := false
+	if rawModel != "" {
+		model := openCodeModelValue(s.cfg.BoundProvider, rawModel, false)
+		next, err := s.setConfigOption(ctx, openCodeConfigIDModel, model, current)
+		if err != nil {
+			return err
+		}
+		modelApplied = true
+		current = next
+		s.mu.Lock()
+		s.currentOptions = append([]openCodeConfigOption(nil), current...)
+		s.cfg.Model = rawModel
+		s.mu.Unlock()
+	}
+	if effort := strings.TrimSpace(req.Effort); effort != "" {
+		next, err := s.setConfigOption(ctx, openCodeConfigIDEffort, effort, current)
+		if err != nil {
+			if modelApplied {
+				if prevWireModel != "" {
+					if reverted, rerr := s.setConfigOption(ctx, openCodeConfigIDModel, prevWireModel, current); rerr == nil {
+						s.mu.Lock()
+						s.currentOptions = append([]openCodeConfigOption(nil), reverted...)
+						s.cfg.Model = prevRawModel
+						s.mu.Unlock()
+						return err
+					}
+				}
+				return &partialLiveSwitchErr{appliedModel: rawModel, cause: err}
+			}
+			return err
+		}
+		s.mu.Lock()
+		s.currentOptions = append([]openCodeConfigOption(nil), next...)
+		s.cfg.Effort = effort
+		s.mu.Unlock()
 	}
 	return nil
 }
@@ -943,6 +1017,9 @@ func (s *openCodeSession) setConfigOption(ctx context.Context, configID, value s
 	if err != nil {
 		if auth := s.recognizeAuthRequired(err); auth != nil {
 			return nil, auth
+		}
+		if timeoutErr := providerSettingTimeoutErr(openCodeMethodSetConfigOption, err); timeoutErr != nil {
+			return nil, timeoutErr
 		}
 		return nil, &runErr{
 			http.StatusUnprocessableEntity,

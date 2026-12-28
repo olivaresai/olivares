@@ -31,6 +31,7 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 	deleted := reflect.TypeFor[deletedDTO]()
 	timeline := reflect.TypeFor[listResponse[timelineDTO]]()
 	handoff := reflect.TypeFor[handoffResultDTO]()
+	switched := reflect.TypeFor[switchRunResponse]()
 	oastest.CheckOperations(t, (&Module{}).OperationDocumentation, []oastest.Operation{
 		{Method: http.MethodPost, Pattern: "/runs", Bodies: map[string][]reflect.Type{"201": {run}, "202": {run}}},
 		{Method: http.MethodDelete, Pattern: "/runs/{ref}", Bodies: one(deleted)},
@@ -41,6 +42,7 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 		{Method: http.MethodPut, Pattern: "/runs/{ref}/peers", Bodies: one(run)},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/handoff", Bodies: one(reflect.TypeFor[handoffPreviewDTO]())},
 		{Method: http.MethodPost, Pattern: "/runs/{ref}/handoff", Bodies: map[string][]reflect.Type{"201": {handoff}, "202": {handoff}}},
+		{Method: http.MethodPost, Pattern: "/runs/{ref}/switch", Bodies: map[string][]reflect.Type{"200": {switched}, "202": {switched}}},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity", Bodies: one(reflect.TypeFor[activityDTO]())},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity/agents/{agent}", Bodies: one(reflect.TypeFor[activityAgentDTO]())},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity/agents/{agent}/lines", Bodies: one(reflect.TypeFor[activityAgentLinesDTO]())},

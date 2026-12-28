@@ -49230,6 +49230,9 @@
                           "handoff_of": {
                             "type": "string"
                           },
+                          "hibernated": {
+                            "type": "boolean"
+                          },
                           "input_tokens": {
                             "format": "int64",
                             "type": "integer"
@@ -49389,6 +49392,9 @@
                           "permission_mode": {
                             "type": "string"
                           },
+                          "phase": {
+                            "type": "string"
+                          },
                           "pid": {
                             "format": "int64",
                             "type": "integer"
@@ -49533,6 +49539,9 @@
                             "type": "string"
                           },
                           "record_io": {
+                            "type": "boolean"
+                          },
+                          "restart_cut_approval": {
                             "type": "boolean"
                           },
                           "resume_approval_ref": {
@@ -49699,6 +49708,12 @@
                           },
                           "state": {
                             "description": "The run's derived lifecycle state.",
+                            "type": "string"
+                          },
+                          "status_line": {
+                            "type": "string"
+                          },
+                          "status_updated_at": {
                             "type": "string"
                           },
                           "stopped_at": {
@@ -50533,6 +50548,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -50692,6 +50710,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -50836,6 +50857,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -51002,6 +51026,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -51356,6 +51386,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -51515,6 +51548,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -51659,6 +51695,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -51825,6 +51864,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -52449,6 +52494,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -52608,6 +52656,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -52752,6 +52803,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -52918,6 +52972,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -53992,6 +54052,134 @@
         "x-stability": "stable"
       }
     },
+    "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream": {
+      "get": {
+        "description": "Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter agent.",
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK (text/event-stream)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.",
+        "x-required-permission": "sessions:output:read",
+        "x-stability": "stable"
+      }
+    },
     "/v1/m/sessions/runs/{ref}/activity/calls/{call}": {
       "get": {
         "description": "Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.",
@@ -54471,6 +54659,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -54630,6 +54821,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -54774,6 +54968,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -54940,6 +55137,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -55402,6 +55605,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -55561,6 +55767,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -55705,6 +55914,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -55871,6 +56083,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -57785,6 +58003,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -57944,6 +58165,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -58088,6 +58312,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -58254,6 +58481,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -62969,6 +63202,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -63107,6 +63343,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -63229,6 +63468,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -63381,6 +63623,12 @@
                       "type": "object"
                     },
                     "state": {
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -63691,6 +63939,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -63829,6 +64080,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -63951,6 +64205,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -64103,6 +64360,12 @@
                       "type": "object"
                     },
                     "state": {
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -64839,6 +65102,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -64998,6 +65264,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -65142,6 +65411,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -65308,6 +65580,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -66109,6 +66387,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -66268,6 +66549,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -66412,6 +66696,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -66578,6 +66865,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -67063,6 +67356,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -67222,6 +67518,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -67366,6 +67665,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -67532,6 +67834,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -68320,6 +68628,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -68479,6 +68790,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -68623,6 +68937,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -68789,6 +69106,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -71097,6 +71420,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -71256,6 +71582,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -71400,6 +71729,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -71566,6 +71898,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -72363,6 +72701,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -72522,6 +72863,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -72666,6 +73010,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -72832,6 +73179,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -73086,6 +73439,3415 @@
         "summary": "sessions module route (requires sessions:stop:write)",
         "x-olivares-request-body-disposition": "schema-published",
         "x-required-permission": "sessions:stop:write",
+        "x-stability": "stable"
+      }
+    },
+    "/v1/m/sessions/runs/{ref}/switch": {
+      "post": {
+        "description": "Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "anyOf": [
+                      {
+                        "description": "When true, evaluates governance and previews mode_applied and allowed without mutating state or writing files.",
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "description": "Target reasoning effort (Claude Code accepts low, medium, high, xhigh, or max; other tools accept a bounded printable term).",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "description": "Target model identifier (trimmed; Claude Code aliases resolve to exact model IDs).",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "description": "Optional name for the new session when the switch creates a handoff.",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "provider_profile_ref": {
+                    "anyOf": [
+                      {
+                        "description": "Target provider profile reference. Same-tool switches run live_hot or in_place_relaunch; cross-driver switches create a linked handoff.",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "anyOf": [
+                      {
+                        "description": "Optional summary text used when the switch falls back to a cross-driver handoff.",
+                        "maxLength": 65536,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "work_lease_fence": {
+                    "anyOf": [
+                      {
+                        "description": "Positive work lease fence required when switching a work-bound session.",
+                        "format": "int64",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "handoff": {
+                      "properties": {
+                        "acts_for": {
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "user_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "agent_ref": {
+                          "type": "string"
+                        },
+                        "approval_ref": {
+                          "type": "string"
+                        },
+                        "approval_url": {
+                          "type": "string"
+                        },
+                        "approvals": {
+                          "properties": {
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "waiting": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "approved",
+                            "waiting"
+                          ],
+                          "type": "object"
+                        },
+                        "archived_at": {
+                          "type": "string"
+                        },
+                        "audit_target_id": {
+                          "type": "string"
+                        },
+                        "authz_workspace_id": {
+                          "type": "string"
+                        },
+                        "canonical_sid": {
+                          "type": "string"
+                        },
+                        "claude_session_id": {
+                          "type": "string"
+                        },
+                        "core_session_id": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "properties": {
+                            "limit_micro_usd": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "limit_period": {
+                              "type": "string"
+                            },
+                            "micro_usd": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "micro_usd"
+                          ],
+                          "type": "object"
+                        },
+                        "cost_cap_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "cost_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "credential_id": {
+                          "type": "string"
+                        },
+                        "credentials": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "critical": {
+                          "type": "boolean"
+                        },
+                        "delegation_depth": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "delegation_relation": {
+                          "type": "string"
+                        },
+                        "discarded_queue": {
+                          "items": {
+                            "properties": {
+                              "attachments": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "queued_at": {
+                                "type": "string"
+                              },
+                              "queued_by": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "queued_at",
+                              "queued_by",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "done": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "string"
+                        },
+                        "exit_code": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "fast_mode": {
+                          "type": "boolean"
+                        },
+                        "first_turn": {
+                          "type": "string"
+                        },
+                        "git_read": {
+                          "type": "string"
+                        },
+                        "handoff_of": {
+                          "type": "string"
+                        },
+                        "hibernated": {
+                          "type": "boolean"
+                        },
+                        "input_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "isolation": {
+                          "type": "string"
+                        },
+                        "last_activity_at": {
+                          "type": "string"
+                        },
+                        "last_event_seq": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "last_turn": {
+                          "properties": {
+                            "command_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ended_at": {
+                              "type": "string"
+                            },
+                            "ordinal": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "started_at": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "command_id",
+                            "ordinal",
+                            "source",
+                            "started_at",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "limit": {
+                          "properties": {
+                            "account_ref": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "resets_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "live_ref": {
+                          "type": "string"
+                        },
+                        "max_duration_secs": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "mcp_governance_warning": {
+                          "type": "string"
+                        },
+                        "model_ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "needs_person": {
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "consecutive_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "reasons": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "total_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "consecutive_denials",
+                            "reasons",
+                            "total_denials"
+                          ],
+                          "type": "object"
+                        },
+                        "output_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "parent_run_ref": {
+                          "type": "string"
+                        },
+                        "peers": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "peers_rule": {
+                          "type": "string"
+                        },
+                        "pending_approval_ref": {
+                          "type": "string"
+                        },
+                        "pep_provisioned": {
+                          "type": "boolean"
+                        },
+                        "permission_mode": {
+                          "type": "string"
+                        },
+                        "phase": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "pinned_at": {
+                          "type": "string"
+                        },
+                        "process_state": {
+                          "type": "string"
+                        },
+                        "proof": {
+                          "properties": {
+                            "chain_verified": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ledger_entries": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "chain_verified",
+                            "ledger_entries"
+                          ],
+                          "type": "object"
+                        },
+                        "provider_auth_source": {
+                          "type": "string"
+                        },
+                        "provider_auth_state": {
+                          "type": "string"
+                        },
+                        "provider_conversation_id": {
+                          "type": "string"
+                        },
+                        "provider_driver": {
+                          "type": "string"
+                        },
+                        "provider_environment_ref": {
+                          "type": "string"
+                        },
+                        "provider_instance": {
+                          "type": "string"
+                        },
+                        "provider_profile_ref": {
+                          "type": "string"
+                        },
+                        "reaches": {
+                          "properties": {
+                            "folders": {
+                              "items": {
+                                "properties": {
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "access",
+                                  "path"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "granted": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "hosts": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "network": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "folders",
+                            "hosts"
+                          ],
+                          "type": "object"
+                        },
+                        "reads_agent_transcripts": {
+                          "type": "boolean"
+                        },
+                        "reads_conversation": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "record_io": {
+                          "type": "boolean"
+                        },
+                        "restart_cut_approval": {
+                          "type": "boolean"
+                        },
+                        "resume_approval_ref": {
+                          "type": "string"
+                        },
+                        "resume_at": {
+                          "type": "string"
+                        },
+                        "resume_cancelled": {
+                          "type": "boolean"
+                        },
+                        "run_deadline_at": {
+                          "type": "string"
+                        },
+                        "run_on": {
+                          "type": "string"
+                        },
+                        "run_ref": {
+                          "type": "string"
+                        },
+                        "runs_as": {
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "profile_ref": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "tool": {
+                              "type": "string"
+                            },
+                            "tool_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "tool"
+                          ],
+                          "type": "object"
+                        },
+                        "secret_env": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "secret_grant_notice": {
+                          "type": "string"
+                        },
+                        "secret_grants": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "service_tier": {
+                          "type": "string"
+                        },
+                        "snoozed_until": {
+                          "type": "string"
+                        },
+                        "source_url": {
+                          "type": "string"
+                        },
+                        "start_queue": {
+                          "properties": {
+                            "position": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "since": {
+                              "type": "string"
+                            },
+                            "waiting_for": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "position",
+                            "since",
+                            "waiting_for"
+                          ],
+                          "type": "object"
+                        },
+                        "started_at": {
+                          "type": "string"
+                        },
+                        "started_by_schedule": {
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "schedule_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "schedule_id"
+                          ],
+                          "type": "object"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "status_line": {
+                          "type": "string"
+                        },
+                        "status_updated_at": {
+                          "type": "string"
+                        },
+                        "stopped_at": {
+                          "type": "string"
+                        },
+                        "summary_state": {
+                          "type": "string"
+                        },
+                        "template_id": {
+                          "type": "string"
+                        },
+                        "template_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tool_mode": {
+                          "type": "string"
+                        },
+                        "transport": {
+                          "type": "string"
+                        },
+                        "turn_failed": {
+                          "type": "boolean"
+                        },
+                        "unread": {
+                          "type": "boolean"
+                        },
+                        "usage_model_ref": {
+                          "type": "string"
+                        },
+                        "work_dispatch_key": {
+                          "type": "string"
+                        },
+                        "work_item_id": {
+                          "type": "string"
+                        },
+                        "work_lease_fence": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_lease_state": {
+                          "type": "string"
+                        },
+                        "work_owner_epoch": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_scope": {
+                          "properties": {
+                            "capabilities": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "grant_id": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "workspace_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "workspace_id"
+                          ],
+                          "type": "object"
+                        },
+                        "workspace_path": {
+                          "type": "string"
+                        },
+                        "workspace_ref": {
+                          "type": "string"
+                        },
+                        "worktree_branch": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "critical",
+                        "isolation",
+                        "last_event_seq",
+                        "peers",
+                        "pep_provisioned",
+                        "permission_mode",
+                        "process_state",
+                        "reads_agent_transcripts",
+                        "reads_conversation",
+                        "record_io",
+                        "run_ref",
+                        "state",
+                        "summary_state",
+                        "transport"
+                      ],
+                      "type": "object"
+                    },
+                    "mode_applied": {
+                      "enum": [
+                        "live_hot",
+                        "in_place_relaunch",
+                        "handoff_created"
+                      ],
+                      "type": "string"
+                    },
+                    "refusal_code": {
+                      "type": "string"
+                    },
+                    "refusal_reason": {
+                      "type": "string"
+                    },
+                    "resume_approval_ref": {
+                      "type": "string"
+                    },
+                    "run": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "acts_for": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "description": "A person launched it, a work item or agent dispatched it, or the session predates the launcher record.",
+                              "enum": [
+                                "user",
+                                "automation",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The account's display name.",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            },
+                            "user_id": {
+                              "description": "The account that launched the session.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "agent_ref": {
+                          "type": "string"
+                        },
+                        "approval_ref": {
+                          "type": "string"
+                        },
+                        "approval_url": {
+                          "type": "string"
+                        },
+                        "approvals": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "description": "Actions of this session a person approved; null when no approval source could be read.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            },
+                            "waiting": {
+                              "description": "Actions of this session waiting for a person now.",
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "approved",
+                            "waiting"
+                          ],
+                          "type": "object"
+                        },
+                        "archived_at": {
+                          "type": "string"
+                        },
+                        "audit_target_id": {
+                          "type": "string"
+                        },
+                        "authz_workspace_id": {
+                          "type": "string"
+                        },
+                        "canonical_sid": {
+                          "type": "string"
+                        },
+                        "claude_session_id": {
+                          "type": "string"
+                        },
+                        "core_session_id": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "limit_micro_usd": {
+                              "description": "The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "limit_period": {
+                              "description": "The period that budget counts over.",
+                              "enum": [
+                                "daily",
+                                "weekly",
+                                "monthly",
+                                "total"
+                              ],
+                              "type": "string"
+                            },
+                            "micro_usd": {
+                              "anyOf": [
+                                {
+                                  "description": "Cost so far in micro-USD, from the tokens the tool reported at list price. Null, never 0, when the tool reported nothing to price.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "micro_usd"
+                          ],
+                          "type": "object"
+                        },
+                        "cost_cap_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "cost_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "credential_id": {
+                          "type": "string"
+                        },
+                        "credentials": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "critical": {
+                          "type": "boolean"
+                        },
+                        "delegation_depth": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "delegation_relation": {
+                          "enum": [
+                            "child",
+                            "sibling"
+                          ],
+                          "type": "string"
+                        },
+                        "discarded_queue": {
+                          "items": {
+                            "properties": {
+                              "attachments": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "queued_at": {
+                                "type": "string"
+                              },
+                              "queued_by": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "queued_at",
+                              "queued_by",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "done": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "string"
+                        },
+                        "exit_code": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "fast_mode": {
+                          "type": "boolean"
+                        },
+                        "git_read": {
+                          "type": "string"
+                        },
+                        "handoff_of": {
+                          "type": "string"
+                        },
+                        "hibernated": {
+                          "type": "boolean"
+                        },
+                        "input_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "isolation": {
+                          "type": "string"
+                        },
+                        "last_activity_at": {
+                          "type": "string"
+                        },
+                        "last_event_seq": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "last_turn": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "command_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ended_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "ordinal": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "started_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "open",
+                                "completed",
+                                "interrupted",
+                                "failed",
+                                "cut"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "ordinal",
+                            "command_id",
+                            "state",
+                            "source",
+                            "started_at"
+                          ],
+                          "type": "object"
+                        },
+                        "limit": {
+                          "properties": {
+                            "account_ref": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "usage",
+                                "rate"
+                              ],
+                              "type": "string"
+                            },
+                            "resets_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "live_ref": {
+                          "type": "string"
+                        },
+                        "max_duration_secs": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "mcp_governance_warning": {
+                          "type": "string"
+                        },
+                        "model_ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "needs_person": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "repeated_policy_denials"
+                              ],
+                              "type": "string"
+                            },
+                            "consecutive_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "reasons": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "total_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "consecutive_denials",
+                            "reasons",
+                            "total_denials"
+                          ],
+                          "type": "object"
+                        },
+                        "output_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "parent_run_ref": {
+                          "type": "string"
+                        },
+                        "peers": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "peers_rule": {
+                          "enum": [
+                            "same-template",
+                            "own-sessions"
+                          ],
+                          "type": "string"
+                        },
+                        "pending_approval_ref": {
+                          "type": "string"
+                        },
+                        "pep_provisioned": {
+                          "type": "boolean"
+                        },
+                        "permission_mode": {
+                          "type": "string"
+                        },
+                        "phase": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "pinned_at": {
+                          "type": "string"
+                        },
+                        "process_state": {
+                          "type": "string"
+                        },
+                        "proof": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "chain_verified": {
+                              "anyOf": [
+                                {
+                                  "description": "Whether the tenant's audit hash chain verifies up to its newest entry; null when the ledger could not be read or holds no entry. Each entry is checked when the engine first reads it; olivares audit verify re-walks the whole chain.",
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ledger_entries": {
+                              "anyOf": [
+                                {
+                                  "description": "Audit ledger entries that record this session: they target it, name its run or session in their metadata, or its session identity wrote them.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "ledger_entries",
+                            "chain_verified"
+                          ],
+                          "type": "object"
+                        },
+                        "provider_auth_source": {
+                          "type": "string"
+                        },
+                        "provider_auth_state": {
+                          "type": "string"
+                        },
+                        "provider_conversation_id": {
+                          "type": "string"
+                        },
+                        "provider_driver": {
+                          "type": "string"
+                        },
+                        "provider_environment_ref": {
+                          "type": "string"
+                        },
+                        "provider_instance": {
+                          "type": "string"
+                        },
+                        "provider_profile_ref": {
+                          "type": "string"
+                        },
+                        "reaches": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "folders": {
+                              "description": "The session folder and the read-only folders of its workspace.",
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "access": {
+                                    "description": "unknown when the folder's workspace could not be read or no longer exists.",
+                                    "enum": [
+                                      "write",
+                                      "read",
+                                      "unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "description": "A folder on the engine host.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "access"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "granted": {
+                              "description": "Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "hosts": {
+                              "description": "Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "network": {
+                              "description": "The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.",
+                              "enum": [
+                                "server",
+                                "limited"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "folders",
+                            "hosts"
+                          ],
+                          "type": "object"
+                        },
+                        "reads_agent_transcripts": {
+                          "type": "boolean"
+                        },
+                        "reads_conversation": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "record_io": {
+                          "type": "boolean"
+                        },
+                        "restart_cut_approval": {
+                          "type": "boolean"
+                        },
+                        "resume_approval_ref": {
+                          "type": "string"
+                        },
+                        "resume_at": {
+                          "type": "string"
+                        },
+                        "resume_cancelled": {
+                          "type": "boolean"
+                        },
+                        "run_deadline_at": {
+                          "type": "string"
+                        },
+                        "run_on": {
+                          "type": "string"
+                        },
+                        "run_ref": {
+                          "description": "The operated session's stable reference.",
+                          "type": "string"
+                        },
+                        "runs_as": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "account": {
+                              "description": "The provider account name of that profile.",
+                              "type": "string"
+                            },
+                            "label": {
+                              "description": "Tool and account, ready to show: Claude Code · team-a.",
+                              "type": "string"
+                            },
+                            "profile_ref": {
+                              "description": "The provider profile the session runs under.",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists.",
+                              "type": "string"
+                            },
+                            "tool": {
+                              "description": "The session driver key, e.g. claude.",
+                              "type": "string"
+                            },
+                            "tool_name": {
+                              "description": "The tool's display name, e.g. Claude Code.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "tool",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "secret_env": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "secret_grant_notice": {
+                          "type": "string"
+                        },
+                        "secret_grants": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "grant",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "service_tier": {
+                          "type": "string"
+                        },
+                        "snoozed_until": {
+                          "type": "string"
+                        },
+                        "source_url": {
+                          "type": "string"
+                        },
+                        "start_queue": {
+                          "properties": {
+                            "position": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "since": {
+                              "type": "string"
+                            },
+                            "waiting_for": {
+                              "enum": [
+                                "server",
+                                "tool_home"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "position",
+                            "since",
+                            "waiting_for"
+                          ],
+                          "type": "object"
+                        },
+                        "started_at": {
+                          "type": "string"
+                        },
+                        "started_by_schedule": {
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "schedule_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "schedule_id"
+                          ],
+                          "type": "object"
+                        },
+                        "state": {
+                          "description": "The run's derived lifecycle state.",
+                          "type": "string"
+                        },
+                        "status_line": {
+                          "type": "string"
+                        },
+                        "status_updated_at": {
+                          "type": "string"
+                        },
+                        "stopped_at": {
+                          "type": "string"
+                        },
+                        "template_id": {
+                          "type": "string"
+                        },
+                        "template_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tool_mode": {
+                          "type": "string"
+                        },
+                        "transport": {
+                          "type": "string"
+                        },
+                        "turn_failed": {
+                          "type": "boolean"
+                        },
+                        "unread": {
+                          "type": "boolean"
+                        },
+                        "usage_model_ref": {
+                          "type": "string"
+                        },
+                        "work_dispatch_key": {
+                          "type": "string"
+                        },
+                        "work_item_id": {
+                          "type": "string"
+                        },
+                        "work_lease_fence": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_lease_state": {
+                          "enum": [
+                            "active",
+                            "ended",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "work_owner_epoch": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_scope": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "capabilities": {
+                              "items": {
+                                "enum": [
+                                  "work.read",
+                                  "work.create",
+                                  "work.assign",
+                                  "work.review",
+                                  "decision.read",
+                                  "decision.write"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "grant_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "role": {
+                              "enum": [
+                                "worker",
+                                "orchestrator"
+                              ],
+                              "type": "string"
+                            },
+                            "workspace_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "workspace_id"
+                          ],
+                          "type": "object"
+                        },
+                        "workspace_path": {
+                          "type": "string"
+                        },
+                        "workspace_ref": {
+                          "type": "string"
+                        },
+                        "worktree_branch": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "critical",
+                        "isolation",
+                        "last_event_seq",
+                        "peers",
+                        "pep_provisioned",
+                        "permission_mode",
+                        "process_state",
+                        "reads_agent_transcripts",
+                        "reads_conversation",
+                        "record_io",
+                        "run_ref",
+                        "state",
+                        "transport"
+                      ],
+                      "type": "object"
+                    },
+                    "waiting_approval": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "mode_applied"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The switch preview (dry_run) or completed switch result"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "handoff": {
+                      "properties": {
+                        "acts_for": {
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "user_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "agent_ref": {
+                          "type": "string"
+                        },
+                        "approval_ref": {
+                          "type": "string"
+                        },
+                        "approval_url": {
+                          "type": "string"
+                        },
+                        "approvals": {
+                          "properties": {
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "waiting": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "approved",
+                            "waiting"
+                          ],
+                          "type": "object"
+                        },
+                        "archived_at": {
+                          "type": "string"
+                        },
+                        "audit_target_id": {
+                          "type": "string"
+                        },
+                        "authz_workspace_id": {
+                          "type": "string"
+                        },
+                        "canonical_sid": {
+                          "type": "string"
+                        },
+                        "claude_session_id": {
+                          "type": "string"
+                        },
+                        "core_session_id": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "properties": {
+                            "limit_micro_usd": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "limit_period": {
+                              "type": "string"
+                            },
+                            "micro_usd": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "micro_usd"
+                          ],
+                          "type": "object"
+                        },
+                        "cost_cap_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "cost_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "credential_id": {
+                          "type": "string"
+                        },
+                        "credentials": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "critical": {
+                          "type": "boolean"
+                        },
+                        "delegation_depth": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "delegation_relation": {
+                          "type": "string"
+                        },
+                        "discarded_queue": {
+                          "items": {
+                            "properties": {
+                              "attachments": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "queued_at": {
+                                "type": "string"
+                              },
+                              "queued_by": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "queued_at",
+                              "queued_by",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "done": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "string"
+                        },
+                        "exit_code": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "fast_mode": {
+                          "type": "boolean"
+                        },
+                        "first_turn": {
+                          "type": "string"
+                        },
+                        "git_read": {
+                          "type": "string"
+                        },
+                        "handoff_of": {
+                          "type": "string"
+                        },
+                        "hibernated": {
+                          "type": "boolean"
+                        },
+                        "input_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "isolation": {
+                          "type": "string"
+                        },
+                        "last_activity_at": {
+                          "type": "string"
+                        },
+                        "last_event_seq": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "last_turn": {
+                          "properties": {
+                            "command_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ended_at": {
+                              "type": "string"
+                            },
+                            "ordinal": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "started_at": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "command_id",
+                            "ordinal",
+                            "source",
+                            "started_at",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "limit": {
+                          "properties": {
+                            "account_ref": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "resets_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "live_ref": {
+                          "type": "string"
+                        },
+                        "max_duration_secs": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "mcp_governance_warning": {
+                          "type": "string"
+                        },
+                        "model_ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "needs_person": {
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "consecutive_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "reasons": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "total_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "consecutive_denials",
+                            "reasons",
+                            "total_denials"
+                          ],
+                          "type": "object"
+                        },
+                        "output_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "parent_run_ref": {
+                          "type": "string"
+                        },
+                        "peers": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "peers_rule": {
+                          "type": "string"
+                        },
+                        "pending_approval_ref": {
+                          "type": "string"
+                        },
+                        "pep_provisioned": {
+                          "type": "boolean"
+                        },
+                        "permission_mode": {
+                          "type": "string"
+                        },
+                        "phase": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "pinned_at": {
+                          "type": "string"
+                        },
+                        "process_state": {
+                          "type": "string"
+                        },
+                        "proof": {
+                          "properties": {
+                            "chain_verified": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ledger_entries": {
+                              "anyOf": [
+                                {
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "chain_verified",
+                            "ledger_entries"
+                          ],
+                          "type": "object"
+                        },
+                        "provider_auth_source": {
+                          "type": "string"
+                        },
+                        "provider_auth_state": {
+                          "type": "string"
+                        },
+                        "provider_conversation_id": {
+                          "type": "string"
+                        },
+                        "provider_driver": {
+                          "type": "string"
+                        },
+                        "provider_environment_ref": {
+                          "type": "string"
+                        },
+                        "provider_instance": {
+                          "type": "string"
+                        },
+                        "provider_profile_ref": {
+                          "type": "string"
+                        },
+                        "reaches": {
+                          "properties": {
+                            "folders": {
+                              "items": {
+                                "properties": {
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "access",
+                                  "path"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "granted": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "hosts": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "network": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "folders",
+                            "hosts"
+                          ],
+                          "type": "object"
+                        },
+                        "reads_agent_transcripts": {
+                          "type": "boolean"
+                        },
+                        "reads_conversation": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "record_io": {
+                          "type": "boolean"
+                        },
+                        "restart_cut_approval": {
+                          "type": "boolean"
+                        },
+                        "resume_approval_ref": {
+                          "type": "string"
+                        },
+                        "resume_at": {
+                          "type": "string"
+                        },
+                        "resume_cancelled": {
+                          "type": "boolean"
+                        },
+                        "run_deadline_at": {
+                          "type": "string"
+                        },
+                        "run_on": {
+                          "type": "string"
+                        },
+                        "run_ref": {
+                          "type": "string"
+                        },
+                        "runs_as": {
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "profile_ref": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "tool": {
+                              "type": "string"
+                            },
+                            "tool_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "tool"
+                          ],
+                          "type": "object"
+                        },
+                        "secret_env": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "secret_grant_notice": {
+                          "type": "string"
+                        },
+                        "secret_grants": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "service_tier": {
+                          "type": "string"
+                        },
+                        "snoozed_until": {
+                          "type": "string"
+                        },
+                        "source_url": {
+                          "type": "string"
+                        },
+                        "start_queue": {
+                          "properties": {
+                            "position": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "since": {
+                              "type": "string"
+                            },
+                            "waiting_for": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "position",
+                            "since",
+                            "waiting_for"
+                          ],
+                          "type": "object"
+                        },
+                        "started_at": {
+                          "type": "string"
+                        },
+                        "started_by_schedule": {
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "schedule_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "schedule_id"
+                          ],
+                          "type": "object"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "status_line": {
+                          "type": "string"
+                        },
+                        "status_updated_at": {
+                          "type": "string"
+                        },
+                        "stopped_at": {
+                          "type": "string"
+                        },
+                        "summary_state": {
+                          "type": "string"
+                        },
+                        "template_id": {
+                          "type": "string"
+                        },
+                        "template_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tool_mode": {
+                          "type": "string"
+                        },
+                        "transport": {
+                          "type": "string"
+                        },
+                        "turn_failed": {
+                          "type": "boolean"
+                        },
+                        "unread": {
+                          "type": "boolean"
+                        },
+                        "usage_model_ref": {
+                          "type": "string"
+                        },
+                        "work_dispatch_key": {
+                          "type": "string"
+                        },
+                        "work_item_id": {
+                          "type": "string"
+                        },
+                        "work_lease_fence": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_lease_state": {
+                          "type": "string"
+                        },
+                        "work_owner_epoch": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_scope": {
+                          "properties": {
+                            "capabilities": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "grant_id": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "workspace_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "workspace_id"
+                          ],
+                          "type": "object"
+                        },
+                        "workspace_path": {
+                          "type": "string"
+                        },
+                        "workspace_ref": {
+                          "type": "string"
+                        },
+                        "worktree_branch": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "critical",
+                        "isolation",
+                        "last_event_seq",
+                        "peers",
+                        "pep_provisioned",
+                        "permission_mode",
+                        "process_state",
+                        "reads_agent_transcripts",
+                        "reads_conversation",
+                        "record_io",
+                        "run_ref",
+                        "state",
+                        "summary_state",
+                        "transport"
+                      ],
+                      "type": "object"
+                    },
+                    "mode_applied": {
+                      "enum": [
+                        "live_hot",
+                        "in_place_relaunch",
+                        "handoff_created"
+                      ],
+                      "type": "string"
+                    },
+                    "refusal_code": {
+                      "type": "string"
+                    },
+                    "refusal_reason": {
+                      "type": "string"
+                    },
+                    "resume_approval_ref": {
+                      "type": "string"
+                    },
+                    "run": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "acts_for": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "description": "A person launched it, a work item or agent dispatched it, or the session predates the launcher record.",
+                              "enum": [
+                                "user",
+                                "automation",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The account's display name.",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            },
+                            "user_id": {
+                              "description": "The account that launched the session.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "agent_ref": {
+                          "type": "string"
+                        },
+                        "approval_ref": {
+                          "type": "string"
+                        },
+                        "approval_url": {
+                          "type": "string"
+                        },
+                        "approvals": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "description": "Actions of this session a person approved; null when no approval source could be read.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            },
+                            "waiting": {
+                              "description": "Actions of this session waiting for a person now.",
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "approved",
+                            "waiting"
+                          ],
+                          "type": "object"
+                        },
+                        "archived_at": {
+                          "type": "string"
+                        },
+                        "audit_target_id": {
+                          "type": "string"
+                        },
+                        "authz_workspace_id": {
+                          "type": "string"
+                        },
+                        "canonical_sid": {
+                          "type": "string"
+                        },
+                        "claude_session_id": {
+                          "type": "string"
+                        },
+                        "core_session_id": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "limit_micro_usd": {
+                              "description": "The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "limit_period": {
+                              "description": "The period that budget counts over.",
+                              "enum": [
+                                "daily",
+                                "weekly",
+                                "monthly",
+                                "total"
+                              ],
+                              "type": "string"
+                            },
+                            "micro_usd": {
+                              "anyOf": [
+                                {
+                                  "description": "Cost so far in micro-USD, from the tokens the tool reported at list price. Null, never 0, when the tool reported nothing to price.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "micro_usd"
+                          ],
+                          "type": "object"
+                        },
+                        "cost_cap_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "cost_micro_usd": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "credential_id": {
+                          "type": "string"
+                        },
+                        "credentials": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "critical": {
+                          "type": "boolean"
+                        },
+                        "delegation_depth": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "delegation_relation": {
+                          "enum": [
+                            "child",
+                            "sibling"
+                          ],
+                          "type": "string"
+                        },
+                        "discarded_queue": {
+                          "items": {
+                            "properties": {
+                              "attachments": {
+                                "items": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "queued_at": {
+                                "type": "string"
+                              },
+                              "queued_by": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "queued_at",
+                              "queued_by",
+                              "text"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "done": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "string"
+                        },
+                        "exit_code": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "fast_mode": {
+                          "type": "boolean"
+                        },
+                        "git_read": {
+                          "type": "string"
+                        },
+                        "handoff_of": {
+                          "type": "string"
+                        },
+                        "hibernated": {
+                          "type": "boolean"
+                        },
+                        "input_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "isolation": {
+                          "type": "string"
+                        },
+                        "last_activity_at": {
+                          "type": "string"
+                        },
+                        "last_event_seq": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "last_turn": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "command_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ended_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "ordinal": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "started_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "open",
+                                "completed",
+                                "interrupted",
+                                "failed",
+                                "cut"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "ordinal",
+                            "command_id",
+                            "state",
+                            "source",
+                            "started_at"
+                          ],
+                          "type": "object"
+                        },
+                        "limit": {
+                          "properties": {
+                            "account_ref": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "usage",
+                                "rate"
+                              ],
+                              "type": "string"
+                            },
+                            "resets_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        "live_ref": {
+                          "type": "string"
+                        },
+                        "max_duration_secs": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "mcp_governance_warning": {
+                          "type": "string"
+                        },
+                        "model_ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "needs_person": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "repeated_policy_denials"
+                              ],
+                              "type": "string"
+                            },
+                            "consecutive_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "reasons": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "total_denials": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "consecutive_denials",
+                            "reasons",
+                            "total_denials"
+                          ],
+                          "type": "object"
+                        },
+                        "output_tokens": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "parent_run_ref": {
+                          "type": "string"
+                        },
+                        "peers": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "peers_rule": {
+                          "enum": [
+                            "same-template",
+                            "own-sessions"
+                          ],
+                          "type": "string"
+                        },
+                        "pending_approval_ref": {
+                          "type": "string"
+                        },
+                        "pep_provisioned": {
+                          "type": "boolean"
+                        },
+                        "permission_mode": {
+                          "type": "string"
+                        },
+                        "phase": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "pinned_at": {
+                          "type": "string"
+                        },
+                        "process_state": {
+                          "type": "string"
+                        },
+                        "proof": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "chain_verified": {
+                              "anyOf": [
+                                {
+                                  "description": "Whether the tenant's audit hash chain verifies up to its newest entry; null when the ledger could not be read or holds no entry. Each entry is checked when the engine first reads it; olivares audit verify re-walks the whole chain.",
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "ledger_entries": {
+                              "anyOf": [
+                                {
+                                  "description": "Audit ledger entries that record this session: they target it, name its run or session in their metadata, or its session identity wrote them.",
+                                  "format": "int64",
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "ledger_entries",
+                            "chain_verified"
+                          ],
+                          "type": "object"
+                        },
+                        "provider_auth_source": {
+                          "type": "string"
+                        },
+                        "provider_auth_state": {
+                          "type": "string"
+                        },
+                        "provider_conversation_id": {
+                          "type": "string"
+                        },
+                        "provider_driver": {
+                          "type": "string"
+                        },
+                        "provider_environment_ref": {
+                          "type": "string"
+                        },
+                        "provider_instance": {
+                          "type": "string"
+                        },
+                        "provider_profile_ref": {
+                          "type": "string"
+                        },
+                        "reaches": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "folders": {
+                              "description": "The session folder and the read-only folders of its workspace.",
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "access": {
+                                    "description": "unknown when the folder's workspace could not be read or no longer exists.",
+                                    "enum": [
+                                      "write",
+                                      "read",
+                                      "unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "description": "A folder on the engine host.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "access"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "granted": {
+                              "description": "Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "hosts": {
+                              "description": "Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "network": {
+                              "description": "The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.",
+                              "enum": [
+                                "server",
+                                "limited"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why a value is null or missing; present only then.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "folders",
+                            "hosts"
+                          ],
+                          "type": "object"
+                        },
+                        "reads_agent_transcripts": {
+                          "type": "boolean"
+                        },
+                        "reads_conversation": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "record_io": {
+                          "type": "boolean"
+                        },
+                        "restart_cut_approval": {
+                          "type": "boolean"
+                        },
+                        "resume_approval_ref": {
+                          "type": "string"
+                        },
+                        "resume_at": {
+                          "type": "string"
+                        },
+                        "resume_cancelled": {
+                          "type": "boolean"
+                        },
+                        "run_deadline_at": {
+                          "type": "string"
+                        },
+                        "run_on": {
+                          "type": "string"
+                        },
+                        "run_ref": {
+                          "description": "The operated session's stable reference.",
+                          "type": "string"
+                        },
+                        "runs_as": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "account": {
+                              "description": "The provider account name of that profile.",
+                              "type": "string"
+                            },
+                            "label": {
+                              "description": "Tool and account, ready to show: Claude Code · team-a.",
+                              "type": "string"
+                            },
+                            "profile_ref": {
+                              "description": "The provider profile the session runs under.",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "description": "Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists.",
+                              "type": "string"
+                            },
+                            "tool": {
+                              "description": "The session driver key, e.g. claude.",
+                              "type": "string"
+                            },
+                            "tool_name": {
+                              "description": "The tool's display name, e.g. Claude Code.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "tool",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "secret_env": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "secret_grant_notice": {
+                          "type": "string"
+                        },
+                        "secret_grants": {
+                          "items": {
+                            "properties": {
+                              "env": {
+                                "type": "string"
+                              },
+                              "grant": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "secret": {
+                                "type": "string"
+                              },
+                              "withheld": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "env",
+                              "grant",
+                              "secret"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "service_tier": {
+                          "type": "string"
+                        },
+                        "snoozed_until": {
+                          "type": "string"
+                        },
+                        "source_url": {
+                          "type": "string"
+                        },
+                        "start_queue": {
+                          "properties": {
+                            "position": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "since": {
+                              "type": "string"
+                            },
+                            "waiting_for": {
+                              "enum": [
+                                "server",
+                                "tool_home"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "position",
+                            "since",
+                            "waiting_for"
+                          ],
+                          "type": "object"
+                        },
+                        "started_at": {
+                          "type": "string"
+                        },
+                        "started_by_schedule": {
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "schedule_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "schedule_id"
+                          ],
+                          "type": "object"
+                        },
+                        "state": {
+                          "description": "The run's derived lifecycle state.",
+                          "type": "string"
+                        },
+                        "status_line": {
+                          "type": "string"
+                        },
+                        "status_updated_at": {
+                          "type": "string"
+                        },
+                        "stopped_at": {
+                          "type": "string"
+                        },
+                        "template_id": {
+                          "type": "string"
+                        },
+                        "template_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tool_mode": {
+                          "type": "string"
+                        },
+                        "transport": {
+                          "type": "string"
+                        },
+                        "turn_failed": {
+                          "type": "boolean"
+                        },
+                        "unread": {
+                          "type": "boolean"
+                        },
+                        "usage_model_ref": {
+                          "type": "string"
+                        },
+                        "work_dispatch_key": {
+                          "type": "string"
+                        },
+                        "work_item_id": {
+                          "type": "string"
+                        },
+                        "work_lease_fence": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_lease_state": {
+                          "enum": [
+                            "active",
+                            "ended",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "work_owner_epoch": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "work_scope": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "capabilities": {
+                              "items": {
+                                "enum": [
+                                  "work.read",
+                                  "work.create",
+                                  "work.assign",
+                                  "work.review",
+                                  "decision.read",
+                                  "decision.write"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "grant_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "role": {
+                              "enum": [
+                                "worker",
+                                "orchestrator"
+                              ],
+                              "type": "string"
+                            },
+                            "workspace_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "workspace_id"
+                          ],
+                          "type": "object"
+                        },
+                        "workspace_path": {
+                          "type": "string"
+                        },
+                        "workspace_ref": {
+                          "type": "string"
+                        },
+                        "worktree_branch": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "critical",
+                        "isolation",
+                        "last_event_seq",
+                        "peers",
+                        "pep_provisioned",
+                        "permission_mode",
+                        "process_state",
+                        "reads_agent_transcripts",
+                        "reads_conversation",
+                        "record_io",
+                        "run_ref",
+                        "state",
+                        "transport"
+                      ],
+                      "type": "object"
+                    },
+                    "waiting_approval": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "allowed",
+                    "mode_applied"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The switch, waiting for human launch approval (Location names the approval)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:run:write",
         "x-stability": "stable"
       }
     },
@@ -73354,6 +77116,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -73513,6 +77278,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -73657,6 +77425,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -73823,6 +77594,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {
@@ -75265,6 +79042,9 @@
                     "handoff_of": {
                       "type": "string"
                     },
+                    "hibernated": {
+                      "type": "boolean"
+                    },
                     "input_tokens": {
                       "format": "int64",
                       "type": "integer"
@@ -75424,6 +79204,9 @@
                     "permission_mode": {
                       "type": "string"
                     },
+                    "phase": {
+                      "type": "string"
+                    },
                     "pid": {
                       "format": "int64",
                       "type": "integer"
@@ -75568,6 +79351,9 @@
                       "type": "string"
                     },
                     "record_io": {
+                      "type": "boolean"
+                    },
+                    "restart_cut_approval": {
                       "type": "boolean"
                     },
                     "resume_approval_ref": {
@@ -75734,6 +79520,12 @@
                     },
                     "state": {
                       "description": "The run's derived lifecycle state.",
+                      "type": "string"
+                    },
+                    "status_line": {
+                      "type": "string"
+                    },
+                    "status_updated_at": {
                       "type": "string"
                     },
                     "stopped_at": {

@@ -671,6 +671,7 @@ func (lr *liveRun) ended(launch model.ID) bool {
 // A process killed by an operator stop (SIGTERM → non-zero exit) is recorded as
 // STOPPED (intentional), not FAILED — the stopRequested flag distinguishes them.
 func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
+	defer m.dropRunAgentStatus(lr)
 	if m.endAbandoned(lr, waitErr) {
 		return
 	}
@@ -840,6 +841,13 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 				rec[colStoppedAt] = model.NewTimestamp(m.now()).String()
 				rec[colPID] = nil
 				rec[colRuntimeLaunchID] = nil
+				if launchFailed {
+					rec[colRunResumeApprovalRef] = nil
+					rec[colRunPendingSwitch] = nil
+				}
+				rec[colRunAgentStatusLine] = nil
+				rec[colRunAgentPhase] = nil
+				rec[colRunAgentStatusAt] = nil
 				if lr.setupProcess && worktreeSetupCleanupUnconfirmed(lr.proc, exit) {
 					rec[colRunSetupCleanupFailed] = true
 				}
@@ -851,6 +859,9 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 				"run_ref", lr.runRef, "err", redactErr(err))
 		}
 		unrecorded = err
+		if launchFailed {
+			m.forgetPendingResumeIntent(lr.tenant, lr.runRef)
+		}
 		if err == nil {
 			m.agentRunSettled(lr.tenant, settled, requested, requestedReason, revoked)
 			m.notifyScheduledRunSettled(ctx, lr.tenant, settled)

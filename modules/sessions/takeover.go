@@ -485,7 +485,7 @@ func (m *Module) giveUp(ctx context.Context) (left <-chan struct{}, ok bool) {
 		m.stopDeferredSettlementWorker()
 		m.stopLimitResumeWorker()
 		m.stopApprovalWorkers(context.Background())
-		m.awaitRunFollowUps(context.Background())
+		_ = m.awaitRunFollowUps(context.Background()) // it waits for as long as the work takes
 		if ends := m.rt.TurnEnds; ends != nil {
 			ends()
 		}
@@ -540,7 +540,7 @@ func (m *Module) abandon(ctx context.Context, lr *liveRun) {
 		lr.stopDeadline()
 		m.stopRuntimeCredentialHeartbeat(lr)
 		bounded, cancel := context.WithTimeout(ctx, abandonStopWait)
-		err := lr.proc.Stop(bounded)
+		err := lr.stopProcess(bounded)
 		cancel()
 		lr.cancel()
 		// A session on a node of its own uses nothing of the data directory.

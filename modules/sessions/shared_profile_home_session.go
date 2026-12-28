@@ -305,6 +305,44 @@ var errHomeHeldForOwnValue = conflictErr("a session that was handed a value of i
 	"Until it ends, only sessions handed the same start there, so that none reads the value from the tool's files. " +
 	"Stop it or wait for it to end, then start this session again")
 
+// canEnter checks read-only whether run handed values may enter the home snap names without
+// recording a hold (used by Tier-2 switch dry_run and pre-stop validation).
+func (u *homeUses) canEnter(snap ProviderHomeSnapshot, run, values string) error {
+	if snap.UserHome == "" && snap.ConfigHome == "" {
+		return nil
+	}
+	home, paths := homeKeyAndPaths(snap)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.conflictLocked(home, paths, run, values)
+}
+
+func homeKeyAndPaths(snap ProviderHomeSnapshot) (string, []string) {
+	home := snap.UserHome + "\x00" + snap.ConfigHome
+	var paths []string
+	for _, p := range []string{snap.UserHome, snap.ConfigHome} {
+		if p != "" {
+			paths = append(paths, filepath.Clean(p))
+		}
+	}
+	return home, paths
+}
+
+func (u *homeUses) conflictLocked(home string, paths []string, run, values string) error {
+	for key, runs := range u.runs {
+		for other, held := range runs {
+			if other == run || held.values == values || (key != home && !homesMeet(held.paths, paths)) {
+				continue
+			}
+			if values != "" {
+				return errOwnValueHomeInUse
+			}
+			return errHomeHeldForOwnValue
+		}
+	}
+	return nil
+}
+
 // enter gives run a place in the home snap names, handed values: refused while a session
 // handed anything else runs there, or in another home that holds or lies in this one's HOME or
 // configuration home (two profiles an administrator pointed at one HOME, or at one login).
@@ -312,25 +350,11 @@ func (u *homeUses) enter(snap ProviderHomeSnapshot, run, values string) (*homeHo
 	if snap.UserHome == "" && snap.ConfigHome == "" {
 		return nil, nil
 	}
-	home := snap.UserHome + "\x00" + snap.ConfigHome
-	var paths []string
-	for _, path := range []string{snap.UserHome, snap.ConfigHome} {
-		if path != "" {
-			paths = append(paths, filepath.Clean(path))
-		}
-	}
+	home, paths := homeKeyAndPaths(snap)
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	for key, runs := range u.runs {
-		for other, held := range runs {
-			if other == run || held.values == values || (key != home && !homesMeet(held.paths, paths)) {
-				continue
-			}
-			if values != "" {
-				return nil, errOwnValueHomeInUse
-			}
-			return nil, errHomeHeldForOwnValue
-		}
+	if err := u.conflictLocked(home, paths, run, values); err != nil {
+		return nil, err
 	}
 	if u.runs == nil {
 		u.runs = map[string]map[string]*homeHold{}

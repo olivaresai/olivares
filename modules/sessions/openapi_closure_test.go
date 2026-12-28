@@ -72,6 +72,7 @@ func TestSessionsClosureRequestBodyCensus(t *testing.T) {
 		{http.MethodPut, "/personal-folders-settings", sessionsClosureBodyful, true},
 		{http.MethodPost, "/runs/{ref}/move", sessionsClosureBodyful, true},
 		{http.MethodPost, "/runs/{ref}/handoff", sessionsClosureBodyful, true},
+		{http.MethodPost, "/runs/{ref}/switch", sessionsClosureBodyful, true},
 		{http.MethodPut, "/runs/{ref}/peers", sessionsClosureBodyful, true},
 		{http.MethodPut, "/runs/{ref}/name", sessionsClosureBodyful, true},
 		{http.MethodPost, "/runs/{ref}/archive", sessionsClosureBodyless, false},
@@ -113,7 +114,7 @@ func TestSessionsClosureRequestBodyCensus(t *testing.T) {
 		}
 		counts[test.kind]++
 	}
-	want := map[sessionsClosureRequestBodyKind]int{sessionsClosureBodyful: 22, sessionsClosureBodyless: 10}
+	want := map[sessionsClosureRequestBodyKind]int{sessionsClosureBodyful: 23, sessionsClosureBodyless: 10}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("census = %#v, want %#v", counts, want)
 	}

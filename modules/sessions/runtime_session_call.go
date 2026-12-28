@@ -125,7 +125,9 @@ func (m *Module) cancelSessionCallsContext(ctx context.Context, lr *liveRun, tur
 	}
 	calls := slices.Clone(lr.sessionCalls)
 	lr.mu.Unlock()
-	return cancelCallsContext(ctx, calls, turn)
+	err := cancelCallsContext(ctx, calls, turn)
+	m.clearRunAgentStatus(ctx, lr)
+	return err
 }
 
 // cancelCalls cancels the calls of turn ("" for all of them) and waits for their

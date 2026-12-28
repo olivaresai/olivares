@@ -5,9 +5,15 @@
 package sessions
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"os"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -15,6 +21,109 @@ import (
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/store"
 )
+
+const (
+	// defaultBootResumeConcurrency caps how many stopped sessions launch concurrently on
+	// engine boot so a restart never spawns a thundering herd of ~180 MiB tool processes.
+	defaultBootResumeConcurrency = 4
+	// defaultBootResumeMaxFallback is the conservative cap used when host memory cannot be
+	// read from /proc/meminfo.
+	defaultBootResumeMaxFallback = 12
+	// bootResumeHeadroomMiB reserves RAM for the OS and the Olivares engine itself before
+	// sizing how many sessions may auto-resume on boot.
+	bootResumeHeadroomMiB = 1024
+	// bootResumePerSessionMiB is the conservative RAM budget per resumed AI tool process.
+	bootResumePerSessionMiB = 256
+	// bootResumeHibernatedDetail records why an overflow idle session was transitioned to
+	// hibernated on boot instead of OOM-looping the host.
+	bootResumeHibernatedDetail = "deferred automatic resume on boot to stay within host memory budget; send a message or resume to wake"
+)
+
+// WithMaxBootResumes overrides the maximum number of sessions automatically resumed on
+// engine start before overflow idle sessions are transitioned to hibernated.
+// Values <= 0 use the host available memory budget derived from /proc/meminfo.
+func WithMaxBootResumes(limit int) Option {
+	return func(m *Module) {
+		m.rt.maxBootResumes = limit
+	}
+}
+
+// WithBootResumeConcurrency overrides how many sessions may resume in parallel on engine
+// start. Values <= 0 use defaultBootResumeConcurrency.
+func WithBootResumeConcurrency(n int) Option {
+	return func(m *Module) {
+		m.rt.bootResumeConcurrency = n
+	}
+}
+
+func (m *Module) bootResumeConcurrency() int {
+	if m.rt.bootResumeConcurrency > 0 {
+		return m.rt.bootResumeConcurrency
+	}
+	return defaultBootResumeConcurrency
+}
+
+// bootResumeBudget returns how many sessions may auto-resume globally on engine boot
+// without risking an OOM loop on a memory-constrained host (e.g. 4 GiB RAM with 22+ sessions).
+func (m *Module) bootResumeBudget() int {
+	if m.rt.maxBootResumes > 0 {
+		return m.rt.maxBootResumes
+	}
+	memMiB, ok := readHostMemAvailableMiB("/proc/meminfo")
+	if !ok {
+		return defaultBootResumeMaxFallback
+	}
+	avail := memMiB - bootResumeHeadroomMiB
+	if avail <= 0 {
+		return 2
+	}
+	budget := avail / bootResumePerSessionMiB
+	if budget < 2 {
+		return 2
+	}
+	return budget
+}
+
+// readHostMemAvailableMiB reads MemAvailable from /proc/meminfo, falling back to MemTotal
+// when MemAvailable is absent.
+func readHostMemAvailableMiB(path string) (int, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	var totalKB int
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, "MemAvailable:"):
+			if kb, ok := parseMeminfoKiB(line); ok {
+				return kb / 1024, true
+			}
+		case strings.HasPrefix(line, "MemTotal:"):
+			if kb, ok := parseMeminfoKiB(line); ok {
+				totalKB = kb
+			}
+		}
+	}
+	if totalKB > 0 {
+		return totalKB / 1024, true
+	}
+	return 0, false
+}
+
+func parseMeminfoKiB(line string) (int, bool) {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return 0, false
+	}
+	kb, err := strconv.Atoi(fields[1])
+	if err != nil || kb <= 0 {
+		return 0, false
+	}
+	return kb, true
+}
 
 // engineResumeDetail is the run ledger's line for a resume the engine made by itself.
 const engineResumeDetail = "resumed automatically after the engine stopped"
@@ -111,101 +220,294 @@ func (m *Module) resumeEngineStoppedRuns(tenants []model.TenantID) {
 			m.rt.mu.Unlock()
 			m.rt.approvalWG.Done()
 		}()
-		for _, tenant := range tenants {
-			m.resumeTenantEngineStoppedRuns(ctx, tenant)
-		}
+		m.resumeTenantsEngineStoppedRuns(ctx, tenants)
 	}()
 }
 
-func (m *Module) resumeTenantEngineStoppedRuns(ctx context.Context, tenant model.TenantID) {
-	// A run a person stopped is never resumed, but a process a crashed engine left behind
-	// for it, not yet confirmed ended, is ended at every start (endUnconfirmedStops).
-	m.endUnconfirmedStops(ctx, tenant)
-	// What was read is resumed even when a listing failed: the others are tried again at the next start.
-	rows, err := m.engineStoppedRuns(ctx, tenant)
-	if err != nil && ctx.Err() == nil {
-		m.warnf("sessions: cannot list all the runs the engine stopped; those not read stay stopped until the next start or a person resumes them",
-			"tenant", tenant.String(), "err", redactErr(err))
-	}
-	// The launches the engine an update outlived could not finish in its last seconds are asked
-	// again, as the runs it stopped are.
-	failed, err := m.launchesFailedByTheUpdate(ctx, tenant)
-	if err != nil && ctx.Err() == nil {
-		m.warnf("sessions: cannot list all the launches that failed while the update replaced the engine; those not read stay failed until a person resumes them",
-			"tenant", tenant.String(), "err", redactErr(err))
-	}
-	reasked := map[string]bool{}
-	for _, row := range failed {
-		reasked[row.String(colRunRef)] = true
-	}
-	rows = append(rows, failed...)
-	waiting := 0
-	for _, row := range rows {
+type bootResumeCandidate struct {
+	tenant     model.TenantID
+	row        model.Record
+	isReasked  bool
+	hasCutTurn bool
+	priority   int
+}
+
+func (m *Module) resumeTenantsEngineStoppedRuns(ctx context.Context, tenants []model.TenantID) {
+	waitingByTenant := make(map[model.TenantID]*atomic.Int64, len(tenants))
+	var candidates []bootResumeCandidate
+
+	for _, tenant := range tenants {
 		if ctx.Err() != nil {
 			return
 		}
-		runRef := row.String(colRunRef)
-		// A run only a person can resume now: counted below, named at debug level.
-		stays := func(why string, args ...any) {
-			waiting++
-			m.debugf("sessions: a run the engine stopped stays stopped: "+why,
-				append([]any{"tenant", tenant.String(), "run_ref", runRef}, args...)...)
+		waiting := &atomic.Int64{}
+		waitingByTenant[tenant] = waiting
+
+		// A run a person stopped is never resumed, but a process a crashed engine left behind
+		// for it, not yet confirmed ended, is ended at every start (endUnconfirmedStops).
+		m.endUnconfirmedStops(ctx, tenant)
+		// What was read is resumed even when a listing failed: the others are tried again at the next start.
+		rows, err := m.engineStoppedRuns(ctx, tenant)
+		if err != nil && ctx.Err() == nil {
+			m.warnf("sessions: cannot list all the runs the engine stopped; those not read stay stopped until the next start or a person resumes them",
+				"tenant", tenant.String(), "err", redactErr(err))
 		}
-		credential, ok := resumeCredentialOf(row)
-		switch {
-		case m.rt.QueuedLaunchAuthorization == nil:
-			stays("this engine has no way to restore its launcher")
-			continue
-		case !ok:
-			stays("it records no launcher credential to resume it with")
-			continue
-		case row.String(colRunAgentRef) != "":
-			stays("an agent drives it, and only its driver resumes it")
-			continue
+		// The launches the engine an update outlived could not finish in its last seconds are asked
+		// again, as the runs it stopped are.
+		failed, err := m.launchesFailedByTheUpdate(ctx, tenant)
+		if err != nil && ctx.Err() == nil {
+			m.warnf("sessions: cannot list all the launches that failed while the update replaced the engine; those not read stay failed until a person resumes them",
+				"tenant", tenant.String(), "err", redactErr(err))
 		}
-		principal, err := m.rt.QueuedLaunchAuthorization(ctx, tenant, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)))
-		if errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, store.ErrNotFound) {
-			stays("its launcher's credential no longer authorizes the resume", "err", redactErr(err))
-			continue
+		reasked := map[string]bool{}
+		for _, row := range failed {
+			reasked[row.String(colRunRef)] = true
 		}
-		if err != nil {
-			if ctx.Err() == nil {
-				m.warnf("sessions: a run the engine stopped could not have its launcher restored; it is tried again at the next start",
-					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+		rows = append(rows, failed...)
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				return
 			}
-			continue
-		}
-		// No successor starts while the process the stopped engine left behind may still
-		// run: it is ended first, or the run stays stopped and says why.
-		if gone, err := m.lostProcessGone(ctx, tenant, runRef, principal.Actor(), principal.ActorKind()); err != nil || !gone {
-			if err != nil && ctx.Err() == nil {
-				m.warnf("sessions: a run the engine stopped could not have its stopped engine's process read; it is tried again at the next start",
-					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+			// Explicitly skip any hibernated session (defense-in-depth alongside query filters).
+			if isHibernatedRecord(row) {
+				continue
 			}
-			continue
+			// Filter out runs that cannot auto-resume BEFORE consuming any boot budget slot.
+			runRef := row.String(colRunRef)
+			_, hasCred := resumeCredentialOf(row)
+			switch {
+			case m.rt.QueuedLaunchAuthorization == nil:
+				waiting.Add(1)
+				m.debugf("sessions: a run the engine stopped stays stopped: this engine has no way to restore its launcher",
+					"tenant", tenant.String(), "run_ref", runRef)
+				continue
+			case !hasCred:
+				waiting.Add(1)
+				m.debugf("sessions: a run the engine stopped stays stopped: it records no launcher credential to resume it with",
+					"tenant", tenant.String(), "run_ref", runRef)
+				continue
+			case row.String(colRunAgentRef) != "":
+				waiting.Add(1)
+				m.debugf("sessions: a run the engine stopped stays stopped: an agent drives it, and only its driver resumes it",
+					"tenant", tenant.String(), "run_ref", runRef)
+				continue
+			}
+
+			// Prioritize sessions with an active cut turn or restart-cut approval, then
+			// update-reasked launches, then most recently active.
+			p := 0
+			cut, _, cerr := m.cutTurnAndRecentContinuations(ctx, tenant, runRef)
+			hasCutTurn := cerr == nil && cut
+			switch {
+			case hasCutTurn:
+				p = 3
+			case strings.Contains(row.String(colReason), approvalCutDetail):
+				p = 2
+			case reasked[runRef]:
+				p = 1
+			}
+			candidates = append(candidates, bootResumeCandidate{
+				tenant:     tenant,
+				row:        row,
+				isReasked:  reasked[runRef],
+				hasCutTurn: hasCutTurn,
+				priority:   p,
+			})
 		}
-		// The launcher's account is fenced as a queued launch's is: an offboard that commits
-		// between the revalidation above and the resume's writes refuses them.
-		// A cut turn whose tool call waited on a person's approval is continued saying so.
-		resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
-		if reasked[runRef] {
-			resumeCtx = context.WithValue(resumeCtx, updateReaskKey{}, true)
+	}
+
+	if len(candidates) > 0 {
+		sort.SliceStable(candidates, func(i, j int) bool {
+			if candidates[i].priority != candidates[j].priority {
+				return candidates[i].priority > candidates[j].priority
+			}
+			return candidates[i].row.String(colLastActivityAt) > candidates[j].row.String(colLastActivityAt)
+		})
+
+		// Enforce ONE global host memory budget across all tenants so N tenants never
+		// multiply boot RAM usage by N.
+		budget := m.bootResumeBudget()
+		if budget > 0 && len(candidates) > budget {
+			overflow := candidates[budget:]
+			candidates = candidates[:budget]
+			deferredByTenant := map[model.TenantID]int{}
+			resumingByTenant := map[model.TenantID]int{}
+			for _, cand := range candidates {
+				resumingByTenant[cand.tenant]++
+			}
+			for _, cand := range overflow {
+				if ctx.Err() != nil {
+					return
+				}
+				if m.hibernateBootOverflowRun(ctx, cand.tenant, cand.row, cand.hasCutTurn, cand.isReasked) {
+					deferredByTenant[cand.tenant]++
+				}
+			}
+			for tenant, deferred := range deferredByTenant {
+				if deferred > 0 {
+					m.warnf("sessions: deferred automatic resume of excess stopped sessions to hibernated state to stay within host memory budget",
+						"tenant", tenant.String(), "resuming", resumingByTenant[tenant], "hibernated", deferred, "budget", budget)
+				}
+			}
 		}
-		_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
-		if waiting, intent, ok := waitingApprovalFrom(err); ok && waiting.ref != "" {
-			m.watchResumeApproval(tenant, runRef, waiting.ref, intent, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)))
+
+		sem := make(chan struct{}, m.bootResumeConcurrency())
+		var wg sync.WaitGroup
+	loop:
+		for _, cand := range candidates {
+			if ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				break loop
+			case sem <- struct{}{}:
+			}
+			if ctx.Err() != nil {
+				<-sem
+				break loop
+			}
+			wg.Add(1)
+			go func(cand bootResumeCandidate) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				m.resumeOneEngineStoppedRun(ctx, cand.tenant, cand.row, cand.isReasked, waitingByTenant[cand.tenant])
+			}(cand)
 		}
-		// A 409 is also what a launch gate's approval and an account fence answer. It means a
-		// person got there first only when the run no longer awaits the engine's resume.
-		if err != nil && ctx.Err() == nil && (!isRunConflict(err) || m.stillAwaitsEngineResume(ctx, tenant, runRef)) {
-			m.warnf("sessions: the engine's resume of a run did not complete; a run still stopped is tried again at the next start or a person resumes it",
+		wg.Wait()
+	}
+
+	for _, tenant := range tenants {
+		if w := waitingByTenant[tenant]; w != nil && w.Load() > 0 {
+			m.warnf("sessions: runs the engine stopped cannot resume by themselves and stay stopped until a person resumes them or deletes them; debug logging names each",
+				"tenant", tenant.String(), "runs", w.Load())
+		}
+	}
+}
+
+func (m *Module) resumeOneEngineStoppedRun(ctx context.Context, tenant model.TenantID, row model.Record, isReasked bool, waiting *atomic.Int64) {
+	if ctx.Err() != nil {
+		return
+	}
+	runRef := row.String(colRunRef)
+	// A run only a person can resume now: counted below, named at debug level.
+	stays := func(why string, args ...any) {
+		waiting.Add(1)
+		m.debugf("sessions: a run the engine stopped stays stopped: "+why,
+			append([]any{"tenant", tenant.String(), "run_ref", runRef}, args...)...)
+	}
+	credential, ok := resumeCredentialOf(row)
+	switch {
+	case m.rt.QueuedLaunchAuthorization == nil:
+		stays("this engine has no way to restore its launcher")
+		return
+	case !ok:
+		stays("it records no launcher credential to resume it with")
+		return
+	case row.String(colRunAgentRef) != "":
+		stays("an agent drives it, and only its driver resumes it")
+		return
+	}
+	principal, err := m.rt.QueuedLaunchAuthorization(ctx, tenant, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)))
+	if errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, store.ErrNotFound) {
+		stays("its launcher's credential no longer authorizes the resume", "err", redactErr(err))
+		return
+	}
+	if err != nil {
+		if ctx.Err() == nil {
+			m.warnf("sessions: a run the engine stopped could not have its launcher restored; it is tried again at the next start",
 				"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
 		}
+		return
 	}
-	if waiting > 0 {
-		m.warnf("sessions: runs the engine stopped cannot resume by themselves and stay stopped until a person resumes them or deletes them; debug logging names each",
-			"tenant", tenant.String(), "runs", waiting)
+	// No successor starts while the process the stopped engine left behind may still
+	// run: it is ended first, or the run stays stopped and says why.
+	if gone, err := m.lostProcessGone(ctx, tenant, runRef, principal.Actor(), principal.ActorKind()); err != nil || !gone {
+		if err != nil && ctx.Err() == nil {
+			m.warnf("sessions: a run the engine stopped could not have its stopped engine's process read; it is tried again at the next start",
+				"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+		}
+		return
 	}
+	// The launcher's account is fenced as a queued launch's is: an offboard that commits
+	// between the revalidation above and the resume's writes refuses them.
+	// A cut turn whose tool call waited on a person's approval is continued saying so.
+	resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
+	if isReasked {
+		resumeCtx = context.WithValue(resumeCtx, updateReaskKey{}, true)
+	}
+	_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
+	if waitApr, intent, ok := waitingApprovalFrom(err); ok && waitApr.ref != "" {
+		m.rememberPendingResumeIntent(tenant, runRef, waitApr.ref, intent)
+		m.watchResumeApproval(tenant, runRef, waitApr.ref, intent, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)), true)
+	}
+	// A 409 is also what a launch gate's approval and an account fence answer. It means a
+	// person got there first only when the run no longer awaits the engine's resume.
+	if err != nil && ctx.Err() == nil && (!isRunConflict(err) || m.stillAwaitsEngineResume(ctx, tenant, runRef)) {
+		m.warnf("sessions: the engine's resume of a run did not complete; a run still stopped is tried again at the next start or a person resumes it",
+			"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+	}
+}
+
+func (m *Module) hibernateBootOverflowRun(ctx context.Context, tenant model.TenantID, row model.Record, hasCutTurn, isReasked bool) bool {
+	state := row.String(colState)
+	reason := row.String(colReason)
+	switch {
+	case state == stateStopped && endedByTheEngine(reason):
+	case isReasked && m.failedByTheUpdate(row):
+	default:
+		return false
+	}
+	// Preserve restart-cut approval and cut-turn markers in the deferred hibernation reason
+	// so the recovery banner and continuation stay intact when the session later resumes.
+	targetReason := bootHibernatedReason
+	switch {
+	case strings.Contains(reason, approvalCutDetail):
+		targetReason = bootHibernatedReason + "; " + approvalCutDetail
+	case hasCutTurn:
+		targetReason = bootHibernatedReason + "; cut_turn"
+	}
+	runRef := row.String(colRunRef)
+	release, err := m.lockRunControl(ctx, tenant, runRef)
+	if err != nil {
+		return false
+	}
+	defer release()
+	// Confirm any surviving process left behind by a crashed engine is ended and gone
+	// before marking this overflow run hibernated (matching the base boot-recovery loop).
+	if gone, err := m.lostProcessGone(ctx, tenant, runRef, model.ActorSystem, model.ActorSystem); err != nil || !gone {
+		if err != nil && ctx.Err() == nil {
+			m.warnf("sessions: boot overflow run could not have its stopped engine's process read; leaving stopped",
+				"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+		}
+		return false
+	}
+	toState := ""
+	if state == stateFailed {
+		toState = stateStopped
+	}
+	_, err = m.transition(ctx, tenant, runRef, transitionInput{
+		event:      "hibernated_on_boot",
+		toState:    toState,
+		actor:      model.ActorSystem,
+		actorKind:  model.ActorSystem,
+		detail:     bootResumeHibernatedDetail,
+		keepReason: true,
+		guard: func(cur model.Record) error {
+			curState := cur.String(colState)
+			if curState == stateStopped && endedByTheEngine(cur.String(colReason)) {
+				return nil
+			}
+			if isReasked && m.failedByTheUpdate(cur) {
+				return nil
+			}
+			return conflictErr("run no longer awaits boot resume")
+		},
+		mutate: func(cur model.Record) {
+			cur[colReason] = targetReason
+		},
+	})
+	return err == nil
 }
 
 // ceilingLeft is the session time a run had left when it was stopped: the ceiling its last

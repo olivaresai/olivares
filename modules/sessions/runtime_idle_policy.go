@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,7 +16,31 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-const idlePolicyReason = "idle_policy"
+const (
+	idlePolicyReason     = "idle_policy"
+	bootHibernatedReason = "hibernated_on_boot"
+)
+
+// isHibernatedReason reports whether a stopped run's reason marks an idle-policy or
+// boot-budget hibernation awaiting wake-on-input or manual resume.
+func isHibernatedReason(reason string) bool {
+	return reason == idlePolicyReason || reason == bootHibernatedReason || strings.HasPrefix(reason, bootHibernatedReason+"; ")
+}
+
+// isBootHibernatedCut reports whether a boot-overflow hibernated run had an interrupted turn
+// or restart-cut approval that must still be continued when resumed.
+func isBootHibernatedCut(reason string) bool {
+	if !strings.HasPrefix(reason, bootHibernatedReason+"; ") {
+		return false
+	}
+	return strings.Contains(reason, approvalCutDetail) || strings.Contains(reason, "cut_turn")
+}
+
+// isHibernatedRecord reports whether rec was stopped by the idle hibernation policy (or
+// deferred on boot for memory headroom) and is waiting to be woken in-place on next message.
+func isHibernatedRecord(rec model.Record) bool {
+	return rec != nil && rec.String(colState) == stateStopped && isHibernatedReason(rec.String(colReason))
+}
 
 // idlePolicyStopDetail is the detail of the policy's "stopping" event; IdleStopStats
 // counts the stops by it.
@@ -230,10 +255,15 @@ func (m *Module) stopIdleRun(ctx context.Context, lr *liveRun, window time.Durat
 	if err != nil {
 		return err
 	}
-	// Existing fenced work and resume contracts remain intact.
+	// Existing fenced work, scheduled resume locks, and pending resume approvals remain intact.
 	// Each of these stays running and is looked at again after the recheck delay, so
 	// the transcript above is not re-read on every sweep.
-	if rec.String(colState) != stateRunning || rec.String(colRuntimeLaunchID) != lr.launchID.String() || rec.String(colClaudeSessionID) == "" {
+	if rec.String(colState) != stateRunning ||
+		rec.String(colRuntimeLaunchID) != lr.launchID.String() ||
+		rec.String(colClaudeSessionID) == "" ||
+		rec.String(colRunResumeAt) != "" ||
+		rec.Bool(colRunResumeAfterLimit) ||
+		rec.String(colRunResumeApprovalRef) != "" {
 		m.idleBackoff(lr)
 		return nil
 	}

@@ -442,7 +442,7 @@ func retirementBlockers(ctx context.Context, sc store.Scope, req auth.Retirement
 }
 
 // awaitsEngineResume reports a run its engine's own stop ended and the next start can resume:
-// the pass (resumeTenantEngineStoppedRuns) skips an agent's run and one with no kept credential.
+// the pass (resumeTenantsEngineStoppedRuns) skips an agent's run and one with no kept credential.
 func awaitsEngineResume(rec model.Record) bool {
 	return rec.String(colState) == stateStopped && endedByTheEngine(rec.String(colReason)) &&
 		rec.String(colRunAgentRef) == "" && rec.String(colRunResumeCredentialSeal) != ""

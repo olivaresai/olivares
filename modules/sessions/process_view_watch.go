@@ -192,7 +192,7 @@ func (m *Module) stopForSecondPerson(lr *liveRun) {
 	}); err != nil {
 		m.warnf("sessions: could not record the stop for a second person (stopping anyway)", "run_ref", lr.runRef, "err", redactErr(err))
 	}
-	if err := secretSafeCredentialError("session process second-person stop", lr.proc.Stop(ctx)); err != nil {
+	if err := secretSafeCredentialError("session process second-person stop", lr.stopProcess(ctx)); err != nil {
 		m.warnf("sessions: a session that saw the host's processes did not stop gracefully; ending it", "run_ref", lr.runRef)
 		lr.cancel()
 	}

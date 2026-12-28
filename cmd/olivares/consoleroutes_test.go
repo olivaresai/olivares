@@ -2531,6 +2531,10 @@ var consoleDeferredOperatorSurface = map[string]string{
 	// Aggregate AI BOM and server supply-chain status: CLI and REST/SDK surfaces.
 	"GET /v1/m/models/aibom/aggregate":     "aggregate AI BOM ships as `olivares models aibom aggregate` CLI and REST/SDK; no console view yet",
 	"GET /v1/m/observability/supply-chain": "server supply-chain status ships as `olivares observability supply-chain` CLI and REST/SDK; no console view yet",
+	// Live subagent transcript SSE stream and governed mid-session switch: REST/SDK surfaces
+	// awaiting their console callers.
+	"GET /v1/m/sessions/runs/{}/activity/agents/{}/stream": "live subagent transcript streaming ships as an authenticated SSE REST endpoint; no console caller yet",
+	"POST /v1/m/sessions/runs/{}/switch":                   "governed mid-session model, effort, and profile switching ships as an authenticated REST/SDK endpoint; no console caller yet",
 }
 
 // Keep the run-result write accounted for even when other console improvements

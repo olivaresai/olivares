@@ -213,7 +213,10 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 		"/runs/{ref}/activity/agents/{agent}/lines": "/runs/" + anaRun + "/activity/agents/a1/lines",
 	}
 	// Asked below as lists or streams.
-	asked := map[string]bool{"/runs": true, "/live": true, "/stream": true, "/runs/{ref}/attach": true}
+	asked := map[string]bool{
+		"/runs": true, "/live": true, "/stream": true, "/runs/{ref}/attach": true,
+		"/runs/{ref}/activity/agents/{agent}/stream": true,
+	}
 	for route := range points {
 		asked[route] = true
 	}
@@ -258,7 +261,7 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 				t.Errorf("%s: Luis GET %s (%s) on Ana's session = %d, want 404", who, route, path, code)
 			}
 		}
-		for _, path := range []string{"/runs/" + anaRun + "/attach", "/stream?run_ref=" + anaRun} {
+		for _, path := range []string{"/runs/" + anaRun + "/attach", "/runs/" + anaRun + "/activity/agents/a1/stream", "/stream?run_ref=" + anaRun} {
 			if code := status(path, luis); code != http.StatusNotFound {
 				t.Errorf("%s: Luis GET %s = %d, want 404", who, path, code)
 			}
@@ -294,7 +297,7 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 			t.Errorf("Ana GET %s (%s) on her own session = 404: the route does not reach her session", route, path)
 		}
 	}
-	for _, path := range []string{"/runs/" + anaRun + "/attach", "/stream?run_ref=" + anaRun} {
+	for _, path := range []string{"/runs/" + anaRun + "/attach", "/runs/" + anaRun + "/activity/agents/a1/stream", "/stream?run_ref=" + anaRun} {
 		if code := status(path, ana); code == http.StatusNotFound {
 			t.Errorf("Ana GET %s = 404", path)
 		}

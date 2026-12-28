@@ -258,6 +258,17 @@ func (s *acpGenericSession) honorSettings(ctx context.Context, offered acpSessio
 	return s.switchOff(ctx)
 }
 
+func (s *acpGenericSession) LiveSettingsCapabilities() LiveSettingsCapabilities {
+	return LiveSettingsCapabilities{
+		Model:  s.facts.ACP.CarriesModel,
+		Effort: s.facts.ACP.CarriesEffort,
+	}
+}
+
+func (s *acpGenericSession) ApplyLiveSettings(ctx context.Context, req LiveSettingsRequest) error {
+	return s.applyLiveACPSettings(ctx, s.facts.Name, s.facts.ACP.CarriesModel, s.facts.ACP.CarriesEffort, req)
+}
+
 // switchOff sets each of the row's OffOptions the agent offers to "off": a switch that would
 // approve without asking is never left to the agent's own settings.
 func (s *acpGenericSession) switchOff(ctx context.Context) error {

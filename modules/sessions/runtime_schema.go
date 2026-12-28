@@ -169,6 +169,7 @@ const (
 	colApprovalRef          = "approval_ref"        // the HITL approval opened for a CRITICAL launch, or for one another session starts outside its folder (empty otherwise)
 	colCritical             = "critical"            // a privileged launch (drove the HITL + mandatory recording floor)
 	colRunResumeApprovalRef = "resume_approval_ref" // the HITL launch approval opened when a resume waited on human approval
+	colRunPendingSwitch     = "pending_switch"      // JSON descriptor of a Tier-2 mid-session switch awaiting resume approval (references only, no secrets or accounts)
 
 	// SG-02-b admission stamp: the claim under which this run was last launched. A
 	// reference and a counter, never a secret.
@@ -449,6 +450,7 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRecordIO, Kind: model.KindBool, Nullable: true},
 			{Name: colApprovalRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the approval opened for a critical launch, shown only: runtime.go:2073, runtime_dto.go:144")},
 			{Name: colRunResumeApprovalRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the launch approval a stopped run awaits before resuming, shown only: runtime.go:2284, runtime_dto.go:298")},
+			{Name: colRunPendingSwitch, Kind: model.KindJSON, Nullable: true, Principal: model.None("pending mid-session switch target and baseline references awaiting resume approval, never a secret or account: runtime.go:2503, runtime_switch.go:110-119")},
 			{Name: colCritical, Kind: model.KindBool, Nullable: true},
 			// SG-02-b: the admission stamp. The claim this run is operating under, written
 			// under that claim's own authority at launch, so a later governed write has a
@@ -516,6 +518,9 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunUsageLimit, Kind: model.KindJSON, Nullable: true, Principal: model.None("the limit kind, reset time and profile reference the tool reported, shown only: runtime_limit.go:51, runtime_limit.go:198, runtime_dto.go:231")},
 			{Name: colRunTurnFailed, Kind: model.KindBool, Nullable: true},
 			{Name: colRunToolMode, Kind: model.KindText, Nullable: true, Principal: model.None("the session's mode as the tool reported it, shown only: runtime_tool_mode.go:29-39, runtime_tool_mode.go:45-51, runtime_dto.go:211")},
+			{Name: colRunAgentStatusLine, Kind: model.KindText, Nullable: true, Principal: model.None("the session's own short activity status line (<=80 characters), cleared at turn end and shown only: run_agent_status.go:272, run_title.go:272, runtime_dto.go:41")},
+			{Name: colRunAgentPhase, Kind: model.KindText, Nullable: true, Principal: model.None("the session's own single-word phase label (<=24 characters), cleared at turn end and shown only: run_agent_status.go:276, run_title.go:273, runtime_dto.go:42")},
+			{Name: colRunAgentStatusAt, Kind: model.KindTimestamp, Nullable: true},
 		},
 		// The run's authorization lineage. Unset is HIDDEN, never the tenant
 		// default: see colRunAuthzWorkspaceID. Declaring it is also what turns a

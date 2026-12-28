@@ -189,6 +189,14 @@ func (s *cursorSession) honorSettings(ctx context.Context, offered acpSessionRes
 	return s.applyModeAndModel(ctx, "Cursor CLI", cursorModeFor(s.cfg.Preset), offered)
 }
 
+func (s *cursorSession) LiveSettingsCapabilities() LiveSettingsCapabilities {
+	return LiveSettingsCapabilities{Model: true, Effort: false}
+}
+
+func (s *cursorSession) ApplyLiveSettings(ctx context.Context, req LiveSettingsRequest) error {
+	return s.applyLiveACPSettings(ctx, "Cursor CLI", true, false, req)
+}
+
 // cursorModeFor is the mode a launch preset runs. Only read-only differs.
 func cursorModeFor(preset string) string {
 	if preset == PresetReadOnly {

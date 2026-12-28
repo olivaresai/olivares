@@ -832,6 +832,15 @@ type LaunchIntent struct {
 	// ProviderRef is the provider the spend ledger records the run under, which a budget on
 	// a provider names. Every launch computes it again, so no approval's terms carry it.
 	ProviderRef string `json:"-"`
+
+	// KeepLiveBearer asks the launch gate to evaluate all governance controls for an
+	// already-running session (such as a live_hot model/effort switch) WITHOUT minting a
+	// new session bearer, so the live child's active credential is never revoked.
+	KeepLiveBearer bool `json:"-"`
+	// DryRun asks the launch gate to evaluate governance controls read-only without
+	// writing FinOps admission rows, opening or spending HITL approvals, or minting a
+	// session bearer.
+	DryRun bool `json:"-"`
 }
 
 // LaunchDecision is the gate's verdict AND the governance instructions the module

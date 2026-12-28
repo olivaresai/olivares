@@ -94,6 +94,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsMoveRunSchema()), true
 	case http.MethodPost + " /runs/{ref}/handoff":
 		return sessionsClosureBodyDeclaration(true, sessionsHandoffRunSchema()), true
+	case http.MethodPost + " /runs/{ref}/switch":
+		return sessionsClosureBodyDeclaration(true, sessionsSwitchRunSchema()), true
 	case http.MethodPost + " /runs/{ref}/attachments":
 		return sessionsClosureBodyDeclaration(true, sessionsAttachmentUploadSchema()), true
 	case http.MethodPost + " /runs/{ref}/preview":
@@ -428,6 +430,23 @@ func sessionsHandoffRunSchema() map[string]any {
 		"name", oas.Obj("type", "string",
 			"description", "The new session's name. Defaults to a name that says it continues this one."),
 	), "provider_profile_ref")
+}
+
+// sessionsSwitchRunSchema is the body of POST /runs/{ref}/switch (runtime_switch.go).
+// At least one of provider_profile_ref, model, or effort must be non-empty.
+func sessionsSwitchRunSchema() map[string]any {
+	return sessionsClosureClosedObject(oas.Obj(
+		"provider_profile_ref", sessionsClosureOptionalString("Target provider profile reference. Same-tool switches run live_hot or in_place_relaunch; cross-driver switches create a linked handoff."),
+		"model", sessionsClosureOptionalString("Target model identifier (trimmed; Claude Code aliases resolve to exact model IDs)."),
+		"effort", sessionsClosureOptionalString("Target reasoning effort (Claude Code accepts low, medium, high, xhigh, or max; other tools accept a bounded printable term)."),
+		"summary", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", handoffSummaryMax,
+			"description", "Optional summary text used when the switch falls back to a cross-driver handoff.")),
+		"name", sessionsClosureOptionalString("Optional name for the new session when the switch creates a handoff."),
+		"work_lease_fence", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64", "minimum", 1,
+			"description", "Positive work lease fence required when switching a work-bound session.")),
+		"dry_run", sessionsClosureNullable(oas.Obj("type", "boolean",
+			"description", "When true, evaluates governance and previews mode_applied and allowed without mutating state or writing files.")),
+	))
 }
 
 func sessionsTemplateBodySchema() map[string]any {

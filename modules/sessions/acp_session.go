@@ -145,6 +145,7 @@ type acpSession struct {
 	commands      acpCommandCatalog
 	updates       acpUpdateCounts
 	configOptions []acpConfigOption
+	offeredModels []string
 	// toolFacts are the native facts of this conversation's live tool calls, by
 	// toolCallId (observeToolCall), for a permission request that names none.
 	toolFacts map[string]acpToolCall
