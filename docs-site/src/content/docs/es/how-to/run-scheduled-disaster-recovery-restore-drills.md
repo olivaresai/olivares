@@ -46,6 +46,16 @@ Consulte `GET /v1/console/dr/schedule` para supervisar `last_run`, `next_run`,
 `rto_exceeded` y `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` o `unknown`).
 
+Una copia o una prueba de restauración programada que se corta porque el servidor
+se detiene o se reinicia termina como `failed` con el motivo `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) y se ejecuta una vez
+más, pocos minutos después del siguiente arranque. Un servidor que terminó sin
+aviso (un fallo, un corte de luz) lo registra al volver a arrancar. Si el segundo
+intento también se corta, el siguiente se ejecuta a su hora programada. Con varios
+nodos sobre una misma base de datos PostgreSQL, solo la ejecuta el nodo activo. Un
+servidor restaurado desde una copia programada también arranca con esa copia
+marcada como `interrupted`, porque se hizo mientras se ejecutaba, y crea una nueva.
+
 ## Ejecutar simulacros de restauración no destructivos
 
 ### Simulacro de continuidad sintético

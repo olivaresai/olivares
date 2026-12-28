@@ -300,7 +300,8 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	if last.IsZero() {
 		last = sched.firstDueAfter(now)
 	}
-	if !spec.DueSince(last, now) {
+	due := spec.DueSince(last, now)
+	if !due && !sched.retriesVerification() {
 		return false, nil
 	}
 	sched.LastVerify = now.Format(time.RFC3339)
@@ -310,6 +311,7 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	sched.LastVerifyRTOMillis = 0
 	sched.LastVerifyBundle = sched.LastBundle
 	sched.LastVerifyUnknownContent = nil
+	sched.LastVerifyRetry = !due
 	if err := s.saveDRSchedule(ctx, sched); err != nil {
 		return false, fmt.Errorf("claim verification: %w", err)
 	}
@@ -318,6 +320,10 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	unknown, verifyErr := s.verifyScheduledBundles(ctx, sched.LastVerifyBundle)
 	sched.LastVerifyStatus = drJobCompleted
 	switch {
+	case verifyErr != nil && ctx.Err() != nil:
+		sched.LastVerifyStatus = drJobFailed
+		sched.LastVerifyFailureReason = drFailureInterrupted
+		sched.LastVerifyError = stoppedDuring("restore test", sched.LastVerifyRetry)
 	case verifyErr != nil:
 		sched.LastVerifyStatus = drJobFailed
 		sched.LastVerifyError = verifyErr.Error()
@@ -330,13 +336,15 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	default:
 		sched.LastVerifyRTOMillis = time.Since(started).Milliseconds()
 	}
-	if err := s.persistDRSchedule(ctx, sched, "dr.verify."+sched.LastVerifyStatus); err != nil {
+	saveCtx, cancel := afterStop(ctx)
+	defer cancel()
+	if err := s.persistDRSchedule(saveCtx, sched, "dr.verify."+sched.LastVerifyStatus); err != nil {
 		sched.LastVerifyStatus = drJobFailed
 		sched.LastVerifyError = "verification result could not be audited or persisted"
 		s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })
 		// If only the audit append failed, retain a durable failure rather than a
 		// permanently running claim. This never certifies an unaudited restore test.
-		saveErr := s.saveDRSchedule(ctx, sched)
+		saveErr := s.saveDRSchedule(saveCtx, sched)
 		return false, errors.Join(verifyErr, fmt.Errorf("record verification: %w", err), saveErr)
 	}
 	s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })

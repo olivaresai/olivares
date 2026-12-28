@@ -1960,9 +1960,10 @@
             "type": "string"
           },
           "last_run_failure_reason": {
-            "description": "Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content).",
+            "description": "Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content; interrupted: the server stopped or ended before the backup finished, and the backup runs again once).",
             "enum": [
-              "unknown_content"
+              "unknown_content",
+              "interrupted"
             ],
             "type": "string"
           },
@@ -1994,9 +1995,10 @@
             "type": "string"
           },
           "last_verify_failure_reason": {
-            "description": "Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths).",
+            "description": "Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths; interrupted: the server stopped or ended before the test finished, and the test runs again once).",
             "enum": [
-              "unknown_content"
+              "unknown_content",
+              "interrupted"
             ],
             "type": "string"
           },

@@ -50813,10 +50813,10 @@ export interface components {
       last_run?: string
       last_run_error?: string
       /**
-       * @description Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content).
+       * @description Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content; interrupted: the server stopped or ended before the backup finished, and the backup runs again once).
        * @enum {string}
        */
-      last_run_failure_reason?: 'unknown_content'
+      last_run_failure_reason?: 'unknown_content' | 'interrupted'
       /**
        * @description The most recent scheduled run's outcome, so a failing schedule is not a silent gap. When undeclared data-directory content is found, last_run_status is failed with last_run_failure_reason="unknown_content" and last_run_unknown_content listing the omitted paths while keeping the written bundle.
        * @enum {string}
@@ -50830,10 +50830,10 @@ export interface components {
       last_verify_bundle?: string
       last_verify_error?: string
       /**
-       * @description Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths).
+       * @description Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths; interrupted: the server stopped or ended before the test finished, and the test runs again once).
        * @enum {string}
        */
-      last_verify_failure_reason?: 'unknown_content'
+      last_verify_failure_reason?: 'unknown_content' | 'interrupted'
       /** @description How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified. */
       last_verify_rto_ms?: number
       /**

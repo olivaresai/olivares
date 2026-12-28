@@ -146,3 +146,11 @@ var (
 	ErrStandingLostForTest       = ErrStandingLost
 	ErrStandingUnverifiedForTest = ErrStandingUnverified
 )
+
+// InterruptedRunsSettledForTest is drInterruptedSettle having passed since this server found a
+// run nobody finished.
+func (s *Server) InterruptedRunsSettledForTest() {
+	s.drSvc.scheduleOpMu.Lock()
+	defer s.drSvc.scheduleOpMu.Unlock()
+	s.drSvc.interruptedSeen = s.drSvc.interruptedSeen.Add(-drInterruptedSettle)
+}

@@ -51,7 +51,10 @@ type persistedDRSchedule struct {
 	LastRunFailureReason string `json:"last_run_failure_reason,omitempty"`
 	// LastRunUnknownContent is drSchedule.LastRunUnknownContent.
 	LastRunUnknownContent []string `json:"last_run_unknown_content,omitempty"`
-	OffsiteLock           string   `json:"offsite_lock,omitempty"`
+	// LastRunRetry and LastVerifyRetry are drSchedule's.
+	LastRunRetry    bool   `json:"last_run_retry,omitempty"`
+	LastVerifyRetry bool   `json:"last_verify_retry,omitempty"`
+	OffsiteLock     string `json:"offsite_lock,omitempty"`
 	// Since is when the engine seeded the default schedule: before any run, the
 	// cadences count from it, so a fresh install does not back up at its first tick.
 	Since string `json:"since,omitempty"`
@@ -212,6 +215,8 @@ func (s *Server) loadDRSchedule(ctx context.Context, seed bool) error {
 		d.LastRunError = p.LastRunError
 		d.LastRunFailureReason = p.LastRunFailureReason
 		d.LastRunUnknownContent = p.LastRunUnknownContent
+		d.LastRunRetry = p.LastRunRetry
+		d.LastVerifyRetry = p.LastVerifyRetry
 	})
 	return nil
 }
@@ -246,6 +251,8 @@ func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action
 		LastRunError:          sched.LastRunError,
 		LastRunFailureReason:  sched.LastRunFailureReason,
 		LastRunUnknownContent: sched.LastRunUnknownContent,
+		LastRunRetry:          sched.LastRunRetry,
+		LastVerifyRetry:       sched.LastVerifyRetry,
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -302,8 +309,8 @@ func drVerifyAuditMeta(sched drSchedule) map[string]any {
 
 // SeedDefaultBackupSchedule ensures the default backup schedule is persisted on
 // an unseeded install without evaluating or running a due backup or restore
-// test. An existing schedule (including one disabled on purpose) is left
-// untouched.
+// test. An existing schedule (including one disabled on purpose) keeps its settings; a run
+// that the last server process did not finish gets its outcome here, at the start.
 func (s *Server) SeedDefaultBackupSchedule(ctx context.Context) error {
 	if s.drSvc == nil {
 		return nil
@@ -313,7 +320,7 @@ func (s *Server) SeedDefaultBackupSchedule(ctx context.Context) error {
 	if err := s.loadDRSchedule(ctx, true); err != nil {
 		return fmt.Errorf("dr schedule: seed default state: %w", err)
 	}
-	return nil
+	return s.settleInterruptedRuns(ctx)
 }
 
 // ScheduledBackupConfigured reloads the persisted state and reports whether an
@@ -346,6 +353,14 @@ func (s *Server) RunDueScheduledBackup(ctx context.Context, now time.Time) (bool
 	if err := s.loadDRSchedule(ctx, true); err != nil {
 		return false, fmt.Errorf("dr schedule: reload persisted state: %w", err)
 	}
+	if err := s.settleInterruptedRuns(ctx); err != nil {
+		return false, err
+	}
+	if time.Since(s.drSvc.interruptedSeen) < drInterruptedSettle {
+		return false, nil
+	}
+	ctx, cancel := s.whileLeading(ctx)
+	defer cancel()
 	ran, backupErr := s.runDueBackup(ctx, now)
 	_, verifyErr := s.runDueVerification(ctx, now)
 	return ran, errors.Join(backupErr, verifyErr)
@@ -373,7 +388,8 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 	if last.IsZero() {
 		last = sched.firstDueAfter(now)
 	}
-	if !spec.DueSince(last, now) {
+	due := spec.DueSince(last, now)
+	if !due && !sched.retriesBackup() {
 		return false, nil
 	}
 
@@ -387,6 +403,7 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 	claimed.LastRunError = ""
 	claimed.LastRunFailureReason = ""
 	claimed.LastRunUnknownContent = nil
+	claimed.LastRunRetry = !due
 	if err := s.saveDRSchedule(ctx, claimed); err != nil {
 		return false, fmt.Errorf("dr schedule: claim due instant: %w", err)
 	}
@@ -415,7 +432,7 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 		if ok && done.Error != "" {
 			msg = done.Error
 		}
-		s.recordScheduledRun(ctx, now, drJobFailed, msg, "", nil)
+		s.recordCutShortOr(ctx, now, claimed.LastRunRetry, msg, "", nil)
 		return false, fmt.Errorf("dr schedule: backup failed: %s", msg)
 	}
 
@@ -439,7 +456,7 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 		s.applyScheduleRetention(sched.Retain, done.BundleID, now)
 	}
 	if offsiteErr != nil {
-		s.recordScheduledRun(ctx, now, drJobFailed, offsiteErr.Error(), done.FailureReason, done.UnknownContent)
+		s.recordCutShortOr(ctx, now, claimed.LastRunRetry, offsiteErr.Error(), done.FailureReason, done.UnknownContent)
 		return false, fmt.Errorf("dr schedule: offsite copy: %w", offsiteErr)
 	}
 	s.recordScheduledRun(ctx, now, done.Status, done.Error, done.FailureReason, done.UnknownContent)
@@ -475,7 +492,8 @@ func (s *Server) drSchedulePassphrase() (string, error) {
 
 // recordScheduledRun stores the outcome of a scheduled run (memory + estate).
 // A persistence failure is logged, never escalated: the run itself already
-// succeeded or failed on its own merits.
+// succeeded or failed on its own merits. A stop has already canceled ctx when the run
+// it cut short comes here, and its outcome is saved all the same (afterStop).
 func (s *Server) recordScheduledRun(ctx context.Context, now time.Time, status, errMsg, failureReason string, unknown []string) {
 	s.drSvc.setSchedule(func(d *drSchedule) {
 		d.LastRun = now.UTC().Format(time.RFC3339)
@@ -484,6 +502,8 @@ func (s *Server) recordScheduledRun(ctx context.Context, now time.Time, status, 
 		d.LastRunFailureReason = failureReason
 		d.LastRunUnknownContent = unknown
 	})
+	ctx, cancel := afterStop(ctx)
+	defer cancel()
 	if err := s.saveDRSchedule(ctx, s.drSvc.scheduleSnapshot()); err != nil {
 		s.log.Warn("dr: could not persist scheduled-run bookkeeping", "err", err)
 	}

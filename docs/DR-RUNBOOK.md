@@ -1029,6 +1029,18 @@ last backup, age against the recovery point target, verification result and targ
 free space (Linux; unavailable readings are explicit). Bundle contents still follow
 the inventory described earlier in this runbook.
 
+A scheduled backup or restore test that a stop of the server cuts short ends as
+`failed` with `last_run_failure_reason: "interrupted"` (or
+`last_verify_failure_reason`). A server that is killed records nothing at that
+moment: the run stays `running` until the server, or the node that takes over,
+starts, and is then recorded the same way. Either way it runs again once, within
+a few minutes of the start; a second try that is cut short too waits for its
+scheduled time. With several nodes on one PostgreSQL database a node that loses
+the leadership cancels its run, and the new leader waits before it starts one, so
+two nodes never run the same backup. The store inside a scheduled bundle was
+copied while that backup ran, so a restored server starts with it recorded as
+`interrupted` and makes a new backup.
+
 ### SQLite restore from the console
 
 Create a backup, download it, then upload it under Backups → Restore and apply
