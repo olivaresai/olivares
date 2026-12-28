@@ -92,6 +92,10 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+El comando inicia sesión con una suscripción a Claude. Para una cuenta de Anthropic Console,
+que se factura por uso, ejecuta `olivares tool login claude --method console`. En **Herramientas de IA**,
+**Iniciar sesión** pregunta cuál de las dos quieres.
+
 La herramienta vive en el volumen de datos y la conexión pertenece a tu organización; las sesiones
 nunca usan una conexión guardada en el home de la cuenta del servidor.
 

@@ -57,6 +57,8 @@
     "lostTouch": "Lost touch with the server. The sign-in may still be running.",
     "method": "Sign-in method",
     "methods": {
+      "claudeai": "Claude subscription",
+      "console": "Anthropic Console (pay by use)",
       "opencode": "OpenCode Zen and free models (API key)",
       "opencode-go": "OpenCode Go (API key)",
       "chatgpt-headless": "ChatGPT Pro/Plus (headless)",

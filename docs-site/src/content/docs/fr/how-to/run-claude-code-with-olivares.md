@@ -92,6 +92,10 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+La commande se connecte avec un abonnement Claude. Pour un compte Anthropic Console, facturé
+à l'usage, lancez `olivares tool login claude --method console`. Dans **Outils d’IA**,
+**Se connecter** demande lequel des deux vous voulez.
+
 L'outil réside dans le volume de données et la connexion appartient à votre organisation ; les
 sessions n'utilisent jamais une connexion stockée dans le home du compte serveur.
 

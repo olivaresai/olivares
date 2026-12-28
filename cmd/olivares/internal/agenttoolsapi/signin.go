@@ -39,7 +39,8 @@ import (
 
 // Signing a tool in runs the tool's OWN login on this node, as the engine's OS
 // user, with the tool's standard home: Claude Code `auth login --claudeai`
-// (subscription; the browser shows a code the operator pastes back), and Codex
+// (subscription) or `--console` (an Anthropic Console account, billed by use);
+// the browser shows a code the operator pastes back, and Codex
 // and Grok Build `login --device-auth` (a link and a one-time code). The login is
 // stored where the tool itself keeps it (~/.claude, ~/.codex, ~/.grok), which is
 // the home a profile
@@ -1188,6 +1189,7 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	var st struct {
 		LoggedIn   bool   `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
+		KeySource  string `json:"apiKeySource"`
 		Email      string `json:"email"`
 		Plan       string `json:"subscriptionType"`
 	}
@@ -1198,9 +1200,21 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	out.SignedIn = st.LoggedIn
 	if st.LoggedIn {
 		out.Method, out.Account, out.Plan = st.AuthMethod, st.Email, st.Plan
+		if out.Plan == "" && st.KeySource == claudeConsoleKeySource {
+			out.Plan = claudeConsolePlan
+		}
 	}
 	return out, nil
 }
+
+// claudeConsoleKeySource is the apiKeySource by which `claude auth status --json` tells a
+// Console login, for which the tool keeps a key of its own, from an API key somebody set:
+// both are authMethod api_key, and neither has a plan (measured on 2.1.353). claudeConsolePlan
+// is the plan such an account shows.
+const (
+	claudeConsoleKeySource = "/login managed key"
+	claudeConsolePlan      = "console (pay by use)"
+)
 
 // keyPromptWait bounds how long a key method's login may run before the tool
 // shows its key prompt: a prompt the engine does not recognize fails the sign-in

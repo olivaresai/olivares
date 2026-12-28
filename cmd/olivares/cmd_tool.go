@@ -666,8 +666,9 @@ func newToolLoginCmd() *cobra.Command {
 			"it is not shown, and from a pipe it is read from standard input. The tool stores it; Olivares\n" +
 			"does not. The login is stored where the tool keeps it.\n\n" +
 			"Use --method <id> to choose among the official login methods a tool offers; without it\n" +
-			"the first one the engine lists runs (OpenCode: opencode, then opencode-go and\n" +
-			"chatgpt-headless). An unknown id is refused with the valid ones (exit 2).\n\n" +
+			"the first one the engine lists runs (Claude Code: claudeai, a Claude subscription, then\n" +
+			"console, an Anthropic Console account billed by use; OpenCode: opencode, then opencode-go\n" +
+			"and chatgpt-headless). An unknown id is refused with the valid ones (exit 2).\n\n" +
 			"Use --account <name> to sign in an existing provider account. Find account names with\n" +
 			"olivares provider account ls. You can also pass a profile reference to sign in that profile.",
 		Example: "  olivares tool login claude\n  olivares tool login codex\n  olivares tool login grok\n" +

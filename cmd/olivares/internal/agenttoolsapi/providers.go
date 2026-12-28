@@ -64,7 +64,8 @@ type ProviderModel struct {
 }
 
 // ProviderSnapshot is everything known about one tool instance. Plan and method are
-// the tool's raw values; Email is masked. A stale snapshot is the last good one, with
+// the tool's raw values (claudeConsolePlan for a Console account, which has no plan);
+// Email is masked. A stale snapshot is the last good one, with
 // Error naming the command that failed and what it said.
 type ProviderSnapshot struct {
 	Instance    string                  `json:"instance"`

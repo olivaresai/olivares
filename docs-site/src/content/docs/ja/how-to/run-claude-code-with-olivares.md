@@ -90,6 +90,10 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+このコマンドは Claude のサブスクリプションでサインインします。従量課金の Anthropic Console
+アカウントを使う場合は、`olivares tool login claude --method console` を実行します。**AI ツール** では、
+**サインイン** がどちらを使うかを尋ねます。
+
 ツールはデータボリュームに置かれ、サインインはあなたの組織に属します。セッションがサーバー
 アカウントのホームに保存されたサインインを使うことはありません。
 
