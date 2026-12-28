@@ -80,6 +80,8 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+该命令使用 Claude 订阅登录。如果使用按用量计费的 Anthropic Console 账户，请运行 `olivares tool login claude --method console`。在 **AI 工具** 中，**登录** 会询问你要使用哪一种。
+
 该工具位于数据卷中，登录归属于你的组织；会话绝不会使用保存在服务器账户 home 中的登录。
 
 ---

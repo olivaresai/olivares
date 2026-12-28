@@ -92,6 +92,10 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+Der Befehl meldet mit einem Claude-Abonnement an. Für ein Konto der Anthropic Console, das
+nach Verbrauch abgerechnet wird, führen Sie `olivares tool login claude --method console` aus. In
+**KI-Werkzeuge** fragt **Anmelden**, welches der beiden Sie möchten.
+
 Das Tool liegt im Daten-Volume, und die Anmeldung gehört Ihrer Organisation; Sessions nutzen
 nie eine Anmeldung aus dem Home des Server-Kontos.
 

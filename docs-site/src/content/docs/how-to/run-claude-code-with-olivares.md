@@ -90,6 +90,10 @@ olivares tool install claude
 olivares tool login claude
 ```
 
+The command signs in with a Claude subscription. For an Anthropic Console account, which is
+billed by use, run `olivares tool login claude --method console`. In **AI tools**, **Sign in**
+asks which of the two you want.
+
 The tool lives in the data volume and the sign-in belongs to your organization; sessions
 never use a sign-in stored in the server account's home.
 

@@ -299,8 +299,15 @@ var rows = []Facts{
 		Installer: InstallManifest, SignIn: SignInPaste,
 		LoginArgs: []string{"auth", "login", "--claudeai"}, StatusArgs: []string{"auth", "status", "--json"},
 		// claude.com: https://claude.com/cai/oauth/authorize, printed by Claude Code
-		// 2.1.316. claude.ai is Anthropic's too, kept for a tool installed before.
-		LoginHosts:   []string{"claude.com", "claude.ai"},
+		// 2.1.316. 2.1.353 prints https://claude.ai/oauth/authorize for a subscription and
+		// https://platform.claude.com/oauth/authorize for a Console account.
+		LoginHosts: []string{"claude.com", "claude.ai", "platform.claude.com"},
+		// Both logins of `claude auth login --help` (2.1.353): the same link and pasted code.
+		// The subscription is the tool's own default and stays the engine's.
+		LoginMethods: []LoginMethod{
+			{ID: "claudeai", Label: "Claude subscription", Args: []string{"auth", "login", "--claudeai"}},
+			{ID: "console", Label: "Anthropic Console (pay by use)", Args: []string{"auth", "login", "--console"}},
+		},
 		AuthFailures: []string{"not logged in", "please run /login", "invalid api key", "oauth token has expired", "authentication_error"},
 		OwnKind:      "anthropic", KeyPhrase: "an Anthropic key",
 		BindingDescription: "Claude Code runs only on an Anthropic key",

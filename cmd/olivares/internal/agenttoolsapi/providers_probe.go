@@ -462,7 +462,7 @@ func (p *prober) claudeUsage(command string, raw []byte) {
 		p.snap.Plan = u.Plan
 	}
 	if !u.Available {
-		p.note("Claude Code reports no plan limits for this login (an API key, Bedrock or Vertex).")
+		p.note("Claude Code reports no plan limits for this login (an Anthropic Console account, an API key, Bedrock or Vertex).")
 		return
 	}
 	hasSpend := false
