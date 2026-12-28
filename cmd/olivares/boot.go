@@ -3333,6 +3333,11 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		}
 	}
 
+	var automaticUpdatesFn func() api.AutomaticUpdates
+	if b.cfg.ServeMode {
+		automaticUpdatesFn = engineAutomaticUpdates()
+	}
+
 	memoryKeyInfo := b.memoryKey.custodyInfo("memory-portability")
 	memoryKeyInfo.Present = b.memoryKeyErr == nil
 	keyCustody := api.KeyCustodyInfo{Keys: []api.KeyInfo{
@@ -3615,6 +3620,8 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		// OTA update-availability indicator (nil unless OLIVARES_UPDATE_ENDPOINT set).
 		UpdateStatus:  updateStatusFn,
 		UpdateRefresh: updateRefreshFn,
+		// Whether this server takes releases by itself (automatic_updates.go).
+		AutomaticUpdates: automaticUpdatesFn,
 		// Wave 2: live effective-config projection and the shared support-bundle
 		// safety policy. Both config callbacks are evaluated per request so
 		// activation overlay changes and unknown env keys stay current.

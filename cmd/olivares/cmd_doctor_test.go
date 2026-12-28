@@ -72,6 +72,7 @@ func doctorFixture(t *testing.T) (*doctorOptions, doctorDeps) {
 	deps := defaultDoctorDeps()
 	// No exec seam on the test host: the image answer is not what these tests measure.
 	deps.containerImage = nil
+	deps.automaticUpdates = nil       // nor how that host takes updates
 	deps.userBusUnhideable = nil      // the user manager of the test host is not what these tests measure
 	deps.processViewUnavailable = nil // nor its namespaces
 	deps.truncateUnprotected = nil    // nor whether it keeps read-only paths from truncation

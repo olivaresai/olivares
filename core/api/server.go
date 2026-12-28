@@ -316,6 +316,9 @@ type Options struct {
 	// nil is the honest air-gapped/not-configured seam: the console check-now
 	// endpoint answers 501 and performs no outbound request.
 	UpdateRefresh func(context.Context) updatecheck.Status
+	// AutomaticUpdates says whether this server takes releases by itself, read from local files and
+	// timers only. nil leaves the health summary's `automatic_updates` field absent.
+	AutomaticUpdates func() AutomaticUpdates
 	// EffectiveConfig returns a fresh, already-redacted projection of the
 	// production config registry. It is evaluated per request so enterprise
 	// activation overlays remain live. nil yields an honest empty projection.
@@ -593,6 +596,8 @@ type Server struct {
 	// updateRefresh performs a fresh OTA check for the explicit console check-now
 	// route; nil is the honest unconfigured/air-gap seam.
 	updateRefresh func(context.Context) updatecheck.Status
+	// automaticUpdates is whether this server takes releases by itself; nil leaves it out.
+	automaticUpdates func() AutomaticUpdates
 	// effectiveConfig/effectiveConfigViolations are live composition-root
 	// projections of the cmd-owned config registry and activation overlay.
 	effectiveConfig           func() []EffectiveConfigEntry
@@ -779,6 +784,7 @@ func New(opts Options) (*Server, error) {
 		statusComponents:               opts.StatusComponents,
 		updateStatus:                   opts.UpdateStatus,
 		updateRefresh:                  opts.UpdateRefresh,
+		automaticUpdates:               opts.AutomaticUpdates,
 		effectiveConfig:                opts.EffectiveConfig,
 		consoleExposure:                opts.ConsoleExposure,
 		serverAddress:                  opts.ServerAddress,

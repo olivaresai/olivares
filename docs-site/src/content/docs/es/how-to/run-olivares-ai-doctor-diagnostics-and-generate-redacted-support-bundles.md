@@ -75,6 +75,22 @@ sudo olivares doctor \
 | `1` | Defecto medido: falló una o más comprobaciones obligatorias | Siga la cadena `remediation` impresa para cada comprobación fallida |
 | `2` | Indeterminado: una comprobación obligatoria no pudo medirse (por ejemplo, `/var/lib/olivares` ilegible sin privilegios de root) | Vuelva a ejecutar con `sudo olivares doctor` o añada `--engine`/`--dsn` |
 
+### Comprobar si este servidor instala las releases por sí mismo
+
+La comprobación `automatic-updates`, y `automatic_updates` en la salida JSON, dicen si este servidor instala por sí
+mismo las releases de Olivares AI:
+
+| `answer` | Significado |
+|---|---|
+| `yes` | Se leyeron todas las condiciones y se cumplen. `tool` dice qué instala las releases y `next_run` cuándo se ejecuta la próxima vez. El servicio se reinicia cuando instala una |
+| `no` | `reason` dice qué deja fuera las releases y `command` lo cambia en este sistema |
+| `unknown` | `reason` dice qué no se pudo leer |
+
+Para ello, `doctor` lee archivos y temporizadores locales. No consulta nada por la red y no cambia nada. Un «no» es una
+elección válida, así que ninguna respuesta cambia el código de salida. `GET /v1/console/health-summary` incluye el mismo
+campo. Donde SELinux confina el motor, este no puede consultar rpm y responde `unknown`: ejecute `sudo olivares doctor`
+en ese servidor. Para activarlas, consulte [Actualizaciones automáticas](/es/how-to/install-from-packages/#actualizaciones-automáticas).
+
 ## Paso 2: Verificar sondas en vivo de salud, disponibilidad y estado
 
 Antes de recopilar un paquete, confirme si el proceso del motor está vivo, listo para escrituras y respondiendo estado:

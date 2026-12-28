@@ -156,6 +156,16 @@
     "jobQueue": "ジョブキュー",
     "jobQueueCaption": "処理待ちのイベント"
   },
+  "automaticUpdates": {
+    "title": "自動アップデート",
+    "answer": {
+      "yes": "このサーバーは Olivares AI のリリースを自動でインストールします。",
+      "no": "このサーバーは Olivares AI のリリースを自動でインストールしません。",
+      "unknown": "このサーバーが Olivares AI のリリースを自動でインストールするかどうかは不明です。"
+    },
+    "nextRun": "次回の実行: {{time}}",
+    "command": "サーバーで実行"
+  },
   "chartEmpty": {
     "title": "まだ表示するものがありません",
     "description": "サーバーに表示する値ができ次第、このグラフに表示されます。"

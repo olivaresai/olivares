@@ -32,6 +32,28 @@ type UpdateService interface {
 	ApplyUpdate(ctx context.Context, actor auth.Principal) (UpdateStatusDTO, error)
 }
 
+// The answers of AutomaticUpdates. AutomaticUpdatesYes means that every condition was read and holds.
+const (
+	AutomaticUpdatesYes     = "yes"
+	AutomaticUpdatesNo      = "no"
+	AutomaticUpdatesUnknown = "unknown"
+)
+
+// AutomaticUpdates is whether this server takes Olivares AI releases by itself: the same answer in
+// `olivares doctor` and in the health summary. No is a choice, not a fault.
+type AutomaticUpdates struct {
+	Answer string `json:"answer"`
+	// Reason says what decided the answer: what installs the releases, what leaves them out, or what
+	// could not be read.
+	Reason string `json:"reason"`
+	// Tool and NextRun come with yes: what installs the releases, and when it runs next (RFC 3339, UTC),
+	// where the host says it. The service restarts when it installs one.
+	Tool    string `json:"tool,omitempty"`
+	NextRun string `json:"next_run,omitempty"`
+	// Command is what an administrator runs to change a no or an unknown on this system. The server never runs it.
+	Command string `json:"command,omitempty"`
+}
+
 // UpdateStatusDTO is the Updates page.
 type UpdateStatusDTO struct {
 	// Edition is the build edition: community or enterprise.

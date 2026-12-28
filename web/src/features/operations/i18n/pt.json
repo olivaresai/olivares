@@ -166,6 +166,16 @@
     "jobQueue": "Fila de trabalho",
     "jobQueueCaption": "Eventos à espera de processamento"
   },
+  "automaticUpdates": {
+    "title": "Atualizações automáticas",
+    "answer": {
+      "yes": "Este servidor instala por si só as versões do Olivares AI.",
+      "no": "Este servidor não instala por si só as versões do Olivares AI.",
+      "unknown": "Não se sabe se este servidor instala por si só as versões do Olivares AI."
+    },
+    "nextRun": "Próxima execução: {{time}}",
+    "command": "Executar no servidor"
+  },
   "chartEmpty": {
     "title": "Ainda não há nada para mostrar",
     "description": "Este gráfico preenche-se assim que o servidor tiver um valor para mostrar nele."

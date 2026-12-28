@@ -74,6 +74,20 @@ sudo olivares doctor \
 | `1` | 检测到缺陷 - 至少一项必需检查失败 | 按每个失败项打印的 `remediation` 指引修复 |
 | `2` | 无法判定 - 存在无法测量的必需检查（例如非 root 无法读取 `/var/lib/olivares`） | 改用 `sudo olivares doctor` 重试，或补充 `--engine`/`--dsn` 参数 |
 
+### 查看这台服务器是否会自行安装新版本
+
+检查项 `automatic-updates` 以及 JSON 输出中的 `automatic_updates` 会说明这台服务器是否会自行安装 Olivares AI 新版本：
+
+| `answer` | 含义 |
+|---|---|
+| `yes` | 所有条件均已读取并且满足。`tool` 说明由什么安装新版本，`next_run` 是下一次运行时间。安装新版本时服务会重启 |
+| `no` | `reason` 说明新版本为何不会安装，`command` 是在此系统上更改它的命令 |
+| `unknown` | `reason` 说明哪一项无法读取 |
+
+为此，`doctor` 只读取本地文件和定时器，不通过网络查询任何内容，也不做任何更改。“否”是有效的选择，因此任何答案都不会改变退出码。
+`GET /v1/console/health-summary` 包含同一字段。在 SELinux 限制引擎的主机上，引擎无法查询 rpm，会回答 `unknown`：请在该服务器上运行
+`sudo olivares doctor`。启用方法见[自动更新](/zh/how-to/install-from-packages/#自动更新)。
+
 ## 步骤 2：验证实时健康、就绪与状态探针
 
 在收集支持包前，先确认引擎进程是否存活、是否具备写入就绪状态并返回状态摘要：

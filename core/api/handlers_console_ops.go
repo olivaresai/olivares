@@ -289,6 +289,11 @@ func (s *Server) handleHealthSummary(w http.ResponseWriter, r *http.Request, mc 
 		st := s.updateStatus()
 		update = &st
 	}
+	var automatic *AutomaticUpdates
+	if s.automaticUpdates != nil {
+		answer := s.automaticUpdates()
+		automatic = &answer
+	}
 
 	// Audit spool indicator: like the OTA indicator, an undeclared budget stays
 	// absent. A measurement failure is logged but never takes down the aggregate
@@ -353,6 +358,7 @@ func (s *Server) handleHealthSummary(w http.ResponseWriter, r *http.Request, mc 
 		GuardDowngradeCount:  knowledgeStatus.GuardDowngradeCount,
 		GuardPublicOnlyKBs:   knowledgeStatus.GuardPublicOnlyKBs,
 		Update:               update,
+		AutomaticUpdates:     automatic,
 		AuditSpool:           auditSpool,
 		TLSNotAfter:          tlsNotAfter,
 		TLSDaysLeft:          tlsDaysLeft,

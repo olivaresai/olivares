@@ -156,6 +156,16 @@
     "jobQueue": "作业队列",
     "jobQueueCaption": "等待处理的事件"
   },
+  "automaticUpdates": {
+    "title": "自动更新",
+    "answer": {
+      "yes": "此服务器会自行安装 Olivares AI 的新版本。",
+      "no": "此服务器不会自行安装 Olivares AI 的新版本。",
+      "unknown": "不清楚此服务器是否会自行安装 Olivares AI 的新版本。"
+    },
+    "nextRun": "下次运行：{{time}}",
+    "command": "在服务器上运行"
+  },
   "chartEmpty": {
     "title": "暂无可显示的内容",
     "description": "服务器一有可显示的数值，此图表就会显示出来。"

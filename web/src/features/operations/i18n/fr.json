@@ -166,6 +166,16 @@
     "jobQueue": "File d'attente",
     "jobQueueCaption": "Événements en attente de traitement"
   },
+  "automaticUpdates": {
+    "title": "Mises à jour automatiques",
+    "answer": {
+      "yes": "Ce serveur installe de lui-même les versions d’Olivares AI.",
+      "no": "Ce serveur n’installe pas de lui-même les versions d’Olivares AI.",
+      "unknown": "On ne sait pas si ce serveur installe de lui-même les versions d’Olivares AI."
+    },
+    "nextRun": "Prochaine exécution : {{time}}",
+    "command": "Exécuter sur le serveur"
+  },
   "chartEmpty": {
     "title": "Rien à afficher pour l'instant",
     "description": "Ce graphique se remplit dès que le serveur a une valeur à y montrer."

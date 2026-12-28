@@ -2195,6 +2195,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				"updated_by", obj("type", "string"),
 			), "required", arr("kb_name", "profile"))),
 			"update", ref("UpdateStatus"),
+			"automatic_updates", ref("AutomaticUpdates"),
 			"installation", obj("type", "object", "description", "The installation's own figures, measured by this process: requests per minute, the share answered without a server error over the measured window, and the events waiting for their handlers.",
 				"properties", obj(
 					"requests_per_minute", obj("type", "number", "description", "Requests answered per minute, averaged over the last five complete minutes (fewer while the process has run less)."),
@@ -2218,6 +2219,18 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"tls_days_left", obj("type", "integer", "format", "int64"),
 		), "required", arr("healthy", "ready", "store_engine", "connectors_available", "connectors_configured",
 			"connectors_running", "connectors_error", "users", "sso_configured", "version", "retrieval_semantic", "installation")),
+
+		"AutomaticUpdates", obj("type", "object", "description",
+			"Whether this server takes Olivares AI releases by itself, read from local files and timers only; the same answer as `olivares doctor`. It never changes healthy or ready.",
+			"properties", obj(
+				"answer", obj("type", "string", "enum", arr(AutomaticUpdatesYes, AutomaticUpdatesNo, AutomaticUpdatesUnknown), "description",
+					"yes: every condition was read and holds; no: something leaves the releases out, which is a valid choice; unknown: a condition could not be read."),
+				"reason", obj("type", "string", "description", "What decided the answer, in one or two sentences."),
+				"tool", obj("type", "string", "description", "With yes: what installs the releases."),
+				"next_run", obj("type", "string", "format", "date-time", "description",
+					"With yes: when the tool runs next; the service restarts when it installs a release. Absent when the host does not say."),
+				"command", obj("type", "string", "description", "What an administrator runs to change a no or an unknown on this system. The server never runs it."),
+			), "required", arr("answer", "reason")),
 
 		"UpdateStatus", obj("type", "object", "properties", obj(
 			"enabled", obj("type", "boolean"),

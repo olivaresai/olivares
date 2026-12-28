@@ -166,6 +166,16 @@
     "jobQueue": "Cola de trabajo",
     "jobQueueCaption": "Eventos que esperan a su manejador"
   },
+  "automaticUpdates": {
+    "title": "Actualizaciones automáticas",
+    "answer": {
+      "yes": "Este servidor instala por sí solo las versiones de Olivares AI.",
+      "no": "Este servidor no instala por sí solo las versiones de Olivares AI.",
+      "unknown": "No se sabe si este servidor instala por sí solo las versiones de Olivares AI."
+    },
+    "nextRun": "Próxima ejecución: {{time}}",
+    "command": "Ejecutar en el servidor"
+  },
   "chartEmpty": {
     "title": "Aún no hay nada que dibujar",
     "description": "Este gráfico se completa en cuanto el servidor tiene un valor que mostrar en él."
