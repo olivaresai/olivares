@@ -159,6 +159,8 @@ enthält sie). Die Prüfung ist verpflichtend, sobald es einen Schlüssel zum Ve
 Für einen Store, den `olivares serve` nur über `--dsn` erhält, übergeben Sie doctor
 dieselben `--engine` und `--dsn` (auch als `file:`- oder `env:`-Verweis); ohne sie kann
 doctor diesen Store nicht benennen und meldet `unknown`.
+Bei einer Paketinstallation nimmt doctor den Schlüssel und den Store, die Sie nicht
+angeben, aus der Konfiguration des Dienstes, `/etc/olivares/olivares.env`.
 
 Ist der Schlüssel des Stores endgültig verloren (kein Node hat ihn, kein Backup enthält
 ihn), führen Sie bei gestoppter Engine

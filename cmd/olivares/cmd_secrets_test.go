@@ -7,8 +7,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,6 +57,45 @@ func TestSecretsListTextAndJSON(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatalf("secrets JSON = %#v, want an empty list", items)
+	}
+}
+
+// Several `secrets put` at once on an empty data directory, each in a process of its own: one
+// makes the store, the others wait for it, and every secret opens with the one key left there.
+func TestSecretsPutTogetherOnAnEmptyDataDirectory(t *testing.T) {
+	clearSealerKeyEnv(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	e := &rotateEstate{dir: filepath.Join(home, "data")}
+	if err := os.Mkdir(e.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outs := make([]bytes.Buffer, 3)
+	processes := make([]*exec.Cmd, len(outs))
+	for i := range processes {
+		s := rotateSecret{kind: "secret", scope: auth.GlobalSecretScope, name: fmt.Sprintf("first/%d", i), value: fmt.Sprintf("planted-first-start-%d", i)}
+		e.secrets = append(e.secrets, s)
+		// #nosec G204 -- exe is os.Executable() (this test binary); the arguments are fixed.
+		p := exec.Command(exe, "secrets", "put", "--data-dir", e.dir, "--name", s.name, "--value", s.value, "--actor", "ops", "--reason", "first start")
+		p.Env = append(os.Environ(), "OLIVARES_CLI_TRAMPOLINE=1", "HOME="+home, "XDG_CONFIG_HOME="+home, "XDG_DATA_HOME="+home)
+		p.Stdout, p.Stderr = &outs[i], &outs[i]
+		processes[i] = p
+	}
+	for i, p := range processes {
+		if err := p.Start(); err != nil {
+			t.Fatalf("start command %d: %v", i, err)
+		}
+	}
+	for i, p := range processes {
+		if err := p.Wait(); err != nil {
+			t.Errorf("command %d: %v\n%s", i, err, outs[i].String())
+		}
+	}
+	if !t.Failed() {
+		e.opensEverySecret(t, e.keyFile(t, rotateStoreKeyFileName), "the key file")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -107,6 +108,39 @@ func TestLoadOrCreateAEADKey(t *testing.T) {
 		}
 		if !bytes.Equal(first, second) {
 			t.Fatal("reloaded key differs from minted key")
+		}
+	})
+
+	t.Run("commands that start at once share one key", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "sealer.key")
+		keys := make([][]byte, 16)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range keys {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				key, err := loadOrCreateAEADKey(path)
+				if err != nil {
+					t.Errorf("loadOrCreateAEADKey: %v", err)
+				}
+				keys[i] = key
+			}()
+		}
+		close(start)
+		wg.Wait()
+		stored, err := loadOrCreateAEADKey(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, key := range keys {
+			if !bytes.Equal(key, stored) {
+				t.Errorf("command %d got another key than the file holds", i)
+			}
+		}
+		if staged, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".olivares-key-*")); len(staged) != 0 {
+			t.Errorf("staged keys were left: %v", staged)
 		}
 	})
 

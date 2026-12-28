@@ -937,8 +937,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 			return
 		}
 		defer scr.Remove()
-		scratchDir := scr.Dir
-		scratch, err := openScratchSnapshot(ctx, snapshotPath, filepath.Join(scratchDir, "olivares.db"), s.signer, svc.cfg.RegisterSchema)
+		scratch, err := openScratchSnapshot(ctx, snapshotPath, scr.Dir, s.signer, svc.cfg.RegisterSchema)
 		if err != nil {
 			fail(fmt.Errorf("open snapshot to build manifest: %w", err))
 			return

@@ -47,7 +47,7 @@ func verifyBundleScratch(ctx context.Context, tmpDir string, m *dr.Manifest, cip
 		return nil, err
 	}
 
-	st, err := openScratchSnapshot(ctx, filepath.Join(tmpDir, filepath.FromSlash(m.Store.File)), filepath.Join(tmpDir, "scratch-verify.db"), signer, register)
+	st, err := openScratchSnapshot(ctx, filepath.Join(tmpDir, filepath.FromSlash(m.Store.File)), tmpDir, signer, register)
 	if err != nil {
 		return nil, fmt.Errorf("open scratch store: %w", err)
 	}
@@ -112,7 +112,16 @@ func bundleSigner(tmpDir string, m *dr.Manifest, cipher *dr.KeyCipher, server *a
 
 // openScratchSnapshot opens a disposable copy with the same schema census as
 // the live engine. The original snapshot bytes remain the authenticated payload.
-func openScratchSnapshot(ctx context.Context, snapshot, scratch string, signer *audit.Signer, register func(store.ExtensionRegistry) error) (store.Store, error) {
+//
+// The copy gets a folder of its own below dir. Opening a store takes a lock on the folder that
+// holds it, and dir is a scratch folder whose lock this process already holds (dr.Scratch): in dir
+// itself the open would wait for this process and then fail.
+func openScratchSnapshot(ctx context.Context, snapshot, dir string, signer *audit.Signer, register func(store.ExtensionRegistry) error) (store.Store, error) {
+	own, err := os.MkdirTemp(dir, "open-")
+	if err != nil {
+		return nil, fmt.Errorf("stage scratch snapshot: %w", err)
+	}
+	scratch := filepath.Join(own, "olivares.db")
 	if err := dr.CopyFile(snapshot, scratch); err != nil {
 		return nil, fmt.Errorf("stage scratch snapshot: %w", err)
 	}
