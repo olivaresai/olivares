@@ -416,7 +416,10 @@ func sessionsParameters(method, pattern string) []map[string]any {
 		}
 	}
 	if sessionsFileMove(method, pattern) {
-		return []map[string]any{oas.Param("If-Match", "header", "Replace the destination only when it is the version a read returned in its ETag (412 otherwise). Omit to replace whatever is there.", false, oas.Obj("type", "string"))}
+		return []map[string]any{
+			oas.Param("If-Match", "header", "Replace the destination only when it is the version a read returned in its ETag (412 otherwise). Omit to replace whatever is there.", false, oas.Obj("type", "string")),
+			oas.Param("If-None-Match", "header", "The value * takes a free name only: 409 when anything stands at the destination, a link that leads nowhere included. Omit to replace whatever is there.", false, oas.Obj("type", "string", "enum", oas.Enum("*"))),
+		}
 	}
 	if sessionsRunOutputFileRoute(method, pattern) {
 		return []map[string]any{oas.Param("path", "query", "The file's path, relative to the session's folder.", true, oas.Obj("type", "string", "minLength", 1))}

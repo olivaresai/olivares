@@ -40,11 +40,12 @@ import (
 //     what is there (a new file is created) and a move replaces its target. Preconditions are
 //     enforced only when a header states one. The one refusal that needs no header is a name
 //     that holds anything but a regular file, which a write could only hang on.
-//   - A move that sends If-Match onto a target is refused unless it names that target's
-//     version (412).
+//   - A move states the same two: If-None-Match: * takes a free name only (409 when anything
+//     stands there, a link that leads nowhere included), and If-Match replaces only the target
+//     of that version (412).
 
-// writeCondition is the precondition one raw write carries. A nil condition is an
-// internal write (wiki seeding, tests) that checks nothing.
+// writeCondition is the precondition one raw write or move carries. A nil condition is an
+// internal one (wiki seeding, tests) that checks nothing.
 type writeCondition struct {
 	ifMatch    string
 	createOnly bool // If-None-Match: *
@@ -212,19 +213,24 @@ func (c *writeCondition) check(ledger *rawWriteLedger, e *namedEntry, limit, bod
 	return nil
 }
 
-// moveTargetCheck refuses a move whose If-Match does not name its target's version. A move
-// with no If-Match replaces its target, as it did before.
-func (l *rawWriteLedger) moveTargetCheck(e *namedEntry, ifMatch string, limit int64) error {
-	if ifMatch == "" {
+// moveTargetCheck refuses a move onto what its condition keeps: anything that stands there
+// (create only), or another version than the one it names. A move with no condition replaces
+// its target, as it did before.
+func (l *rawWriteLedger) moveTargetCheck(e *namedEntry, c *writeCondition, limit int64) error {
+	if c == nil || !c.createOnly && c.ifMatch == "" {
 		return nil
 	}
 	version, err := l.currentVersion(e, limit)
 	switch {
 	case err != nil:
 		return mapFSErr(err)
+	case c.createOnly && e.exists:
+		return &versionErr{http.StatusConflict, msgNameExists, version}
+	case c.ifMatch == "":
+		return nil
 	case !e.exists:
 		return &versionErr{http.StatusPreconditionFailed, msgGone, ""}
-	case !etagMatches(ifMatch, version):
+	case !etagMatches(c.ifMatch, version):
 		return &versionErr{http.StatusPreconditionFailed, msgChanged, version}
 	}
 	e.exact = true

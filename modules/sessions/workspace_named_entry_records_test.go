@@ -53,7 +53,7 @@ func TestWorkspaceHoldAndRetentionJudgeTheHeldEntry(t *testing.T) {
 	}
 	move := map[string]func(from, to string) int{
 		"go": func(from, to string) int {
-			return errStatus(h.m.moveFile(ctx, tenant, ref, from, to, "", actorU, actorKindU))
+			return errStatus(h.m.moveFile(ctx, tenant, ref, from, to, nil, actorU, actorKindU))
 		},
 		"http": func(from, to string) int {
 			return h.doJSON(http.MethodPost, base+"/files/move", admin, map[string]string{"from": from, "to": to}, hdr).code

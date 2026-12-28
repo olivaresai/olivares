@@ -1122,9 +1122,8 @@ func (m *Module) mkdir(ctx context.Context, tenant model.TenantID, ref, rel, act
 
 // moveFile renames/moves an entry within the workspace (both ends jailed). The entry named
 // is what moves: a link moves as a link, and a link at the destination is replaced, never
-// written through, as rename(2) does. An existing target is replaced only when replace
-// (If-Match) names its version.
-func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from, to, replace, actor, actorKind string) error {
+// written through, as rename(2) does. cond says what may be replaced (moveTargetCheck).
+func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from, to string, cond *writeCondition, actor, actorKind string) error {
 	ws, err := m.resolveWorkspace(ctx, tenant, ref)
 	if err != nil {
 		return err
@@ -1161,10 +1160,11 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 	// Both ends are judged: what moves leaves the place that keeps it, and what it replaces goes.
 	ends := []*namedEntry{src, dst}
 	return m.onEntries(ctx, tenant, "folder-move", ws, nil, ends, func(ctx context.Context) error {
-		if src.abs != dst.abs {
-			if err := m.rawWrites.moveTargetCheck(dst, replace, ws.maxReadBytes); err != nil {
-				return err
-			}
+		if src.abs == dst.abs {
+			cond = nil // the entry itself stands there
+		}
+		if err := m.rawWrites.moveTargetCheck(dst, cond, ws.maxReadBytes); err != nil {
+			return err
 		}
 		if err := src.unchanged(); err != nil {
 			return mapFSErr(err)
@@ -1178,7 +1178,12 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 		}); serr != nil {
 			return &runErr{http.StatusServiceUnavailable, "could not record the move (denied)"}
 		}
-		err := m.whileTaken(ctx, tenant, ws, ends, func() error { return moveEntry(src, dst) })
+		err := m.whileTaken(ctx, tenant, ws, ends, func() error {
+			if cond != nil && cond.createOnly && dst.exists { // taken since the check
+				return m.rawWrites.moveTargetCheck(dst, cond, ws.maxReadBytes)
+			}
+			return moveEntry(src, dst)
+		})
 		if errors.Is(err, syscall.EINVAL) {
 			return badRequest("cannot move a folder into itself")
 		}

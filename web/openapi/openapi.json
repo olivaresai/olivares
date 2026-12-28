@@ -78432,6 +78432,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The value * takes a free name only: 409 when anything stands at the destination, a link that leads nowhere included. Omit to replace whatever is there.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "enum": [
+                "*"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
