@@ -374,3 +374,85 @@ class BaselineAPIAuth(unittest.TestCase):
                 _, request, _ = self._capture_request(env)
                 self.assertIsNone(request.get_header('Authorization'))
 
+    def test_pr_ci_passes_github_token_to_userspace_compat_step(self) -> None:
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/pr-ci.yml').read_text()
+        job = workflow.split('  userspace-compat:\n', 1)[1].split('\n  pr-static:\n', 1)[0]
+        step = job.split('      - name: preserve published contracts and upgrade both stores\n', 1)[1]
+        body = step.split('\n      - name:', 1)[0]
+        self.assertIn('GITHUB_TOKEN: ${{ github.token }}', body)
+        self.assertNotIn('secrets.', body)
+
+    def test_compat_scopes_token_to_baseline_resolution_and_strips_it_from_servers(self) -> None:
+        source = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / 'scripts/userspace'
+            scripts.mkdir(parents=True)
+            shutil.copy(source / 'resolve_baseline.py', scripts)
+            prefix = (source / 'compat.sh').read_text().split('assets=', 1)[0]
+            (scripts / 'compat.sh').write_text(prefix)
+            (scripts / 'test_stub.py').write_text(
+                'import unittest\n\n\nclass Stub(unittest.TestCase):\n'
+                '    def test_runs(self):\n        pass\n'
+            )
+            (scripts / 'capture.py').write_text(
+                "import json, os, pathlib, sys\n"
+                "target = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])\n"
+                "target.write_text('{}')\n"
+                "(target.parent / 'capture-env.json').write_text(json.dumps({\n"
+                "    'GITHUB_TOKEN': os.environ.get('GITHUB_TOKEN'),\n"
+                "    'GH_TOKEN': os.environ.get('GH_TOKEN'),\n"
+                "    'baseline_github_token': os.environ.get('baseline_github_token'),\n"
+                "}))\n"
+            )
+            (scripts / 'upgrade.py').write_text(
+                "import json, os, pathlib, sys\n"
+                "out = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])\n"
+                "out.mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'upgrade-env.json').write_text(json.dumps({\n"
+                "    'GITHUB_TOKEN': os.environ.get('GITHUB_TOKEN'),\n"
+                "    'GH_TOKEN': os.environ.get('GH_TOKEN'),\n"
+                "    'baseline_github_token': os.environ.get('baseline_github_token'),\n"
+                "}))\n"
+            )
+            (root / 'scripts/check-migrations.sh').write_text('exit 0\n')
+            (root / 'RELEASE-VERSION').write_text('1.0.0\n')
+            out = root / 'out'
+            out.mkdir()
+            (root / 'sitecustomize.py').write_text(
+                f'''
+import io, json, pathlib, urllib.error, urllib.request
+def urlopen(request, timeout):
+    pathlib.Path({str(out / "api-auth.txt")!r}).write_text(request.get_header('Authorization') or '')
+    raise urllib.error.HTTPError(request.full_url, 404, 'not published', {{}}, None)
+urllib.request.urlopen = urlopen
+'''
+            )
+            for args in (
+                ['init', '-q'],
+                ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'tree'],
+            ):
+                subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, timeout=10)
+            result = subprocess.run(
+                ['bash', str(scripts / 'compat.sh'), '/bin/true'],
+                cwd=root, capture_output=True, text=True, timeout=60,
+                env={
+                    **os.environ,
+                    'GITHUB_TOKEN': 'ghs_scoped_for_baseline_only',
+                    'GH_TOKEN': 'gho_secondary_must_not_leak',
+                    'USERSPACE_OUT': str(out),
+                    'PYTHONPATH': str(root),
+                    'GITHUB_REF': 'refs/heads/main',
+                    'BASH_FUNC_go%%': '() { return 0; }',
+                    'BASH_FUNC_pg_dump%%': '() { echo "pg_dump (PostgreSQL) 16.4"; }',
+                    'BASH_FUNC_pg_restore%%': '() { echo "pg_restore (PostgreSQL) 16.4"; }',
+                    'BASH_FUNC_psql%%': '() { echo "psql (PostgreSQL) 16.4"; }',
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((out / 'api-auth.txt').read_text(), 'Bearer ghs_scoped_for_baseline_only')
+            want_clean = {'GITHUB_TOKEN': None, 'GH_TOKEN': None, 'baseline_github_token': None}
+            self.assertEqual(json.loads((out / 'capture-env.json').read_text()), want_clean)
+            for engine in ('sqlite', 'postgres'):
+                self.assertEqual(json.loads((out / engine / 'upgrade-env.json').read_text()), want_clean)

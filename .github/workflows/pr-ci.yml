@@ -1238,6 +1238,7 @@ jobs:
       - name: preserve published contracts and upgrade both stores
         timeout-minutes: 52
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           USERSPACE_POSTGRES_DSN: postgres://postgres:userspace-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: bash scripts/userspace/compat.sh "$USERSPACE_OUT/candidate-bin/olivares"
       - name: remove the published source worktree
