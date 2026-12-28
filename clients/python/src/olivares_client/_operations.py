@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "c8a1cb510da9b88a5469ee61a5ed444a9385fe90dc134726b89d1651a33e05cb"
+SPEC_HASH = "6efa9079166660413cd016b5e60cb8c0c0e3f363f8de37426f938a6384ba715d"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -1564,6 +1564,13 @@ class OperationsMixin:
         """
         return self._do("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/lines", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/activity/agents/" + quote(str(agent), safe="") + "/lines", query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_runs_by_ref_activity_agents_by_agent_stream(self, ref, agent, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream — Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+
+        Stability: stable.
+        """
+        return self._do_raw("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/activity/agents/" + quote(str(agent), safe="") + "/stream", query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_runs_by_ref_activity_calls_by_call(self, ref, call, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/runs/{ref}/activity/calls/{call} — Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.
 
@@ -1948,6 +1955,13 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("POST", "/v1/m/sessions/runs/{ref}/stop", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/stop", body=body, query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_runs_by_ref_switch(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/runs/{ref}/switch — Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/runs/{ref}/switch", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/switch", body=body, query=query, headers=headers, tenant=tenant)
 
     def post_v1_m_sessions_runs_by_ref_tasks_by_task_stop(self, ref, task, *, tenant=None, headers=None, **query):
         """POST /v1/m/sessions/runs/{ref}/tasks/{task}/stop — Stops one background task of a live session and answers with the session, which stays running (stopRunTask).

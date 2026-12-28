@@ -146,7 +146,7 @@ menschliche Übersetzung. Die redaktionelle Anleitung darum ist lokalisiert.
 
 ## Complete command reference
 
-This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 450 command nodes: the root command and 449 subcommands, of which 81 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2408 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
+This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 451 command nodes: the root command and 450 subcommands, of which 81 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2418 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
 
 Nothing here is a stability promise: see [Stability](#stability) below for what may still change.
 
@@ -185,7 +185,7 @@ Command groups declare further flags that their own subcommands inherit. A flag 
 
 ### Command index
 
-All 450 commands, in alphabetical order.
+All 451 commands, in alphabetical order.
 
 | Command | Summary |
 |---|---|
@@ -568,6 +568,7 @@ All 450 commands, in alphabetical order.
 | [`olivares session show`](#command-olivares-session-show) | Show one session |
 | [`olivares session snooze`](#command-olivares-session-snooze) | Hide a session from your list until a moment |
 | [`olivares session start`](#command-olivares-session-start) | Start an agent session in a folder, optionally with a first prompt |
+| [`olivares session status`](#command-olivares-session-status) | Report a one-line status and optional phase from inside this session |
 | [`olivares session stop`](#command-olivares-session-stop) | Stop a session |
 | [`olivares session title`](#command-olivares-session-title) | Make a session's title from its first message |
 | [`olivares session unpin`](#command-olivares-session-unpin) | Unpin a session |
@@ -6904,6 +6905,27 @@ olivares session start [folder] [prompt]
 | `--wait` | `bool` | `false` | wait for the turn or session to finish; return a pipeline outcome and stop a completed run |
 | `--worktree` | `bool` | `false` | work in a git worktree of its own, on a new branch (the folder must be a git repository's top folder) |
 | `--worktree-from` | `string` | none | start the worktree at this commit id or local branch instead of the current commit (implies --worktree) |
+
+#### Command: olivares session status
+
+Report a one-line status and optional phase from inside this session
+
+```
+olivares session status <line>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--endpoint` | `string` | none | explicit /session/mcp URL (default derived from $OLIVARES_HOOK_PEP_URL) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--phase` | `string` | none | optional single-word phase (&lt;= 24 letters, digits, '-' or '_') |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
 #### Command: olivares session stop
 
