@@ -35,6 +35,16 @@ type drRestoreFolderOpts struct {
 }
 
 func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error) {
+	// Named last, after every other line, also of a restore that fails with the folder in place
+	// (dr_restore_source.go).
+	var owners restoredOwners
+	var restored dr.TreeRestoreReport
+	defer func() {
+		if line := owners.taken(restored); line != "" {
+			drNote(cmd, line)
+		}
+	}()
+
 	// Refuse full-estate / database-only flags before reading or decrypting the bundle.
 	if opts.inPlace {
 		return exitcode.New(exitcode.Usage, fmt.Errorf("--folder cannot be combined with --in-place (single-folder restore always stages and swaps atomically without touching the store)"))
@@ -123,6 +133,18 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 		return err
 	}
 
+	// The account the folder's files go to where the engine owned them when the backup was taken
+	// (dr_restore_source.go), read without touching the data directory.
+	uid, gid, ok, err := dataowner.AccountOf(opts.sf.dataDir)
+	if err != nil {
+		return fmt.Errorf("%w; nothing was written", err)
+	}
+	targets := []dr.TreeTarget{target}
+	if owners, err = giveRestoredTrees(cipher, work, m, opts.sf.dataDir, targets, uid, gid, ok); err != nil {
+		return err
+	}
+	target = targets[0]
+
 	// Only engage dataowner handover when the folder lives inside dataDir; never touch
 	// dataDir when restoring an external folder or under --files-root.
 	var handover *dataowner.Handover
@@ -132,9 +154,6 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 			return err
 		}
 		defer func() { err = handover.Finish(func(line string) { drNote(cmd, line) }, err) }()
-		if uid, gid, ok := handover.Account(); ok {
-			target.Account = &dr.TreeAccount{UID: uid, GID: gid}
-		}
 	}
 
 	var restoredDest string
@@ -146,6 +165,7 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 
 	ts := time.Now().UTC().Format("20060102-150405")
 	res, err := dr.RestoreSingleFolderAtomic(cipher, work, target, ts)
+	restored = res.Report
 	if err != nil {
 		return err
 	}
@@ -155,6 +175,9 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 	restoredDest = res.Dest
 
 	fmt.Fprintf(cmd.OutOrStdout(), "restored folder %s (%d files, %d bytes) into %s\n", res.Tree.Name, res.Report.Files, res.Report.Bytes, res.Dest)
+	if line := owners.note(res.Report); line != "" {
+		drNote(cmd, line)
+	}
 	if res.BackupPath != "" {
 		drNote(cmd, fmt.Sprintf("previous folder preserved at %s (remove once verified)", res.BackupPath))
 	}

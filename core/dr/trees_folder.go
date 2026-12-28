@@ -263,6 +263,8 @@ func RestoreSingleFolderAtomic(c *KeyCipher, work string, tg TreeTarget, ts stri
 		Dest:    stagedDir,
 		Real:    filepath.Join(above.Dests[0].Real, staged),
 		Account: tg.Account,
+		Source:  tg.Source,
+		Final:   tg.Dest,
 	}
 	rep, err := RestoreTree(c, work, stagedTarget)
 	if err != nil {

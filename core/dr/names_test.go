@@ -140,6 +140,7 @@ func TestPathTextKeepsEveryByte(t *testing.T) {
 	}
 
 	rep := TreeRestoreReport{RootOwned: slices.Clone(paths), Wrote: slices.Clone(paths), Kept: slices.Clone(paths), LinksLeft: slices.Clone(paths),
+		OwnerTakenAt: slices.Clone(paths), OwnerMappedAt: "/srv/d\xe9",
 		DirModes: []TreeDirMode{{Path: "/srv/d\xe9", Mode: 0o700}}, Dests: []TreeDest{{Dest: "/srv/d\xe9", Real: "/disk/d\xe9"}}}
 	text, err := rep.MapPaths(func(p string) (string, error) { return PathText(p), nil })
 	if err != nil {
@@ -160,7 +161,8 @@ func TestPathTextKeepsEveryByte(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(read.RootOwned, paths) || !slices.Equal(read.Wrote, paths) || !slices.Equal(read.Kept, paths) || !slices.Equal(read.DirModes, rep.DirModes) ||
-		!slices.Equal(read.LinksLeft, paths) || !slices.Equal(read.Dests, rep.Dests) {
+		!slices.Equal(read.LinksLeft, paths) || !slices.Equal(read.Dests, rep.Dests) ||
+		!slices.Equal(read.OwnerTakenAt, paths) || read.OwnerMappedAt != rep.OwnerMappedAt {
 		t.Errorf("the report comes back as %+v", read)
 	}
 	if _, err := (TreeRestoreReport{Kept: []string{pathBytes + "not base64"}}).MapPaths(ParsePathText); err == nil {

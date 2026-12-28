@@ -292,10 +292,19 @@ démarre sur les fichiers restaurés sans rien de plus à faire. Ce qui apparten
 restent à côté des fichiers restaurés sous le nom `*.pre-restore-*` ; supprimez-les
 lorsque vous en êtes satisfait.
 
-Les dossiers enregistrés hors du répertoire de données font exception : leurs fichiers
-gardent les numéros de propriétaire et de groupe qu'ils avaient sur le premier serveur. Si
-`olivares` a un autre numéro sur ce serveur, le service ne peut pas ouvrir un tel dossier et
-répond `workspace root is not a directory on this node`. Cela arrive quand le premier serveur a
+Dans les dossiers enregistrés hors du répertoire de données, les fichiers qui appartenaient à
+`olivares` sur le premier serveur passent à `olivares` sur celui-ci, quel que soit son numéro
+ici, de même que les entrées d'ACL qui le nommaient. La restauration affiche combien de
+fichiers et de dossiers elle a changés, avec un exemple. Les fichiers des autres comptes
+gardent leurs numéros. Quand l'un de ces numéros est celui d'`olivares` sur ce serveur, les
+dernières lignes de la restauration le signalent et nomment jusqu'à cinq de ces fichiers :
+vérifiez à qui ils appartiennent.
+
+Une restauration faite avec une version antérieure ne le fait pas : les fichiers de ces
+dossiers gardent les numéros de propriétaire et de groupe qu'ils avaient sur le premier
+serveur. Si `olivares` a un autre numéro sur ce serveur, le service ne peut pas ouvrir un tel
+dossier et répond qu'il n'a pas la permission de l'ouvrir. Une version antérieure répond
+`workspace root is not a directory on this node`. Cela arrive quand le premier serveur a
 été installé avec la 1.0.0<!-- release-fixed --> ou la 1.0.1<!-- release-fixed --> et celui-ci avec
 une version ultérieure, ou quand le compte a reçu un autre numéro pour toute autre raison.
 Après la restauration, comparez les numéros, avec le chemin de votre dossier :

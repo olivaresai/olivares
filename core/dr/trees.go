@@ -866,6 +866,14 @@ type TreeTarget struct {
 	// own top directory, which the engine made where the backup was taken, takes the
 	// account's ids; any other id is restored as recorded.
 	Account *TreeAccount `json:"account,omitempty"`
+	// Source, when set beside Account, is the engine's account where the backup was taken
+	// (SourceAccount), and takes the place of the ids of the tree's top directory: a
+	// registered folder's own top directory may be a person's, so it does not say what the
+	// engine owned.
+	Source *TreeAccount `json:"source,omitempty"`
+	// Final, when set, is where the caller moves the tree once it is restored in Dest: the
+	// report names the owners of its entries there.
+	Final string `json:"final,omitempty"`
 	// Keep, when set, is the suffix an entry the restore replaces is renamed with (KeptPath)
 	// instead of being removed, so a restore that stops part way can put it back
 	// (UndoTreeRestore) and one that completes removes it (CommitTreeRestore).
@@ -873,6 +881,8 @@ type TreeTarget struct {
 	// restored holds what the earlier trees of the same restore wrote (RestoreTreesWith): one
 	// registered folder may be inside another, and what the restore finds there is then its own.
 	restored map[string]bool
+	// taken holds, for the same reason, what the report of the restore already counts in OwnerTaken.
+	taken map[string]bool
 }
 
 // keepOf is the suffix the entry at target is set aside with: none, so it is removed, when an earlier
@@ -890,28 +900,47 @@ type TreeAccount struct {
 	GID int `json:"gid"`
 }
 
-// owner is the owner and group hdr's entry is restored with, top being the header of
-// the tree's own top directory (nil until it is read).
+// engine is the account whose entries the restore gives to tg.Account, top being the header
+// of the tree's own top directory (nil until it is read). An id the restore gives nothing of
+// is UnknownID. With Source, no number is taken from root or given to it: a registered folder
+// may hold files of root's that the engine never owned.
+func (tg TreeTarget) engine(top *tar.Header) TreeAccount {
+	switch {
+	case tg.Account != nil && tg.Source != nil:
+		from := *tg.Source
+		if from.UID == 0 || tg.Account.UID == 0 {
+			from.UID = UnknownID
+		}
+		if from.GID == 0 || tg.Account.GID == 0 {
+			from.GID = UnknownID
+		}
+		return from
+	case tg.Account != nil && top != nil:
+		return TreeAccount{UID: top.Uid, GID: top.Gid}
+	}
+	return TreeAccount{UID: UnknownID, GID: UnknownID}
+}
+
+// owner is the owner and group hdr's entry is restored with.
 func (tg TreeTarget) owner(top, hdr *tar.Header) (uid, gid int) {
 	uid, gid = hdr.Uid, hdr.Gid
-	if tg.Account == nil || top == nil {
-		return uid, gid
-	}
-	if hdr.Uid == top.Uid {
+	from := tg.engine(top)
+	if from.UID != UnknownID && hdr.Uid == from.UID {
 		uid = tg.Account.UID
 	}
-	if hdr.Gid == top.Gid {
+	if from.GID != UnknownID && hdr.Gid == from.GID {
 		gid = tg.Account.GID
 	}
 	return uid, gid
 }
 
 // The seams tests replace: whether this process sets owners, the change itself (of a link in
-// a folder held open, and by descriptor), and how a backup makes an entry's header.
+// a folder held open, and by descriptor), the change of an ACL, and how a backup makes an entry's header.
 var (
 	treeRestoreAsRoot  = func() bool { return os.Geteuid() == 0 }
 	treeLchown         = heldDir.chownLink
 	treeFchown         = chownHandle
+	treeWriteACL       = writeACL
 	treeFileInfoHeader = tar.FileInfoHeader
 )
 
@@ -1045,6 +1074,18 @@ type TreeRestoreReport struct {
 	// restored (the restoring user is not root, or the filesystem has no ACLs).
 	OwnerSkipped int `json:"owner_skipped"`
 	ACLSkipped   int `json:"acl_skipped"`
+	// Of the entries of the trees restored with TreeTarget.Source: OwnerMapped were the engine's
+	// account's where the backup was taken (their owner or their group) and were given to
+	// TreeTarget.Account, OwnerMappedAt the first; OwnerKept have an owner or a group of
+	// another account, and keep its number. Neither counts an entry that was there already with
+	// the owner and group the restore gives it. OwnerTaken are those another account's number
+	// gives to TreeTarget.Account, as their owner, their group or a name in their ACL, with the
+	// folders made above the trees, and on every run; OwnerTakenAt the first maxOwnerPaths.
+	OwnerMapped   int      `json:"owner_mapped,omitempty"`
+	OwnerMappedAt string   `json:"owner_mapped_at,omitempty"`
+	OwnerKept     int      `json:"owner_kept,omitempty"`
+	OwnerTaken    int      `json:"owner_taken,omitempty"`
+	OwnerTakenAt  []string `json:"owner_taken_at,omitempty"`
 	// RootOwned lists the entries restored with root as their owner because the
 	// backup recorded root, so a caller that gives what root wrote to another account
 	// leaves them root's.
@@ -1067,16 +1108,21 @@ type TreeRestoreReport struct {
 	DirModes []TreeDirMode `json:"dir_modes,omitempty"`
 }
 
-// MapPaths is r with f applied to every path in it that an undo or a change of owner goes by, and to the
-// links it left: PathText where the report travels as JSON, and ParsePathText where it arrives.
+// MapPaths is r with f applied to every path in it that an undo or a change of owner goes by, to the
+// links it left and to the entries whose owner it names: PathText where the report travels as JSON, and ParsePathText where it arrives.
 func (r TreeRestoreReport) MapPaths(f func(string) (string, error)) (TreeRestoreReport, error) {
 	var err error
-	for _, list := range []*[]string{&r.RootOwned, &r.LinksLeft, &r.Wrote, &r.Kept} {
+	for _, list := range []*[]string{&r.RootOwned, &r.LinksLeft, &r.Wrote, &r.Kept, &r.OwnerTakenAt} {
 		*list = slices.Clone(*list)
 		for i := range *list {
 			if (*list)[i], err = f((*list)[i]); err != nil {
 				return r, err
 			}
+		}
+	}
+	if r.OwnerMappedAt != "" {
+		if r.OwnerMappedAt, err = f(r.OwnerMappedAt); err != nil {
+			return r, err
 		}
 	}
 	r.DirModes = slices.Clone(r.DirModes)
@@ -1109,13 +1155,16 @@ const treeDirModeBits = fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSti
 // TreeParentMade is a folder a restore made above a tree: the mode it gave it; whether that
 // mode is the one the backup found it with (else the default 0755), and, if not, whether the
 // bundle recorded it for another place (the tree went elsewhere); and whether the restore gave
-// it the owner the backup found it with (only a restore that runs as root can).
+// it the owner the backup found it with (only a restore that runs as root can), or, where that
+// was the engine's account there, the engine's here.
 type TreeParentMade struct {
 	Path       string `json:"path"`
 	Mode       uint32 `json:"mode"`
 	AsRecorded bool   `json:"as_recorded"`
 	Elsewhere  bool   `json:"elsewhere,omitempty"`
 	OwnerGiven bool   `json:"owner_given,omitempty"`
+	// OwnerMapped is set with OwnerGiven when the owner or group given has another number here.
+	OwnerMapped bool `json:"owner_mapped,omitempty"`
 }
 
 func (r *TreeRestoreReport) add(o TreeRestoreReport) {
@@ -1123,6 +1172,13 @@ func (r *TreeRestoreReport) add(o TreeRestoreReport) {
 	r.Bytes += o.Bytes
 	r.OwnerSkipped += o.OwnerSkipped
 	r.ACLSkipped += o.ACLSkipped
+	r.OwnerMapped += o.OwnerMapped
+	r.OwnerKept += o.OwnerKept
+	r.OwnerTaken += o.OwnerTaken
+	if r.OwnerMappedAt == "" {
+		r.OwnerMappedAt = o.OwnerMappedAt
+	}
+	r.OwnerTakenAt = append(r.OwnerTakenAt, o.OwnerTakenAt[:min(len(o.OwnerTakenAt), maxOwnerPaths-len(r.OwnerTakenAt))]...)
 	r.RootOwned = append(r.RootOwned, o.RootOwned...)
 	r.ParentsMade = append(r.ParentsMade, o.ParentsMade...)
 	r.ParentsSkipped = append(r.ParentsSkipped, o.ParentsSkipped...)
@@ -1328,9 +1384,9 @@ func RestoreTreesWith(c *KeyCipher, work string, targets []TreeTarget, unpack Tr
 		unpack = RestoreTree
 	}
 	var rep TreeRestoreReport
-	restored := map[string]bool{}
+	restored, taken := map[string]bool{}, map[string]bool{}
 	for _, tg := range targets {
-		tg.restored = restored
+		tg.restored, tg.taken = restored, taken
 		one, err := unpack(c, work, tg)
 		rep.add(one)
 		for _, p := range one.Wrote {
@@ -1379,9 +1435,18 @@ func RestoreTreeFrom(c *KeyCipher, sealed io.Reader, tg TreeTarget) (TreeRestore
 	return rep, err
 }
 
-type dirMeta struct {
-	name string // in the tree
+// treeEntry is one entry of a tree being restored: where it goes, its header, and the owner
+// and group of what lay there before (TreeTarget.ownerBefore).
+type treeEntry struct {
+	path string
 	hdr  *tar.Header
+	was  *TreeAccount
+}
+
+// dirMeta is a folder of the tree, whose metadata is set last (applyTreeDirMeta).
+type dirMeta struct {
+	treeEntry
+	name string // in the tree
 }
 
 func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreReport) error {
@@ -1399,6 +1464,7 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 		name := recordedName(f.Path)
 		want[name] = append(want[name], f)
 	}
+	topWas := tg.ownerBefore(tg.Dest)
 	dest, made, err := holdTreeWay(tg.Dest, tg.Real, rep)
 	if err != nil {
 		return err
@@ -1431,6 +1497,10 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 				return err
 			}
 		}
+		e := treeEntry{path: target, hdr: hdr, was: topWas}
+		if name != "." {
+			e.was = tg.ownerBefore(target)
+		}
 		if !dest.still() {
 			return treeReplacedError(tg.Dest)
 		}
@@ -1458,14 +1528,13 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 			if name == "." {
 				top = hdr
 			}
-			dirs = append(dirs, dirMeta{name, hdr})
+			dirs = append(dirs, dirMeta{e, name})
 		case tar.TypeReg:
 			recorded := recordedName(name)
 			if len(want[recorded]) == 0 {
 				return fmt.Errorf("the tar holds %q, which the manifest does not list", name)
 			}
-			uid, gid := tg.owner(top, hdr)
-			is, err := restoreTreeFile(tr, dir, base, tg, hdr, uid, gid, want[recorded], rep)
+			is, err := restoreTreeFile(tr, dir, base, e, tg, top, want[recorded], rep)
 			if err != nil {
 				return err
 			}
@@ -1482,8 +1551,7 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 				return err
 			}
 			rep.Wrote = append(rep.Wrote, target)
-			uid, gid := tg.owner(top, hdr)
-			giveTreeOwner(target, uid, gid, func() error { return treeLchown(dir, base, uid, gid) }, rep)
+			giveTreeOwner(e, tg, top, func(uid, gid int) error { return treeLchown(dir, base, uid, gid) }, rep)
 		default:
 			return fmt.Errorf("entry %q has unsupported type %q", hdr.Name, string(hdr.Typeflag))
 		}
@@ -1501,8 +1569,7 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 		return treeReplacedError(tg.Dest)
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
-		uid, gid := tg.owner(top, dirs[i].hdr)
-		if err := applyTreeDirMeta(dest, dirs[i], uid, gid, rep); err != nil {
+		if err := applyTreeDirMeta(dest, dirs[i], tg, top, rep); err != nil {
 			return err
 		}
 	}
@@ -1572,21 +1639,25 @@ func giveTreeParents(tg TreeTarget, top *tar.Header, made []madeTreeDir, rep *Tr
 		if err := m.f.Chmod(mode); err != nil {
 			return fmt.Errorf("give %s, a folder the restore made above %s, mode %#o: %w", m.path, tg.Dest, mode.Perm(), err)
 		}
-		ownerGiven := false
+		ownerGiven, ownerMapped := false, false
 		if ok && treeRestoreAsRoot() {
-			uid, gid := tg.owner(top, &tar.Header{Uid: d.UID, Gid: d.GID})
+			hdr := &tar.Header{Uid: d.UID, Gid: d.GID}
+			uid, gid := tg.owner(top, hdr)
 			if err := treeFchown(m.f, uid, gid); err != nil {
 				rep.OwnerSkipped++
 				rep.ParentsSkipped = append(rep.ParentsSkipped, fmt.Sprintf("%s: its owner could not be set (%v)", m.path, err))
 			} else {
-				ownerGiven = true
+				ownerGiven, ownerMapped = true, uid != d.UID || gid != d.GID
+				if tg.takesOwner(hdr) {
+					rep.noteTaken(tg, m.path)
+				}
 			}
 		}
 		bits := uint32(mode.Perm())
 		if mode&fs.ModeSticky != 0 {
 			bits |= 0o1000
 		}
-		rep.ParentsMade = append([]TreeParentMade{{Path: m.path, Mode: bits, AsRecorded: ok, OwnerGiven: ownerGiven,
+		rep.ParentsMade = append([]TreeParentMade{{Path: m.path, Mode: bits, AsRecorded: ok, OwnerGiven: ownerGiven, OwnerMapped: ownerMapped,
 			Elsewhere: !ok && tg.Dest != tg.Tree.Path && len(tg.Tree.Parents) > 0}}, rep.ParentsMade...)
 		given = append(given, m.path)
 	}
@@ -1641,8 +1712,8 @@ func isSQLiteFile(in heldDir, name string) (bool, error) {
 	return string(head) == sqliteMagic, nil
 }
 
-// restoreTreeFile writes the next file of tr as name in the folder in. When it is a SQLite database, the
-// files SQLite kept beside the replaced one (SQLiteSides) go too, but for those this restore wrote: the
+// restoreTreeFile writes the next file of tr, the entry e, as name in the folder in. When it is a SQLite
+// database, the files SQLite kept beside the replaced one (SQLiteSides) go too, but for those this restore wrote: the
 // next program that opened the restored database would replay such a log into it, with no error. They
 // are cleared as the replaced file is, and first: a restore that is killed never leaves the restored
 // database beside them, also when the tree brings a log of its own, which comes after its database. What
@@ -1656,7 +1727,7 @@ func isSQLiteFile(in heldDir, name string) (bool, error) {
 //
 // want are the manifest's files of that name; restoreTreeFile returns the place of the one it wrote,
 // which their size and digest tell.
-func restoreTreeFile(tr io.Reader, in heldDir, name string, tg TreeTarget, hdr *tar.Header, uid, gid int, want []TreeFile, rep *TreeRestoreReport) (int, error) {
+func restoreTreeFile(tr io.Reader, in heldDir, name string, e treeEntry, tg TreeTarget, top *tar.Header, want []TreeFile, rep *TreeRestoreReport) (int, error) {
 	target := in.at(name)
 	if there, err := in.lstat(name); err == nil && there.Mode.IsDir() {
 		return 0, fmt.Errorf("%s is a directory and the backup holds a file there", target)
@@ -1712,11 +1783,11 @@ func restoreTreeFile(tr io.Reader, in heldDir, name string, tg TreeTarget, hdr *
 	sum := hex.EncodeToString(h.Sum(nil))
 	is := slices.IndexFunc(want, func(f TreeFile) bool { return f.SizeBytes == n && f.SHA256 == sum })
 	if err == nil && is < 0 {
-		err = fmt.Errorf("%q does not match its manifest digest", hdr.Name)
+		err = fmt.Errorf("%q does not match its manifest digest", e.hdr.Name)
 	}
 	if err == nil {
 		// Through the handle that wrote it: another file may have its name by now.
-		applyTreeMeta(f, target, hdr, uid, gid, rep)
+		applyTreeMeta(f, e, tg, top, rep)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -1753,30 +1824,41 @@ func treeReplacedError(dir string) error {
 	return fmt.Errorf("%s was replaced by something else while the restore ran", dir)
 }
 
-// applyTreeMeta sets the owner (uid and gid, TreeTarget.owner), mode, ACLs and times of f, the file or
-// the folder that the restore wrote at target.
+// applyTreeMeta sets the owner (TreeTarget.owner), mode, ACLs (TreeTarget.acl) and times of f, the file or
+// the folder that the restore wrote for e.
 // Setuid and setgid bits are never restored. An owner or ACL the restoring user
 // cannot set is counted, not fatal.
-func applyTreeMeta(f *os.File, target string, hdr *tar.Header, uid, gid int, rep *TreeRestoreReport) {
-	giveTreeOwner(target, uid, gid, func() error { return treeFchown(f, uid, gid) }, rep)
-	_ = treeFchmod(f, fs.FileMode(hdr.Mode).Perm())
-	for k, v := range hdr.PAXRecords {
+func applyTreeMeta(f *os.File, e treeEntry, tg TreeTarget, top *tar.Header, rep *TreeRestoreReport) {
+	giveTreeOwner(e, tg, top, func(uid, gid int) error { return treeFchown(f, uid, gid) }, rep)
+	taken := false
+	_ = treeFchmod(f, fs.FileMode(e.hdr.Mode).Perm())
+	for k, v := range e.hdr.PAXRecords {
 		if attr, ok := strings.CutPrefix(k, aclRecordPrefix); ok {
-			if err := writeACL(f, attr, []byte(v)); err != nil {
+			value, names := tg.acl(top, []byte(v))
+			if err := treeWriteACL(f, attr, value); err != nil {
 				rep.ACLSkipped++
+			} else if names {
+				taken = true
 			}
 		}
 	}
-	_ = treeFtimes(f, hdr.ModTime)
+	if taken && !tg.takesOwner(e.hdr) {
+		rep.noteTaken(tg, e.path)
+	}
+	_ = treeFtimes(f, e.hdr.ModTime)
 }
 
-// giveTreeOwner gives the entry at target its owner with chown, when this process is root.
-func giveTreeOwner(target string, uid, gid int, chown func() error, rep *TreeRestoreReport) {
+// giveTreeOwner gives e its owner with chown, when this process is root.
+func giveTreeOwner(e treeEntry, tg TreeTarget, top *tar.Header, chown func(uid, gid int) error, rep *TreeRestoreReport) {
+	uid, gid := tg.owner(top, e.hdr)
 	if treeRestoreAsRoot() {
-		if err := chown(); err != nil {
+		if err := chown(uid, gid); err != nil {
 			rep.OwnerSkipped++
-		} else if uid == 0 {
-			rep.RootOwned = append(rep.RootOwned, target)
+		} else {
+			if uid == 0 {
+				rep.RootOwned = append(rep.RootOwned, tg.final(e.path))
+			}
+			rep.countOwner(tg, e, uid, gid)
 		}
 	} else if uid != os.Geteuid() || gid != os.Getegid() {
 		rep.OwnerSkipped++
@@ -1786,19 +1868,18 @@ func giveTreeOwner(target string, uid, gid int, chown func() error, rep *TreeRes
 // applyTreeDirMeta is applyTreeMeta for d, a folder of the tree in dest. The folders get theirs last, once
 // all their files are in place: whoever may write there has had the whole restore to put a link in the
 // place of one.
-func applyTreeDirMeta(dest heldDir, d dirMeta, uid, gid int, rep *TreeRestoreReport) error {
-	target := filepath.Join(dest.path, filepath.FromSlash(d.name))
+func applyTreeDirMeta(dest heldDir, d dirMeta, tg TreeTarget, top *tar.Header, rep *TreeRestoreReport) error {
 	folder, err := dest.enter(d.name, nil)
 	if errors.Is(err, errNotPlainDir) {
-		return fmt.Errorf("%w: %w", treeReplacedError(target), err)
+		return fmt.Errorf("%w: %w", treeReplacedError(d.path), err)
 	} else if err != nil {
 		// It is not there any more.
-		giveTreeOwner(target, uid, gid, func() error { return err }, rep)
+		giveTreeOwner(d.treeEntry, tg, top, func(int, int) error { return err }, rep)
 		return nil
 	}
 	defer folder.close()
 	f, done := folder.forMeta()
 	defer done()
-	applyTreeMeta(f, target, d.hdr, uid, gid, rep)
+	applyTreeMeta(f, d.treeEntry, tg, top, rep)
 	return nil
 }

@@ -160,13 +160,23 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   cannot look inside, or an object holding a value it masks) is named in `not_included` with
   that reason: after a restore, the session cannot be reverted to that turn. The engine keeps
   each checkpoint's objects loose, so only a repository someone packed by hand loses its pack.
-  **On another server, look at the owner numbers of the registered folders outside the
-  data directory.** Inside it the restore gives the service account's files to this
-  host's `olivares`; outside it they keep the numbers of the backup's host. Debian 13
+  **On another server, a restore run as root gives the service account's files to this
+  host's `olivares`**, inside the data directory and in the registered folders outside it,
+  with the ACL entries that named the account. It takes the account's numbers from the
+  bundle, never from a name on this host, and says how many entries it changed, with one
+  example. Files of any other account keep their number. When that number is this host's
+  `olivares`, as the owner, the group or a name in the ACL, the last lines of the restore
+  warn of it, with the count and up to five paths: find out whose they are and give them
+  back. When the bundle does not show the account's numbers, the files keep the recorded
+  ones and the restore says so. A second run of the same restore changes no owner, and
+  warns again while a file is still so.
+  **A restore run with an earlier version leaves the numbers of the backup's host on the
+  registered folders outside the data directory.** Debian 13
   package 1.0.0<!-- release-fixed --> gave the account 999:989 and 1.0.3<!-- release-fixed --> gives 987:987, so a
   server first installed with 1.0.0<!-- release-fixed --> or 1.0.1<!-- release-fixed -->, and any
   host whose account has another number, meets it: the folder's files are there and the
-  service answers `workspace root is not a directory on this node`. With the
+  service answers that it has no permission to open the folder (an earlier version,
+  `workspace root is not a directory on this node`). With the
   service stopped, compare and then give away only what carries the old numbers (here
   999 and 989), once for each such folder:
 

@@ -369,6 +369,23 @@ func (h *Handover) Account() (uid, gid int, ok bool) {
 	return h.uid, h.gid, true
 }
 
+// AccountOf is the account a Handover of dataDir would give entries to, for a command that writes
+// outside it and leaves it as it is; ok is false when this run gives nothing away. A link at dataDir
+// is followed: the account is the one of the directory it leads to.
+func AccountOf(dataDir string) (uid, gid int, ok bool, err error) {
+	if !host.AsRoot() {
+		return 0, 0, false, nil
+	}
+	dir, err := filepath.EvalSymlinks(dataDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("read the account that owns the data directory: %w", err)
+	}
+	return decide(dir, "")
+}
+
 // Keep leaves root's the entries at paths, which the command made root's on purpose
 // (a restored tool that root installed where the backup was taken).
 func (h *Handover) Keep(paths ...string) {

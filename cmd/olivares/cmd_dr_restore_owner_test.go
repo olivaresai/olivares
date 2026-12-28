@@ -18,6 +18,7 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
+	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/secure"
 )
 
@@ -291,6 +292,52 @@ func TestDRRestoreAsRootGivesWhatItWritesWhereRootsOwnFilesWere(t *testing.T) {
 		})
 	}
 	runRealRootDRRestoreSubtest(t)
+	t.Run("what the restore says of the registered folders' owners", func(t *testing.T) {
+		old, here := dr.TreeAccount{UID: 999999, GID: 989989}, dr.TreeAccount{UID: 987, GID: 987}
+		unknown := dr.TreeAccount{UID: dr.UnknownID, GID: dr.UnknownID}
+		for name, c := range map[string]struct {
+			o         restoredOwners
+			rep       dr.TreeRestoreReport
+			says, not []string
+		}{
+			"the same numbers": {restoredOwners{here, here}, dr.TreeRestoreReport{OwnerMapped: 3, OwnerKept: 2}, nil, []string{"o"}},
+			"other numbers": {restoredOwners{old, here}, dr.TreeRestoreReport{OwnerMapped: 3, OwnerMappedAt: "/srv/a"},
+				[]string{"3 files and folders (for example /srv/a) belonged to the service account (999999:989989)", "belong to it here (987:987)"}, []string{"note:", "number was kept"}},
+			// Id 0 is an account that every machine has, whatever system runs the test.
+			"numbers of another account here": {restoredOwners{dr.TreeAccount{}, here}, dr.TreeRestoreReport{OwnerMapped: 1, OwnerMappedAt: "/srv/a"},
+				[]string{"uid 0 is the account ", "gid 0 is the group ", "the restore gave it none of the service account's files"}, nil},
+			"an account there with this account's number": {restoredOwners{old, here}, dr.TreeRestoreReport{OwnerMapped: 3, OwnerKept: 2, OwnerTaken: 7, OwnerTakenAt: []string{"/srv/a", "/srv/b"}},
+				[]string{"2 have another owner or group"}, []string{"WARNING"}},
+			"only another group": {restoredOwners{dr.TreeAccount{UID: 987, GID: 989989}, here}, dr.TreeRestoreReport{OwnerMapped: 1, OwnerMappedAt: "/srv/a"},
+				[]string{"belonged to the service account's group (989989)", "belong to it here (987)"}, []string{"987:", "uid 987"}},
+			"a group the backup does not show": {restoredOwners{dr.TreeAccount{UID: 999999, GID: dr.UnknownID}, here}, dr.TreeRestoreReport{OwnerMapped: 1, OwnerKept: 1, OwnerMappedAt: "/srv/a"},
+				[]string{"does not show the service account's group", "belonged to the service account (uid 999999)", "belong to it here (uid 987)"}, []string{"987:987", "?"}},
+			"an account in root's group": {restoredOwners{old, dr.TreeAccount{UID: 987}}, dr.TreeRestoreReport{OwnerMapped: 1, OwnerKept: 1, OwnerMappedAt: "/srv/a"},
+				[]string{"belonged to the service account (uid 999999)", "belong to it here (uid 987)"}, []string{"does not show", "987:0"}},
+			"a second run": {restoredOwners{old, here}, dr.TreeRestoreReport{}, nil, []string{"o"}},
+			"a second run of a bundle that does not say": {restoredOwners{unknown, here}, dr.TreeRestoreReport{}, nil, []string{"o"}},
+			"a bundle that does not say": {restoredOwners{unknown, here}, dr.TreeRestoreReport{OwnerKept: 4},
+				[]string{"does not show the service account's user and group", "keep the number it recorded"}, []string{"belonged to the service account"}},
+		} {
+			got := c.o.note(c.rep)
+			for _, want := range c.says {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s: %q does not say %q", name, got, want)
+				}
+			}
+			for _, not := range c.not {
+				if strings.Contains(got, not) {
+					t.Errorf("%s: %q must not say %q", name, got, not)
+				}
+			}
+		}
+		warning := restoredOwners{old, here}.taken(dr.TreeRestoreReport{OwnerTaken: 7, OwnerTakenAt: []string{"/srv/a", "/srv/b"}})
+		for _, want := range []string{"WARNING: 7 files and folders", "(987:987)", "sudo chown -h", "setfacl -x", "\n  /srv/a\n  /srv/b\n  and 5 more"} {
+			if !strings.Contains(warning, want) {
+				t.Errorf("the warning %q does not say %q", warning, want)
+			}
+		}
+	})
 }
 
 // TestDRRestoreAsAnotherAccountIsRefused: an account other than root cannot give
