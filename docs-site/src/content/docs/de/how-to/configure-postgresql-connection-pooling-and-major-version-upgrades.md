@@ -18,7 +18,7 @@ Olivares AI nutzt PostgreSQL für mandantenfähige Skalierung, Row-Level Securit
 - **Least-Privilege-Rollenmodell:**
   - `--dsn` (Anwendungsrolle, z. B. `olivares_app`): muss `NOSUPERUSER NOBYPASSRLS` besitzen. Die Engine verweigert den Start mit einer Superuser- oder `BYPASSRLS`-Rolle.
   - `--owner-dsn` (optionale Owner/App-Trennung, z. B. `olivares_owner`): muss `NOSUPERUSER NOBYPASSRLS` besitzen; hält das Tabelleneigentum und führt DDL-Migrationen aus.
-  - `--admin-dsn` (optionale mandantenübergreifende Admin-Rolle, z. B. `olivares_admin`): muss `NOSUPERUSER BYPASSRLS` besitzen; wird für DR-Backups, das Mandantenverzeichnis und mandantenübergreifende Aufgaben genutzt.
+  - `--admin-dsn` (mandantenübergreifende Admin-Rolle, z. B. `olivares_admin`; Olivares AI Community braucht sie oder die Mandanteninventar-Routine zum Starten): muss `NOSUPERUSER BYPASSRLS` besitzen; wird für DR-Backups, das Mandantenverzeichnis und mandantenübergreifende Aufgaben genutzt.
 - **Geheimnissichere DSN-Referenzen:** Übergeben Sie DSNs per `file:/etc/olivares/secrets/app.dsn` (`0600`) oder `env:DATABASE_URL`, niemals als Klartext-Zugangsdaten in Prozessargumenten.
 
 ## 1. PostgreSQL-Verbindungspools dimensionieren
@@ -29,7 +29,7 @@ Jeder Olivares-AI-Knoten öffnet mehr als nur den Anwendungspool. Dimensionieren
 | --- | --- | --- | --- |
 | Anwendungspool | `OLIVARES_DB_MAX_CONNS` (Standard `20`) | Bis zu `OLIVARES_DB_MAX_CONNS` | Mandantengebundene Lese- und Schreibzugriffe unter RLS |
 | HA-Leader-Lock | Dedizierte Keepalive-Sitzung | `1` dauerhafte Verbindung | Hält den sitzungsbasierten Advisory-Lock `olivares.leader.v1` |
-| Mandantenübergreifender Admin-Pool | `--admin-dsn` (optional) | Begrenzter Admin-Pool | Hintergrund-Mandanteninventar, DR-Dumps, mandantenübergreifende Jobs |
+| Mandantenübergreifender Admin-Pool | `--admin-dsn` | Begrenzter Admin-Pool | Hintergrund-Mandanteninventar, DR-Dumps, mandantenübergreifende Jobs |
 | DDL-/Migrationssitzung | `--owner-dsn` (oder `--dsn` im Einzelrollenmodus) | Temporär beim Start oder `migrate apply` | Führt Expand-Contract-Migrationen unter einem Advisory-Lock aus |
 | DR-Koordinationssperre | Dedizierte Einzelsitzung | Temporär während `olivares dr` | Serialisiert Backup-/Restore-Läufe ohne Konkurrenz zum Anwendungspool |
 

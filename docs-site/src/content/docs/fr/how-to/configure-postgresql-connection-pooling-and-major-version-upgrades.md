@@ -18,7 +18,7 @@ Olivares AI s'appuie sur PostgreSQL pour la montée en charge multitenant, la s�
 - **Modèle de rôles à moindre privilège :**
   - `--dsn` (rôle applicatif, ex. `olivares_app`) : doit être `NOSUPERUSER NOBYPASSRLS`. Le moteur refuse de démarrer avec un superutilisateur ou un rôle `BYPASSRLS`.
   - `--owner-dsn` (séparation optionnelle propriétaire/application, ex. `olivares_owner`) : doit être `NOSUPERUSER NOBYPASSRLS` ; possède les tables et exécute les migrations DDL.
-  - `--admin-dsn` (rôle administratif multitenant optionnel, ex. `olivares_admin`) : doit être `NOSUPERUSER BYPASSRLS` ; utilisé pour les sauvegardes DR, l'inventaire des locataires et les tâches multitenant.
+  - `--admin-dsn` (rôle administratif multitenant, ex. `olivares_admin` ; Olivares AI Community en a besoin, ou de la routine d'inventaire des locataires, pour démarrer) : doit être `NOSUPERUSER BYPASSRLS` ; utilisé pour les sauvegardes DR, l'inventaire des locataires et les tâches multitenant.
 - **Références DSN sécurisées :** Transmettez les DSN via `file:/etc/olivares/secrets/app.dsn` (`0600`) ou `env:DATABASE_URL`, jamais en clair dans les arguments de ligne de commande.
 
 ## 1. Dimensionner les pools de connexions PostgreSQL
@@ -29,7 +29,7 @@ Chaque nœud Olivares AI ouvre davantage que son seul pool applicatif. Dimension
 | --- | --- | --- | --- |
 | Pool applicatif | `OLIVARES_DB_MAX_CONNS` (défaut `20`) | Jusqu'à `OLIVARES_DB_MAX_CONNS` | Lectures et écritures d'exécution isolées par locataire sous RLS |
 | Verrou de leader HA | Session dédiée avec keepalive | `1` connexion persistante | Détient le verrou consultatif de session `olivares.leader.v1` |
-| Pool d'administration multitenant | `--admin-dsn` (optionnel) | Pool d'administration borné | Inventaire des locataires en arrière-plan, sauvegardes DR, tâches transverses |
+| Pool d'administration multitenant | `--admin-dsn` | Pool d'administration borné | Inventaire des locataires en arrière-plan, sauvegardes DR, tâches transverses |
 | Session DDL / migration | `--owner-dsn` (ou `--dsn` en mode rôle unique) | Transitoire au démarrage ou `migrate apply` | Exécute les migrations expand-contract sous verrou consultatif |
 | Verrou de coordination DR | Session unique dédiée | Transitoire pendant `olivares dr` | Sérialise sauvegardes et restaurations sans concurrencer le pool applicatif |
 

@@ -173,6 +173,7 @@ Or download the release `.rpm` directly (qualified by the release install gate o
 dependencies:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
@@ -238,6 +239,7 @@ the targeted policy, so the `.rpm` requires `olivares-selinux`, the product's po
 verify them ([Verifying a release](#verifying-a-release)) and install them together:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
@@ -287,6 +289,7 @@ Or download the release `.deb` directly (qualified by the release install gate o
 dependencies.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.deb" \
@@ -424,6 +427,7 @@ Run it: secure by default (TLS on, no default credentials, a one-time setup toke
 persistent data volume:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker pull docker.io/olivaresai/olivares:$tag &&
 img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&

@@ -17,7 +17,7 @@ Olivares AIは、マルチテナント拡張、行レベルセキュリティ（
 - **最小権限ロールモデル:**
   - `--dsn`（アプリケーションロール、例: `olivares_app`）: `NOSUPERUSER NOBYPASSRLS` が必須です。スーパーユーザーまたは `BYPASSRLS` ロールでは起動を拒否します。
   - `--owner-dsn`（任意のオーナー/アプリ分離、例: `olivares_owner`）: `NOSUPERUSER NOBYPASSRLS` が必須で、テーブル所有とDDLマイグレーションを担当します。
-  - `--admin-dsn`（任意のクロステナント管理ロール、例: `olivares_admin`）: `NOSUPERUSER BYPASSRLS` が必須で、DRバックアップ、テナントインベントリ、クロステナント処理に使用します。
+  - `--admin-dsn`（クロステナント管理ロール、例: `olivares_admin`。Olivares AI Community の起動には、このロールまたはテナントインベントリルーチンが必要）: `NOSUPERUSER BYPASSRLS` が必須で、DRバックアップ、テナントインベントリ、クロステナント処理に使用します。
 - **安全なDSN参照:** DSNは `file:/etc/olivares/secrets/app.dsn`（パーミッション `0600`）または `env:DATABASE_URL` で指定し、コマンド引数へ生の認証情報を渡さないでください。
 
 ## 1. PostgreSQLコネクションプールのサイジング
@@ -28,7 +28,7 @@ Olivares AIは、マルチテナント拡張、行レベルセキュリティ（
 | --- | --- | --- | --- |
 | アプリケーションプール | `OLIVARES_DB_MAX_CONNS`（デフォルト `20`） | 最大 `OLIVARES_DB_MAX_CONNS` | RLS配下のテナント単位ランタイム読み書き |
 | HAリーダーロック | 専用keepaliveセッション | 常時 `1` 接続 | セッションレベルのアドバイザリロック `olivares.leader.v1` を保持 |
-| クロステナント管理プール | `--admin-dsn`（任意） | 上限付き管理プール | バックグラウンドのテナント一覧取得、DRダンプ、クロステナントジョブ |
+| クロステナント管理プール | `--admin-dsn` | 上限付き管理プール | バックグラウンドのテナント一覧取得、DRダンプ、クロステナントジョブ |
 | DDL / マイグレーションセッション | `--owner-dsn`（単一ロール構成では `--dsn`） | 起動時または `migrate apply` 時のみ | アドバイザリロック下でexpand-contractマイグレーションを実行 |
 | DR協調ロック | 専用単一セッション | `olivares dr` 実行時のみ | アプリプールと競合せずバックアップ/リストアを直列化 |
 
