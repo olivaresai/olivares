@@ -173,6 +173,7 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 		}
 	}
 	ctx = confine.GrantOwnTemp(ctx, spec.ownTemp, ownDirs...)
+	caches := giveCommandCaches(spec)
 	policy := *spec.Confinement
 	// A folder under a legal hold stays read-only to the child whatever its policy grants.
 	if err := holdConfinement(spec, &policy); err != nil {
@@ -403,6 +404,9 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 				return nil, nil, state, nil, err
 			}
 		}
+	}
+	if caches != "" {
+		release = withGoBuildCacheBound(release, []EnvVar{{Name: envUserHome, Value: caches}})
 	}
 	return cmd, env, state, release, nil
 }

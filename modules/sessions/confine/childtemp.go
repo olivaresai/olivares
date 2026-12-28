@@ -5,6 +5,7 @@
 package confine
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // childTempRoot is the directory under which the engine makes each confined child's private TMPDIR. The composition root
@@ -169,6 +171,29 @@ func releasePersonTemp(person string, p *personTemp) {
 	}
 }
 
+// personCacheKept is how long a person's cache directory stays after its last use.
+const personCacheKept = 30 * 24 * time.Hour
+
+// PersonCacheDir is the directory (0700) where the commands of one person's confined children keep
+// what their package managers downloaded. It lies under the child temporary root for the label the
+// root's files get, which commands may write (olivares_tmp_t on the Server), and unlike a
+// PersonTempDir it outlives the person's children and the engine: the start-up sweep removes it once
+// no child used it for personCacheKept. Its name, c-<32 hex digits>, is a digest of person, whom
+// nothing on the disk names.
+func PersonCacheDir(person string) (string, error) {
+	root := childRoot()
+	if person == "" || root == "" {
+		return "", errors.New("confine: a person's cache directory needs the person and a child temporary root")
+	}
+	digest := sha256.Sum256([]byte(person))
+	dir := filepath.Join(root, "c-"+hex.EncodeToString(digest[:16]))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	now := time.Now()
+	return dir, os.Chtimes(dir, now, now)
+}
+
 // RemoveChildTemp removes a confined child's temporary directory once the child has exited. A failure is logged: the
 // folder then waits for the next start-up sweep.
 func RemoveChildTemp(dir string) {
@@ -287,8 +312,9 @@ func holdChildTemp(root string) error {
 
 // SweepChildTemp removes the child temporary directories a previous engine left in the child temporary root: their
 // children are gone. It removes only what ChildTempDir and PersonTempDir make there, direct s-<decimal> and
-// p-<decimal> folders (and an engine's of 2026-11-16, p-<32 hex digits>-<decimal>) that are no link; it leaves anything else in place and logs it. It first holds the root for this engine, so a second engine on the same
-// data folder (started by hand, about to fail on the busy port, or a --reuse-port hand-over serving beside the previous
+// p-<decimal> folders (and an engine's of 2026-11-16, p-<32 hex digits>-<decimal>) that are no link, and what
+// PersonCacheDir makes once nobody used it for personCacheKept; it leaves anything else in place and logs it. It first
+// holds the root for this engine, so a second engine on the same data folder (started by hand, about to fail on the busy port, or a --reuse-port hand-over serving beside the previous
 // engine) removes nothing and gets ErrChildTempHeld; a serving one then holds the root once the previous engine exits.
 func SweepChildTemp() error {
 	root := childRoot()
@@ -317,6 +343,12 @@ func SweepRoot(root string) error {
 	slog.Info("sessions: sweeping the confined children's temporary directories a previous engine left", "root", resolved)
 	var errs []error
 	for _, e := range entries {
+		if e.IsDir() && personCacheName(e.Name()) {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > personCacheKept {
+				errs = append(errs, removeChildTemp(filepath.Join(root, e.Name())))
+			}
+			continue
+		}
 		if !e.IsDir() || !childTempName(e.Name()) { // ReadDir's type is the entry's own, so a link is no directory
 			slog.Warn("sessions: the start-up sweep left an entry that is no child temporary directory", "root", resolved, "entry", e.Name())
 			continue
@@ -360,9 +392,20 @@ func childTempName(name string) bool {
 		if !legacy {
 			return decimal(rest)
 		}
-		_, herr := hex.DecodeString(digest)
-		return decimal(digits) && herr == nil && len(digest) == 32 && strings.ToLower(digest) == digest
+		return decimal(digits) && nameDigest(digest)
 	}
 	digits, ok := strings.CutPrefix(name, "s-")
 	return ok && decimal(digits)
+}
+
+// personCacheName reports a name PersonCacheDir gives.
+func personCacheName(name string) bool {
+	digest, ok := strings.CutPrefix(name, "c-")
+	return ok && nameDigest(digest)
+}
+
+// nameDigest reports the 32 lowercase hex digits a person's directory is named with.
+func nameDigest(digest string) bool {
+	_, err := hex.DecodeString(digest)
+	return err == nil && len(digest) == 32 && strings.ToLower(digest) == digest
 }
