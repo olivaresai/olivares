@@ -83,7 +83,7 @@ func TestWorkspace_FileLifecycle(t *testing.T) {
 	if err != nil || len(ls.Entries) != 1 || ls.Entries[0].Name != "main.go" {
 		t.Fatalf("list: %+v err=%v", ls, err)
 	}
-	if err := m.moveFile(ctx, tenant, ws.WorkspaceRef, "src/main.go", "src/app.go", "", actorU, actorKindU); err != nil {
+	if err := m.moveFile(ctx, tenant, ws.WorkspaceRef, "src/main.go", "src/app.go", nil, actorU, actorKindU); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	if _, err := m.readFile(ctx, tenant, ws.WorkspaceRef, "src/main.go", actorU, actorKindU); err == nil {

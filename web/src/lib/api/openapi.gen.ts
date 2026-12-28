@@ -29889,6 +29889,8 @@ export interface paths {
           'X-Olivares-Tenant'?: string
           /** @description Replace the destination only when it is the version a read returned in its ETag (412 otherwise). Omit to replace whatever is there. */
           'If-Match'?: string
+          /** @description The value * takes a free name only: 409 when anything stands at the destination, a link that leads nowhere included. Omit to replace whatever is there. */
+          'If-None-Match'?: '*'
         }
         path: {
           /** @description Path parameter ref. */

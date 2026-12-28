@@ -1164,7 +1164,7 @@ func (m *Module) handleMoveFile(w http.ResponseWriter, r *http.Request, mc api.M
 		return
 	}
 	if err := m.moveFile(withActingUser(r.Context(), mc.Principal), mc.Tenant, chi.URLParam(r, "ref"), body.From, body.To,
-		r.Header.Get("If-Match"), mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
+		rawWriteCondition(r), mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
 		writeFileErr(w, r, err)
 		return
 	}

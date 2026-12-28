@@ -151,7 +151,7 @@ func TestWorkspace_CorruptPolicyBlocksFileEffects(t *testing.T) {
 				assertWorkspacePolicyUnavailable(t, err)
 				_, err = m.mkdir(ctx, tenant, ws.WorkspaceRef, filepath.Join(parent, "new-dir"), actorU, actorKindU)
 				assertWorkspacePolicyUnavailable(t, err)
-				assertWorkspacePolicyUnavailable(t, m.moveFile(ctx, tenant, ws.WorkspaceRef, rel, filepath.Join(parent, "moved.txt"), "", actorU, actorKindU))
+				assertWorkspacePolicyUnavailable(t, m.moveFile(ctx, tenant, ws.WorkspaceRef, rel, filepath.Join(parent, "moved.txt"), nil, actorU, actorKindU))
 				assertWorkspacePolicyUnavailable(t, m.deleteFile(ctx, tenant, ws.WorkspaceRef, rel, false, actorU, actorKindU))
 				assertWorkspacePolicyUnavailable(t, m.deleteFile(ctx, tenant, ws.WorkspaceRef, rel, true, actorU, actorKindU))
 			}

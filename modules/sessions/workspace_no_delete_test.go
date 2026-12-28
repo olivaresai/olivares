@@ -61,7 +61,7 @@ func TestWorkspaceWriteNoDeleteFileAPIChangesButNeverDeletesOrMoves(t *testing.T
 				t.Fatalf("mkdir refused: %v", err)
 			}
 			deleteErr := m.deleteFile(ctx, tenant, ref, "other.txt", false, actorU, actorKindU)
-			moveErr := m.moveFile(ctx, tenant, ref, "keep.txt", "moved.txt", "", actorU, actorKindU)
+			moveErr := m.moveFile(ctx, tenant, ref, "keep.txt", "moved.txt", nil, actorU, actorKindU)
 			if tc.wantRemoved {
 				if deleteErr != nil || moveErr != nil {
 					t.Fatalf("control workspace refused delete=%v move=%v", deleteErr, moveErr)

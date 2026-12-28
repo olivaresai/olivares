@@ -7,6 +7,7 @@ package sessions
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -170,6 +171,59 @@ func TestMoveRefusesReplacingAnExistingFile(t *testing.T) {
 	}
 	if got := f.onDisk(t, "final.txt"); got != "draft\n" {
 		t.Fatalf("the explicit replace left %q", got)
+	}
+}
+
+// A move that sends If-None-Match: * takes a free name only: it replaces nothing that stands
+// at the destination, not even a link that leads nowhere, which a read of it does not find,
+// nor a file that came once the request was judged.
+func TestMoveOntoAFreeNameOnly(t *testing.T) {
+	f := newRawPutFixture(t, 0)
+	in := func(name string) string { return filepath.Join(f.root, name) }
+	fixtureWrite(t, f.root, "draft.txt", "draft\n")
+	fixtureWrite(t, f.root, "file.txt", "theirs\n")
+	fixtureWrite(t, f.root, "folder/keep.txt", "keep\n")
+	mustNoErr(t, os.Mkdir(in("empty"), 0o755))
+	mustNoErr(t, os.Symlink("file.txt", in("link.txt")))
+	mustNoErr(t, os.Symlink("nowhere", in("dead.txt")))
+	move := func(to string) resp {
+		t.Helper()
+		hdr := map[string]string{"If-None-Match": "*"}
+		maps.Copy(hdr, f.tenant)
+		return f.h.doJSON("POST", "/v1/m/sessions/workspaces/"+f.ref+"/files/move", f.admin, map[string]string{"from": "draft.txt", "to": to}, hdr)
+	}
+	for _, to := range []string{"file.txt", "folder", "empty", "link.txt", "dead.txt"} {
+		if r := move(to); r.code != http.StatusConflict {
+			t.Errorf("move onto %s = %d %s, want 409", to, r.code, r.raw)
+		}
+	}
+	came := false
+	hook := func(op, point string) {
+		if op == "folder-move" && point == "destroy" && !came {
+			came = true
+			fixtureWrite(t, f.root, "late.txt", "late\n")
+		}
+	}
+	holdWindowTestHook.Store(&hook)
+	t.Cleanup(func() { holdWindowTestHook.Store(nil) })
+	if r := move("late.txt"); !came || r.code != http.StatusConflict {
+		t.Errorf("move onto a file that came meanwhile (%v) = %d %s, want 409", came, r.code, r.raw)
+	}
+	for name, want := range map[string]string{"draft.txt": "draft\n", "file.txt": "theirs\n", "folder/keep.txt": "keep\n", "late.txt": "late\n"} {
+		if got := f.onDisk(t, name); got != want {
+			t.Errorf("%s holds %q, want %q", name, got, want)
+		}
+	}
+	for name, want := range map[string]string{"link.txt": "file.txt", "dead.txt": "nowhere"} {
+		if got, err := os.Readlink(in(name)); err != nil || got != want {
+			t.Errorf("%s leads to %q (%v), want %q", name, got, err, want)
+		}
+	}
+	if r := move("draft.txt"); r.code != http.StatusOK {
+		t.Errorf("move onto itself = %d %s, want 200", r.code, r.raw)
+	}
+	if r := move("fresh.txt"); r.code != http.StatusOK || f.onDisk(t, "fresh.txt") != "draft\n" {
+		t.Errorf("move onto a free name = %d %s, want 200", r.code, r.raw)
 	}
 }
 
