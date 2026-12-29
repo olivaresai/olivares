@@ -60,7 +60,7 @@ olivares upgrade --check
 检查 `olivares upgrade --check` 输出的状态行：
 
 - `up to date` 或 `upgrade available`：可按计划继续。
-- `DOWNGRADE (blocked unless --force-rollback)`：暂停并核对目标通道（`--channel stable` 或 `--channel security`）。
+- `DOWNGRADE (blocked unless --force-rollback)`：暂停并核对目标通道（`--channel stable`）。
 - `UNKNOWN`：无法检测当前安装版本（例如 `noexec` 挂载或源码构建）。请传入 `--current-version <installed-version>`，以保持防回滚和最低版本校验生效。
 
 隔离环境（离线安装需要 Olivares AI Enterprise；Community 支持只读 `--check`）：
@@ -137,7 +137,7 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-若跟踪带外安全发布，请使用 `--channel security`；若按灰度批次推进，请使用 `--if-eligible --yes`。
+若按灰度批次推进，请使用 `--if-eligible --yes`。
 
 ### 路径 B：原生系统包（`deb`、`rpm`、`apk`、Arch）
 

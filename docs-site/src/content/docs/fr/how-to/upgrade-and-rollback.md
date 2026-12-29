@@ -90,31 +90,28 @@ Toute valeur absente de ce tableau est rejetée avant le moindre téléchargemen
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` est la ligne de disponibilité générale et la valeur par défaut. `security` ne
-contient que des correctifs hors bande ; un déploiement qui la suit reçoit donc les versions
-de sécurité sans recevoir les versions fonctionnelles.
+`stable` est la ligne de disponibilité générale et la valeur par défaut. Elle contient toutes
+les versions, y compris les versions de sécurité.
 
-:::caution[`lts` est valide, mais rien ne le publie]
+:::caution[`security` et `lts` sont valides, mais rien ne les publie]
 Le tableau ci-dessus est généré depuis les constantes de canal déclarées par le code ; il
-répertorie donc toutes les valeurs acceptées par `--channel`, dont `lts`. **Aucun manifeste
-`lts` n'est produit ou publié** : un déploiement qui le suit demande à l'hôte de mise à jour
-un objet qui n'existe pas. Le support de sécurité est limité à la durée du contrat, sans
-backports généraux, et aucune ligne n'est figée : les droits durent pendant la période payée,
-sans fallback acquis ni droit perpétuel. Choisissez `stable` ou `security`.
+répertorie donc toutes les valeurs acceptées par `--channel`, dont `security` et `lts`.
+**Aucune version ne contient de manifeste `security` ou `lts`** : `olivares upgrade` y échoue
+avec le code 1 et HTTP 404 et ne se rabat pas sur `stable`. Un serveur qui suit l'un de ces
+canaux ne reçoit aucune mise à jour. Le support de sécurité est limité à la durée du contrat,
+sans backports généraux, et aucune ligne n'est figée : les droits durent pendant la période
+payée, sans fallback acquis ni droit perpétuel. Utilisez `stable`.
 :::
 
-Choisissez le canal correspondant à votre mode d'exploitation et conservez-le :
+La valeur par défaut ne demande aucune option. Pour l'écrire, par exemple dans une
+vérification automatique :
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-Une version de sécurité est signalée comme telle dans le manifeste et `--check` affiche les
-avis qu'elle corrige. Si vous utilisez le canal de sécurité, vous recevez ces correctifs hors
-bande par rapport à la ligne de disponibilité générale. `--channel security` ne se rabat pas
-sur `stable` : lorsque la dernière version ne publie pas de manifeste de sécurité distinct, la
-commande échoue avec le code 1 et HTTP 404. Utilisez `--channel stable` (par défaut) pour les
-versions générales.
+Ce que corrige une version, y compris en matière de sécurité, figure dans ses notes, sur la
+[page des versions](https://github.com/olivaresai/olivares/releases).
 
 ## Effectuer la mise à niveau
 

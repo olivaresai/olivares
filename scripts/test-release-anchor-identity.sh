@@ -215,10 +215,8 @@ runp() { # <perfil> <lic> <ota> [dir] [tabla]
 	echo $?
 }
 
-# (20) Before 2026-08-31 this case expected 0, a false success. Matching
-# an internal design note (not shipped) proves only the O03 record (11a7693c),
-# not the deployed sandbox Worker's signing key (0e73e1a0). The live measurement
-# is documented in an internal design note (not shipped) Retain the reason
+# (20) This case once expected 0, a false success. Matching the reviewed record of that profile
+# proves only the record, not the key the sandbox Worker signs with. Retain the reason
 # here so a later edit does not restore that invalid expectation.
 # The positive discrimination still lives in (21), requiring 1 rather than 2 for
 # production anchors under preprod, and (22), requiring 0 under production.

@@ -42,13 +42,15 @@ treated as Critical and **ships out of band**. This runbook is how we meet those
 
 ## 2. Out-of-band security release
 
-Cut the next compatible `MAJOR.MINOR` release (increment MINOR) from the backport branch, then build and sign the
-OTA manifest **exactly as the `stable` channel does**: the `security` channel is the
-HIGHEST-risk OTA route, not a shortcut. It ships the fix for an exploited CVE, and it
-is the channel the opt-in unattended timer targets (`olivares upgrade --install-timer
---channel security`, `docs/UPGRADE-AND-ROLLBACK.md`; a package install has no such timer, because
-`--install-timer` refuses the package-owned `/usr/bin/olivares`), so a manifest substituted on this
-channel installs an attacker's binary on the fleet with no human in the loop.
+Cut the next compatible `MAJOR.MINOR.PATCH` release (increment PATCH) from the backport branch, then build and sign the
+OTA manifest **exactly as the `stable` channel does**. Servers follow `stable`: it is the
+default of `olivares upgrade` and the channel of the opt-in unattended timer (`olivares upgrade
+--install-timer --channel stable`, `docs/UPGRADE-AND-ROLLBACK.md`; a package install has no such
+timer, because `--install-timer` refuses the package-owned `/usr/bin/olivares`). No release
+carries a `security` manifest, so a fix that is not on `stable` reaches no server that upgrades itself.
+
+A `security` manifest is the HIGHEST-risk OTA route, not a shortcut: it ships the fix for an
+exploited CVE, and a manifest substituted on it installs an attacker's binary.
 
 > **NEVER sign a security manifest blind, and never issue one without `--expires-in`.**
 > Two rules, for the same reasons:
@@ -56,6 +58,10 @@ channel installs an attacker's binary on the fleet with no human in the loop.
 > can overwrite it, and a manifest with no freshness bound can be replayed by a hostile
 > mirror forever, which on THIS channel means pinning the fleet to the vulnerable
 > version the release exists to fix.
+
+The commands below make a `security` manifest, and the release route publishes none:
+`scripts/release-finalize-stable.sh` refuses a release that declares an advisory in
+`release/advisories/` or that carries `security-manifest.json`.
 
 ```sh
 # 1. Generate the manifest. --expires-in is carried by default (2160h); state it
@@ -104,9 +110,8 @@ A deliberate staged rollout of a security fix is still possible: it just has to 
 stated: `--allow-paused-rollout` (and `--max-expires-in` for a longer window). Both are
 on the record in the incident log, which is the point.
 
-The `security` channel + `--security` flag mark it so clients on auto-update pick it
-up ahead of a normal release; `--advisory` records the id(s) fixed and is now
-MANDATORY on this channel (a security manifest naming no advisory is refused: it is
+The `--security` flag marks the manifest as one of a security release; `--advisory` records
+the id(s) fixed and is MANDATORY on the `security` channel (a security manifest naming no advisory is refused: it is
 how a substituted manifest hides what it claims to fix). Publish the signed artifacts
 (cosign + SBOM + OpenVEX + SLSA Build L3 (SLSA v1.2) provenance, as every release).
 

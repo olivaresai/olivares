@@ -111,11 +111,11 @@ mismo RBAC deny-by-default y a la misma auditoría por lectura que todo lo demá
 
 Olivares AI se ejecuta con acceso a tus hosts y credenciales, así que demuestra que una release es la que el proyecto publicó antes de ejecutarla. La cadena completa (firma sobre los checksums, procedencia SLSA, SBOM
 y atestaciones OpenVEX, keyless online o totalmente offline) está en
-[verifica lo que descargaste](/es/how-to/verify-a-release/). La única regla que no tiene
-excepciones:
+[verifica lo que descargaste](/es/how-to/verify-a-release/).
 
-:::danger[Nunca `curl | bash`]
-No canalices un instalador hacia una shell. Descarga los artefactos, **verifícalos**, y solo
+:::caution[`curl | sh`, o descargar primero]
+El script de instalación comprueba lo que instala. Nada comprueba el propio script antes de
+ejecutarlo. Si tu política exige esa comprobación, descarga los artefactos, **verifícalos** y solo
 entonces ejecútalos. Despliega imágenes de contenedor y el chart de Helm **por digest**, nunca por una
 etiqueta mutable.
 :::

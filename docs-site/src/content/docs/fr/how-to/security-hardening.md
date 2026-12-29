@@ -114,11 +114,11 @@ même RBAC deny-by-default et au même audit par lecture que tout le reste.
 Olivares AI s'exécute avec un accès à vos hôtes et à vos identifiants : prouvez qu'une version est bien celle que le projet a
 publiée avant de l'exécuter. La chaîne complète (signature sur les sommes de contrôle, provenance SLSA,
 attestations SBOM et OpenVEX, keyless en ligne ou entièrement hors ligne) se trouve dans
-[vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/). La seule règle qui n'a aucune
-exception :
+[vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/).
 
-:::danger[Ne jamais `curl | bash`]
-Ne canalisez pas un installateur dans un shell. Téléchargez les artefacts, **vérifiez-les**, et seulement
+:::caution[`curl | sh`, ou télécharger d'abord]
+Le script d'installation vérifie ce qu'il installe. Rien ne vérifie le script lui-même avant son
+exécution. Si votre politique exige cette vérification, téléchargez les artefacts, **vérifiez-les**, et seulement
 ensuite exécutez-les. Déployez les images de conteneur et le chart Helm **par digest**, jamais par un
 tag mutable.
 :::

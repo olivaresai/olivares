@@ -66,7 +66,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.7`<!-- /release -->, image tags <!-- release -->`:1.0.7`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR.PATCH`: release <!-- release -->`1.0.7`<!-- /release -->, image tags <!-- release -->`:1.0.7`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -633,11 +633,11 @@ look (no docker, no engine).
 
 ```sh
 # two engine binaries over a data directory (any host with python3 and Landlock for the sessions)
-python3 -I scripts/upgrade-journey.py process --old ./olivares-previous --new ./olivares --new-version <X.Y>
+python3 -I scripts/upgrade-journey.py process --old ./olivares-previous --new ./olivares --new-version <X.Y.Z>
 # two images through deploy/compose/docker-compose.yml and one named volume (needs docker)
 python3 -I scripts/upgrade-journey.py compose \
   --old docker.io/olivaresai/olivares@sha256:<previous-digest> \
-  --new docker.io/olivaresai/olivares@sha256:<new-digest> --new-version <X.Y>
+  --new docker.io/olivaresai/olivares@sha256:<new-digest> --new-version <X.Y.Z>
 ```
 
 On a host that cannot confine sessions the engine refuses to start one; add `--skip-turns`
@@ -831,7 +831,6 @@ licensed build has no `activate`: a server still running it takes the ordinary p
 ```bash
 olivares upgrade --check                      # community: show the plan (current -> available, CVEs), no swap
 olivares upgrade                              # community: install the latest stable release
-olivares upgrade --channel security           # take only security releases (§8)
 olivares upgrade --edition engineer           # licensed build for an Engineer license (needs a live license)
 olivares upgrade --edition business           # licensed build for a Business license (needs a live license)
 olivares upgrade --enterprise --token <TOKEN> # the same licensed route, with a pasted download token
@@ -925,9 +924,13 @@ upgrade --install-timer` emits an opt-in `systemd` service + timer that runs a r
 `upgrade --if-eligible` in a window you choose:
 
 ```bash
-olivares upgrade --install-timer --channel security --timer-dir /etc/systemd/system
+olivares upgrade --install-timer --channel stable --timer-dir /etc/systemd/system
 sudo systemctl daemon-reload && sudo systemctl enable --now olivares-upgrade.timer
 ```
+
+A timer that was written with `--channel security` gets no update, because no release carries a manifest for
+that channel (§8). Run the two commands above again, with any other option you used: they
+replace the units.
 
 On a package install (deb, rpm, apk, Arch) `--install-timer` refuses: `/usr/bin/olivares` belongs to the
 package manager, so the command exits 2, writes no unit and names the route (the host's package manager,
@@ -1105,18 +1108,13 @@ commercial build's among them. A directory with any other history is refused bef
 
 ## 8. Release channels
 
-`olivares upgrade` follows a **channel**. Each published channel publishes a signed
-`manifest.json` describing its current release; you pick one with `--channel` (default
-`stable`).
+`olivares upgrade` follows a **channel** and reads its signed manifest, which describes the
+current release. The default is `stable`: it carries every general-availability release on the
+current line, security releases included.
 
-| Channel | What it carries | Who it is for |
-|---|---|---|
-| **`stable`** (default) | Every general-availability release on the current line. | The default: current features + fixes. |
-| **`security`** | Only security releases (may be published out-of-band, ahead of a feature release). | Operators who want the smallest change surface but must take security fixes fast. |
-
-**There is no `lts` line.** The command accepts `--channel lts`, but no `lts` manifest is produced
-or published, so the update host has nothing to answer. A security fix ships in the next
-release, and earlier releases get no backport
+**There is no `security` manifest and no `lts` line.** The command accepts `--channel security` and
+`--channel lts`, but no release carries a manifest for them: the command exits 1 with HTTP 404 and does
+not fall back to `stable`. A security fix ships in the next release, and earlier releases get no backport
 ([Supported versions](../SECURITY.md#supported-versions)). A frozen line exists only when an
 Olivares AI Enterprise contract says so, with its version and its window.
 
@@ -1125,15 +1123,14 @@ nothing enforces it.
 
 **Anti-rollback across channels.** Version comparison is by semantic version, not by
 channel, so switching `--channel` never downgrades silently: a lower target still requires
-`--force-rollback` (audited). The `security` channel is a subset of what is also on `stable`
-except during an embargoed out-of-band push, when it may lead briefly.
+`--force-rollback` (audited).
 
 ### Hotfix releases
 
-A fix that cannot wait for the next feature release is published as the **next release number**
-(there is no third number); [Release cadence](editions.md#release-cadence) defines it. It carries **no schema
+A fix that cannot wait for the next feature release is published as the **next release number**;
+[Release cadence](editions.md#release-cadence) defines it. It carries **no schema
 migration**, so rolling the binary back to the release before it (§5) needs no data step. It is delivered on
-`stable`, and on `security` too when it declares an advisory. The ordinary rules apply to it:
+`stable`. The ordinary rules apply to it:
 `olivares upgrade --check` shows it, and anti-rollback refuses to go below it without `--force-rollback`.
 
 ---

@@ -81,26 +81,23 @@ olivares upgrade --check --current-version <installed-version>
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` 是正式发布渠道，也是默认值。`security` 只携带带外安全修复，不含其他内容；
-跟随它的部署会采用安全版本，而不会采用功能版本。
+`stable` 是正式发布渠道，也是默认值。它包含所有版本，安全版本也在其中。
 
-:::caution[`lts` 能通过验证，但没有发布方]
-上表由代码声明的渠道常量生成，因此列出了 `--channel` 接受的每个值——其中包括
-`lts`。**没有生成或发布任何 `lts` 清单**，所以跟随它的部署会向更新主机请求不存在的
-对象。安全支持仅在合同期限内提供，不含常规回移修复，也没有冻结版本线：权利在已付费
-期限内有效，没有累积的降级权益，也没有永久权利。请选择 `stable` 或 `security`。
+:::caution[`security` 和 `lts` 能通过验证，但没有发布方]
+上表由代码声明的渠道常量生成，因此列出了 `--channel` 接受的每个值，其中包括 `security` 和
+`lts`。**没有任何版本带有 `security` 或 `lts` 清单**：在这些渠道上，`olivares upgrade` 会以
+退出码 1 和 HTTP 404 失败，并且不会回退到 `stable`，因此跟随它们的服务器收不到任何更新。
+安全支持仅在合同期限内提供，不含常规回移修复，也没有冻结版本线：权利在已付费期限内有效，
+没有累积的降级权益，也没有永久权利。请使用 `stable`。
 :::
 
-选择符合运维方式的渠道，并持续使用它：
+默认值不需要任何参数。如需明确写出，例如用于自动检查：
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-安全版本会在清单中标记，`--check` 会输出它修复的安全公告。如果使用 security 渠道，
-你会在正式发布线之外接收这些版本。`--channel security` 不会回退到 `stable`：当最新版本
-没有单独发布安全清单时，该命令会以退出码 1 和 HTTP 404 失败。正式发布版本请使用
-`--channel stable`（默认值）。
+每个版本修复的内容（包括安全修复）见其发布说明，位于[发布页面](https://github.com/olivaresai/olivares/releases)。
 
 ## 执行升级
 

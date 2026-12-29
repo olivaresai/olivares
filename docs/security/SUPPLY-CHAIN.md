@@ -9,7 +9,7 @@ This guide explains how Olivares AI builds, signs, and attests its releases, and
 
 All verification commands below use the exact artifact names, Cosign certificate identities, and attestation types emitted by `.goreleaser.yaml`, `.github/workflows/release.yml`, and `scripts/publish-native-release-packages.sh`.
 
-> **Never pipe an installer straight into a shell (`curl | bash`).** Download the release artifacts, verify the signature and checksums first, and only then install or run them.
+> **`curl | sh`, or download first.** The install script checks what it installs: the signing key of the package repository, or the signature of the release and the SHA-256 of the archive. Nothing checks the script itself before it runs. When your policy needs that check, download the release artifacts, verify the signature and checksums first, and only then install or run them.
 
 ---
 

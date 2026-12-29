@@ -539,7 +539,7 @@ We track **two clocks**, because they answer different questions and a small tea
 - **A dependency CVE**: the clock starts when an upstream fix or a workaround exists and `govulncheck` shows the vulnerable code is reachable in our artifacts.
 - **A flaw in our own code**: there is no upstream to wait for, so the clock starts when we confirm the report at triage.
 
-Actively-exploited vulnerabilities (CISA KEV, or credible in-the-wild reports) are treated as Critical regardless of base score and may ship out of band on the `security` release channel.
+Actively-exploited vulnerabilities (CISA KEV, or credible in-the-wild reports) are treated as Critical regardless of base score and may ship out of band, as the next release number.
 
 > Why the two clocks carry different numbers: Clock 1 is a document plus a VEX statement plus a workaround, which one maintainer can sustain in 72 hours; Clock 2 ships a verified, signed release, which needs longer and additionally depends on an upstream fix existing. That is why Clock 2's targets are wider, and why both remain targets rather than promises, per the note above. Note that the 72-hour figure here is our *own* advisory target. It is **not** the EU CRA Article 14 72-hour *reporting-to-authorities* deadline, which is a separate obligation (see *EU CRA reporting* below).
 

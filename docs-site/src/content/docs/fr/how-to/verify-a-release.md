@@ -2,8 +2,7 @@
 title: Vérifier ce que vous avez téléchargé
 description: >-
   Vérifiez la signature, la provenance SLSA, le SBOM et les attestations
-  OpenVEX d'une release avant de l'exécuter. Ne canalisez jamais un installeur
-  directement dans un shell.
+  OpenVEX d'une release avant de l'exécuter.
 ---
 
 > Les paquets de déploiement sont fournis par le canal Olivares AI Business. Vérifiez le paquet du chart et son éditeur selon les instructions du canal avant d’utiliser le chart local. L’exemple de manifeste utilise un fichier Olivares AI Business nommé `business-install.yaml`. L’installation isolée nécessite Olivares AI Enterprise.
@@ -19,8 +18,11 @@ tout ce dont vous avez besoin pour vérifier cryptographiquement : une signature
 contrôle, une attestation de provenance SLSA, ainsi qu'un SBOM (SPDX) et un document OpenVEX,
 tous deux attestés sur l'image conteneur — toutes référencées **par empreinte (digest), jamais par tag**.
 
-:::danger[Jamais `curl | bash`]
-Ne canalisez pas un installeur dans un shell. Téléchargez les artefacts, **vérifiez-les**, et
+:::caution[`curl | sh`, ou télécharger d'abord]
+La commande d'installation `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` exécute un
+script qui vérifie ce qu'il installe : la clé de signature du dépôt de paquets, ou la signature
+de la release et le SHA-256 de l'archive. Rien ne vérifie le script lui-même avant son exécution.
+Si votre politique exige cette vérification, téléchargez les artefacts, **vérifiez-les**, et
 seulement ensuite exécutez-les. Les étapes ci-dessous expliquent comment.
 :::
 
@@ -112,6 +114,8 @@ Si vous préférez exécuter les contrôles vous-même, voici ce que fait le scr
    ```
 
 ## Vérifier l'image conteneur
+
+Installez d'abord [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation), [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) et [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation).
 
 Pour l'image publiée, résolvez l'empreinte et vérifiez par rapport à l'identité GitHub Actions
 (ce chemin est sans clé et nécessite le réseau). Les attestations `spdxjson` et `openvex` sont

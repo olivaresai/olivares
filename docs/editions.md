@@ -118,17 +118,17 @@ still prints a sealed configuration file.
 
 ## Release cadence
 
-Olivares AI Business and Olivares AI Community share one release numbering (`MAJOR.MINOR`, see
+Olivares AI Business and Olivares AI Community share one release numbering (`MAJOR.MINOR.PATCH`, see
 [versioning](../INSTALL.md#versioning)). A number that exists in both editions is built from one core source
 commit, so a fix in Olivares AI Community's core is in the Olivares AI Business release of the same number.
 
-- Olivares AI Business X.Y is published within 24 hours of Olivares AI Community X.Y, from the same core commit. Olivares AI Community X.Y is tagged
+- Olivares AI Business X.Y.Z is published within 24 hours of Olivares AI Community X.Y.Z, from the same core commit. Olivares AI Community X.Y.Z is tagged
   on its own gates; the only Olivares AI Business step before either tag is pinning the candidate commit.
 - Olivares AI Business-only features keep their own pace. They never hold a core fix back, and no Olivares AI Community release waits
   for them.
 - A hotfix is the next release number, built from the newest release's core and the fix alone. It carries no
   schema migration, so returning to the release before it needs no data step. It is signed like every release and
-  delivered on the same licensed channel: `stable`, and `security` when it declares an advisory. A core fix ships
+  delivered on the same licensed channel, `stable`. A core fix ships
   in both editions under that number; a number that only Olivares AI Business has is an Olivares AI Business hotfix. Every licensee of a
   set receives it: there is no per-customer build.
 - Olivares AI Business data stays intact across editions: an Olivares AI Community build exports it offline (`olivares dr backup`,

@@ -61,7 +61,7 @@ olivares upgrade --check
 `olivares upgrade --check` が出力するステータス行を確認します。
 
 - `up to date` または `upgrade available`：手順を進められます。
-- `DOWNGRADE (blocked unless --force-rollback)`：作業を停止し、対象チャネル（`--channel stable` または `--channel security`）を確認してください。
+- `DOWNGRADE (blocked unless --force-rollback)`：作業を停止し、対象チャネル（`--channel stable`）を確認してください。
 - `UNKNOWN`：インストール済みバージョンを計測できませんでした（`noexec` マウントやソースビルドなど）。アンチロールバックと最小バージョン保護を有効に保つため `--current-version <installed-version>` を指定してください。
 
 エアギャップ環境の場合（オフライン導入は Olivares AI Enterprise が必要。Community は読み取り専用の `--check` のみ実行可能）：
@@ -138,7 +138,7 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-帯域外セキュリティリリースを追う場合は `--channel security`、段階的ロールアウトコホートでは `--if-eligible --yes` を指定します。
+段階的ロールアウトコホートでは `--if-eligible --yes` を指定します。
 
 ### 経路 B：ネイティブパッケージ（`deb`、`rpm`、`apk`、Arch）
 

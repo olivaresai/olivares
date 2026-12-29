@@ -61,7 +61,7 @@ olivares upgrade --check
 Check the status line printed by `olivares upgrade --check`:
 
 - `up to date` or `upgrade available`: proceed when ready.
-- `DOWNGRADE (blocked unless --force-rollback)`: stop and verify the target channel (`--channel stable` or `--channel security`).
+- `DOWNGRADE (blocked unless --force-rollback)`: stop and verify the target channel (`--channel stable`).
 - `UNKNOWN`: the installed version could not be measured (for example on a `noexec` mount or custom build). Supply `--current-version <installed-version>` so the anti-rollback and minimum-version guards stay active.
 
 For air-gapped deployments (Olivares AI Enterprise for offline installation; Community can run `--check` read-only):
@@ -138,7 +138,7 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-Use `--channel security` if you track out-of-band security releases, or `--if-eligible --yes` for staged-rollout cohorts.
+Use `--if-eligible --yes` for staged-rollout cohorts.
 
 ### Path B: Native package (`deb`, `rpm`, `apk`, Arch)
 

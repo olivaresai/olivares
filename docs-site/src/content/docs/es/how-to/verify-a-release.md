@@ -2,8 +2,7 @@
 title: Verifica lo que has descargado
 description: >-
   Verifica la firma de una release, su procedencia SLSA, el SBOM y las
-  atestaciones OpenVEX antes de ejecutarla. Nunca canalices un instalador
-  directamente a un shell.
+  atestaciones OpenVEX antes de ejecutarla.
 ---
 
 > Los paquetes de despliegue se suministran por el canal Olivares AI Business. Verifica el paquete del chart y su editor con las instrucciones del canal antes de usar el chart local. El ejemplo de manifiesto usa un archivo Olivares AI Business llamado `business-install.yaml`. La instalación aislada requiere Olivares AI Enterprise.
@@ -19,9 +18,12 @@ todo lo necesario para verificarlas criptográficamente: una firma sobre los che
 atestación de procedencia SLSA, y un SBOM (SPDX) y un documento OpenVEX, ambos atestados
 a la imagen del contenedor — todo referenciado **por digest, nunca por etiqueta**.
 
-:::danger[Nunca `curl | bash`]
-No canalices un instalador a un shell. Descarga los artefactos, **verifícalos** y
-solo entonces ejecútalos. Los pasos de abajo explican cómo.
+:::caution[`curl | sh`, o descargar primero]
+El comando de instalación `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` ejecuta un
+script que comprueba lo que instala: la clave de firma del repositorio de paquetes, o la firma
+de la release y el SHA-256 del archivo. Nada comprueba el propio script antes de ejecutarlo.
+Si tu política exige esa comprobación, descarga los artefactos, **verifícalos** y solo entonces
+ejecútalos. Los pasos de abajo explican cómo.
 :::
 
 ## Qué incluye una release
@@ -112,6 +114,8 @@ Si prefieres ejecutar las comprobaciones tú mismo, esto es lo que hace el scrip
    ```
 
 ## Verificar la imagen del contenedor
+
+Instala antes [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation), [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) y [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation).
 
 Para la imagen publicada, resuelve el digest y verifica contra la identidad de GitHub Actions
 (esta ruta es sin clave y necesita red). Las atestaciones `spdxjson` y `openvex` son el SBOM

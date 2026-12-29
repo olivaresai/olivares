@@ -93,31 +93,27 @@ Ein Wert außerhalb dieser Tabelle wird abgelehnt, bevor etwas heruntergeladen w
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` ist die allgemein verfügbare Linie und der Standard. `security` enthält
-ausschließlich außerplanmäßige Sicherheitskorrekturen. Eine Bereitstellung auf diesem
-Channel erhält daher Sicherheits-, aber keine Feature-Releases.
+`stable` ist die allgemein verfügbare Linie und der Standard. Dieser Channel enthält jedes
+Release, auch die Sicherheitsreleases.
 
-:::caution[`lts` wird validiert, aber nicht veröffentlicht]
+:::caution[`security` und `lts` werden validiert, aber nicht veröffentlicht]
 Die Tabelle oben wird aus den im Code deklarierten Channel-Konstanten erzeugt und listet
-daher jeden von `--channel` akzeptierten Wert, einschließlich `lts`. **Es wird kein
-`lts`-Manifest erzeugt oder veröffentlicht**. Eine Bereitstellung auf diesem Channel
-fragt den Update-Host daher nach einem nicht vorhandenen Objekt. Security-Support gilt
-nur für die Vertragslaufzeit und umfasst keine allgemeinen Backports; es gibt keine
-eingefrorene Linie. Ansprüche gelten für die bezahlte Laufzeit, ohne erworbenen Fallback
-und ohne unbefristetes Recht. Wählen Sie `stable` oder `security`.
+daher jeden von `--channel` akzeptierten Wert, auch `security` und `lts`. **Kein Release
+enthält ein `security`- oder `lts`-Manifest.** `olivares upgrade` endet dort mit Exit-Code 1
+und HTTP 404 und fällt nicht auf `stable` zurück: Ein Server auf einem dieser Channels
+erhält kein Update. Security-Support gilt nur für die Vertragslaufzeit und umfasst keine
+allgemeinen Backports; es gibt keine eingefrorene Linie. Ansprüche gelten für die bezahlte
+Laufzeit, ohne erworbenen Fallback und ohne unbefristetes Recht. Verwenden Sie `stable`.
 :::
 
-Wählen Sie den Channel, der zu Ihrem Betrieb passt, und bleiben Sie dabei:
+Der Standard braucht kein Flag. Ausgeschrieben, zum Beispiel für eine automatische Prüfung:
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-Ein Security-Release ist im Manifest entsprechend markiert, und `--check` gibt die
-behobenen Advisories aus. Auf dem Security-Channel erhalten Sie diese außerhalb der
-GA-Linie. `--channel security` fällt nicht auf `stable` zurück: Wenn die neueste
-Version kein eigenes Security-Manifest hat, endet der Befehl mit Exit-Code 1 und
-HTTP 404. Verwenden Sie `--channel stable` (den Standard) für allgemeine Releases.
+Was ein Release behebt, auch bei der Sicherheit, steht in seinen Versionshinweisen auf der
+[Release-Seite](https://github.com/olivaresai/olivares/releases).
 
 ## Upgrade durchführen
 

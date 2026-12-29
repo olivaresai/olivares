@@ -335,16 +335,18 @@ olivares upgrade --check -o json
 olivares upgrade --yes
 ```
 
+<!-- release -->
 ```text
 OTA key: embedded (fingerprint 1eee9d76)
 source: public channel stable (release assets of https://github.com, latest release)
 channel:   stable
-current:   0.6
-available: 0.6 (released 2026-11-01)
+current:   1.0.7
+available: 1.0.7 (released <date>)
 status:    up to date
 
-already on 0.6 (channel stable) — nothing to do.
+already on 1.0.7 (channel stable) — nothing to do.
 ```
+<!-- /release -->
 
 With `-o json`, standard output holds one object whose `status` is `up-to-date` or the
 planned action. A deb or rpm install is upgraded by its package manager
@@ -381,7 +383,8 @@ CLI's version.
 
 **Executed 2026-11-04** on a build of `bad651e05` stamped as release 0.6 with the
 release update key, against a fresh data directory, on loopback ports: every command in
-this section in order, with the results shown. **Not executed:** completing a vendor
+this section in order, with the results shown. The answer of `upgrade --check` was read
+again on 2026-12-29 with the published program of 1.0.7<!-- release-fixed -->. **Not executed:** completing a vendor
 sign-in (it needs a real Claude account; the link and the refusal without a code were
 run), a PostgreSQL backup, and an upgrade that swaps a binary (0.6 was the latest
 release, so `upgrade` had nothing to do).

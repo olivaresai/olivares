@@ -2,8 +2,7 @@
 title: Überprüfen, was Sie heruntergeladen haben
 description: >-
   Verifizieren Sie die Signatur, SLSA-Provenance, SBOM und OpenVEX-Attestierungen
-  eines Releases, bevor Sie es ausführen. Leiten Sie niemals einen Installer direkt
-  in eine Shell.
+  eines Releases, bevor Sie es ausführen.
 ---
 
 > Deployment-Pakete werden über den Olivares AI Business-Kanal bereitgestellt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Olivares AI Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Olivares AI Enterprise.
@@ -20,10 +19,13 @@ eine Signatur über die Prüfsummen, eine SLSA-Provenance-Attestierung sowie ein
 (SPDX) und ein OpenVEX-Dokument, beide am Container-Image attestiert — alle referenziert
 **per Digest, niemals per Tag**.
 
-:::danger[Niemals `curl | bash`]
-Leiten Sie keinen Installer in eine Shell. Laden Sie die Artefakte herunter,
-**verifizieren Sie sie**, und führen Sie sie erst dann aus. Die folgenden Schritte zeigen,
-wie.
+:::caution[`curl | sh` oder zuerst herunterladen]
+Der Installationsbefehl `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` führt ein Skript
+aus, das prüft, was es installiert: den Signaturschlüssel des Paket-Repositorys oder die
+Signatur des Releases und den SHA-256 des Archivs. Das Skript selbst wird vor der Ausführung
+nicht geprüft. Wenn Ihre Richtlinien diese Prüfung verlangen, laden Sie die Artefakte
+herunter, **verifizieren Sie sie**, und führen Sie sie erst dann aus. Die folgenden Schritte
+zeigen, wie.
 :::
 
 ## Was mit einem Release ausgeliefert wird
@@ -116,6 +118,8 @@ Falls Sie die Prüfungen lieber selbst ausführen, ist dies, was das Skript tut:
    ```
 
 ## Das Container-Image verifizieren
+
+Installieren Sie zuerst [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation), [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) und [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation).
 
 Für das veröffentlichte Image lösen Sie den Digest auf und verifizieren gegen die
 GitHub-Actions-Identität (dieser Weg ist keyless und benötigt Netzwerk). Die Attestierungen

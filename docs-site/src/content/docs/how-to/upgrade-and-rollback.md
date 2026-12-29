@@ -88,30 +88,26 @@ A value outside this table is rejected before anything is downloaded (`release.V
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` is the general-availability line and the default. `security` carries out-of-band
-fixes and nothing else, so a deployment that follows it takes security releases without
-taking feature releases.
+`stable` is the general-availability line and the default. It carries every release, security
+releases included.
 
-:::caution[`lts` validates, but nothing publishes it]
+:::caution[`security` and `lts` validate, but nothing publishes them]
 The table above is generated from the channel constants the code declares, so it lists every
-value `--channel` accepts, and `lts` is one. **No `lts` manifest is produced or published**,
-so a deployment that follows it asks an update host for an object that is not there. Security
-support is term-only without general backports, and there is no frozen line: entitlements run
-for the term you paid for, with no earned fallback and no perpetual right. Pick `stable` or
-`security`.
+value `--channel` accepts, `security` and `lts` among them. **No release carries a `security`
+or an `lts` manifest**, so `olivares upgrade` exits 1 with HTTP 404 there and does not fall
+back to `stable`: a server that follows one of them gets no update. Security support is
+term-only without general backports, and there is no frozen line: entitlements run for the
+term you paid for, with no earned fallback and no perpetual right. Use `stable`.
 :::
 
-Pick the channel that matches how you operate, and keep it:
+The default needs no flag. To write it out, for example in an automatic check:
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-A security release is marked as such in the manifest and `--check` prints the advisories it
-fixes. If you run the security channel you receive those out of band from the GA line.
-`--channel security` does not fall back to `stable`: when the latest release has no
-separate security manifest, the command exits 1 with HTTP 404. Use `--channel stable`
-(the default) for general-availability releases.
+What a release fixes, its security fixes included, is in its release notes, on the
+[releases page](https://github.com/olivaresai/olivares/releases).
 
 ## Take the upgrade
 
