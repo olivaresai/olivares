@@ -21,10 +21,20 @@ var shellReserved = map[string]bool{
 }
 
 // shellNotAName matches, in a word without its quotes, what no program's name holds: a blank,
-// an operator, a substitution, an expansion that carries a value of its own (${X:-value}), or
-// the = of an assignment, quoted or in another language ($env:X='value', window.x='value').
-// Such a word is a command line or a text somebody quoted, and can carry a secret whole.
-var shellNotAName = regexp.MustCompile("[\\s\\p{Z}\\p{C};&|<>`=]|\\$[('\"]|\\$\\{[A-Za-z0-9_]*[^A-Za-z0-9_}]")
+// an operator, a substitution, or an expansion that carries a value of its own (${X:-value}).
+// Such a word is a command line or a text somebody quoted, and can carry a secret whole. A
+// brace that is not an expansion's, a bracket and a comma are data too: {"note":"..."},
+// [string]'...', a list. So are the key of an entry (note:) and the = of an assignment, quoted
+// or in another language ($env:NOTE='...', window.note='...', --note=...).
+var shellNotAName = regexp.MustCompile("[\\s\\p{Z}\\p{C};&|<>`,=]|.:$|\\$[('\"]|\\$\\{[A-Za-z0-9_]*[^A-Za-z0-9_}]|(^|[^$])\\{|.[\\[\\]]|[\\[\\]].")
+
+// shellPath matches a word that says it is a path: from the root, the home, the folder, an
+// expansion or a drive.
+var shellPath = regexp.MustCompile(`^(~|\.\.?|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|[A-Za-z]:)?[/\\]`)
+
+// shellTextGoesOn matches, after a quoted text that looks like a path, what follows data and not
+// a program: the end of a command, the rest of an entry or of a list, and a PowerShell operator.
+var shellTextGoesOn = regexp.MustCompile(`^([\r\n;&|<>():,=}\]]|\+[\s'"$(]|(?i:-[ci]?(replace|split|join|eq|ne|match|notmatch|like|notlike))\b)`)
 
 const (
 	maxShellRead = 64 << 10 // how much of a command is read for its first word
@@ -37,11 +47,11 @@ const (
 // and a word that is a URL loses its credentials and query. It answers "" when the command
 // names no single program, or when it cannot tell where the first word ends.
 func ShellProgram(command string) string {
-	s := strings.TrimLeft(command[:min(len(command), maxShellRead)], " \t\r\n({!")
+	s := shellOpening(command[:min(len(command), maxShellRead)])
 	for s != "" {
 		if s[0] == '#' { // a comment, up to its line's end
 			_, s, _ = strings.Cut(s, "\n")
-			s = strings.TrimLeft(s, " \t\r\n({!")
+			s = shellOpening(s)
 			continue
 		}
 		word, end := shellWord(s)
@@ -51,12 +61,35 @@ func ShellProgram(command string) string {
 		case shellAssignment.MatchString(s[:end]):
 			s = shellAfterAssignment(s[end:])
 			continue
-		case len(word) > maxShellName, shellReserved[s[:end]], shellNotAName.MatchString(word):
+		case len(word) > maxShellName, shellReserved[s[:end]], shellNotAName.MatchString(word), shellAssignment.MatchString(word):
+			return ""
+		case strings.ContainsAny(s[:end], `'"`) && !shellQuotedProgram(word, s[end:]):
 			return ""
 		}
 		return SanitizeURL(word)
 	}
 	return ""
+}
+
+// shellOpening is s without the blanks and the openings of a group before its first word. A
+// brace opens a group only before a blank: {"note":"..."} is a text, and stays.
+func shellOpening(s string) string {
+	for {
+		s = strings.TrimLeft(s, " \t\r\n(!")
+		if len(s) < 2 || s[0] != '{' || strings.IndexByte(" \t\r\n", s[1]) < 0 {
+			return s
+		}
+		s = s[1:]
+	}
+}
+
+// shellQuotedProgram reports whether a first word with a quoted part names a program: a path with
+// an argument after it, whose only colon is a drive's. Any other can be a text, wherever its
+// quotes open: PowerShell writes 'text' | command and ,'text' | command, and an object "text":"x".
+func shellQuotedProgram(word, after string) bool {
+	arg := strings.TrimLeft(after, " \t")
+	return shellPath.MatchString(word) && !strings.Contains(word[min(2, len(word)):], ":") &&
+		arg != "" && len(arg) < len(after) && !shellTextGoesOn.MatchString(arg)
 }
 
 // shellAfterAssignment is s from the word after an assignment. A parenthesis on the same
@@ -66,7 +99,7 @@ func shellAfterAssignment(s string) string {
 		s, continued = strings.CutPrefix(strings.TrimLeft(s, " \t\r;"), "\\\n")
 	}
 	if strings.HasPrefix(s, "\n") {
-		return strings.TrimLeft(s, " \t\r\n({!")
+		return shellOpening(s)
 	}
 	return s
 }
@@ -125,6 +158,7 @@ func shellPart(s string, i int) int {
 // shellSpan is the index after the closer of what opened before s[i], with the quotes and
 // substitutions inside it skipped whole. It answers -1 when the closer is missing, and where
 // a lone quote is only text: a here-document or a comment in a substitution, a ' in ${...}.
+// A case in a substitution is not read either: the ) after its patterns closes nothing.
 func shellSpan(s string, i int, closer byte) int {
 	for i >= 0 && i < len(s) {
 		c := s[i]
@@ -139,11 +173,18 @@ func shellSpan(s string, i int, closer byte) int {
 			return -1
 		case closer == ')' && c == '(':
 			i = shellSpan(s, i+1, ')')
-		case closer != '"' && (strings.HasPrefix(s[i:], "<<") || c == '#' && strings.IndexByte(" \t\n;(", s[i-1]) >= 0):
+		case closer != '"' && (strings.HasPrefix(s[i:], "<<") || c == '#' && strings.IndexByte(" \t\n;(", s[i-1]) >= 0),
+			closer == ')' && shellCase(s, i):
 			return -1
 		default:
 			i = shellPart(s, i)
 		}
 	}
 	return -1
+}
+
+// shellCase reports whether the word at s[i], inside a substitution, is case.
+func shellCase(s string, i int) bool {
+	after, ok := strings.CutPrefix(s[i:], "case")
+	return ok && strings.IndexByte(" \t\r\n;&|({`", s[i-1]) >= 0 && after != "" && strings.IndexByte(" \t\r\n\\", after[0]) >= 0
 }

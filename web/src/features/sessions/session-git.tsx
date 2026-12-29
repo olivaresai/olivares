@@ -12,7 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
 import { DisabledReason } from '@/components/ui/disabled-reason'
@@ -317,11 +317,10 @@ function SessionGitPanel({
       className="flex min-w-0 flex-col gap-2.5"
       aria-labelledby={`${id}-title`}
     >
-      {/* THE FOLDER'S GIT IN ONE CARD: its branch, a new one, whether it is clean, and where
-          it publishes to. */}
+      {/* THE FOLDER'S GIT IN ONE CARD: its branch, a new one and whether it is clean. */}
       <div
         data-testid="git-card"
-        className="flex min-w-0 flex-col divide-y divide-line rounded-card border border-line bg-surface shadow-[var(--shadow-card)]"
+        className="flex min-w-0 flex-col divide-y divide-line rounded-card bg-surface shadow-[var(--shadow-card)]"
       >
         {/* THE BRANCH KEEPS ITS NAME: the picker takes the row's room, never less than
             12rem (the whole row where it is narrower). New, the state and Refresh follow it
@@ -496,17 +495,6 @@ function SessionGitPanel({
             {t('git.readOnly')}
           </p>
         ) : null}
-        {/* Where the folder publishes to, one line under its branch; empty, it takes no room. */}
-        {data && variant === 'panel' ? (
-          <div className="min-w-0 px-3 py-2 empty:hidden">
-            <SessionPush
-              run={run}
-              status={data}
-              uncommitted={data.files.length > 0}
-              subject={subject}
-            />
-          </div>
-        ) : null}
       </div>
       {mutation.isError ? (
         <p role="alert" className="text-caption text-destructive">
@@ -607,6 +595,25 @@ function SessionGitPanel({
                   }}
                 />
               </Field>
+              {/* What Commit does, before it is pressed. */}
+              {staged && data.branch ? (
+                <p
+                  data-testid="commit-does"
+                  className="text-caption text-text-2"
+                >
+                  <Trans
+                    t={t}
+                    i18nKey="git.commitDoes"
+                    count={stagedFiles.length}
+                    values={{
+                      n: `${stagedFiles.length}${data.truncated ? '+' : ''}`,
+                    }}
+                    components={{
+                      branch: <PathText value={data.branch} copy={false} />,
+                    }}
+                  />
+                </p>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <DisabledReason
                   mode="native"
@@ -651,7 +658,7 @@ function SessionGitPanel({
           ) : (
             <div
               data-testid="commit-collapsed"
-              className="flex min-w-0 items-center gap-2 rounded-card border border-dashed border-line py-1 ps-3 pe-1 text-caption text-text-2"
+              className="flex min-w-0 items-center gap-2 rounded-tile border border-dashed border-line py-1 ps-3 pe-1 text-caption text-text-2"
             >
               <GitCommitHorizontal
                 aria-hidden="true"
@@ -676,6 +683,20 @@ function SessionGitPanel({
               ) : null}
             </div>
           )}
+          {/* Then where the commit goes: pushed, and its pull request. Empty, it takes no room. */}
+          {variant === 'panel' ? (
+            <div
+              data-testid="git-push"
+              className="min-w-0 border-t border-line pt-2.5 empty:hidden"
+            >
+              <SessionPush
+                run={run}
+                status={data}
+                uncommitted={data.files.length > 0}
+                subject={subject}
+              />
+            </div>
+          ) : null}
         </>
       ) : null}
     </section>
@@ -743,7 +764,13 @@ function GitFiles({
         className="max-h-60 overflow-y-auto"
       >
         {files.map((file) => (
-          <BoxedListRow key={file.path} role="listitem">
+          // The pane is narrow: the file keeps the width its name needs, and the counts and the
+          // actions go to a second line when both do not fit on one.
+          <BoxedListRow
+            key={file.path}
+            role="listitem"
+            className="flex-wrap gap-x-2.5 gap-y-1"
+          >
             <span
               data-slot="git-file-status"
               className={cn(
@@ -760,13 +787,17 @@ function GitFiles({
             <span className="inline-flex shrink-0 text-text-2 [&>svg]:size-4">
               <FileTypeIcon path={file.path} />
             </span>
-            <PathText value={file.path} copy={false} className="flex-1" />
+            <PathText
+              value={file.path}
+              copy={false}
+              className="min-w-40 flex-1"
+            />
             {ownRepository(file) ? (
               <span className="shrink-0 text-caption text-muted-foreground">
                 {t('git.ownRepository')}
               </span>
             ) : (
-              <>
+              <span className="ml-auto flex shrink-0 items-center gap-1">
                 <LineCounts file={file} />
                 <Button
                   variant="ghost"
@@ -803,7 +834,7 @@ function GitFiles({
                 >
                   <Icon aria-hidden="true" />
                 </Button>
-              </>
+              </span>
             )}
           </BoxedListRow>
         ))}

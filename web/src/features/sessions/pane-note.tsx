@@ -21,7 +21,7 @@ export function PaneNote({
     <p
       data-slot="pane-note"
       className={cn(
-        'flex min-w-0 items-start gap-2 rounded-card border border-dashed border-line px-3 py-2.5 text-caption text-text-2',
+        'flex min-w-0 items-start gap-2 rounded-tile border border-dashed border-line px-3 py-2.5 text-caption text-text-2',
         '[&>svg]:mt-px [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-text-3',
         className,
       )}

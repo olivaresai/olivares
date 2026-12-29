@@ -46,11 +46,16 @@ type dataDirectoryRecord struct {
 // by is not told that another server took over from a third.
 const dataDirectoryLook = 10 * time.Minute
 
+// dataDirectoryWaiter is what the sessions module says of the lock of the data directory.
+type dataDirectoryWaiter interface {
+	WaitsForDataDirectory() (server string, why error)
+}
+
 // dataDirectoryWatch compares this server's data directory with the record's.
 type dataDirectoryWatch struct {
 	settings *productSettings
 	leader   store.LeaderElector
-	sessions *sessions.Module // nil when it does not run
+	sessions dataDirectoryWaiter // nil when it does not run
 	server   string
 	// restored: this start follows a restore, which brings the files and no identity.
 	restored bool
@@ -67,7 +72,11 @@ func newDataDirectoryWatch(settings *productSettings, leader store.LeaderElector
 	}
 	server, _ := os.Hostname()
 	_, err := os.Lstat(filepath.Join(settings.dataDir, dr.RestoredSessionsMarker))
-	return &dataDirectoryWatch{settings: settings, leader: leader, sessions: mod, server: server, restored: err == nil, log: log}
+	w := &dataDirectoryWatch{settings: settings, leader: leader, server: server, restored: err == nil, log: log}
+	if mod != nil {
+		w.sessions = mod
+	}
+	return w
 }
 
 // notice is api.Options.DataDirectory.
@@ -79,6 +88,8 @@ func (w *dataDirectoryWatch) notice() api.DataDirectoryNotice {
 		switch _, why := w.sessions.WaitsForDataDirectory(); {
 		case errors.Is(why, confine.ErrChildTempHeld):
 			return api.DataDirectoryInUse
+		case errors.Is(why, sessions.ErrStorageSilent):
+			return api.DataDirectorySilent
 		case why != nil:
 			return api.DataDirectoryUnlocked
 		}
@@ -117,6 +128,9 @@ func (w *dataDirectoryWatch) look(ctx context.Context) error {
 		return err
 	}
 	leads := w.leader.Active()
+	if leads {
+		drainActivationAuditJournal(ctx, w.settings.st, w.settings.dataDir, w.log)
+	}
 	if leads != w.led {
 		w.led, w.told = leads, false
 	}
@@ -126,6 +140,7 @@ func (w *dataDirectoryWatch) look(ctx context.Context) error {
 	}
 	known := doc.DataDirectory
 	if known != nil && known.ID == id {
+		w.restored = false // the record names the restored directory: what another server does later is no restore
 		if known.Server != w.server {
 			w.apart.Store(false)
 		}
@@ -156,6 +171,35 @@ func (w *dataDirectoryWatch) look(ctx context.Context) error {
 			"recorded_by", known.Server, "guide", dataDirectoryGuide)
 	}
 	return nil
+}
+
+// restoredRunsStopped removes the marker of a restore, when no session it brought back is open. It puts this
+// data directory in the record first: a start that restarts itself before it serves finds no marker the
+// second time, and would say that the files the restore brought are missing.
+func (w *dataDirectoryWatch) restoredRunsStopped(ctx context.Context, marker string, log *slog.Logger) {
+	if err := w.recordRestored(ctx); err != nil && log != nil {
+		log.Warn("data directory: the deployment settings do not name the restored data directory yet; until the next start this server may say that files are missing here", "err", err)
+	}
+	if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) && log != nil {
+		log.Warn("dr: the restored sessions are stopped but the restore's marker could not be removed; the next start stops what is open again", "err", err)
+	}
+}
+
+func (w *dataDirectoryWatch) recordRestored(ctx context.Context) error {
+	if w == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	id, err := dataDirectoryID(w.settings.dataDir)
+	if err != nil {
+		return err
+	}
+	doc, _, err := w.settings.load(ctx)
+	if err != nil || (doc.DataDirectory != nil && doc.DataDirectory.ID == id) {
+		return err
+	}
+	return w.record(ctx, id, doc.DataDirectory)
 }
 
 func (w *dataDirectoryWatch) record(ctx context.Context, id string, known *dataDirectoryRecord) error {

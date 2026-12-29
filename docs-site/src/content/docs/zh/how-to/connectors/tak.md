@@ -55,8 +55,8 @@ live **version probe** 是可选项，只添加当前运行版本。由于 TAK S
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }
@@ -104,7 +104,8 @@ live **version probe** 是可选项，只添加当前运行版本。由于 TAK S
 | `feed_ref` | string | `tak` | no | 此 CoT feed 的稳定引用，即 sourcescope binding 以 `source_type=data` 限定 scope 的 `source_ref` |
 | `cot_udp_listen` | string | — | no | CoT 的 UDP listen address（例如 `127.0.0.1:6969`）。留空时禁用 UDP ingest |
 | `cot_tcp_listen` | string | — | no | CoT open-squirt-close 的 TCP listen address（例如 `127.0.0.1:8087`）。留空时禁用 TCP ingest |
-| `cot_multicast_group` | string | — | no | 在 UDP listener 上加入的可选 multicast group（TAK 的 SA 默认值为 `239.2.3.1`） |
+| `cot_multicast_group` | string | — | no | 在 UDP listener 上加入的可选 multicast group（TAK 的 SA 默认值为 `239.2.3.1`）。加入组播组会接收来自其他主机的数据，因此需要 `allow_public_bind` |
+| `allow_public_bind` | bool | `false` | no | **危险。** 允许把 CoT listener 绑定到非 loopback 地址，并允许加入 multicast group。CoT 以明文传输，而 CoT 事件是带有设备 uid 的位置报告：任何能访问该主机的人都能读到携带者的位置，也能向受治理的数据流注入伪造的位置。除非部署确实需要从局域网接收，否则请保持关闭，并让 listener 留在 loopback 上 |
 | `cot_max_event_bytes` | int | `65536` | no | 一项 CoT event 的最大 byte 数 |
 | `cot_max_detail_bytes` | int | `32768` | no | 一项 CoT event 中 opaque `<detail>` 区间的最大 byte 数 |
 | `cot_rate_limit_eps` | int | `500` | no | 所有 listener 合计每秒最多接受的 CoT event 数；超出部分会 drop 并计数 |

@@ -464,6 +464,10 @@ En hosts deb y rpm con systemd, las actualizaciones de paquete y los cambios de 
 paquete no activa nada: el servicio solo se reinicia por sí mismo donde un administrador lo ha pedido. Hasta
 entonces, ejecuta el comando de actualización de arriba después de cada release.
 
+`sudo olivares doctor` dice si este servidor instala las releases por sí mismo: sí, no o desconocido, con el
+motivo, la próxima ejecución y el comando que cambia un «no» en este sistema. Un «no» no es un fallo, así que el
+código de salida no cambia.
+
 Estos pasos necesitan el repositorio de paquetes de Olivares AI en el host. Si instalaste desde un archivo
 descargado, añádelo primero: [apt, dnf, zypper y apk](#desde-el-repositorio-de-paquetes-apt-dnf-y-apk). Con una licencia de Olivares AI Engineer
 o Business, `olivares activate` añade en su lugar el [canal de paquetes con licencia](/es/how-to/install-a-license/).

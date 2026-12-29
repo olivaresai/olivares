@@ -11,7 +11,9 @@
     "container": "会话默认以本主机的进程运行，会话要求时则在自己的容器中运行。",
     "mountsRefused": "此主机拒绝会话的只读挂载（{{reason}}），因此只有 Landlock 阻止会话更改它不可写入的内容。此服务器有两名或更多用户时，会话不会启动。",
     "mountsUnanswered": "引擎无法尝试会话的只读挂载（{{reason}}）：在能够尝试之前，不会启动任何会话。",
-    "processViewRefused": "此主机不给会话只看到自己进程的视图（{{reason}}）：此服务器上有两人或更多人时，会话、终端和 SFTP 会话都不会启动。"
+    "processViewRefused": "此主机不给会话只看到自己进程的视图（{{reason}}）：此服务器上有两人或更多人时，会话、终端和 SFTP 会话都不会启动。",
+    "mountsGiven": "会话不可写入的内容对它以只读方式挂载。",
+    "processViewGiven": "此服务器上有两人或更多人时，会话只能看到自己的进程。"
   },
   "ceilings": {
     "name": "会话上限",
@@ -36,11 +38,13 @@
     }
   },
   "audit": {
-    "name": "审计账本",
+    "name": "已签名的记录",
     "unknown": "此节点尚未说明其审计账本是否完好。",
     "pending_other": "链在其 {{count}} 个事件上保持完整；尚无签名检查点，会随时间生成。",
     "attested_other": "链在其 {{count}} 个事件上保持完整，已签名至事件 {{seq}}。",
-    "broken": "链或某个签名检查点无法验证。请打开审计页面查看位置。"
+    "broken": "链或某个签名检查点无法验证。请打开审计页面查看位置。",
+    "description": "每条记录都带有前一条的哈希。",
+    "open": "打开审计页面"
   },
   "state": {
     "unknown": "未知",
@@ -60,7 +64,10 @@
       "shared": "共享",
       "off": "关闭",
       "unknown": "未知"
-    }
+    },
+    "refusedByHost": "被此主机拒绝",
+    "onRequest": "会话请求时",
+    "notAvailable": "此处不可用"
   },
   "pageDescription": "此安装如何隔离会话、让用户登录并保存证据。",
   "figures": {
@@ -104,5 +111,25 @@
     "secondPersonTitle": "有两人或更多人时，此服务器上不会启动任何会话",
     "secondPerson": "其主机拒绝把一个人的程序与另一个人的程序隔开所需的内容（{{reason}}），因此会话、终端和 SFTP 会话都不会启动。",
     "remedy": "允许的方法：{{remedy}}。"
+  },
+  "walls": {
+    "title": "约束每个会话的措施",
+    "description": "工具启动前，此服务器在会话周围设置的限制，以引擎实际检测到的为准。",
+    "folder": "自己的文件夹",
+    "readOnly": "不可更改的文件",
+    "processes": "自己的进程",
+    "container": "独立容器"
+  },
+  "checks": {
+    "title": "智能体工作时的检查"
+  },
+  "installed": {
+    "title": "已安装的内容",
+    "description": "引擎对每个部分的签名证据的判定。",
+    "open": "查看证据",
+    "verified": "{{total}} 个中已验证 {{n}} 个",
+    "tool_other": "{{count}} 个 AI 工具",
+    "connector_other": "{{count}} 个连接器",
+    "mcp_server_other": "{{count}} 台 MCP 服务器"
   }
 }

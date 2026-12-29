@@ -138,13 +138,13 @@ slsa-verifier verify-image "$REF" \
 
 ## Server イメージを検証する
 
-**同じリリース**の ISO と `SHA256SUMS-server` を [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/) からダウンロードし、同じディレクトリに置きます。GitHub リリースのファイルは 2 GiB を超えられないため、イメージはこちらから配信されます。[Olivares AI Server リリース一覧](https://github.com/olivaresai/olivares-server/releases)にある各リリースのページには、同じチェックサムファイル、リリースノート、各イメージへのリンクがあります。ダウンロードしたイメージを `SHA256SUMS-server` と照合してください。
+**同じリリース**の ISO と `SHA256SUMS-server` を [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/) からダウンロードし、同じディレクトリに置きます。GitHub リリースのファイルは 2 GiB を超えられないため、イメージはこちらから配信されます。[Olivares AI Server リリース一覧](https://github.com/olivaresai/olivares-server/releases)にある各リリースのページには、リリースノートと各イメージへのリンクがあります。`SHA256SUMS-server` は downloads.olivares.ai のものを使用してください。Server 1.0.5<!-- release-fixed --> 以降、GitHub リリースにある同名のファイルに記載されているのは 2 つの Server パッケージ（`.rpm`）だけで、イメージは含まれません。ダウンロードしたイメージを `SHA256SUMS-server` と照合してください。
 
 ```bash
 set -euo pipefail
 # ダウンロードした ISO がチェックサム一覧に含まれていることを要求し、そのハッシュを検証する
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

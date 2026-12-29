@@ -15,6 +15,7 @@ import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useSetupDone } from '@/features/first-hour/setup-progress'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { NAV_FOLDED, NAV_ICON, NAV_ROW, NavGroup } from './nav-row'
 
 /** Settings uses the shell's one navigation column; bookmarked routes keep working. */
 export function SettingsSectionNavigation({
@@ -47,6 +48,7 @@ export function SettingsSectionNavigation({
       id: 'you',
       ids: [
         'general',
+        'accounts',
         'newSessions',
         'notifications',
         'keyboard',
@@ -62,7 +64,13 @@ export function SettingsSectionNavigation({
     },
     {
       id: 'admin',
-      ids: ['serverAddress', 'sessionIdle', 'tracing', 'signing'],
+      ids: [
+        'serverAddress',
+        'sessionIdle',
+        'tracing',
+        'signing',
+        'consoleAppearance',
+      ],
     },
   ]
     .map((group) => ({
@@ -81,7 +89,7 @@ export function SettingsSectionNavigation({
     <nav
       aria-label={t('settings:nav.sections')}
       data-slot="settings-navigation"
-      className="min-h-0 flex-1 scroll-py-2 overflow-y-auto p-2"
+      className="min-h-0 flex-1 scroll-py-2 overflow-y-auto py-2 pr-2 pl-2.5"
     >
       {folded ? (
         onSearch ? (
@@ -113,16 +121,10 @@ export function SettingsSectionNavigation({
         />
       )}
       {groups.map((group) => (
-        <section key={group.id} className="mb-3">
-          <h2
-            className={
-              folded
-                ? 'mx-auto my-2 w-6 border-t border-line text-[0px]'
-                : 'px-2.5 pb-[5px] text-overline font-bold text-text-3'
-            }
-          >
+        <section key={group.id}>
+          <NavGroup folded={folded}>
             {t(`settings:groups.${group.id}`)}
-          </h2>
+          </NavGroup>
           {group.ids.map((id) => {
             const vault = id === 'vault' ? viewById('vault') : undefined
             const section =
@@ -138,14 +140,14 @@ export function SettingsSectionNavigation({
             const label =
               id === 'vault' ? t('nav:items.vault') : t(`settings:nav.${id}`)
             const className = cn(
-              'flex min-h-[34px] w-full items-center gap-[11px] rounded-ctl px-2.5 text-left text-body text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)] focus-ring',
-              // Bold as well as filled: the fill is light on purpose.
-              current && 'bg-active font-bold text-text',
-              folded && 'mx-auto size-10 w-10 justify-center px-0',
+              NAV_ROW,
+              NAV_ICON,
+              'w-full',
+              folded && NAV_FOLDED,
             )
             const content = (
               <>
-                <Icon aria-hidden className="size-4" />
+                <Icon aria-hidden />
                 <span className={folded ? 'sr-only' : undefined}>{label}</span>
               </>
             )

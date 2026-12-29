@@ -43,6 +43,9 @@ olivares quickstart
 
 Open **AI tools**, install the tool you want and sign in with your own account. To use an API key or a local model, choose **Providers**: see [add a provider](/how-to/add-a-provider/).
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="The dialog that signs in to Claude Code: a button opens the sign-in page, and a field takes the code from that page.">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="The dialog that signs in to Claude Code: a button opens the sign-in page, and a field takes the code from that page.">
+
 ## 4. Start a session
 
 1. Open **Sessions** and choose **New session**.
@@ -50,6 +53,9 @@ Open **AI tools**, install the tool you want and sign in with your own account. 
 3. Press **Start** and write what you want done.
 
 The agent works on the server, so you can close the browser and come back. In the session, **Open terminal** gives you a terminal in the same folder, and **Changes** shows the diff.
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="A session: the conversation, each command and change, and the files that changed.">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="A session: the conversation, each command and change, and the files that changed.">
 
 ## If something stops you
 

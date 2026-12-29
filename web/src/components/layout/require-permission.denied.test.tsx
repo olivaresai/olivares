@@ -67,6 +67,22 @@ describe('no permission on a deep link', () => {
     expect(screen.queryByText('The screen')).toBeNull()
   })
 
+  it('stands off the edges where the page brings its own padding, and only there', () => {
+    const padded = (id: string) => {
+      const { unmount } = renderIntel(
+        <RequirePermission view={view(id)}>
+          <p>The screen</p>
+        </RequirePermission>,
+      )
+      const around = screen.getByRole('status').closest('.p-4')
+      unmount()
+      return around !== null
+    }
+    // Sessions divides the viewport into panes (page-frames.tsx, the work frame).
+    expect(padded('agentops')).toBe(true)
+    expect(padded('providers')).toBe(false)
+  })
+
   it('does not diagnose a role mismatch when an owner is refused, and names another owner', () => {
     held.role = 'owner'
     renderIntel(

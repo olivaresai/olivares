@@ -61,10 +61,11 @@ func (s *Server) SetSSOAdmissionForTest(admit func(ctx context.Context, id auth.
 	s.ssoAdmission = admit
 }
 
-// HandleEntityUnderFloorForTest mounts an entity route under an assurance floor. No door
-// of the registrar hands that pair to handle (RoutesAskingDisclosureUnderAFloorForTest), so
-// the order it would run in (the disclosure question, then the floor) is tested here before
-// any route can reach it. A registrar that only records gets the plain entity route.
+// HandleEntityUnderFloorForTest mounts an ungoverned entity route under an assurance floor.
+// Only HandleSealedEntity hands that pair to handle, for a module's own row
+// (RoutesAskingDisclosureUnderAFloorForTest); this one tests the order it runs in (the
+// disclosure question, then the floor) on a core row, with nothing else of the governed door.
+// A registrar that only records gets the plain entity route.
 func HandleEntityUnderFloorForTest(reg RouteRegistrar, method, pattern string, perm auth.Permission, ref EntityRef, floor int, h ModuleHandler) {
 	cr, mounts := reg.(chiRegistrar)
 	if !mounts {
@@ -146,3 +147,11 @@ var (
 	ErrStandingLostForTest       = ErrStandingLost
 	ErrStandingUnverifiedForTest = ErrStandingUnverified
 )
+
+// InterruptedRunsSettledForTest is drInterruptedSettle having passed since this server found a
+// run nobody finished.
+func (s *Server) InterruptedRunsSettledForTest() {
+	s.drSvc.scheduleOpMu.Lock()
+	defer s.drSvc.scheduleOpMu.Unlock()
+	s.drSvc.interruptedSeen = s.drSvc.interruptedSeen.Add(-drInterruptedSettle)
+}

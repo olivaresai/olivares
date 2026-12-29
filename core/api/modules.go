@@ -223,6 +223,12 @@ type EntityRef struct {
 	// such a caller always had on a route that did not conceal before. It requires
 	// ConcealDeniedAsNotFound.
 	DeniedRoleDisclosed bool
+	// RefusalDisclosedTo tells a refusal as 403, whatever the row, to the callers it names: a
+	// denied row, a hidden one (HiddenFrom) and an absent one alike, so that the answer says
+	// nothing about any row. A department's administrator is told that a folder of another
+	// department is not theirs, and is told the same of a reference never issued. It is
+	// asked about the caller alone, never a row. It requires ConcealDeniedAsNotFound.
+	RefusalDisclosedTo func(caller auth.Principal, tenant model.TenantID) bool
 	// HiddenFrom is the module's rule for a stored row that does not exist for this caller,
 	// such as another person's own folder. The engine asks it once for every authenticated
 	// request, after reading the row and before any authorization decision, and asks it of
@@ -236,6 +242,14 @@ type EntityRef struct {
 	// requires ConcealDeniedAsNotFound, a module Kind and IDParam, never a body locator or
 	// a body kind selector.
 	HiddenFrom func(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, row model.Record) (bool, error)
+	// AlsoAdmits names another permission, and the resource it is asked on, whose holder the
+	// route admits as well when its own permission refuses them: who reads the audit ledger of
+	// a department lists the backups of its folders without reading the folders. The engine
+	// then decides, and records, the request under that permission; ModuleContext.Resource
+	// stays the row's, and the handler answers no more than that permission is for. It is
+	// asked of an absent and of a hidden row too (row nil) and admits neither. It requires a
+	// module Kind and IDParam, never a body locator or a body kind selector.
+	AlsoAdmits func(ctx context.Context, caller auth.Principal, tenant model.TenantID, row model.Record) (auth.Permission, auth.ResourceAttrs, bool)
 }
 
 // ModuleHandler is a module route handler. It receives the authorized principal,

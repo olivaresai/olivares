@@ -218,15 +218,11 @@ describe('the top bar holds the title and four controls, nothing else (0.5)', ()
     expect(
       header.querySelector('[data-slot="topbar-title"]'),
     ).toHaveTextContent('People')
-    // The title is the bar's one bold line: 15 px, 17 px heavier on a phone.
-    expect(header.querySelector('[data-slot="topbar-title"]')).toHaveClass(
-      'text-body-l',
-      'font-bold',
-      '[&_h1]:text-body-l',
-      '[&_h1]:font-bold',
-      'max-[760px]:text-heading',
-      'max-[760px]:font-extrabold',
-    )
+    // The title is one line of the title step (Space Grotesk, 17 px on 22) at every width, and
+    // it leaves the face and the weight of the page's heading alone.
+    const title = header.querySelector('[data-slot="topbar-title"]')!
+    expect(title).toHaveClass('text-heading', '[&_h1]:text-heading')
+    expect(title.className).not.toMatch(/font-sans|font-(bold|extrabold)/)
     await waitFor(() =>
       expect(within(header).getAllByRole('button')).toHaveLength(2),
     )
@@ -315,29 +311,35 @@ describe('the top bar holds the title and four controls, nothing else (0.5)', ()
     expect(header.querySelector('[data-slot="scope-switcher"]')).toBeNull()
   })
 
-  it('names search by its visible word, and folds it to its icon below 1101 px', () => {
+  it("keeps search in the bar only on a phone, where the sidebar's own is not drawn", () => {
     const { container } = renderIntel(<Topbar />)
     const search = within(container).getByRole('button', {
       name: 'Search and commands',
     })
-    expect(search).toHaveTextContent(/^Search/)
+    expect(search).toHaveClass('min-[761px]:hidden')
     expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
-    expect(search.className).toContain('max-[1100px]:w-9')
+    // An icon among the bar's icons, as quiet as the bell beside it.
+    expect(search).toHaveClass(
+      'border-transparent',
+      'bg-transparent',
+      'rounded-ctl',
+    )
   })
 
-  it("Tab order is the reading order: the place's pages, search, notifications, account", async () => {
+  it("Tab order is the reading order: the title, the place's pages, search, notifications", async () => {
     const user = userEvent.setup()
     const { container } = renderIntel(<Topbar />)
     const header = container.querySelector('header') as HTMLElement
     await waitFor(() =>
       expect(within(header).getAllByRole('button')).toHaveLength(2),
     )
-    // The place's pages follow the title, before the controls, as A2 draws it.
+    // The place's own page is the title; the others follow it, before the controls. The order
+    // is the one the row had with all of them in it.
     const nav = within(header).getByRole('navigation', { name: 'People' })
     const pages = within(nav)
       .getAllByRole('link')
       .map((link) => link.textContent ?? '')
-    expect(pages.length).toBeGreaterThan(1)
+    expect(pages).toContain('Administration')
     const order: string[] = []
     await user.tab()
     while (header.contains(document.activeElement)) {
@@ -345,10 +347,12 @@ describe('the top bar holds the title and four controls, nothing else (0.5)', ()
       order.push(el.getAttribute('aria-label') ?? el.textContent ?? '')
       await user.tab()
     }
-    expect(order.slice(0, pages.length)).toEqual(pages)
-    expect(order[pages.length]).toBe('Search and commands')
-    expect(order.at(-1)).toBe('Notifications')
-    expect(order.some((label) => /, Account$/.test(label))).toBe(false)
+    expect(order).toEqual([
+      'People',
+      ...pages,
+      'Search and commands',
+      'Notifications',
+    ])
   })
 })
 
@@ -428,33 +432,7 @@ describe('the scope control', () => {
   })
 })
 
-describe('the bar speaks the platform and names its icons', () => {
-  /** The platform the browser reports, as `navigator.platform` answers it. */
-  const onPlatform = (platform: string) =>
-    Object.defineProperty(window.navigator, 'platform', {
-      value: platform,
-      configurable: true,
-    })
-  afterEach(() => {
-    delete (window.navigator as { platform?: string }).platform
-  })
-
-  it.each([
-    ['Linux x86_64', 'Ctrl+K'],
-    ['Win32', 'Ctrl+K'],
-    ['MacIntel', '⌘K'],
-  ])('on %s the search hint reads %s', (platform, hint) => {
-    onPlatform(platform)
-    const { container } = renderIntel(<Topbar />)
-    const search = within(container).getByRole('button', {
-      name: 'Search and commands',
-    })
-    // The hint is drawn, not text: what the button says is its label, inside its
-    // name (WCAG 2.5.3); the chord itself is aria-keyshortcuts.
-    expect(search.querySelector('kbd')).toHaveAttribute('data-keys', hint)
-    expect(search.textContent).toBe('Search')
-  })
-
+describe('the bar names its icons', () => {
   it('gives every control that shows only an icon a tooltip with its name', async () => {
     const { container } = renderIntel(<Topbar />)
     const header = container.querySelector('header') as HTMLElement
@@ -477,7 +455,7 @@ describe('the bar speaks the platform and names its icons', () => {
     })
     expect(search).toHaveAttribute('title', 'Search and commands')
     // The phone's search is a 44 px target.
-    expect(search).toHaveClass('max-[760px]:size-11')
+    expect(search).toHaveClass('max-md:size-11')
     expect(
       within(header).queryByRole('button', { name: /, Account$/ }),
     ).toBeNull()

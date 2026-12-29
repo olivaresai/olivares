@@ -122,6 +122,9 @@ func (m *Module) refuseForeignOwnedLaunch(ctx context.Context, tenant model.Tena
 		if err != nil {
 			return err
 		}
+		if err := m.enforceOwnVendorKeyPolicy(ctx, tenant, auth.Principal{}, person); err != nil {
+			return err
+		}
 	}
 	if owner == "" {
 		return nil
@@ -449,6 +452,16 @@ func (m *Module) ownKeyOf(ctx context.Context, mc api.ModuleContext, driverIn st
 	}
 	rec := pickRecordOf(driver, tool, records, person)
 	if rec == nil {
+		return ResolvedProfile{}, false, nil
+	}
+	// Evaluate personal-key ban policy ONLY after confirming the caller actually has a
+	// personal key (N6), and enforce explicit bans only so custom roles holding
+	// sessions:provider:write without sessions:own-vendor-key:write keep their keys (N5).
+	allowed, _, err := m.checkOwnVendorKeyPolicyFor(ctx, mc.Tenant, mc.Principal, person, nil, mc.Resource, false)
+	if err != nil {
+		return ResolvedProfile{}, false, err
+	}
+	if !allowed {
 		return ResolvedProfile{}, false, nil
 	}
 	env, err := m.localEnvironment()

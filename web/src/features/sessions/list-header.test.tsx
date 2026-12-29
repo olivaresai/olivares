@@ -8,7 +8,6 @@ import {
   fireEvent,
   render as renderPlain,
   screen,
-  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
@@ -81,9 +80,9 @@ describe('SessionsListHeader', () => {
     const user = userEvent.setup()
     const { onNew } = renderHeader()
     const add = screen.getByRole('button', { name: 'New session' })
-    // The screen's verb in words, filled, small, and last among the bar's actions.
+    // The screen's verb in words, filled, as tall as the bar's other actions, and last.
     expect(add).toHaveTextContent('New session')
-    expect(add).toHaveClass('bg-accent', 'h-7')
+    expect(add).toHaveClass('bg-accent', 'h-[var(--density-control)]')
     expect(add).toHaveAttribute('data-testid', 'sessions-new')
     expect(
       follows(screen.getByRole('button', { name: 'More' }), add),
@@ -105,6 +104,27 @@ describe('SessionsListHeader', () => {
     expect(add).toHaveClass('max-md:size-11')
     await user.click(add)
     expect(onNew).toHaveBeenCalledOnce()
+  })
+
+  it('gives the bar up to an open session: the views from beside the name, New session an icon', async () => {
+    const { onView, onNew } = renderHeader({ threadOpen: true })
+    const user = userEvent.setup()
+    const add = screen.getByRole('button', { name: 'New session' })
+    expect(add).toHaveTextContent(/^$/)
+    expect(add).not.toHaveClass('bg-accent')
+    await user.click(add)
+    expect(onNew).toHaveBeenCalledOnce()
+    // One menu, before the bar's actions, and not a second `⋯`.
+    const more = screen.getByTestId('sessions-list-menu')
+    expect(more).toHaveAccessibleName('More')
+    expect(more.querySelector('.lucide-ellipsis')).toBeNull()
+    expect(
+      follows(screen.getByRole('heading', { level: 1 }), more),
+    ).toBeTruthy()
+    expect(follows(more, add)).toBeTruthy()
+    await user.click(more)
+    await user.click(screen.getByRole('menuitem', { name: 'Show as table' }))
+    expect(onView).toHaveBeenCalledWith('table')
   })
 
   it('offers no + when this person cannot start a session', () => {
@@ -232,21 +252,13 @@ describe('where the keyboard is', () => {
   })
 })
 
-// V9: the List / Cockpit switch, where the edition holds the cockpit.
-describe('SessionsListHeader — the List / Cockpit switch', () => {
-  it('offers the switch with List chosen where the cockpit is offered, and Cockpit opens it', async () => {
-    const onCockpit = vi.fn()
-    renderHeader({ onCockpit })
-    const group = screen.getByRole('radiogroup', { name: 'Sessions view' })
-    expect(within(group).getByRole('radio', { name: 'List' })).toBeChecked()
-    await userEvent.click(within(group).getByRole('radio', { name: 'Cockpit' }))
-    expect(onCockpit).toHaveBeenCalledTimes(1)
-  })
-
-  it('draws no switch where the cockpit is not offered', () => {
+// The shell's bar has a tab for the list and one for the Cockpit, so the header repeats neither.
+describe('SessionsListHeader and the Cockpit', () => {
+  it('draws no switch between the list and the Cockpit', () => {
     renderHeader()
     expect(
       screen.queryByRole('radiogroup', { name: 'Sessions view' }),
     ).toBeNull()
+    expect(screen.queryByRole('radio')).toBeNull()
   })
 })

@@ -3,12 +3,15 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
   createContext,
+  useCallback,
   useContext,
+  useLayoutEffect,
   useState,
   type ReactNode,
   type Ref,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { cn } from '@/lib/utils'
 
 /**
  * PagePrimaryAction / PageSecondaryActions — the controls of a TABBED screen, declared
@@ -63,6 +66,29 @@ type Hosts = {
 
 const HostContext = createContext<Hosts>(null)
 
+/**
+ * WHETHER A REQUEST THE PERSON CAN APPROVE IS ON THE PAGE. One button of a page is orange: that
+ * request's Approve while there is one, else New session or the page's own action. The card that
+ * holds the key that approves declares it, New session reads it, and neither knows the other.
+ */
+const DecisionContext = createContext(false)
+const DeclareContext = createContext<((step: 1 | -1) => void) | null>(null)
+
+/** True while a request the person can approve is on the page; false outside the shell. */
+export function useDecisionOnPage(): boolean {
+  return useContext(DecisionContext)
+}
+
+/** Declares, while `here`, that this part of the page holds a request the person can approve. */
+export function useDeclareDecision(here: boolean) {
+  const declare = useContext(DeclareContext)
+  useLayoutEffect(() => {
+    if (!here || !declare) return
+    declare(1)
+    return () => declare(-1)
+  }, [here, declare])
+}
+
 function detachedHost(name: string): HTMLElement {
   const el = document.createElement('span')
   // `contents` so the adopted wrapper is not a box: the control stays a direct flex
@@ -73,8 +99,9 @@ function detachedHost(name: string): HTMLElement {
 }
 
 /**
- * Owns the two host elements for one page. Mounted by `AppLayout` around the routed
- * content, and by `renderIntel`, so a test tree has the same DOM as the console.
+ * Owns the two host elements for one page, and how many requests wait on it for the person's
+ * decision. Mounted by `AppLayout` around the routed content, and by `renderIntel`, so a test
+ * tree has the same DOM as the console.
  */
 export function PageActionsProvider({
   children,
@@ -89,7 +116,20 @@ export function PageActionsProvider({
     actions: shell ? detachedHost('data-shell-actions') : null,
     secondary: detachedHost('data-page-secondary-actions'),
   }))
-  return <HostContext.Provider value={hosts}>{children}</HostContext.Provider>
+  const [decisions, setDecisions] = useState(0)
+  const declare = useCallback(
+    (step: 1 | -1) => setDecisions((n) => n + step),
+    [],
+  )
+  return (
+    <HostContext.Provider value={hosts}>
+      <DeclareContext.Provider value={declare}>
+        <DecisionContext.Provider value={decisions > 0}>
+          {children}
+        </DecisionContext.Provider>
+      </DeclareContext.Provider>
+    </HostContext.Provider>
+  )
 }
 
 /**
@@ -171,28 +211,41 @@ export function ShellHeaderContent({
 }
 export function ShellHeaderSlot({
   part,
-  fallback,
+  lead,
+  said = false,
 }: {
   part: 'title' | 'actions'
-  fallback?: ReactNode
+  /** The title's first words, before the page's own heading: the name of its place. */
+  lead?: ReactNode
+  /** The bar already says the page's name: its heading stays for assistive technology only. */
+  said?: boolean
 }) {
   const hosts = useContext(HostContext)
-  // The title is the bar's one bold line: 15 px, 17 px and heavier on a phone, where it takes
-  // the width its controls leave and is cut short there: a long name never sends the controls
-  // to a second line. A secondary button is flat inside the bar: no fill at rest, the hover
-  // and pressed layers on use; a pressed or selected toggle keeps its fill.
+  // The title is one line of the title face, 17 px on 22: the place, then the page's heading
+  // after a slash where the bar does not say that name already. On a phone it takes the width
+  // its controls leave and is cut short there: a long name never sends them to a second line.
+  // A secondary button is flat inside the bar: no fill or line at rest, the hover and pressed
+  // layers on use; a pressed or selected toggle keeps its fill, and the page's own verb
+  // (`data-verb`, New session while it is not the orange one) keeps its tile and line.
   return (
     <div
       data-slot={part === 'title' ? 'topbar-title' : 'topbar-actions'}
       className={
         part === 'title'
-          ? 'flex min-w-0 items-center gap-2 truncate text-body-l font-bold max-[760px]:flex-[1_1_6rem] max-[760px]:text-heading max-[760px]:font-extrabold [&_div]:min-w-0 [&:has(h1:not(.sr-only))>[data-fallback]]:hidden [&_h1]:truncate [&_h1]:font-sans [&_h1]:text-body-l [&_h1]:font-bold max-[760px]:[&_h1]:text-heading max-[760px]:[&_h1]:font-extrabold'
-          : 'flex min-w-0 items-center gap-1.5 [&_button.bg-active:not([aria-pressed=true],[data-state=on])]:bg-transparent [&_button.bg-active:not([aria-pressed=true],[data-state=on]):hover]:bg-hover [&_button.bg-active:not([aria-pressed=true],[data-state=on]):active]:bg-[var(--pressed)]'
+          ? cn(
+              'flex min-w-0 items-center gap-2 text-heading max-[760px]:flex-[1_1_6rem] [&_[data-shell-title]>div]:contents [&_h1]:truncate [&_h1]:text-heading',
+              said && '[&_h1]:sr-only',
+              '[&:not(:has(h1:not(.sr-only)))>[data-slash]]:hidden',
+            )
+          : 'flex min-w-0 items-center gap-1.5 [&_button.bg-tile:not([aria-pressed=true],[data-state=on],[data-verb])]:border-transparent [&_button.bg-tile:not([aria-pressed=true],[data-state=on],[data-verb])]:bg-transparent [&_button.bg-tile:not([aria-pressed=true],[data-state=on],[data-verb]):hover]:bg-hover [&_button.bg-tile:not([aria-pressed=true],[data-state=on],[data-verb]):active]:bg-[var(--pressed)]'
       }
     >
-      <span data-fallback className="min-w-0 truncate">
-        {fallback}
-      </span>
+      {lead}
+      {lead && !said ? (
+        <span data-slash aria-hidden className="font-normal text-text-3">
+          /
+        </span>
+      ) : null}
       <span
         className="contents"
         ref={(el) => {

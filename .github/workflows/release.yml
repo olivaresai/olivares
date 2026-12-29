@@ -2723,7 +2723,10 @@ jobs:
           [ -n "${OTA_PRIVATE_KEY:-}" ] || {
             echo "::error::OLIVARES_OTA_PRIVATE_KEY is not set on the ota-release-ceremony environment; phase 2 cannot sign" >&2
             exit 1; }
-          echo "::add-mask::${OTA_PRIVATE_KEY}"
+          while IFS= read -r mask_line; do
+            mask_line="${mask_line%$'\r'}"
+            [ -z "$mask_line" ] || printf '::add-mask::%s\n' "$mask_line"
+          done <<<"${OTA_PRIVATE_KEY}"
           keyfile="${RUNNER_TEMP}/ota-signing.key"
           ( umask 077; printf '%s' "${OTA_PRIVATE_KEY}" > "$keyfile" )
           trap 'rm -f "$keyfile"' EXIT

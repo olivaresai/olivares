@@ -460,8 +460,10 @@ läuft, denn dann würden zwei Server mit denselben Dateien arbeiten.
 
 Sagt `olivares status`, dass dieser Server das Datenverzeichnis nicht sperren kann, meldet der Speicher einen Fehler, oder
 die Sperrdatei gehört einem anderen Benutzer als dem des Servers. Den Grund nennt das Protokoll des Servers. Bis der
-Server das Verzeichnis sperren kann, startet keine Sitzung. Antwortet ein NFS-Speicher überhaupt nicht, wartet der Server
-auf ihn: Es startet keine Sitzung, und `olivares status` nennt den Grund nicht.
+Server das Verzeichnis sperren kann, startet keine Sitzung.
+
+Meldet `olivares status`, dass der Speicher des Datenverzeichnisses nicht antwortet, stellen Sie sicher, dass der
+Speicherserver eingeschaltet ist und der neue führende Server ihn erreicht. Dann ist keine Sperre zu löschen.
 
 Haben Ihre Server eine Lizenz und keine gemeinsame Identität, erneuert der Server, auf dem Sie sie aktiviert haben, die
 Lizenz für alle. Ist dieser Server endgültig verloren, führen Sie innerhalb von zwei Tagen

@@ -148,15 +148,17 @@ veränderlichen Tag.
 Laden Sie das ISO sowie `SHA256SUMS-server` **desselben Releases** von [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/)
 herunter und legen Sie beide Dateien in ein gemeinsames Verzeichnis. Eine Datei eines GitHub-Releases darf
 höchstens 2 GiB groß sein, deshalb liegen die Images dort. Die Seite des Releases unter
-[Olivares AI Server Releases](https://github.com/olivaresai/olivares-server/releases) enthält dieselbe Prüfsummendatei, die
-Versionshinweise und einen Link zu jedem Image. Prüfen Sie das heruntergeladene Image gegen
+[Olivares AI Server Releases](https://github.com/olivaresai/olivares-server/releases) enthält die
+Versionshinweise und einen Link zu jedem Image. Nehmen Sie `SHA256SUMS-server` von downloads.olivares.ai: Ab
+Server 1.0.5<!-- release-fixed --> führt die gleichnamige Datei im GitHub-Release nur die beiden Server-Pakete (`.rpm`) auf, nicht
+die Images. Prüfen Sie das heruntergeladene Image gegen
 `SHA256SUMS-server`:
 
 ```bash
 set -euo pipefail
 # Genau das heruntergeladene ISO prüfen und verlangen, dass es in der Prüfsummentabelle steht.
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

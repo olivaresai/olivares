@@ -212,6 +212,28 @@ describe("response shape", () => {
     expect(seen[0].headers.accept).not.toBe("application/json");
   });
 
+  it("returns the bytes of a downloaded file, which its text form does not keep", async () => {
+    const file = Uint8Array.of(0xff, 0xfe, 0x00, 0x80);
+    const c = newClient({
+      fetch: async (url) => {
+        expect(String(url)).toBe(`${endpoint}/v1/console/dr/backups/backup-1/download`);
+        return new Response(file, { headers: { "Content-Type": "application/octet-stream" } });
+      },
+    });
+    const bytes = await c.getV1ConsoleDrBackupsByIdDownloadBytes("backup-1");
+    expect(Array.from(bytes)).toEqual([0xff, 0xfe, 0x00, 0x80]);
+    const text = await c.getV1ConsoleDrBackupsByIdDownload("backup-1");
+    expect(Array.from(new TextEncoder().encode(text))).not.toEqual(Array.from(bytes));
+  });
+
+  it("reports a refused download as an APIError", async () => {
+    const c = newClient({
+      fetch: async () => new Response('{"error":{"code":"not_found","message":"no such backup"}}', { status: 404 }),
+    });
+    await expect(c.getV1ConsoleDrBackupsByIdDownloadBytes("backup-1"))
+      .rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
   it("consumes a CSV 200 through a generated raw operation", async () => {
     // ⛔ While a document declared a CSV 200 an application/json object the emitter
     // produced `Promise<Json>` + this.do, and core.ts ran JSON.parse over the CSV: a

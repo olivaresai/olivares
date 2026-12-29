@@ -53,7 +53,8 @@
     "failed": "失敗",
     "paused": "一時停止",
     "cleaned": "クリーンアップ済み",
-    "queued": "開始待ち"
+    "queued": "開始待ち",
+    "asleep": "スリープ中"
   },
   "transport": {
     "stream-json": "ガバナンス対象（stream-json）",

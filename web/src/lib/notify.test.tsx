@@ -83,17 +83,17 @@ describe('notify: the one toast', () => {
     expect(screen.queryByText('Link value ignored')).toBeNull()
   })
 
-  it('is one pill on the inverse surface, low on the sheet, announced politely', async () => {
+  it('is one row on the inverse surface, low on the sheet, announced politely', async () => {
     act(() => notify({ message: 'report.xlsx saved to Invoices 2026' }))
     const text = await screen.findByText('report.xlsx saved to Invoices 2026')
-    const pill = text.closest('[data-sonner-toast]')!
-    expect(pill).toHaveClass(
+    const row = text.closest('[data-sonner-toast]')!
+    expect(row).toHaveClass(
       'bg-[var(--inverse)]',
       'text-[var(--on-inverse)]',
-      'rounded-[22px]',
+      'rounded-tile',
       'shadow-pop',
     )
-    const toaster = pill.closest('[data-sonner-toaster]')!
+    const toaster = row.closest('[data-sonner-toaster]')!
     expect(toaster).toHaveAttribute('data-y-position', 'bottom')
     expect(toaster).toHaveAttribute('data-x-position', 'center')
     // Wherever the phone's bottom bar shows (below 761 px), the toast sits 76 px up,
@@ -115,7 +115,7 @@ describe('notify: the one toast', () => {
       })
       const why = await screen.findByText('The disk is full')
       // sonner paints a second line light gray in its dark theme, in an `unstyled` toast too,
-      // and there the pill is almost white. So its own stylesheet is read here, together with
+      // and there the toast is almost white. So its own stylesheet is read here, together with
       // the utilities of this line: a plain one loses to that rule.
       const tailwind = await compile('@tailwind utilities;')
       const sheet = document.createElement('style')
@@ -433,6 +433,7 @@ const CENSUS: Record<string, Where> = {
   PasskeyAddressNotice: 'inline',
   SsoRefusalNotice: 'inline', // why a sign-in through the identity provider could not start, on the sign-in page beside its buttons
   LimitNotice: 'inline',
+  NewerVersionNotice: 'inline', // somebody else saved what the person is changing, in the form beside its Save
   // inline, field help or a caveat beside the data it qualifies. IntelNotice, and so
   // CaveatNotice and TruncatedNotice, draws a caption with no box: it is not a banner
   NamesUnreadNotice: 'inline',
@@ -449,12 +450,13 @@ const CENSUS: Record<string, Where> = {
   ChainNotice: 'inline', // the ledger's verdict line, beside Verify chain on the audit page
   LicenseRenewalNotice: 'inline', // the lease renewal state, on the license tab beside the lease it qualifies
   LicenseRenewedNotice: 'inline', // a renewal the server made itself, once, on the license tab beside the term it qualifies
-  LicenseActivationNotice: 'inline', // a valid licence not activated on this server, on the license tab beside the licence it qualifies
-  LicenseChannelNotice: 'inline', // the Server's entitled package channel that cannot be read or renewed, on the license tab beside the licence
+  LicenseActivationNotice: 'inline', // a valid license not activated on this server, on the license tab beside the license it qualifies
+  LicenseEventsNotice: 'inline', // events kept inside this server though NATS is configured, on the license tab beside the license
+  LicenseChannelNotice: 'inline', // the Server's entitled package channel that cannot be read or renewed, on the license tab beside the license
   StoredRestrictionNotice: 'inline', // stored folder/provider restriction holding below its edition, on the folders and providers panes
   UnknownContentNotice: 'inline', // undeclared data-directory paths omitted from a backup, inside DR job progress and schedule status
   // exception: a condition that blocks use, once per page, one line, one action
-  LicenseExpiryNotice: 'exception', // the licence is expiring, in grace or expired (app-layout)
+  LicenseExpiryNotice: 'exception', // the license is expiring, in grace or expired (app-layout)
   ForbiddenNotice: 'exception', // the engine refused this page to the person: their role, who grants access, «Request access»
   StoredControlsNotice: 'exception', // stored Business controls this build cannot enforce and therefore refuses (app-layout)
 }

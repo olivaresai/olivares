@@ -38,29 +38,45 @@
   },
   "font": {
     "$type": "fontFamily",
-    "$description": "Self-hosted faces (src/styles/fonts.css), the website's: Inter for text, Space Grotesk for titles and figures, JetBrains Mono 400 and 500 for code, commands, paths and identifiers. The files are the Latin subset and have no CJK glyphs, so the stacks fall back to the system faces for those scripts.",
+    "$description": "Self-hosted faces (src/styles/fonts.css), the website's: Inter for text, Space Grotesk for titles and figures, JetBrains Mono for code, commands, paths and identifiers. The files hold Latin, extended Latin and, but for Space Grotesk, Cyrillic; they have no CJK glyphs, so the stacks fall back to the system faces for those scripts. Text and titles are variables of the page (the typeface group), so the font chosen in Settings reaches every utility that names them; code keeps its own.",
     "font-sans": {
-      "$value": "'Adwaita Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Yu Gothic', sans-serif"
+      "$value": "var(--face-text)"
     },
     "font-mono": {
-      "$value": "'Adwaita Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
+      "$value": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
     },
     "font-display": {
-      "$value": "'Adwaita Sans', 'Inter', system-ui, sans-serif",
-      "$description": "Titles and figures: page titles, dialog titles and the one big number of a block."
+      "$value": "var(--face-title)",
+      "$description": "Titles and figures, 17 px and larger: page, card and dialog titles and the one big number of a block. The steps from heading up wear it (src/index.css)."
+    }
+  },
+  "weight": {
+    "$type": "fontWeight",
+    "$description": "Bold is one weight, 600, the weight of every title: `font-bold` and `font-extrabold` both draw it, so nothing in a page is heavier than its title.",
+    "font-weight-bold": {
+      "$value": "600"
+    },
+    "font-weight-extrabold": {
+      "$value": "600"
     }
   },
   "radius": {
     "$type": "dimension",
-    "$description": "Radii: 9 px controls, 12 px cards, 15 px sheet, composer and panels. The design names (ctl, card, panel) and the step names the components use today (md, lg, xl) are the same values; sm stays for small inner marks.",
+    "$description": "Radii: the corner follows the size of the part. 16 px cards, panels, the sheet and the composer; 11 px what is smaller than a card: a tile, a menu, a notice, a row in a box of its own; 10 px a well; 9 px controls; 6 px small marks. The design names (ctl, card, panel) and the step names the components use today (md, lg, xl) are the same values.",
     "radius-ctl": {
       "$value": "0.5625rem"
     },
+    "radius-well": {
+      "$value": "0.625rem"
+    },
+    "radius-tile": {
+      "$value": "0.6875rem"
+    },
     "radius-card": {
-      "$value": "0.75rem"
+      "$value": "1rem"
     },
     "radius-panel": {
-      "$value": "0.9375rem"
+      "$value": "1rem"
     },
     "radius-sm": {
       "$value": "0.375rem"
@@ -108,7 +124,7 @@
       "$value": "-0.03em"
     },
     "text-hero--font-weight": {
-      "$value": "800"
+      "$value": "600"
     },
     "text-display-lg": {
       "$value": "2.25rem"
@@ -120,7 +136,7 @@
       "$value": "-0.03em"
     },
     "text-display-lg--font-weight": {
-      "$value": "800"
+      "$value": "600"
     },
     "text-display": {
       "$value": "1.625rem"
@@ -129,10 +145,10 @@
       "$value": "2rem"
     },
     "text-display--letter-spacing": {
-      "$value": "-0.022em"
+      "$value": "-0.025em"
     },
     "text-display--font-weight": {
-      "$value": "800"
+      "$value": "600"
     },
     "text-title": {
       "$value": "1.625rem"
@@ -141,10 +157,10 @@
       "$value": "2rem"
     },
     "text-title--letter-spacing": {
-      "$value": "-0.022em"
+      "$value": "-0.025em"
     },
     "text-title--font-weight": {
-      "$value": "800"
+      "$value": "600"
     },
     "text-heading": {
       "$value": "1.0625rem"
@@ -153,10 +169,10 @@
       "$value": "1.375rem"
     },
     "text-heading--letter-spacing": {
-      "$value": "-0.01em"
+      "$value": "-0.015em"
     },
     "text-heading--font-weight": {
-      "$value": "700"
+      "$value": "600"
     },
     "text-body-l": {
       "$value": "0.9375rem"
@@ -183,7 +199,7 @@
       "$value": "1rem"
     },
     "text-overline--font-weight": {
-      "$value": "700"
+      "$value": "600"
     },
     "text-mono": {
       "$value": "0.8125rem"
@@ -195,7 +211,7 @@
       "$value": "0.75rem"
     },
     "text-mono-s--line-height": {
-      "$value": "1.125rem"
+      "$value": "1.1875rem"
     },
     "text-metadata": {
       "$value": "0.75rem"
@@ -211,15 +227,11 @@
     }
   },
   "layout": {
-    "$description": "The authenticated shell's geometry, named rather than bracketed: the page container width, the document column width, the header height, the rail and inspector widths, and the two row heights of the current shell (a management table row and a work list row).",
+    "$description": "The authenticated shell's geometry, named rather than bracketed: the widths of the document and form columns, the header height, the rail and inspector widths, and the two row heights of the current shell (a management table row and a work list row).",
     "$type": "dimension",
-    "container-page": {
-      "$value": "77.5rem",
-      "$description": "The page, 1240 px: lists and dashboards (CONCEPT §3.1)."
-    },
     "container-doc": {
       "$value": "57.5rem",
-      "$description": "The document column, 920 px: a page that reads as a list of rows (AI tools) is set in it instead of the full page width."
+      "$description": "The document column, 920 px: a page that reads as a list of rows (AI tools) is set in it instead of the width of the window."
     },
     "container-form": {
       "$value": "47.5rem",
@@ -292,6 +304,36 @@
       "font-scale": {
         "$value": 1.25,
         "$description": "20 px root: body text 17.5 px."
+      }
+    }
+  },
+  "typeface": {
+    "$type": "fontFamily",
+    "$description": "The console's font: the face of the text and the face of titles and figures. Default is the product's own pair; System and Monospace are the operator setting (html[data-font]), Settings › General › Appearance › Font. Each stack is a face the console already ships or one the device has, so choosing one downloads nothing.",
+    "default": {
+      "face-text": {
+        "$value": "'Inter', system-ui, -apple-system, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Yu Gothic', sans-serif"
+      },
+      "face-title": {
+        "$value": "'Space Grotesk', 'Inter', system-ui, sans-serif"
+      }
+    },
+    "system": {
+      "face-text": {
+        "$value": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        "$description": "The interface face of the device."
+      },
+      "face-title": {
+        "$value": "{typeface.system.face-text}"
+      }
+    },
+    "mono": {
+      "face-text": {
+        "$value": "{font.font-mono}",
+        "$description": "The face of code, which the first paint already loads."
+      },
+      "face-title": {
+        "$value": "{font.font-mono}"
       }
     }
   },

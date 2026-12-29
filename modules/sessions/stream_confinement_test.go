@@ -69,7 +69,7 @@ func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts [
 	}
 	ctx := context.Background()
 	cfg.DirectoryChanged = m.DirectoryChanged // as boot binds it
-	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
+	register := func(reg store.ExtensionRegistry) error {
 		if err := m.RegisterSchema(reg); err != nil {
 			return err
 		}
@@ -81,7 +81,16 @@ func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts [
 			}
 		}
 		return gov.RegisterSchema(reg)
-	})
+	}
+	var (
+		st  store.Store
+		err error
+	)
+	if ss == nil {
+		st, err = openSessionsGovernanceTemplateStore(ctx, t, cfg, register)
+	} else {
+		st, err = engine.Open(ctx, cfg, register)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

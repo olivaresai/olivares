@@ -12,7 +12,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DropdownMenu,
@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from './dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
+import { Sheet, SheetContent, SheetTitle } from './sheet'
 import {
   Tooltip,
   TooltipContent,
@@ -102,15 +103,113 @@ describe('Dialog — as direction A2 draws it', () => {
     expect(title).toHaveClass('text-heading')
     expect(title.className).not.toMatch(/text-\[/)
     const close = screen.getByRole('button', { name: 'Close' })
-    expect(close).toHaveClass('size-7', 'rounded-full', 'bg-active')
+    expect(close).toHaveClass('size-7', 'rounded-ctl', 'bg-active')
+    // A border that paints nothing: forced colors draw it, and the fill is gone there.
+    expect(close).toHaveClass('border', 'border-transparent')
     const start = screen.getByRole('button', { name: 'Start session' })
     expect(start.parentElement).toHaveClass(
       'border-t',
       'border-line',
-      'bg-frame/30',
+      'bg-[color-mix(in_srgb,var(--frame)_30%,var(--raised))]',
       '-mx-6',
     )
   })
+
+  // The rule is asked of what is drawn: a part put between the answers and the close left it
+  // matching nothing, and a strip of the dialog showed under every band.
+  it.each([
+    ['alone', true, <DialogFooter key="answers" />],
+    [
+      'in a form',
+      true,
+      <form key="form">
+        <DialogFooter />
+      </form>,
+    ],
+    [
+      'before a note',
+      false,
+      <Fragment key="note">
+        <DialogFooter />
+        <p>What happens next.</p>
+      </Fragment>,
+    ],
+  ])(
+    'lets the band of the answers reach its foot: %s, %s',
+    (_, reaches, answers) => {
+      render(
+        <Dialog open>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>New session</DialogTitle>
+            {answers}
+          </DialogContent>
+        </Dialog>,
+      )
+      const footer = screen
+        .getByRole('dialog')
+        .querySelector('[data-slot="dialog-footer"]')!
+      // The band's own two ways down, as selectors: `has-[X]` is `:has(X)`, and `&` is the band.
+      const rules = footer.className
+        .split(' ')
+        .filter((name) => name.endsWith(':-mb-6'))
+        .map((name) => name.slice(0, -':-mb-6'.length))
+        .map((rule) =>
+          rule.startsWith('has-[')
+            ? `:has(${rule.slice('has-['.length, -1)})`
+            : rule.slice(1, -1).replace('&', '*'),
+        )
+      expect(rules).toHaveLength(2)
+      expect(rules.some((rule) => footer.matches(rule))).toBe(reaches)
+    },
+  )
+})
+
+// A dialog taller than the window is one box that scrolls. Its answers scrolled away with the rest:
+// «Deny this request?» with a long folder path showed no Deny button, and nothing said so.
+it('keeps the answers on screen, over what scrolls and clear of the focused field', () => {
+  const height = vi
+    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockReturnValue(61)
+  render(
+    <Dialog open>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Deny this request?</DialogTitle>
+        <DialogFooter>
+          <button type="button">Deny</button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>,
+  )
+  height.mockRestore()
+  const dialog = screen.getByRole('dialog')
+  const footer = dialog.querySelector('[data-slot="dialog-footer"]')!
+  expect(dialog).toHaveClass('overflow-y-auto')
+  expect(dialog).toHaveClass('p-6')
+  expect(footer).toHaveClass('sticky', '-bottom-6')
+  // Nothing shows through the band: its color has no alpha of its own.
+  expect(footer.className).not.toMatch(/\bbg-[\w-]+\/\d/)
+  // What takes focus stops above the band, with room for its ring.
+  expect(dialog).toHaveClass('scroll-pb-(--dialog-answers)')
+  expect(dialog.style.getPropertyValue('--dialog-answers')).toBe('69px')
+  // A menu opened in the dialog is still drawn over the band.
+  expect(footer).toHaveClass('z-20')
+  expect(dialog.querySelector('[data-slot="dialog-layer"]')).toHaveClass('z-50')
+})
+
+it("closes a sheet with a dialog's own button", () => {
+  render(
+    <Sheet open>
+      <SheetContent aria-describedby={undefined}>
+        <SheetTitle>Add an account</SheetTitle>
+      </SheetContent>
+    </Sheet>,
+  )
+  expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
+    'size-7',
+    'rounded-ctl',
+    'border-transparent',
+    'bg-active',
+  )
 })
 
 //(CONCEPT §3.2 Dialog, named by): a dialog is 560 px wide where the window
@@ -496,6 +595,45 @@ describe('Dialog — focus under a platform that moves it', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Open' }))
     expect(screen.getByRole('button', { name: 'Go' })).toHaveFocus()
+  })
+
+  it('opens at its top: a first field under the answers does not hold the focus unseen', async () => {
+    const boxes = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        if (this.matches('dialog')) return new DOMRect(0, 16, 448, 868)
+        if (this.matches('textarea')) return new DOMRect(24, 800, 400, 70)
+        if (this.matches('[data-slot="dialog-footer"]'))
+          return new DOMRect(0, 823, 448, 61)
+        return new DOMRect()
+      })
+    const user = userEvent.setup()
+    render(
+      <Dialog>
+        <DialogTrigger>Open</DialogTrigger>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Deny this request?</DialogTitle>
+          {/* The platform focuses a link first, and scrolls to it. */}
+          <a
+            href="#more"
+            onFocus={(event) => {
+              event.currentTarget.closest('dialog')!.scrollTop = 754
+            }}
+          >
+            More
+          </a>
+          <textarea aria-label="Note" />
+          <DialogFooter>
+            <button type="button">Deny</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    boxes.mockRestore()
+    expect(showModal).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog').scrollTop).toBe(0)
+    expect(screen.getByRole('dialog')).toHaveFocus()
   })
 
   it('keeps a field the caller marked autoFocus, which is not the first focusable', () => {

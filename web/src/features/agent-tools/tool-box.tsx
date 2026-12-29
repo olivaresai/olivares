@@ -9,6 +9,7 @@ import { MoreHorizontal, Plus } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   DropdownMenu,
@@ -56,18 +57,17 @@ export function ToolBox({
   const { t } = useTranslation('agentTools')
   const id = useId()
   return (
-    <section
+    <Card
       id={`tool-${driver}`}
+      role="region"
       tabIndex={-1}
       aria-labelledby={id}
       data-testid={`tool-${driver}`}
-      className="overflow-hidden rounded-card border border-line bg-surface"
+      className="overflow-hidden"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-        <ToolMark driver={driver} />
-        <h2 id={id} className="text-body-l font-semibold text-text">
-          {name}
-        </h2>
+      <CardHeader className="flex-wrap items-center gap-y-2">
+        <ToolMark driver={driver} size="lg" />
+        <CardTitle id={id}>{name}</CardTitle>
         {version ? (
           <span className="text-overline text-text-3">{version}</span>
         ) : null}
@@ -122,8 +122,9 @@ export function ToolBox({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-      <ul className="divide-y divide-line border-t border-line">
+      </CardHeader>
+      {/* A note belongs to the row above it: no line between them. */}
+      <ul className="divide-y divide-line border-t border-line [&>li:has(+[data-note])]:border-b-0">
         {children}
         {onAdd ? (
           <li>
@@ -139,6 +140,6 @@ export function ToolBox({
           </li>
         ) : null}
       </ul>
-    </section>
+    </Card>
   )
 }

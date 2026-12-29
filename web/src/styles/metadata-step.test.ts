@@ -41,13 +41,29 @@ export const MAY_USE: Readonly<
     steps: ['metadata'],
     why: "the phone bar's labels under their icons",
   },
+  'components/layout/status-bar.tsx': {
+    steps: ['metadata'],
+    why: 'the status line: machine state out of the way, never content',
+  },
+  'components/layout/user-menu.tsx': {
+    steps: ['metadata'],
+    why: "the person's role under their name",
+  },
+  'components/layout/command-menu.tsx': {
+    steps: ['metadata'],
+    why: "a result's second line, and the key hints at the palette's foot",
+  },
+  'features/agentops/workspace-search.tsx': {
+    steps: ['metadata'],
+    why: "the key hints at the file search's foot",
+  },
   'components/ui/mono-mark.tsx': {
     steps: ['metadata'],
     why: 'the letters in a 24 px and a 28 px mark',
   },
   'components/ui/avatar.tsx': {
     steps: ['metadata'],
-    why: 'the initials in the small avatar',
+    why: 'the initials in the small and the default avatar',
   },
   'components/layout/killswitch-status.tsx': {
     steps: ['metadata'],

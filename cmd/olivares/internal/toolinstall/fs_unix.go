@@ -10,7 +10,12 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
+
+// writableDir reports whether this process may create and replace entries in dir.
+func writableDir(dir string) bool { return unix.Access(dir, unix.W_OK|unix.X_OK) == nil }
 
 // ownedByCaller reports whether fi belongs to the effective uid, or the caller
 // is root. A destination another account owns is refused: its owner could

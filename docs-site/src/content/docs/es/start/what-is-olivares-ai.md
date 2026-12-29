@@ -12,6 +12,9 @@ OpenCode, Codex o un modelo local desde el navegador. El servidor y su consola w
 No envía telemetría. Tú eliges los proveedores de modelos, y si envía registros, webhooks o texto
 para embeddings a otro servicio.
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="Resumen: lo que espera tu respuesta, lo que está en marcha y tus cuentas.">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="Resumen: lo que espera tu respuesta, lo que está en marcha y tus cuentas.">
+
 ## Las tres ediciones
 
 Ninguna edición limita el número de personas. Una licencia está activa en un servidor a la vez.
@@ -33,10 +36,28 @@ Una licencia en el servidor activa Engineer o Business
 está escrito en un solo lugar, `docs/editions.md` en el repositorio. Cada página de este sitio que
 describe una capacidad de pago nombra su edición.
 
+La cabina de Olivares AI Engineer muestra varias sesiones a la vez:
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="La cabina: varias sesiones en paralelo, cada una con su herramienta, su estado y su coste.">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="La cabina: varias sesiones en paralelo, cada una con su herramienta, su estado y su coste.">
+
+Su vista **Conversaciones** muestra hasta cuatro conversaciones en paralelo, y un solo cuadro de mensaje escribe a la sesión que selecciones:
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="Cabina (Olivares AI Engineer): varias sesiones en paralelo, cada una con su propia conversación.">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="Cabina (Olivares AI Engineer): varias sesiones en paralelo, cada una con su propia conversación.">
+
+La visión ejecutiva de Olivares AI Business muestra el coste, el uso, el riesgo y el cumplimiento en una sola página:
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="La visión ejecutiva de Olivares AI Business: coste, uso, riesgo y cumplimiento en una sola página.">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="La visión ejecutiva de Olivares AI Business: coste, uso, riesgo y cumplimiento en una sola página.">
+
 ## El access map (Olivares AI Engineer)
 
 El access map forma parte de Olivares AI Engineer y Olivares AI Business.
 Es una capacidad entre varias, no todo el producto.
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="El mapa de acceso de una carpeta: las personas, sus sesiones y lo que cada sesión lee o escribe.">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="El mapa de acceso de una carpeta: las personas, sus sesiones y lo que cada sesión lee o escribe.">
 
 Entre esas capacidades está el **mapa de acceso L/RW**. Para cada origen que una
 fuente observó (un agente, una identidad no humana, una sesión) construye una
@@ -72,7 +93,7 @@ skills, identidad, despliegue, conocimiento, seguridad, modelos y proveedores, c
 sandboxing, red-teaming, cumplimiento, catálogos, integraciones de salida, voz y salud. La API
 pertenece al motor en todas las ediciones. Manage-as-code y los cuadros de mando ejecutivos forman
 parte de Olivares AI Business, y varias organizaciones en un despliegue forman parte de Olivares AI
-Enterprise, un contrato. Hay 136 integraciones; ese recuento no establece la madurez de cada una.
+Enterprise, un contrato. Hay 135 integraciones; ese recuento no establece la madurez de cada una.
 Algunas capacidades son parciales, están planificadas o requieren configuración.
 
 Olivares AI Community cubre sesiones y chat, proveedores, archivos, cambios, Git, usuarios locales, copia de

@@ -73,7 +73,7 @@ task test                      # the race-enabled Go test suite
 `task test` covers Go, including the applicable private-module legs; web tests run
 separately with `task test:web`. For web changes, also run `task check:web web:check`.
 [`pr-ci`](workflows/pr-ci.yml) runs the repository's automatic PR checks; the
-full qualification suite adds `test:functional`, `test:race-hot` and additional checks,
+full qualification suite adds `test:functional` and additional checks,
 and does not run the identical local command set. The slow root-package race tail has
 separate `race-full` qualification. Read the workflow's jobs and steps for the exact
 candidate; these commands do not claim that every required check has run or passed.
@@ -88,7 +88,7 @@ development builds contain a placeholder until `task build:web` has run.
 The required `web` check must pass on the candidate before merge; a later check
 qualifies only that later commit.
 
-The `pre-push` hook ([`.githooks/pre-push`](../scripts/githooks/pre-push)) checks what a push
+The `pre-push` hook ([`scripts/githooks/pre-push`](../scripts/githooks/pre-push)) checks what a push
 changes, over the commits the remote does not have yet, in under two minutes:
 
 - `gitleaks` over the pushed commits;
@@ -169,16 +169,16 @@ pin `pg_dump` 16, which cannot dump those servers. Their documented state remain
 
 The docs site publishes English and six locales (`es`, `zh`, `ru`, `ja`, `de`, `fr`).
 For a new page under `docs-site/src/content/docs/`, add its translations or a
-dated exemption in `docs-site/i18n-parity-waivers.json`. Console key and anchor
-checks do not detect missing pages.
+dated exemption in `docs-site/i18n-parity-waivers.json`. No check compares
+the page lists of the languages.
 
 ```sh
-npm --prefix docs-site test   # build the documentation site and run locale parity, link, and coverage checks
+npm --prefix docs-site test   # build the documentation site and run its link, coverage and content checks
 ```
 
 The locale list lives in `docs-site/src/site-locales.mjs`, which `astro.config.mjs` and the
 docs-site tests both import. Adding a locale there is the only change needed: the site and the
-parity checks pick it up.
+docs-site checks that read the list pick it up.
 
 Propose architecture changes through an issue. Keep internal development
 records out of the public repository and documentation site.

@@ -70,6 +70,15 @@ var geminiFamilies = []family{
 		},
 	},
 	{
+		// Read on 2026-12-28 at ai.google.dev/gemini-api/docs/pricing (text, image, video).
+		prefix: "gemini-2.5-flash-lite",
+		pricing: modelprovider.ModelPricing{
+			InputPerMTokUSD: 0.10, OutputPerMTokUSD: 0.40,
+			CacheReadPerMTokUSD: 0.01,
+			Currency:            "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
+		},
+	},
+	{
 		prefix: "gemini-2.0-flash",
 		pricing: modelprovider.ModelPricing{
 			InputPerMTokUSD: 0.10, OutputPerMTokUSD: 0.40,

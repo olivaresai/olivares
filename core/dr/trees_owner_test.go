@@ -39,6 +39,7 @@ func TestTreeTargetOwnerGivesTheAccountWhatTheEngineOwned(t *testing.T) {
 	}{
 		{"the engine's entry", TreeTarget{Account: account}, top, 999, 998, [2]int{4242, 4343}},
 		{"root's entry stays root's", TreeTarget{Account: account}, top, 0, 0, [2]int{0, 0}},
+		{"an engine that ran as root", TreeTarget{Account: account}, &tar.Header{}, 0, 0, [2]int{4242, 4343}},
 		{"another owner in the engine's group", TreeTarget{Account: account}, top, 100100, 998, [2]int{100100, 4343}},
 		{"no account: as recorded", TreeTarget{}, top, 999, 998, [2]int{999, 998}},
 		{"top not read yet: as recorded", TreeTarget{Account: account}, nil, 999, 998, [2]int{999, 998}},

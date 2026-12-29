@@ -11,7 +11,7 @@ description: >-
 
 :::caution[先备份]
 每次升级前，请使用已安装版本的 `dr backup` 创建 DR 备份。
-**Backups** 屏幕（`/backups`）和[备份与恢复](/zh/how-to/backup-and-restore/)说明了该流程。
+**备份** 屏幕（`/backups`）和[备份与恢复](/zh/how-to/backup-and-restore/)说明了该流程。
 **架构版本提升后，要退回上一版本，必须有升级前的备份及其私密口令或 KEK。**
 `olivares upgrade` 保存的是可执行文件，不会备份数据库。
 :::
@@ -26,7 +26,7 @@ description: >-
 | 主机上的二进制文件、systemd（非软件包安装） | `olivares upgrade`——本页 |
 | Olivares AI Engineer 或 Olivares AI Business 构建 | 在 deb 或 rpm 安装上，使用软件包管理器，从激活保持续期的已授权软件包渠道更新（[更新到更高版本](/zh/how-to/install-a-license/#更新到更高版本)）；`olivares upgrade` 在那里会被拒绝。在二进制文件或容器安装上，使用 `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
 | Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。只有当 `ota/` 属于引擎所用的账户时，其中的内容才会运行。引擎会收回 `ota/` 的所属组和其他用户的写权限；如果数据卷不允许这样做，或 `ota/` 属于其他账户，每次启动都会在日志中记录原因并运行镜像中的二进制文件，`olivares upgrade` 也会拒绝该目录。请以引擎所用的账户在容器中运行命令，不要使用其他账户。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
-| Kubernetes / Helm (Olivares AI Business) | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
+| Kubernetes / Helm (Olivares AI Business) | 设置新版本的镜像（`helm upgrade`，或 `ControlPlane` 的 `spec.image`），并让其滚动更新。已激活的引擎会在开始提供服务前，把该版本的已授权构建下载到其数据卷（[Kubernetes 入门](/zh/tutorials/getting-started/kubernetes/)第 6 节）。只有当数据卷中的 `ota/` 属于引擎所用的账户，且数据卷允许引擎收回其所属组和其他用户的写权限时，该构建才会运行；否则每次启动都会在日志中记录原因并运行镜像中的二进制文件。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次滚动更新会撤销它。 |
 
 ### 包管理器没有提供新版本时
 
@@ -180,7 +180,7 @@ olivares version
 olivares upgrade --check
 ```
 
-此时 `--check` 应报告 `up to date`。然后确认服务本身健康：查看控制台的 **Health**
+此时 `--check` 应报告 `up to date`。然后确认服务本身健康：查看控制台的 **健康**
 屏幕（`/health`），或按照[使用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)
 检查引擎的就绪端点。
 
@@ -253,5 +253,5 @@ olivares upgrade --check
 未完成就结束的运行（被终止或断电）不会占用任何东西：内核已随其进程释放了锁，下一次运行会用
 一行说明这一点，并删除它留在二进制文件旁边的文件。
 
-其他问题请使用通用[故障排除](/zh/how-to/troubleshooting/)路径；控制台的 **Logs**
+其他问题请使用通用[故障排除](/zh/how-to/troubleshooting/)路径；控制台的 **日志**
 屏幕（`/logs`）会流式显示引擎自己的日志。

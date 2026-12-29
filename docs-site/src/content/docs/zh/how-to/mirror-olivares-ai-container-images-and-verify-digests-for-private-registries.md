@@ -8,7 +8,7 @@ description: >-
 
 要在不破坏供应链验证的前提下将 Olivares AI 容器镜像镜像到私有仓库，请先在 Docker Hub 或 GHCR 上将发布标签解析为不可变的 `@sha256:<digest>`，针对该摘要校验无密钥 Sigstore 签名、`spdxjson` SBOM、`openvex` 与 SLSA 溯源证明，然后使用 `cosign copy` 将镜像与签名、证明一并复制到私有仓库，确认镜像后的摘要完全一致，并严格按 `@sha256:<digest>` 部署。
 
-> 从 Docker Hub 或 GHCR 进行的标准联网镜像适用于每一个 Olivares AI 发布版本。加固镜像 `:<version>-fips` 与 `:<version>-stig`（仅限 amd64）属于 Olivares AI Business 制品。使用运维方托管 Cosign 密钥签名离线包的完全断网（air-gapped）安装需要 Olivares AI Enterprise（参见 [在 air-gapped 环境中安装](/zh/how-to/air-gap-install/)）。
+> 从 Docker Hub 或 GHCR 进行的标准联网镜像适用于每一个 Olivares AI 发布版本。加固版 FIPS 140-3 与 STIG 容器归档（通过 `licenses.olivares.ai` 分发供 `docker load` 加载，仅限 `linux/amd64`）属于 Olivares AI Business 制品。使用运维方托管 Cosign 密钥签名离线包的完全断网（air-gapped）安装需要 Olivares AI Enterprise（参见 [在 air-gapped 环境中安装](/zh/how-to/air-gap-install/)）。
 
 ## 前置条件
 
@@ -24,7 +24,7 @@ Olivares AI 将完全一致的多架构镜像（需要 `x86-64-v2` 的 `linux/am
 |---|---|---|
 | Docker Hub（主仓库） | `docker.io/olivaresai/olivares:<version>` | 官方拉取坐标；匿名拉取受 Docker Hub 速率限制。 |
 | GHCR（备用 / 构建仓库） | `ghcr.io/olivaresai/olivares:<version>` | 具有完全相同的 SHA-256 摘要、签名与证明（通过 `cosign copy` 同步）；公开镜像匿名拉取不限速。 |
-| 加固变体（Business） | `:<version>-fips`、`:<version>-stig` | 仅限 `linux/amd64`；随 Olivares AI Business 分发。 |
+| 加固变体（Business） | `licenses.olivares.ai`（`docker load` 归档） | 仅限 `linux/amd64`；作为 Olivares AI Business 的已签名 FIPS 140-3 与 STIG 容器归档分发，而非公开镜像仓库标签。 |
 
 发布标签**不带前导 `v`**（例如 `<MAJOR.MINOR.PATCH>`，而非 `v<version>`）。
 

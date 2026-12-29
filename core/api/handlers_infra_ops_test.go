@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -243,6 +244,42 @@ func TestPublicStatusIngestNilProviderMirrorsStore(t *testing.T) {
 	ingestStatus := componentStatus(t, r, "ingest")
 	if storeStatus != "outage" || ingestStatus != storeStatus {
 		t.Fatalf("nil-provider fallback: store=%q ingest=%q, want matching outage", storeStatus, ingestStatus)
+	}
+}
+
+// The health summary carries doctor's answer about automatic updates. It is never a fault: healthy and ready stay as they
+// are without it.
+func TestHealthSummaryCarriesAutomaticUpdates(t *testing.T) {
+	read := func(answer func() api.AutomaticUpdates) resp {
+		h := newHarnessOpts(t, func(o *api.Options) { o.AutomaticUpdates = answer })
+		r := h.do(http.MethodGet, "/v1/console/health-summary", h.adminLogin(), nil, nil)
+		if r.code != http.StatusOK {
+			t.Fatalf("health summary = %d %s", r.code, r.raw)
+		}
+		return r
+	}
+	without := read(nil)
+	if _, there := without.body["automatic_updates"]; there {
+		t.Fatalf("an engine without the reader answers automatic_updates: %s", without.raw)
+	}
+	for _, want := range []api.AutomaticUpdates{
+		{Answer: api.AutomaticUpdatesYes, Reason: "It is on.", Tool: "dnf-automatic", NextRun: "2026-12-27T06:12:41Z"},
+		{Answer: api.AutomaticUpdatesNo, Reason: "It is off.", Command: "sudo turn-it-on"},
+		{Answer: api.AutomaticUpdatesUnknown, Reason: "It could not be read."},
+	} {
+		r := read(func() api.AutomaticUpdates { return want })
+		var body struct {
+			AutomaticUpdates api.AutomaticUpdates `json:"automatic_updates"`
+		}
+		if err := json.Unmarshal([]byte(r.raw), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.AutomaticUpdates != want {
+			t.Errorf("automatic_updates = %+v, want %+v", body.AutomaticUpdates, want)
+		}
+		if r.body["healthy"] != without.body["healthy"] || r.body["ready"] != without.body["ready"] {
+			t.Errorf("the answer %q changed the server's health: %s", want.Answer, r.raw)
+		}
 	}
 }
 

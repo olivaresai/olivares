@@ -11,7 +11,9 @@ import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useTranslation } from 'react-i18next'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { CountBadge } from '@/components/ui/count-badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Input } from '@/components/ui/input'
@@ -23,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   TabLabel,
@@ -32,18 +35,23 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import { useAuth } from '@/lib/auth/context'
-import { useMinWidth } from '@/lib/hooks/use-min-width'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { RecordingNoticeSlot } from '@/features/recording-notice-slot'
-import { governanceApi, governanceKeys } from './api'
+import { EVER, governanceApi, governanceKeys } from './api'
 import { APPROVAL_QUEUE_REGION, ApprovalDetailPanel } from './approval-detail'
-import { ApprovalQueue, flaggedApprovalId } from './approval-queue'
+import {
+  ApprovalQueue,
+  flaggedApprovalId,
+  flaggedFirst,
+  WHOLE_REQUESTS,
+} from './approval-queue'
 import { DecidedToday } from './decided-today'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { EditionNote } from '@/components/ui/edition-note'
 import { useOfferedPanels } from '@/features/panels'
 import { NewRequestDialog } from './new-request-dialog'
 import { PoliciesView } from './policies-view'
+import { RulesThatAsk } from './rules-that-ask'
 import './i18n'
 import { APPROVAL_STATUSES } from './types'
 import { useDecides, useMemberApprovals } from './use-pending-approvals'
@@ -184,6 +192,36 @@ function searchText(a: ApprovalDTO): string {
     .toLowerCase()
 }
 
+/** The request shown above the list is where the person looks next, wherever they asked for
+ * it from. */
+function bringIntoView(el: HTMLElement | null) {
+  el?.scrollIntoView?.({ block: 'nearest' })
+}
+
+/** A list's name and how many it holds, with a `+` when the engine holds more than the page
+ * it gave. No count until it is read. */
+function CountedLabel({
+  label,
+  list,
+  attention,
+}: {
+  label: string
+  list: Awaited<ReturnType<typeof governanceApi.listApprovals>> | undefined
+  attention?: boolean
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {label}{' '}
+      {list ? (
+        <CountBadge
+          count={list.has_more ? `${list.items.length}+` : list.items.length}
+          attention={attention}
+        />
+      ) : null}
+    </span>
+  )
+}
+
 function ApprovalsTab() {
   const { t } = useTranslation(['governance', 'common'])
   const { activeTenant, can } = useAuth()
@@ -192,11 +230,6 @@ function ApprovalsTab() {
   const canRead = can('governance:approval:read') || member
   const canDecide = can('governance:approval:admin')
   const canWrite = can('governance:approval:write')
-  // The panel sits beside the queue from `lg`; below it, under the queue, so picking a
-  // row brings the panel into view (the row says a tap opens the decision).
-  const wide = useMinWidth(1024)
-  const panelRef = useRef<HTMLDivElement>(null)
-
   const [statusFilter, setStatusFilter] = useState<string>('pending')
   const [search, setSearch] = useState('')
   // ?approval=<id> opens that request: the notification bell and Estate's Needs you link
@@ -212,17 +245,39 @@ function ApprovalsTab() {
     setPinned(linked ?? null)
   }
   const picked = linked ?? pinned
+  const [kept, setKept] = useState<{
+    approval: ApprovalDTO
+    at: number
+  } | null>(null)
   const [confirmSweep, setConfirmSweep] = useState(false)
   const [newOpen, setNewOpen] = useState(false)
 
-  const params = statusFilter === '__all__' ? {} : { status: statusFilter }
-  const approvals = useQuery({
-    queryKey: governanceKeys.approvals(activeTenant, params),
-    queryFn: () => governanceApi.listApprovals(params),
+  const waitingParams = { status: 'pending' }
+  const waiting = useQuery({
+    queryKey: governanceKeys.approvals(activeTenant, waitingParams),
+    queryFn: () => governanceApi.listApprovals(waitingParams),
     enabled: canRead,
     // Poll the live queue (no SSE) while its page is open.
     refetchInterval: APPROVALS_POLL_MS,
   })
+  // What was decided, newest first, each with who decided it. Read once for its count and
+  // again after a decision made here; the day's part is polled beside the list.
+  const decided = useQuery({
+    queryKey: governanceKeys.decidedSince(activeTenant, EVER),
+    queryFn: () => governanceApi.listDecidedApprovals(EVER),
+    enabled: canRead,
+    staleTime: 60_000,
+  })
+  const view = statusFilter === 'pending' ? 'waiting' : 'decided'
+  const oneStatus = view === 'decided' && statusFilter !== '__all__'
+  const chosenParams = { status: statusFilter }
+  const chosen = useQuery({
+    queryKey: governanceKeys.approvals(activeTenant, chosenParams),
+    queryFn: () => governanceApi.listApprovals(chosenParams),
+    enabled: canRead && oneStatus,
+    refetchInterval: APPROVALS_POLL_MS,
+  })
+  const approvals = view === 'waiting' ? waiting : oneStatus ? chosen : decided
 
   const sweep = usePrivilegedMutation<{ tenant: string | null }, SweepReport>({
     stepUpAction: 'policies',
@@ -238,8 +293,6 @@ function ApprovalsTab() {
       })}${r.more ? ` ${t('sweep.more')}` : ''}`,
     onDone: () => setConfirmSweep(false),
   })
-
-  if (!canRead) return <ForbiddenState />
 
   const query = search.trim().toLowerCase()
   const items = (approvals.data?.items ?? []).filter(
@@ -257,12 +310,50 @@ function ApprovalsTab() {
   const defaultId = flaggedId ?? items[0]?.id
   if (picked === null && defaultId) setPinned(defaultId)
   const shownId = picked ?? defaultId
+  const ordered = flaggedFirst(items, flaggedId)
+  const at = ordered.findIndex((a) => a.id === shownId)
+  const listed = at < 0 ? undefined : ordered[at]
+  // Where it was in the list, and as what: decided, it stays in its place until the person
+  // moves on. One this list never held (a link) is shown above it.
+  if (listed && (listed !== kept?.approval || at !== kept.at))
+    setKept({ approval: listed, at })
+  const was = !listed && kept?.approval.id === shownId ? kept : undefined
+  const requests = was
+    ? ordered.toSpliced(Math.min(was.at, ordered.length), 0, was.approval)
+    : ordered
+  const elsewhere = !listed && !was ? shownId : undefined
 
-  function select(id: string) {
+  // A request asked for by address (the bell, a link) may be far down the list: it is
+  // brought into view once. One picked here is where the person already is.
+  const region = useRef<HTMLDivElement>(null)
+  const broughtIn = useRef<string>(undefined)
+  const inList = !!listed
+  useEffect(() => {
+    if (!linked || !inList || broughtIn.current === linked) return
+    broughtIn.current = linked
+    region.current
+      ?.querySelector('[data-approval-row][aria-current="true"]')
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [linked, inList])
+
+  if (!canRead) return <ForbiddenState />
+
+  function select(id: string, place = true) {
     setPinned(id)
-    // A place, not a filter: Back returns to the request read before this one.
-    patchUrl({ approval: id }, { history: 'push' })
-    if (!wide) panelRef.current?.scrollIntoView?.({ block: 'start' })
+    broughtIn.current = id
+    // A place, not a filter: Back returns to the request read before this one. The
+    // keyboard moving from one open request to the next writes no step of its own.
+    patchUrl({ approval: id }, { history: place ? 'push' : 'replace' })
+  }
+  /** Another list, by its status or by a search, starts from its own first request. */
+  function startOver() {
+    setPinned(null)
+    setKept(null)
+    if (linked) patchUrl({ approval: undefined })
+  }
+  function filterBy(status: string) {
+    setStatusFilter(status)
+    startOver()
   }
 
   const emptyNode = query ? (
@@ -271,7 +362,7 @@ function ApprovalsTab() {
       title={t('approvals.noMatch')}
       description={t('approvals.noMatchHint')}
     />
-  ) : statusFilter === 'pending' ? (
+  ) : view === 'waiting' ? (
     // ⛔ AN EMPTY QUEUE IS NOT A TASK. Nothing is owed here and nothing is
     // wrong: the reader is told so in one line, with no icon panel and no
     // manufactured button. `quiet` makes the second one impossible.
@@ -317,15 +408,46 @@ function ApprovalsTab() {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          aria-label={t('approvals.view')}
+          value={view}
+          onValueChange={(next) =>
+            filterBy(next === 'waiting' ? 'pending' : '__all__')
+          }
+          options={[
+            {
+              value: 'waiting',
+              label: (
+                <CountedLabel
+                  label={t('approvals.waiting')}
+                  list={waiting.data}
+                  attention
+                />
+              ),
+            },
+            {
+              value: 'decided',
+              label: (
+                <CountedLabel
+                  label={t('approvals.decided')}
+                  list={decided.data}
+                />
+              ),
+            },
+          ]}
+        />
         <Input
           type="search"
           className="w-64"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value)
+            startOver()
+          }}
           placeholder={t('approvals.search')}
           aria-label={t('approvals.search')}
         />
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select value={statusFilter} onValueChange={filterBy}>
           <SelectTrigger
             className="w-40"
             aria-label={t('approvals.filterStatus')}
@@ -343,49 +465,75 @@ function ApprovalsTab() {
         </Select>
       </div>
 
-      {approvals.isLoading ? (
-        <div className="flex flex-col gap-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-20 w-full" />
-          ))}
-        </div>
-      ) : approvals.error ? (
-        <QueryErrorState
-          error={approvals.error}
-          retry={() => approvals.refetch()}
-        />
-      ) : !shownId ? (
-        emptyNode
-      ) : (
+      {/* The list, and beside it on a wide screen what was decided today and the rules that
+          ask. Narrower, they follow it. */}
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
         <div
-          className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start"
+          ref={region}
+          className="flex min-w-0 flex-col gap-3"
           {...{ [APPROVAL_QUEUE_REGION]: '' }}
         >
-          {items.length > 0 ? (
-            <ApprovalQueue
-              items={items}
-              flaggedId={flaggedId}
-              selectedId={shownId}
-              onSelect={select}
+          {approvals.isLoading ? (
+            Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-20 w-full" />
+            ))
+          ) : approvals.error ? (
+            <QueryErrorState
+              error={approvals.error}
+              retry={() => approvals.refetch()}
             />
           ) : (
-            emptyNode
+            <>
+              {elsewhere ? (
+                <Card key={elsewhere} ref={bringIntoView}>
+                  <ApprovalDetailPanel approvalId={elsewhere} />
+                </Card>
+              ) : null}
+              {requests.length > 0 ? (
+                <ApprovalQueue
+                  items={requests}
+                  flaggedId={flaggedId}
+                  selectedId={shownId}
+                  whole={
+                    view === 'waiting' && requests.length <= WHOLE_REQUESTS
+                  }
+                  label={
+                    view === 'decided' ? t('approvals.decided') : undefined
+                  }
+                  onSelect={select}
+                >
+                  {(a, lead) => (
+                    <ApprovalDetailPanel
+                      approvalId={a.id}
+                      approval={a}
+                      lead={lead}
+                    />
+                  )}
+                </ApprovalQueue>
+              ) : null}
+              {items.length === 0 ? emptyNode : null}
+              {approvals.data?.has_more ? (
+                <p className="text-caption text-text-2">
+                  {t(
+                    view === 'waiting'
+                      ? 'approvals.moreWaiting'
+                      : 'approvals.moreDecided',
+                    { shown: approvals.data.items.length },
+                  )}
+                </p>
+              ) : null}
+            </>
           )}
-          <div ref={panelRef} className="min-w-0 scroll-mt-4">
-            <ApprovalDetailPanel
-              key={shownId}
-              approvalId={shownId}
-              approval={items.find((a) => a.id === shownId)}
-            />
-          </div>
         </div>
-      )}
-
-      <DecidedToday
-        pollMs={APPROVALS_POLL_MS}
-        selectedId={shownId}
-        onSelect={select}
-      />
+        <div className="flex min-w-0 flex-col gap-4">
+          <DecidedToday
+            pollMs={APPROVALS_POLL_MS}
+            selectedId={shownId}
+            onSelect={select}
+          />
+          <RulesThatAsk />
+        </div>
+      </div>
 
       {confirmSweep && (
         <ConfirmDialog

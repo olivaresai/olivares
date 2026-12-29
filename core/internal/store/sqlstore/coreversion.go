@@ -73,7 +73,10 @@ var ErrCoreSchemaVersionAhead = errors.New("sqlstore: the database records a cor
 // v37 adds the append-only recording frame release relation and, on PostgreSQL, the
 // recording frame guard function (recordingframerelease.go).
 // v38 adds the per-point, per-day refusal tally with its tenant isolation guard.
-const coreSupportedMigrationVersion = coreRefusalTallyVersion
+// v39 adds the nullable marks of an address an administrator changed, of the identity provider link that
+// rests on it, and of an API token whose person still owed the step-up.
+// v40 adds the non-unique (tenant_id, external_id) index on agents.
+const coreSupportedMigrationVersion = coreAgentExternalIDIndexVersion
 
 // ErrCoreSchemaVersionUnrecognized is returned before any boot DDL when the database
 // records a version at or below the supported ceiling that this binary's compiled plan

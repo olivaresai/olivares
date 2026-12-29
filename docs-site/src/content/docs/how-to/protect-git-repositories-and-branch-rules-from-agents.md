@@ -127,7 +127,7 @@ Before dispatching any remote write, `gitpublish` evaluates caller authority, ta
 | **Anti-force-push lease** | Requires `--expected-old` matching the branch's current SHA (empty leases only an absent branch), blocking blind history rewrites. | `409 stale_lease` |
 | **CI workflow path guard** | Refuses pushes or pull requests that modify protected CI workflow paths (such as `.github/workflows/` or `.gitlab-ci.yml`). | `422 workflow_change_refused` |
 | **Commit secret scanning** | Scans every commit the push would send, not only the last one, for credentials (`secret.credential`), before anyone is asked to approve it. The refusal names every file and commit. Amend or rewrite that commit: removing the credential in a later one leaves it in the history. Leave a commit that the remote has already as it is, and bring the branch up to date with the remote. | `403 secret_detected` |
-| **Merge SHA pinning and SoD** | `olivares gitpublish merge` requires `--expected-head` matching the reviewed SHA, `gitpublish:merge:admin` at AAL3, and refuses merging a PR authored by the caller's own session. | `409 head_mismatch` |
+| **Merge SHA pinning and SoD** | `olivares gitpublish merge` requires `--expected-head` matching the reviewed SHA, `gitpublish:merge:admin` at AAL3, and refuses merging a PR that the caller's own session published after an approval. | `409 head_mismatch`, `403 separation_of_duty` |
 
 ### Publish, open a pull request, and merge through governed intents
 

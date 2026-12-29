@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/connectors/shared/delivery"
 	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/license"
 )
@@ -313,6 +314,11 @@ func (f *UpstreamForwarder) newRequest(ctx context.Context, body []byte, session
 
 // send makes one HTTP exchange. With an error comes what is known of the message.
 func (f *UpstreamForwarder) send(client *http.Client, httpReq *http.Request) (*http.Response, mcpc.DispatchState, error) {
+	// Asked here and not of the client, which may be a caller's own that asks nothing. Nothing
+	// has left yet, so this is a refusal and not an unknown outcome.
+	if err := delivery.RefusePrivateKey(httpReq); err != nil {
+		return nil, mcpc.DispatchNotSent, fmt.Errorf("mcp gateway: upstream credential: %w", err)
+	}
 	resp, err := doMCPForwardRequest(client, httpReq)
 	if err != nil {
 		if errors.Is(err, mcpc.ErrUpstreamCredentialTooShort) || errors.Is(err, mcpc.ErrUpstreamCredentialInvalid) {
@@ -476,6 +482,9 @@ func (f *UpstreamForwarder) Listen(
 		httpReq.Header.Set(key, value)
 	}
 
+	if err := delivery.RefusePrivateKey(httpReq); err != nil {
+		return fmt.Errorf("mcp gateway: subscription credential: %w", err)
+	}
 	client := defaultMCPStreamClient
 	if f.Client != nil {
 		streamClient := *f.Client

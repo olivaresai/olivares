@@ -810,9 +810,22 @@ export class Client extends ClientCore {
    * GET /v1/console/dr/backups/{id}/download — Download one backup bundle's verbatim bytes (.drbundle)
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link getV1ConsoleDrBackupsByIdDownloadBytes} returns its bytes.
    */
   getV1ConsoleDrBackupsByIdDownload(id: string, opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/console/dr/backups/{id}/download", `/v1/console/dr/backups/${encodeURIComponent(id)}/download`, opts);
+  }
+
+  /**
+   * GET /v1/console/dr/backups/{id}/download — Download one backup bundle's verbatim bytes (.drbundle)
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  getV1ConsoleDrBackupsByIdDownloadBytes(id: string, opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("GET", "/v1/console/dr/backups/{id}/download", `/v1/console/dr/backups/${encodeURIComponent(id)}/download`, opts);
   }
 
   /**
@@ -1188,9 +1201,22 @@ export class Client extends ClientCore {
    * POST /v1/console/support-bundle — Build and download a redacted support bundle (AAL3 step-up)
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link postV1ConsoleSupportBundleBytes} returns its bytes.
    */
   postV1ConsoleSupportBundle(opts?: RequestOptions): Promise<string> {
     return this.doRaw("POST", "/v1/console/support-bundle", "/v1/console/support-bundle", opts);
+  }
+
+  /**
+   * POST /v1/console/support-bundle — Build and download a redacted support bundle (AAL3 step-up)
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  postV1ConsoleSupportBundleBytes(opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("POST", "/v1/console/support-bundle", "/v1/console/support-bundle", opts);
   }
 
   /**
@@ -1878,6 +1904,69 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/providers/mine — Lists the authenticated person's own personal vendor API keys as metadata and four-character hints, never returning a secret.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProvidersMine(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/providers/mine", "/v1/m/sessions/providers/mine", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/providers/mine — Seals and registers a personal API key owned exclusively by the authenticated person for a known cloud vendor.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProvidersMine(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/providers/mine", "/v1/m/sessions/providers/mine", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/providers/mine/vendors — Lists the cloud vendors eligible for personal API keys along with the caller's active personal-key policy.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProvidersMineVendors(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/providers/mine/vendors", "/v1/m/sessions/providers/mine/vendors", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/providers/mine/{ref} — Returns metadata and the last probe outcome for one personal vendor API key owned by the authenticated person.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProvidersMineByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/providers/mine/{ref}", `/v1/m/sessions/providers/mine/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/providers/mine/{ref} — Rotates the secret, updates the label or default model, or toggles the state of one personal vendor API key owned by the caller.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsProvidersMineByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/providers/mine/{ref}", `/v1/m/sessions/providers/mine/${encodeURIComponent(ref)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/providers/mine/{ref} — Withdraws a personal vendor API key owned by the caller permanently and destroys its sealed credential.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsProvidersMineByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/providers/mine/{ref}", `/v1/m/sessions/providers/mine/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/providers/mine/{ref}/test — Probes the vendor endpoint with the caller's sealed personal API key and records the connection verdict.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProvidersMineByRefTest(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/providers/mine/{ref}/test", `/v1/m/sessions/providers/mine/${encodeURIComponent(ref)}/test`, undefined, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/providers/{ref} — Returns one registered provider by its reference, without its credential.
    *
    * Stability: stable.
@@ -1977,6 +2066,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream — Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivityAgentsByAgentStream(ref: string, agent: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/agents/${encodeURIComponent(agent)}/stream`, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/runs/{ref}/activity/calls/{call} — Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.
    *
    * Stability: stable.
@@ -2025,9 +2123,22 @@ export class Client extends ClientCore {
    * GET /v1/m/sessions/runs/{ref}/attachments/{id} — Returns an image stored with a session, as it was uploaded.
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link getV1MSessionsRunsByRefAttachmentsByIdBytes} returns its bytes.
    */
   getV1MSessionsRunsByRefAttachmentsById(ref: string, id: string, opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/attachments/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments/${encodeURIComponent(id)}`, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/attachments/{id} — Returns an image stored with a session, as it was uploaded.
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefAttachmentsByIdBytes(ref: string, id: string, opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("GET", "/v1/m/sessions/runs/{ref}/attachments/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments/${encodeURIComponent(id)}`, opts);
   }
 
   /**
@@ -2339,9 +2450,22 @@ export class Client extends ClientCore {
    * GET /v1/m/sessions/runs/{ref}/outputs/file — Downloads one file of the session's folder as its exact bytes (?path=, relative to the folder), for a session in a new folder or in its own worktree, which no folder file read reaches.
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link getV1MSessionsRunsByRefOutputsFileBytes} returns its bytes.
    */
   getV1MSessionsRunsByRefOutputsFile(ref: string, opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/outputs/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/outputs/file`, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/outputs/file — Downloads one file of the session's folder as its exact bytes (?path=, relative to the folder), for a session in a new folder or in its own worktree, which no folder file read reaches.
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefOutputsFileBytes(ref: string, opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("GET", "/v1/m/sessions/runs/{ref}/outputs/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/outputs/file`, opts);
   }
 
   /**
@@ -2488,6 +2612,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/m/sessions/runs/{ref}/switch — Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefSwitch(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/switch", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/switch`, body, opts);
+  }
+
+  /**
    * POST /v1/m/sessions/runs/{ref}/tasks/{task}/stop — Stops one background task of a live session and answers with the session, which stays running (stopRunTask).
    *
    * Stability: stable.
@@ -2623,6 +2756,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/workspaces/{ref}/backups — Lists the backups that hold a folder, newest first, with the count and size of what each holds of it and never a file's name; only who may restore the folder, and an audit role in Olivares AI Business, reads it.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefBackups(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/backups", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/backups`, undefined, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:read)
    *
    * Stability: stable.
@@ -2644,9 +2786,22 @@ export class Client extends ClientCore {
    * GET /v1/m/sessions/workspaces/{ref}/files/archive — sessions module route (requires sessions:workspace-content:read)
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link getV1MSessionsWorkspacesByRefFilesArchiveBytes} returns its bytes.
    */
   getV1MSessionsWorkspacesByRefFilesArchive(ref: string, opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/m/sessions/workspaces/{ref}/files/archive", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/archive`, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files/archive — sessions module route (requires sessions:workspace-content:read)
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFilesArchiveBytes(ref: string, opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("GET", "/v1/m/sessions/workspaces/{ref}/files/archive", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/archive`, opts);
   }
 
   /**
@@ -2749,6 +2904,42 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/workspaces/{ref}/quick-commands — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefQuickCommands(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/quick-commands", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/quick-commands`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/quick-commands — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefQuickCommands(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/quick-commands", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/quick-commands`, body, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/workspaces/{ref}/quick-commands/{id} — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsWorkspacesByRefQuickCommandsById(ref: string, id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/workspaces/{ref}/quick-commands/{id}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/quick-commands/${encodeURIComponent(id)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref}/quick-commands/{id} — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRefQuickCommandsById(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/quick-commands/{id}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/quick-commands/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
    *
    * Stability: stable.
@@ -2773,6 +2964,15 @@ export class Client extends ClientCore {
    */
   deleteV1MSessionsWorkspacesByRefRemote(ref: string, opts?: RequestOptions): Promise<Json> {
     return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/remote", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/remote`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/restore — Puts what a backup holds of a folder into a new subfolder of it, restored-YYYYMMDD unless the request names another, and changes nothing that is there; symbolic links are left out and named, and the restore is recorded in the audit ledger before a file is written.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefRestore(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/restore", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/restore`, body, opts);
   }
 
   /**
@@ -2893,7 +3093,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * DELETE /v1/members/{id} — Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)
+   * DELETE /v1/members/{id} — Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up; the answer has the header X-Olivares-Still-Superadmin: true when the person still administers the server)
    *
    * Stability: stable.
    */
@@ -3040,13 +3240,26 @@ export class Client extends ClientCore {
    * GET /v1/server/ca.crt — Public certificate of the server's own authority, PEM; 404 no_local_ca when another authority signed the served certificate.
    *
    * Stability: stable.
+   *
+   * It returns the file as text, which damages a file that is not text.
+   * {@link getV1ServerCaCrtBytes} returns its bytes.
    */
   getV1ServerCaCrt(opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/server/ca.crt", "/v1/server/ca.crt", opts);
   }
 
   /**
-   * POST /v1/server/ca/replace — Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up.
+   * GET /v1/server/ca.crt — Public certificate of the server's own authority, PEM; 404 no_local_ca when another authority signed the served certificate.
+   * It returns the bytes of the file.
+   *
+   * Stability: stable.
+   */
+  getV1ServerCaCrtBytes(opts?: RequestOptions): Promise<Uint8Array> {
+    return this.doBytes("GET", "/v1/server/ca.crt", "/v1/server/ca.crt", opts);
+  }
+
+  /**
+   * POST /v1/server/ca/replace — Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. With new_authority the authority is replaced also when it is limited already, with a new key of the server. Requires a configured administrative step-up.
    *
    * Stability: stable.
    */
@@ -3163,7 +3376,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * DELETE /v1/system/orgs/{tenant_id} — Hard-delete a tenant org after the cloud grace period (superadmin)
+   * DELETE /v1/system/orgs/{tenant_id} — Hard-delete a tenant org after the cloud grace period (superadmin; a signed-in person also needs the administrative step-up)
    *
    * Stability: stable.
    */
@@ -3565,6 +3778,24 @@ export class Client extends ClientCore {
    */
   deleteV1MAgenttoolsReleases(body: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.doJsonRequired("DELETE", "/v1/m/agenttools/releases", "/v1/m/agenttools/releases", body, opts);
+  }
+
+  /**
+   * GET /v1/m/agenttools/updates — Proves which installer owns a tool's executable and says how it is updated, without changing anything.
+   *
+   * Stability: beta.
+   */
+  getV1MAgenttoolsUpdates(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/agenttools/updates", "/v1/m/agenttools/updates", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/agenttools/updates — Updates a tool in place with the installer that owns it, and succeeds only when its version changed.
+   *
+   * Stability: beta.
+   */
+  postV1MAgenttoolsUpdates(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/agenttools/updates", "/v1/m/agenttools/updates", body, opts);
   }
 
   /**
@@ -4357,6 +4588,42 @@ export class Client extends ClientCore {
    */
   deleteV1MSessionsPushSubscriptionsById(id: string, opts?: RequestOptions): Promise<Json> {
     return this.do("DELETE", "/v1/m/sessions/push/subscriptions/{id}", `/v1/m/sessions/push/subscriptions/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/quick-commands — Lists the prompts the caller saved for themselves, by name; nobody else reads them.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsQuickCommands(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/quick-commands", "/v1/m/sessions/quick-commands", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/quick-commands — Saves a prompt under a name for the caller alone, at most 200 of them, and records it in the audit ledger without its text.
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsQuickCommands(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/quick-commands", "/v1/m/sessions/quick-commands", body, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/quick-commands/{id} — Changes the name or the prompt of one of the caller's own saved commands; a version that is no longer the current one is refused.
+   *
+   * Stability: beta.
+   */
+  patchV1MSessionsQuickCommandsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/quick-commands/{id}", `/v1/m/sessions/quick-commands/${encodeURIComponent(id)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/quick-commands/{id} — Deletes one of the caller's own saved commands.
+   *
+   * Stability: beta.
+   */
+  deleteV1MSessionsQuickCommandsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/quick-commands/{id}", `/v1/m/sessions/quick-commands/${encodeURIComponent(id)}`, undefined, opts);
   }
 
   /**

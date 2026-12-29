@@ -30,6 +30,7 @@ Linux ホストの隔離を検証する際は、管理者が帯域外で*観測*
 |---|---|---|---|
 | **SELinux targeted ポリシー** | `olivares-selinux`（`olivares` CIL モジュール、優先度 200） | `/usr/bin/olivares`（`olivares_exec_t` → `olivares_t`）、エージェントツール（`olivares_tool_t`）、コマンド（`olivares_cmd_t`）、ターミナル（`olivares_terminal_t`）、およびデータパス（`/var/lib/olivares`、`/etc/olivares`、`/run/olivares`）を隔離 | RHEL 系、Fedora、AlmaLinux、openSUSE Leap |
 | **AppArmor プロファイル** | `/etc/apparmor.d/usr.bin.olivares`（`packaging/apparmor/olivares-engine.conf`） | 非特権ユーザー名前空間が制限されたホストで、ホスト権限を付与せずに `/usr/bin/olivares` へ `userns` を許可 | AppArmor `userns` 制限が有効な Ubuntu／Debian |
+| **文書変換ツールのプロファイル** | `/etc/apparmor.d/olivares-documents`（`olivares-documents` パッケージ）、SELinux ポリシーでは `olivares_documents_t` | 文書変換ツールを、専用の Python、システムライブラリ、フォントの読み取りだけに制限（書き込み、ネットワーク、他のプログラム、ホームディレクトリ、サーバーデータは不可） | AppArmor を使う Ubuntu／Debian、SELinux ホスト |
 | **systemd ユニットハードニング** | `/usr/lib/systemd/system/olivares.service` | 非 root `olivares:olivares`、`NoNewPrivileges=true`、`CAP_NET_BIND_SERVICE` のみ（子プロセスには継承しない）、`ProtectSystem=full`、`PrivateDevices=true` + `/dev/net/tun`、`RestrictNamespaces`、`SystemCallErrorNumber=EPERM` 付き `@system-service` フィルタ、`UMask=0027` | systemd を使用する `.deb`／`.rpm` ホスト |
 | **セッション単位の Landlock と名前空間** | ツール／MCP の `exec` 前にプロセス内で適用 | 各セッションの書き込みをワークスペース、ツールホーム、一時ディレクトリに限定。user/net/mnt/pid/ipc 名前空間を分離し、`/var/lib/olivares` のコアファイルや `/etc/olivares` へのアクセスを拒否 | Landlock 対応カーネルの全 Linux ホスト |
 | **非 root ファイルシステム管理** | インストール後スクリプト（`postinstall.sh`） | `/var/lib/olivares` は `olivares:olivares`（`0750`）、`/etc/olivares/olivares.env` は `root:olivares`（`0640`）、`/var/lib/olivares-package` は `root` 所有 | `.deb`、`.rpm`、`.apk`（OpenRC）パッケージ |
@@ -61,6 +62,7 @@ sudo olivares doctor
 | `selinux-tool-home-check` | ツールホームディレクトリに `olivares_tool_home_t` / `olivares_tool_homes_t` が付与されているか |
 | `selinux-named-homes` | `/var/lib/olivares` 配下の個人別ホームディレクトリに SELinux ラベルが付与されているか |
 | `session-confinement` | セッション起動に必要な Landlock と Linux 名前空間が利用可能か |
+| `document-converter-confinement` | 文書変換ツールが AppArmor プロファイルまたは SELinux ドメインで動作しているか。いずれもない場合は警告となり、変換はそのまま動作します |
 | `service-unit` / `service-overrides` | `olivares.service` が稼働中で、ドロップイン上書きが隔離を損なっていないか |
 | `service-syscall-errno` | フィルタ対象システムコールがシェル終了ではなく `EPERM` を返す `SystemCallErrorNumber=EPERM` が維持されているか |
 | `service-account` / `ownership` / `data-directory` | `olivares:olivares` が存在し、`/var/lib/olivares` を適切な権限で所有しているか |

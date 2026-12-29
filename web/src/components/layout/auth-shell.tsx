@@ -3,9 +3,10 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { STATE_TITLE } from '@/components/ui/state-primitives'
 import { cn } from '@/lib/utils'
 import { ThemeToggle } from './theme-toggle'
-import { Wordmark } from './brand'
+import { ConsoleBrand, Wordmark } from './brand'
 
 /** Shell for the unauthenticated surfaces (login, first-boot setup, invitations):
  * the product's lockup, then the page's one small sheet (`AuthSheet`), centred
@@ -59,7 +60,9 @@ export function AuthShell({ children }: { children: ReactNode }) {
         className="flex flex-1 flex-col outline-none"
       >
         <div className="mx-auto flex w-full max-w-[27rem] flex-1 flex-col justify-center gap-7 px-4 py-14">
-          <Wordmark className="gap-3 self-center [&>svg:first-child]:size-[2.125rem] [&>svg:last-child]:h-[1.1875rem]" />
+          <ConsoleBrand place="public">
+            <Wordmark className="gap-3 self-center [&>svg:first-child]:size-[2.125rem] [&>svg:last-child]:h-[1.1875rem]" />
+          </ConsoleBrand>
           {children}
         </div>
       </main>
@@ -67,18 +70,23 @@ export function AuthShell({ children }: { children: ReactNode }) {
   )
 }
 
-/** The one sheet of a public page: 400 px of the canvas surface, raised from
- * the frame by its shadow and drawn with no outline, holding the page's h1, its
- * sentence and its form at an even 18 px rhythm. */
+/** The one sheet of a public page: 400 px of the canvas surface inside the one
+ * line every panel has, holding the page's h1 (`AuthTitle`), its sentence and
+ * its form at an even 18 px rhythm. */
 export function AuthSheet({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="auth-sheet"
       className={cn(
-        'flex w-full flex-col gap-4.5 rounded-panel bg-canvas p-6 shadow-[var(--shadow-raised)] sm:p-8',
+        'flex w-full flex-col gap-4.5 rounded-panel bg-canvas p-6 shadow-[var(--shadow-card)] sm:p-8',
         className,
       )}
       {...props}
     />
   )
+}
+
+/** The h1 of a public page: the 22 px title a page that is one message wears. */
+export function AuthTitle(props: ComponentProps<'h1'>) {
+  return <h1 className={STATE_TITLE} {...props} />
 }

@@ -8,7 +8,7 @@ description: >-
 
 サプライチェーン検証を損なわずに Olivares AI コンテナイメージをプライベートレジストリへミラーリングするには、Docker Hub または GHCR 上のリリースタグを不変の `@sha256:<digest>` に解決し、そのダイジェストに対してキーレス Sigstore 署名・`spdxjson` SBOM・`openvex`・SLSA 来歴を検証します。次に `cosign copy` でイメージ・署名・証明（attestation）を一括コピーし、ミラー後のダイジェストが完全一致することを確認したうえで、`@sha256:<digest>` のみでデプロイします。
 
-> Docker Hub または GHCR からの標準ミラーリングはすべての Olivares AI リリースで利用できます。堅牢化イメージ `:<version>-fips` および `:<version>-stig`（amd64 専用）は Olivares AI Business の成果物です。運用者管理の Cosign 鍵で署名されたオフラインバンドルを用いる完全エアギャップ環境へのインストールには Olivares AI Enterprise が必要です（[エアギャップ環境にインストールする](/ja/how-to/air-gap-install/) を参照）。
+> Docker Hub または GHCR からの標準ミラーリングはすべての Olivares AI リリースで利用できます。堅牢化 FIPS 140-3 および STIG コンテナアーカイブ（`licenses.olivares.ai` 経由で `docker load` 向けに配布、`linux/amd64` 専用）は Olivares AI Business の成果物です。運用者管理の Cosign 鍵で署名されたオフラインバンドルを用いる完全エアギャップ環境へのインストールには Olivares AI Enterprise が必要です（[エアギャップ環境にインストールする](/ja/how-to/air-gap-install/) を参照）。
 
 ## 前提条件
 
@@ -24,7 +24,7 @@ Olivares AI は同一のマルチアーキテクチャイメージ（`x86-64-v2`
 |---|---|---|
 | Docker Hub（プライマリ） | `docker.io/olivaresai/olivares:<version>` | 公式プル座標。匿名プルには Docker Hub のレート制限が適用されます。 |
 | GHCR（フォールバック / ビルド） | `ghcr.io/olivaresai/olivares:<version>` | 同一の SHA-256 ダイジェスト・署名・証明（`cosign copy` で複製）。公開イメージの匿名プルにレート制限はありません。 |
-| 堅牢化バリアント（Business） | `:<version>-fips`、`:<version>-stig` | `linux/amd64` 専用。Olivares AI Business で提供されます。 |
+| 堅牢化バリアント（Business） | `licenses.olivares.ai`（`docker load` アーカイブ） | `linux/amd64` 専用。公開レジストリタグではなく、Olivares AI Business の署名済み FIPS 140-3 / STIG コンテナアーカイブとして配布されます。 |
 
 リリースタグに**先頭の `v` は付きません**（例: `v<version>` ではなく `<MAJOR.MINOR.PATCH>`）。
 

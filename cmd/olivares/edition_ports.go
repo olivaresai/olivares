@@ -160,6 +160,11 @@ type editionPorts struct {
 	// Olivares AI Business, and leaves connections and shared vaults out of a person's
 	// reach (GET /v1/console/reach, core/api reach.go); a person's reach is unchanged.
 	reachBusiness func(store.Store, *auth.Authenticator, *auth.Authorizer) api.ReachBusiness
+	// nil keeps the console's own look: the routes of its styling and of the organization's
+	// branding (core/api console_appearance.go) answer 403 edition_required naming Olivares AI
+	// Engineer and Olivares AI Business. Otherwise the edition keeps both in the deployment
+	// settings.
+	consoleAppearance func(settings EditionProductSettings, log *slog.Logger) api.ConsoleAppearance
 	// nil adds no department verbs (`tree`, `set-parent`, `place`) to `olivares workspaces`.
 	workspaceCommands func(bootstrapClient) []*cobra.Command
 	// nil adds no `suspend` and `reactivate` verbs to `olivares members`.

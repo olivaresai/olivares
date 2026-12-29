@@ -202,6 +202,9 @@ type Principal struct {
 	// (freshness.go).
 	// It refuses the administrative step-up and changes nothing else.
 	rightsStale rightsMark
+	// stepUpOwed is a stored token's mark (model.APIToken.StepUpOwed): its person still owed
+	// the administrative step-up when they obtained it (TokenStepUpRefusal).
+	stepUpOwed bool
 
 	// excluded holds every tenant the account, or this one session, was removed
 	// from and has not been re-admitted to. The builders drop the grant, groups,

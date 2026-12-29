@@ -62,6 +62,8 @@ type fakeToolEngine struct {
 	// caller may still read, from the sessions routes.
 	notSystem      bool
 	accounts, keys []map[string]any
+	// tools is the answer of GET /v1/m/sessions/tools; nil is an engine without that route.
+	tools []map[string]any
 }
 
 func newFakeToolEngine(t *testing.T) *fakeToolEngine {
@@ -94,6 +96,8 @@ func (f *fakeToolEngine) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"items": f.accounts})
 	case f.notSystem && r.URL.Path == providersPath:
 		reply(200, map[string]any{"items": f.keys})
+	case f.tools != nil && r.URL.Path == sessionToolsPath && r.Method == "GET":
+		reply(200, map[string]any{"tools": f.tools})
 	case r.URL.Path == profilesPath+"/readiness" && r.Method == "GET":
 		answer := fakeReadiness(f.ready)
 		if f.refused {
@@ -250,6 +254,38 @@ func TestToolListShowsVersionAndSignIn(t *testing.T) {
 	}
 	if !strings.Contains(out, "next: olivares tool login claude") {
 		t.Fatalf("tool ls must name the next step:\n%s", out)
+	}
+}
+
+// A tool its own installer put on the server is not in the inventory. Its release outside the
+// supported range is named all the same, from the engine's list of tools.
+func TestToolListNamesAReleaseOutsideTheRangeThatOlivaresDidNotInstall(t *testing.T) {
+	const note = "Codex 0.1.0 is outside what this release supports."
+	f := newFakeToolEngine(t)
+	f.onPath["codex"] = true
+	f.tools = []map[string]any{
+		{"key": "claude", "compatibility": "unsupported", "compatibility_note": "the inventory answers for this one"},
+		{"key": "codex", "compatibility": "unsupported", "compatibility_note": note, "compatibility_version": "0.1.0"},
+	}
+	out, errb, err := execSessionCLI(t, nil, append([]string{"tool", "ls"}, sessionCreds(f.URL)...)...)
+	if err != nil {
+		t.Fatalf("tool ls: %v\n%s", err, errb)
+	}
+	if !strings.Contains(out, note) || strings.Contains(out, "the inventory answers") {
+		t.Fatalf("tool ls =\n%s", out)
+	}
+	out, errb, err = execSessionCLI(t, nil, append([]string{"tool", "ls", "-o", "json"}, sessionCreds(f.URL)...)...)
+	if err != nil {
+		t.Fatalf("tool ls -o json: %v\n%s", err, errb)
+	}
+	var rows []toolRow
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, row := range rows {
+		if row.Driver == "codex" && (row.Compatibility != "unsupported" || row.CompatibilityNote != note || row.Version != "") {
+			t.Fatalf("codex = %+v", row)
+		}
 	}
 }
 

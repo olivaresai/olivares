@@ -246,7 +246,7 @@ type agentTool struct {
 	run               func(*agentCall, json.RawMessage)
 }
 
-const agentReachNote = " A session is named by its run_ref, its sid or the reference the console's Copy reference gives. Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer): this one, those started from it and, once a person approves the call in this session, the others; a message asks nobody unless it interrupts a running turn. Runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
+const agentReachNote = " A session is named by its run_ref, its sid or the reference the console's Copy reference gives. Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer): this one, those started from it and, once a person approves the call in this session, the others. A message to the session that started this one asks nobody, unless it interrupts a running turn or clears the conversation. Runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
 
 var agentTools = []agentTool{
 	{name: "olivares_session_capabilities", read: true, input: sessionCapabilitiesArgs{}, run: (*agentCall).capabilities,
@@ -264,7 +264,7 @@ var agentTools = []agentTool{
 		description: "The state of one session: status, queue_hold (what keeps a message from going now), can_steer, branch and lineage." + agentReachNote},
 	{name: "olivares_session_send", input: sessionAgentSendArgs{}, required: []string{"run_ref", "text"}, run: (*agentCall).send,
 		enums:       map[string][]string{"mode": {sessions.AgentSendAuto, sessions.AgentSendQueue, sessions.AgentSendSteer, sessions.AgentSendRestart, sessions.AgentSendInbox}},
-		description: "Send a message into another session's conversation. mode auto (default) wakes it: it goes at once when the session is idle, into its running turn when its tool takes that (steer) or after it otherwise, and a stopped session is resumed for it, only within this session's permission mode and the one it ran in, with no vault secret this session does not hold. queue sends after the running turn; steer only into the running turn; restart interrupts the turn and sends; inbox leaves a work item instead (Olivares AI Engineer, same workspace; idempotency_key keeps a retry single). fresh_context starts a fresh conversation first where the tool has a command for it (Claude Code)." + agentReachNote},
+		description: "Send a message into another session's conversation. mode auto (default) wakes it: it goes at once when the session is idle, into its running turn when its tool takes that (steer) or after it otherwise, and a stopped session is resumed for it, only within this session's permission mode and the one it ran in, with no vault secret this session does not hold. queue sends after the running turn; steer only into the running turn; restart interrupts the turn and sends; inbox leaves a work item instead (Olivares AI Engineer, same workspace; idempotency_key keeps a retry single). fresh_context starts a fresh conversation first where the tool has a command for it (Claude Code). A message to a session this one did not start waits for a person's approval." + agentReachNote},
 	{name: "olivares_session_delegate", input: sessionStartArgs{}, required: []string{"prompt"}, run: (*agentCall).delegate,
 		enums:       agentStartEnums,
 		description: "Start a child session for a task and get its answer back without polling: when its turn ends, it waits for a person, or it stops, the event (child_run_ref, sid, status, summary, branch, head_sha) is sent to this session; mode wait instead returns it here, within timeout_ms (default 120000, at most 900000). Choose tool (claude, codex, antigravity, opencode, grok, gemini, cursor, or another installed tool), account, model, effort, permission_mode (at most this session's; read only when this session's is none of the product's), isolation shared (this folder) or worktree (a branch of its own from base_ref, or from origin with start_from_origin), workspace, run_on (Olivares AI Business) and title. It runs as your launcher's own session, within your launcher's accounts, folders, approvals and limits, and receives no vault secret this session does not hold; at most 3 levels of delegation and 8 live children. In a folder that is not this session's (workspace) it starts once a person approves it: until then its status is waiting_approval." + agentReachNote},
@@ -298,6 +298,10 @@ var agentPermissionModes = sessions.PermissionModes()
 
 // agentToolAliases maps a tool's common name to its driver key.
 var agentToolAliases = map[string]string{"gemini": "gemini-cli", "claude-code": "claude", "claude code": "claude"}
+
+// agentToolSuccessors names the tool a vendor replaced another with: Google's official tool is
+// Antigravity, and Gemini CLI runs only where it is still installed (driverfacts NotOffered).
+var agentToolSuccessors = map[string]string{"gemini-cli": "antigravity"}
 
 func (t agentTool) catalog() mcpc.Tool {
 	tool := sessionTool(t.name, t.description, t.input, t.required, t.read)
@@ -667,20 +671,24 @@ func (c *agentCall) page(f sessions.AgentSessionFilter) {
 }
 
 // agentReachAsk is what the person reads when a call reaches a session of theirs that the
-// calling one did not start (agentCall.reach). They may approve a read for the rest of the
-// session; an act they approve each time.
+// calling one did not start (agentCall.reach). act asks for what an act on it needs. covers
+// names the calls an approval for the rest of the session covers, reads or messages; empty is
+// an act they approve each time.
 type agentReachAsk struct {
-	act bool
-	why string
+	act    bool
+	covers string
+	why    string
 	// more is what the call brings with it, on one line after what names the session: the
 	// message it sends, or the change of the queue.
 	more string
 }
 
 var (
-	reachRead      = agentReachAsk{why: "This session reads another session of yours, which it did not start: its messages, activity, queue and state. Approved for the session, it may read that one until it stops."}
-	reachAll       = agentReachAsk{why: "This session lists all your sessions, not only those it started, and may search their messages. Approved for the session, it may do so until it stops."}
+	reachRead      = agentReachAsk{covers: "read", why: "This session reads another session of yours, which it did not start: its messages, activity, queue and state. Approved for the session, it may read that one until it stops."}
+	reachAll       = agentReachAsk{covers: "read", why: "This session lists all your sessions, not only those it started, and may search their messages. Approved for the session, it may do so until it stops."}
 	reachInterrupt = agentReachAsk{act: true, why: "This session interrupts the running turn of another session of yours, which it did not start."}
+	reachMessage   = agentReachAsk{act: true, covers: "message", why: "This session sends a message to another session of yours, which it did not start. That session works on it with its own rights, and starts again for it if it stopped. Approved for the session, it may send that one messages until it stops."}
+	reachFresh     = agentReachAsk{act: true, why: "This session clears the conversation of another session of yours, which it did not start, and sends it a message."}
 	reachRestart   = agentReachAsk{act: true, why: "This session interrupts the running turn of another session of yours, which it did not start, to send it a message."}
 	reachCancel    = agentReachAsk{act: true, why: "This session stops another session of yours, which it did not start, and the sessions started from that one."}
 	reachQueue     = agentReachAsk{act: true, why: "This session changes the messages queued for another session of yours, which it did not start."}
@@ -696,8 +704,8 @@ func (c *agentCall) reach(ask agentReachAsk, do func() error) error {
 		return err
 	}
 	covers := ""
-	if !ask.act {
-		covers = "read " + refused.Target.RunRef
+	if ask.covers != "" {
+		covers = ask.covers + " " + refused.Target.RunRef
 	}
 	if err := c.a.ask(c.ctx(), c.session, sessionAsk{
 		tool: c.tool, why: ask.why, facts: reachFacts(refused.Target, ask.more), covers: covers,
@@ -729,9 +737,10 @@ func reachFacts(s sessions.AgentSession, more string) string {
 	return redact.Clean(facts)
 }
 
-// oneLineCut is text on one line of at most atMost bytes, marked when it was cut.
+// oneLineCut is text on one line of at most atMost bytes, marked when it was cut. Secrets are
+// masked before the cut, which could leave a part of one that is no longer known for a secret.
 func oneLineCut(text string, atMost int) string {
-	line := oneLine(text)
+	line := oneLine(redact.Clean(text))
 	if cut := approvalcore.ClampStr(line, atMost); cut != line {
 		return cut + " (cut)"
 	}
@@ -863,15 +872,65 @@ func (c *agentCall) send(raw json.RawMessage) {
 	c.ok(c.resumeFor(delivery))
 }
 
-// deliver sends text to the session ref names, as mode says.
+// deliver sends text to the session ref names, as mode says, once a person approved it where
+// it is theirs to approve (mayMessage).
 func (c *agentCall) deliver(ref, text, mode string, fresh bool) (delivery sessions.AgentDelivery, err error) {
-	ask := reachRestart
+	ask := reachMessage
+	switch {
+	case fresh:
+		ask = reachFresh
+	case mode == sessions.AgentSendRestart:
+		ask = reachRestart
+	}
 	ask.more = "message: " + text
+	if fresh && mode == sessions.AgentSendRestart {
+		ask.more = "interrupts its running turn, message: " + text
+	}
+	admitted := false
 	err = c.reach(ask, func() (err error) {
+		// The second run follows the person's approval, which is of this very message.
+		if !admitted {
+			admitted = true
+			if err := c.mayMessage(strings.TrimSpace(ref), ask, fresh); err != nil {
+				return err
+			}
+		}
 		delivery, err = c.a.module.AgentDeliver(c.ctx(), c.tenant, c.session, c.launcher, ref, text, mode, fresh)
 		return err
 	})
 	return delivery, err
+}
+
+// mayMessage refuses a message to a session of the person's that this one did not start, until
+// they approve it (sessions.AgentReachApproval): it works on what it is told with rights this
+// one may not have, and what told this one to write to it may be a text nobody vetted. The
+// session that started this one is no such session while the message interrupts and clears
+// nothing: it is given this one's answers anyway. A session this one cannot name answers from
+// the delivery itself, which also reaches one the person named as a peer (Olivares AI
+// Business); the conversation of that one is cleared once they approve it.
+func (c *agentCall) mayMessage(ref string, ask agentReachAsk, fresh bool) error {
+	_, err := c.a.module.AgentSession(c.ctx(), c.tenant, c.session, c.launcher, ref, true)
+	var refused *sessions.AgentReachApproval
+	if errors.As(err, &refused) {
+		if ask.covers == "" {
+			return err
+		}
+		self, serr := c.a.module.AgentSession(c.ctx(), c.tenant, c.session, c.launcher, c.session.SessionRunRef, false)
+		if serr != nil {
+			return serr
+		}
+		if self.ParentRunRef != "" && self.ParentRunRef == refused.Target.RunRef {
+			return nil
+		}
+		return err
+	}
+	if status, _ := sessions.AgentStatusCode(err); err != nil && status == http.StatusNotFound {
+		if fresh && license.EditionCovers(c.a.edition(), CrossUserSessionMCPMinEdition) {
+			return &sessions.AgentReachApproval{Target: sessions.AgentSession{RunRef: ref}}
+		}
+		return nil
+	}
+	return err
 }
 
 // resumeFor resumes a stopped session a delivery left its message queued on, as the
@@ -1186,7 +1245,8 @@ func (c *agentCall) startBody(args sessionStartArgs, grant sessions.AgentStartGr
 
 // startProfile is the tool account a start runs under: the one named, else this session's
 // own when the tool is its own or unnamed, else the first of the launcher's accounts for
-// that tool, a ready one first.
+// that tool, a ready one first. A tool its vendor replaced, with no account of the launcher's,
+// is answered with the tool that replaced it.
 func (c *agentCall) startProfile(args sessionStartArgs, grant sessions.AgentStartGrant) (string, error) {
 	if args.Account != "" {
 		return args.Account, nil
@@ -1216,17 +1276,27 @@ func (c *agentCall) startProfile(args sessionStartArgs, grant sessions.AgentStar
 	if json.Unmarshal(response.body.Bytes(), &list) != nil {
 		return "", &agentRefusal{status: http.StatusBadGateway, message: "the tool accounts could not be read; name account"}
 	}
-	chosen := ""
-	for _, item := range list.Items {
-		if item.Driver != tool {
-			continue
+	account := func(driver string) string {
+		chosen := ""
+		for _, item := range list.Items {
+			if item.Driver != driver {
+				continue
+			}
+			if item.Operable {
+				return item.Ref
+			}
+			if chosen == "" {
+				chosen = item.Ref
+			}
 		}
-		if item.Operable {
-			return item.Ref, nil
+		return chosen
+	}
+	chosen := account(tool)
+	if next, ok := agentToolSuccessors[tool]; ok && chosen == "" {
+		if next == self.Tool {
+			return grant.ProfileRef, nil
 		}
-		if chosen == "" {
-			chosen = item.Ref
-		}
+		chosen = account(next)
 	}
 	if chosen == "" {
 		return "", &agentRefusal{status: http.StatusNotFound, message: fmt.Sprintf("your launcher has no account for %s; olivares_session_capabilities lists the tools and accounts", tool)}

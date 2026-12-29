@@ -1,15 +1,82 @@
 ---
 title: "エアギャップサイトで始める"
 description: >-
-  切り離されたネットワーク上に Olivares AI を立ち上げる：検証済みのアーティファクト
-  （静的バイナリ、またはクラスター用の署名済みバンドル）をギャップ越しに運び、オフラインで
-  検証し、インストールし、egress ゼロで最初の価値に到達します。
+  切り離されたネットワークに Olivares AI を立ち上げます。検証済みの Air-Gap キットを
+  持ち込み、オフラインで検証し、パッケージとツールを取り込み、外向きの接続なしで
+  最初の成果に到達します。
 sidebar:
   order: 4
 ---
 
-Olivares AI Enterprise の契約に基づき、企業は隔離環境用のデプロイスクリプトとインストールガイドを受け取ります。Olivares AI Community と Olivares AI Business では、オフライン更新バンドルをインストールせずに検証できます。
+エアギャップ環境へのインストール、オフライン更新バンドル、ローカルレジストリのミラー、外部で固定するオフラインリースには、Olivares AI Enterprise の契約が必要です。
+
+Olivares AI Community と Olivares AI Business では、バンドルをオフラインかつ読み取り専用で検証し、エアギャップの状態を確認し、`OLIVARES_AIRGAP=1` で外向きの接続をすべて遮断できます。
 
 ```bash
+olivares airgap verify --bundle /mnt/courier/olivares-airgap-<version>-ent.tar.gz -o json
+olivares airgap status -o json
 olivares upgrade --bundle ./release-bundle --check
 ```
+
+Enterprise だけのコマンド（`olivares airgap bundle`、`import`、`mirror`、`lease`）は、Community と Business のビルドでは、バンドルを読んだり状態を変えたりする前に終了コード `9` で終わります。
+
+## 接続を切る前に
+
+Olivares AI Enterprise のライセンスがポリシー `instance-lease-v1` を使う場合は、サーバーがまだネットワークに接続できるうちに `olivares license connect start` を一度実行し、`<data-dir>/connect/state.json` に有効なデプロイの紐付けを作ってください。紐付けを作るオフラインのコマンドはありません。紐付けがないと `olivares airgap lease request` は `no active deployment binding in this data directory` で失敗します。最初のオンライン接続なしで動くのは、`instance-lease-v1` なしで発行された Enterprise の契約ライセンスだけです。
+
+## Enterprise での手順全体
+
+1. **接続された準備用ホストで Air-Gap キットを作ります（一度だけ）。**
+   ```bash
+   olivares airgap bundle \
+     --version <version> \
+     --set ent \
+     --ota-dir ./dist/ota \
+     --rpm-dir ./dist/packages/rpm \
+     --rpm-gpg ./dist/trust/rpm-gpg.asc \
+     --tools-dir ./dist/tools \
+     --sign-key @/secure/ota-priv.b64 \
+     --out ./olivares-airgap-<version>-ent.tar.gz
+   ```
+2. **アーカイブを持ち込みます。** 読み取り専用のメディアか、承認された受け渡し用のマウントを使います（例: `/mnt/courier/olivares-airgap-<version>-ent.tar.gz`。Enterprise のバイナリを別に持ち込む場合、または対象ホストに `zstd` が入っている場合は `.tar.zst` も使えます）。
+3. **キットを root 所有の `0700` ディレクトリにコピーし、そのコピーをオフラインで検証します**（ネットワーク呼び出しも状態の変更もありません。インストール済みの Community、Business、Enterprise のどのバイナリでも動きます。サーバーは Olivares AI Server 1.0.0{/* release-fixed */} より新しいリリースで動いている必要があります）。
+   ```bash
+   sudo install -d -m 0700 /root/olivares-ent-bootstrap
+   sudo cp /mnt/courier/olivares-airgap-<version>-ent.tar.gz /root/olivares-ent-bootstrap/
+   sudo olivares airgap verify --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz
+   ```
+4. **エアギャップモードを固定し、Enterprise のライセンスを入れ、Olivares AI Server を Community から Enterprise に切り替えます。** 検証した `.tar.gz` のコピーにある `ota/` アーカイブから Enterprise の `olivares` バイナリを取り出し、まず `/etc/olivares/olivares.env` に `OLIVARES_AIRGAP=1` の行をそのまま書きます（`export` は付けません。`olivares-entitled-repo.path` がオンライン更新を試みないように、`license install` より前に行います）。次に Enterprise のライセンスを入れ、root で `airgap import --switch-edition --yes` を実行します。
+   ```bash
+   sudo tar --no-same-owner -xzf /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     -C /root/olivares-ent-bootstrap --wildcards '*/ota/olivares_*_linux_<arch>.tar.gz'
+   sudo sh -c 'tar --no-same-owner -xzf /root/olivares-ent-bootstrap/*/ota/olivares_*_linux_<arch>.tar.gz -C /root/olivares-ent-bootstrap olivares'
+
+   sudo grep -Eq '^[[:space:]]*OLIVARES_AIRGAP=' /etc/olivares/olivares.env \
+     || echo 'OLIVARES_AIRGAP=1' | sudo tee -a /etc/olivares/olivares.env >/dev/null
+   sudo olivares license install /mnt/courier/license.key --data-dir /var/lib/olivares
+
+   sudo /root/olivares-ent-bootstrap/olivares airgap import \
+     --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     --data-dir /var/lib/olivares \
+     --switch-edition \
+     --yes
+   sudo rm -rf /root/olivares-ent-bootstrap
+   ```
+   *（Enterprise のバイナリをすでに単体でインストールしているホストでは、代わりにそのバイナリから `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes` を実行します。Community のバイナリを単体でインストールした環境を、オフラインで Enterprise に切り替えることには対応していません。）*
+5. **動作中のサービスに `OLIVARES_AIRGAP=1` があることを確認し、必要ならオフラインリースを有効にします。**
+   ```bash
+   olivares version
+   sudo sh -c 'tr "\0" "\n" < "/proc/$(systemctl show -p MainPID --value olivares.service)/environ"' | grep '^OLIVARES_AIRGAP='
+   sudo olivares airgap lease request --data-dir /var/lib/olivares --out - > ./lease-request.json
+   # Sign lease-request.json on your connected Enterprise portal, then return offline-lease.json:
+   sudo olivares airgap lease install --data-dir /var/lib/olivares --lease /mnt/courier/offline-lease.json
+   sudo systemctl restart olivares.service
+   sudo olivares airgap lease status --data-dir /var/lib/olivares -o json
+   sudo env OLIVARES_AIRGAP=1 olivares airgap status -o json
+   sudo journalctl --no-pager -u olivares.service _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value olivares.service)" | grep -Ei 'offline lease|instance lease changed'
+   ```
+   `lease install` の後に `olivares.service` を再起動すると、サービスの起動時に無効だった有償モジュールが起動します。パッケージインストールでは `airgap status` を `sudo` で実行してください（付けないと、用意したツールと失効リストが存在しないように見えます）。`lease status` は、サービスではなく、コマンドを実行するアカウントの権限でリースを確認します。`journalctl` の出力の最後の行は、`active=true` の付いた `instance lease changed` でなければなりません。
+
+   *（TPM 2.0 のオフラインリースを使う、パッケージでインストールした Linux ホストと Olivares AI Server では、`olivares.service` が `/dev/tpmrm0` を開けるように systemd の drop-in を追加し、SELinux が enforcing のホストではブール値 `olivares_airgap_tpm` を有効にします。手順は [エアギャップ環境へのインストール](/ja/how-to/air-gap-install/#3-external-anchored-offline-lease) にあります。）*
+
+バンドルの構成の全体、OCI/Helm のダイジェストによるミラー（`olivares airgap mirror`）、FIPS/STIG 版、`OLIVARES_TOOL_MIRROR_DIR` の設定は [エアギャップ環境へのインストール](/ja/how-to/air-gap-install/) を参照してください。接続された Olivares AI Community のインストールは [シングルノードのチュートリアル](/ja/tutorials/getting-started/single-node/) を参照してください。

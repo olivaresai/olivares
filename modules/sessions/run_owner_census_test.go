@@ -61,6 +61,8 @@ func TestEveryRouteOnOneSessionRefusesAColleague(t *testing.T) {
 		t.Fatalf("the census found %d routes on one session, want the module's run and live routes: %v", len(routes), routes)
 	}
 
+	const noRun, noSession = "run-usage-9999", "nobodys-census-session"
+	noLive := model.NewID().String()
 	absent := h.do("GET", "/v1/m/sessions/runs/"+anaRun, luis, hdr)
 	if absent.code != http.StatusNotFound {
 		t.Fatalf("Luis reads Ana's session = %d %s, want 404", absent.code, absent.raw)
@@ -71,22 +73,29 @@ func TestEveryRouteOnOneSessionRefusesAColleague(t *testing.T) {
 			// Streams when admitted: TestEditorCannotReadColleagueRunOutput asks them with a deadline.
 			continue
 		}
-		path := routeParam.ReplaceAllStringFunc(pattern, func(param string) string {
-			switch {
-			case param == "{live_ref}":
-				return anaLive
-			case param == "{ref}" && strings.HasPrefix(pattern, "/live/"):
-				return anaSession
-			case param == "{ref}":
-				return anaRun
-			case param == "{seq}":
-				return "1"
-			}
-			return "x1"
-		})
-		got := h.doJSON(method, "/v1/m/sessions"+path, luis, map[string]any{}, hdr)
+		ask := func(run, session, live string) resp {
+			path := routeParam.ReplaceAllStringFunc(pattern, func(param string) string {
+				switch {
+				case param == "{live_ref}":
+					return live
+				case param == "{ref}" && strings.HasPrefix(pattern, "/live/"):
+					return session
+				case param == "{ref}":
+					return run
+				case param == "{seq}":
+					return "1"
+				}
+				return "x1"
+			})
+			return h.doJSON(method, "/v1/m/sessions"+path, luis, map[string]any{}, hdr)
+		}
+		got := ask(anaRun, anaSession, anaLive)
 		if got.code != http.StatusNotFound {
 			t.Errorf("Luis %s on Ana's session = %d %s, want 404", route, got.code, got.raw)
+		}
+		// Any difference would tell Luis that Ana's session exists.
+		if none := ask(noRun, noSession, noLive); none.code != got.code || none.raw != got.raw {
+			t.Errorf("Luis %s on Ana's session = %d %s, and on one that does not exist = %d %s", route, got.code, got.raw, none.code, none.raw)
 		}
 		if strings.Contains(got.raw, "ana-quarterly-close") {
 			t.Errorf("Luis %s answered with Ana's session: %s", route, got.raw)

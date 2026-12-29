@@ -110,6 +110,13 @@ describe('StatusPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/partial system outage/i)).toBeTruthy()
     })
+    // The page's one card says it with its line; no second box is drawn inside it.
+    const card = document.querySelector('[data-slot="card"]')
+    expect(card).toHaveAttribute('data-tone', 'warn')
+    const verdict = screen
+      .getByText(/partial system outage/i)
+      .closest('div')?.parentElement
+    expect(verdict?.className).not.toMatch(/border|bg-/)
   })
 
   // The server's own state is green while an agent it watches is down: the page says both, with
@@ -165,6 +172,9 @@ describe('StatusPage', () => {
       .closest('div')?.parentElement
     expect(banner?.className).not.toContain('warning')
     expect(banner?.className).not.toContain('danger')
+    expect(document.querySelector('[data-slot="card"]')).not.toHaveAttribute(
+      'data-tone',
+    )
   })
 
   it('claims nothing when the engine does not answer', async () => {

@@ -171,7 +171,7 @@ OpenAI на профиле Claude — это отказ, называющий и
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -209,8 +209,7 @@ olivares agent session attach run-123
 Для этого требуется `sessions:profile:write`; без этого разрешения выберите профиль
 явно. Отказы при выборе профиля и запуске по-прежнему действуют.
 
-В консоли тот же путь — **Онбординг → Агенты и первая сессия** или **Сессии → Новая
-сессия**.
+В консоли откройте **Сессии → Новая сессия**.
 
 ## Замена и отзыв
 
@@ -264,7 +263,7 @@ sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephem
 
 ## Связанное
 
-- [Провайдеры и инструменты](/reference/providers-and-tools/)
+- [Провайдеры и инструменты](/ru/reference/providers-and-tools/)
 - [Управлять сессией провайдера](/ru/how-to/operate-provider-sessions/)
 - [Ваш первый час](/ru/how-to/first-hour/)
 - [Справочник CLI](/ru/reference/cli/)

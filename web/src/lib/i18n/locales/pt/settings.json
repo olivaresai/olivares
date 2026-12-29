@@ -45,6 +45,7 @@
     "about": "Acerca de",
     "sections": "Secções das definições",
     "signing": "Assinatura de relatórios",
+    "consoleAppearance": "Aparência da consola",
     "tracing": "Rastreio",
     "sessionIdle": "Memória da sessão",
     "updates": "Atualizações",
@@ -65,7 +66,14 @@
       "editor": "Editor de código"
     },
     "theme": "Tema",
-    "themeHint": "Segue o sistema, a menos que escolha claro, escuro ou preto.",
+    "themeHint": "Sistema segue o seu dispositivo; claro, escuro e preto não mudam.",
+    "font": "Tipo de letra",
+    "fontHint": "Muda o tipo de letra em toda a consola. O código e o terminal mantêm o seu.",
+    "fonts": {
+      "default": "Predefinido",
+      "system": "Sistema",
+      "mono": "Monoespaçado"
+    },
     "fontSize": "Tamanho do texto",
     "fontSizeHint": "Aumenta o texto e os elementos da interface em toda a consola.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "Enquanto a ferramenta trabalha",
     "sendWhileRunningHint": "O que a tecla de envio faz durante uma intervenção. Se Enter envia, Ctrl+Enter faz a outra.",
     "sendQueue": "Pôr em fila",
-    "sendSteer": "Orientar a intervenção"
+    "sendSteer": "Orientar a intervenção",
+    "cockpitFirst": "Abrir primeiro o Cockpit",
+    "cockpitFirstHint": "Quando inicia sessão, abre o Cockpit em vez da sua página inicial.",
+    "sessionShape": "Mostrar sessões como",
+    "sessionShapeHint": "Como o Cockpit apresenta as suas sessões.",
+    "sessionShapes": {
+      "cards": "Cartões",
+      "rows": "Linhas",
+      "terminals": "Terminais",
+      "conversations": "Conversas"
+    }
   },
   "sessionNotifications": {
     "title": "Notificações de sessão",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: teclas não alteradas.",
     "browserKeeps": "O navegador reserva {{keys}}: a consola nunca o recebe. Prima outras teclas.",
-    "resetLabel": "Repor as teclas de {{command}}",
     "resetAll": "Repor todas as teclas",
     "resetDone": "{{command}}: de novo com as teclas predefinidas.",
     "allReset": "Todas as linhas voltaram às teclas predefinidas."
@@ -217,7 +234,7 @@
         "license": "Avisos dos pacotes"
       },
       "fonts": {
-        "name": "Adwaita Sans e Adwaita Mono",
+        "name": "Inter, Space Grotesk e JetBrains Mono",
         "what": "Os tipos de letra da consola.",
         "license": "SIL OFL 1.1"
       },
@@ -258,6 +275,7 @@
     "apply_other": "Aplicar {{count}} alterações",
     "applied": "Seleção de módulos guardada.",
     "appliedNow": "Aplicado. Nenhuma sessão foi parada.",
+    "appliedInPart": "Aplicado. O que está marcado como «Precisa de reinício» aplica-se no próximo arranque do motor; nenhuma sessão em execução foi parada.",
     "appliesNow": "Aplica-se de imediato",
     "appliesAtNextStart": "Aplica-se no próximo arranque",
     "savedForNextStart": "Guardado. Aplica-se no próximo arranque do motor; nenhuma sessão em execução foi parada.",
@@ -495,7 +513,10 @@
     "hint": "Use 0 para desativar ou 6–10080 minutos. A janela de inatividade começa após cinco minutos sem saída. As sessões com aprovações, com sessões filhas ou pares em execução, ou com uma mensagem mais recente, continuam em execução.",
     "saved": "Definição de memória da sessão guardada.",
     "group": "Parada por inatividade",
-    "stop": "Parar sessões inativas"
+    "stop": "Parar sessões inativas",
+    "wake": "Despertar quando alguém escreve",
+    "wakeHint": "Uma mensagem a uma sessão parada volta a iniciá-la na mesma pasta, e a conversa continua. Se esse início precisar de aprovação, a mensagem espera por ela.",
+    "wakeAlways": "Sempre"
   },
   "updates": {
     "releaseVersion": "{{version}} está disponível",
@@ -599,7 +620,6 @@
     "worktreeHint": "Cada sessão tem o seu próprio worktree numa pasta registada, para que duas sessões não editem os mesmos ficheiros.",
     "automatic": "Automático",
     "unavailable": "Já não disponível",
-    "reset": "Repor {{name}}",
     "readFailed": "Não foi possível ler as suas escolhas. Tente novamente reabrindo esta página.",
     "fallback": "Uma predefinição guardada já não está disponível. A utilizar a primeira escolha utilizável.",
     "scope": "As suas predefinições para Nova sessão. Guardadas na sua conta neste servidor."
@@ -648,5 +668,6 @@
     "delete": "Eliminar…",
     "deleteNamed": "Eliminar {{name}}",
     "more": "Mostrar mais"
-  }
+  },
+  "notSaved": "Não foi salvo. Tente novamente."
 }

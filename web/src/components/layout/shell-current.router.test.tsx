@@ -72,7 +72,10 @@ async function currentAt(address: string) {
     )
   return {
     places: marked('[data-slot="sidebar"]'),
-    row: marked('[data-slot="destination-sections"]'),
+    // The bar is one surface: the place's name, then the row of its other pages.
+    row: marked(
+      ':is([data-slot="topbar-title"], [data-slot="destination-sections"])',
+    ),
   }
 }
 
@@ -133,14 +136,15 @@ describe('the router marks no second current link', () => {
     // The bare page opens on the queue; another section of it is Permissions.
     ['/permissions', ['rules'], ['/permissions?tab=approvals']],
     ['/permissions?tab=identities', ['rules'], ['/permissions?tab=policies']],
-    // Sessions has pages of its own: the top bar's row moves between them as on any place.
+    // Sessions has pages of its own: the bar's title is the list, its row the others.
     ['/sessions', ['sessions'], ['/sessions']],
     // An open session owns the bar: the place's row steps aside ( S7), and the column
     // still marks Sessions.
     ['/sessions?session=s-1', ['sessions'], []],
     // Settings replaces the places with its sections: the open section is the one current
-    // link of the column, and no row is drawn.
-    ['/settings', ['General'], []],
+    // link of the column, and no row is drawn. The bar's Settings is the way back from any
+    // section but the one it opens.
+    ['/settings', ['General'], ['/settings']],
     ['/settings?section=edition', ['Edition'], []],
   ])('at %s', async (address, places, row) => {
     const current = await currentAt(address)

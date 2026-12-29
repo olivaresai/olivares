@@ -69,7 +69,10 @@ services:
         condition: service_healthy
 
   postgres:
-    image: ${OLIVARES_POSTGRES_IMAGE:-postgres:16-alpine}
+    # Pinned by digest, so that every install of this version runs the same database image. An image of
+    # your own stays on PostgreSQL 16 and Alpine: another major does not open an existing volume, and
+    # another C library sorts text differently.
+    image: ${OLIVARES_POSTGRES_IMAGE:-postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93}
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in .env}
       # Consumed by the initdb hook to set the olivares_app role's password.

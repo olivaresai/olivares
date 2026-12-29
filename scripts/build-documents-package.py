@@ -175,7 +175,10 @@ def check_inputs(root: Path) -> dict:
     for rel in (
         "packaging/documents/PYTHON-NOTICE.txt",
         "packaging/documents/postinstall.sh",
+        "packaging/documents/deb-postinstall.sh",
+        "packaging/documents/deb-postremove.sh",
         "packaging/documents/public-files.json",
+        "packaging/apparmor/olivares-documents.conf",
         "modules/documents/requirements.txt",
         "modules/documents/MarkItDown-LICENSE.txt",
         "LICENSE",
@@ -661,6 +664,13 @@ def package_config(
             "dst": "/usr/share/olivares/documents/requirements.txt",
             "file_info": {"mode": 0o644, "mtime": stamp},
         },
+        # The converter's AppArmor profile, as data: the postinst places it in /etc/apparmor.d where AppArmor runs.
+        {
+            "src": str(root / "packaging/apparmor/olivares-documents.conf"),
+            "dst": "/usr/share/olivares/apparmor/olivares-documents",
+            "packager": "deb",
+            "file_info": {"mode": 0o644, "mtime": stamp},
+        },
         {
             "dst": "/usr/share/doc/olivares-documents",
             "type": "dir",
@@ -736,7 +746,12 @@ def package_config(
         "rpm": {"buildhost": "olivares-documents-builder"},
         "overrides": {
             "deb": {
-                "depends": ["libstdc++6"],
+                # apparmor: its parser and its own policy files are in place before the postinst loads the profile.
+                "depends": ["apparmor", "libstdc++6"],
+                "scripts": {
+                    "postinstall": "packaging/documents/deb-postinstall.sh",
+                    "postremove": "packaging/documents/deb-postremove.sh",
+                },
             },
             "rpm": {
                 "depends": [

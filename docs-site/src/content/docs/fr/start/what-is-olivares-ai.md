@@ -12,6 +12,9 @@ Antigravity, OpenCode, Codex ou un modèle local depuis le navigateur. Le serveu
 Il n’envoie pas de télémétrie. Vous choisissez les fournisseurs de modèles, et s’il envoie des
 journaux, des webhooks ou du texte à vectoriser à un autre service.
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="Vue d’ensemble : ce qui attend votre réponse, ce qui est en cours et vos comptes.">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="Vue d’ensemble : ce qui attend votre réponse, ce qui est en cours et vos comptes.">
+
 ## Les trois éditions
 
 Aucune édition ne limite le nombre de personnes. Une licence est active sur un serveur à la fois.
@@ -35,10 +38,28 @@ Une licence sur le serveur active Engineer ou Business
 est écrit en un seul endroit, `docs/editions.md` dans le dépôt. Chaque page de ce site qui décrit une
 capacité payante nomme son édition.
 
+Le cockpit d’Olivares AI Engineer montre plusieurs sessions en même temps :
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="Le cockpit : plusieurs sessions côte à côte, chacune avec son outil, son état et son coût.">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="Le cockpit : plusieurs sessions côte à côte, chacune avec son outil, son état et son coût.">
+
+Sa vue **Conversations** montre jusqu’à quatre conversations côte à côte, et une seule zone de message écrit à la session que vous sélectionnez :
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="Cockpit (Olivares AI Engineer) : plusieurs sessions côte à côte, chacune avec sa propre conversation.">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="Cockpit (Olivares AI Engineer) : plusieurs sessions côte à côte, chacune avec sa propre conversation.">
+
+La vue d’ensemble pour la direction d’Olivares AI Business montre le coût, l’utilisation, les risques et la conformité sur une seule page :
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="La vue d’ensemble pour la direction d’Olivares AI Business : coût, utilisation, risques et conformité sur une seule page.">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="La vue d’ensemble pour la direction d’Olivares AI Business : coût, utilisation, risques et conformité sur une seule page.">
+
 ## L'access map (Olivares AI Engineer)
 
 L'access map fait partie d'Olivares AI Engineer et d'Olivares AI Business.
 C'est une capacité parmi plusieurs, pas le produit tout entier.
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="La carte des accès d’un dossier : les personnes, leurs sessions et ce que chaque session lit ou écrit.">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="La carte des accès d’un dossier : les personnes, leurs sessions et ce que chaque session lit ou écrit.">
 
 Parmi ces capacités figure la **carte d'accès L/L-É**. Pour chaque origine qu'une
 source a observée (un agent, une identité non-humaine, une session), elle construit
@@ -75,7 +96,7 @@ modèles et fournisseurs, les coûts, les évals, le sandboxing, le red-teaming,
 catalogues, les intégrations de sortie, la voix et la santé. L'API appartient au moteur dans toutes
 les éditions. Le manage-as-code et les tableaux de bord exécutifs font partie d'Olivares AI
 Business, et plusieurs organisations dans un même déploiement font partie d'Olivares AI Enterprise,
-un contrat. Il existe 136 intégrations ; ce décompte n'établit pas la maturité de chacune. Certaines
+un contrat. Il existe 135 intégrations ; ce décompte n'établit pas la maturité de chacune. Certaines
 capacités sont partielles, prévues ou demandent une configuration.
 
 Olivares AI Community couvre les sessions et le chat, les fournisseurs, les fichiers, les modifications, Git, les

@@ -94,6 +94,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsMoveRunSchema()), true
 	case http.MethodPost + " /runs/{ref}/handoff":
 		return sessionsClosureBodyDeclaration(true, sessionsHandoffRunSchema()), true
+	case http.MethodPost + " /runs/{ref}/switch":
+		return sessionsClosureBodyDeclaration(true, sessionsSwitchRunSchema()), true
 	case http.MethodPost + " /runs/{ref}/attachments":
 		return sessionsClosureBodyDeclaration(true, sessionsAttachmentUploadSchema()), true
 	case http.MethodPost + " /runs/{ref}/preview":
@@ -131,6 +133,12 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsProjectConfigApproveSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/git-trust", http.MethodPost + " /runs/{ref}/git-trust":
 		return sessionsClosureBodyDeclaration(true, sessionsGitTrustAcceptSchema()), true
+	case http.MethodPost + " /quick-commands", http.MethodPost + " /workspaces/{ref}/quick-commands":
+		return sessionsClosureBodyDeclaration(true, sessionsCreateQuickCommandSchema()), true
+	case http.MethodPatch + " /quick-commands/{id}", http.MethodPatch + " /workspaces/{ref}/quick-commands/{id}":
+		return sessionsClosureBodyDeclaration(true, sessionsUpdateQuickCommandSchema()), true
+	case http.MethodPost + " /workspaces/{ref}/restore":
+		return sessionsClosureBodyDeclaration(true, sessionsRestoreFolderSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/files/move":
 		return sessionsClosureBodyDeclaration(true, sessionsMoveFileSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/terminals", http.MethodPost + " /runs/{ref}/terminals":
@@ -255,6 +263,9 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		// still the call it always was.
 		return sessionsClosureBodyDeclaration(false, sessionsCleanupRunSchema()), true
 	case http.MethodDelete + " /runs/{ref}",
+		// A saved command is named by its id in the path (quick_commands.go).
+		http.MethodDelete + " /quick-commands/{id}",
+		http.MethodDelete + " /workspaces/{ref}/quick-commands/{id}",
 		// A device is named by its id in the path (push.go).
 		http.MethodDelete + " /push/subscriptions/{id}",
 		// The pin toggle is bodyless for the reason the revoke is: the run
@@ -428,6 +439,23 @@ func sessionsHandoffRunSchema() map[string]any {
 		"name", oas.Obj("type", "string",
 			"description", "The new session's name. Defaults to a name that says it continues this one."),
 	), "provider_profile_ref")
+}
+
+// sessionsSwitchRunSchema is the body of POST /runs/{ref}/switch (runtime_switch.go).
+// At least one of provider_profile_ref, model, or effort must be non-empty.
+func sessionsSwitchRunSchema() map[string]any {
+	return sessionsClosureClosedObject(oas.Obj(
+		"provider_profile_ref", sessionsClosureOptionalString("Target provider profile reference. Same-tool switches run live_hot or in_place_relaunch; cross-driver switches create a linked handoff."),
+		"model", sessionsClosureOptionalString("Target model identifier (trimmed; Claude Code aliases resolve to exact model IDs)."),
+		"effort", sessionsClosureOptionalString("Target reasoning effort (Claude Code accepts low, medium, high, xhigh, or max; other tools accept a bounded printable term)."),
+		"summary", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", handoffSummaryMax,
+			"description", "Optional summary text used when the switch falls back to a cross-driver handoff.")),
+		"name", sessionsClosureOptionalString("Optional name for the new session when the switch creates a handoff."),
+		"work_lease_fence", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64", "minimum", 1,
+			"description", "Positive work lease fence required when switching a work-bound session.")),
+		"dry_run", sessionsClosureNullable(oas.Obj("type", "boolean",
+			"description", "When true, evaluates governance and previews mode_applied and allowed without mutating state or writing files.")),
+	))
 }
 
 func sessionsTemplateBodySchema() map[string]any {
@@ -653,6 +681,7 @@ func sessionsCreateProviderProfileSchema() map[string]any {
 		"session_programs", sessionsProfileProgramsSchema(),
 		"session_registries", sessionsProfileRegistriesSchema(),
 		"session_egress_hosts", sessionsProfileEgressHostsSchema(),
+		"session_devices", sessionsProfileDevicesSchema(),
 	), "driver")
 }
 
@@ -670,6 +699,7 @@ func sessionsPatchProviderProfileSchema() map[string]any {
 		"session_programs", sessionsProfileProgramsSchema(),
 		"session_registries", sessionsProfileRegistriesSchema(),
 		"session_egress_hosts", sessionsProfileEgressHostsSchema(),
+		"session_devices", sessionsProfileDevicesSchema(),
 		"auto_compact_window", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0, "maximum", maxAutoCompactWindow,
 			"description", "Claude Code only: the token count its sessions compact at (CLAUDE_CODE_AUTO_COMPACT_WINDOW), 100000 to 1000000, or 0 to withdraw the declaration and use the tool's default. Re-read on every launch; a live session keeps the value it started with. Another tool's profile refuses a value with 422. Null or omission keeps it.")),
 		"binary_path", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 4096,
@@ -702,6 +732,19 @@ func sessionsProfileEgressHostsSchema() map[string]any {
 	return sessionsClosureNullable(oas.Obj("type", "array", "maxItems", maxSessionEgressHosts,
 		"items", oas.Obj("type", "string", "minLength", 1, "maxLength", 253, "description", "A DNS host name such as github.com: no scheme, port, path, wildcard or address."),
 		"description", "HTTPS hosts a confined session may reach beside its bound provider (a Git host, a module mirror); none by default. Each is admitted only at public addresses, whatever its name resolves to. Declaring hosts needs tenant administration and is recorded in the audit ledger. On PATCH, [] withdraws the declaration and null or omission keeps it."))
+}
+
+// sessionsProfileDevicesSchema mirrors provider_profile_devices.go.
+func sessionsProfileDevicesSchema() map[string]any {
+	return sessionsClosureNullable(oas.Obj("type", "array", "maxItems", maxSessionDevices,
+		"items", sessionsClosureClosedObject(oas.Obj(
+			"name", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9_-]{0,63}$", "description", "The administrator's name for this allowance, such as gpu0; the audit ledger names it."),
+			"nodes", oas.Obj("type", "array", "maxItems", maxSessionDeviceNodes, "items", oas.Obj("type", "string", "pattern", deviceNodePattern),
+				"description", "GPU and accelerator device nodes of this server a native session may open, read, write and send ioctl to."),
+			"cdi", oas.Obj("type", "array", "maxItems", maxSessionDeviceNodes, "items", oas.Obj("type", "string", "maxLength", maxCDIDeviceBytes, "pattern", cdiDevicePattern),
+				"description", "Container Device Interface names (nvidia.com/gpu=0) a container session is given with --device."),
+		), "name"),
+		"description", "Named GPU or accelerator allowances for each session; none by default, and a session without one is refused the device. An allowance names nodes, cdi or both. A launch is refused when a listed node is not a character device of this server (409), when the allowance names nothing for the session's isolation, or when the session runs on another host (422). Declaring devices needs tenant administration and is recorded in the audit ledger, as is each launch that gets one. On PATCH, [] withdraws the declaration and null or omission keeps it."))
 }
 
 func sessionsProfileRegistriesSchema() map[string]any {

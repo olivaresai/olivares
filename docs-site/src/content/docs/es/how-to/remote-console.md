@@ -3,7 +3,7 @@ title: Acceder a la consola fuera de tu LAN
 description: Comprueba los datos de exposición local de la consola y usa una tailnet privada o un túnel con nombre para el acceso remoto.
 ---
 
-Abre **Ajustes → Inicio de sesión y seguridad → Acceso a la consola** como administrador del
+Abre **Ajustes → Inicio de sesión → Acceso a la consola** como administrador del
 sistema. La tarjeta informa de los listeners HTTP/HTTPS y gRPC, las direcciones locales, el
 transporte, la URL pública y la política de autenticación reforzada administrativa.
 `olivares doctor` añade una comprobación `console-exposure` a partir del registro de inicio

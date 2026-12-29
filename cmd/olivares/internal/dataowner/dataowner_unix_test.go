@@ -77,6 +77,35 @@ func TestFinishGivesWhatTheRunCreatedAndKeepsWhatWasThere(t *testing.T) {
 	}
 }
 
+// `olivares activate` waits for the edition switch it started, and that switch installs the other
+// package, whose script puts a new install record in place of the old one.
+func TestFinishKeepsTheRecordOfAPackageInstalledDuringTheRun(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "install-manifest.json")
+	write(t, record)
+	given := asRootOver(t, dir)
+	h, err := Begin(dir, "olivares activate …")
+	if err != nil || h == nil {
+		t.Fatalf("Begin = %v, %v", h, err)
+	}
+	license := filepath.Join(dir, "license.key")
+	write(t, license)
+	staged := filepath.Join(t.TempDir(), "install-manifest.json.new")
+	write(t, staged)
+	if err := os.Rename(staged, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Finish(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if to, ok := given[record]; ok {
+		t.Errorf("the package's install record was given to %v; `olivares uninstall` accepts it only from root", to)
+	}
+	if _, ok := given[license]; !ok {
+		t.Error("the license the run wrote was not given")
+	}
+}
+
 func TestFinishGivesOnAFailedRunToo(t *testing.T) {
 	dir := t.TempDir()
 	given := asRootOver(t, dir)
@@ -212,6 +241,41 @@ func TestRefuseIsBeginsDecisionWithoutReadingTheDirectory(t *testing.T) {
 	}
 	if err := Refuse(filepath.Join(t.TempDir(), "absent"), "olivares x"); err != nil {
 		t.Errorf("a data directory that does not exist yet: %v", err)
+	}
+}
+
+// AccountOf is the account a Handover would give to, for a command that needs no Handover. Behind a link
+// at the data directory it is the account of the directory the link leads to.
+func TestAccountOfIsTheAccountOfTheDirectoryALinkLeadsTo(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "olivares")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(SetTestHost(Host{
+		AsRoot: func() bool { return true },
+		DirOwner: func(d string) (int, int, error) {
+			if d != dir {
+				return 0, 0, errors.New(d + " is not a directory")
+			}
+			return 64042, 64043, nil
+		},
+	}))
+	for _, at := range []string{dir, link} {
+		if uid, gid, ok, err := AccountOf(at); err != nil || !ok || uid != 64042 || gid != 64043 {
+			t.Errorf("AccountOf(%s) = %d:%d, %v, %v, want 64042:64043", at, uid, gid, ok, err)
+		}
+	}
+	if _, _, ok, err := AccountOf(filepath.Join(dir, "absent")); ok || err != nil {
+		t.Errorf("a data directory that does not exist: %v, %v, want nothing to give", ok, err)
+	}
+	restore := SetTestHost(Host{AsRoot: func() bool { return false }})
+	defer restore()
+	if _, _, ok, err := AccountOf(dir); ok || err != nil {
+		t.Errorf("an account other than root: %v, %v, want nothing to give", ok, err)
 	}
 }
 

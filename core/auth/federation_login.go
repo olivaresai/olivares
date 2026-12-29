@@ -186,12 +186,16 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 	}
 	// What was given to the person before the provider signed them in ends with the
 	// session's issuance (endLocalWaysIn), and again below with the groups that raise them.
+	granted, err := a.raisedByGrant(ctx, user.ID, scope, nil)
+	if err != nil {
+		return "", model.AuthSession{}, err
+	}
 	defer a.forgetPasskeys(user.ID)
 	token, sess, err := a.mintSession(ctx, attempt, user, scope, "sso.login", federatedLogin, methods, func(as store.AuthScope) error {
 		if err := prepareUserAuthorityWrite(ctx, as, user.ID); err != nil {
 			return err
 		}
-		return endLocalWaysIn(ctx, as, user.ID, scope, true)
+		return endLocalWaysIn(ctx, as, user.ID, scope, granted, true)
 	}, nil)
 	if err != nil {
 		var excluded loginExcludedError
@@ -203,6 +207,12 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
 			a.auditSSORefused(ctx, user.ID, ip, auditScope, "sso_member_excluded")
 			return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account is suspended or excluded in the organization")
+		}
+		var unconfirmed signInAwaitsOwnerError
+		if errors.As(err, &unconfirmed) {
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			a.auditSSORefused(ctx, user.ID, ip, tenant, "sso_sign_in_unconfirmed")
+			return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "an administrator set the address this account is linked by, and the person can now do more than an administrator: an owner confirms it by resetting the person's password")
 		}
 		if errors.Is(err, ErrInvalidCredentials) {
 			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
@@ -487,10 +497,14 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		if bound {
 			custody, custodyTenant = model.CustodyTenant, scope
 		}
+		externalID, err := unclaimedExternalID(ctx, as, scope, id.Subject)
+		if err != nil {
+			return err
+		}
 		u, err := as.Users().Create(ctx, model.User{
 			Email: email, DisplayName: name, Status: model.StatusActive,
 			PasswordHash:      "",         // SSO-only: no local password
-			ExternalID:        id.Subject, // SCIM/CAEP correlate their own ops by this
+			ExternalID:        externalID, // SCIM/CAEP correlate their own ops by this
 			SsoSubject:        qualified,  // "" when no issuer ⇒ NULL; email stays the key
 			CredentialCustody: custody, CustodyTenantID: custodyTenant,
 		})
@@ -525,6 +539,27 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		a.recordJoined(ctx, joined)
 	}
 	return out, err
+}
+
+// unclaimedExternalID is the external id that a new account of scope takes from its sign-in's
+// subject: the subject, or none when a member of scope already carries it. The directory keeps that
+// member by it, and with two it would manage the new account as the member.
+func unclaimedExternalID(ctx context.Context, as store.AuthScope, scope model.TenantID, subject string) (string, error) {
+	if subject == "" || !isTenantScope(scope) {
+		return subject, nil
+	}
+	holders, err := drainList(ctx, as.Users().List, byEq("external_id", subject, 0))
+	if err != nil {
+		return "", err
+	}
+	for _, u := range holders {
+		if _, member, err := membershipOf(ctx, as, u.ID, scope); err != nil {
+			return "", err
+		} else if member {
+			return "", nil
+		}
+	}
+	return subject, nil
 }
 
 // scopeClaims returns the normalized domains claimed by the active providers of scope
@@ -728,7 +763,8 @@ func (a *Authenticator) bindSubject(ctx context.Context, userID model.ID, qualif
 			}
 			meta = map[string]any{"replaced_provider": left.String()}
 		}
-		u.SsoSubject = qualified
+		// The link is worth what the address that found the account is (sso_link.go).
+		u.SsoSubject, u.SsoLinkUnconfirmed = qualified, u.AddressUnconfirmed
 		if _, err := as.Users().Update(ctx, u); err != nil {
 			return err
 		}
@@ -769,6 +805,13 @@ func (a *Authenticator) bindSubject(ctx context.Context, userID model.ID, qualif
 // A group that raises the person above an administrator ends, in the same transaction, the
 // ways into the account that were there before the provider signed them in (endLocalWaysIn).
 func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID model.ID, tenant model.TenantID, asserted []string, groupsRead bool) error {
+	granted, err := a.raisedByGrant(ctx, userID, tenant, func(ctx context.Context, as store.AuthScope) ([]model.UserGroup, error) {
+		_, want, err := a.assertedGroups(ctx, as, tenant, asserted)
+		return want, err
+	})
+	if err != nil {
+		return err
+	}
 	defer a.forgetPasskeys(userID)
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// Session issuance and completion are separate transactions: pin and
@@ -786,49 +829,10 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 		} else if excluded {
 			return ErrRetirementPending
 		}
-		// The tenant's directory groups (auth rows share the system tenant; the
-		// target_tenant_id column isolates one tenant's groups from another's).
-		groups, err := drainList(ctx, as.Groups().List, byEq("target_tenant_id", tenant.String(), 0))
-		if err != nil || len(groups) == 0 {
+		signIn, want, err := a.assertedGroups(ctx, as, tenant, asserted)
+		if err != nil || len(want) == 0 && !groupsRead {
 			return err
 		}
-		want := a.groupMapper.MapAssertedGroups(asserted, groups)
-		// The sign-in's own groups: the only rows this path both fills and empties.
-		signIn := make(map[model.ID]bool, len(groups))
-		for _, g := range groups {
-			signIn[g.ID] = g.ProvisionedBy == GroupProvisionerSignIn
-		}
-		if len(want) == 0 && !groupsRead {
-			return nil
-		}
-		// Group-origin boundary: an asserted membership confers the IdP's
-		// vouching, so it may only land on a group the IdP provisions
-		// (NULL-origin) or one made for the sign-in. Console-managed and other
-		// provisioner-owned groups keep membership to whoever owns the origin — the
-		// assertion is skipped, never an error (the login itself is not the IdP's to fail).
-		origin := make(map[model.ID]string, len(groups))
-		fillable := make(map[model.ID]bool, len(groups))
-		for _, g := range groups {
-			origin[g.ID] = g.ProvisionedBy
-			fillable[g.ID] = g.ProvisionedBy == "" || g.ProvisionedBy == GroupProvisionerSignIn
-		}
-		kept := want[:0]
-		for _, gid := range want {
-			if fillable[gid] {
-				g, err := groupInTenant(ctx, as, tenant, gid)
-				if err != nil {
-					return err
-				}
-				claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, origin[gid])
-				if err != nil {
-					return err
-				}
-				if len(claims) == 0 {
-					kept = append(kept, gid)
-				}
-			}
-		}
-		want = kept
 		// Add only the memberships the user does not already hold (idempotent, and it
 		// keeps the unique (group,user) index from rejecting a duplicate).
 		existing, err := drainList(ctx, as.GroupMembers().List, byEq("user_id", userID.String(), 0))
@@ -842,8 +846,8 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 		// The provider was asked for groups: a sign-in group it no longer asserts is left.
 		if groupsRead {
 			asserted := make(map[model.ID]bool, len(want))
-			for _, gid := range want {
-				asserted[gid] = true
+			for _, g := range want {
+				asserted[g.ID] = true
 			}
 			for _, m := range existing {
 				if !signIn[m.GroupID] || asserted[m.GroupID] {
@@ -861,21 +865,56 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 				}
 			}
 		}
-		for _, gid := range want {
-			if have[gid] {
+		for _, g := range want {
+			if have[g.ID] {
 				continue
 			}
-			if _, err := as.GroupMembers().Create(ctx, model.UserGroupMember{GroupID: gid, UserID: userID}); err != nil {
+			if _, err := as.GroupMembers().Create(ctx, model.UserGroupMember{GroupID: g.ID, UserID: userID}); err != nil {
 				return err
 			}
-			have[gid] = true
+			have[g.ID] = true
 			if _, err := as.Audit().Append(ctx, model.AuditDraft{
 				Actor: model.ActorSystem, ActorKind: model.ActorSystem,
-				Action: "sso.group.reconcile", TargetKind: "core.user_group", TargetID: gid,
+				Action: "sso.group.reconcile", TargetKind: "core.user_group", TargetID: g.ID,
 			}); err != nil {
 				return err
 			}
 		}
-		return endLocalWaysIn(ctx, as, userID, tenant, false)
+		return endLocalWaysIn(ctx, as, userID, tenant, granted, false)
 	})
+}
+
+// assertedGroups are the groups of tenant that a sign-in whose provider asserts asserted puts the person
+// in, and signIn has the groups made for the sign-in: the only ones that a sign-in both fills and empties.
+//
+// An asserted membership confers the IdP's vouching, so it may only land on a group the IdP provisions
+// (NULL origin) or one made for the sign-in, under no group that another writer owns. Console-managed and
+// other provisioner-owned groups keep membership to whoever owns the origin: the assertion is skipped,
+// never an error (the login itself is not the IdP's to fail).
+func (a *Authenticator) assertedGroups(ctx context.Context, as store.AuthScope, tenant model.TenantID, asserted []string) (signIn map[model.ID]bool, want []model.UserGroup, err error) {
+	// The tenant's directory groups (auth rows share the system tenant; the
+	// target_tenant_id column isolates one tenant's groups from another's).
+	groups, err := drainList(ctx, as.Groups().List, byEq("target_tenant_id", tenant.String(), 0))
+	if err != nil {
+		return nil, nil, err
+	}
+	signIn = make(map[model.ID]bool, len(groups))
+	byID := make(map[model.ID]model.UserGroup, len(groups))
+	for _, g := range groups {
+		signIn[g.ID], byID[g.ID] = g.ProvisionedBy == GroupProvisionerSignIn, g
+	}
+	for _, id := range a.groupMapper.MapAssertedGroups(asserted, groups) {
+		g, ok := byID[id]
+		if !ok || g.ProvisionedBy != "" && !signIn[id] {
+			continue
+		}
+		claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, g.ProvisionedBy)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(claims) == 0 {
+			want = append(want, g)
+		}
+	}
+	return signIn, want, nil
 }

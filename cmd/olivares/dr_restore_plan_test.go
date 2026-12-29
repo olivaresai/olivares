@@ -7,6 +7,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -101,6 +102,118 @@ func TestARestoreNotRunAsRootNamesTheLabelsItCannotGive(t *testing.T) {
 	standSELinuxHost(t, 994, exists, made, byRestore, ruled)
 	if err := planRestoreOutside(dataDir, targets, nil); err != nil {
 		t.Fatalf("a restore with every rule in place was refused: %v", err)
+	}
+}
+
+// A folder that an administrator moved to another disk behind a link has the labels of the place it is in: the host's
+// rules are asked about that path, and the commands to run are for it. A place in the data directory needs no rule.
+func TestARestoreAsksForTheLabelsOfAFolderBehindALinkByItsRealPath(t *testing.T) {
+	const link, disk = "/srv/olivares-test-link", "/srv/olivares-test-disk"
+	dataDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	behind := func(place string) []dr.TreeTarget {
+		target := folderTarget(link)
+		target.Real = place
+		return []dr.TreeTarget{target}
+	}
+	standSELinuxHost(t, 994, disk)
+	if err := planRestoreOutside(dataDir, behind(disk), nil); err != nil {
+		t.Errorf("the folder has the rule for its real path, and the restore is refused: %v", err)
+	}
+	standSELinuxHost(t, 994, link)
+	if err := planRestoreOutside(dataDir, behind(disk), nil); err == nil || !strings.Contains(err.Error(), sessions.FolderLabelRuleCommand(disk)) || strings.Contains(err.Error(), link) {
+		t.Errorf("a rule for the path of the link labels nothing: %v; want the command for %s", err, disk)
+	}
+	unwritable := &dr.UnwritableFoldersError{Folders: []dr.UnwritableFolder{{Tree: "folder-made", Dest: link, At: "/srv"}}}
+	if err := planRestoreOutside(dataDir, behind(disk), unwritable); err == nil || !strings.Contains(err.Error(), sessions.FolderLabelCommand(disk)) {
+		t.Errorf("a folder that root makes first: %v; want the whole command for %s", err, disk)
+	}
+	standSELinuxHost(t, 0)
+	if err := planRestoreOutside(dataDir, behind("/usr"), nil); err == nil || !strings.Contains(err.Error(), "/usr: it holds the files of other programs") {
+		t.Errorf("a link to a system folder: %v; want it refused", err)
+	}
+
+	standSELinuxHost(t, 994)
+	dataLink := filepath.Join(t.TempDir(), "data")
+	if err := os.Symlink(dataDir, dataLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{dataDir, dataLink} {
+		if err := planRestoreOutside(named, behind(filepath.Join(dataDir, "workspaces", "w1")), nil); err != nil {
+			t.Errorf("a folder behind a link into the data directory %s: %v; want no rule asked for", named, err)
+		}
+	}
+}
+
+func TestRestoredAtSymlinkInsideDataDirPointingOutside(t *testing.T) {
+	dataDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := folderTarget(filepath.Join(dataDir, "workspaces", "linked"))
+	target.Real = filepath.Join(outsideDir, "workspace")
+	at, outside := restoredAt(target, dataDir)
+	if at != target.Real || !outside {
+		t.Errorf("restoredAt(link inside dataDir -> %s) = (%q, %v), want (%q, true)", target.Real, at, outside, target.Real)
+	}
+	inside := folderTarget(filepath.Join(outsideDir, "link-in"))
+	inside.Real = filepath.Join(dataDir, "workspaces", "inside")
+	at, outside = restoredAt(inside, dataDir)
+	if at != inside.Real || outside {
+		t.Errorf("restoredAt(link outside dataDir -> %s) = (%q, %v), want (%q, false)", inside.Real, at, outside, inside.Real)
+	}
+}
+
+// The data directory's own trees may lie on another disk behind a link: accounts/ with the sign-ins, tools/. A restore
+// run by root gives the workspaces' type to registered folders only, since every session may read and write what has it.
+func TestARestoreLabelsOnlyRegisteredFoldersForTheSessions(t *testing.T) {
+	dataDir, disk := t.TempDir(), t.TempDir()
+	behindALink := func(kind, name string, restored bool) dr.TreeTarget {
+		place := filepath.Join(disk, name)
+		if restored {
+			if err := os.Mkdir(place, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dr.TreeTarget{Tree: dr.Tree{Kind: kind, Name: name}, Dest: filepath.Join(dataDir, name), Real: place}
+	}
+	targets := []dr.TreeTarget{
+		behindALink(dr.TreeKindData, "accounts", true),
+		behindALink(dr.TreeKindData, "tools", true),
+		behindALink(dr.TreeKindFolder, "docs", true),
+		behindALink(dr.TreeKindFolder, "not-restored", false),
+	}
+	if got, want := restoredFoldersOutside(targets, dataDir), []string{filepath.Join(disk, "docs")}; !slices.Equal(got, want) {
+		t.Errorf("the places that take the workspaces' type = %q, want %q", got, want)
+	}
+}
+
+// A restore into a data directory that is not there yet, under a link to another disk: a folder inside it is inside it,
+// and an account that is not root is asked for no rule.
+func TestRestoredAtInADataDirectoryThatIsNotThereYet(t *testing.T) {
+	disk, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "data")
+	if err := os.Symlink(disk, link); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(link, "olivares", "new")
+	target := folderTarget(filepath.Join(dataDir, "workspaces", "w1"))
+	target.Real = filepath.Join(disk, "olivares", "new", "workspaces", "w1")
+	if at, outside := restoredAt(target, dataDir); at != target.Real || outside {
+		t.Errorf("restoredAt = (%q, %v), want (%q, false)", at, outside, target.Real)
+	}
+	standSELinuxHost(t, 994)
+	if err := planRestoreOutside(dataDir, []dr.TreeTarget{target}, nil); err != nil {
+		t.Errorf("a folder inside the data directory asks for a rule: %v", err)
 	}
 }
 

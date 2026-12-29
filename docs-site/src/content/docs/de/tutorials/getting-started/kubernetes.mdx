@@ -224,6 +224,14 @@ In der Konsole zeigt **Einstellungen › Edition** dasselbe. Die Lizenz erneuert
 ein Neustart des Pods behält sie. Nach `helm upgrade` auf eine neue Version lädt der Server den lizenzierten Build dieser
 Version, bevor er Anfragen annimmt. Bis dieser Build verfügbar ist, führt er den vorhandenen lizenzierten Build aus.
 
+Der lizenzierte Build liegt in `ota/` im Datenvolume und läuft nur, wenn `ota/` dem Konto gehört, unter dem der
+Server läuft (standardmäßig Benutzer-ID 65532). Bei jedem Start entzieht der Server der Gruppe von `ota/` und
+anderen den Schreibzugriff darauf, auch auf einem Volume mit `fsGroup`. Lässt das Volume das nicht zu oder
+gehört `ota/` einem anderen Konto, protokolliert der Pod den Grund und führt das Programm des Images aus; das
+öffentliche Image läuft dann als Olivares AI Community. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose)
+nennt die Gründe und die Abhilfe. Verwenden Sie ein persistentes Volume, das Eigentümer und Dateimodi
+beibehält, oder das lizenzierte Image aus Ihrer eigenen Registry, wie unten beschrieben.
+
 Eine Lizenz ist jeweils auf einem Server aktiv. Alle Replikate eines Release sind dieser Server: Sie teilen sich eine
 Identität im Secret `<release>-instance-id`, die das Chart bei der Installation erstellt und über Upgrades hinweg
 behält. Ein anderes Release mit demselben Schlüssel wird abgelehnt.

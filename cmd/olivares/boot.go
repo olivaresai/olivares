@@ -626,6 +626,8 @@ func makePrivateConnectorScratch(root, pattern string) (string, error) {
 
 // engine bundles the wired subsystems and tears them down in order on Close.
 type engine struct {
+	// automaticUpdates is what the health summary says about updates (nil unless the engine serves).
+	automaticUpdates func() api.AutomaticUpdates
 	// dataHandover gives what a command's boot wrote in the data directory to the
 	// account that owns it, when the engine closes (nil for serve, or nothing to give).
 	dataHandover     *dataowner.Handover
@@ -1050,6 +1052,8 @@ func bootEngine(ctx context.Context, cfg bootConfig) (*engine, error) {
 	}
 	// A sealer key a power cut took (sealerkeys.go), before any sealer is built, and after the
 	// refusal above: replacing one can sign an entry.
+	b.settleTOTPKeyRotation(ctx)
+	b.settleErasureKeyRotation()
 	b.settleSealerKeys(ctx)
 	if err := b.publishLicense(); err != nil {
 		return nil, err
@@ -1087,6 +1091,7 @@ func bootEngine(ctx context.Context, cfg bootConfig) (*engine, error) {
 // bootState carries values between the ordered startup phases. It is private to
 // one boot; the returned engine retains ownership of the running components.
 type bootState struct {
+	automaticUpdates            func() api.AutomaticUpdates // what the health summary says about updates (nil unless it serves)
 	cfg                         bootConfig
 	loginProxies                *auth.TrustedLoginProxies
 	log                         *slog.Logger
@@ -2574,9 +2579,8 @@ func (b *bootState) bindIdentityAndLeadership(ctx context.Context) (err error) {
 	// capture dedupe absorbs the failover-overlap double inject. Subscribers do
 	// not exist until rt.Start below, so the unarmed window cannot deliver.
 	//
-	// the same call arms the enterprise durable bus's leader-gated JetStream
-	// consumer lifecycle (it binds the durable consumer on promotion, stops it on
-	// demotion) — the durable consumer's server-side position survives failover.
+	// The events that the enterprise durable bus keeps in JetStream are not gated
+	// here. Its consumer starts in finish, once the subscribers exist.
 	if b.gatedBus != nil {
 		b.gatedBus.SetInjectGate(b.st.Leader().Active)
 	}
@@ -2651,6 +2655,8 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 	approvers := auth.Approvers{Authenticator: b.authr, Authorizer: b.authz, Permission: governance.PermissionApprove}
 	b.set.gov.UseApprovalCapacity(approvers.Count)
 	b.set.gov.UseOtherApprovers(approvers.Besides)
+	b.set.gov.UseAdminGrantCreated(b.authr.EndWaysInForGrantSubjects)
+	b.set.gov.UseAdminPolicyPublished(b.authr.EndWaysInRaisedByPolicy)
 	b.set.inferenceProxy.bindApprovers(approvers)
 	b.set.bindApprovers(approvers, b.set.gov)
 	// A person confined to a department sees the organization's folders a live grant names
@@ -3118,6 +3124,15 @@ func (b *bootState) reachBusiness() api.ReachBusiness {
 	return bindReachBusiness(thisEdition.reachBusiness(b.st, b.authr, b.authz), b.personReach())
 }
 
+// consoleAppearance is what the edition lets an administrator change of how the console looks,
+// or the interface's nil in a build that has none.
+func (b *bootState) consoleAppearance() api.ConsoleAppearance {
+	if thisEdition.consoleAppearance == nil {
+		return nil
+	}
+	return thisEdition.consoleAppearance(b.settings, b.log)
+}
+
 func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	// The license was resolved and published to the edition before the modules were bound
 	// (publishLicense); the authenticator is built since and reports the same seat policy.
@@ -3204,11 +3219,11 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	if thisEdition.activationService != nil && !b.cfg.DRVerify && (b.cfg.ServeMode || (!b.cfg.NoIngest && !b.cfg.ReadOnly)) {
 		activation = thisEdition.activationService(b.cfg.DataDir, b.st, thisEdition.name, b.log)
 	}
-	var liveApply func(context.Context) error
+	var liveApply, liveApplyNow func(context.Context) error
 	var liveRuns func(string) bool
 	if b.cfg.ApplyModuleProfile {
 		b.live = &liveActivation{settings: b.settings, profile: b.liveProfile, rt: b.rt, log: b.log}
-		liveApply, liveRuns = b.live.Apply, b.live.Runs
+		liveApply, liveApplyNow, liveRuns = b.live.Apply, b.live.ApplyNow, b.live.Runs
 	}
 	actSvc := recordingActivation(activation, b.settings, restartRequester(b.cfg.Restart), liveApply, b.log)
 	moduleUnavailable := func(name string) (string, string) {
@@ -3219,7 +3234,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	}
 	// The console's module selection; a license applied later follows it (followLicense).
 	moduleSelection := moduleSelectionService{settings: b.settings, running: b.profile, live: b.liveProfile,
-		apply: liveApply, restart: restartRequester(b.cfg.Restart), log: b.log, used: b.settings.used,
+		apply: liveApply, applyNow: liveApplyNow, restart: restartRequester(b.cfg.Restart), log: b.log, used: b.settings.used,
 		engineRows: func(ctx context.Context, used []string) ([]string, error) {
 			return modulesWithEngineRowsOnly(ctx, b.st, b.census, used)
 		},
@@ -3331,6 +3346,10 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		} else {
 			b.log.Warn("OLIVARES_UPDATE_ENDPOINT set but this build embeds no release key for channel; update checking disabled", "channel", ch)
 		}
+	}
+
+	if b.cfg.ServeMode {
+		b.automaticUpdates = engineAutomaticUpdates()
 	}
 
 	memoryKeyInfo := b.memoryKey.custodyInfo("memory-portability")
@@ -3566,6 +3585,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		DepartmentPlacement: b.departmentPlacement(departments),
 		Reach:               b.reachReader(),
 		ReachBusiness:       b.reachBusiness(),
+		ConsoleAppearance:   b.consoleAppearance(),
 		Modules:             b.set.all,
 		TracingSettings:     b.tracingSettings,
 		HostMetrics:         b.hostMetrics,
@@ -3615,6 +3635,8 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		// OTA update-availability indicator (nil unless OLIVARES_UPDATE_ENDPOINT set).
 		UpdateStatus:  updateStatusFn,
 		UpdateRefresh: updateRefreshFn,
+		// Whether this server takes releases by itself (automatic_updates.go).
+		AutomaticUpdates: b.automaticUpdates,
 		// Wave 2: live effective-config projection and the shared support-bundle
 		// safety policy. Both config callbacks are evaluated per request so
 		// activation overlay changes and unknown env keys stay current.
@@ -3707,6 +3729,9 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		_ = b.st.Close()
 		return err
 	}
+	if b.set.sessions != nil {
+		b.set.sessions.UseFolderBackups(b.apiSrv)
+	}
 
 	return nil
 }
@@ -3768,9 +3793,7 @@ func (b *bootState) bindJobs(ctx context.Context) (err error) {
 					return err == nil
 				}
 				b.set.sessionDependencies.RestoredRunsStopped = func() {
-					if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) && b.log != nil {
-						b.log.Warn("dr: the restored sessions are stopped but the restore's marker could not be removed; the next start stops what is open again", "err", err)
-					}
+					b.dataDirectory.restoredRunsStopped(context.WithoutCancel(ctx), marker, b.log)
 				}
 				// A restore into another data directory: the homes the store names move with it
 				// at this start (sessions.relocateRestoredHomes, restoredHomesMarker).
@@ -4444,6 +4467,13 @@ func (b *bootState) finish(ctx context.Context) (*engine, error) {
 		b.runtimeEngine.hostMetricsLoop.Go(b.hostMetrics.Run)
 	}
 
+	// The durable events, last: every subscriber exists now, and one that is delivered to nobody
+	// counts as handled and is gone. A boot that starts no runtime, or that must change nothing,
+	// leaves them for the server.
+	if consumer, ok := b.bus.(eventConsumer); ok && !b.cfg.NoIngest && !b.cfg.ReadOnly {
+		consumer.StartConsuming(b.st.Leader().Active)
+	}
+
 	b.runtimeEngine.haLoop = haLoop
 	b.runtimeEngine.retirementLoop = retirementLoop
 	b.runtimeEngine.accessAdoptLoop = accessAdoptLoop
@@ -4622,6 +4652,9 @@ func (e *engine) Close() error {
 	// is reported like a module that did not stop.
 	loopsCtx, cancelLoops := loopsShare(stopCtx)
 	defer cancelLoops()
+	// The durable events stop first, beside the loops and within their share: the runtime's Stop
+	// takes the modules off the bus, and what waits for them there is dropped.
+	eventsStopped := e.stopDurableEvents(loopsCtx)
 	// Stage-2: stop the HA label resync loop and hand the leader role back
 	// before the store (and with it the election lock) closes, so the leader Service
 	// drops this pod immediately rather than after the endpoint controller notices.
@@ -4647,6 +4680,7 @@ func (e *engine) Close() error {
 		}()
 		notStopped = append(notStopped, waitStopped(loopsCtx, "the communication outbox pump", pumpStopped))
 	}
+	<-eventsStopped
 	notStopped = append(notStopped, e.rt.Stop(stopCtx))
 	runtimeErr := errors.Join(notStopped...)
 	// The edition's resources resign leadership and are released within editionCloseBound: the
@@ -4677,6 +4711,26 @@ func (e *engine) Close() error {
 		sessions.ClearPersonsRoots(e.sessionsMod.PersonsRoots())
 	}
 	return errors.Join(runtimeErr, editionErr, releaseErr, storeErr, handoverErr)
+}
+
+// stopDurableEvents ends the delivery of the durable events, if the bus has any, and lets the
+// modules finish those they have, until ctx ends. The channel closes when that is over. What they
+// do not finish is not lost and is no failed stop, so it is said in the log and not in Close's
+// error: the stream delivers it again.
+func (e *engine) stopDurableEvents(ctx context.Context) <-chan struct{} {
+	over := make(chan struct{})
+	consumer, ok := e.bus.(eventConsumer)
+	if !ok {
+		close(over)
+		return over
+	}
+	go func() {
+		defer close(over)
+		if err := consumer.StopConsuming(ctx); err != nil {
+			slog.Default().Warn("event bus: the server stops with durable events that it did not finish; they are delivered again at the next start, or to the server that leads next", "err", err)
+		}
+	}()
+	return over
 }
 
 // releaseSteps are the releases Close makes side by side within releaseBound. Their own errors
@@ -4859,7 +4913,8 @@ func (b *bootState) composeEngine() {
 	wireSessionConfinement(b.apiSrv, b.set.sessions)
 	wireComponentEvidence(b.apiSrv, b.cfg.DataDir, b.connectorDir, osGetenv)
 	b.runtimeEngine = &engine{
-		store: b.st, ledgers: b.sessionRuntimeRecoveryStore, rt: b.rt, signer: b.signer, authr: b.authr, authz: b.authz,
+		automaticUpdates: b.automaticUpdates,
+		store:            b.st, ledgers: b.sessionRuntimeRecoveryStore, rt: b.rt, signer: b.signer, authr: b.authr, authz: b.authz,
 		editionResources: b.editionResources,
 		editionModules:   b.set.all, editionConfig: b.editionConfig(),
 		agentTools: b.agentTools, setupTok: b.setupTok, api: b.apiSrv, tracer: b.tracer, dataDir: b.cfg.DataDir, log: b.log,

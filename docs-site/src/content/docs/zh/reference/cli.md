@@ -18,6 +18,92 @@ Olivares AI 以一个名为 `olivares` 的静态 Go 二进制文件交付。同�
 
 关于如何获取并运行该二进制文件，参见 [自托管](/zh/how-to/self-hosting/)。关于存放在环境变量而非标志中的配置，参见 [配置](/zh/reference/configuration/)。
 
+## 第一周的操作范例
+
+每个代码块都在终端中完成控制台某个页面所做的事，顺序就是新安装需要它们的顺序。它们曾按此顺序在全新安装的 0.6 上运行过。`$DATA` 是数据目录（默认为 `~/.local/share/olivares`），`$TENANT` 是 `olivares auth status` 中的 `TENANT` 行。secret 来自文件或标准输入，绝不来自标志。[按结果分类的 CLI 范例](https://github.com/olivaresai/olivares/blob/main/docs/CLI-RECIPES-BY-OUTCOME.md)展示了每条命令的输出。
+
+```sh
+# 启动引擎，然后不用浏览器创建第一位管理员（控制台：初始设置页面）。
+olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
+olivares auth bootstrap --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --setup-token-file ./setup.token --email emma.carter@larkspur.example --password-file ./admin.pw --save-context
+
+# 登录 CLI（控制台：登录页面）。在引擎所在主机上，只运行 `olivares login` 就会提问。
+olivares login --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --email emma.carter@larkspur.example --password-file - < admin.pw
+olivares auth status
+
+# 安装一个 AI 工具并登录（控制台：AI 工具）。
+olivares tool ls -o json
+olivares tool install claude
+olivares tool login claude
+
+# 添加带有角色的人员（控制台：身份与访问，邀请成员）。
+olivares users create --email olivia.hayes@larkspur.example --display-name "Olivia Hayes" --password-file ./ann.pw --member-of $TENANT --role editor
+olivares members ls -o json
+olivares members invites ls
+
+# 使用个人保险库（控制台：保险库）。
+olivares vault put bank --username olivia.hayes --url https://bank.example --generate
+olivares vault get bank --field username
+
+# 添加一个 MCP 服务器，然后启用它（控制台：扩展，MCP 服务器）。
+olivares mcp add files -- npx -y @modelcontextprotocol/server-filesystem /srv/projects/platform-api
+olivares mcp enable files
+olivares mcp ls -o json
+
+# 备份、检查捆绑包，并在引擎停止时恢复到一个数据目录（控制台：备份）。
+olivares dr backup --data-dir $DATA --out /srv/backups/first.drbundle --passphrase-file ./dr.pass
+olivares dr verify --in /srv/backups/first.drbundle --passphrase-file ./dr.pass
+olivares dr restore --in /srv/backups/first.drbundle --data-dir /srv/olivares-restored --passphrase-file ./dr.pass
+
+# 升级：先阅读计划，再应用它（控制台：更新）。
+olivares upgrade --check -o json
+olivares upgrade --yes
+
+# 检查主机（控制台没有对应页面）。
+olivares doctor
+```
+
+| 何时 | 退出码 | 处理办法 |
+| --- | --- | --- |
+| 在登录之前运行命令 | `2` | `olivares login`。 |
+| 再次使用设置令牌，或密码错误 | `3` | 用 `olivares login` 登录；如果还没有任何管理员，`olivares first-boot --new-token` 会生成新令牌（软件包安装时为 `sudo olivares first-boot --data-dir /var/lib/olivares --new-token`）。 |
+| `tool install` 指定了无法安装的工具 | `1` | 使用错误信息中列出的名称之一。 |
+| `tool login` 结束时没有登录页面给出的代码 | `2` | 再运行一次并粘贴代码。 |
+| `users create` 指定的邮箱已有账户 | `5` | `olivares members grant --user <id> --role <role>`。 |
+| `vault get` 指定的条目不存在 | `4` | `olivares vault ls`。 |
+| MCP 服务器无法启动（`olivares mcp` 需要 Olivares AI Engineer；在 Community 上以 `9` 退出） | `1` | 它会保持关闭；修正其命令，然后运行 `olivares mcp test <name>`。 |
+| `dr backup`、`dr verify` 或 `dr restore` 无法写入账本、没有口令，或发现不安全的捆绑包 | `1` | 引擎运行时，用运行 `dr backup` 的同一账户登录（使用 `sudo` 时，以 superadmin 身份运行 `sudo olivares login`，或用 `--token-file` 传入 superadmin 的令牌）；传入 `--passphrase-file`；替换已有数据还需要 `--operator` 和 `--reason`。 |
+| `dr backup` 在数据目录中发现任何服务器版本都未声明的文件或文件夹 | `7` | 捆绑包写入时不含它，命令会列出每个路径。把它移出数据目录，或将其副本与捆绑包一起保存。对该捆绑包运行 `dr verify` 和 `dr drill --from` 也会以 `7` 退出。 |
+| `dr backup` 收到引擎不接受用于此操作的凭据（所有者或管理员的登录或令牌） | `3` | 以 superadmin 身份登录（`sudo olivares login`），用 `--token-file` 传入 superadmin 的令牌，或以服务账户运行。它在读取任何内容之前就会停止。 |
+| `dr restore` 在写入任何内容之前停止：数据目录之外有它无法创建或写入的文件夹、有只有 root 才能设置的标签、文件系统空间不足以容纳将写入的内容，或某个文件夹或数据目录位于没有挂载任何内容的挂载点之下 | `5` | 运行它输出的命令，释放空间或挂载它指出的磁盘，或用 `--files-root <directory>` 把文件夹恢复到另一个目录下；然后再运行一次。数据目录保持原样。 |
+| `doctor` 无法测量某项必需检查 | `2` | 启动引擎，或在数据目录不是默认位置时传入 `--data-dir`（软件包安装时运行 `sudo olivares doctor`）。 |
+
+## 流水线中的会话
+
+流水线可以把一个 prompt 运行到结束，并得到一份 JSON 文档：
+
+```sh
+olivares session start /srv/project "run the tests" --wait --json --timeout 10m --cost-cap-micro-usd 500000
+olivares session start "review the code" --repository https://github.com/example/project.git --repository-ref main --wait --json --timeout 10m
+```
+
+使用 `--repository` 时，可选的位置参数就是 prompt。引擎通过 HTTPS 把该分支、标签或提交取到一个新的会话目录中。runner 或引擎上无需事先存在任何文件夹。此路径不使用环境中的 Git 凭据：URL 必须无需身份验证即可访问，且不得包含凭据、查询或片段。重定向、本地传输和子模块均被禁用。在工具启动之前，检出的内容仍要通过会话的项目配置检查。
+
+`--wait` 会省去启动记录和流式输出。其结果包含 `run_ref`、`state`、`last_message`、`input_tokens`、`output_tokens` 和 `cost_micro_usd`。未知的用量是 JSON 的 `null`，绝不表示没有花费。等待审批时还会带有 `approval_ref`。回合完成后会停止其会话；等待审批时会保留会话，以便有人答复。
+
+| 退出码 | 状态 | 含义 |
+| --- | --- | --- |
+| 0 | `finished` | 回合已完成，会话已停止。 |
+| 10 | `failed` | 工具或回合失败。 |
+| 11 | `waiting_approval` | 必须有人批准启动或工具操作。 |
+| 12 | `timed_out` | 所请求的运行期限结束了进程。 |
+| 13 | `cost_cap` | 已报告的花费达到了本次运行的上限。 |
+| 14 | `limited` 或 `stopped` | 工具的另一项限制、模板的上限或一次停止结束了运行。 |
+
+其他请求、身份验证和网络错误保留 CLI 的通用退出码。如果设有上限的运行所报告的 token 无法定价，它会以退出码 8（`cost_unavailable`）停止，而不会把未知花费当作免费。
+
+与 `--wait` 一起显式使用 `--timeout` 时，会在引擎中设置一个最长 30 天的正数期限；等待审批和获取仓库都会消耗这段时间。没有 `--wait` 时，`--timeout` 仍表示 HTTP 请求的时限。模板可以缩短期限。`--cost-cap-micro-usd` 是由引擎强制执行的上限，单位为百万分之一美元，在 Olivares AI Community 引擎上同样有效；零表示调用方不设上限。上限和绝对期限在会话停止与恢复以及引擎重启之后依然有效。上限用尽或期限已过时，恢复会被拒绝。提供商的费用报告可能在花费之后才到达，因此当报告的费用达到上限时，它会停止后续工作，但无法撤销已经产生的花费。请同时使用期限，以约束不再上报的工具。
+
 ## 概览
 
 ```
@@ -159,7 +245,7 @@ push 时比较。command 名称、help description、flag、exit code 与 output
 
 ## Complete command reference
 
-This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 450 command nodes: the root command and 449 subcommands, of which 81 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2408 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
+This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 468 command nodes: the root command and 467 subcommands, of which 83 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2566 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
 
 Nothing here is a stability promise: see [Stability](#stability) below for what may still change.
 
@@ -198,7 +284,7 @@ Command groups declare further flags that their own subcommands inherit. A flag 
 
 ### Command index
 
-All 450 commands, in alphabetical order.
+All 468 commands, in alphabetical order.
 
 | Command | Summary |
 |---|---|
@@ -226,6 +312,12 @@ All 450 commands, in alphabetical order.
 | [`olivares agent profile ls`](#command-olivares-agent-profile-ls) | List the provider profiles this tenant has registered |
 | [`olivares agent profile rm`](#command-olivares-agent-profile-rm) | Retire a provider profile for good |
 | [`olivares agent profile update`](#command-olivares-agent-profile-update) | Change a profile's label, state, authorization or session policy |
+| [`olivares agent quick-command`](#command-olivares-agent-quick-command) | Save prompts under a name, for yourself or for a folder's people |
+| [`olivares agent quick-command add`](#command-olivares-agent-quick-command-add) | Save a prompt under a name |
+| [`olivares agent quick-command ls`](#command-olivares-agent-quick-command-ls) | List the saved commands |
+| [`olivares agent quick-command rm`](#command-olivares-agent-quick-command-rm) | Delete a saved command |
+| [`olivares agent quick-command show`](#command-olivares-agent-quick-command-show) | Print the prompt of a saved command |
+| [`olivares agent quick-command update`](#command-olivares-agent-quick-command-update) | Change the name or the prompt of a saved command |
 | [`olivares agent session`](#command-olivares-agent-session) | Manage the lifecycle of governed provider sessions _(hidden)_ |
 | [`olivares agent session attach`](#command-olivares-agent-session-attach) | Stream a live session's I/O (server-sent events) to stdout |
 | [`olivares agent session cleanup`](#command-olivares-agent-session-cleanup) | Release a stopped session (mark cleaned) |
@@ -313,6 +405,7 @@ All 450 commands, in alphabetical order.
 | [`olivares certificate acme retire-legacy-token`](#command-olivares-certificate-acme-retire-legacy-token) | List the nodes that read the deployment-wide DNS token, then retire it |
 | [`olivares certificate acme set`](#command-olivares-certificate-acme-set) | Save the ACME settings and obtain a certificate now |
 | [`olivares certificate acme show`](#command-olivares-certificate-acme-show) | Show what is saved for ACME and how the last attempt went |
+| [`olivares certificate replace-authority`](#command-olivares-certificate-replace-authority) | Give the server a new authority and a new key; every device must trust it again |
 | [`olivares certificate revert`](#command-olivares-certificate-revert) | Serve the certificate of the server's own authority again |
 | [`olivares certificate show`](#command-olivares-certificate-show) | Show the certificate the server serves |
 | [`olivares certificate upload`](#command-olivares-certificate-upload) | Serve the company's own certificate |
@@ -367,6 +460,7 @@ All 450 commands, in alphabetical order.
 | [`olivares dr pull`](#command-olivares-dr-pull) | Download a DR bundle from the offsite S3/R2 target |
 | [`olivares dr push`](#command-olivares-dr-push) | Upload an existing DR bundle to the offsite S3/R2 target |
 | [`olivares dr restore`](#command-olivares-dr-restore) | Restore a DR bundle and verify ledger continuity (non-zero exit if not safe) |
+| [`olivares dr restore-folder`](#command-olivares-dr-restore-folder) | Get one folder's files back from a backup, into a new subfolder of it |
 | [`olivares dr restore-status`](#command-olivares-dr-restore-status) | Read the destination's restore controls without opening the engine |
 | [`olivares dr status`](#command-olivares-dr-status) | Show the engine's backup schedule, last backup, last restore test and where the copies are |
 | [`olivares dr target`](#command-olivares-dr-target) | Register the backup disk the scheduled backups write to |
@@ -462,7 +556,9 @@ All 450 commands, in alphabetical order.
 | [`olivares keys`](#command-olivares-keys) | Inspect signing-key custody |
 | [`olivares keys reset-sealer`](#command-olivares-keys-reset-sealer) | Start over with a new sealer key when the old one is lost (engine stopped) |
 | [`olivares keys reset-store`](#command-olivares-keys-reset-store) | Remove the stored secrets a lost store key sealed (engine stopped) |
+| [`olivares keys rotate-erasure`](#command-olivares-keys-rotate-erasure) | Change the key of the log of erasures (engine stopped) |
 | [`olivares keys rotate-store`](#command-olivares-keys-rotate-store) | Change the key every stored secret is sealed under (engine stopped) |
+| [`olivares keys rotate-totp`](#command-olivares-keys-rotate-totp) | Change the key of the authenticator app enrollments (engine stopped) |
 | [`olivares keys status`](#command-olivares-keys-status) | Show the key-custody posture (declared vs configured, envelopes, FIPS mode) |
 | [`olivares license`](#command-olivares-license) | See, install and remove the license that turns on Olivares AI Engineer or Olivares AI Business |
 | [`olivares license connect`](#command-olivares-license-connect) | Bind this deployment to its purchase with an owner-approved key, and refresh, rotate, recover or deactivate it |
@@ -528,6 +624,13 @@ All 450 commands, in alphabetical order.
 | [`olivares provider bind`](#command-olivares-provider-bind) | Make a provider profile launch with this credential |
 | [`olivares provider get`](#command-olivares-provider-get) | Show one registered provider |
 | [`olivares provider ls`](#command-olivares-provider-ls) | List the registered provider credentials |
+| [`olivares provider mine`](#command-olivares-provider-mine) | Manage your own personal API keys for known cloud vendors |
+| [`olivares provider mine add`](#command-olivares-provider-mine-add) | Add a personal API key for a known vendor (reads key from stdin or --key-env) |
+| [`olivares provider mine ls`](#command-olivares-provider-mine-ls) | List your own personal vendor API keys |
+| [`olivares provider mine rm`](#command-olivares-provider-mine-rm) | Permanently remove one of your personal vendor API keys |
+| [`olivares provider mine rotate`](#command-olivares-provider-mine-rotate) | Replace the secret of one of your personal vendor API keys |
+| [`olivares provider mine test`](#command-olivares-provider-mine-test) | Test one of your personal vendor API keys |
+| [`olivares provider mine vendors`](#command-olivares-provider-mine-vendors) | List server-known cloud vendors eligible for personal API keys |
 | [`olivares provider rm`](#command-olivares-provider-rm) | Withdraw a provider credential for good |
 | [`olivares provider rotate`](#command-olivares-provider-rotate) | Replace a provider's credential in place |
 | [`olivares provider set`](#command-olivares-provider-set) | Choose the default model for new sessions on this provider |
@@ -581,6 +684,7 @@ All 450 commands, in alphabetical order.
 | [`olivares session show`](#command-olivares-session-show) | Show one session |
 | [`olivares session snooze`](#command-olivares-session-snooze) | Hide a session from your list until a moment |
 | [`olivares session start`](#command-olivares-session-start) | Start an agent session in a folder, optionally with a first prompt |
+| [`olivares session status`](#command-olivares-session-status) | Report a one-line status and optional phase from inside this session |
 | [`olivares session stop`](#command-olivares-session-stop) | Stop a session |
 | [`olivares session title`](#command-olivares-session-title) | Make a session's title from its first message |
 | [`olivares session unpin`](#command-olivares-session-unpin) | Unpin a session |
@@ -617,7 +721,7 @@ All 450 commands, in alphabetical order.
 | [`olivares tool rm`](#command-olivares-tool-rm) | Remove an installed tool version when no session uses it |
 | [`olivares tool start`](#command-olivares-tool-start) | Start Ollama, llama.cpp or vLLM on the engine's host as the engine's own service |
 | [`olivares tool stop`](#command-olivares-tool-stop) | Stop Ollama, llama.cpp or vLLM, the engine's own service |
-| [`olivares tool update`](#command-olivares-tool-update) | Update an agent tool from its verified official release |
+| [`olivares tool update`](#command-olivares-tool-update) | Update an agent tool with the installer that owns it |
 | [`olivares ui`](#command-olivares-ui) | Open the interactive main menu on a terminal |
 | [`olivares ui session`](#command-olivares-ui-session) | Follow, message, interrupt and stop one session on a terminal |
 | [`olivares uninstall`](#command-olivares-uninstall) | Plan or remove a local installation without crossing its signed-release layout |
@@ -1051,6 +1155,7 @@ olivares agent profile update <profile-ref>
 |---|---|---|---|
 | `--auth-source` | `string` | none | provider_account_home, managed_injection, or "" to withdraw the authorization |
 | `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--device` | `stringArray` | `[]` | a device allowance those sessions get: name=&lt;name&gt;[,node=/dev/...][,cdi=&lt;vendor/class=device&gt;], node= and cdi= repeatable (repeatable; --device "" withdraws them all; needs tenant administration) |
 | `--egress-host` | `stringSlice` | `[]` | a host to declare to the session proxy, such as github.com; it does not limit where those sessions can go (repeatable or comma-separated; --egress-host "" withdraws them all; needs tenant administration) |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
 | `--json` | `bool` | `false` | _hidden_. deprecated alias for -o json |
@@ -1068,6 +1173,121 @@ olivares agent profile update <profile-ref>
 | `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 | `--tools` | `stringSlice` | `[]` | the built-in tools sessions under this profile may use (repeatable or comma-separated; --tools "" declares NONE) |
 | `--unbind-provider` | `bool` | `false` | clear the bound provider record only (the auth source stays; provider bind --unbind also returns the profile to the tool's own sign-in) |
+
+#### Command: olivares agent quick-command
+
+Save prompts under a name, for yourself or for a folder's people
+
+```
+olivares agent quick-command
+```
+
+Declares no flags of its own; it takes those of [`olivares agent`](#command-olivares-agent) and the root command.
+
+#### Command: olivares agent quick-command add
+
+Save a prompt under a name
+
+```
+olivares agent quick-command add <name> [prompt]
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--workspace` | `string` | none | the commands shared in this registered folder (its reference, from agent workspace ls), not your own |
+
+#### Command: olivares agent quick-command ls
+
+List the saved commands
+
+```
+olivares agent quick-command ls
+```
+
+Aliases: `list`
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--workspace` | `string` | none | the commands shared in this registered folder (its reference, from agent workspace ls), not your own |
+
+#### Command: olivares agent quick-command rm
+
+Delete a saved command
+
+```
+olivares agent quick-command rm <id|name>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--workspace` | `string` | none | the commands shared in this registered folder (its reference, from agent workspace ls), not your own |
+| `-y`, `--yes` | `bool` | `false` | proceed without the confirmation prompt (required in a non-interactive session) |
+
+#### Command: olivares agent quick-command show
+
+Print the prompt of a saved command
+
+```
+olivares agent quick-command show <id|name>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--workspace` | `string` | none | the commands shared in this registered folder (its reference, from agent workspace ls), not your own |
+
+#### Command: olivares agent quick-command update
+
+Change the name or the prompt of a saved command
+
+```
+olivares agent quick-command update <id|name>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--name` | `string` | none | the new name |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--prompt` | `string` | none | the new prompt; - reads it from standard input |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--workspace` | `string` | none | the commands shared in this registered folder (its reference, from agent workspace ls), not your own |
 
 #### Command: olivares agent session
 
@@ -2617,6 +2837,19 @@ olivares certificate acme show
 
 Declares no flags of its own; it takes those of [`olivares certificate acme`](#command-olivares-certificate-acme) and the root command.
 
+#### Command: olivares certificate replace-authority
+
+Give the server a new authority and a new key; every device must trust it again
+
+```
+olivares certificate replace-authority --reason <why> --yes
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--reason` | `string` | none | why the authority is replaced, for the audit record |
+| `--yes` | `bool` | `false` | confirm that every device must trust the server again |
+
 #### Command: olivares certificate revert
 
 Serve the certificate of the server's own authority again
@@ -3152,7 +3385,7 @@ olivares db init
 |---|---|---|---|
 | `--admin-password` | `string` | none | admin role password (prefer --admin-password-file) |
 | `--admin-password-file` | `string` | none | read the admin role password from a file, or - for stdin |
-| `--admin-role` | `string` | none | cross-tenant admin role for --admin-dsn (NOSUPERUSER BYPASSRLS). Empty = not provisioned; with --data-dir on a new installation a name is generated when the superuser DSN can create it |
+| `--admin-role` | `string` | none | cross-tenant admin role for --admin-dsn (NOSUPERUSER BYPASSRLS), which the server needs at every start to list the tenants unless the tenant inventory is installed. Empty = not provisioned; with --data-dir on a new installation a name is generated when the superuser DSN can create it |
 | `--app-password` | `string` | none | application role password (prefer --app-password-file) |
 | `--app-password-file` | `string` | none | read the application role password from a file, or - for stdin |
 | `--app-role` | `string` | none | application role (runtime traffic; NOSUPERUSER NOBYPASSRLS; default olivares_app; with --data-dir, generated) |
@@ -3295,7 +3528,7 @@ olivares doctor
 | `--check-updates` | `bool` | `false` | also run the signed channel check (network; may record fresh CRL observations) |
 | `--config` | `string` | none | service env file (default follows --mode) |
 | `--data-dir` | `string` | none | service data directory (default $OLIVARES_DATA_DIR, else follows --mode) |
-| `--dsn` | `string` | none | store DSN, as serve is given it (a file:&lt;path&gt; or env:&lt;VAR&gt; reference too); default the store the data directory records |
+| `--dsn` | `string` | none | store DSN, as serve is given it (a file:&lt;path&gt; or env:&lt;VAR&gt; reference too); default the store of the service, else the one the data directory records |
 | `--engine` | `string` | `sqlite` | store engine, as serve is given it: sqlite or postgres |
 | `--init` | `string` | `auto` | init adapter: auto \| systemd \| openrc \| launchd |
 | `--mode` | `string` | `auto` | service scope: auto \| user \| system (auto: system as root, else this account's installation or the host's only one) |
@@ -3518,6 +3751,36 @@ olivares dr restore
 | `--pg-restore` | `string` | `pg_restore` | pg_restore executable (Postgres engine only) |
 | `--reason` | `string` | none | why this restore is being performed: an incident id or change reference (required when the restore REPLACES an existing estate; recorded in the restored ledger) |
 | `--superuser-dsn` | `string` | none | Postgres logical restore only: explicit DBA connection to the target database, used solely to restore isolated directory inventory authority; accepts a file:/env: reference |
+
+#### Command: olivares dr restore-folder
+
+Get one folder's files back from a backup, into a new subfolder of it
+
+```
+olivares dr restore-folder
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--admin-dsn` | `string` | none | Postgres only: NOSUPERUSER BYPASSRLS role DSN. REQUIRED to run pg_dump directly (it keeps row_security=off and ABORTS as the application role under FORCE RLS); also used for the cross-tenant org list, without which a backup may MISS tenants; see deploy/postgres/01-app-role.sql |
+| `--allow-cleartext` | `bool` | `false` | _hidden_. allow sending the credential to a non-loopback host over plain HTTP (DANGEROUS: it travels readable) |
+| `--ca-cert` | `string` | none | _hidden_. PEM file containing an additional trusted root CA (default: current context) |
+| `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
+| `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--folder` | `string` | none | **required**. the folder's reference, or its registered path (required) |
+| `--in` | `string` | none | **required**. the DR bundle: a file, or the name of one of the engine's own backups (required) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (DANGEROUS; development only) |
+| `--kek-key-file` | `string` | none | file holding a raw/base64 32-byte key-encryption key (the KMS-unwrapped path); or $OLIVARES_DR_KEK_FILE |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE). It runs the migrations AND is the pg_restore target, so the restored objects are owned by the owner exactly as the source's are. Accepts a file:/env: reference |
+| `--passphrase-file` | `string` | none | file holding the backup passphrase (Argon2id-derived KEK); or $OLIVARES_DR_PASSPHRASE_FILE |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable; the engine prints it as pin_sha256 on the line reporting its certificate (default: current context) |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT, then current context) |
+| `--timeout` | `duration` | `10s` | _hidden_. request timeout |
+| `--to` | `string` | none | the new subfolder to restore into, relative to the folder; it must not exist (default restored-&lt;YYYYMMDD&gt;) |
+| `--token` | `string` | none | _hidden_. API bearer token (prefer --token-file: this form is visible in the process table and in shell history; default $OLIVARES_TOKEN, then current context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
 #### Command: olivares dr restore-status
 
@@ -4794,6 +5057,24 @@ olivares keys reset-store
 | `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
+#### Command: olivares keys rotate-erasure
+
+Change the key of the log of erasures (engine stopped)
+
+```
+olivares keys rotate-erasure
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
+| `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
+| `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
+| `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
+
 #### Command: olivares keys rotate-store
 
 Change the key every stored secret is sealed under (engine stopped)
@@ -4816,6 +5097,26 @@ olivares keys rotate-store
 | `--next-key-file` | `string` | none | key from OLIVARES_SECRET_STORE_KEY only: the file the new key is written to (created with mode 0600) and then read from |
 | `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--passphrase-file` | `string` | none | file holding the backup passphrase (Argon2id-derived KEK); or $OLIVARES_DR_PASSPHRASE_FILE |
+| `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
+
+#### Command: olivares keys rotate-totp
+
+Change the key of the authenticator app enrollments (engine stopped)
+
+```
+olivares keys rotate-totp
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--actor` | `string` | none | REQUIRED: who is performing this privileged operation (an operator or service identity; recorded in the audit ledger) |
+| `--admin-dsn` | `string` | none | Postgres only: separate BYPASSRLS read-only admin DSN; without it, the attested closed directory inventory routine must be installed (accepts a file:/env: reference) |
+| `--confirm-every-node-gets-the-next-key` | `bool` | `false` | key from OLIVARES_TOTP_SEED_KEY only: seal the enrollments again now; every node must get the key in --next-key-file before it starts, or it verifies no authenticator app code |
+| `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
+| `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
+| `--next-key-file` | `string` | none | key from OLIVARES_TOTP_SEED_KEY only: the file the new key is written to (created with mode 0600) and then read from |
+| `--owner-dsn` | `string` | none | Postgres: the owner role, required in a split-role deployment (the app role has no schema CREATE) |
 | `--reason` | `string` | none | REQUIRED: why this privileged operation is being performed (recorded in the audit ledger) |
 
 #### Command: olivares keys status
@@ -5867,6 +6168,151 @@ Aliases: `list`
 | `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
 | `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
+#### Command: olivares provider mine
+
+Manage your own personal API keys for known cloud vendors
+
+```
+olivares provider mine
+```
+
+Declares no flags of its own; it takes those of [`olivares provider`](#command-olivares-provider) and the root command.
+
+#### Command: olivares provider mine add
+
+Add a personal API key for a known vendor (reads key from stdin or --key-env)
+
+```
+olivares provider mine add
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--base-url` | `string` | none | custom endpoint URL (requires sessions:provider:write) |
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--default-model` | `string` | none | optional preferred default model |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--key-env` | `string` | none | environment variable holding the API key (otherwise read from stdin) |
+| `--kind` | `string` | none | known vendor kind (anthropic, openai, xai, gemini) |
+| `--name` | `string` | none | display label for your personal key |
+| `--no-test` | `bool` | `false` | skip probing the vendor after saving the key |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--preset` | `string` | none | known vendor preset ref (see 'olivares provider mine vendors') |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
+#### Command: olivares provider mine ls
+
+List your own personal vendor API keys
+
+```
+olivares provider mine ls
+```
+
+Aliases: `list`
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--kind` | `string` | none | filter by provider kind |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--state` | `string` | none | filter by state (active, disabled, revoked) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
+#### Command: olivares provider mine rm
+
+Permanently remove one of your personal vendor API keys
+
+```
+olivares provider mine rm <provider-ref>
+```
+
+Aliases: `remove`, `revoke`
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--yes` | `bool` | `false` | confirm that the sealed copy of this key is destroyed for good |
+
+#### Command: olivares provider mine rotate
+
+Replace the secret of one of your personal vendor API keys
+
+```
+olivares provider mine rotate <provider-ref>
+```
+
+Aliases: `replace`
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--key-env` | `string` | none | environment variable holding the replacement API key (otherwise read from stdin) |
+| `--name` | `string` | none | optional updated display name |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
+#### Command: olivares provider mine test
+
+Test one of your personal vendor API keys
+
+```
+olivares provider mine test <provider-ref>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--deep` | `bool` | `false` | also qualify the default model of a self-hosted OpenAI-compatible endpoint; it can incur usage |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
+#### Command: olivares provider mine vendors
+
+List server-known cloud vendors eligible for personal API keys
+
+```
+olivares provider mine vendors
+```
+
+Aliases: `presets`
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
 #### Command: olivares provider rm
 
 Withdraw a provider credential for good
@@ -6907,6 +7353,7 @@ olivares session start [folder] [prompt]
 | `--profile` | `string` | none | provider profile to launch under (default: the one the engine picks, as in the console) |
 | `--repository` | `string` | none | HTTPS repository URL to check out on the engine instead of a folder; the optional argument is the prompt |
 | `--repository-ref` | `string` | none | repository branch, tag or commit (default HEAD) |
+| `--run-on` | `string` | none | run on this enrolled node, by ID, instead of this server (Olivares AI Business); the optional argument is the prompt |
 | `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
 | `--template` | `string` | none | saved session template ID; its terms apply at launch and resume |
 | `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
@@ -6917,6 +7364,27 @@ olivares session start [folder] [prompt]
 | `--wait` | `bool` | `false` | wait for the turn or session to finish; return a pipeline outcome and stop a completed run |
 | `--worktree` | `bool` | `false` | work in a git worktree of its own, on a new branch (the folder must be a git repository's top folder) |
 | `--worktree-from` | `string` | none | start the worktree at this commit id or local branch instead of the current commit (implies --worktree) |
+
+#### Command: olivares session status
+
+Report a one-line status and optional phase from inside this session
+
+```
+olivares session status <line>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--endpoint` | `string` | none | explicit /session/mcp URL (default derived from $OLIVARES_HOOK_PEP_URL) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--phase` | `string` | none | optional single-word phase (&lt;= 24 letters, digits, '-' or '_') |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
 #### Command: olivares session stop
 
@@ -7597,7 +8065,7 @@ olivares tool stop <ollama|llama-cpp|vllm>
 
 #### Command: olivares tool update
 
-Update an agent tool from its verified official release
+Update an agent tool with the installer that owns it
 
 ```
 olivares tool update <claude|codex|grok|opencode|gemini|cursor|antigravity|muse-code|qwen-code|mistral-vibe|kimi-code|glm-agent|github-copilot|ollama>

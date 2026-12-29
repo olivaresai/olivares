@@ -40,7 +40,7 @@ sécurisées et les garanties cryptographiques du ledger d'audit se trouvent dan
 
 ### Paramètres de connexion et de sécurité
 
-Ouvrez **Paramètres → Connexion et sécurité** pour consulter les méthodes de
+Ouvrez **Paramètres → Connexion** pour consulter les méthodes de
 connexion, la durée des sessions du moteur, la politique de vérification
 administrative supplémentaire et vos passkeys enregistrées. La durée est en
 lecture seule ; actualiser une session renouvelle son expiration. Enregistrez
@@ -81,6 +81,8 @@ Les collectors s'exécutent sur **votre** infrastructure avec **aucun écouteur 
 push pur), donc ils n'ajoutent aucun port ouvert à vos hôtes de production. Protégez et sauvegardez le
 répertoire de données (permissions restrictives) — il contient la clé de signature d'audit et le
 matériel TLS — et gardez une copie hors-machine de la clé publique d'audit.
+Si quelqu'un a pu lire ce
+répertoire, [remplacez ses clés](/fr/how-to/replace-the-keys-of-a-server/).
 
 ## 2. Gouverner les actions destructrices par des approbations human-in-the-loop
 

@@ -75,6 +75,22 @@ sudo olivares doctor \
 | `1` | Gemessener Defekt - mindestens eine erforderliche Prüfung fehlgeschlagen | Der ausgegebenen `remediation`-Anweisung je fehlgeschlagener Prüfung folgen |
 | `2` | Unbestimmt - eine erforderliche Prüfung konnte nicht gemessen werden (z. B. unlesbares `/var/lib/olivares` ohne Root-Rechte) | Mit `sudo olivares doctor` wiederholen oder fehlende `--engine`/`--dsn`-Flags angeben |
 
+### Prüfen, ob dieser Server Releases von selbst übernimmt
+
+Die Prüfung `automatic-updates` und das Feld `automatic_updates` der JSON-Ausgabe sagen, ob dieser Server
+Releases von Olivares AI von selbst installiert:
+
+| `answer` | Bedeutung |
+|---|---|
+| `yes` | Jede Bedingung wurde gelesen und ist erfüllt. `tool` nennt, was die Releases installiert, und `next_run` den nächsten Lauf. Der Dienst startet neu, wenn dabei eines installiert wird |
+| `no` | `reason` nennt, was die Releases ausschließt, und `command` ändert es auf diesem System |
+| `unknown` | `reason` nennt, was nicht gelesen werden konnte |
+
+`doctor` liest dafür lokale Dateien und Timer. Es fragt nichts über das Netzwerk ab und ändert nichts. Ein Nein ist
+eine gültige Entscheidung, daher ändert keine Antwort den Exit-Code. `GET /v1/console/health-summary` enthält dasselbe
+Feld. Wo SELinux die Engine einschränkt, darf sie rpm nicht fragen und antwortet dort `unknown`: Führen Sie auf diesem
+Server `sudo olivares doctor` aus. Zum Einschalten siehe [Automatische Updates](/de/how-to/install-from-packages/#automatische-updates).
+
 ## Schritt 2: Live-Health-, Readiness- und Status-Probes prüfen
 
 Prüfen Sie vor der Bundle-Erstellung, ob die Engine läuft, schreibbereit ist und Status liefert:

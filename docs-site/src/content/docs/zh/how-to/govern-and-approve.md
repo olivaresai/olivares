@@ -41,6 +41,7 @@ description: "运营者如何治理 estate：身份与权限、deny-by-default �
 | 角色 | 它能做什么 |
 |---|---|
 | `viewer` | 读取运营数据 |
+| `member` | 启动会话，并使用分配给自己的文件夹中的文件（Olivares AI Business） |
 | `editor` | 以上，外加写入运营数据 |
 | `admin` | 以上，外加租户 IAM——用户、成员资格、token、设置——以及审计轨迹、规则、安全发现和支出 |
 | `owner` | 租户内的全部权限 |

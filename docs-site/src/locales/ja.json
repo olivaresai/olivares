@@ -20,6 +20,9 @@
   "Back up and restore": {
     "ja": "バックアップと復元"
   },
+  "Replace the keys of a server": {
+    "ja": "サーバーの鍵を交換する"
+  },
   "Build and ship a connector": {
     "ja": "コネクターの構築と公開"
   },
@@ -206,8 +209,8 @@
   "Overview": {
     "ja": "概要"
   },
-  "Overview — the 37 selectable modules": {
-    "ja": "概要 — 選択可能な37個のモジュール"
+  "Overview: the 37 selectable modules": {
+    "ja": "概要：選択可能な37個のモジュール"
   },
   "Skills catalog & assignments": {
     "ja": "スキルカタログと割り当て"
@@ -313,5 +316,35 @@
   },
   "The server, for the sysadmin": {
     "ja": "サーバー（システム管理者向け）"
+  },
+  "Install on Windows": {
+    "ja": "Windows にインストールする"
+  },
+  "Install a license": {
+    "ja": "ライセンスをインストールする"
+  },
+  "Integration guides": {
+    "ja": "統合ガイド"
+  },
+  "API errors": {
+    "ja": "API エラー"
+  },
+  "Supported tools": {
+    "ja": "対応ツール"
+  },
+  "Session permissions": {
+    "ja": "セッションの権限"
+  },
+  "Providers & tools": {
+    "ja": "プロバイダーとツール"
+  },
+  "Network destinations per tool": {
+    "ja": "ツール別のネットワーク宛先"
+  },
+  "Identity": {
+    "ja": "アイデンティティ"
+  },
+  "Claude agent confirmations": {
+    "ja": "Claude エージェントの確認"
   }
 }

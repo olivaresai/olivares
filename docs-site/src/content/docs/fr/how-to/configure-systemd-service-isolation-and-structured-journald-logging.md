@@ -230,4 +230,4 @@ Non. Les mises à jour de paquets écrasent les fichiers sous `/usr/lib/systemd/
 
 ### Comment recharger les certificats TLS sans couper les sessions actives ?
 
-`olivares.service` définit `ExecReload=/bin/kill -HUP $MAINPID`. Exécutez `sudo systemctl reload olivares` après avoir mis à jour les fichiers référencés par `--tls-cert` et `--tls-key`. Les changements de variables dans `/etc/olivares/olivares.env` (telles que `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES` ou `OLIVARES_LOG_LEVEL`) exigent un redémarrage complet via `sudo systemctl restart olivares`.
+`olivares.service` définit `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'`. Exécutez `sudo systemctl reload olivares` après avoir mis à jour les fichiers référencés par `--tls-cert` et `--tls-key`. Les changements de variables dans `/etc/olivares/olivares.env` (telles que `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES` ou `OLIVARES_LOG_LEVEL`) exigent un redémarrage complet via `sudo systemctl restart olivares`.

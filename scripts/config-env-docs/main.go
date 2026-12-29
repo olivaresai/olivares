@@ -131,6 +131,9 @@ var skipRelDirs = map[string]string{
 	// gate too; a row for a key only the appliance reads would fail direction 2 there, and
 	// the page would document a variable no public source reads.
 	"appliance": "Community appliance recipe, exported to olivares-server and never to this tree (scripts/export-public.sh TOP_BLOCK); not engine configuration",
+	// The paid tree reads variables of its own and describes them in a catalog of its own.
+	// It is never exported, so a row for one of them would fail direction 2 in the public tree.
+	"ee": "the paid tree, with a catalog of its own; never exported",
 }
 
 // skipRelFiles are named single-file exclusions, same contract as skipRelDirs.

@@ -32,6 +32,7 @@ vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 const api = vi.hoisted(() => ({
   pivStatus: vi.fn(),
   webauthnAuthOptions: vi.fn(),
+  webauthnAuthenticate: vi.fn(),
 }))
 // jsdom exposes no WebAuthn API, so the panel would answer "this browser does not
 // support WebAuthn" and never reach the engine. The support probe is stubbed to
@@ -123,5 +124,42 @@ describe('a relying party the engine cannot build', () => {
     const alert = await screen.findByRole('alert')
     await waitFor(() => expect(alert).toHaveTextContent(en.assurance.failed))
     expect(alert).not.toHaveTextContent(en.assurance.relyingPartyUnusable)
+  })
+
+  it('reports an unread rights or policy 503 on the final post without claiming the session may already be elevated', async () => {
+    const get = vi.fn().mockResolvedValue({
+      id: 'cred-1',
+      rawId: new ArrayBuffer(1),
+      type: 'public-key',
+      response: {
+        clientDataJSON: new ArrayBuffer(1),
+        authenticatorData: new ArrayBuffer(1),
+        signature: new ArrayBuffer(1),
+        userHandle: null,
+      },
+    })
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { get },
+    })
+    api.webauthnAuthOptions.mockResolvedValue({
+      publicKey: { challenge: 'YWJj' },
+    })
+    const sentence =
+      "The server could not check that this account's rights are up to date, so nothing was changed. Try again in a few seconds."
+    api.webauthnAuthenticate.mockRejectedValue(
+      new ApiError(503, 'rights_data_unavailable', sentence),
+    )
+
+    const user = userEvent.setup()
+    wrap()
+    await user.click(await screen.findByRole('button', { name: /passkey/i }))
+
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveTextContent(sentence))
+    expect(alert).not.toHaveTextContent(en.assurance.authenticationUnknown)
+    expect(
+      screen.queryByRole('button', { name: en.assurance.checkSession }),
+    ).not.toBeInTheDocument()
   })
 })

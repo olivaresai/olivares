@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"io/fs"
@@ -71,18 +72,26 @@ func isAPIPath(p string) bool {
 	// delegates only its canonical protocol leaves and rejects neighboring paths.
 	// A session's browser preview is served by the API the same way, and is
 	// authorized there by its token alone.
-	if p == "/session/mcp" || strings.HasPrefix(p, "/mcp/gateway/") || strings.HasPrefix(p, api.SessionPreviewPathPrefix) ||
+	if p == "/session/mcp" || p == agentOrchestrationMCPPath || strings.HasPrefix(p, "/mcp/gateway/") || strings.HasPrefix(p, api.SessionPreviewPathPrefix) ||
 		strings.HasPrefix(p, "/.well-known/oauth-protected-resource/mcp/gateway/") {
 		return true
 	}
 	return slices.Contains(api.RootEnginePaths, p)
 }
 
+// spaDocument is what this server adds to the console's document; its zero value adds nothing.
+type spaDocument struct {
+	// localTLS reports whether the certificate served here is the server's own.
+	localTLS func() bool
+	// page writes the look an administrator gave the console (api.Server.ConsolePage).
+	page func(context.Context, []byte) []byte
+}
+
 // newSPAHandler wraps the engine API handler with the embedded web UI.
-func newSPAHandler(engineAPI http.Handler, assets fs.FS, localTLS ...func() bool) http.Handler {
+func newSPAHandler(engineAPI http.Handler, assets fs.FS, document ...spaDocument) http.Handler {
 	s := &spaServer{fsys: assets}
-	if len(localTLS) > 0 {
-		s.localTLS = localTLS[0]
+	if len(document) > 0 {
+		s.document = document[0]
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isAPIPath(r.URL.Path) {
@@ -94,7 +103,7 @@ func newSPAHandler(engineAPI http.Handler, assets fs.FS, localTLS ...func() bool
 }
 
 type spaServer struct {
-	localTLS  func() bool
+	document  spaDocument
 	fsys      fs.FS
 	once      sync.Once
 	indexHTML []byte
@@ -172,10 +181,14 @@ func (s *spaServer) serveIndex(w http.ResponseWriter, r *http.Request) {
 	// Inject the nonce into every placeholder Vite/index.html left, so the header
 	// and the body share it atomically (no drift possible).
 	html := bytes.ReplaceAll(s.indexHTML, noncePlaceholder, []byte(nonce))
+	// After the nonce: what an administrator wrote is no place to put it.
+	if s.document.page != nil {
+		html = s.document.page(r.Context(), html)
+	}
 	// Certificate exceptions do not authorize service-worker script fetches. The
 	// browser exposes no trust query, so direct local TLS conservatively omits push.
 	// A TLS-terminating proxy serves its own certificate and receives no hint.
-	if r.TLS != nil && s.localTLS != nil && s.localTLS() {
+	if r.TLS != nil && s.document.localTLS != nil && s.document.localTLS() {
 		html = bytes.Replace(html, []byte("</head>"), []byte(`<meta name="olivares-local-tls" content="true"></head>`), 1)
 	}
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(html))

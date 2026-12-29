@@ -144,7 +144,7 @@ export async function ocultarMarcasDeRelease(
 }
 
 export const activeAgentStopBanner =
-  /^[1-9]\d* agent stops? active\s*The stopped agents cannot act: their tool calls, MCP calls and other actions are refused\.$/
+  /^(?:Kill switch\s*)?[1-9]\d* agent stops? active\s*The stopped agents cannot act: their tool calls, MCP calls and other actions are refused\.$/
 
 // Visible data rows in the page tables.
 export const filasDeDatos = (page: Page): Promise<number> =>
@@ -246,6 +246,16 @@ const DATE_TAIL =
 // \s, not a space: ICU writes a narrow no-break space before PM.
 const CLOCK = '\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\s?[AaPp]\\.?[Mm]\\.?(?![A-Za-z])'
 
+// Words that only introduce the date go with it: "attested through entry 793 by the checkpoint of <date>" reads
+// whole as "attested through entry 793", where a bar at its end reads as an error. The comma of "Last day, <date>" and
+// the dot of "No sign-in · <date>" go the same way, and so do the words of "Renews automatically; next refresh <date>".
+const LEAD_IN = '(?:\\s+by the checkpoint of|;\\s+next refresh|,|\\s*·)\\s+'
+
+// A chart whose labels are days ("Dec 3", "Dec 5", "Dec 7") keeps them: with no year they do not date the image, and
+// a trend without its axis cannot be read. One day alone is not an axis and is hidden like any other date.
+const AXIS_DAY = `^(?:${MONTH})\\.?\\s\\d{1,2}$`
+const AXIS_MARK = 'data-capture-axis'
+
 // The release number, however it is written (V0.1, v0.1, "Released in 0.1."), is masked the same way when the caller
 // names it. A "$0.1" or "10.1" is not it. The shutter check reads the same pattern.
 const releasePattern = (version: string) =>
@@ -256,9 +266,17 @@ export async function ocultarFechas(
   { version }: { version?: string } = {},
 ): Promise<number> {
   return page.evaluate(
-    ({ date, caps, tail, clock, account, release }) => {
+    ({ date, caps, tail, clock, account, release, leadIn, day, axis }) => {
+      const lead = new RegExp(`^${leadIn}`)
+      const isDay = new RegExp(day)
+      for (const chart of document.querySelectorAll('svg')) {
+        const days = [...chart.querySelectorAll('text, tspan')].filter(
+          (el) => !el.children.length && isDay.test(el.textContent ?? ''),
+        )
+        if (days.length > 2) for (const el of days) el.setAttribute(axis, '')
+      }
       const re = new RegExp(
-        `(?:${date})${tail}|(?:${caps})${tail}|${clock}|${account}${release ? `|${release}` : ''}`,
+        `${leadIn}(?:${date})${tail}|(?:${date})${tail}|(?:${caps})${tail}|${clock}|${account}${release ? `|${release}` : ''}`,
         'g',
       )
       const skip = new Set([
@@ -279,11 +297,14 @@ export async function ocultarFechas(
         if (
           !parent ||
           skip.has(parent.tagName) ||
-          parent.closest('[data-capture-mask]')
+          parent.closest(`[data-capture-mask], [${axis}]`)
         )
           continue
         re.lastIndex = 0
-        if (re.test(node.data)) texts.push(node)
+        if (!re.test(node.data)) continue
+        // A chart's label hidden by an earlier call stays hidden and is not a new one: the count says what appeared.
+        if (getComputedStyle(parent).visibility === 'hidden') continue
+        texts.push(node)
       }
       // What was replaced, so that `restaurarFechas` puts the page's own nodes back after the shot: the framework
       // that rendered them keeps a reference to each, and the light and dark shots share one page.
@@ -292,8 +313,12 @@ export async function ocultarFechas(
       let masked = 0
       for (const node of texts) {
         const parent = node.parentElement!
-        if (parent instanceof SVGElement) {
-          // An SVG label has no inline box to wrap: the label is a date, hide it whole.
+        if (
+          parent instanceof SVGElement ||
+          (parent.closest('figure') && !parent.children.length)
+        ) {
+          // A chart's label is the date alone, hidden whole: an SVG one has no inline box to wrap, and a bar
+          // under an axis reads as data.
           registry.push({ svg: parent, was: parent.style.visibility })
           parent.style.visibility = 'hidden'
           masked += 1
@@ -306,8 +331,9 @@ export async function ocultarFechas(
           if (m.index > last) pieces.append(node.data.slice(last, m.index))
           const bar = document.createElement('span')
           bar.setAttribute('data-capture-mask', '')
-          bar.style.cssText =
-            'display:inline-block;border-radius:4px;background:rgba(127,127,127,.26)'
+          bar.style.cssText = lead.test(m[0])
+            ? 'display:none'
+            : 'display:inline-block;border-radius:4px;background:rgba(127,127,127,.26)'
           const hidden = document.createElement('span')
           hidden.style.visibility = 'hidden'
           hidden.textContent = m[0]
@@ -329,17 +355,175 @@ export async function ocultarFechas(
       clock: CLOCK,
       account: HARNESS_ADMIN_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
       release: version ? releasePattern(version) : '',
+      leadIn: LEAD_IN,
+      day: AXIS_DAY,
+      axis: AXIS_MARK,
     },
   )
 }
 
-/** Puts back what `ocultarFechas` replaced: the page's own text nodes, in place, and the SVG labels' visibility. */
+// The page keeps reading while it is photographed, and a chart or a table it draws again brings its dates back
+// between the mask and the check. They are masked and checked again; a date the mask does not reach is refused as
+// before, a moment later.
+export async function ocultarYExigirInstante(
+  page: Page,
+  id: string,
+  { version }: { version: string },
+): Promise<void> {
+  await expect(async () => {
+    await ocultarFechas(page, { version })
+    await exigirInstanteLimpio(page, id, { version })
+  }).toPass({ intervals: [200], timeout: 5_000 })
+}
+
+// A window ends where it ends, and a line of text it cuts through the middle reads as a broken image. Whatever the
+// lower edge of a scrolling region (or of the window) cuts is left out of the shot: a control, an icon or a badge
+// whole, a paragraph from the cut line on, and what else stands on that line of its row. A card's border runs on, so the
+// page still reads as one that continues.
+export async function limpiarBordeInferior(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const regions = [...document.querySelectorAll<HTMLElement>('body *')]
+      .filter(
+        (el) =>
+          // A region no taller than one control cuts no row: a name for a screen reader is one clipped pixel.
+          el.clientHeight > 44 &&
+          el.scrollHeight - el.clientHeight > 1 &&
+          /auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY) &&
+          el.getClientRects().length > 0,
+      )
+      .map((el) => ({
+        el: el as Element,
+        edge: Math.min(el.getBoundingClientRect().bottom, innerHeight),
+      }))
+    regions.push({ el: document.body, edge: innerHeight })
+    const cuts = (r: DOMRect, edge: number) =>
+      r.width > 0 && r.top < edge - 1 && r.bottom > edge + 1
+    const drop = (el: HTMLElement | SVGElement, clip: string) => {
+      el.setAttribute('data-capture-cut', el.style.clipPath)
+      el.style.clipPath = clip
+    }
+    let dropped = 0
+    for (const { el: region, edge } of regions) {
+      const cut: { el: Element; middle: number }[] = []
+      const middleOf = (r: DOMRect) => (r.top + r.bottom) / 2
+      for (const el of region.querySelectorAll<HTMLElement | SVGElement>(
+        'a, button, svg, img, input, select, [role="switch"]',
+      )) {
+        if (el.closest('[data-capture-cut]')) continue
+        if (!cuts(el.getBoundingClientRect(), edge)) continue
+        // A row that is one large link holds lines of its own: they are cut below, one by one.
+        if (el.getBoundingClientRect().height > 44) continue
+        cut.push({ el, middle: middleOf(el.getBoundingClientRect()) })
+        drop(el, 'inset(100%)')
+        dropped += 1
+      }
+      // A badge or a tile has its own ground, so its edge shows before its text is cut.
+      for (const el of region.querySelectorAll<HTMLElement>('span, div, p')) {
+        const box = el.getBoundingClientRect()
+        if (box.height > 40 || !cuts(box, edge)) continue
+        if (el.closest('[data-capture-cut]')) continue
+        const { backgroundColor, borderTopWidth, borderBottomWidth } =
+          getComputedStyle(el)
+        const ground = !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor)
+        const framed = borderTopWidth !== '0px' && borderBottomWidth !== '0px'
+        if (!ground && !framed) continue
+        cut.push({ el, middle: middleOf(box) })
+        drop(el, 'inset(100%)')
+        dropped += 1
+      }
+      const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement
+        if (!el || !n.textContent?.trim() || el.closest('[data-capture-cut]'))
+          continue
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        const line = [...range.getClientRects()].find((r) => cuts(r, edge))
+        if (!line) continue
+        const box = el.getBoundingClientRect()
+        drop(el, `inset(0 0 ${Math.ceil(box.bottom - line.top)}px 0)`)
+        cut.push({ el, middle: middleOf(line) })
+        dropped += 1
+      }
+      // The smaller text of the same row ends above the edge, and alone it reads as a row with half its cells.
+      for (const { el: part, middle } of cut) {
+        let row = part
+        while (
+          row.parentElement &&
+          row.parentElement.getBoundingClientRect().height <= 96
+        )
+          row = row.parentElement
+        for (const el of row.querySelectorAll<HTMLElement | SVGElement>('*')) {
+          if (el.closest('[data-capture-cut]')) continue
+          const box = el.getBoundingClientRect()
+          const leaf =
+            el instanceof SVGSVGElement ||
+            [...el.childNodes].some(
+              (c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim(),
+            )
+          if (!leaf || box.height > 40) continue
+          if (Math.abs(middleOf(box) - middle) > 6) continue
+          drop(el, 'inset(100%)')
+          dropped += 1
+        }
+      }
+      // A card of which only the upper border and nothing of its content is left reads as an empty box.
+      for (const el of region.querySelectorAll<HTMLElement>(
+        'div, section, article, li',
+      )) {
+        const { borderTopWidth, borderTopLeftRadius } = getComputedStyle(el)
+        if (borderTopWidth === '0px' || borderTopLeftRadius === '0px') continue
+        if (!cuts(el.getBoundingClientRect(), edge)) continue
+        if (el.closest('[data-capture-cut]')) continue
+        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        let shown = [...el.querySelectorAll('svg, img, button, input')].some(
+          (c) => {
+            const r = c.getBoundingClientRect()
+            return r.width > 0 && r.bottom <= edge + 1
+          },
+        )
+        for (let n = texts.nextNode(); n && !shown; n = texts.nextNode()) {
+          if (!n.textContent?.trim()) continue
+          const range = document.createRange()
+          range.selectNodeContents(n)
+          shown = [...range.getClientRects()].some((r) => r.bottom <= edge + 1)
+        }
+        if (shown) continue
+        drop(el, 'inset(100%)')
+        dropped += 1
+      }
+    }
+    return dropped
+  })
+}
+
+/** Where the page's boxes stand, to tell a page at rest from one that a late answer still moves. */
+export const posiciones = (page: Page): Promise<string> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('main *:not(svg, svg *)'), (el) =>
+      Math.round(el.getBoundingClientRect().top),
+    ).join(),
+  )
+
+/** Puts back what `limpiarBordeInferior` left out. */
+export async function restaurarBordeInferior(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement | SVGElement>(
+      '[data-capture-cut]',
+    )) {
+      el.style.clipPath = el.getAttribute('data-capture-cut') ?? ''
+      el.removeAttribute('data-capture-cut')
+    }
+  })
+}
+
+/** Puts back what `ocultarFechas` replaced: the page's own text nodes, in place, and the chart labels' visibility. */
 export async function restaurarFechas(page: Page): Promise<void> {
   await page.evaluate(() => {
     type Mask = {
       original?: Text
       made?: Node[]
-      svg?: SVGElement
+      svg?: SVGElement | HTMLElement
       was?: string
     }
     const w = window as unknown as { __captureMasks?: Mask[] }
@@ -479,6 +663,17 @@ export async function unglyphedCharacters(page: Page): Promise<string[]> {
   })
 }
 
+// `display`, not `visibility`: reduced motion gives every element a transition of 0.01 ms, and a transition of
+// `visibility` leaves the text on the page for the read that follows it.
+const axisDays = (page: Page, display: '' | 'none') =>
+  page.evaluate(
+    ({ axis, display }) => {
+      for (const el of document.querySelectorAll<SVGElement>(`[${axis}]`))
+        el.style.display = display
+    },
+    { axis: AXIS_MARK, display },
+  )
+
 // A path of the capture host: a home or workspace directory, or any mount under /mnt or /media. The one mount a
 // capture may show is the product's own backup mountpoint, /mnt/olivares-backups/<filesystem UUID>, which the
 // backups page documents; a `..` segment leaves it and is refused like any other mount.
@@ -530,7 +725,10 @@ export async function exigirInstanteLimpio(
     boundary,
     `${id}: the view fell into the error boundary AFTER loading — the capture would show the failure`,
   ).toBe(0)
-  const loading = await page.locator('[role="progressbar"]:visible').count()
+  // A bar that states its value is content (a budget's use, a step count); one without a value is loading.
+  const loading = await page
+    .locator('[role="progressbar"]:not([aria-valuenow]):visible')
+    .count()
   expect(
     loading,
     `${id}: a loading indicator was still visible at the shot; raise \`settle\` for this view`,
@@ -559,7 +757,11 @@ export async function exigirInstanteLimpio(
     releaseMark?.[0] ?? null,
     `${id}: the page still shows the release number; hide it before the shot`,
   ).toBeNull()
-  const shownDate = DATE.exec(visible) ?? DATE_CAPS.exec(visible)
+  // Read again without the days of a chart's axis, which stay in the image.
+  await axisDays(page, 'none')
+  const undated = await visibleText(page)
+  await axisDays(page, '')
+  const shownDate = DATE.exec(undated) ?? DATE_CAPS.exec(undated)
   expect(
     shownDate?.[0] ?? null,
     `${id}: the page shows a date that dates the image (${shownDate?.[0]}); the capture must stay valid for later releases`,
@@ -616,12 +818,12 @@ export const VISTAS_DE_SESION = new Set([
   'video-07-live',
   'video-08-governance',
 ])
-// What showed: a list item or a bold span the reply left unrendered, and a code fence. Other markdown
+// What the defect showed: a list item or a bold span the reply left unrendered, and a code fence. Other markdown
 // (headings, tables, inline code) is not looked for, so "no raw markdown" is not proven beyond these.
 // A glob (`src/**/x`) and a masked value (`****`) are not markdown.
 const MARKDOWN_CRUDO =
   /(?:^|\n)\s*[-*] \*\*|(?<![*/\w])\*\*(?=[^\s*/])[^*\n]*[^\s*/]\*\*(?![*/\w])|```/
-// The rows #1784 and the regression showed. The console paints no rate-limit report as a row: only a refusal that
+// The rows the defect and the regression showed. The console paints no rate-limit report as a row: only a refusal that
 // stopped the turn, as a sentence ("Claude Code reached its weekly limit…", conversation-frames.ts
 // `rateLimitStop`). So any raw report, "allowed · <window> [· 42%]", "allowed warning · seven day · 93%",
 // "rejected · five hour" or "allowed · overage", is a defect.
@@ -660,7 +862,7 @@ async function requireCoherentSessions(
   if (id === 'home') await exigirEstateCoherente(page, id, visible)
 }
 
-// #1785: Now marked every session Working while the page counted them idle. On Overview the
+// Now marked every session Working while the page counted them idle. On Overview the
 // strip counts the sessions running (the Working section, as on Sessions; absent when none runs), so a
 // Running or Recent row can read Working only for one of those, and a strip that counts sessions
 // running needs a row on the page. The rows are a recent page of the sessions, so fewer is fine.

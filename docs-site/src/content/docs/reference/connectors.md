@@ -233,7 +233,6 @@ usage still arrives through the `gen_ai.*` ingest above.
 | Kind | Observes | Coverage |
 |---|---|---|
 | `opencode` | Local `opencode.json` / `opencode.jsonc` JSONC layers → permission posture, managed/admin-override posture, MCP/tool/custom-agent permitted edges, credential-in-config/share/autoupdate/OTEL findings, and an authoring fragment | Config-declared only. The managed layer is detected locally, but it is not an immutable lock: runtime `OPENCODE_PERMISSION`, test-dir redirection, and remote organization config remain outside this reader. Native OTEL, when enabled, can feed live `gen_ai.*` usage via the out-of-band `OTEL_*` exporter |
-| `gemini-cli` | Gemini CLI `settings.json` layers (system/user/workspace) → permitted MCP/tool edges, enforcement-gap posture, effective-config inventory | Config-declared only; live usage rides the `gen_ai.*` ingest (the CLI emits it natively). Not the Gemini API (that is the hosted-provider surface) |
 | `openhands` | OpenHands `config.toml` + env → sandbox/model-pinning/credential/telemetry posture, permitted MCP/action edges | Config-declared only; live usage via native OTEL `gen_ai.*` |
 | `goose` | Goose (Block) `profiles.yaml` + env → admin-settings/model-pinning/extension/tool-approval posture, permitted extension edges | Config-declared only |
 | `cline` | Cline / Kilo Code VSCode `settings.json` namespaces → auto-approve/MCP-allowlist/credential/model-pinning posture | Config-declared only; no native OTEL upstream |
@@ -308,7 +307,7 @@ Meter around the inference path instead of pulled from an aggregate billing feed
 | Kind | Observes | Coverage |
 |---|---|---|
 | `openai` | OpenAI platform usage and cost (org API) plus the model and API-key catalog | Read-only org/admin key; no data-plane payloads. Distinct from `azure-openai`, which speaks the real Azure surfaces rather than OpenAI-org paths |
-| `gemini` | Gemini (Google) hosted model catalog and an operator-wired usage export | The hosted-provider surface. Distinct from `gemini-cli`, which observes local CLI settings, and from `vertex`, which covers the enterprise Vertex surfaces. Google exposes no aggregate usage API on this path, so usage is whatever the operator wires |
+| `gemini` | Gemini (Google) hosted model catalog and an operator-wired usage export | The hosted-provider surface. Distinct from `vertex`, which covers the enterprise Vertex surfaces. Google exposes no aggregate usage API on this path, so usage is whatever the operator wires |
 | `deepseek` | DeepSeek hosted catalog, account balance availability, and PRC sovereignty posture | No aggregate usage API; cost is metered around inference from declared pricing |
 | `mistral` | Mistral catalog and governance posture | No public usage/billing/spending-cap API; cost is metered around inference from list pricing |
 | `xai` | xAI/Grok live catalog, billing endpoints, key/ACL inventory, credit and spending-limit posture | Uses the read-only management billing endpoints for cost; management and inference credentials are distinct |
@@ -327,7 +326,7 @@ gateway afterthought. This tier observes what a local runtime is actually servin
 
 | Kind | Observes | Coverage |
 |---|---|---|
-| `local` | Ollama model catalog (`/api/tags`), **Ollama residency (`/api/ps`)** (which models are loaded right now, with their GPU/CPU split and unload deadline) and vLLM token usage over its OpenAI-compatible surface | Residency is reported as posture, and its severity is the PLACEMENT: a model fully in VRAM is informational, while one resident on the CPU or SPLIT across CPU and GPU is flagged, because that is the case an operator pays latency for without being told. Ollama publishes no aggregate token metrics, so it contributes no metering. There is still no per-call identity or policy on local inference from this source; governing those needs the gateway or OTel path. Ollama on localhost needs no credential, so an empty config is a working read-only default; disabling a server is an EXPLICIT empty URL, and both empty is a no-op |
+| `local` | Ollama model catalog (`/api/tags`), **Ollama residency (`/api/ps`)** (which models are loaded right now, with their GPU/CPU split and unload deadline) and vLLM token usage over its OpenAI-compatible surface | Residency is reported as posture, and its severity is the PLACEMENT: a model fully in VRAM is informational, while one resident on the CPU or SPLIT across CPU and GPU is flagged, because that is the case an operator pays latency for without being told. Ollama publishes no aggregate token metrics, so it contributes no metering. vLLM usage is the increase of its token counters between two readings: the first reading after each start of Olivares AI books nothing, so a source without `poll_seconds` records no usage. There is still no per-call identity or policy on local inference from this source; governing those needs the gateway or OTel path. Ollama on localhost needs no credential, so an empty config is a working read-only default; disabling a server is an EXPLICIT empty URL, and both empty is a no-op |
 
 ## Kernel backstop: eBPF / Tetragon (clean signal, approximate attribution)
 

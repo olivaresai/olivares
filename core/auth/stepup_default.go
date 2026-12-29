@@ -6,6 +6,7 @@ package auth
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -145,6 +146,19 @@ func administers(perm Permission) bool {
 		return true
 	}
 	return perm.Verb() == VerbAdmin
+}
+
+// AdministrativePermissions returns the permissions that administer (administers) and the other
+// changes that an editor's role does not hold: what a policy gives beyond an editor.
+func AdministrativePermissions() []Permission {
+	out := []Permission{PermSystemAdmin}
+	for _, p := range knownPermissions() {
+		if administers(p) || p.Verb() == VerbWrite && !RoleGrants(RoleEditor, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // isAdministrator reports whether p is a person who administers an organization

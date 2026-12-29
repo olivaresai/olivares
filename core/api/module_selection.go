@@ -18,7 +18,7 @@ import (
 // which optional modules the engine runs. The composition root implements it; a
 // change is recorded in the deployment settings and the running engine follows it
 // live. A change it can take only at start restarts the engine when no session
-// runs, so the reply says whether it is restarting; while one runs the change is
+// runs, so the reply says whether it is restarting; while one runs that part is
 // saved for the next start, and the reply says that (RestartRequired).
 type ModuleSelectionService interface {
 	ModuleSelection(ctx context.Context) (ModuleSelectionDTO, error)
@@ -31,10 +31,10 @@ type ModuleSelectionDTO struct {
 	// Restarting says the engine is restarting itself to apply the change; the
 	// console waits for it and reconnects.
 	Restarting bool `json:"restarting,omitempty"`
-	// RestartRequired answers a change that is saved and applies the next time the
-	// engine starts: it turns on or off a module the engine builds at start, and the
-	// engine did not restart itself, because a session runs or because it cannot.
-	// Nothing was stopped.
+	// RestartRequired answers a change that is saved and of which a part applies the
+	// next time the engine starts: a module the engine builds at start, and those that
+	// need it. The engine did not restart itself, because a session runs or because it
+	// cannot. The rest of the change runs now. Nothing was stopped.
 	RestartRequired bool `json:"restart_required,omitempty"`
 	// RunningSessions is how many sessions this engine runs now. A change that needs
 	// a restart is not applied while any run, so the console and the CLI say so

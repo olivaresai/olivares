@@ -522,6 +522,7 @@ func TestTOTPFailClosedWithoutSealer(t *testing.T) {
 func TestTOTPStepUpRules(t *testing.T) {
 	f := newTOTPFixture(t)
 	setStepUpPolicy(t, f.ctx, f.st, auth.StepUpPasskey)
+	f.a.ReloadStepUp()
 	res, _ := f.loginAs(f.user.Email)
 	f.enrolFactor(res.Token)
 

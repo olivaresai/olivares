@@ -257,6 +257,19 @@ func TestUISessionShowsFactsAndAnUnknownCommand(t *testing.T) {
 	r.wait()
 }
 
+// A session on a node: the heading and /facts name the node, not the folder of this server in its record.
+func TestUISessionOnANodeNamesTheNode(t *testing.T) {
+	r := openUISession(t, uiSessionEngine(t, func(f *fakeSessionEngine) { f.runs[0]["run_on"] = "node-b" }), "demo")
+	r.screen("An OLD answer from before.")
+	r.press("/facts\r")
+	text := r.screen("Proof")
+	if !strings.Contains(text, "Reaches    on the node node-b") || !strings.Contains(text, "· claude · node-b") {
+		t.Errorf("the node is missing:\n%s", text)
+	}
+	r.press("\x04")
+	r.wait()
+}
+
 func TestUISessionSteeringAnotherPersonsSessionIsNotOffered(t *testing.T) {
 	f := uiSessionEngine(t, func(f *fakeSessionEngine) {
 		f.steerRefusal = "Steering a session another person started requires Olivares AI Business."

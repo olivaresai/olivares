@@ -6,6 +6,10 @@ package sessions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -24,7 +28,18 @@ const (
 	auditRunOversightRead = "sessions.run.oversight_read"
 	auditRunOversightAct  = "sessions.run.oversight_act"
 	auditRunOversightList = "sessions.run.oversight_list"
+
+	// oversightListPollWindow deduplicates passive Organization-view refresh polls
+	// (?audit=poll) per tenant, overseer, route, and SHA-256 hash of the sorted visible
+	// non-owned run references returned so background polling does not flood the ledger
+	// while explicit view opens (?audit=open) and any page revealing a different set of
+	// other people's runs always record.
+	oversightListPollWindow = 5 * time.Minute
 )
+
+// oversightListAuditCacheKey keys the bounded passive-poll deduplication cache stored in
+// runtimeState.activityAudits.
+type oversightListAuditCacheKey struct{}
 
 // reachedByOversight reports whether caller reaches rec only by oversight: another person
 // launched it. A run no person launched is nobody's, and the caller's own run is theirs.
@@ -59,27 +74,78 @@ func appendRunOversight(ctx context.Context, sc store.Scope, mc api.ModuleContex
 	return err
 }
 
-// recordRunListOversight writes one entry for a list page that shows an overseer runs other
-// people launched, with how many; a page of the caller's own runs writes none.
-func recordRunListOversight(ctx context.Context, mc api.ModuleContext, shown []model.Record) error {
-	return recordRunListOversightAt(ctx, mc, shown, "GET /runs")
-}
-
-func recordRunListOversightAt(ctx context.Context, mc api.ModuleContext, shown []model.Record, route string) error {
-	others := 0
-	for _, rec := range shown {
-		if reachedByOversight(rec, mc.Principal) {
-			others++
-		}
-	}
+func recordRunListOversightAt(ctx context.Context, mc api.ModuleContext, shown []model.Record, route string) error { //nolint:unused // called by the work items of the licensed build
+	others := len(overseenRunRefs(shown, mc.Principal))
 	if others == 0 {
 		return nil
+	}
+	return appendRunListOversight(ctx, mc, route, others, "")
+}
+
+func overseenRunRefs(shown []model.Record, caller auth.Principal) []string {
+	var refs []string
+	for _, rec := range shown {
+		if reachedByOversight(rec, caller) {
+			refs = append(refs, rec.String(colRunRef))
+		}
+	}
+	return refs
+}
+
+func overseenRunRefsHash(refs []string) string {
+	sorted := slices.Clone(refs)
+	slices.Sort(sorted)
+	h := sha256.New()
+	for _, ref := range sorted {
+		h.Write([]byte(ref))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func appendRunListOversight(ctx context.Context, mc api.ModuleContext, route string, others int, auditMode string) error {
+	meta := map[string]any{"route": route, "others": others}
+	if auditMode != "" {
+		meta["audit_mode"] = auditMode
 	}
 	return mc.Data.Mutate(ctx, func(sc store.Scope) error {
 		_, err := sc.Audit().Append(ctx, model.AuditDraft{
 			Actor: mc.Principal.Actor(), ActorKind: mc.Principal.ActorKind(), Action: auditRunOversightList,
-			TargetKind: runKind, Meta: map[string]any{"route": route, "others": others},
+			TargetKind: runKind, Meta: meta,
 		})
 		return err
 	})
+}
+
+func (m *Module) oversightListPollCache() *activityAuditCache {
+	if v, ok := m.rt.activityAudits.Load(oversightListAuditCacheKey{}); ok {
+		return v.(*activityAuditCache)
+	}
+	c := newActivityAuditCache(activityAuditMaxEntries, oversightListPollWindow)
+	actual, _ := m.rt.activityAudits.LoadOrStore(oversightListAuditCacheKey{}, c)
+	return actual.(*activityAuditCache)
+}
+
+// recordRunListOversightMode records an oversight list read while deduplicating passive
+// Organization-view refresh polls (?audit=poll) within oversightListPollWindow only when
+// the exact set of visible non-owned run references returned has not changed. Explicit view
+// opens (?audit=open), legacy unparameterized reads, paging to different runs, and narrowed
+// queries naming a different run always append immediately; every real oversight read
+// remains fail-closed if the audit write fails.
+func (m *Module) recordRunListOversightMode(ctx context.Context, mc api.ModuleContext, shown []model.Record, route, auditMode string) error {
+	refs := overseenRunRefs(shown, mc.Principal)
+	if len(refs) == 0 {
+		return nil
+	}
+	cache := m.oversightListPollCache()
+	now := m.now()
+	dedupKey := string(mc.Tenant) + "\x00" + mc.Principal.Actor() + "\x00" + route + "\x00" + overseenRunRefsHash(refs)
+	if auditMode == "poll" && cache.withinWindow(dedupKey, now) {
+		return nil
+	}
+	if err := appendRunListOversight(ctx, mc, route, len(refs), auditMode); err != nil {
+		return err
+	}
+	cache.record(dedupKey, now)
+	return nil
 }

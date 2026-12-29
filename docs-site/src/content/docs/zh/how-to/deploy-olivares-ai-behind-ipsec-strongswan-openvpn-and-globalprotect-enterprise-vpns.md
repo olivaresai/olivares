@@ -29,7 +29,7 @@ OLIVARES_PUBLIC_URL=https://ai.corp.example
 OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
-在**设置 → 登录与安全**中启用管理员额外验证（身份验证器代码或通行密钥）后，按需更改端口并上传 Subject Alternative Name (SAN) 包含 `DNS:ai.corp.example` 的企业证书链：
+在**设置 → 登录**中启用管理员额外验证（身份验证器代码或通行密钥）后，按需更改端口并上传 Subject Alternative Name (SAN) 包含 `DNS:ai.corp.example` 的企业证书链：
 
 ```bash
 olivares port set 443

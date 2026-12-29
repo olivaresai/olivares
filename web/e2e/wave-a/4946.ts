@@ -74,7 +74,9 @@ export const SCREENS_4946: Screen[] = [
       await expect(consoleChoice).not.toBeChecked()
       await expect(browserChoice).toBeChecked()
       await c.shot('independent-channels')
-      await c.page.getByRole('button', { name: 'Reset Finished' }).click()
+      await c.page
+        .getByRole('button', { name: 'Changed · reset: Finished' })
+        .click()
       await expect(consoleChoice).toBeChecked()
       await c.shot()
       expect(

@@ -501,6 +501,56 @@ describe('which sessions are finished', () => {
     expect(isFinishedSession(idle)).toBe(false)
   })
 
+  // A restart ended these and the server could not carry them on: the person did not end them.
+  it('is not a session that a restart ended, until the person marks it done', () => {
+    const lost: Partial<RunDTO>[] = [
+      {
+        state: 'failed',
+        reason:
+          'exit 1; the server restarted and could not continue this session by itself',
+      },
+      {
+        state: 'failed',
+        reason: 'exit 1',
+        last_turn: {
+          ordinal: 2,
+          command_id: null,
+          state: 'failed',
+          source: 'continuation',
+          started_at: '2026-12-21T10:00:00Z',
+        },
+      },
+      {
+        state: 'stopped',
+        reason:
+          'the cut turn could not be continued after the engine restarted; resume the session to continue',
+      },
+    ]
+    for (const run of lost) {
+      const s = row(undefined, { run_ref: 'r-lost', ...run })
+      expect(isFinishedSession(s)).toBe(false)
+      expect(
+        withoutFinished(groupSessions([s])).flatMap((g) => g.sessions),
+      ).toHaveLength(1)
+      const done = row(undefined, { run_ref: 'r-lost', ...run, done: true })
+      expect(isFinishedSession(done)).toBe(true)
+    }
+    // The continuation answered and the tool failed later: that is not the restart's doing.
+    const later = row(undefined, {
+      run_ref: 'r-later',
+      state: 'failed',
+      reason: 'exit 1',
+      last_turn: {
+        ordinal: 2,
+        command_id: null,
+        state: 'completed',
+        source: 'continuation',
+        started_at: '2026-12-21T10:00:00Z',
+      },
+    })
+    expect(isFinishedSession(later)).toBe(true)
+  })
+
   it('is never a live run that answered its turn: it stays listed with Show finished off', () => {
     expect(isFinishedSession(answered)).toBe(false)
     const groups = groupSessions([answered, ended])

@@ -22,7 +22,7 @@ func CheckHelperArgs(args []string) error {
 	if !errors.Is(err, coreconfine.ErrNotExplicitPolicy) {
 		return err
 	}
-	_, _, _, _, _, _, argv, err := decodeSessionArgs(rest)
+	_, _, _, _, _, _, _, argv, err := decodeSessionArgs(rest)
 	if err == nil && !filepath.IsAbs(argv[0]) {
 		err = fmt.Errorf("program %q is not an absolute path", argv[0])
 	}

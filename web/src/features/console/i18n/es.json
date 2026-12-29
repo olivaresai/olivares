@@ -180,6 +180,7 @@
     "modulesOff_other": "Tu plan incluye {{names}}, desactivados en este servidor.",
     "modulesOff_many": "Tu plan incluye {{names}}, desactivados en este servidor.",
     "modulesOffLink": "Activar en Ajustes › Módulos",
+    "modulesWaiting": "Activado, y en marcha desde el próximo arranque del motor: {{names}}.",
     "key": {
       "title": "Activar con tu clave de activación",
       "description": "Pega la clave de activación del correo de tu licencia o del portal de clientes. Con un clic se verifica la licencia y este servidor cambia a la edición contratada.",
@@ -229,6 +230,12 @@
           "failed": "El cambio de edición falló."
         }
       }
+    },
+    "events": {
+      "title": "Los eventos se entregan dentro de este servidor, no a través de NATS",
+      "expired": "NATS está configurado, pero la licencia de este servidor ha caducado. Renuévala y reinicia el servidor.",
+      "none": "NATS está configurado, pero este servidor no tiene licencia. Instala una y reinicia el servidor.",
+      "restart": "NATS está configurado y este servidor no lo está usando. Reinicia el servidor para entregar los eventos a través de NATS."
     }
   },
   "people": {
@@ -237,7 +244,6 @@
     "pendingCaption": "Invitaciones a la espera de aceptación. El enlace de un solo uso fija la contraseña y activa la cuenta.",
     "email": "Correo electrónico",
     "role": "Rol",
-    "expires": "Caduca",
     "revoke": "Revocar",
     "revokeTitle": "Revocar invitación",
     "revokeBody": "El enlace de invitación de {{email}} dejará de funcionar de inmediato.",
@@ -247,7 +253,8 @@
     "resendFailed": "No se pudo entregar la invitación.",
     "newLink": "Nuevo enlace",
     "newLinkTitle": "Nuevo enlace de invitación",
-    "newLinkNote": "El enlace anterior ya no funciona."
+    "newLinkNote": "El enlace anterior ya no funciona.",
+    "until": "El enlace vale hasta el {{date}}"
   },
   "members": {
     "title": "Miembros activos",
@@ -257,31 +264,25 @@
     "noneHint": "Las personas aparecen aquí cuando las añades, o tras su primer inicio de sesión con tu proveedor de identidad.",
     "user": "Usuario",
     "groups": "Grupos",
-    "status": "Estado",
     "action": "Acción",
     "ssoOnly": "Inicio de sesión único",
     "ssoAccountPassword": "Esta persona inicia sesión con el inicio de sesión único de la organización, así que no se le puede establecer una contraseña.",
     "ownCredentialsPassword": "Esta persona ya tiene su propio inicio de sesión, así que no se le puede establecer una contraseña. Invítala en su lugar.",
     "alreadyMemberPassword": "Esta persona ya es miembro, así que aquí no se le puede establecer una contraseña. Para darle una nueva, restablece su contraseña desde su fila en Personas.",
-    "signIn": "Inicio de sesión",
-    "sessions": "Sesiones",
     "lastActive": "Última actividad",
     "neverActive": "Nunca ha iniciado sesión",
     "password": "Contraseña",
-    "invited": "Invitación pendiente",
     "externalManagedNotice": "Las cuentas aprovisionadas por IdP pueden volver a reconciliarse desde el proveedor de identidad después de habilitarlas o deshabilitarlas localmente.",
     "idpManagedConfirm": "Esta cuenta está aprovisionada por un IdP. El IdP puede volver a reconciliar el estado active en su siguiente sincronización.",
     "noGroups": "Sin grupos",
     "rolesSummary": {
       "title": "Roles",
       "caption": "Qué puede hacer cada rol.",
-      "role": "Rol",
-      "can": "Qué puede hacer",
       "sentences": {
         "owner": "Todo lo que puede hacer un administrador, y cambiar o quitar a otros propietarios.",
         "admin": "Añade y quita personas, cambia sus roles y cambia los ajustes de esta organización.",
         "editor": "Inicia sesiones y trabaja con herramientas y carpetas.",
-        "member": "Trabaja en las carpetas que se le dan, con sesiones y el explorador de archivos. Sin terminal, sin Git y sin lecturas de toda la organización.",
+        "member": "Trabaja en las carpetas que se le dan, con sesiones y el explorador de archivos. Sin terminal, sin Git y sin lecturas de toda la organización. Añade sus propias claves API de proveedores conocidos.",
         "viewer": "Solo lee. No cambia nada."
       }
     },
@@ -337,13 +338,13 @@
     "passwordReset": "Restablecer contraseña",
     "passwordResetLabel": "Restablecer la contraseña de {{email}}",
     "passwordResetTitle": "¿Restablecer la contraseña de este miembro?",
-    "passwordResetBody": "{{email}} inicia sesión con la contraseña temporal que le des y elige la suya enseguida. Todas sus sesiones terminan ahora.",
+    "passwordResetBody": "{{email}} inicia sesión con la contraseña temporal que le des y elige la suya enseguida. El restablecimiento también elimina sus llaves de acceso, apps de autenticación y códigos de recuperación, que tendrá que configurar de nuevo, y termina todas sus sesiones.",
     "passwordResetField": "Contraseña temporal",
     "passwordResetHint": "Al menos {{n}} caracteres. Dásela tú a la persona.",
     "passwordResetShownOnce": "Solo se muestra ahora: cópiala y dásela a la persona.",
     "passwordResetGenerate": "Generar",
     "passwordResetCopy": "Copiar",
-    "passwordResetDone": "Contraseña restablecida. {{email}} elige la suya en el próximo inicio de sesión.",
+    "passwordResetDone": "Contraseña restablecida y llaves de acceso, apps de autenticación y códigos de recuperación eliminados. {{email}} elige la suya en el próximo inicio de sesión.",
     "passwordResetSso": "Esta persona inicia sesión con el inicio de sesión único de la organización, así que su contraseña se restablece allí, no aquí.",
     "passwordResetOwnCredentials": "El acceso de esta persona es suyo, no de esta organización, así que aquí no se puede restablecer su contraseña.",
     "passwordResetOwn": "Tu propia contraseña se cambia desde el menú Cuenta, con «Cambiar contraseña».",
@@ -369,13 +370,14 @@
     "reactivatedToast": "Reactivadas: {{n}}",
     "footTotal": "Miembros: {{n}}",
     "footState": "{{state}}: {{n}}",
-    "footShown": "Mostrados: {{n}}"
+    "footShown": "Mostrados: {{n}}",
+    "signIns_one": "{{count}} sesión iniciada ahora",
+    "signIns_many": "{{count}} sesiones iniciadas ahora",
+    "signIns_other": "{{count}} sesiones iniciadas ahora"
   },
   "superadmins": {
     "title": "Administradores de la instalación",
     "caption": "Cuentas que administran toda la instalación. Desactivar una cierra su sesión y revoca sus tokens; no se borra nada, y la última no se puede desactivar.",
-    "statusHeader": "Estado",
-    "active": "Activo",
     "inactive": "Deshabilitado",
     "enable": "Habilitar",
     "disable": "Deshabilitar",
@@ -1078,7 +1080,8 @@
       "write": "Escritura",
       "admin": "Administración",
       "notDeclared": "Ningún módulo montado declara este permiso: {{perm}}",
-      "excludeAria": "excluir {{perm}}"
+      "excludeAria": "excluir {{perm}}",
+      "ownVendorKey": "Claves API propias de proveedores conocidos"
     }
   },
   "granular": {

@@ -96,6 +96,7 @@ const STATE_ORDER: readonly SessionStatus[] = [
   'needs-you',
   'working',
   'paused',
+  'asleep',
   'failed',
   'done',
   'idle',

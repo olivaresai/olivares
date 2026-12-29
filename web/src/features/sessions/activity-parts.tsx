@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// The pieces the Activity tab, the Details «Subagents» group and an agent's own view share:
+// The pieces the Activity tab, the Details «Subagents» group and an agent's page share:
 // an item's state, its one-line result, its time and what a context holds.
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'

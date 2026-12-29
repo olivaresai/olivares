@@ -425,7 +425,7 @@ func inspectSQLiteCoreDirectoryRelation(
 		}
 		objects = append(objects, [2]string{schemaName, objectType})
 	}
-	if err := rows.Close(); err != nil {
+	if err := closeCoreDirectoryRows(rows); err != nil {
 		return coreDirectoryRelationShape{}, false, err
 	}
 	if len(objects) == 0 {

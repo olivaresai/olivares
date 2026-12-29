@@ -155,6 +155,9 @@ type ManagedStopResult struct {
 	// Detail is a non-sensitive diagnostic. It never carries a credential, a
 	// policy body or a reason a caller supplied.
 	Detail string
+	// late says that only the time this Stop waited refused it (holdRefusedManagedStop):
+	// what Phase B answered was fresh no longer, or its caller had left.
+	late bool
 }
 
 // ErrManagedStopUnwired is the deny-closed state of a composition that has not
@@ -220,7 +223,8 @@ func (m *Module) managedStopReady() (*managedStopPorts, error) {
 // own context, cancellation included, with its deadline at the EARLIER of the
 // caller's and now + T. A caller's longer deadline is not the admission timeout.
 // Principal resolution, the three questions, replay, the run token and the
-// admission transaction all run under it.
+// admission transaction all run under it. The run token and what follows it outlast
+// it for one case only: a session that the engine has stopped by itself (stopContext).
 //
 // ⛔ NOTHING PAST THE DISPATCH FENCE IS BOUNDED BY actx. Teardown, observation and
 // settlement each derive their own cancellation-independent context, so a caller
@@ -243,6 +247,13 @@ func refuseManagedStop(outcome ManagedStopOutcome, detail string) ManagedStopRes
 	return ManagedStopResult{Outcome: outcome, Detail: detail}
 }
 
+// refuseLateManagedStop is refuseManagedStop of a Stop that only the time it waited refuses.
+func refuseLateManagedStop(outcome ManagedStopOutcome, detail string) ManagedStopResult {
+	res := refuseManagedStop(outcome, detail)
+	res.late = true
+	return res
+}
+
 // StopManagedRun performs one governed, single-use Stop of a supervised run.
 //
 // The phases are fixed and their ORDER is the contract:
@@ -258,6 +269,11 @@ func refuseManagedStop(outcome ManagedStopOutcome, detail string) ManagedStopRes
 //	F  pre-effect checks, in order, with no I/O in the last one
 //	F5 the effect, through the same code the legacy stop uses
 //	G  observe and settle — the originating call only
+//
+// A launch that the engine ended by itself may no longer have the claim or the row that D and F
+// ask for, and its end may outlast the caller or the admission window. Its Stop is refused, and it
+// still keeps the engine from starting the session again (holdRefusedManagedStop). From C on such a
+// Stop goes on without them (stopContext): A, B and R have decided by then that it may.
 //
 // It returns an error only for a fault the caller cannot classify; every decision
 // is a ManagedStopResult.
@@ -308,7 +324,9 @@ func (m *Module) StopManagedRun(
 	}
 
 	// ---- Phase C: the run token, inside the admission window ----------
-	release, err := m.lockRunControl(actx, tenant, req.RunRef)
+	cctx, leave := m.stopContext(actx, tenant, req.RunRef, false)
+	defer leave()
+	release, err := m.lockRunControl(cctx, tenant, req.RunRef)
 	if err != nil {
 		// The caller went away, or the admission window closed while another
 		// operation held the token. Nothing was written and nothing was dispatched.
@@ -318,14 +336,16 @@ func (m *Module) StopManagedRun(
 	defer release()
 
 	// ---- Phase C1: replay again, under the token ----------------------
-	if replay, found, err := m.lookupManagedStop(actx, tenant, authority.workspace, req, operationRef, semantic); found {
+	lr, ok := m.rt.getLive(tenant, req.RunRef)
+	if replay, found, err := m.lookupManagedStop(cctx, tenant, authority.workspace, req, operationRef, semantic); found {
 		return replay, err
 	} else if err != nil {
-		return refuseManagedStop(ManagedStopAuthorityUnavailable, "the journal could not be read"), err
+		res := refuseManagedStop(ManagedStopAuthorityUnavailable, "the journal could not be read")
+		res.late = actx.Err() != nil // nobody waits for the error, to press Stop again
+		return m.holdRefusedManagedStop(actx, ports, req, lr, res), err
 	}
 
 	// ---- Phase C2: this runtime's live handle -------------------------
-	lr, ok := m.rt.getLive(tenant, req.RunRef)
 	if !ok {
 		return refuseManagedStop(ManagedStopNotLocallySupervised,
 			"this runtime does not supervise the run"), nil
@@ -336,23 +356,24 @@ func (m *Module) StopManagedRun(
 	}
 
 	// ---- Phase D: one mutation ----------------------------------------
-	admission, err := m.admitManagedStop(actx, tenant, req, authority, lr, operationRef, semantic)
+	admission, err := m.admitManagedStop(cctx, tenant, req, authority, lr, operationRef, semantic)
 	if err != nil {
-		return admission.result, err
+		admission.result.late = actx.Err() != nil // as in C1
+		return m.holdRefusedManagedStop(actx, ports, req, lr, admission.result), err
 	}
 	// ---- Phase E: classify --------------------------------------------
 	if admission.result.Outcome != ManagedStopStopped {
-		return admission.result, nil
+		return m.holdRefusedManagedStop(actx, ports, req, lr, admission.result), nil
 	}
 
 	// ---- Phase F: pre-effect checks, in order -------------------------
-	if res, settle := m.managedStopPreEffect(actx, tenant, req, authority, lr, ports, admission.epoch); res.Outcome != "" {
+	if res, settle := m.managedStopPreEffect(cctx, tenant, req, authority, lr, ports, admission.epoch); res.Outcome != "" {
 		res.OperationRef = operationRef
 		if settle {
 			res.Settlement = m.settleManagedStop(actx, ports, tenant, authority.workspace, req, operationRef, semantic,
 				managedStopSettlementFor(res.Outcome), "", "")
 		}
-		return res, nil
+		return m.holdRefusedManagedStop(actx, ports, req, lr, res), nil
 	}
 
 	// ---- Phase F5 and G: the effect, then what was actually observed ---

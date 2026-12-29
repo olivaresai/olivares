@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// SELECTION STAYS NEUTRAL ( V15). Orange is the primary action, the focus ring, the brand
-// mark's flagged row and the unread dot. A selected row, node, card, filter, option, starred
-// item, checked box or switch that is on, and the text a person selects, is told apart by the
+// SELECTION STAYS NEUTRAL. Orange is the primary action, the focus ring and the
+// brand mark's flagged row. A selected row, node, card, filter, option, starred item, checked box or switch that is on, and the text a person selects, is told apart by the
 // neutral fill (`bg-active`, the ink) and the strong line, as the selected tab is.
 //
 // The test does not name the places that once painted a selection. It scans every shipped

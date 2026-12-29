@@ -159,5 +159,9 @@
     "doneBody": "Manipulationssicheres Vorfallpaket {{file}}: Zeitleiste, Nachweis der zwei Genehmigungen, Befunde und Rollback-Plan.",
     "truncated": "Nachweispaket heruntergeladen — es ist aber BEGRENZT",
     "truncatedBody": "{{file}} ist gespeichert, und die Engine hat ihre Zeitleiste oder Befunde begrenzt. Es ist nicht der gesamte Vorfall: Lesen Sie die Kürzungsmarkierungen am Dateianfang, bevor Sie daraus Schlüsse ziehen."
+  },
+  "box": {
+    "more": "Einzelner Agent, Verlauf und was ein Stopp bewirkt",
+    "startAgain": "Neustart anfragen"
   }
 }

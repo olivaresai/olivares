@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -184,6 +185,10 @@ func (s *Server) handleAuthCapabilities(w http.ResponseWriter, r *http.Request, 
 		now := s.clock.Now().Time().UTC()
 		results = append(results, evaluation.publicResult(question, dispatchedAt, now))
 	}
+	if auth.DecisionAbandoned(r.Context()) {
+		s.writeError(w, r, auth.ErrRouteUndecided)
+		return
+	}
 	writeJSON(w, http.StatusOK, CapabilityResultsResponse{
 		SchemaVersion: CapabilitySchemaVersion, Results: results,
 	})
@@ -260,7 +265,11 @@ func (s *Server) evaluateCapabilityQuestion(
 	if !known {
 		evaluation.projection = inputRejectedProjection(capabilityCodeNotSupported)
 	} else if descriptor.meta.RequiresStepUp(r.Context(), p) {
-		evaluation.projection = inputRejectedProjection(capabilityCodeStepUpRequired)
+		if descriptor.meta.MinimumAAL >= auth.AAL3 && errors.Is(auth.StepUpRefusal(r.Context(), p), auth.ErrStepUpPolicyUnavailable) {
+			evaluation.projection = unknownProjection(capabilityCodeEvidenceUnavailable)
+		} else {
+			evaluation.projection = inputRejectedProjection(capabilityCodeStepUpRequired)
+		}
 	} else {
 		switch question.Kind {
 		case capabilityKindSurface:

@@ -73,6 +73,24 @@ it('lists an installed server with Start, and leaves a missing one to the Not in
   expect(screen.queryByTestId('model-server-vllm')).toBeNull()
 })
 
+it('draws a server by the mark its keys have in Providers', async () => {
+  api.modelServers.mockResolvedValue({
+    servers: [
+      stopped('llama-cpp', 'llama.cpp', true),
+      stopped('vllm', 'vLLM', true),
+    ],
+  })
+  mount()
+  const mark = (row: HTMLElement) => row.querySelector('[data-slot=mono-mark]')
+  expect(mark(await screen.findByTestId('model-server-vllm'))).toHaveAttribute(
+    'data-vendor',
+    'vllm',
+  )
+  expect(mark(screen.getByTestId('model-server-llama-cpp'))).toHaveTextContent(
+    'LC',
+  )
+})
+
 it("keeps Start secondary: the page's one primary is Add profile", async () => {
   mount()
   const llama = await screen.findByTestId('model-server-llama-cpp')

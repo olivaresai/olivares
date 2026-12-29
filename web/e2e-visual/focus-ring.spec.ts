@@ -168,8 +168,14 @@ for (const route of ['/', '/sessions', '/settings', '/governance']) {
   test(`every keyboard stop on ${route} draws the 2 px ring 2 px off, uncut`, async ({
     page,
   }) => {
+    // A busy machine takes a minute to draw the page, and sixty stops after it take a while too.
+    test.slow()
     await page.goto(route)
-    await page.waitForLoadState('networkidle')
+    // The page's heading and the end of its first reads say that the page is there. A quiet
+    // network does not: on a busy machine it comes while the browser still runs the modules,
+    // and Tab then reaches nothing.
+    await expect(page.locator('h1').first()).toBeAttached({ timeout: 60_000 })
+    await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
     const wrong: string[] = []
     let stops = 0
     for (let tabs = 0; tabs < 60; tabs++) {

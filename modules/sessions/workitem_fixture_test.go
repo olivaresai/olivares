@@ -13,7 +13,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -85,7 +84,7 @@ func newWorkFixture(t *testing.T, dsn string, config func(*store.Config)) workFi
 	if config != nil {
 		config(&cfg)
 	}
-	st, err := engine.Open(context.Background(), cfg, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(context.Background(), t, cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatal(err)
 	}

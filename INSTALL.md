@@ -14,8 +14,8 @@ each system, and [`docs/INSTALL-OTHER-WAYS.md`](docs/INSTALL-OTHER-WAYS.md) ever
    after a package install, or `docker logs olivares` after Docker.
 3. Open `https://<server>:8443` from another machine, trust the server certificate authority once at
    `https://<server>:8443/trust` (open port `8443` on `firewalld` or `ufw` first if active), create
-   the first administrator, add a tool or provider under **Tools**, and start a session under
-   **Sessions**.
+   the first administrator, add a tool under **AI tools** or a provider under **Providers**, and start a
+   session under **Sessions**.
 
 For server and browser destinations, see [Network destinations per tool](docs-site/src/content/docs/reference/network-destinations.md).
 
@@ -173,6 +173,7 @@ Or download the release `.rpm` directly (qualified by the release install gate o
 dependencies:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
@@ -238,6 +239,7 @@ the targeted policy, so the `.rpm` requires `olivares-selinux`, the product's po
 verify them ([Verifying a release](#verifying-a-release)) and install them together:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
@@ -287,6 +289,7 @@ Or download the release `.deb` directly (qualified by the release install gate o
 dependencies.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.deb" \
@@ -355,10 +358,15 @@ hand) and verify them before you boot:
 
 ```sh
 olivares db init  --superuser-dsn "postgres://postgres@db:5432/postgres" \
-  --app-role olivares_app --app-password-file /run/secrets/app_password
-#   add --owner-role / --admin-role for the owner-split and cross-tenant admin roles
+  --app-role olivares_app --app-password-file /run/secrets/app_password \
+  --admin-role olivares_admin --admin-password-file /run/secrets/admin_password
+#   add --owner-role for the owner-split role
 olivares db check --dsn "postgres://olivares_app@db:5432/olivares?sslmode=verify-full"
 ```
+
+Olivares AI Community reads the list of every tenant at each start, so give the server the admin role too
+(`--admin-dsn`). With the application role alone the first start creates the tables and then stops with
+`cross-tenant enumeration is not authoritative on this store`.
 
 On a stock distribution cluster (Debian's `postgresql` package, for one) the `postgres`
 role signs in only by peer authentication on the local socket and has no password, so
@@ -424,9 +432,10 @@ Run it: secure by default (TLS on, no default credentials, a one-time setup toke
 persistent data volume:
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull docker.io/olivaresai/olivares:$tag &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || { img=ghcr.io/olivaresai/olivares:$tag && docker pull $img; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' $img) &&
 cosign verify "$img" \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -450,7 +459,9 @@ docker run -d --restart unless-stopped --name olivares --hostname olivares -p 84
 
 `OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name. If people reach the server by another name, put that name there, with the port the first `-p` publishes.
 
-The block runs the image by the digest it verified, not by the tag.
+The block runs the image by the digest it verified, not by the tag. Docker Hub gets a new release some
+minutes after GitHub; until then the block takes the same image, with the same digest and signatures, from
+`ghcr.io`.
 
 A session runs its agent tool in its own user, network and mount namespaces, and on a server of
 two or more people in its own PID and IPC namespaces too, so it sees only its own processes. Docker's
@@ -593,6 +604,12 @@ docker run --rm --network host --tmpfs /data:uid=65532,gid=65532 \
   serve --seed-demo --insecure --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444 --data-dir /data
 ```
 
+If you would rather not share the network namespace, run the demo from the binary instead:
+`olivares` with the same `serve` line, and an empty folder of your own after `--data-dir`.
+
+The packaged systemd unit binds `--listen=:8443`: every interface, like the engine's own default.
+To restrict the service to its own host, put
+`--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444` in `OLIVARES_EXTRA_ARGS` in
 `/etc/olivares/olivares.env`: those flags are appended after the unit's own, and the later flag
 on the command line wins.
 

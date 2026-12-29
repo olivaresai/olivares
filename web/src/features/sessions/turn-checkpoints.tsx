@@ -191,7 +191,7 @@ export function TurnCheckpoints({ run }: { run: RunDTO }) {
                 i === 0 ? 'bg-text-2' : 'bg-line-strong',
               )}
             />
-            <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-card border border-line bg-surface px-2.5 py-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-1 rounded-tile border border-line bg-surface px-2.5 py-2">
               <div className="flex min-w-0 items-start gap-2">
                 <p
                   className="min-w-0 flex-1 truncate text-caption text-text"

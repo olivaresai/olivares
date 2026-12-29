@@ -21,7 +21,6 @@ body:
     attributes:
       label: Which version?
       description: What `olivares version` prints, or the number in Settings, Updates.
-      placeholder: "1.0.5"
     validations:
       required: true
   - type: input

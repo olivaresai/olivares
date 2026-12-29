@@ -9,6 +9,9 @@ import {
   sessionsLive,
 } from './fixtures'
 
+// The open page of a place, beside the place's name in the top bar.
+const OPEN_PAGE = '[data-slot="destination-sections"] [aria-current="page"]'
+
 const routinePosture = {
   total_policies: 0,
   enabled_policies: 0,
@@ -166,16 +169,17 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 1080 })
       await mockApi(page, theme)
       await page.goto('/provider-profiles')
-      // The page's name on screen is its tab in the top bar: the heading says it again only to
-      // assistive technology (agent-tools-view.tsx, titleHidden). The page header keeps the
-      // description under it.
+      // The top bar says the place and, beside it, which of its pages is open; the page's own
+      // heading is there for assistive technology (destination-sections.tsx). The page header
+      // keeps the description under it.
       const header = page.locator('[data-slot="page-header"]')
-      const heading = page.locator('[data-slot="topbar-title"] h1')
-      const title = page.locator(
-        '[data-slot="destination-sections"] [aria-current="page"]',
+      await expect(page.locator('[data-slot="topbar-title"] h1')).toHaveText(
+        'AI tools',
       )
-      await expect(heading).toHaveText('AI tools')
-      await expect(title).toHaveText('AI tools')
+      const title = page.locator('[data-place-name]')
+      const open = page.locator(OPEN_PAGE)
+      await expect(title).toHaveText('Tools')
+      await expect(open).toHaveText('AI tools')
       await expect(
         page.getByRole('heading', { name: 'Accounts', exact: true }),
       ).toBeVisible()
@@ -185,15 +189,17 @@ for (const theme of ['light', 'dark']) {
         // Visibility alone misses a title that paints one letter per line, or
         // a paragraph clipped by the page's scroll container.
         // The tab is one line: it holds every letter of its name on it.
-        const lines = await title.evaluate((el) => {
+        const lines = await open.evaluate((el) => {
           const name = document.createRange()
           name.selectNodeContents(el.lastChild!)
           return name.getClientRects().length
         })
         expect(lines).toBe(1)
         await expect(title).toBeInViewport({ ratio: 1 })
+        await expect(open).toBeInViewport({ ratio: 1 })
         await expect(header.locator('p')).toBeInViewport({ ratio: 1 })
         await expectFullText(title)
+        await expectFullText(open)
         await expectFullText(header.locator('p'))
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
@@ -244,11 +250,11 @@ for (const theme of ['light', 'dark']) {
         exact: true,
       })
       await expect(consoleTitle).toBeVisible()
-      // The top bar's title: one line, every letter of it shown.
-      const titleBox = await consoleTitle.boundingBox()
-      expect(titleBox).not.toBeNull()
-      expect(titleBox!.height).toBeLessThan(70)
-      await expectFullText(consoleTitle)
+      // The top bar's title and the open page beside it: every letter of both shown.
+      await expect(page.locator('[data-place-name]')).toHaveText('People')
+      await expectFullText(page.locator('[data-place-name]'))
+      await expect(page.locator(OPEN_PAGE)).toHaveText('Administration')
+      await expectFullText(page.locator(OPEN_PAGE))
       // Administration opens on Access (people are a page of their own, /identity): its first
       // section is in view under the title.
       const firstSection = page.getByRole('heading', {
@@ -261,9 +267,7 @@ for (const theme of ['light', 'dark']) {
         'Routine policies',
       )
       await expectFullText(
-        page.locator(
-          '[data-slot="topbar-title"] h1, [data-slot="page-header"] p',
-        ),
+        page.locator(`${OPEN_PAGE}, [data-slot="page-header"] p`),
       )
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),

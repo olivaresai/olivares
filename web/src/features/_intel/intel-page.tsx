@@ -17,6 +17,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  type CardTone,
 } from '@/components/ui/card'
 
 export function IntelPage({
@@ -79,6 +80,7 @@ export function SectionCard({
   title,
   description,
   actions,
+  tone,
   children,
   className,
   contentClassName,
@@ -87,6 +89,8 @@ export function SectionCard({
   title?: ReactNode
   description?: ReactNode
   actions?: ReactNode
+  /** The card's line says its state (see Card). */
+  tone?: CardTone
   children: ReactNode
   className?: string
   contentClassName?: string
@@ -95,7 +99,7 @@ export function SectionCard({
 }) {
   const hasHeading = Boolean(title || description)
   return (
-    <Card className={cn('flex flex-col', className)}>
+    <Card tone={tone} className={cn('flex flex-col', className)}>
       {title || actions ? (
         // The row wraps: the heading keeps a readable 16rem before the actions move
         // below it, and the actions wrap among themselves inside the card. Wide cards

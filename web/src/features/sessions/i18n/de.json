@@ -65,10 +65,13 @@
     "truncated": "Die ersten 200 Dateien oder Branches werden angezeigt. Nach dem Eingrenzen der Änderungen aktualisieren.",
     "fileStatus": "Index: {{index}}; Arbeitsverzeichnis: {{worktree}}",
     "commitHint": "Nur vorgemerkte Änderungen werden mit Name und E-Mail Ihres Profils committet.",
+    "commitDoes_one": "Committet {{n}} vorgemerkte Datei auf <branch />.",
+    "commitDoes_other": "Committet {{n}} vorgemerkte Dateien auf <branch />.",
     "working": "Wird ausgeführt…",
     "nothingStaged": "Noch ist nichts vorgemerkt. Merken Sie eine Datei vor, um sie zu committen.",
     "noMessage": "Schreiben Sie eine Commit-Nachricht.",
     "push": "Push",
+    "pushDoes": "Sendet Commit {{commit}} als <branch />. Ziel: {{remote}}.",
     "pushed": "<branch /> wurde mit Commit {{commit}} nach {{remote}} gepusht.",
     "remoteGithub": "GitHub",
     "remoteGitlab": "GitLab",
@@ -80,6 +83,7 @@
     "pushRepositoryOn": "Ziel: {{repository}} auf {{remote}}, unter {{prefix}}",
     "pushRepository": "Ziel: {{repository}}, unter {{prefix}}",
     "openPullRequest": "Pull-Request öffnen",
+    "pullDoes": "Schlägt vor, <branch /> in <base /> zu mergen. Ziel: {{remote}}. Das Öffnen allein mergt nichts.",
     "noTitle": "Geben Sie einen Titel für den Pull-Request ein.",
     "noTitleFix": "Beschreiben Sie die Änderung in wenigen Worten.",
     "publishingDoor": "Git-Veröffentlichung öffnen",
@@ -197,9 +201,9 @@
     "state": "Zustand",
     "action": "Aktuelle Aktion",
     "model": "Modell",
-    "tokens": "Tokens (ein / aus)",
+    "tokens": "Tokens (ein/aus)",
     "cost": "Kosten",
-    "lastSeen": "Zuletzt gesehen",
+    "lastSeen": "Zuletzt aktiv",
     "provenance": "Herkunft",
     "control": "Aktionen",
     "instance": "Instanz",
@@ -368,6 +372,7 @@
       "stop": "Stoppen",
       "resume": "Fortsetzen",
       "startAgain": "Neu starten",
+      "askAgain": "Fortsetzen und erneut fragen",
       "cleanup": "Aufräumen",
       "delete": "Löschen",
       "cleanupHint": "Schließt den Lauf und gibt seinen Fortsetzungs-Handle frei; danach ist kein Fortsetzen mehr möglich. Das Lebenszyklus-Protokoll bleibt erhalten.",
@@ -424,7 +429,8 @@
     "idlePolicyStopped": "Zum Freigeben von Speicher gestoppt.",
     "engineCutApprovalClosed": "Ein Neustart hat die Genehmigungsanfrage geschlossen, auf die diese Sitzung wartete; der Aufruf wurde nicht ausgeführt. Die Sitzung fragt erneut, wenn sie ihn noch braucht.",
     "engineCutApprovalStopped": "Diese Sitzung wurde durch einen Neustart unterbrochen und erfordert vor der Wiederaufnahme eine Genehmigung.",
-    "engineCutStopped": "Diese Sitzung wurde durch einen Neustart unterbrochen. Nehmen Sie sie wieder auf, um den Zug fortzusetzen."
+    "engineCutStopped": "Diese Sitzung wurde durch einen Neustart unterbrochen. Nehmen Sie sie wieder auf, um den Zug fortzusetzen.",
+    "restartFailed": "Der Server wurde neu gestartet und konnte diese Sitzung nicht selbst fortsetzen. Prüfen Sie den letzten Schritt und nehmen Sie sie dann wieder auf."
   },
   "facet": {
     "observed": "Beobachtet: {{state}}",
@@ -687,6 +693,9 @@
     "jumpToLatest": "Zum Neuesten springen",
     "modelChanged": "Modell gewechselt: {{from}} → {{to}}",
     "modelChangedAt": "Modell um {{time}} gewechselt: {{from}} → {{to}}",
+    "effortChanged": "Aufwand gewechselt: {{from}} → {{to}}",
+    "accountChanged": "Konto gewechselt: {{from}} → {{to}}",
+    "accountChangedUnnamed": "Konto gewechselt",
     "sentPending": "Gesendet. Wartet darauf, dass das Werkzeug sie übernimmt.",
     "sentNotTaken": "Die Sitzung endete, bevor das Werkzeug sie übernahm.",
     "interrupted": "Von Ihnen unterbrochen",
@@ -696,6 +705,7 @@
     "background": "Im Hintergrund",
     "agentWorking": "Arbeitet",
     "openAgent": "Agent öffnen",
+    "agentSteps": "Schritte von {{name}}",
     "work": {
       "join": ", ",
       "ran_one": "{{count}} Befehl ausgeführt",
@@ -820,6 +830,7 @@
     "call": {
       "sent": "Gesendet",
       "result": "Ergebnis",
+      "lines": "Geänderte Zeilen",
       "raw": "Roh",
       "showAll_one": "Alles zeigen · {{lines}} Zeile",
       "showAll_other": "Alles zeigen · {{lines}} Zeilen",
@@ -901,6 +912,7 @@
     "none": "Diese Sitzung hat keinen Ordner auf diesem Server.",
     "loading": "Ordner wird gelesen…",
     "error": "Die Änderungen konnten nicht gelesen werden. Versuchen Sie es gleich noch einmal.",
+    "same": "Der Inhalt der Datei ist derselbe wie vorher.",
     "back": "Alle Änderungen",
     "binary": "Binärdatei, {{size}}.",
     "fileTruncated": "Die ersten 256 KB werden angezeigt.",
@@ -1081,6 +1093,7 @@
     "finishedCount": "{{n}} beendet",
     "showFinished": "Beendete anzeigen",
     "allFinished": "Alle Sitzungen sind beendet.",
+    "restartEnded": "Durch einen Neustart unterbrochen",
     "stateFilter": "Nach Status filtern",
     "allStates": "Alle Status",
     "toolFilter": "Nach Werkzeug filtern",
@@ -1096,7 +1109,7 @@
     },
     "table": {
       "session": "Sitzung",
-      "tool": "Werkzeug",
+      "doing": "Macht gerade",
       "folder": "Ordner",
       "state": "Zustand",
       "duration": "Dauer",
@@ -1256,6 +1269,7 @@
     "requestedBy": "Angefragt von",
     "reachUnknown": "Nicht gemeldet",
     "notYours": "Eine andere Person mit Genehmigungsrechten entscheidet diese Anfrage.",
+    "readInSession": "In der Sitzung lesen",
     "approved": "Genehmigt",
     "denied": "Abgelehnt",
     "ended": "Wartet nicht mehr",
@@ -1368,25 +1382,19 @@
     "costToday": "{{amount}} heute",
     "label": "Sitzungen auf einen Blick"
   },
-  "viewSwitch": {
-    "label": "Sitzungsansicht",
-    "list": "Liste",
-    "cockpit": "Cockpit"
-  },
   "agentView": {
     "collapse": "Die von {{name}} gestarteten Agenten einklappen",
     "expand": "Die von {{name}} gestarteten Agenten zeigen",
     "back": "Zurück zu {{name}}",
     "backToSession": "Zurück zur Sitzung",
     "path": "Wo dieser Agent steht",
+    "delegatedPath": "Woher diese Sitzung kommt",
     "session": "Sitzung",
-    "agents": "Von ihm gestartete Agenten",
     "agentsOf": "Von {{name}} gestartete Agenten",
-    "conversation": "Unterhaltung",
     "noTranscript": "{{tool}} führt keine Unterhaltung für jeden gestarteten Agenten, daher zeigt dieser Agent nur seinen Status und sein Ergebnis.",
     "notNamed": "Das Werkzeug hat das Protokoll dieses Agenten noch nicht benannt; seine Unterhaltung erscheint hier, sobald es das tut.",
-    "contextPending": "Dieser Agent hat seinen Kontext noch nicht geschrieben.",
     "noTurns": "Noch nichts geschrieben.",
+    "notHere": "Hier gibt es kein Gespräch dieses Agenten zu lesen.",
     "tab": "Agenten",
     "settled_one": "{{n}} abgeschlossen",
     "settled_other": "{{n}} abgeschlossen",
@@ -1418,5 +1426,72 @@
   "sessionLink": {
     "openSession": "Sitzung öffnen",
     "chipAria": "Sitzung {{title}} öffnen"
+  },
+  "switch": {
+    "account": "Konto",
+    "ownAccount": "Konto dieser Sitzung",
+    "holdsSecrets": "Diese Sitzung hat Geheimnisse erhalten und bleibt deshalb bei ihrem Konto.",
+    "checking": "Es wird geprüft, was sich ändert…",
+    "mode": {
+      "live_hot": "Ab der nächsten Nachricht. Nichts wird neu gestartet.",
+      "in_place_relaunch": "Das Werkzeug startet neu und setzt dasselbe Gespräch fort.",
+      "handoff_created": "Eine neue Sitzung macht mit einer Zusammenfassung weiter, die Sie zuerst lesen."
+    },
+    "apply": "Diese Sitzung ändern",
+    "ask": "Genehmigung anfordern",
+    "review": "Zusammenfassung lesen…",
+    "doneHot": "Geändert. Gilt ab Ihrer nächsten Nachricht.",
+    "doneRelaunch": "Geändert. Die Sitzung setzt dasselbe Gespräch fort.",
+    "waits": "Genehmigung angefordert. Die Sitzung macht mit der Änderung weiter, sobald sie erteilt ist.",
+    "refused": {
+      "approval_required": "Jemand muss es zuerst freigeben.",
+      "work_bound_relaunch_unsupported": "Diese Sitzung gehört zu einer Aufgabe, daher kann ihr Werkzeug nicht mit einer anderen Auswahl neu gestartet werden.",
+      "template_pins_model": "Die Vorlage, mit der diese Sitzung gestartet wurde, legt ihr Modell fest.",
+      "template_pins_effort": "Die Vorlage, mit der diese Sitzung gestartet wurde, legt ihren Aufwand fest."
+    }
+  },
+  "queue": {
+    "steerNow": "Jetzt umlenken",
+    "afterTurn": "nach diesem Durchgang",
+    "now": "jetzt"
+  },
+  "quick": {
+    "title": "Schnellbefehle",
+    "hint": "Unter einem Namen gespeicherte Prompts. Wählen Sie einen über „/“, um ihn in Ihre Nachricht einzufügen.",
+    "new": "Neuer Schnellbefehl",
+    "edit": "„{{name}}“ bearbeiten",
+    "remove": "„{{name}}“ löschen",
+    "name": "Name",
+    "prompt": "Prompt",
+    "tooLong": "Ein Schnellbefehl fasst höchstens {{limit}}.",
+    "who": "Wer ihn nutzen kann",
+    "onlyYou": "Nur Sie",
+    "everyone": "Alle in {{folder}}",
+    "yours": "Ihre",
+    "ofFolder": "In {{folder}} geteilt",
+    "empty": "Noch keine gespeichert.",
+    "failed": "Sie konnten nicht gelesen werden.",
+    "saved": "Gespeichert. Wählen Sie ihn über „/“.",
+    "notSaved": "Die Änderung konnte nicht gespeichert werden.",
+    "menu": {
+      "own": "Ihre Schnellbefehle",
+      "folder": "Schnellbefehle von {{folder}}",
+      "project": "Skills des Projekts",
+      "user": "Ihre Skills",
+      "plugin": "Aus Plugins",
+      "built-in": "Befehle von {{tool}}",
+      "other": "Weitere",
+      "agent": "Agenten",
+      "save": "Als Schnellbefehl speichern…",
+      "manage": "Schnellbefehle verwalten…"
+    }
+  },
+  "sleep": {
+    "state": "Schläft",
+    "wake": "Aufwecken",
+    "message": "Senden Sie eine Nachricht, um sie aufzuwecken",
+    "notice": "Diese Sitzung schläft, um Speicher freizugeben. Die Unterhaltung bleibt erhalten.",
+    "waiting": "Diese Sitzung braucht eine Genehmigung, um aufzuwachen. Sie macht weiter, sobald die Anfrage genehmigt ist.",
+    "queue": "Die Sitzung schläft. Die Warteschlange bleibt erhalten."
   }
 }

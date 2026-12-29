@@ -22,10 +22,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { ToolMark } from '@/features/agentops/tool-mark'
 import { currentControlFence } from '@/features/agentops/work-fence'
 import {
   profileLabel,
-  type HandoffRunResult,
+  type ProviderProfileDTO,
   type RunDTO,
 } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
@@ -34,8 +35,11 @@ import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { useKeptForm } from '@/lib/kept-text'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { sessionsKeys } from './api'
+import { switchRun, type switchChoice } from './live-switch-api'
 import { canMoveSession, isLiveRun } from './provenance'
+import { useNavigateToSession } from './session-link-chip'
 import './i18n'
 
 const NONE = '__none__'
@@ -48,9 +52,15 @@ type Mode = 'move' | 'handoff'
  */
 export function MoveSessionDialog({
   run,
+  to,
   onClose,
 }: {
   run: RunDTO
+  /** The choice made in the model's panel, when it needs a new session: only its summary is
+   * left to read, and the new session starts on that account, model and effort. */
+  to?: { account: ProviderProfileDTO } & NonNullable<
+    ReturnType<typeof switchChoice>
+  >
   onClose: () => void
 }) {
   const { t } = useTranslation('sessions')
@@ -59,18 +69,24 @@ export function MoveSessionDialog({
   const boundary = useAuthBoundary()
   const qc = useQueryClient()
   const summaryId = useId()
+  const openSession = useNavigateToSession()
   // The run was stopped by this dialog's own move, whatever the move then did.
   const stopped = useRef(false)
   // Only a Claude Code session moves between accounts; every tool a handoff reads is
   // handed off.
-  const movable = canMoveSession(run)
+  const movable = !to && canMoveSession(run)
   const [mode, setMode] = useState<Mode>(movable ? 'move' : 'handoff')
-  const [chosen, setChosen] = useState(NONE)
+  const [chosen, setChosen] = useState(to?.account.profile_ref ?? NONE)
   // The person's edit of the generated text; null means they left it as generated.
   const [edited, setEdited] = useState<string | null>(null)
   // A handoff that started but whose first message is not certainly there: the dialog
   // stays, with the text, rather than the person's reviewed words disappearing.
-  const [result, setResult] = useState<HandoffRunResult | null>(null)
+  // What both ways to a new session answer: the session, and what became of its first turn.
+  const [result, setResult] = useState<{
+    run_ref: string
+    summary_state: string
+    first_turn?: string
+  } | null>(null)
 
   const canListProfiles = can('sessions:profile:read')
   const profilesQuery = useQuery({
@@ -79,7 +95,7 @@ export function MoveSessionDialog({
     }),
     queryFn: ({ signal }) =>
       agentOpsApi.listProfiles({ state: 'active', limit: 200 }, { signal }),
-    enabled: canListProfiles,
+    enabled: canListProfiles && !to,
   })
   const choices = useMemo(
     () =>
@@ -93,7 +109,7 @@ export function MoveSessionDialog({
       ),
     [profilesQuery.data, run.provider_profile_ref, run.provider_driver, mode],
   )
-  const profile = choices.find((p) => p.profile_ref === chosen)
+  const profile = to?.account ?? choices.find((p) => p.profile_ref === chosen)
 
   const previewQuery = useQuery({
     // Under the boundary scope the auth boundary clears, so a conversation summary
@@ -114,9 +130,15 @@ export function MoveSessionDialog({
   const generated = previewQuery.data?.summary ?? ''
   const summary = edited ?? generated
 
+  // The person's text stays kept until it was used: closing the form is not using it.
   const done = () => {
     kept.forget()
+    leave()
+  }
+  const leave = () => {
     onClose()
+    // A change made in the session goes on in the new one, whatever became of its first turn.
+    if (to && result) openSession(`run:${result.run_ref}`)
     // After the close, so the preview query is already inactive and is not refetched.
     void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
     void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
@@ -159,20 +181,42 @@ export function MoveSessionDialog({
     },
   })
   const handoff = useMutation({
-    // The text on screen is what is sent: the engine would regenerate it otherwise,
-    // and a person who read one version would start from another.
-    mutationFn: (tenant: string | null) =>
-      agentOpsApi.handoff(
+    // The text on screen at the press is what is sent, also after the extra check: the engine
+    // would regenerate it otherwise, and a person who read one version would start from another.
+    mutationFn: async ({
+      tenant,
+      summary,
+    }: {
+      tenant: string | null
+      summary: string
+    }) => {
+      if (!to)
+        return agentOpsApi.handoff(
+          run.run_ref,
+          { provider_profile_ref: chosen, summary },
+          { tenant },
+        )
+      const { account: _account, ...change } = to
+      const { handoff } = await switchRun(
         run.run_ref,
-        { provider_profile_ref: chosen, summary },
+        {
+          ...change,
+          summary,
+          work_lease_fence: await currentControlFence(run, { tenant }),
+        },
         { tenant },
-      ),
+      )
+      // The engine answers a change that needs a new session with that session.
+      if (!handoff) throw new Error('no new session in the answer')
+      return handoff
+    },
     onSuccess: (started) => {
       void qc.invalidateQueries({
         queryKey: governanceKeys.approvals(activeTenant),
       })
       if (started.summary_state === 'delivered') {
         toast.success(t('move.started'))
+        if (to) openSession(`run:${started.run_ref}`)
         done()
         return
       }
@@ -182,9 +226,9 @@ export function MoveSessionDialog({
     },
     // A session that is given secrets can ask the person for the administrative step-up:
     // offer the ceremony, and hand off after it.
-    onError: (err, tenant) => {
+    onError: (err, pressed) => {
       if (err instanceof ApiError && err.isStepUpRequired)
-        report(err, () => handoff.mutate(tenant))
+        report(err, () => handoff.mutate(pressed))
       else onErr(err)
     },
   })
@@ -221,11 +265,13 @@ export function MoveSessionDialog({
     )
   }
 
-  const profilesProblem = !canListProfiles
-    ? t('move.profilesDenied')
-    : profilesQuery.isError
-      ? t('move.profilesFailed')
-      : null
+  const profilesProblem = to
+    ? null
+    : !canListProfiles
+      ? t('move.profilesDenied')
+      : profilesQuery.isError
+        ? t('move.profilesFailed')
+        : null
   const summaryEmpty = mode === 'handoff' && summary.trim() === ''
   const previewReady =
     mode !== 'handoff' || (!previewQuery.isPending && !previewQuery.isError)
@@ -233,7 +279,7 @@ export function MoveSessionDialog({
   return (
     <ConfirmDialog
       open
-      onOpenChange={(o) => !o && !pending && done()}
+      onOpenChange={(o) => !o && !pending && leave()}
       title={t('move.title')}
       description={
         mode === 'move'
@@ -255,7 +301,7 @@ export function MoveSessionDialog({
       onConfirm={() =>
         mode === 'move'
           ? move.mutate(activeTenant)
-          : handoff.mutate(activeTenant)
+          : handoff.mutate({ tenant: activeTenant, summary })
       }
     >
       <div className="flex flex-col gap-3">
@@ -274,37 +320,44 @@ export function MoveSessionDialog({
             ]}
           />
         )}
-        <Field label={t('move.target')}>
-          <Select
-            value={chosen}
-            disabled={pending}
-            onValueChange={(v) => {
-              if (choices.some((p) => p.profile_ref === v)) setChosen(v)
-            }}
-          >
-            <SelectTrigger aria-label={t('move.target')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE} disabled>
-                {profilesQuery.isPending && canListProfiles
-                  ? t('move.loading')
-                  : choices.length === 0
-                    ? t('move.noTargets')
-                    : t('move.pick')}
-              </SelectItem>
-              {choices.map((p) => (
-                <SelectItem
-                  key={p.profile_ref}
-                  value={p.profile_ref}
-                  title={p.profile_ref}
-                >
-                  {profileLabel(p)} · {p.driver}
+        {to ? (
+          <p className="flex items-center gap-1.5 text-body-s">
+            <ToolMark driver={to.account.driver} />
+            {toolName(to.account.driver)} · {profileLabel(to.account)}
+          </p>
+        ) : (
+          <Field label={t('move.target')}>
+            <Select
+              value={chosen}
+              disabled={pending}
+              onValueChange={(v) => {
+                if (choices.some((p) => p.profile_ref === v)) setChosen(v)
+              }}
+            >
+              <SelectTrigger aria-label={t('move.target')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE} disabled>
+                  {profilesQuery.isPending && canListProfiles
+                    ? t('move.loading')
+                    : choices.length === 0
+                      ? t('move.noTargets')
+                      : t('move.pick')}
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+                {choices.map((p) => (
+                  <SelectItem
+                    key={p.profile_ref}
+                    value={p.profile_ref}
+                    title={p.profile_ref}
+                  >
+                    {profileLabel(p)} · {p.driver}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         {profilesProblem && (
           <p role="alert" className="text-caption text-danger">
             {profilesProblem}

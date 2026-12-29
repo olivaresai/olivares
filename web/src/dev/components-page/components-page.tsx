@@ -9,16 +9,19 @@
 // does not include it (its own HTML entry, built only by the vehicle).
 import {
   Ban,
+  CalendarClock,
   CircleHelp,
   CircleX,
   Clock,
   Filter,
+  FolderGit2,
+  Inbox,
   Lock,
   Plus,
   Rows3,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { StatusChip } from '@/components/ui/status-chip'
+import { StatusChip, StatusShape } from '@/components/ui/status-chip'
 import { CountBadge } from '@/components/ui/count-badge'
 import { Button } from '@/components/ui/button'
 import { CodeLine } from '@/components/ui/code-line'
@@ -40,7 +43,10 @@ import { StatusGlyph, type Status } from '@/components/ui/status-glyph'
 import { Switch } from '@/components/ui/switch'
 import { Tag } from '@/components/ui/tag'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { RunningRing } from '@/components/ui/status-glyph'
+import { Tile } from '@/components/ui/tile'
+import { Well } from '@/components/ui/well'
+import { ToolMark } from '@/features/agentops/tool-mark'
+import { sessionTools, toolName } from '@/lib/api/sessions/engine-tools'
 import type { DemoText } from './demo-text'
 
 export type PageView = 'states' | 'primitives'
@@ -63,7 +69,7 @@ function StateCard({
   return (
     <section
       aria-labelledby={id}
-      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface shadow-[var(--shadow-card)]"
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)]"
     >
       <h2
         id={id}
@@ -92,7 +98,7 @@ function StatesBoard({ d }: { d: DemoText }) {
     <div className="grid grid-cols-1 gap-3 min-[761px]:grid-cols-2 min-[1181px]:grid-cols-4">
       <StateCard
         id="s1"
-        icon={<RunningRing />}
+        icon={<StatusShape status="working" />}
         name={d.names.loading}
         code="loading"
       >
@@ -243,7 +249,7 @@ function Section({
   return (
     <section
       aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-[var(--shadow-card)]"
+      className="flex min-w-0 flex-col gap-3 rounded-card bg-surface p-4 shadow-[var(--shadow-card)]"
     >
       <h2 id={id} className="m-0 text-heading text-text">
         {title}
@@ -260,6 +266,27 @@ const GLYPHS: Status[] = [
   'failed',
   'paused',
   'idle',
+]
+
+/** The makers whose mark the console draws and whose tool runs no session. */
+const MAKERS = [
+  ['Ollama', 'ollama'],
+  ['vLLM', 'vllm'],
+  ['LM Studio', 'lmstudio'],
+  ['DeepSeek', 'deepseek'],
+  ['GitHub', 'github'],
+  ['GitLab', 'gitlab'],
+] as const
+
+/** What a command wrote, as it wrote it: machine text is not translated. */
+const PASSED = [
+  'ok    internal/orders     0.214s',
+  'ok    internal/payments   0.655s',
+  'ok    internal/shipping   1.032s',
+]
+const FAILED = [
+  'FAIL  internal/shipping   1.032s',
+  '      total_test.go:58: got 11, want 12',
 ]
 
 function PrimitivesBoard({ d }: { d: DemoText }) {
@@ -289,6 +316,9 @@ function PrimitivesBoard({ d }: { d: DemoText }) {
           </Button>
           <Button variant="destructive-solid" onClick={noop}>
             {d.buttons.danger}
+          </Button>
+          <Button variant="solid" onClick={noop}>
+            {d.buttons.primary}
           </Button>
           <Button variant="link" onClick={noop}>
             {d.buttons.secondary}
@@ -320,6 +350,9 @@ function PrimitivesBoard({ d }: { d: DemoText }) {
           </Button>
           <Button size="lg" variant="primary" onClick={noop}>
             {d.buttons.large}
+          </Button>
+          <Button size="sm" variant="ghost" aria-pressed onClick={noop}>
+            {d.fields.reduceMotion}
           </Button>
         </div>
         <DisabledReason
@@ -427,25 +460,54 @@ function PrimitivesBoard({ d }: { d: DemoText }) {
       </Section>
 
       <Section id="p7" title={d.sections.marks}>
-        <ul className="m-0 flex list-none flex-wrap items-center gap-4 p-0">
-          {d.marks.map((name, i) => (
-            <li
-              key={name}
-              className="flex items-center gap-2 text-caption text-text"
-            >
-              <MonoMark
-                name={name}
-                size={i === 0 ? 'lg' : 'base'}
-                hue={i < 4 ? ((i + 1) as 1 | 2 | 3 | 4) : undefined}
-              />
-              <span>{name}</span>
+        <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-2 p-0 text-caption text-text">
+          {sessionTools().map((tool) => (
+            <li key={tool} className="flex min-w-0 items-center gap-2">
+              <ToolMark driver={tool} size="base" />
+              <span className="truncate">{toolName(tool)}</span>
+            </li>
+          ))}
+          {MAKERS.map(([name, vendor]) => (
+            <li key={vendor} className="flex min-w-0 items-center gap-2">
+              <MonoMark name={name} vendor={vendor} />
+              <span className="truncate">{name}</span>
             </li>
           ))}
         </ul>
+        {/* An account by its letters: the head of a card, a row, a line of text, and its hue. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <MonoMark name="telescopes" size="lg" />
+          <MonoMark name="telescopes" />
+          <MonoMark name="telescopes" size="sm" />
+          {([1, 2, 3, 4, 5] as const).map((hue) => (
+            <MonoMark key={hue} name="telescopes" hue={hue} />
+          ))}
+        </div>
       </Section>
 
       <Section id="p8" title={d.sections.code}>
         <CodeLine command={d.command} />
+        <Well label={d.output}>{PASSED.join('\n')}</Well>
+        <Well label={d.output} className="max-h-16">
+          {[...PASSED, ...PASSED].join('\n')}
+        </Well>
+        <Well label={d.output} tone="bad">
+          {FAILED.join('\n')}
+        </Well>
+      </Section>
+
+      <Section id="p9" title={d.sections.tiles}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Tile size="page">
+            <Inbox />
+          </Tile>
+          <Tile>
+            <FolderGit2 />
+          </Tile>
+          <Tile size="row">
+            <CalendarClock />
+          </Tile>
+        </div>
       </Section>
     </div>
   )
@@ -462,7 +524,7 @@ export function ComponentsPage({
 }) {
   return (
     <div className="min-h-dvh bg-frame p-0 text-body text-text min-[761px]:p-2">
-      <div className="flex min-h-[calc(100dvh-1rem)] min-w-0 flex-col overflow-hidden bg-canvas min-[761px]:rounded-panel min-[761px]:border min-[761px]:border-line min-[761px]:shadow-[var(--shadow-card)]">
+      <div className="flex min-h-[calc(100dvh-1rem)] min-w-0 flex-col overflow-hidden bg-canvas min-[761px]:rounded-panel min-[761px]:shadow-[var(--shadow-card)]">
         <header className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2 min-[761px]:ps-5">
           <nav
             aria-label={d.crumbLabel}

@@ -356,5 +356,54 @@
   "acpRegistry": "Registro ACP",
   "compatibility": {
     "unsupported": "{{name}} {{version}} è al di fuori di ciò che questa versione supporta (da {{from}} fino a {{below}}, escluso). Le sessioni si avviano comunque, ma potrebbero non riuscire. Installa una versione supportata."
+  },
+  "update": {
+    "title": "Aggiorna {{name}}",
+    "byOwner": "L’installer che ha messo {{name}} su questo server lo aggiorna. Fino alla fine non si avvia nessuna nuova sessione di {{name}}.",
+    "notFromHere": "{{name}} non si aggiorna da qui.",
+    "vendor": "L’installer del suo produttore",
+    "unknown": "Non noto",
+    "installedBy": "Installato da",
+    "version": "Versione su questo server",
+    "program": "Programma",
+    "runs": "Il comando che il server esegue",
+    "runYourself": "Da eseguire sul server",
+    "inUse_one": "{{count}} sessione in corso usa {{name}}. L’aggiornamento aspetta che finisca.",
+    "inUse_many": "{{count}} di sessioni in corso usano {{name}}. L’aggiornamento aspetta che finiscano.",
+    "inUse_other": "{{count}} sessioni in corso usano {{name}}. L’aggiornamento aspetta che finiscano.",
+    "checking": "Verifica di come è stato installato…",
+    "checkAgain": "Verifica di nuovo",
+    "started": "L’aggiornamento di {{name}} è iniziato",
+    "state": {
+      "running": "Aggiornamento in corso…",
+      "succeeded": "Aggiornamento completato",
+      "failed": "Aggiornamento non riuscito",
+      "interrupted": "Aggiornamento interrotto"
+    },
+    "job": "Ultimo aggiornamento",
+    "output": "Ciò che scrive l’installer",
+    "keepsRunning": "L’aggiornamento continua anche se chiudi. Fino alla fine non si avvia nessuna sessione di {{name}}."
+  },
+  "devices": {
+    "title": "GPU e acceleratori",
+    "hint": "Ogni nuova sessione di questo profilo riceve queste e non ne apre altre. Se ne manca una, non si avvia.",
+    "name": "Nome della GPU",
+    "nameInvalid": "Usa lettere minuscole, cifre, - e _, fino a 64 caratteri.",
+    "nameTwice": "Un’altra GPU qui ha questo nome.",
+    "nodes": "Percorsi dei dispositivi",
+    "nodesHint": "Per le sessioni su questo server, uno per riga, come /dev/nvidia0.",
+    "nodeInvalid": "{{value}} non è il percorso di una GPU o di un acceleratore.",
+    "cdi": "Nomi dei dispositivi per i container",
+    "cdiHint": "Per le sessioni in un container, uno per riga, come nvidia.com/gpu=0.",
+    "cdiInvalid": "{{value}} non è scritto come vendor/class=device.",
+    "many": "Indicane al massimo {{max}}.",
+    "empty": "Aggiungi un percorso di dispositivo, un nome per i container o entrambi.",
+    "remove": "Rimuovi",
+    "removeName": "Rimuovi {{name}}",
+    "add": "Aggiungi una GPU",
+    "save": "Salva le GPU",
+    "saved": "GPU salvate. Le nuove sessioni le usano.",
+    "full": "Un profilo ne accetta al massimo {{max}}.",
+    "fix": "Correggi l’elenco per salvarlo."
   }
 }

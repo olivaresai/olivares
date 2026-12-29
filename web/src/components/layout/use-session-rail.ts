@@ -29,6 +29,7 @@ import {
   activeSessions,
   aliveSessions,
   openSessions,
+  ownSources,
   railFolderRefs,
   railGroups,
   type RailGroup,
@@ -72,10 +73,11 @@ export interface SessionRailData {
   groups: RailGroup[]
   attention: AttentionSnapshot[]
   attentionReady: boolean
-  /** live: Needs you and Working; active: every session that works or waits for a person,
-   * folded away or not (while one does, Stop all is offered); running: every session Stop
-   * all would end, idle and archived ones too; open: those the list shows that have not
-   * ended (the Sessions badge and the status bar's "N sessions open"). */
+  /** The person's own: live, Needs you and Working; needsYou, the Sessions badge and "N need
+   * you"; open, those the list shows that have not ended ("N sessions open").
+   * Everybody's the person may read, since Stop all ends them all: active, every session that
+   * works or waits for a person, folded away or not (while one does, Stop all is offered);
+   * running, every session it would end, idle and archived ones too. */
   sessionCounts: {
     live: number
     needsYou: number
@@ -96,40 +98,14 @@ export function useCanOpenApprovals(): boolean {
   return !!approvalsView && navigable(approvalsView) && can(APPROVAL_READ)
 }
 
-/** Observed sessions, operated runs and handoffs offered to the operator. */
-export function useSessionRail(background = false): SessionRailData {
+/** The sessions this engine operates, what a person started from New session: every one this
+ * person may read, other people's too. The shell draws the person's own of them, and a page that
+ * shows all of them asks for nothing more. */
+export function useReadableRuns(background = false) {
   const { navigable } = useViewAccess()
   const boundary = useAuthBoundary()
-  const now = useClock(true, { everyMs: 60_000 })
-  const canOpenApprovals = useCanOpenApprovals()
-
-  const sessionsView = viewById('sessions')
   const runsView = viewById('agentops')
-  const readSessions =
-    !!boundary.tenant && !!sessionsView && navigable(sessionsView)
   const readRuns = !!boundary.tenant && !!runsView && navigable(runsView)
-
-  const live = useQuery({
-    queryKey: sessionsKeys.liveScoped(
-      boundary.tenant,
-      boundary.epoch,
-      RAIL_LIVE_PARAMS,
-    ),
-    queryFn: ({ signal }) =>
-      allSessionPages(
-        (cursor) =>
-          sessionsApi.live(
-            { ...RAIL_LIVE_PARAMS, cursor },
-            { tenant: boundary.tenant, signal },
-          ),
-        signal,
-      ),
-    enabled: readSessions,
-    refetchInterval: RAIL_REFRESH_MS,
-    refetchIntervalInBackground: background,
-    staleTime: RAIL_REFRESH_MS / 2,
-  })
-  // The sessions this engine operates: what a person started from New session.
   const runs = useQuery({
     queryKey: [
       ...agentOpsKeys.runsScoped(
@@ -156,6 +132,47 @@ export function useSessionRail(background = false): SessionRailData {
         : RAIL_REFRESH_MS,
     staleTime: RAIL_ACTIVE_REFRESH_MS / 2,
   })
+  return { readRuns, runs }
+}
+
+/** The sessions the engine observes, with those started outside it: every one this person may
+ * read, shared with a page as {@link useReadableRuns} is. */
+export function useReadableLive(background = false) {
+  const { navigable } = useViewAccess()
+  const boundary = useAuthBoundary()
+  const sessionsView = viewById('sessions')
+  const readSessions =
+    !!boundary.tenant && !!sessionsView && navigable(sessionsView)
+  const live = useQuery({
+    queryKey: sessionsKeys.liveScoped(
+      boundary.tenant,
+      boundary.epoch,
+      RAIL_LIVE_PARAMS,
+    ),
+    queryFn: ({ signal }) =>
+      allSessionPages(
+        (cursor) =>
+          sessionsApi.live(
+            { ...RAIL_LIVE_PARAMS, cursor },
+            { tenant: boundary.tenant, signal },
+          ),
+        signal,
+      ),
+    enabled: readSessions,
+    refetchInterval: RAIL_REFRESH_MS,
+    refetchIntervalInBackground: background,
+    staleTime: RAIL_REFRESH_MS / 2,
+  })
+  return { readSessions, live }
+}
+
+/** The person's own sessions, observed and operated, and the handoffs offered to them. */
+export function useSessionRail(background = false): SessionRailData {
+  const { principal } = useAuth()
+  const now = useClock(true, { everyMs: 60_000 })
+  const canOpenApprovals = useCanOpenApprovals()
+  const { readSessions, live } = useReadableLive(background)
+  const { readRuns, runs } = useReadableRuns(background)
   // A session just started carries session=run:<ref> before the next poll:
   // read the runs again so its row is in the rail at once.
   const opened = useRouterState({
@@ -185,12 +202,13 @@ export function useSessionRail(background = false): SessionRailData {
     loading: reads.some((read) => read.isPending),
     error: reads.some((read) => read.isError),
   }
-  const sources = {
+  const everybody = {
     live: readSessions && !live.isError ? (live.data?.items ?? []) : [],
     handoffs:
       readHandoffs && !handoffs.isError ? (handoffs.data?.items ?? []) : [],
     runs: readRuns && !runs.isError ? (runs.data?.items ?? []) : [],
   }
+  const sources = ownSources(everybody, principal?.user_id)
   const destinations = { sessionTo: '/sessions' as const, canOpenApprovals }
   // The rail is on every page: it reads the names of the folders its drawn rows work in,
   // and no other (a name changes a row's words, never its group or its place).
@@ -217,8 +235,8 @@ export function useSessionRail(background = false): SessionRailData {
         .filter((g) => g.id === 'needsYou' || g.id === 'working')
         .reduce((n, g) => n + g.sessionTotal, 0),
       needsYou: groups.find((g) => g.id === 'needsYou')?.sessionTotal ?? 0,
-      active: activeSessions(sources),
-      running: aliveSessions(sources),
+      active: activeSessions(everybody),
+      running: aliveSessions(everybody),
       open: openSessions(sources),
     },
     status,

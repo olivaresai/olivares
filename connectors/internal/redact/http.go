@@ -109,8 +109,8 @@ func HTTPError(raw []byte, limit int, req *http.Request, credentials ...string) 
 				text = strings.ReplaceAll(text, value, Placeholder)
 			}
 		}
-		// The existing PEM recognizer matches only its header; omit the entire
-		// string instead of preserving private-key material below that header.
+		// A diagnostic that holds a private key, or any part of one, says nothing
+		// else that is worth the risk of showing it: omit the entire string.
 		if strings.Contains(text, "PRIVATE KEY-----") {
 			return Placeholder
 		}

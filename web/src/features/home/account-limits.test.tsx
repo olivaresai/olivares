@@ -136,7 +136,7 @@ describe('Overview: Account limits', () => {
     expect(limits).toHaveTextContent('34%')
   })
 
-  // Overview's right column is 20rem: on one line the windows took the row and left the
+  // Overview's side column is narrow: on one line the windows took the row and left the
   // tool's name and login no width, so a Claude Code login and a Codex one read as two bare
   // marks. Each row names its tool and login on a line of its own, by its own vendor mark.
   it('names each login by its tool, its own mark and the login, above its windows', async () => {

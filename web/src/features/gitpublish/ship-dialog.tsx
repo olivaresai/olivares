@@ -11,7 +11,7 @@
 // ⛔ ONE DECISION, ONE OPERATION ID. The id is minted when the dialog opens and again when the
 //    words change, so shipping again with the same words replays what already landed and, after
 //    a second person approved the push, goes on from there.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RunShipPreviewDTO } from '@/lib/api/sessions/types'
@@ -70,6 +71,7 @@ export function ShipDialog({
   const { t } = useTranslation('gitpublish')
   const kept = useKeptForm(`ship:${sessionRun}`)
   const { activeTenant } = useAuth()
+  const queryClient = useQueryClient()
   const [title, setTitle] = useState(initialTitle)
   const [message, setMessage] = useState('')
   const [body, setBody] = useState('')
@@ -106,10 +108,6 @@ export function ShipDialog({
         },
         { tenant: activeTenant },
       ),
-    invalidateKeys: () => [
-      gitpublishKeys.intents(activeTenant, target.id),
-      agentOpsKeys.runShip(activeTenant, sessionRun),
-    ],
     // A toast holds a string, so it carries no branch: the dialog beside it names the branch.
     successMessage: (r) =>
       r.state === 'shipped'
@@ -123,6 +121,15 @@ export function ShipDialog({
     onDone: (r) => {
       if (r.state === 'shipped') kept.forget()
       setResult(r)
+      // Read again after the answer is on screen: `invalidateKeys` would hold it back until
+      // the engine has read the folder, which takes as long as the folder is big.
+      void queryClient.invalidateQueries({
+        queryKey: gitpublishKeys.intents(activeTenant, target.id),
+      })
+      // What it listed is committed now, so it is read as if for the first time.
+      void queryClient.resetQueries({
+        queryKey: agentOpsKeys.runShip(activeTenant, sessionRun),
+      })
     },
     // Refusals are said here with their code; the hook still owns the step-up ceremony.
     onError: () => true,
@@ -232,6 +239,10 @@ export function ShipDialog({
           />
         ) : null}
 
+        {/* A button's new words are not announced by themselves. */}
+        <p aria-live="polite" className="sr-only">
+          {request.isPending ? t('ship.shipping') : null}
+        </p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} offlineOk>
             {t('actions.close')}
@@ -243,9 +254,12 @@ export function ShipDialog({
               variant="primary"
               disabled={!valid || request.isPending}
             >
-              {result && result.state !== 'shipped'
-                ? t('ship.again')
-                : t('ship.submit')}
+              {request.isPending ? <Spinner size="sm" aria-hidden /> : null}
+              {request.isPending
+                ? t('ship.shipping')
+                : result
+                  ? t('ship.again')
+                  : t('ship.submit')}
             </Button>
           ) : null}
         </DialogFooter>

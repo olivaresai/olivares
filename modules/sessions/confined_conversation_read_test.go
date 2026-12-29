@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -406,6 +407,34 @@ func TestConfinedEditorReadsAllFiveRunEndpointsAndLiveRing(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "could not be read") {
 		t.Errorf("an answered read warned: %s", &log)
+	}
+
+	// A switch of the run is held by that same budget, which it reads for them too.
+	spend := func(microUSD int64) {
+		t.Helper()
+		if err := f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+			runs, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			recs, _, err := runs.List(ctx, model.Query{Limit: 1, Filters: []model.Filter{{Column: colRunRef, Op: model.OpEq, Value: liveRef}}})
+			if err != nil || len(recs) != 1 {
+				return fmt.Errorf("the live run: %d rows, %w", len(recs), err)
+			}
+			recs[0][colRunCostMicroUSD] = microUSD
+			_, err = runs.Update(ctx, recs[0])
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for spent, over := range map[int64]bool{1_200: false, 7_000_000: true} {
+		spend(spent)
+		sw := f.doJSON(http.MethodPost, "/v1/m/sessions/runs/"+liveRef+"/switch", editorA, map[string]any{"model": "opus", "dry_run": true}, hdr)
+		// Under the budget another rule may still refuse it: this profile is one person's seat.
+		if sw.code != http.StatusOK || strings.Contains(sw.raw, "session budget limit reached") != over || strings.Contains(sw.raw, "could not be read") {
+			t.Errorf("confined editor's switch after %d spent of 7000000 = %d %s, want refused by the budget: %v", spent, sw.code, sw.raw, over)
+		}
 	}
 
 	// GET /activity falls back to lr.ring and reports transcript=read + model + context tokens.

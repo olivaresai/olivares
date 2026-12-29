@@ -457,8 +457,10 @@ porque entonces dos servidores trabajarían con los mismos archivos.
 
 Si `olivares status` dice que este servidor no puede bloquear el directorio de datos, el almacenamiento devuelve un error o
 el archivo de bloqueo pertenece a un usuario distinto del que usa el servidor. El registro del servidor da el motivo. No se
-inicia ninguna sesión hasta que el servidor pueda bloquearlo. Si el almacenamiento NFS no responde en absoluto, el servidor
-lo espera: no se inicia ninguna sesión y `olivares status` no da el motivo.
+inicia ninguna sesión hasta que el servidor pueda bloquearlo.
+
+Si indica que el almacenamiento del directorio de datos no responde, asegúrate de que el servidor de almacenamiento está
+encendido y de que el nuevo líder llega a él. En ese caso no hay ningún bloqueo que borrar.
 
 Si tus servidores tienen licencia y no comparten identidad, el servidor en el que la activaste la renueva para todos. Si
 ese servidor se ha perdido para siempre, ejecuta `sudo olivares activate --transfer` en otro antes de dos días.

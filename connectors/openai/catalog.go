@@ -104,9 +104,9 @@ var openAIFamilies = []family{
 	{
 		prefix: "gpt-5.6-terra",
 		pricing: modelprovider.ModelPricing{
-			InputPerMTokUSD: 2.50, OutputPerMTokUSD: 15.00,
-			CacheWritePerMTokUSD: 3.125, CacheReadPerMTokUSD: 0.25,
-			Currency: "USD", AsOf: "2026-07-15", Source: modelprovider.PricingList,
+			InputPerMTokUSD: 2.00, OutputPerMTokUSD: 12.00,
+			CacheWritePerMTokUSD: 2.50, CacheReadPerMTokUSD: 0.20,
+			Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
 		},
 		capabilities: openAIStackCapabilities,
 		context:      1050000,
@@ -115,9 +115,9 @@ var openAIFamilies = []family{
 	{
 		prefix: "gpt-5.6-luna",
 		pricing: modelprovider.ModelPricing{
-			InputPerMTokUSD: 1.00, OutputPerMTokUSD: 6.00,
-			CacheWritePerMTokUSD: 1.25, CacheReadPerMTokUSD: 0.10,
-			Currency: "USD", AsOf: "2026-07-15", Source: modelprovider.PricingList,
+			InputPerMTokUSD: 0.20, OutputPerMTokUSD: 1.20,
+			CacheWritePerMTokUSD: 0.25, CacheReadPerMTokUSD: 0.02,
+			Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
 		},
 		capabilities: openAIStackCapabilities,
 		context:      1050000,

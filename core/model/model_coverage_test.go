@@ -112,7 +112,7 @@ func TestTimestampAndRefusalDay(t *testing.T) {
 func TestOpAndSQLKindValidation(t *testing.T) {
 	validOps := []model.Op{
 		model.OpEq, model.OpNe, model.OpLt, model.OpLte, model.OpGt, model.OpGte,
-		model.OpLike, model.OpIn, model.OpEqOrUnset, model.OpUnsetOrGt,
+		model.OpLike, model.OpLikeFold, model.OpIn, model.OpEqOrUnset, model.OpUnsetOrGt,
 		model.OpIsNull, model.OpNotNull,
 	}
 	for _, op := range validOps {

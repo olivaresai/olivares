@@ -450,7 +450,8 @@ export function FileViewer({
       onMoved(moveTo.trim())
     },
     onError: (err) => {
-      // The target appeared after the check: the engine refuses to replace it.
+      // Something stands there all the same (it came after the check, or is a link that leads
+      // nowhere): the move takes a free name only, so the engine refused it.
       if (err instanceof ApiError && err.status === 409) {
         setMoveTaken(moveTo.trim())
         return void moveField.current?.focus()

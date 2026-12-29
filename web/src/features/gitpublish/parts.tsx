@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStepUpSatisfied } from '@/features/identity/assurance'
+import { useAuth } from '@/lib/auth/context'
 import { usePermissionWords } from '@/lib/auth/permission-words'
 import { cn } from '@/lib/utils'
 import {
@@ -28,22 +29,31 @@ export function IntentStateBadge({ state }: { state: IntentState }) {
 
 /** The authority the engine mounts an action with, stated before the operator acts. An
  * AAL3 route floor is the administrative step-up, which the deployment's policy decides
- * (off by default), so the extra check is named only when this session does not meet it. */
+ * (off by default), so the extra check is named only when this session does not meet it.
+ * Beside the act itself it is said only while something is missing: a person who has the
+ * access reads «Requires write access» as the reason why the button does not answer. */
 export function AuthorityNote({
   action,
+  always = false,
   className,
 }: {
   action: GovernedAction
+  /** The list of what each action requires, which says it to everybody. */
+  always?: boolean
   className?: string
 }) {
   const { t } = useTranslation('gitpublish')
+  const { can } = useAuth()
   const stepUpSatisfied = useStepUpSatisfied()
   const permissionWords = usePermissionWords()
   const { permission, aal3 } = actionAuthority(action)
   const access = permissionWords(permission)
+  const stepUpMissing = aal3 && !stepUpSatisfied
+  if (!always && can(actionAuthority(action).permission) && !stepUpMissing)
+    return null
   return (
     <p className={cn('text-caption text-muted-foreground', className)}>
-      {aal3 && !stepUpSatisfied
+      {stepUpMissing
         ? t('authority.requiresStepUp', { permission: access })
         : t('authority.requires', { permission: access })}
     </p>

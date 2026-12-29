@@ -35,7 +35,7 @@ lanzamiento.
 <!-- permission-table:start -->
 | Permiso | Qué hace | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **Solo lectura**<br>`read-only` | Lee y planifica. Se rechaza cualquier cambio. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **Solo lectura**<br>`read-only` | Lee y planifica. Se rechaza cualquier cambio. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **Supervisado**<br>`supervised` | Pregunta antes de cada acción que no sea una lectura. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Aceptar ediciones automáticamente**<br>`auto-accept-edits` | Lee y edita archivos sin preguntar. Todo lo demás pregunta. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Editar archivos y ejecutar comandos** (predeterminado)<br>`edits-and-commands` | Lee, edita archivos y ejecuta comandos sin preguntar. Se rechazan las demás herramientas. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -65,3 +65,6 @@ lanzamiento.
 - **El sandbox de Codex** es el que muestra la tabla en un host donde Codex puede ejecutarlo. En un
   host donde no puede, Olivares AI confina la sesión por sí mismo e inicia Codex sin su propio
   sandbox; la tabla no lo muestra.
+- **Antigravity** no tiene un modo propio de solo lectura, así que su celda dice `mode default` también
+  en Solo lectura. Olivares AI rechaza los cambios que pide, y la sesión no puede escribir en su
+  carpeta.

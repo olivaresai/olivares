@@ -511,7 +511,7 @@ func TestWorktreeSetupLedgerWriteFailureStopsTheStart(t *testing.T) {
 	data := h.m.Data
 	standby := &standbyRuntimeData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = standby }
-	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
+	t.Cleanup(func() { restoreRunStore(h.m, data) })
 
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	if err == nil {
@@ -534,7 +534,7 @@ func TestWorktreeSetupFailureLedgerWriteFailureIsNotLost(t *testing.T) {
 	data := h.m.Data
 	standby := &standbyRuntimeData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = standby }
-	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
+	t.Cleanup(func() { restoreRunStore(h.m, data) })
 
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusBadGateway, "could not be recorded")
@@ -558,7 +558,7 @@ func TestWorktreeSetupCleanupFlagSurvivesEventWriteFailure(t *testing.T) {
 	data := h.m.Data
 	wrapped := &failOnceData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = wrapped }
-	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
+	t.Cleanup(func() { restoreRunStore(h.m, data) })
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusBadGateway, "could not be recorded")
 	runRef := filepath.Base(runner.setupLaunches()[0].spec.Dir)
@@ -1108,7 +1108,7 @@ func TestWorktreeSetupCancelAfterSuccessPreventsSessionLaunch(t *testing.T) {
 	data := h.m.Data
 	wrapped := &cancelAfterWriteData{inner: data, cancel: cancel}
 	h.m.Data = wrapped
-	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
+	t.Cleanup(func() { restoreRunStore(h.m, data) })
 	_, err := createProfiledTestRun(t, h.m, requestCtx, h.tenant, h.params(true))
 	t.Logf("store writes=%d, create error=%v", wrapped.writes, err)
 	if err == nil {

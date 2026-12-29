@@ -263,6 +263,8 @@ func RestoreSingleFolderAtomic(c *KeyCipher, work string, tg TreeTarget, ts stri
 		Dest:    stagedDir,
 		Real:    filepath.Join(above.Dests[0].Real, staged),
 		Account: tg.Account,
+		Source:  tg.Source,
+		Final:   tg.Dest,
 	}
 	rep, err := RestoreTree(c, work, stagedTarget)
 	if err != nil {
@@ -334,7 +336,10 @@ func validateSingleFolderStagedTree(stagedDir string) error {
 		if rerr != nil {
 			return rerr
 		}
-		return resolveSymlinkWithinRoot(cleanRoot, rel)
+		if lerr := resolveSymlinkWithinRoot(cleanRoot, rel); lerr != nil {
+			return fmt.Errorf("%w; the folder was left as it is: `olivares dr restore-folder` brings back its files without the links, into a new subfolder", lerr)
+		}
+		return nil
 	})
 }
 

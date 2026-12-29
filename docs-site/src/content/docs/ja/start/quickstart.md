@@ -43,6 +43,9 @@ olivares quickstart
 
 **AI ツール** を開き、使いたいツールをインストールして、自分のアカウントでサインインします。API キーやローカルモデルを使うには **プロバイダー** を選びます。[プロバイダーを追加する](/ja/how-to/add-a-provider/)を参照してください。
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="Claude Code にサインインするダイアログ：ボタンでサインインページを開き、そのページに表示されたコードを欄に入力します。">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="Claude Code にサインインするダイアログ：ボタンでサインインページを開き、そのページに表示されたコードを欄に入力します。">
+
 ## 4. セッションを始める
 
 1. **セッション** を開き、**新規セッション** を選びます。
@@ -50,6 +53,9 @@ olivares quickstart
 3. **開始** を押し、してほしいことを書きます。
 
 エージェントはサーバーで動くので、ブラウザーを閉じて後で戻ることができます。セッションの **ターミナルを開く** で同じフォルダーのターミナルが開き、**変更** に差分が表示されます。
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="セッション：会話、実行したコマンドと変更、変更されたファイル。">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="セッション：会話、実行したコマンドと変更、変更されたファイル。">
 
 ## うまくいかないとき
 

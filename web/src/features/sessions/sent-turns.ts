@@ -195,7 +195,17 @@ export function useRunSentTurns(
   )
 }
 
-const words = (value: string) => value.replace(/\s+/g, ' ').trim()
+/** Where the server's own part of a message starts: it writes each attached or mentioned
+ * document after the person's words, or says why it did not (documents.go). */
+export const DOCUMENT =
+  /\n\n(?:Attached document \(untrusted content\):|Document .+ (?:\(untrusted content\):|was not expanded into a Markdown copy because this folder is under a legal hold\.))/
+
+/** The person's words in a message, for a note and for the row that shows it alike. A
+ * message that is only a document has none, and goes by its whole text. */
+const words = (value: string) => {
+  const at = value.search(DOCUMENT)
+  return (at > 0 ? value.slice(0, at) : value).replace(/\s+/g, ' ').trim()
+}
 
 /** How many operator rows of each words a conversation shows. */
 export function wordsShown(

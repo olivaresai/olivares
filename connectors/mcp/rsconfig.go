@@ -419,6 +419,9 @@ func NewResourceServer(cfg ResourceServerConfig) (*ResourceServer, error) {
 		coazEvaluator:        cfg.COAZEvaluator,       // nil OK: no COAZ evaluation
 		renderLive:           cfg.RenderInspectorSource,
 	}
+	if ep, ok := cfg.PinVerifier.(ToolPinEpochProvider); ok && ep != nil {
+		rs.observedGen = ep.PinReloadGeneration()
+	}
 	if rs.gate == nil {
 		rs.gate = denyApprovalGate{}
 	}

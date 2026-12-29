@@ -163,8 +163,8 @@ func TestHelpersAndLiveConfigValidationP37(t *testing.T) {
 	if got := extractACL(map[string]any{"g": "a"}, ""); got != nil {
 		t.Errorf("extractACL(empty field) = %v", got)
 	}
-	if got := extractACL(map[string]any{"g": 42}, "g"); got != nil {
-		t.Errorf("extractACL(unsupported type) = %v", got)
+	if got := extractACL(map[string]any{"g": 42}, "g"); len(got) != 1 || got[0] != contentsource.NoReader {
+		t.Errorf("extractACL(unsupported type) = %v, want [%s]", got, contentsource.NoReader)
 	}
 
 	// parseTime valid and invalid.

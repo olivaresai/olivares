@@ -16,7 +16,13 @@ function token(name: string): string | undefined {
   return value || undefined
 }
 
-/** The console's mono face, loaded, so the screen measures its cells with the right glyphs. */
+/** One letter of each part of the mono face (src/styles/fonts.css): Latin, extended Latin and
+ * Cyrillic. */
+const LETTERS = 'a\u0101\u0431'
+
+/** The console's mono face, loaded, so the screen measures its cells with the right glyphs. All
+ * its parts: the canvas keeps the glyph it drew first, so a letter drawn before its part arrived
+ * would stay in the fallback face beside its neighbors. */
 export async function terminalFont(): Promise<string | undefined> {
   // The face is a Tailwind theme value, not a variable on the page: an element wearing it says.
   const probe = document.createElement('span')
@@ -25,16 +31,17 @@ export async function terminalFont(): Promise<string | undefined> {
   const family = getComputedStyle(probe).fontFamily.trim()
   probe.remove()
   if (!family) return undefined
-  await Promise.resolve(document.fonts?.load(`13px ${family}`)).catch(
+  await Promise.resolve(document.fonts?.load(`13px ${family}`, LETTERS)).catch(
     () => undefined, // It is drawn in the fallback face of the same stack.
   )
   return family
 }
 
 export function terminalTheme(): ITheme {
-  // The screen is the frame the drawer sits on (CONCEPT §4.4): a mono surface with no chrome but its
-  // title row, never a well of its own.
-  const background = token('--frame')
+  // The screen reads as the wells do (components/ui/well.tsx): machine text on the same recess,
+  // so an output in the conversation and the shell it could come from are one surface. Its ink is
+  // the page's full one, not the well's quieter one: a selection is drawn at 30 % under it.
+  const background = token('--well')
   const foreground = token('--foreground')
   const muted = token('--muted')
   const dim = token('--muted-foreground')

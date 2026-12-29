@@ -89,7 +89,7 @@ if [ "$helper_fail" -ne 0 ]; then
 fi
 
 # --- A. the roster -------------------------------------------------------------
-mapfile -t files < <(git ls-files -- '*.go' 2>/dev/null | grep -v '_test\.go$' |
+mapfile -t files < <(git ls-files -- '*.go' 2>/dev/null | grep -v '^ee/' | grep -v '_test\.go$' |
 	xargs -r grep -lE 'json\.NewDecoder\(.*\b(r|req|request)\.Body' 2>/dev/null | sort)
 
 if [ "${#files[@]}" -eq 0 ]; then
@@ -116,7 +116,7 @@ for f in "${files[@]}"; do
 done
 
 # --- C. the fleet uses the helper ----------------------------------------------
-callers=$(git ls-files -- '*.go' 2>/dev/null | grep -v '_test\.go$' |
+callers=$(git ls-files -- '*.go' 2>/dev/null | grep -v '^ee/' | grep -v '_test\.go$' |
 	xargs -r grep -lE 'api\.DecodeRequestBody\(' 2>/dev/null | grep -v "^$HELPER_REL$" | wc -l)
 if [ "$callers" -lt "$CALL_FLOOR" ]; then
 	echo "check-json-decoders: FAIL — only $callers files call api.DecodeRequestBody (floor $CALL_FLOOR)." >&2

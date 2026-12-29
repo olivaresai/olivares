@@ -326,9 +326,10 @@ func TestASessionStartsAnotherInADifferentFolderOnlyWhenAPersonApproves(t *testi
 		}
 		r.stop(fresh)
 
-		before = r.approvals()
-		if status, _, raw := r.call(r.h, bearer, scheduleUpdateTool, map[string]any{"scheduled_task_id": id, "enabled": false}); status != http.StatusOK || schedule()["enabled"] != false || r.approvals() != before {
-			t.Fatalf("pausing it = %d %s; want it paused and nobody asked", status, raw)
+		// Pausing it starts nothing in that folder, but it stops what the person had another
+		// session do (TestASessionUsesAnotherSessionsScheduleOnlyWhenAPersonApproves).
+		if _, status, _, raw := r.asked(bearer, scheduleUpdateTool, map[string]any{"scheduled_task_id": id, "enabled": false}, approve); status != http.StatusOK || schedule()["enabled"] != false {
+			t.Fatalf("approved, pausing it = %d %s; want it paused", status, raw)
 		}
 	})
 }

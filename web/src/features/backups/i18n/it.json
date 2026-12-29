@@ -105,6 +105,7 @@
     "keep_last": "Copie minime",
     "lastBackup": "Ultimo backup",
     "lastVerify": "Ultima verifica",
+    "nothingToVerify": "Ancora nulla da verificare. La verifica viene eseguita dopo il primo backup pianificato.",
     "freeSpace": "Spazio libero nella destinazione",
     "notAvailable": "Non disponibile",
     "overdue": "Obiettivo di ripristino superato",

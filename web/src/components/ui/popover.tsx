@@ -10,7 +10,7 @@ import { usePortalContainer } from './portal-container'
  * Popover — the anchored floating panel over Radix Popover, for richer transient
  * content than a tooltip (forms, filters, detail). As direction A2 draws an overlay: the
  * highest surface (`bg-raised`), the pop shadow with a hairline inside it and no outline,
- * `rounded-card`; default `w-72`. Subtle fade keyed off data-state. Radix supplies positioning, focus management, outside-click and ARIA.
+ * `rounded-tile`; default `w-72`. Subtle fade keyed off data-state. Radix supplies positioning, focus management, outside-click and ARIA.
  */
 
 export const Popover = PopoverPrimitive.Root
@@ -35,7 +35,7 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-50 w-72 rounded-card border-0 bg-raised shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
+          'z-50 w-72 rounded-tile border-0 bg-raised shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
           !flush && 'p-3',
           'text-body text-foreground outline-none',
           'transition-opacity duration-[var(--duration-panel)] ease-out',

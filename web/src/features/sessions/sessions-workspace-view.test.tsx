@@ -4,6 +4,7 @@
 import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import type { ComponentProps } from 'react'
 import { http } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
@@ -155,6 +156,7 @@ vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
     listProfiles: vi.fn(),
     listWorkspaces: vi.fn(),
     createRun: vi.fn(),
+    resume: vi.fn(),
   },
 }))
 
@@ -322,6 +324,45 @@ beforeEach(() => {
   })
 })
 
+describe('SessionsWorkspaceView — a session that sleeps', () => {
+  const asleep = {
+    ...launchedRun,
+    state: 'stopped',
+    reason: 'idle_policy',
+    hibernated: true,
+  } as RunDTO
+  beforeEach(() => {
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [asleep],
+      has_more: false,
+    })
+    vi.mocked(agentOpsApi.resume).mockResolvedValue(launchedRun)
+  })
+
+  it('says so in its row, and wakes from it without opening it', async () => {
+    perms.add('sessions:run:write')
+    const user = userEvent.setup()
+    renderView()
+    const row = await rowFor('nightly-indexer')
+    expect(within(row).getByText('Asleep')).toBeInTheDocument()
+    expect(row.textContent).not.toMatch(/Stopped|hibernat/i)
+    await user.click(await within(row).findByRole('button', { name: 'Wake' }))
+    expect(agentOpsApi.resume).toHaveBeenCalledWith('run-1', undefined, {
+      tenant: 't1',
+    })
+    expect(
+      new URLSearchParams(fakeRouter.searchStr()).get('session'),
+    ).toBeNull()
+  })
+
+  it('offers it to nobody who may not start it again', async () => {
+    renderView()
+    const row = await rowFor('nightly-indexer')
+    expect(within(row).getByText('Asleep')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Wake' })).toBeNull()
+  })
+})
+
 describe('SessionsWorkspaceView — one destination, both origins', () => {
   it('offers a passkey after password sign-in only when step-up policy is enabled, and suppresses it under StepUpNone', async () => {
     signIn.methods = ['pwd']
@@ -411,43 +452,86 @@ describe('SessionsWorkspaceView — one destination, both origins', () => {
     expect(clipped).toHaveAttribute('title')
   })
 
-  // ⛔ FIXED LAYOUT DIVIDES WHAT NOBODY CLAIMS — AND CLAIMS ONLY FIT WHERE THERE IS
-  //    ROOM. The table is `table-fixed` so the last column can give way, and under that
-  //    algorithm a column with no declared width shares the table equally with the other
-  //    nine: the session name, the widest fact on the row, was given the width of a
-  //    two-badge state cell. Three columns claim their own — but the three claims add up
-  //    to more than a phone's whole region, where they would leave the other seven
-  //    nothing and push the table into its horizontal scroll, so below the shell's
-  //    breakpoint no column claims anything and the ten share the region again.
-  //    jsdom lays nothing out: this holds the declaration at both widths and no more.
-  it('the three columns declare their own width from the desktop breakpoint up', async () => {
+  // FIXED LAYOUT DIVIDES WHAT NOBODY CLAIMS, and paints a cell that does not fit its share over
+  // the next one: at 1440 px seven columns shared 548 px, «Managed by Olivares» covered the state
+  // and the model ran into the tokens. So every column claims its own width, the session's name
+  // the most, and the sum fits a laptop's region (1136 px) without the two columns that wait for
+  // a wide screen. On a phone the claims do not fit, so none is made there.
+  // jsdom lays nothing out: this holds the declaration at both widths and no more.
+  it('every column declares its own width from the desktop breakpoint up, and the sum fits a laptop', async () => {
     stubViewportWidth(1440)
     perms.add('sessions:account:read')
     renderView()
     await rowFor('nightly-indexer')
-    const head = (name: RegExp) =>
-      screen.getByRole('columnheader', { name }) as HTMLElement
-    const session = head(/^session$/i)
-    const state = head(/^state$/i)
-    const lastSeen = head(/^last seen$/i)
-    for (const column of [session, state, lastSeen]) {
-      expect(column.style.width).not.toBe('')
-    }
-    // Three declarations, not one repeated: the name column is the widest of them.
-    expect(parseInt(session.style.width, 10)).toBeGreaterThan(
-      parseInt(state.style.width, 10),
+    const heads = screen.getAllByRole('columnheader')
+    const widths = heads.map((h) => parseInt(h.style.width, 10))
+    for (const width of widths) expect(width).toBeGreaterThan(0)
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(
+      1136,
     )
-    expect(parseInt(session.style.width, 10)).toBeGreaterThan(
-      parseInt(lastSeen.style.width, 10),
-    )
-    // A column with no width of its own keeps the shared one.
-    expect(head(/^cost$/i).style.width).toBe('')
+    const session = screen.getByRole('columnheader', { name: /^session$/i })
+    expect(parseInt(session.style.width, 10)).toBe(Math.max(...widths))
+    // Instance and Current action wait for a wide screen.
+    expect(
+      screen.queryByRole('columnheader', { name: /^instance$/i }),
+    ).toBeNull()
+    expect(
+      screen.queryByRole('columnheader', { name: /^current action$/i }),
+    ).toBeNull()
     // And the cap that fixed layout never applied is gone from header and cell.
-    expect(lastSeen.className).not.toContain('max-w-')
-    expect(document.querySelectorAll('[class*="max-w-[8rem]"]')).toHaveLength(0)
+    expect(document.querySelectorAll('[class*="max-w-[8rem"]')).toHaveLength(0)
   })
 
-  it('at phone width no column claims a width, so the ten share the region', async () => {
+  // jsdom has no fonts, so the header is measured with the advance of Inter at 12 px, rounded up:
+  // a narrow character, any other letter, a Japanese, Korean or Chinese one.
+  it.each(['en', 'de', 'es', 'fr', 'it', 'ja', 'ko', 'pt', 'ru', 'uk', 'zh'])(
+    'every header fits its column in %s',
+    async (language) => {
+      const SORT_ICON = 16
+      const need = (text: string) =>
+        [...text].reduce(
+          (sum, c) =>
+            sum +
+            (/[ .,/()iljtfr]/.test(c)
+              ? 4
+              : /[\u3000-\uffef]/.test(c)
+                ? 12
+                : 7.4),
+          SORT_ICON,
+        )
+      await i18n.changeLanguage(language)
+      try {
+        stubViewportWidth(1440)
+        perms.add('sessions:account:read')
+        fakeRouter.reset('/sessions?tab=table')
+        renderView()
+        await rowFor('nightly-indexer')
+        const tooWide = screen
+          .getAllByRole('columnheader')
+          .map((head) => {
+            const sides = head.className.includes('pl-2') ? 24 : 16
+            return {
+              text: head.textContent ?? '',
+              room: parseInt(head.style.width, 10) - sides,
+            }
+          })
+          .filter(({ text, room }) => need(text) > room)
+        expect(tooWide).toEqual([])
+      } finally {
+        await i18n.changeLanguage('en')
+      }
+    },
+  )
+
+  it('a wide screen shows the instance and the current action too', async () => {
+    stubViewportWidth(1920)
+    renderView()
+    await rowFor('nightly-indexer')
+    for (const name of [/^instance$/i, /^current action$/i])
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+  })
+
+  it('at phone width no column claims a width, so the columns share the region', async () => {
     stubViewportWidth(390)
     perms.add('sessions:account:read')
     renderView()
@@ -882,13 +966,15 @@ describe('SessionsWorkspaceView — two homes, one provider session id', () => {
     expect(screen.getAllByRole('row')).toHaveLength(3) // header + 2 sessions
     expect(within(a).queryByText('ppf_a')).toBeNull()
     expect(within(b).queryByText('ppf_b')).toBeNull()
-    expect(within(a).getByText('Managed by Olivares')).toBeInTheDocument()
+    // Olivares launched it, said once: by the origin, not by a chip beside the instance too.
     expect(within(a).getByText('Launched')).toBeInTheDocument()
+    expect(within(a).queryByText('Managed by Olivares')).toBeNull()
     expect(within(b).getByText('$0.001')).toBeInTheDocument()
     expect(within(a).getByText('$0.042')).toBeInTheDocument()
   })
 
   it('paints zero table cells that start with a raw ppf_ or sess- identifier', async () => {
+    stubViewportWidth(1920) // The account is in the Instance column, which waits for a wide screen.
     perms.add('sessions:profile:read')
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [managedA, managedB],
@@ -1387,13 +1473,13 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     screen.findByRole('textbox', { name: 'First message (optional)' })
 
   // V14: an empty list is a state, as the concept draws it: a heading, one sentence
-  // and one New session pill. The composer comes when the person asks for it.
+  // and one New session button. The composer comes when the person asks for it.
   const emptyState = async () => {
     const title = await screen.findByText('No sessions yet')
     return title.closest('[data-slot="empty-state"]') as HTMLElement
   }
 
-  it('an empty list is a state: its heading, one sentence and one New session pill', async () => {
+  it('an empty list is a state: its heading, one sentence and one New session button', async () => {
     renderEmpty()
     const state = await emptyState()
     // Its name is the heading of the region it fills, one level under the page's
@@ -1407,7 +1493,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     ).toBeInTheDocument()
     // As the capture X-state-empty-sessions draws it: the Olivares AI mark above the
     // heading, never a generic glyph, and the capture's own sentence.
-    // The tile's mark is the first drawing of the state; the pill's plus comes after it.
+    // The tile's mark is the first drawing of the state; the button's plus comes after it.
     expect(state.querySelector('svg')).toHaveAttribute(
       'data-slot',
       'brand-mark',
@@ -1418,8 +1504,8 @@ describe('SessionsWorkspaceView — an empty estate', () => {
         'A session runs Claude Code, Codex or another tool in one of your folders. Start with a message.',
       ),
     ).toBeInTheDocument()
-    const pill = within(state).getByRole('button', { name: 'New session' })
-    expect(pill.className).toMatch(/rounded-full/)
+    const start = within(state).getByRole('button', { name: 'New session' })
+    expect(start).toHaveClass('bg-accent', 'rounded-ctl')
     // What a new server still needs is said here, before New session is asked for.
     expect(
       await screen.findByRole('list', { name: 'Before the first session' }),
@@ -1470,7 +1556,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     posture.mockRestore()
   })
 
-  it('the pill brings the start composer forward, and the list header carries New session then', async () => {
+  it('its New session brings the start composer forward, and the list header carries New session then', async () => {
     const user = userEvent.setup()
     renderEmpty()
     const state = await emptyState()
@@ -1516,7 +1602,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
       })
       expect(await composer()).toBeVisible()
       // V14: once the composer is in front, the list header carries the one
-      // New session (the empty state's pill is gone with the state).
+      // New session (the empty state's own is gone with the state).
       expect(
         screen.getAllByRole('button', { name: 'New session' }),
       ).toHaveLength(1)
@@ -1826,7 +1912,11 @@ describe('SessionsWorkspaceView — the strip says what today cost', () => {
     // Money is told where the Usage page opens (features/usage): a tree
     // without that page tells this person who works and no cost, as it tells a member.
     if (HOLDS_EDITION_FOLDERS) {
-      expect(strip).toHaveTextContent('2 working · $1.61 today')
+      expect(
+        within(strip)
+          .getAllByRole('link')
+          .map((a) => a.textContent),
+      ).toEqual(['2 working', '$1.61 today'])
     } else {
       expect(strip).toHaveTextContent('2 working')
       expect(strip).not.toHaveTextContent('$')

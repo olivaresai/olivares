@@ -157,7 +157,6 @@ export function SessionDefaultsSettings() {
               description={t('newSessions.automatic')}
               changed={!!value}
               onReset={() => save({ [field]: '' })}
-              resetLabel={t('newSessions.reset', { name })}
               control={
                 <Select
                   value={value || AUTOMATIC}
@@ -236,7 +235,6 @@ export function SessionStartDefaults() {
         description={t(`firstHour:permissionSummary.${chosen}`)}
         changed={chosen !== DEFAULT_PERMISSION}
         onReset={() => savePermission('')}
-        resetLabel={t('settings:newSessions.reset', { name: permissionName })}
         control={
           <Select
             value={chosen}

@@ -79,6 +79,7 @@ pr_ci=.github/workflows/pr-ci.yml
 cache_action=.github/actions/olivares-tool-cache/action.yml
 no_ports=deploy/compose/docker-compose.ready-no-ports.ci.yml
 compose=deploy/compose/docker-compose.yml
+upgrade_doc=docs/UPGRADE-AND-ROLLBACK.md
 proxy=deploy/compose/docker-compose.proxy.yml
 agentops=deploy/compose/docker-compose.agentops.yml
 postgres=deploy/compose/docker-compose.postgres.yml
@@ -100,7 +101,8 @@ view() (
 			if [[ "$skip" -eq 0 ]]; then ln -s "$entry" "$dest/$rel/$name"; fi
 		done
 	}
-	link_except . .github deploy packaging
+	link_except . .github deploy packaging docs INSTALL.md
+	link_except docs UPGRADE-AND-ROLLBACK.md
 	link_except .github workflows actions
 	link_except .github/workflows compose-ready.yml pr-ci.yml
 	link_except .github/actions olivares-tool-cache
@@ -120,7 +122,9 @@ view() (
 	cp "$root/$standby" "$dest/$standby"
 	cp "$root/$compose_readme" "$dest/$compose_readme"
 	cp "$root/packaging/container/Dockerfile.release" "$dest/packaging/container/Dockerfile.release"
-	# The session profiles are copies too: a mutant must not write through a link.
+	# The documents and the session profiles are copies too: a mutant must not write through a link.
+	cp "$root/INSTALL.md" "$dest/INSTALL.md"
+	cp "$root/$upgrade_doc" "$dest/$upgrade_doc"
 	cp -R "$root/deploy/seccomp" "$root/deploy/apparmor" "$dest/deploy/"
 )
 anchor() {
@@ -369,6 +373,26 @@ wiring 29j2 compose-proc-covered-again 1 'must start the engine with security_op
 	sed -e '/^      - systempaths=unconfined$/d'
 wiring 29j3 apparmor-masked-path-readable 1 'must refuse /proc/keys' "$apparmor" \
 	sed -e '/^  deny @{PROC}\/keys rwklx,$/d'
+# The documented `docker run -d` commands keep the sessions' network and, in an upgrade, the ports and the address
+# of the installation; the documented PostgreSQL roles are the ones the first start needs.
+anchor "$upgrade_doc" 1 ' --device /dev/net/tun \\$'
+anchor "$upgrade_doc" 1 ' -p 8443:8443 -p 8444:8444 \\$'
+anchor INSTALL.md 1 '^  --admin-role olivares_admin '
+wiring 29j4 upgrade-run-without-tun 1 'without --device /dev/net/tun leaves the sessions without a network' "$upgrade_doc" \
+	sed -e 's| --device /dev/net/tun \\$| \\|'
+wiring 29j5 upgrade-run-loopback-only 1 'the upgrade must start the container with the ports' "$upgrade_doc" \
+	sed -e 's| -p 8443:8443 -p 8444:8444 \\$| -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \\|'
+wiring 29j6 install-postgres-without-admin-role 1 'must create the admin role, or the first start stops' INSTALL.md \
+	sed -e '/^  --admin-role olivares_admin /d'
+
+# The default database image is named by digest, on major 16 and Alpine.
+anchor "$postgres" 1 '^    image: \$\{OLIVARES_POSTGRES_IMAGE:-postgres:16-alpine@sha256:[0-9a-f]{64}\}$'
+wiring 29j7 postgres-image-by-tag 1 'default image must be postgres:16-alpine with its digest' "$postgres" \
+	sed -E -e '/^    image: /s/@sha256:[0-9a-f]{64}//'
+wiring 29j8 postgres-image-other-major 1 'default image must be postgres:16-alpine with its digest' "$postgres" \
+	sed -E -e '/^    image: /s/postgres:16-/postgres:17-/'
+wiring 29j9 postgres-image-not-alpine 1 'default image must be postgres:16-alpine with its digest' "$postgres" \
+	sed -E -e '/^    image: /s/16-alpine/16-bookworm/'
 
 # The standby is a second Postgres engine on the leader's database: without the leader's admin
 # pool it exits at boot and never answers /readyz (the cause of the red negative step on 0.1,
@@ -441,7 +465,7 @@ def stack(leg, volumes, services):
     project = f"olivares-ready-{owner}-{leg}"
     return {
         "name": project,
-        "services": {name: {"image": "postgres:16-alpine" if name == "postgres" else image} for name in services},
+        "services": {name: {"image": f"postgres:16-alpine@sha256:{'0' * 64}" if name == "postgres" else image} for name in services},
         "networks": {"default": {"name": f"{project}_default"}},
         "volumes": {volume: {"name": f"{project}_{volume}"} for volume in volumes},
     }

@@ -94,7 +94,7 @@ function tile(over: Partial<LiveDTO>) {
   renderIntel(
     <RunningTiles
       sessions={sessions}
-      title="Running"
+      title="At work now"
       openAll={false}
       costs={false}
     />,
@@ -102,7 +102,7 @@ function tile(over: Partial<LiveDTO>) {
   return screen.getByTestId('home-running-tile')
 }
 
-describe('the words of a Running tile (#4936 V25)', () => {
+describe('the words of a session at work', () => {
   it('tell the session’s last message in two lines at most, not its summary', () => {
     const t = tile({ last_message: WORDS, summary: FINDING })
     const words = within(t).getByTestId('home-running-words')
@@ -152,5 +152,65 @@ describe('the words of a Running tile (#4936 V25)', () => {
   it('are none when the engine sent no message, summary or goal', () => {
     const t = tile({})
     expect(within(t).queryByTestId('home-running-words')).toBeNull()
+  })
+})
+
+// A session another person launched shows its tool, its places and its state, and nothing
+// taken from what was said in it.
+describe('another person’s session at work', () => {
+  const theirs = (over: Partial<RunDTO> = {}) =>
+    run({
+      name: undefined,
+      title: 'Rework the salary table',
+      reads_conversation: false,
+      acts_for: { kind: 'user', user_id: 'u-marc', name: 'Marc Vidal' },
+      reaches: {
+        folders: [
+          { path: '/home/ada/shop', access: 'write' },
+          { path: '/srv/work/invoices', access: 'read' },
+        ],
+        hosts: ['registry.npmjs.org', 'api.example.com'],
+      },
+      ...over,
+    })
+  const show = (one: RunDTO, over: Partial<LiveDTO> = {}) => {
+    renderIntel(
+      <RunningTiles
+        sessions={mergeSessions([live(over)], [one])}
+        title="At work now"
+        openAll={false}
+        costs={false}
+      />,
+    )
+    return screen.getByTestId('home-running-tile')
+  }
+
+  it('says where it reaches, by name, and never what was said in it', () => {
+    const t = show(theirs(), {
+      last_message: 'I moved the salary column.',
+      summary: 'Salary table reworked',
+      goal: 'Rework the salary table',
+    })
+    expect(within(t).queryByTestId('home-running-words')).toBeNull()
+    for (const said of [/salary/i, /reworked/i])
+      expect(document.body.innerHTML).not.toMatch(said)
+    const places = within(t).getByTestId('home-running-places')
+    expect(places).toHaveTextContent('shop')
+    expect(places).toHaveTextContent('invoices')
+    expect(places).toHaveTextContent('registry.npmjs.org')
+    // Three places by name, the rest as a count.
+    expect(places).not.toHaveTextContent('api.example.com')
+    expect(places).toHaveTextContent('+1')
+  })
+
+  it('keeps the name its owner typed for it', () => {
+    expect(show(theirs({ name: 'Month close' }))).toHaveTextContent(
+      'Month close',
+    )
+  })
+
+  it('draws no place where the engine names none', () => {
+    const t = show(theirs({ reaches: undefined }))
+    expect(within(t).queryByTestId('home-running-places')).toBeNull()
   })
 })

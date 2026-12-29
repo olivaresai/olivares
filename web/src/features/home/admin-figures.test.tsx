@@ -8,6 +8,7 @@ import { authApi } from '@/lib/api/endpoints'
 import { consoleApi } from '@/features/console/api'
 import { useModulesStore } from '@/stores/modules'
 import { AdminFigures } from './admin-figures'
+import { LicenseBox } from './license-box'
 import './i18n'
 
 const authState = vi.hoisted(() => ({
@@ -49,65 +50,109 @@ const members = (n: number) =>
 
 const figure = (name: RegExp) => screen.findByRole('link', { name })
 
-describe('Overview: the license and the people, for an administrator', () => {
-  it('names the licensed edition and when it runs out, and opens Settings › Edition', async () => {
+describe('Overview: the license, for an administrator', () => {
+  const box = () => screen.findByRole('region', { name: 'License' })
+
+  it('names the licensed edition, whom it is made out to and when it runs out, and opens Settings › Edition', async () => {
     serverInfo({ status: 'valid', expires_at: inDays(200) })
+    const { container } = renderIntel(<LicenseBox />)
+    const license = await box()
+    expect(license).toHaveTextContent('Olivares AI Business')
+    expect(license).toHaveTextContent('Licensed to Acme')
+    expect(license).toHaveTextContent(/Valid until /)
+    expect(screen.getByRole('link', { name: 'Edition' })).toHaveAttribute(
+      'href',
+      '/settings?section=edition',
+    )
+    // Nothing to do about it: the box keeps the plain line of every other one.
+    expect(license.querySelector('[data-tone]')).toBeNull()
+    expectNoRawI18nKeys(container)
+  })
+
+  it('says a licensed build without a license opens its editions once one is added', async () => {
+    serverInfo({ status: 'none' }, { licensed_edition: 'community' })
+    renderIntel(<LicenseBox />)
+    const license = await box()
+    expect(license).toHaveTextContent('No license')
+    expect(license).toHaveTextContent(
+      'A license opens Olivares AI Engineer or Business: Settings › Edition.',
+    )
+    expect(license).not.toHaveTextContent(/Licensed to/)
+    expect(license.querySelector('[data-tone="warn"]')).not.toBeNull()
+  })
+
+  // Only a license nothing on this server renews (renewed_by file) warns before its end: one
+  // the license service renews has nothing to do and says Valid until.
+  it.each([
+    [
+      'a file about to end',
+      { status: 'valid', expires_at: inDays(10), renewed_by: 'file' },
+      /Expires on /,
+      'warn',
+    ],
+    [
+      'one the service renews',
+      { status: 'valid', expires_at: inDays(10), renewed_by: 'service' },
+      /Valid until /,
+      null,
+    ],
+    [
+      'one in grace',
+      { status: 'grace', expires_at: inDays(-3), grace_until: inDays(4) },
+      /In grace until /,
+      'warn',
+    ],
+    [
+      'one that ended',
+      { status: 'expired', expires_at: inDays(-3) },
+      /Expired on /,
+      'bad',
+    ],
+    ['one that does not verify', { status: 'invalid' }, /Not valid/, 'bad'],
+  ] as const)('says the state of %s', async (_, license, words, tone) => {
+    serverInfo(license)
+    renderIntel(<LicenseBox />)
+    const region = await box()
+    expect(region).toHaveTextContent(words)
+    expect(
+      region.querySelector('[data-slot="card"]')!.getAttribute('data-tone'),
+    ).toBe(tone)
+  })
+
+  it('leaves it unlinked for a tenant administrator, who cannot open Edition', async () => {
+    authState.can = (p) => p === 'tenant:admin'
+    serverInfo({ status: 'valid' })
+    renderIntel(<LicenseBox />)
+    expect(await screen.findByText('Valid')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it.each([
+    ['on a Community build', { edition: 'community' }, (): boolean => true],
+    ['for a person who administers nothing', {}, (): boolean => false],
+  ] as const)('draws nothing %s', async (_, over, can) => {
+    authState.can = can
+    const info = serverInfo({ status: 'none' }, over)
+    const { container } = renderIntel(<LicenseBox />)
+    await waitFor(() => expect(info).toHaveBeenCalled())
+    expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe('Overview: the organization, for an administrator', () => {
+  it('counts its people and opens People, and leaves the license to its own box', async () => {
+    serverInfo({ status: 'valid' })
     members(3)
     const { container } = renderIntel(<AdminFigures />)
     expect(
       await screen.findByRole('heading', { name: 'Your organization' }),
     ).toBeInTheDocument()
-    const license = await figure(
-      /^License\s+Olivares AI Business\s*Valid until /,
-    )
-    expect(license).toHaveAttribute('href', '/settings?section=edition')
     const people = await figure(/^People\s+3\s*Members of this organization$/)
     expect(people).toHaveAttribute('href', '/identity')
+    // What works now and what it cost are the day's sentence.
+    for (const told of [/^License/, /^Sessions/, /^Spend/])
+      expect(screen.queryByRole('link', { name: told })).toBeNull()
     expectNoRawI18nKeys(container)
-  })
-
-  it('says a licensed build without a license opens Business once one is added', async () => {
-    serverInfo({ status: 'none' }, { licensed_edition: 'community' })
-    members(1)
-    renderIntel(<AdminFigures />)
-    await figure(
-      /^License\s+No license\s*A license opens Olivares AI Engineer or Business: Settings › Edition\.$/,
-    )
-  })
-
-  it('warns before the license runs out, and says when it has', async () => {
-    // Only a licence nothing on this server renews (renewed_by file) warns before its end
-    // (8dd7eb8c): one the licence service renews has nothing to do and says Valid until.
-    serverInfo({ status: 'valid', expires_at: inDays(10), renewed_by: 'file' })
-    members(1)
-    const first = renderIntel(<AdminFigures />)
-    expect(
-      await figure(/^License\s+Olivares AI Business\s*Expires on /),
-    ).toBeInTheDocument()
-    first.unmount()
-    vi.restoreAllMocks()
-    serverInfo({
-      status: 'valid',
-      expires_at: inDays(10),
-      renewed_by: 'service',
-    })
-    members(1)
-    const renewed = renderIntel(<AdminFigures />)
-    expect(
-      await figure(/^License\s+Olivares AI Business\s*Valid until /),
-    ).toBeInTheDocument()
-    renewed.unmount()
-    vi.restoreAllMocks()
-    serverInfo({
-      status: 'expired',
-      expires_at: inDays(-3),
-      grace_until: inDays(4),
-    })
-    members(1)
-    renderIntel(<AdminFigures />)
-    expect(
-      await figure(/^License\s+Olivares AI Business\s*Expired on /),
-    ).toBeInTheDocument()
   })
 
   it('shows the people figure loading, and a failed read with Retry', async () => {
@@ -158,78 +203,5 @@ describe('Overview: the license and the people, for an administrator', () => {
     await waitFor(() => expect(info).toHaveBeenCalled())
     expect(container).toBeEmptyDOMElement()
     expect(read).not.toHaveBeenCalled()
-  })
-
-  it('leaves the license unlinked for a tenant administrator, who cannot open Edition', async () => {
-    authState.can = (p) => p === 'tenant:admin'
-    serverInfo({ status: 'valid' })
-    const read = members(2)
-    renderIntel(<AdminFigures />)
-    expect(await screen.findByText('Valid')).toBeInTheDocument()
-    expect(screen.queryByRole('link')).toBeNull()
-    expect(read).not.toHaveBeenCalled()
-  })
-})
-
-// ROW 2.4 (enterprise, the owner's ruling of 2026-11-15): ONE admin Overview holds the
-// license, health, people, sessions, spend and findings. Health and findings come from their
-// own folders (health/overview-figure, security/overview-figure, with their tests); sessions
-// and spend are what the page already holds. A role that may not read one gets no tile.
-describe('Overview: sessions and spend, from what the page already reads', () => {
-  const base = () => {
-    serverInfo({ status: 'valid' })
-    members(1)
-  }
-
-  it('shows the sessions working now and opens Sessions, and the cost of today and opens Usage', async () => {
-    base()
-    renderIntel(
-      <AdminFigures
-        sessions={{ state: 'ready', running: 2 }}
-        spend={{ state: 'ready', costMicroUsd: 1_500_000, path: '/usage' }}
-      />,
-    )
-    const sessions = await figure(/^Sessions\s+2\s*Working now$/)
-    expect(sessions).toHaveAttribute('href', '/sessions')
-    const spend = await figure(/^Spend\s+\$1\.50\s*Spent today by sessions$/)
-    expect(spend).toHaveAttribute('href', '/usage')
-  })
-
-  it('shows both loading, and a failed read as a line, never a figure', async () => {
-    base()
-    const { rerender } = renderIntel(
-      <AdminFigures
-        sessions={{ state: 'loading', running: null }}
-        spend={{ state: 'loading', costMicroUsd: null, path: '/usage' }}
-      />,
-    )
-    await screen.findByRole('heading', { name: 'Your organization' })
-    // Each of the two is loading; the strip's other figures (health, findings, people) may be
-    // too, and are not this case's to count.
-    for (const label of ['Sessions', 'Spend'])
-      expect(
-        screen
-          .getByText(label)
-          .closest('[data-slot="figure"]')!
-          .querySelector('[aria-busy="true"]'),
-      ).not.toBeNull()
-    rerender(
-      <AdminFigures
-        sessions={{ state: 'unavailable', running: null }}
-        spend={{ state: 'unavailable', costMicroUsd: null, path: '/usage' }}
-      />,
-    )
-    expect(
-      await screen.findByText('Sessions could not be read.'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Spend could not be read.')).toBeInTheDocument()
-  })
-
-  it('draws neither tile for a person the page gives no sessions or no Usage', async () => {
-    base()
-    renderIntel(<AdminFigures />)
-    await figure(/^People\s+1\s*Members of this organization$/)
-    expect(screen.queryByRole('link', { name: /^Sessions/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: /^Spend/ })).toBeNull()
   })
 })

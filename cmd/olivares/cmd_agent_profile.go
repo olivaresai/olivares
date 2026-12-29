@@ -61,7 +61,7 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 		name, state, authSource     string
 		providerRef, permissionMode string
 		tools, programs, registries []string
-		egressHosts                 []string
+		egressHosts, devices        []string
 		unbind                      bool
 	)
 	cmd := &cobra.Command{
@@ -77,6 +77,9 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 			"its sessions get (--program and --npm-registry), and the hosts the session\n" +
 			"proxy handles as declared endpoints (--egress-host). A running child keeps what\n" +
 			"its own launch resolved; the change governs the next launch and the next resume.\n\n" +
+			"--device gives those sessions a GPU or accelerator of this server by the name you choose:\n" +
+			"its device nodes for a native session, its container device names for a container one.\n" +
+			"None is given by default, and olivares doctor lists what the server has.\n\n" +
 			"Declared hosts do not limit where a session can go. Your router, firewall and\n" +
 			"DNS do.\n\n" +
 			"Use `agent profile rm` to retire a profile for good.",
@@ -88,6 +91,8 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 			"  olivares agent profile update ppf_01J8ABCDEF --npm-registry \"\"   # withdraw the registries\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --egress-host github.com --egress-host api.github.com\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --egress-host \"\"   # withdraw the hosts\n" +
+			"  olivares agent profile update ppf_01J8ABCDEF --device name=gpu0,node=/dev/nvidia0,node=/dev/nvidiactl,node=/dev/nvidia-uvm,cdi=nvidia.com/gpu=0\n" +
+			"  olivares agent profile update ppf_01J8ABCDEF --device \"\"   # withdraw the devices\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --state disabled\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --unbind-provider",
 		Args: exactRef("profile-ref"),
@@ -141,8 +146,15 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 			if cmd.Flags().Changed("egress-host") {
 				body["session_egress_hosts"] = nonEmpty(egressHosts)
 			}
+			if cmd.Flags().Changed("device") {
+				parsed, perr := parseSessionDeviceFlags(devices)
+				if perr != nil {
+					return perr
+				}
+				body["session_devices"] = parsed
+			}
 			if len(body) == 0 {
-				return sessionCLIUsage("name what to change: --name, --state, --auth-source, --provider, --unbind-provider, --tools, --permission-mode, --program, --npm-registry or --egress-host")
+				return sessionCLIUsage("name what to change: --name, --state, --auth-source, --provider, --unbind-provider, --tools, --permission-mode, --program, --npm-registry, --egress-host or --device")
 			}
 			status, b, err := cfg.do(cmd.Context(), "PATCH", profilesPath+"/"+args[0], body, 200)
 			if err != nil {
@@ -177,6 +189,8 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 		"an npm registry those sessions install from: url=<https URL>[,scope=@name][,secret=env/<vault secret>] (repeatable; --npm-registry \"\" withdraws them all)")
 	cmd.Flags().StringSliceVar(&egressHosts, "egress-host", nil,
 		"a host to declare to the session proxy, such as github.com; it does not limit where those sessions can go (repeatable or comma-separated; --egress-host \"\" withdraws them all; needs tenant administration)")
+	cmd.Flags().StringArrayVar(&devices, "device", nil,
+		"a device allowance those sessions get: name=<name>[,node=/dev/...][,cdi=<vendor/class=device>], node= and cdi= repeatable (repeatable; --device \"\" withdraws them all; needs tenant administration)")
 	_ = cmd.RegisterFlagCompletionFunc("state", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{
 			"active\taccepts launches, resumes and bindings",
@@ -606,6 +620,7 @@ func profilePackagesFields(rec map[string]any) []termrender.Field {
 	if hosts := egressHostsLine(rec); hosts != "" {
 		fields = append(fields, termrender.Field{Key: "egress hosts", Value: hosts})
 	}
+	fields = append(fields, sessionDeviceFields(rec)...)
 	return fields
 }
 

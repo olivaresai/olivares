@@ -33,7 +33,7 @@ description: Разрешения, под которыми может работ
 <!-- permission-table:start -->
 | Разрешение | Что оно делает | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **Только чтение**<br>`read-only` | Читает и планирует. Любое изменение отклоняется. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **Только чтение**<br>`read-only` | Читает и планирует. Любое изменение отклоняется. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **Под контролем**<br>`supervised` | Спрашивает перед каждым действием, которое не является чтением. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Принимать правки автоматически**<br>`auto-accept-edits` | Читает и редактирует файлы без вопросов. Всё остальное спрашивает. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Редактировать файлы и выполнять команды** (по умолчанию)<br>`edits-and-commands` | Читает, редактирует файлы и выполняет команды без вопросов. Остальные инструменты отклоняются. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -62,3 +62,6 @@ description: Разрешения, под которыми может работ
 - **Песочница Codex** — та, которую показывает таблица, на хосте, где Codex может её запустить. На
   хосте, где не может, Olivares AI изолирует сессию сам и запускает Codex без его собственной
   песочницы; таблица этого не показывает.
+- **У Antigravity** нет собственного режима только для чтения, поэтому и в режиме «Только чтение» в его
+  ячейке стоит `mode default`. Olivares AI отклоняет изменения, которые он запрашивает, а сессия не
+  может писать в свою папку.

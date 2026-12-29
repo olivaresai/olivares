@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -60,10 +61,10 @@ func TestAzureAISearchDescriptorAndHelpersCoverage(t *testing.T) {
 		want  string
 	}{
 		{name: "empty field", raw: map[string]any{"sec": "a,b"}, field: "", want: ""},
-		{name: "missing key", raw: map[string]any{}, field: "sec", want: ""},
+		{name: "missing key", raw: map[string]any{}, field: "sec", want: contentsource.NoReader},
 		{name: "string array skips blanks and non-strings", raw: map[string]any{"sec": []any{" g1 ", "", 99, "g2"}}, field: "sec", want: "principal:g1,principal:g2"},
 		{name: "comma string", raw: map[string]any{"sec": " u1 , , u2 "}, field: "sec", want: "principal:u1,principal:u2"},
-		{name: "unsupported type", raw: map[string]any{"sec": 123}, field: "sec", want: ""},
+		{name: "unsupported type", raw: map[string]any{"sec": 123}, field: "sec", want: contentsource.NoReader},
 	}
 	for _, tc := range aclTests {
 		t.Run("extractACL/"+tc.name, func(t *testing.T) {

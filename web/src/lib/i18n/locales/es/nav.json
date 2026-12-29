@@ -285,7 +285,6 @@
   "shell": {
     "more": "Más",
     "searchCommands": "Buscar y comandos",
-    "search": "Buscar",
     "searchGo": "Buscar o ir a…",
     "stopAll": "Detener todo",
     "workspaceCount": "Espacios de trabajo: {{count}}",
@@ -293,6 +292,9 @@
       "seeAll_one": "Ver {{count}} sesión",
       "seeAll_many": "Ver las {{count}} sesiones",
       "seeAll_other": "Ver las {{count}} sesiones",
+      "more_one": "{{count}} más",
+      "more_many": "{{count}} más",
+      "more_other": "{{count}} más",
       "groups": {
         "needsYou": "Te necesita",
         "working": "En marcha",

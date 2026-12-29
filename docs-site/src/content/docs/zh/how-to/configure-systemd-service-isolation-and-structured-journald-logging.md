@@ -229,4 +229,4 @@ sudo olivares doctor
 
 ### 如何在不中断活跃会话的情况下重载 TLS 证书？
 
-`olivares.service` 定义了 `ExecReload=/bin/kill -HUP $MAINPID`。更新 `--tls-cert` 与 `--tls-key` 指向的证书文件后，运行 `sudo systemctl reload olivares` 即可。若修改了 `/etc/olivares/olivares.env` 中的环境变量（如 `OLIVARES_PUBLIC_URL`、`OLIVARES_LOGIN_TRUSTED_PROXIES` 或 `OLIVARES_LOG_LEVEL`），则需要执行完整的 `sudo systemctl restart olivares`。
+`olivares.service` 定义了 `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'`。更新 `--tls-cert` 与 `--tls-key` 指向的证书文件后，运行 `sudo systemctl reload olivares` 即可。若修改了 `/etc/olivares/olivares.env` 中的环境变量（如 `OLIVARES_PUBLIC_URL`、`OLIVARES_LOGIN_TRUSTED_PROXIES` 或 `OLIVARES_LOG_LEVEL`），则需要执行完整的 `sudo systemctl restart olivares`。

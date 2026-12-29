@@ -180,7 +180,6 @@ edge。Agent span 在上游仍为 **Development**（实验性）——不声称�
 | Kind | 观测内容 | 诚实覆盖 |
 |---|---|---|
 | `opencode` | 本地 `opencode.json` / `opencode.jsonc` JSONC 层 → permission、managed/admin-override posture，MCP/tool/custom-agent permitted edge，credential-in-config/share/autoupdate/OTEL finding，以及 authoring fragment | 仅配置声明。managed 层可在本地检测，但并非 immutable lock：runtime `OPENCODE_PERMISSION`、test-dir 重定向和远程组织配置均不在此 reader 范围内。原生 OTEL 启用后可通过 out-of-band `OTEL_*` exporter 提供实时 `gen_ai.*` 使用 |
-| `gemini-cli` | Gemini CLI `settings.json` 层（system/user/workspace）→ permitted MCP/tool edge、enforcement-gap posture、effective-config inventory | 仅配置声明；实时使用经由 `gen_ai.*` ingest（CLI 原生发出）。不是 Gemini API（后者为 hosted-provider 表面） |
 | `openhands` | OpenHands `config.toml` + env → sandbox/model-pinning/credential/telemetry posture、permitted MCP/action edge | 仅配置声明；实时使用经原生 OTEL `gen_ai.*` |
 | `goose` | Goose（Block）`profiles.yaml` + env → admin-settings/model-pinning/extension/tool-approval posture、permitted extension edge | 仅配置声明 |
 | `cline` | Cline / Kilo Code VSCode `settings.json` namespace → auto-approve/MCP-allowlist/credential/model-pinning posture | 仅配置声明；upstream 无原生 OTEL |
@@ -231,9 +230,12 @@ source（它们带连字符的 `pg-audit` / `s3-cloudtrail` 别名也可解析�
 
 | Kind | 观测内容 | 诚实覆盖 |
 |---|---|---|
+| `aws` | IAM 角色、用户、策略及其附加关系，CloudTrail 管理事件，以及可选的 Bedrock Guardrails 与日志配置状态 | 内置观测来源；签名的独立来源仍然可用。启用的 AWS 读取需要凭据。仅元数据，不含资源内容或密钥材料。激活已用本地替代服务检查；不声称在真实 AWS 上做过验证 |
 | `gcp-audit` | GCP **Resource Manager / IAM**（org→folder→project→service-account 拓扑）+ **Cloud Audit Logs**（Admin Activity + Data Access）→ `identity→gcp.api` | 有日志处为 **Clean**：按日志类型定义 Admin Activity 为写，Data Access 由标准方法动词判定读/写。Data Access 日志被禁用处（GCP 默认关闭）或方法动词非标准处为 **Lossy**（`unknown`，绝不猜测）。声明的共享 principal 为 `approximate`；`principalEmail` 与 SPIFFE/SA 名册收敛 |
 | `azure-activity` | Azure **Resource Graph**（tenant→subscription→resource 拓扑）+ **Azure Monitor Activity Log**（控制平面操作）→ `identity→azure.api` | 控制平面写/删为 **Clean**（逐字取自 RBAC action）。通用 `action` 后缀为 **Lossy**（`unknown`——可能读或写）。数据平面**读不在** Activity Log 中（由 `azure-blob-audit` / `azurekeyvault` 数据平面覆盖）。共享调用方为 `approximate`；调用方 `objectId`/`appId` 与 Entra 名册收敛 |
 | `cloudflare` | 经 REST API v4 获取 Cloudflare edge estate——**Worker、R2 bucket、Logpush job**→ topology edge | 仅清单（本 connector 无 audit feed）；受限只读 token。不同于 `cloudflare-ai-gateway` / MCP portal AI 表面 |
+| `cloudflare-ai-gateway` | 按请求记录的 gateway 用量与费用，按模型和提供商划分，并用允许的元数据归属 | 内置只读来源；保留签名的独立来源。需要账户和受限 token；可轮询一个 gateway 或全部。只输出用量元数据，不输出 prompt 或回答。激活使用本地替代服务；不声称在真实 Cloudflare 上做过验证 |
+| `cloudflare-mcp-portals` | Cloudflare One 的 MCP 服务器与门户清单；对不在已配置 `approved_servers` 列表中的服务器给出 `shadow_mcp` 发现 | 只读清单，不含工具活动或消息内容。需要 `account_id` 和受限的 `api_token`；可通过添加连接器或来源预置使用。 |
 
 GCP **Data Access** 的选择性启用与 Azure **读不入日志**的缺口是本平面诚实的**不透明** edge：
 在那些日志关闭处，缺少一条活动 edge 并不能证明没有访问。完整的每云层级表见随附源码树中的
@@ -247,11 +249,12 @@ usage API 时，费用由 connector 在 inference path 周围的 Meter 估算，
 | Kind | 观测内容 | 诚实覆盖 |
 |---|---|---|
 | `openai` | OpenAI platform usage 与 cost（org API），以及 model 与 API-key catalog | 只读 org/admin key；无 data-plane payload。不同于 `azure-openai`，后者访问真实 Azure 表面而非 OpenAI-org path |
-| `gemini` | Gemini（Google）hosted model catalog 与运维方接入的 usage export | hosted-provider 表面。不同于读取本地 CLI settings 的 `gemini-cli` 和覆盖 enterprise Vertex 表面的 `vertex`。Google 在此路径没有 aggregate usage API，因此 usage 仅为运维方所接入内容 |
+| `gemini` | Gemini（Google）hosted model catalog 与运维方接入的 usage export | hosted-provider 表面。不同于覆盖 enterprise Vertex 表面的 `vertex`。Google 在此路径没有 aggregate usage API，因此 usage 仅为运维方所接入内容 |
 | `deepseek` | DeepSeek hosted catalog、account balance availability、PRC sovereignty posture | 无 aggregate usage API；cost 从声明定价在 inference 周围计量 |
 | `mistral` | Mistral catalog 与 governance posture | 无公开 usage/billing/spending-cap API；cost 从 list pricing 在 inference 周围计量 |
 | `xai` | xAI/Grok live catalog、billing endpoint、key/ACL inventory、credit 与 spending-limit posture | cost 使用只读 management billing endpoint；management 与 inference credential 分离 |
 | `glm` | Zhipu GLM / Z.ai 声明 catalog、USD list-pricing Meter、entitlement probe、sovereignty posture | 仅 catalog + Meter：GLM 没有已验证的 usage、billing、balance、admin、key 或 organization API。PRC nexus / Entity List 警示同时适用于 `z.ai` 与 `bigmodel.cn` 表面 |
+| `bedrock` | 从已投递的日志文件或 CloudWatch 读取的模型 token 用量，以及可选的 Cost Explorer 账单和 Guardrails 与日志配置状态 | 内置观测来源；保留签名的独立来源。本地日志文件不需要 AWS 凭据，签名读取需要。账单费用与 token 用量保持区分。激活已用本地替代服务检查；不声称在真实 AWS 上做过验证 |
 | `vertex` | Google Vertex AI catalog、per-model token usage（Cloud Monitoring）、opt-in billed cost（billing export）、opt-in Model Armor safety posture | AI Studio path 不覆盖的 enterprise Google 表面；GCP 无实时 cost API |
 | `azure-openai` | Azure OpenAI / AI Foundry deployment + model（ARM）、Azure Monitor token usage 与 cost 表面 | 只读 management-plane client；无 data-plane payload |
 | `openrouter` | OpenRouter live catalog（USD/MTok pricing）、account usage/limit posture、approved-model policy drift | billed cost 经导出的 `MeterCall`；离线时为空操作 |
@@ -265,7 +268,7 @@ usage API 时，费用由 connector 在 inference path 周围的 Meter 估算，
 
 | Kind | 观测内容 | 诚实覆盖 |
 |---|---|---|
-| `local` | Ollama model catalog（`/api/tags`）、**Ollama residency（`/api/ps`）**——当前已加载 model、GPU/CPU 分布与 unload deadline——以及经 OpenAI-compatible 表面的 vLLM token usage | residency 作为 posture 上报，其 severity 即 PLACEMENT：完全位于 VRAM 的 model 为 informational；位于 CPU 或在 CPU/GPU 间 SPLIT 的 model 会被标记，因为 operator 会承受 latency 却未获告知。Ollama 无 aggregate token metric，因此不贡献 metering。本 source 仍不提供 local inference 的 per-call identity 或 policy；治理它们需要 gateway 或 OTel path。localhost 上的 Ollama 无需 credential，因此空 config 是可工作的只读默认值；禁用 server 需显式空 URL，两者均空则为空操作 |
+| `local` | Ollama model catalog（`/api/tags`）、**Ollama residency（`/api/ps`）**——当前已加载 model、GPU/CPU 分布与 unload deadline——以及经 OpenAI-compatible 表面的 vLLM token usage | residency 作为 posture 上报，其 severity 即 PLACEMENT：完全位于 VRAM 的 model 为 informational；位于 CPU 或在 CPU/GPU 间 SPLIT 的 model 会被标记，因为 operator 会承受 latency 却未获告知。Ollama 无 aggregate token metric，因此不贡献 metering。vLLM 用量是其 token 计数器在两次读取之间的增量：Olivares AI 每次启动后的首次读取不计入任何用量，因此未设置 `poll_seconds` 的 source 不会记录用量。本 source 仍不提供 local inference 的 per-call identity 或 policy；治理它们需要 gateway 或 OTel path。localhost 上的 Ollama 无需 credential，因此空 config 是可工作的只读默认值；禁用 server 需显式空 URL，两者均空则为空操作 |
 
 ## 内核后备 —— eBPF / Tetragon（信号干净，归因近似）
 

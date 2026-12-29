@@ -4,7 +4,8 @@
 //
 // WHAT THIS SESSION DID, TOLD AS A THREAD — the middle pane of the work surface.
 //
-// One line of header (`thread-header.tsx`), then the conversation in one centered column.
+// Its head (`thread-header.tsx`), which is the console's own bar while it is the page's one
+// session, then the conversation in one centered column.
 // A session Olivares did not start has no conversation to tell; there the body is the
 // overview (`session-overview.tsx`), the sentence and the figures the engine sent, with
 // its evidence. For every other session the overview is the Context pane's first block.
@@ -16,17 +17,21 @@
 //    and a permission boundary are three different screens, and the cheapest place to
 //    collapse them into one is a new pane.
 import { SlidersHorizontal } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useRunModelName } from '@/features/agentops/model-choices'
 import { launchedByAnother } from '@/features/agentops/run-state-word'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { ForbiddenState } from '@/components/ui/error-state'
+import { ShellHeaderContent } from '@/components/ui/page-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ConversationItem } from './conversation-frames'
 import {
+  canAskApprovalAgain,
   capabilities,
+  isAsleepRun,
   operatorName,
   runTitle,
   primaryRun,
@@ -34,6 +39,7 @@ import {
   sessionPlace,
   isEngineStoppedRun,
   restartClosedApproval,
+  restartFailedRun,
   runAwaitedApproval,
   sessionReference,
   sessionShortId,
@@ -43,14 +49,36 @@ import { useFolderNames } from './folder-names'
 import { addressOf, type EvidenceBlock } from './session-address'
 import { hasThread } from './has-thread'
 import { modelMismatch } from './session-usage'
+import { AgentPage, type useOpenedAgent } from './agent-page'
+import { ConversationPath } from './conversation-path'
+import { useDelegatedPath } from './session-lineage'
 import { SessionConversation } from './session-conversation'
 import { SessionOverview } from './session-overview'
 import { useMarkSeen } from './use-session-marks'
 import { SessionFailure } from './session-failure'
 import type { SessionResolution } from './use-session-resolution'
+import { AskAgainButton, ResumeButton } from './run-actions'
 import { ThreadHeader } from './thread-header'
 import { PathRoot } from './path-chip'
 import './i18n'
+
+/** What happened to the session, in a sentence, with the one thing to do about it. */
+function StopNotice({
+  action,
+  children,
+}: {
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-2">
+      <p role="status" className="text-body-sm text-text-2">
+        {children}
+      </p>
+      {action}
+    </div>
+  )
+}
 
 export function SessionNarrative({
   resolution,
@@ -70,7 +98,10 @@ export function SessionNarrative({
   back,
   peerSessions,
   stacked,
+  inBar = false,
   composerId,
+  opened,
+  onAgent,
 }: {
   resolution: SessionResolution
   pinned: boolean
@@ -99,7 +130,12 @@ export function SessionNarrative({
   peerSessions?: readonly UnifiedSession[]
   /** The header's sheet form: the facts on a line of their own (`ThreadHeader`). */
   stacked?: boolean
+  /** The page's one session: its header is the console's bar (`ThreadHeader`). */
+  inBar?: boolean
   composerId?: string
+  /** The agent whose page takes the conversation's place, as the address opens it. */
+  opened?: ReturnType<typeof useOpenedAgent>
+  onAgent?: (toolUseId: string | undefined) => void
 }) {
   const { t } = useTranslation('sessions')
   const { target, session, live, loading, grants } = resolution
@@ -112,6 +148,17 @@ export function SessionNarrative({
   // The folder by the name it was registered under («My files»), never the directory its
   // owner's account id names: the header reads the same folder under the same key.
   const folderNames = useFolderNames([primaryRun(session.runs)?.workspace_ref])
+  // Back from an agent's page, the keyboard is on the conversation it left.
+  const root = useRef<HTMLDivElement>(null)
+  const openAgent = opened?.agent?.tool_use_id
+  const wasOpen = useRef(openAgent)
+  useEffect(() => {
+    const left = wasOpen.current && !openAgent
+    wasOpen.current = openAgent
+    const held = document.activeElement
+    if (left && (!held || held === document.body))
+      root.current?.querySelector<HTMLElement>('[role="log"]')?.focus()
+  }, [openAgent])
   // Opening a session is seeing it; the pane is where a session is open.
   useMarkSeen(session, !!target && !loading && grants.runRead)
 
@@ -125,13 +172,22 @@ export function SessionNarrative({
         aria-busy="true"
         data-testid="narrative-loading"
       >
-        <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line px-3 py-1">
-          {back}
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-1.5">
-            <Skeleton className="h-4 w-64 max-w-full" />
-            <Skeleton className="h-3 w-44 max-w-full" />
+        {inBar ? (
+          <ShellHeaderContent part="title">
+            <span className="flex min-w-0 items-center gap-2.5">
+              {back}
+              <Skeleton className="h-4 w-48 max-w-full" />
+            </span>
+          </ShellHeaderContent>
+        ) : (
+          <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line px-3 py-1">
+            {back}
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-1.5">
+              <Skeleton className="h-4 w-64 max-w-full" />
+              <Skeleton className="h-3 w-44 max-w-full" />
+            </div>
           </div>
-        </div>
+        )}
         <div className="flex-1" />
       </div>
     )
@@ -139,7 +195,9 @@ export function SessionNarrative({
   if (!target || resolution.notFound || (!grants.liveRead && !grants.runRead))
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        {back ? (
+        {back && inBar ? (
+          <ShellHeaderContent part="title">{back}</ShellHeaderContent>
+        ) : back ? (
           <div className="flex h-12 shrink-0 items-center px-3">{back}</div>
         ) : null}
         {!target ? (
@@ -182,6 +240,10 @@ export function SessionNarrative({
       ? sessionPlace(session, folderNames)
       : null)
   const shortId = sessionShortId(session)
+  // ONE STEP FOR ONE STOP: a request a restart closed is asked again by the button that also
+  // goes on with the session, so nothing beside it says Resume.
+  const waitsToWake = !!run && !!runAwaitedApproval(run)
+  const asksAgain = !!run && canAskApprovalAgain(run) && !waitsToWake
   const reference = sessionReference(session)
   const titleHint = [named, shortId, reference]
     .filter((part, i, all) => part && all.indexOf(part) === i)
@@ -189,6 +251,7 @@ export function SessionNarrative({
 
   return (
     <div
+      ref={root}
       className="flex min-h-0 flex-1 flex-col"
       data-testid="session-narrative"
     >
@@ -210,6 +273,8 @@ export function SessionNarrative({
         contextToggle={contextToggle}
         contextPaneButton={contextPaneButton}
         stacked={stacked}
+        inBar={inBar}
+        stopsTurn={!composerId}
       />
       {mismatch ? (
         <p
@@ -224,33 +289,40 @@ export function SessionNarrative({
           })}
         </p>
       ) : null}
-      {run?.state === 'stopped' && run.reason === 'idle_policy' ? (
-        <p
-          role="status"
-          className="border-b border-line px-3 py-2 text-body-sm text-text-2"
+      {asksAgain || !run ? null : isAsleepRun(run) ? (
+        <StopNotice
+          action={
+            waitsToWake ? undefined : <ResumeButton run={run} caps={caps} />
+          }
         >
+          {t(waitsToWake ? 'sleep.waiting' : 'sleep.notice')}
+        </StopNotice>
+      ) : run.state === 'stopped' && run.reason === 'idle_policy' ? (
+        <StopNotice action={<ResumeButton run={run} caps={caps} />}>
           {t('card.idlePolicyStopped')}
-        </p>
-      ) : run?.state === 'stopped' &&
+        </StopNotice>
+      ) : run.state === 'stopped' &&
         (isEngineStoppedRun(run) || run.last_turn?.state === 'cut') ? (
-        <p
-          role="status"
-          className="border-b border-line px-3 py-2 text-body-sm text-text-2"
-        >
+        <StopNotice action={<ResumeButton run={run} caps={caps} />}>
           {t(
             runAwaitedApproval(run)
               ? 'card.engineCutApprovalStopped'
               : 'card.engineCutStopped',
           )}
-        </p>
+        </StopNotice>
+      ) : restartFailedRun(run) ? (
+        <StopNotice action={<ResumeButton run={run} caps={caps} />}>
+          {t('card.restartFailed')}
+        </StopNotice>
       ) : null}
       {run && restartClosedApproval(run) ? (
-        <p
-          role="status"
-          className="border-b border-line px-3 py-2 text-body-sm text-text-2"
+        <StopNotice
+          action={
+            asksAgain ? <AskAgainButton run={run} caps={caps} /> : undefined
+          }
         >
           {t('card.engineCutApprovalClosed')}
-        </p>
+        </StopNotice>
       ) : null}
 
       {/* MC: a Grok Build or OpenCode run can reach MCP servers named in the tool's own
@@ -291,16 +363,31 @@ export function SessionNarrative({
       !launchedByAnother(run, principal?.user_id) ? (
         // Paths in the replies are read against the session's folder.
         <PathRoot root={run.workspace_path} workspaceRef={run.workspace_ref}>
-          <SessionConversation
-            run={run}
-            composerId={composerId}
-            selectedId={inspectedId}
-            onInspect={onInspect}
-            onFolder={onFolder}
-            onUnknownFrames={onUnknownFrames}
-            onFirstMessage={onFirstMessage}
-            onModel={setInUseModel}
-          />
+          {opened?.agent && onAgent ? (
+            <AgentPage
+              key={opened.agent.tool_use_id}
+              run={run}
+              agents={opened.agents}
+              agent={opened.agent}
+              onOpen={onAgent}
+            />
+          ) : opened ? (
+            <div aria-busy="true" className="flex-1" />
+          ) : (
+            <>
+              <DelegatedPath run={run} name={named ?? shortId} />
+              <SessionConversation
+                run={run}
+                composerId={composerId}
+                selectedId={inspectedId}
+                onInspect={onInspect}
+                onFolder={onFolder}
+                onUnknownFrames={onUnknownFrames}
+                onFirstMessage={onFirstMessage}
+                onModel={setInUseModel}
+              />
+            </>
+          )}
         </PathRoot>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -313,5 +400,23 @@ export function SessionNarrative({
         </div>
       )}
     </div>
+  )
+}
+
+/** A SESSION THAT ANOTHER ONE STARTED says so over its conversation, with the way back to the
+ * one that asked for the work, whatever tool each of them runs. */
+function DelegatedPath({ run, name }: { run: RunDTO; name: string }) {
+  const { t } = useTranslation('sessions')
+  const above = useDelegatedPath(run)
+  if (!above.length) return null
+  return (
+    <ConversationPath
+      label={t('agentView.delegatedPath')}
+      steps={above.map((step) => ({ ...step, key: step.title }))}
+    >
+      <span className="min-w-0 truncate text-body font-medium text-text">
+        {name}
+      </span>
+    </ConversationPath>
   )
 }

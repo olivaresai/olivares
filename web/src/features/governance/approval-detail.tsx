@@ -5,7 +5,7 @@ import { QueryErrorState } from '@/components/layout/query-error-state'
 import { AppLink } from '@/components/ui/app-link'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ import { CommandKeys } from '@/components/layout/command-keys'
 import { StepUpRequiredState } from '@/components/layout/step-up-state'
 import { withInlineCommands } from '@/components/ui/inline-commands'
 import { KvList, KvRow } from '@/components/ui/kv'
-import { Separator } from '@/components/ui/separator'
+import { useDeclareDecision } from '@/components/ui/page-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
@@ -43,7 +43,7 @@ import {
   requestWords,
   approvalCommandUnknown,
 } from './approval-preview'
-import { ApprovalStatusWord, EscalatedBadge } from './approval-queue'
+import { RequestState } from './approval-queue'
 import { DenyDialog, useDecision, useMayDecide } from './decision-dialog'
 import { DurationSelect } from './duration-select'
 import { APPROVAL_READ } from './use-pending-approvals'
@@ -60,47 +60,75 @@ function isToolCall(subjectKind?: string): boolean {
 /** The approval the engine opens to re-enable a stopped estate (dual control). */
 const REENABLE_ACTION = 'security.killswitch.reenable'
 
-/** The region the queue's keys belong to: the queue and the open request. */
+/** The region the queue's keys belong to: the queue and the open requests in it. */
 export const APPROVAL_QUEUE_REGION = 'data-approval-queue'
 
 /** A bare key is the queue's only where the person is reading the queue: on the page
- * itself or inside the queue and its panel. Never in a field, a modal, or a control that
- * answers letters itself (a select's or a menu's typeahead), and never as the second half
- * of a `g` sequence. */
-function queueOwnsKey(e: KeyboardEvent): boolean {
+ * itself or inside the queue. Never in a field, a modal, or a control that answers letters
+ * itself (a select's or a menu's typeahead), never as the second half of a `g` sequence,
+ * and never from the row of another request than `card`, the one the key would decide. */
+function queueOwnsKey(e: KeyboardEvent, card: Element | null): boolean {
   if (e.defaultPrevented || e.repeat || e.isComposing) return false
   if (navLeader.armed()) return false
   const target = e.target
   if (isTypingTarget(target) || modalIsOpen()) return false
+  if (target === document.body) return true
+  if (!(target instanceof Element)) return false
+  const item = target.closest('[role="listitem"]')
   return (
-    target === document.body ||
-    (target instanceof Element &&
-      !!target.closest(`[${APPROVAL_QUEUE_REGION}]`) &&
-      !target.closest('[role="combobox"],[role="listbox"],[role="menu"]'))
+    !!target.closest(`[${APPROVAL_QUEUE_REGION}]`) &&
+    !target.closest('[role="combobox"],[role="listbox"],[role="menu"]') &&
+    (!item || item.contains(card))
   )
 }
 
+/** Whether all of `el` is on screen. A browser that cannot say is not held to it. */
+function useWholeInView(el: Element | null): boolean {
+  const [inView, setInView] = useState(
+    () => typeof IntersectionObserver !== 'function',
+  )
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver !== 'function') return
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(!!entry && entry.intersectionRatio >= 1),
+      { threshold: [0, 1] },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [el])
+  return inView
+}
+
 /**
- * ApprovalDetailPanel is the open request beside the queue: what will run, the
- * rule that asked and what it reaches, who may not decide it, the decision, and the
- * immutable, append-only trail (read-only, never an edit or delete affordance).
+ * ApprovalDetailPanel is the whole request, open under its row: why, what will run, the
+ * rule that asked and what it reaches, who asked and who approved, the decision, and, behind
+ * Details, the references and the immutable, append-only trail (read-only, never an edit or
+ * delete affordance).
+ *
+ * ONE REQUEST LEADS. Several may be open at once, each with its answers; only the one that
+ * leads wears the page's orange button and holds `A` and `D`. Every other one is the same
+ * request with a plain Approve, and moving into it makes it the one that leads.
  *
  * APPROVE ONCE IS ONE ACTION. The command, the rule and the reach are on screen above the
  * button, so a second confirmation would only repeat them; the engine records the one
  * decision in the ledger. Deny keeps its dialog for the note a refusal usually wants.
- * `A` and `D` do the same from the keyboard, outside a field and outside a modal.
+ * `A` and `D` do the same from the keyboard, outside a field and outside a modal, and `A`
+ * only while the whole request is on screen: until then it brings it into view.
  *
- * The list's row is shown at once; the request and its trail are then read and polled
- * every 12 s (no SSE), so a status change or a new decision shows without a refresh.
+ * The list's row is shown at once; the request that leads and its trail are then read and
+ * polled every 12 s (no SSE), so a status change or a new decision shows without a refresh.
+ * The others follow the list, which polls as often.
  */
 export function ApprovalDetailPanel({
   approvalId,
   approval,
+  lead = true,
 }: {
   approvalId: string
   /** The queue's row for it, shown while the engine's read arrives; absent for a linked
    * request the queue does not list (decided, expired, or under another filter). */
   approval?: ApprovalDTO
+  lead?: boolean
 }) {
   const { t } = useTranslation(['governance', 'common'])
   const { activeTenant, can, principal } = useAuth()
@@ -115,9 +143,10 @@ export function ApprovalDetailPanel({
     queryKey: governanceKeys.approval(activeTenant, approvalId),
     queryFn: () => governanceApi.getApproval(approvalId),
     placeholderData: approval,
+    enabled: lead || !approval,
     refetchInterval: 12_000,
   })
-  const detail = query.data
+  const detail = lead ? query.data : (approval ?? query.data)
 
   const decisions = useQuery({
     queryKey: governanceKeys.decisions(activeTenant, approvalId),
@@ -132,6 +161,7 @@ export function ApprovalDetailPanel({
   // never lets it outlast the request's own window).
   const offersWindow = useOpensAtEdition()({ minEdition: 'business' })
   const [lastsFor, setLastsFor] = useState('0')
+  const lastsId = useId()
 
   const cancel = usePrivilegedMutation<{ tenant: string | null }>({
     stepUpAction: 'approvals',
@@ -146,6 +176,13 @@ export function ApprovalDetailPanel({
   })
 
   const isPending = detail?.status === 'pending'
+  // Said wherever the request is scrolled to, so New session does not change color with a
+  // scroll.
+  useDeclareDecision(lead && isPending && mayDecide)
+  const card = useRef<HTMLDivElement>(null)
+  // The request and its answers, which are what the key needs on screen; the details are not.
+  const [request, setRequest] = useState<HTMLDivElement | null>(null)
+  const inView = useWholeInView(request)
   const { mutate: decide, isPending: deciding } = approve
   const approvingSession = deciding && approve.variables?.scope === 'session'
   // One decision per action: a second click or key that lands before the first one's
@@ -176,13 +213,15 @@ export function ApprovalDetailPanel({
   const denyKeys = ariaKeys(useCommandKeys('approvals.deny'))
 
   useEffect(() => {
-    if (!mayDecide) return
+    if (!lead || !mayDecide) return
     const onKey = (e: KeyboardEvent) => {
-      if (!queueOwnsKey(e)) return
+      if (!queueOwnsKey(e, card.current)) return
       const command = resolveBinding(KEYBINDINGS, e, { approvalQueue: true })
       if (command === 'approvals.approve') {
         e.preventDefault()
-        approveRequest()
+        // Nobody approves a request that is half off the screen: the key shows it first.
+        if (inView) approveRequest()
+        else request?.scrollIntoView?.({ block: 'nearest' })
       } else if (command === 'approvals.deny') {
         e.preventDefault()
         setDenyOpen(true)
@@ -190,7 +229,7 @@ export function ApprovalDetailPanel({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mayDecide, approveRequest])
+  }, [lead, mayDecide, inView, request, approveRequest])
 
   // ⌘K lists the open request's decisions first, with the keys that make them.
   // In words: what the request says, never its id.
@@ -201,7 +240,7 @@ export function ApprovalDetailPanel({
       t('approvals.title'))
     : ''
   useEffect(() => {
-    if (!mayDecide || !objectLabel) return
+    if (!lead || !mayDecide || !objectLabel) return
     useObjectActionsStore.getState().set({
       label: objectLabel,
       actions: [
@@ -220,13 +259,17 @@ export function ApprovalDetailPanel({
       ],
     })
     return () => useObjectActionsStore.getState().set(null)
-  }, [mayDecide, objectLabel, approveRequest, t])
+  }, [lead, mayDecide, objectLabel, approveRequest, t])
 
   return (
-    <aside
+    // One element whether it leads or not, so what the person has open in it (a note, a
+    // duration, the details) stays as the lead moves.
+    <div
+      ref={card}
+      role={lead ? 'complementary' : 'group'}
       aria-label={t('preview.requestSummary')}
-      className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-4 text-foreground"
-      data-slot="approval-panel"
+      className="flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 text-foreground"
+      data-slot={lead ? 'approval-panel' : 'approval-open'}
       data-trust-chrome=""
     >
       {query.error instanceof ApiError && query.error.isStepUpRequired ? (
@@ -247,168 +290,169 @@ export function ApprovalDetailPanel({
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
-      ) : query.error || !detail ? (
+      ) : (query.error && lead) || !detail ? (
         <QueryErrorState error={query.error} retry={() => query.refetch()} />
       ) : (
         <>
-          {!isPending || detail.escalated ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <ApprovalStatusWord approval={detail} />
-              {detail.escalated && <EscalatedBadge approval={detail} />}
-            </div>
-          ) : null}
+          <div
+            ref={setRequest}
+            className="flex min-w-0 scroll-my-4 flex-col gap-3"
+          >
+            <RequestState approval={detail} open />
 
-          {/* What will run first, then why it needs a person and what it reaches. */}
-          <ApprovalPreview approval={detail} />
+            {/* Why and what will run first, then the rule that asked and what it reaches. */}
+            <ApprovalPreview approval={detail} />
 
-          {detail.closed_by_restart ? (
-            <p className="text-body text-text-2" role="status">
-              {t('detail.closedByRestart')}
-            </p>
-          ) : null}
+            {detail.closed_by_restart ? (
+              <p className="text-body text-text-2" role="status">
+                {t('detail.closedByRestart')}
+              </p>
+            ) : null}
 
-          {isPending && decidedByMe ? (
-            <p className="text-body text-text-2" role="status">
-              {t('detail.decidedByYou')}
-            </p>
-          ) : isPending &&
-            !mayDecide &&
-            detail.action !== REENABLE_ACTION &&
-            detail.requested_by === principal?.actor ? (
-            <p className="text-body text-text-2" role="status">
-              {/* The engine names who else decides, below, when it can. */}
-              {detail.deciders
-                ? t('detail.ownRequest')
-                : t('detail.cannotDecideOwn')}
-            </p>
-          ) : null}
+            {isPending && decidedByMe ? (
+              <p className="text-body text-text-2" role="status">
+                {t('detail.decidedByYou')}
+              </p>
+            ) : isPending &&
+              !mayDecide &&
+              detail.action !== REENABLE_ACTION &&
+              detail.requested_by === principal?.actor ? (
+              <p className="text-body text-text-2" role="status">
+                {/* The engine names who else decides, below, when it can. */}
+                {detail.deciders
+                  ? t('detail.ownRequest')
+                  : t('detail.cannotDecideOwn')}
+              </p>
+            ) : null}
 
-          {isPending && !mayDecide ? (
-            <Deciders people={detail.deciders} />
-          ) : null}
+            {isPending && !mayDecide ? (
+              <Deciders people={detail.deciders} />
+            ) : null}
 
-          {/* acceptance: the requester of an estate re-enable cannot decide it, and the panel
+            {/* acceptance: the requester of an estate re-enable cannot decide it, and the panel
               offered nothing else. It says what is needed and where to do it. */}
-          {isPending &&
-          detail.action === REENABLE_ACTION &&
-          !canDecideOnRequest(
-            detail.requested_by,
-            principal?.actor,
-            principal?.kind,
-          ) ? (
-            <div
-              className="text-body text-text-2"
-              data-slot="reenable-needs-admins"
-            >
-              {/* The command in the sentence reads as a command (the inline chip with Copy),
-                  not as text between backticks (Root, 047 review). */}
-              {withInlineCommands(t('detail.reenableNeedsAdmins'))}{' '}
-              <AppLink
-                href="/identity"
-                className="text-foreground underline underline-offset-2"
+            {isPending &&
+            detail.action === REENABLE_ACTION &&
+            !canDecideOnRequest(
+              detail.requested_by,
+              principal?.actor,
+              principal?.kind,
+            ) ? (
+              <div
+                className="text-body text-text-2"
+                data-slot="reenable-needs-admins"
               >
-                {t('detail.openPeople')}
-              </AppLink>
-            </div>
-          ) : null}
+                {/* The command in the sentence reads as a command (the inline chip with Copy),
+                  not as text between backticks (Root, 047 review). */}
+                {withInlineCommands(t('detail.reenableNeedsAdmins'))}{' '}
+                <AppLink
+                  href="/identity"
+                  className="text-foreground underline underline-offset-2"
+                >
+                  {t('detail.openPeople')}
+                </AppLink>
+              </div>
+            ) : null}
 
-          {isPending && (mayDecide || canWrite) ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {mayDecide && offersWindow && (
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="approval-lasts"
-                    className="text-caption text-text-2"
+            {isPending && mayDecide && offersWindow ? (
+              <div className="flex items-center gap-2">
+                <label htmlFor={lastsId} className="text-caption text-text-2">
+                  {t('approvals.lastsFor')}
+                </label>
+                <DurationSelect
+                  id={lastsId}
+                  value={lastsFor}
+                  onChange={setLastsFor}
+                />
+              </div>
+            ) : null}
+            {isPending && (mayDecide || canWrite) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {mayDecide && (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    aria-keyshortcuts={lead ? denyKeys : undefined}
+                    onClick={() => setDenyOpen(true)}
                   >
-                    {t('approvals.lastsFor')}
-                  </label>
-                  <DurationSelect
-                    id="approval-lasts"
-                    value={lastsFor}
-                    onChange={setLastsFor}
-                  />
-                </div>
-              )}
-              {mayDecide && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={deciding}
-                  aria-keyshortcuts={approveKeys}
-                  onClick={() => approveRequest()}
-                >
-                  {/* Disabled only while its decision is sent, and it says so. */}
-                  {deciding && !approvingSession ? (
-                    <Loader2 aria-hidden className="animate-spin" />
-                  ) : (
-                    <Check />
-                  )}
-                  {deciding && !approvingSession
-                    ? t('approvals.approving')
-                    : t('approvals.approveOnce')}
-                  <CommandKeys command="approvals.approve" />
-                </Button>
-              )}
-              {mayDecide &&
-              !detail?.session_scope_allowed &&
-              detail?.policy_ref ? (
-                <p className="text-caption text-text-2">
-                  {t('approvals.sessionPolicy')}
-                </p>
-              ) : null}
-              {mayDecide && detail?.session_scope_allowed && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={deciding}
-                  onClick={() => approveRequest('session')}
-                >
-                  {approvingSession ? (
-                    <Loader2 aria-hidden className="animate-spin" />
-                  ) : (
-                    <Check aria-hidden />
-                  )}
-                  {approvingSession
-                    ? t('approvals.approving')
-                    : t('approvals.approveForSession')}
-                </Button>
-              )}
-              {mayDecide && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  aria-keyshortcuts={denyKeys}
-                  onClick={() => setDenyOpen(true)}
-                >
-                  {t('approvals.deny')}
-                  <CommandKeys command="approvals.deny" />
-                </Button>
-              )}
-              {canWrite && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setConfirmCancel(true)}
-                >
-                  {t('approvals.cancel')}
-                </Button>
-              )}
-            </div>
-          ) : null}
+                    {t('approvals.deny')}
+                    {/* The hint keeps its room where the key is another request's, so no
+                        button moves between pointer down and pointer up. */}
+                    <span className={lead ? 'contents' : 'invisible contents'}>
+                      <CommandKeys command="approvals.deny" />
+                    </span>
+                  </Button>
+                )}
+                {mayDecide && detail.session_scope_allowed && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={deciding}
+                    onClick={() => approveRequest('session')}
+                  >
+                    {approvingSession ? (
+                      <Loader2 aria-hidden className="animate-spin" />
+                    ) : (
+                      <Check aria-hidden />
+                    )}
+                    {approvingSession
+                      ? t('approvals.approving')
+                      : t('approvals.approveForSession')}
+                  </Button>
+                )}
+                {mayDecide && (
+                  <Button
+                    variant={lead ? 'primary' : 'secondary'}
+                    size="sm"
+                    disabled={deciding}
+                    aria-keyshortcuts={lead ? approveKeys : undefined}
+                    onClick={() => approveRequest()}
+                  >
+                    {/* Disabled only while its decision is sent, and it says so. */}
+                    {deciding && !approvingSession ? (
+                      <Loader2 aria-hidden className="animate-spin" />
+                    ) : (
+                      <Check />
+                    )}
+                    {deciding && !approvingSession
+                      ? t('approvals.approving')
+                      : t('approvals.approveOnce')}
+                    <span className={lead ? 'contents' : 'invisible contents'}>
+                      <CommandKeys command="approvals.approve" />
+                    </span>
+                  </Button>
+                )}
+                {canWrite && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => setConfirmCancel(true)}
+                  >
+                    {t('approvals.cancel')}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+            {isPending &&
+            mayDecide &&
+            !detail.session_scope_allowed &&
+            detail.policy_ref ? (
+              <p className="text-caption text-text-2">
+                {t('approvals.sessionPolicy')}
+              </p>
+            ) : null}
+          </div>
 
-          <ApprovalDetails approval={detail}>
+          {/* A request already decided opens on its record: who decided what, and when. */}
+          <ApprovalDetails approval={detail} open={!isPending}>
             <Overview detail={detail} />
-          </ApprovalDetails>
-
-          {readsTrail ? (
-            <>
-              <Separator />
-
+            {readsTrail ? (
               <section className="flex flex-col gap-2">
                 <h2 className="text-body font-medium text-foreground">
                   {t('detail.trail')}
                 </h2>
-                <p className="text-caption text-muted-foreground">
+                <p className="text-caption text-text-2">
                   {t('detail.trailCaption')}
                 </p>
                 <DecisionTrail
@@ -418,8 +462,8 @@ export function ApprovalDetailPanel({
                   onRetry={() => decisions.refetch()}
                 />
               </section>
-            </>
-          ) : null}
+            ) : null}
+          </ApprovalDetails>
         </>
       )}
 
@@ -445,7 +489,7 @@ export function ApprovalDetailPanel({
           onConfirm={() => cancel.mutate({ tenant: activeTenant })}
         />
       )}
-    </aside>
+    </div>
   )
 }
 
@@ -593,13 +637,13 @@ function DecisionTrail({
     )
 
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="flex flex-col divide-y divide-border">
       {items.map((d, i) => {
         const approved = d.decision === 'approve'
         return (
           <li
             key={`${d.decider}:${d.decided_at ?? i}`}
-            className="rounded-lg border border-border bg-surface p-3"
+            className="py-2.5 first:pt-0 last:pb-0"
           >
             <div className="flex items-center justify-between gap-2">
               <Badge variant={approved ? 'success' : 'danger'}>

@@ -43,7 +43,7 @@ Werkzeuganmeldung und benötigt keine der beiden Variablen. Siehe
 Engine füllt Profil und Ordner aus. Für die [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)-Compose-Installation wählen Sie
 **Ordner → Anderer Ordner …** und geben `/project` ein, um an Ihrem eingebundenen Host-Projekt
 zu arbeiten. Mit dem Standardordner müssen Sie keinen Pfad eintippen. Lassen Sie
-**First message** leer, um zu starten, und schreiben Sie dann in der Unterhaltung,
+**Erste Nachricht** leer, um zu starten, und schreiben Sie dann in der Unterhaltung,
 oder geben Sie die Nachricht ein, bevor Sie **Starten** drücken.
 
 Ein Werkzeug, das einen Anbieterschlüssel verwendet, nutzt sein gespeichertes Modell
@@ -107,8 +107,8 @@ ID: `olivares session approve <session> <request>` oder
 genau diese Anfrage und verweigert eine, auf die die Sitzung nicht mehr wartet. Die
 Engine lehnt den Werkzeugaufruf ab, wenn niemand vor dessen Frist antwortet.
 
-Verwenden Sie **Interrupt**, um den aktuellen Turn zu beenden und die Unterhaltung
-offen zu lassen. Verwenden Sie **Stopp**, um den Prozess zu beenden, und bestätigen
+Verwenden Sie **Turn unterbrechen**, um den aktuellen Turn zu beenden und die Unterhaltung
+offen zu lassen. Verwenden Sie **Stoppen**, um den Prozess zu beenden, und bestätigen
 Sie gegebenenfalls. **Fortsetzen** startet dieselbe Sitzung mit demselben Profil,
 Konto und Ordner neu; Zugangsdaten und Richtlinie werden erneut geprüft. Senden Sie
 nach dem Fortsetzen eine neue Nachricht.

@@ -168,7 +168,7 @@ session that fails halfway through a handshake.
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -208,8 +208,7 @@ compatible provider record. This requires `sessions:profile:write`; without that
 permission, choose a profile explicitly. Profile resolution and launch refusals
 still apply.
 
-From the console, the same path is **Onboarding → Agents and the first session**, or
-**Sessions → New session**.
+From the console, use **Sessions → New session**.
 
 ## Rotation and revocation
 

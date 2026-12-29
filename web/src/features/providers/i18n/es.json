@@ -69,7 +69,8 @@
       "noModel": "Aún sin modelos",
       "noModelHint": "Ollama respondió, pero aún no tiene ningún modelo. En el equipo donde se ejecuta, descarga uno con «ollama pull» y el nombre del modelo, y después prueba la conexión.",
       "refusedHint": "El endpoint rechazó la solicitud de metadatos. Revisa su configuración de acceso.",
-      "unreachableHint": "El endpoint local no respondió. Revisa su dirección y disponibilidad."
+      "unreachableHint": "El endpoint local no respondió. Revisa su dirección y disponibilidad.",
+      "unreachableLoopbackHint": "Nada respondió en la dirección propia de este servidor. Si este servidor se ejecuta en Docker, esa dirección es el propio contenedor. Añade otra vez el proveedor con la dirección de red privada del equipo donde se ejecuta Ollama, por ejemplo http://192.168.1.20:11434, y comprueba que Ollama escucha ahí (su ajuste OLLAMA_HOST)."
     },
     "models_one": "{{count}} modelo",
     "models_many": "{{count}} modelos",
@@ -110,6 +111,7 @@
     "advanced": "Avanzado: endpoint personalizado",
     "missingFields": "Completa los campos que faltan: {{fields}}.",
     "requiredEndpointHint": "Introduce el endpoint del servicio: https, o http sin cifrar en una dirección de loopback o de red privada.",
+    "localEndpointHint": "127.0.0.1 solo sirve si Ollama se ejecuta directamente en este servidor. Si este servidor se ejecuta en Docker, o si Ollama está en otro equipo, introduce la dirección de red privada del equipo donde se ejecuta Ollama, por ejemplo http://192.168.1.20:11434.",
     "worksWith": "Funciona con {{tools}}",
     "otherKinds": "Otro (endpoint propio)",
     "keyLink": "Obtén una clave de API de {{vendor}}",
@@ -255,5 +257,40 @@
   "signInElsewhere": {
     "text": "¿Prefieres iniciar sesión con tu suscripción de Claude, Antigravity, ChatGPT o Grok?",
     "link": "Inicia sesión en Herramientas de IA"
+  },
+  "mine": {
+    "title": "Tus propias claves",
+    "description": "Claves de API que solo usan tus propias sesiones. El servidor sella cada una y no vuelve a mostrarla.",
+    "none": "Todavía no tienes ninguna clave propia. Elige abajo un proveedor para añadir una.",
+    "noneBlocked": "No tienes ninguna clave propia.",
+    "forbidden": "Una regla de tu organización no te deja usar claves de API propias. Las que tengas todavía puedes desactivarlas o quitarlas.",
+    "rule": "La regla: {{rule}}",
+    "vendors": "Proveedores para los que puedes añadir una clave",
+    "add": "Añadir una clave",
+    "addFor": "Añadir una clave de {{vendor}}",
+    "moreVendors_one": "Mostrar {{count}} proveedor más",
+    "moreVendors_many": "Mostrar {{count}} de proveedores más",
+    "moreVendors_other": "Mostrar {{count}} proveedores más",
+    "fewerVendors": "Mostrar menos proveedores",
+    "endpoint": "Un endpoint propio",
+    "endpointHint": "Un servicio compatible con la API de OpenAI, o un servidor de Ollama, en la dirección que indiques.",
+    "addEndpoint": "Añadir un endpoint",
+    "added": "Clave añadida.",
+    "use": "Usar {{name}}",
+    "turnedOn": "Clave activada.",
+    "turnedOff": "Clave desactivada. Ninguna sesión se inicia con ella hasta que vuelvas a activarla.",
+    "replace": "Sustituir la clave",
+    "replaceTitle": "Sustituir la clave de {{name}}",
+    "replaceDescription": "Lo que funciona con ella sigue funcionando con la clave nueva. Una sesión ya en marcha conserva la clave con la que empezó.",
+    "replaced": "Clave sustituida.",
+    "remove": "Quitar",
+    "removeTitle": "Quitar {{name}}",
+    "removeDescription": "El servidor destruye su copia de la clave y los perfiles que la usan dejan de iniciar sesiones. No se puede deshacer.",
+    "removeAtVendor": "La clave en sí sigue funcionando en {{vendor}}: revócala también allí.",
+    "removed": "Clave quitada de este servidor.",
+    "showRemoved_one": "Mostrar {{count}} clave revocada",
+    "showRemoved_many": "Mostrar {{count}} de claves revocadas",
+    "showRemoved_other": "Mostrar {{count}} claves revocadas",
+    "hideRemoved": "Ocultar las claves revocadas"
   }
 }

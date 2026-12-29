@@ -50,17 +50,23 @@ type Plan struct {
 
 // Job is an immutable snapshot when returned to the caller. Receipt is the engine's receipt.
 type Job struct {
-	ID         model.ID  `json:"id"`
-	Digest     string    `json:"plan_digest"`
-	Driver     string    `json:"driver"`
-	Version    string    `json:"version"`
-	State      string    `json:"state"`
-	Progress   string    `json:"progress"`
-	Error      string    `json:"error,omitempty"`
-	AuditError string    `json:"audit_error,omitempty"`
-	Receipt    any       `json:"receipt,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         model.ID `json:"id"`
+	Digest     string   `json:"plan_digest"`
+	Driver     string   `json:"driver"`
+	Version    string   `json:"version"`
+	State      string   `json:"state"`
+	Progress   string   `json:"progress"`
+	Error      string   `json:"error,omitempty"`
+	AuditError string   `json:"audit_error,omitempty"`
+	Receipt    any      `json:"receipt,omitempty"`
+	// Kind is "update" for a tool its own installer updated in place (tool_update.go), which
+	// has no plan and no receipt; Owner, FromVersion and Command then say what ran.
+	Kind        string    `json:"kind,omitempty"`
+	Owner       string    `json:"owner,omitempty"`
+	FromVersion string    `json:"from_version,omitempty"`
+	Command     string    `json:"command,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 type savedJob struct {
 	Job
@@ -125,6 +131,9 @@ type Module struct {
 	lookPath     func(string) (string, error)
 	// childCommand builds every child this module starts (SetChildCommand / SetTrackedChildCommand).
 	childCommand TrackedChildCommand
+	// hostAdministrator: the children are a command's that an administrator runs on the host with
+	// their own rights (LocalLoginStatus); they keep the host's network.
+	hostAdministrator bool
 	// newest caches each installed tool's newest official release (newest_release.go),
 	// under mu; the inventory read reports it and never fills it. resolveNewest asks a
 	// release channel (resolveNewestOfficial unless a test sets it); newestRefresh admits
@@ -212,6 +221,8 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	door.HandleSystem("POST", "/plans", m.handlePlan)
 	door.HandleSystem("POST", "/installs", m.handleInstall)
 	door.HandleSystem("GET", "/jobs/{id}", m.handleJob)
+	door.HandleSystem("GET", "/updates", m.handleUpdateOwner)
+	door.HandleSystem("POST", "/updates", m.handleUpdate)
 	// The console polls the provider snapshots: a read that changes nothing and audits itself
 	// unless it is a background read. Its allowed admission records no decision per poll.
 	if poll, ok := reg.(api.SystemPollRouteRegistrar); ok {
@@ -366,7 +377,7 @@ func (m *Module) inventory(w http.ResponseWriter, r *http.Request, mc api.Module
 	m.mu.Lock()
 	recent := make([]Job, 0, len(m.jobs))
 	for _, job := range m.jobs {
-		recent = append(recent, Job{ID: job.ID, Driver: job.Driver, Version: job.Version, State: job.State, UpdatedAt: job.UpdatedAt})
+		recent = append(recent, Job{ID: job.ID, Driver: job.Driver, Version: job.Version, State: job.State, Kind: job.Kind, UpdatedAt: job.UpdatedAt})
 	}
 	m.mu.Unlock()
 	sort.Slice(recent, func(i, j int) bool { return recent[i].UpdatedAt.After(recent[j].UpdatedAt) })

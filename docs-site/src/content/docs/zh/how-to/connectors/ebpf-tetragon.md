@@ -15,7 +15,7 @@ sidebar:
 
 - **它自身不加载 eBPF 程序。** 由 [Tetragon](https://tetragon.io)
   完成内核捕获，作为一个独立的、加固过的服务部署，持有 `CAP_BPF` + `CAP_PERFMON`。
-  连接器是 Tetragon JSON 事件导出（一个共享文件/FIFO，权限 `0600`，或 stdin）的
+  连接器是 Tetragon JSON 事件导出（一个共享文件、FIFO 或 stdin）的
   **零能力（zero-capability）、只读消费者**。
 - **它对 TLS 主体与载荷是盲的。** 它观测访问关系 —— 从不观测内容。
 
@@ -52,7 +52,50 @@ Tetragon 将其 JSON 导出写入共享卷
 在单主机上，`connectors/ebpf/deploy/docker-compose.yaml` 是去掉 Kubernetes
 的相同拆分方式。完整架构与加固说明见 `connectors/ebpf/deploy/README.md`。
 
+Tetragon 以权限 `0600` 创建日志，而两个示例都以另一个用户运行连接器。请在 Tetragon 的选项中
+加入 `--export-file-perm=640`。在 Kubernetes 上，请在 Pod 的 `securityContext` 中设置
+`fsGroup: 65532`。使用 Compose 时，请把该卷的文件夹的属组设为 65532、权限设为 `2750`，
+这样日志也会属于该组。
+
+### 在安装了 Olivares AI 软件包的主机上
+
+此时由服务器以用户 `olivares` 的身份直接读取日志。请给日志单独建一个文件夹。不要使用
+`/run/olivares`（与 `/var/run/olivares` 是同一个文件夹）：服务器每次停止时，systemd 都会删除它。
+也不要使用 `/var/lib/olivares`：只有服务器才应打开那里的文件。
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+把 `connectors/ebpf/deploy/` 中的两条 TracingPolicy 复制到 `/etc/tetragon/tetragon.tp.d/`。
+
+如果 SELinux 处于 enforcing 模式，请给该文件夹设置服务器可以读取的标签。`semanage` 在软件包
+`policycoreutils-python-utils` 中。
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+如果命令输出一个标签，说明该文件夹属于其他服务或系统，并且不会有任何更改：请使用其他文件夹。
+
+重启 Tetragon，并等待它的日志出现：Tetragon 在第一个事件时创建日志，而不是在启动时。确认
+用户 `olivares` 能读取它，然后重启服务器。
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+这只检查文件权限，不检查 SELinux：`head` 不在服务器的域中运行。
+
 ## 2. 声明 source
+
+这是安装了软件包的主机上的路径。对于 Kubernetes 和 Compose 示例，请改为
+`/var/run/olivares/tetragon.log`。
 
 ```json
 {
@@ -61,7 +104,7 @@ Tetragon 将其 JSON 导出写入共享卷
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -83,11 +126,11 @@ Tetragon 将其 JSON 导出写入共享卷
 ## 3. 你将在控制台中看到什么
 
 内核边以归属到运行时身份的方式加入访问图（Olivares AI Engineer），始终标记为 `approximate`。
-检测器的输出作为发现项落在 **Security** 中 ——
+检测器的输出作为发现项落在 **安全** 中 ——
 一个停止发出遥测、而内核仍看到其活动的会话，正是本 source 存在的原因：
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Security 视图列出来自 estate 各侦测型 source 的发现项。" />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Security 视图列出来自 estate 各侦测型 source 的发现项。" />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。" />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。" />
 
 ## 局限
 

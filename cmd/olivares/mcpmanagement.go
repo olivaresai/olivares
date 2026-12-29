@@ -54,6 +54,7 @@ type mcpManagement struct {
 	// sessionFlows holds one per live session launch, under cacheMu.
 	newToolDataFlow func() mcpc.ToolDataFlow
 	sessionFlows    map[string]mcpc.ToolDataFlow
+	orchHandler     *agentOrchestrationMCPHandler
 }
 
 type managedMCPServer struct {

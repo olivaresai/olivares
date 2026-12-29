@@ -82,6 +82,41 @@ func TestCertificateCLIUploadsShowsAndReverts(t *testing.T) {
 	}
 }
 
+// A new authority costs a visit to every device: nothing is sent before the reason and --yes are given.
+func TestCertificateCLIReplacesTheAuthorityOnlyWhenConfirmed(t *testing.T) {
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/server/ca/replace" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Errorf("unexpected call %s %s", r.Method, r.URL.Path)
+		}
+		sent = append(sent, body)
+		_ = json.NewEncoder(w).Encode(map[string]bool{"restarting": true})
+	}))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) (string, error) {
+		out, _, err := execRoot(t, append([]string{"certificate", "replace-authority", "--server", srv.URL, "--token", "session-secret"}, args...)...)
+		return out, err
+	}
+	_, err := run("--reason", "the key may have been read")
+	if exitcode.From(err) != exitcode.Usage || err == nil || !strings.Contains(err.Error(), "every device must trust the server again") {
+		t.Errorf("without --yes = %v, want a usage refusal that says what it costs", err)
+	}
+	if _, err := run("--yes"); exitcode.From(err) != exitcode.Usage {
+		t.Errorf("without --reason = %v, want a usage refusal", err)
+	}
+	if len(sent) != 0 {
+		t.Fatalf("a refused command called the server: %v", sent)
+	}
+	out, err := run("--reason", "the key may have been read", "--yes")
+	if err != nil || !strings.Contains(out, "Every device must trust the server again") {
+		t.Fatalf("replace-authority = %v\n%s", err, out)
+	}
+	if want := []map[string]any{{"new_authority": true, "reason": "the key may have been read"}}; len(sent) != 1 || !maps.Equal(sent[0], want[0]) {
+		t.Errorf("the command sent %v, want %v", sent, want)
+	}
+}
+
 func TestCertificateCLIValidatesAndSendsProviderFields(t *testing.T) {
 	calls := 0
 	const canary = "dns-secret-canary"

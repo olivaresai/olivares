@@ -85,8 +85,8 @@ func LocalHTTPEndpoint(baseURL string) bool {
 // ProxyEnv and TrustEnv are the standard variables the tools read, in either
 // case, to reach their vendor from this host: the HTTP(S) proxy, and the CA
 // bundles of the TLS stacks they use. The engine's own environment is their one
-// source. A tool on the host network (its sign-in) inherits them; the session
-// egress bridge replaces them with its own.
+// source. A tool's sign-in is given them; the egress bridge of a network of its own
+// (a session's, a sign-in's) replaces the proxy with its own and goes out through that one.
 var (
 	ProxyEnv = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
 	TrustEnv = []string{"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"}
@@ -133,6 +133,22 @@ type ReleaseForms struct {
 	LoginMethods          []LoginMethod
 }
 
+// VendorInstall is what a vendor's own installer leaves in a home and how the tool then
+// updates itself. Root is the directory only that installer creates: an executable whose
+// real path is under it is the vendor's to update, with the tool's own UpdateArgs. Every
+// path is relative to the home.
+type VendorInstall struct {
+	Root       string
+	UpdateArgs []string
+	// Writes are the directories the update changes.
+	Writes []string
+	// EmptyConfigHome: the update keeps nothing in the configuration home, so it gets an
+	// empty one instead of the engine user's.
+	EmptyConfigHome bool
+	// Below, when set, is the first release whose update command this table does not know.
+	Below string
+}
+
 // Facts describes built-in capabilities, not installation or login readiness.
 // Empty Installer and SignIn mean those operations are unsupported; Session
 // means a session adapter exists, not that it is registered on this node.
@@ -177,14 +193,15 @@ type Facts struct {
 	EnvPrefixes []string
 	// EgressMeasured: the tool completes record-bound turns with network access
 	// to its record's endpoint only, measured behind the session proxy. Only then
-	// is that boundary enforced; other tools keep the host network.
+	// is that boundary enforced; a session of another tool is held to no host, in a
+	// network of its own that never reaches this server's.
 	EgressMeasured bool
 	// SessionHosts are the https origins a session on the tool's own sign-in reaches,
 	// its API first: a session of a tool that lists them is held to them, beside its
 	// folder's approved remotes, its profile's declared hosts and what a person
 	// approves for it; any other host is refused, told in the session and, when it is
-	// supervised, asked (modules/sessions child_launch.go). Empty: the session keeps
-	// this server's network.
+	// supervised, asked (modules/sessions child_launch.go). Empty: the session is held
+	// to no host, in a network of its own that never reaches this server's.
 	// ponytail: the lists are the vendors' documented destinations, not measured on a
 	// signed-in turn behind the proxy; a host a vendor adds is refused and asked, not
 	// silently reached. Upgrade trigger: the first signed-in run that is asked for one.
@@ -216,6 +233,9 @@ type Facts struct {
 	// runs that form's (ForRelease). OpenCode 2 changed its command line under the same
 	// program name, so the engine reads which release it runs before it builds one.
 	Later []ReleaseForms
+	// VendorInstall is empty for a tool whose vendor's installer leaves no directory of its
+	// own, or has no update command: that installation is not updated from here.
+	VendorInstall VendorInstall
 	// Registry is the agent's id in the official ACP Registry when that entry is the tool's
 	// install source (InstallRegistry): its archive, digest and command are the entry's in
 	// this build's snapshot (Registry, registry.go), and Program is that command's name.
@@ -299,8 +319,15 @@ var rows = []Facts{
 		Installer: InstallManifest, SignIn: SignInPaste,
 		LoginArgs: []string{"auth", "login", "--claudeai"}, StatusArgs: []string{"auth", "status", "--json"},
 		// claude.com: https://claude.com/cai/oauth/authorize, printed by Claude Code
-		// 2.1.316. claude.ai is Anthropic's too, kept for a tool installed before.
-		LoginHosts:   []string{"claude.com", "claude.ai"},
+		// 2.1.316. 2.1.353 prints https://claude.ai/oauth/authorize for a subscription and
+		// https://platform.claude.com/oauth/authorize for a Console account.
+		LoginHosts: []string{"claude.com", "claude.ai", "platform.claude.com"},
+		// Both logins of `claude auth login --help` (2.1.353): the same link and pasted code.
+		// The subscription is the tool's own default and stays the engine's.
+		LoginMethods: []LoginMethod{
+			{ID: "claudeai", Label: "Claude subscription", Args: []string{"auth", "login", "--claudeai"}},
+			{ID: "console", Label: "Anthropic Console (pay by use)", Args: []string{"auth", "login", "--console"}},
+		},
 		AuthFailures: []string{"not logged in", "please run /login", "invalid api key", "oauth token has expired", "authentication_error"},
 		OwnKind:      "anthropic", KeyPhrase: "an Anthropic key",
 		BindingDescription: "Claude Code runs only on an Anthropic key",
@@ -308,7 +335,9 @@ var rows = []Facts{
 		EgressMeasured:     true,
 		// code.claude.com/docs/en/network-config (read 2026-11-13): the API, and the
 		// account sign-in and token refresh of claude.ai and Console accounts.
-		SessionHosts:  []string{"https://api.anthropic.com", "https://claude.ai", "https://platform.claude.com"},
+		SessionHosts: []string{"https://api.anthropic.com", "https://claude.ai", "https://platform.claude.com"},
+		VendorInstall: VendorInstall{Root: ".local/share/claude/versions", UpdateArgs: []string{"update"}, EmptyConfigHome: true,
+			Writes: []string{".local/share/claude", ".local/state/claude", ".cache/claude", ".local/bin"}},
 		SupportedFrom: "2.1.275", SupportedBelow: "3.0.0",
 	},
 	{
@@ -330,7 +359,9 @@ var rows = []Facts{
 		// A ChatGPT sign-in samples at chatgpt.com (OpenAI's network recommendations,
 		// read 2026-11-13) and refreshes its token at auth.openai.com, as OpenCode's
 		// ChatGPT login was measured to; an API key sign-in calls api.openai.com.
-		SessionHosts:  []string{"https://chatgpt.com", "https://auth.openai.com", "https://api.openai.com"},
+		SessionHosts: []string{"https://chatgpt.com", "https://auth.openai.com", "https://api.openai.com"},
+		VendorInstall: VendorInstall{Root: ".codex/packages/standalone", UpdateArgs: []string{"update"},
+			Writes: []string{".codex", ".local/bin"}},
 		SupportedFrom: "0.162.1", SupportedBelow: "1.0.0",
 	},
 	{
@@ -353,6 +384,7 @@ var rows = []Facts{
 		OwnKind: "xai", KeyPhrase: "an xAI key",
 		BindingDescription: "Grok Build runs only on its own sign-in. A key from Providers stays in the server, " +
 			"and Grok Build's requests do not go through the server",
+		VendorInstall: VendorInstall{Root: ".grok", UpdateArgs: []string{"update"}, Writes: []string{".grok"}},
 		SupportedFrom: "1.0.46", SupportedBelow: "2.0.0",
 	},
 	{
@@ -362,6 +394,9 @@ var rows = []Facts{
 		SkillsDir:   ".opencode/skills",
 		EnvPrefixes: []string{"OPENCODE_"},
 		ConfigDir:   ".config/opencode", ConfigHomeEnv: OpenCodeConfigHomeEnv, RuntimeBinEnv: OpenCodeRuntimeBinEnv,
+		// Only the first command line's upgrade is known: OpenCode 2 starts a shared service.
+		VendorInstall: VendorInstall{Root: ".opencode", UpdateArgs: []string{"upgrade"}, Below: OpenCode2,
+			Writes: []string{".opencode", ".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode"}},
 		Installer: InstallRelease, SignIn: SignInDevice,
 		LoginArgs: openCodeHeadlessLogin,
 		// OpenCode's own providers come first (; opencode.ai/docs/cli, measured
@@ -448,6 +483,8 @@ var rows = []Facts{
 		Vendor: "cursor", Monogram: "CU", Color: "#A3845D",
 		// The floor is the release the engine's driver and installer were measured on.
 		SupportedFrom: "2026.10.22", DatedReleases: true,
+		VendorInstall: VendorInstall{Root: ".local/share/cursor-agent/versions", UpdateArgs: []string{"update"},
+			Writes: []string{".local/share/cursor-agent", ".local/bin", ".cursor"}},
 		// No SkillsDir: Cursor documents ~/.agents/skills for its skills, not that the CLI
 		// reads it, and delivering skills replaces HOME, which holds this tool's login.
 		EnvPrefixes: []string{"CURSOR_"},
@@ -493,7 +530,7 @@ var rows = []Facts{
 		// with X-Goog-Api-Key token swap and zero other hosts: measured on 1.5.0
 		// (agy_acp_server.par sha256 8a35f63dd228) behind confine.Command + egress.Wrap
 		// (CLONE_NEWNET) and the session HTTPS MITM proxy. Own-login turns have no signed-in
-		// proxy measurement yet, so SessionHosts is empty and they keep this server's network.
+		// proxy measurement yet, so SessionHosts is empty and they are held to no host.
 		EgressMeasured: true,
 		SupportedFrom:  "1.5.0", SupportedBelow: "2.0.0",
 	},

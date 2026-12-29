@@ -94,6 +94,9 @@ sidebar:
 
 这些报告显示在 **安全** 中，这是 Olivares AI Engineer 的页面。Olivares AI Community 没有显示它们的页面。Olivares AI Engineer 还可以在控制台的 **托管策略** 中检查并写入托管设置文件。
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="托管策略：某台计算机的设置文件中缺少策略里的两条规则。">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="托管策略：某台计算机的设置文件中缺少策略里的两条规则。">
+
 ## 限制
 
 - 规则只对设置中含有该钩子的 Claude Code 生效。用户可以从自己的文件中删除钩子，但不能从托管设置文件中删除。

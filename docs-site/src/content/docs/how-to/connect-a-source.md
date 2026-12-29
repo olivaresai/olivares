@@ -113,7 +113,7 @@ Pick the tier deliberately. A clean-tier store with per-agent identity is where 
 
 ## Wiring a real source
 
-Real (non-demo) sources are wired from a single operator config file named by the environment variable `OLIVARES_SOURCES_CONFIG`, read **before the engine starts**. The config is a JSON document; secrets live in that file (referenced by value) and are never persisted by the engine.
+Real (non-demo) sources are wired from a single operator config file named by the environment variable `OLIVARES_SOURCES_CONFIG`, read **before the engine starts**. The config is a JSON document. A secret setting holds a reference, such as `env:NAME` or `file:/path/to/file`: the server refuses a source with the secret itself in that place.
 
 The document declares a list of sources. Each source entry selects a connector by kind, names the tenant its observations belong to, and carries the connector's own settings. The general shape is:
 
@@ -132,11 +132,15 @@ The document declares a list of sources. Each source entry selects a connector b
 }
 ```
 
-The fields above the per-connector `config` block: a source name, the connector `kind`, the owning `tenant`, and an optional poll interval for batch sources, are the stable wiring contract.
+The fields above the per-connector `config` block: a source name, the connector `kind`, the owning `tenant`, and an optional poll interval (`poll_seconds`) for batch sources, are the stable wiring contract. A batch source without `poll_seconds` reads once, each time the server starts.
 
 :::caution[Per-connector config keys are described generically here on purpose]
 The exact keys inside each connector's `config` block (log paths, endpoints, credential references) are owned by each connector and are not reproduced here, because publishing an unverified key would be worse than omitting it. Read the connector's own documentation for its settings, or describe it generically until you have confirmed the keys against the connector you are deploying. Do not copy schema you have not verified. See [Limits](/start/honesty-and-limits/).
 :::
+
+### The server keeps its own list
+
+The server copies the `sources` of the file into its own list when it starts and that list has no sources. It does the same with `documents`, except an entry with a `plugin`, which stays in the file. While the list holds sources, the server ignores that part of the file, also after a restart. If you remove the last one from the list, remove it from the file too, or the next start imports the file again. To add or change a source, use the console or, with the server stopped, [`olivares sources set`](/reference/cli/#command-olivares-sources-set). The server reads the `identity` part at every start.
 
 ### An unconfigured source warns
 

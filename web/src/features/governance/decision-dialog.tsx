@@ -127,21 +127,22 @@ export function useDecision(
   const { t } = useTranslation('governance')
   const { activeTenant } = useAuth()
   const queryClient = useQueryClient()
-  // The tenant travels in the mutation's variables, captured when `mutate` is called (the
-  // click), so a decision paused offline and resumed after a tenant switch is recorded in
-  // the tenant it was made in. Never read inside `mutationFn`: on a re-render TanStack Query
-  // hands a paused mutation the newest options, and with them the newest tenant.
+  // The request and the tenant travel in the mutation's variables, captured when `mutate` is
+  // called (the click), so a decision paused offline, or sent again after the extra check,
+  // answers the request it was made on, in the tenant it was made in. Never read inside
+  // `mutationFn`: on a re-render TanStack Query hands the mutation the newest options, and a
+  // caller that belongs to a session (a cockpit card) may wait on another request by then.
   const mutation = usePrivilegedMutation<
-    { input: DecisionInput; tenant: string | null },
+    { id: string; input: DecisionInput; tenant: string | null },
     ApprovalDTO
   >({
     stepUpAction: 'approvals',
-    mutationFn: ({ input, tenant }) =>
-      governanceApi.decide(approvalId, input, { tenant }),
+    mutationFn: ({ id, input, tenant }) =>
+      governanceApi.decide(id, input, { tenant }),
     // A request that expired or was decided meanwhile answers 409. There is nothing left
     // to decide: it says so and the queue is read again (SC 59 item 1: the dialog stayed
     // open with its Approve button after the refusal).
-    onError: (err) => {
+    onError: (err, { id }) => {
       if (!(err instanceof ApiError) || err.status !== 409) return false
       toast.warning(t('decide.notPending'), {
         description: err.message || undefined,
@@ -149,17 +150,17 @@ export function useDecision(
       // The queue and the open request are read again, so neither keeps offering it.
       for (const queryKey of [
         governanceKeys.approvals(activeTenant),
-        governanceKeys.approval(activeTenant, approvalId),
-        governanceKeys.decisions(activeTenant, approvalId),
+        governanceKeys.approval(activeTenant, id),
+        governanceKeys.decisions(activeTenant, id),
       ])
         void queryClient.invalidateQueries({ queryKey })
       onEnd?.()
       return true
     },
-    invalidateKeys: () => [
+    invalidateKeys: (_decided, { id }) => [
       governanceKeys.approvals(activeTenant),
-      governanceKeys.approval(activeTenant, approvalId),
-      governanceKeys.decisions(activeTenant, approvalId),
+      governanceKeys.approval(activeTenant, id),
+      governanceKeys.decisions(activeTenant, id),
     ],
     successMessage:
       verb === 'approve' ? t('decide.approved') : t('decide.rejected'),
@@ -172,12 +173,12 @@ export function useDecision(
       options?: { onSuccess?: (data: ApprovalDTO) => void },
     ) =>
       dispatch(
-        { input, tenant: activeTenant },
+        { id: approvalId, input, tenant: activeTenant },
         options?.onSuccess
           ? { onSuccess: (data) => options.onSuccess?.(data) }
           : undefined,
       ),
-    [dispatch, activeTenant],
+    [dispatch, approvalId, activeTenant],
   )
   return { ...mutation, mutate, variables: mutation.variables?.input }
 }

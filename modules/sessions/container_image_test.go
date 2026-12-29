@@ -10,9 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -613,5 +617,75 @@ func TestContainerRunner_InspectLaunchAsksOnlyForContainerAndLogsAFailedQuery(t 
 	}
 	if len(warned) != 1 || !strings.Contains(warned[0], "exit 125") {
 		t.Fatalf("log = %q, want one warning naming the runtime's answer", warned)
+	}
+}
+
+// Root asks for another account's podman (olivares doctor): the query runs with that account's user, group and home,
+// not with the caller's environment, and goes to the account's podman.socket when it is on, as a container session does.
+func TestContainerRuntime_CheckImageAsksThePodmanOfAnAccount(t *testing.T) {
+	root, err := os.MkdirTemp("", "ru") // a socket's path has a limit of 108 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	saved := userRuntimeRoot
+	userRuntimeRoot = root
+	t.Cleanup(func() { userRuntimeRoot = saved })
+	uid := strconv.Itoa(os.Geteuid())
+	runtimeDir := filepath.Join(root, uid)
+	account := &user.User{Uid: uid, Gid: strconv.Itoa(os.Getegid()), Username: "olivares", HomeDir: "/var/lib/olivares"}
+	t.Setenv("HOME", "/root")
+	t.Setenv("XDG_DATA_HOME", "/root/data")
+	t.Setenv("CONTAINER_HOST", "unix:///root/podman.sock")
+	ask := func(image string) string {
+		t.Helper()
+		dir := t.TempDir()
+		path, said := filepath.Join(dir, "podman"), filepath.Join(dir, "env")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nenv > '"+said+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		state, err := ContainerRuntime{Path: path, Image: image, As: account}.CheckImage(context.Background())
+		if err != nil || state != RunnerImagePresent {
+			t.Fatalf("state = %q, %v", state, err)
+		}
+		env, err := os.ReadFile(said)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "\n" + string(env)
+	}
+
+	env := ask("localhost/olivares-session:off")
+	if !strings.Contains(env, "\nHOME=/var/lib/olivares\n") || !strings.Contains(env, "\nUSER=olivares\n") {
+		t.Errorf("the query does not have the account's home and name:%s", env)
+	}
+	if strings.Contains(env, "/root") || strings.Contains(env, "XDG_RUNTIME_DIR=") {
+		t.Errorf("the query has the caller's podman settings:%s", env)
+	}
+
+	if err := os.MkdirAll(filepath.Join(runtimeDir, "podman"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(runtimeDir, "podman", "podman.sock")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	env = ask("localhost/olivares-session:on")
+	if !strings.Contains(env, "\nXDG_RUNTIME_DIR="+runtimeDir+"\n") || !strings.Contains(env, "\nCONTAINER_HOST=unix://"+socket+"\n") {
+		t.Errorf("the query does not go to the account's podman.socket:%s", env)
+	}
+
+	cmd := exec.Command("/bin/true")
+	other := &user.User{Uid: strconv.Itoa(os.Geteuid() + 1), Gid: "991", Username: "olivares", HomeDir: "/var/lib/olivares"}
+	if err := asAccount(cmd, other); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.SysProcAttr == nil || cmd.SysProcAttr.Credential == nil {
+		t.Fatal("the query of another account runs as the caller")
+	}
+	if c := cmd.SysProcAttr.Credential; int(c.Uid) != os.Geteuid()+1 || c.Gid != 991 || c.Groups == nil || len(c.Groups) != 0 || c.NoSetGroups {
+		t.Errorf("the query runs with %+v, want the account's user and group and no other group", c)
 	}
 }

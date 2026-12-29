@@ -165,7 +165,8 @@ export function InlineCitationChip({
               )}
             >
               <Quote aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">“{excerpt}”</span>
+              {/* `self-baseline`: the chip stands on the line of its words, not of its icon. */}
+              <span className="self-baseline truncate">“{excerpt}”</span>
             </button>
           </PopoverTrigger>
         </TooltipTrigger>

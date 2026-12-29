@@ -97,7 +97,8 @@ func registerLocalOllama(rt *sessions.Module, st store.Store) func(context.Conte
 // never reach the engine's data, configuration or the CLI credentials of the engine's user, and a
 // root engine's child holds no capability. Like every session child it sees no other person's
 // homes: the persons folder and the own-key profile homes folder keep, in its view, only the
-// entry it was given (sessions.ConfinedToolCommand). On a server of two or more people a host
+// entry it was given (sessions.ConfinedToolCommandInDomain, with the SELinux domain the context
+// names, if any). On a server of two or more people a host
 // that cannot confine it, or cannot hide those homes from it, refuses it with the cause; a server
 // of one person runs it as before (boot warns). A host that cannot keep the child away from the
 // engine user's user manager warns once.
@@ -152,7 +153,7 @@ func confinedToolCommandFor(owner sessions.ToolChildOwner, dataDir string) agent
 					"tool", res.Mismatch.Tool, "script", res.Mismatch.Script, "reason", res.Mismatch.Reason, "program", program)
 			}
 		}
-		cmd, state, release, err := sessions.ConfinedToolCommand(ctx, owner, toolChildWhat, dataDir, confine.Policy{ReadWrite: rw, ReadOnly: ro, Protect: protect}, program, args...)
+		cmd, state, release, err := sessions.ConfinedToolCommandInDomain(ctx, owner, toolChildWhat, dataDir, confine.Policy{ReadWrite: rw, ReadOnly: ro, Protect: protect}, confine.ExecDomain(ctx), program, args...)
 		if err == nil && state.Mode == confine.ModeLandlock && confine.UserBusExposed(cmd) {
 			warnUserManager.Do(func() {
 				slog.Warn("agent tools: a tool's login, status read or probe can reach the engine user's user manager, which could start commands outside its confinement; this host gives it no user and mount namespace to hide it with; run olivares doctor (session-confinement)")

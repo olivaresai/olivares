@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -31,6 +32,7 @@ func TestWriteErrAnswersAStoreRefusalAsTheProductDoes(t *testing.T) {
 		{"a confined folder stays not found", store.ErrWorkspaceConfinement, http.StatusNotFound, "not_found"},
 		{"a missing row is not found", store.ErrNotFound, http.StatusNotFound, "not_found"},
 		{"its own refusal", errSeparationOfDuty, http.StatusForbidden, "separation_of_duty"},
+		{"unread rights data keeps its own code", authError(auth.ErrRightsDataUnavailable), http.StatusServiceUnavailable, "rights_data_unavailable"},
 		{"anything else stays authority_unavailable", errors.New("forge unreachable"), http.StatusServiceUnavailable, "authority_unavailable"},
 	}
 	for _, c := range cases {
@@ -47,6 +49,9 @@ func TestWriteErrAnswersAStoreRefusalAsTheProductDoes(t *testing.T) {
 			}
 			if rec.Code != c.status || body.Error.Code != c.code {
 				t.Fatalf("answered %d %q, want %d %q (body %s)", rec.Code, body.Error.Code, c.status, c.code, rec.Body.String())
+			}
+			if c.code == "rights_data_unavailable" && rec.Header().Get("Retry-After") != "5" {
+				t.Fatalf("Retry-After = %q, want 5", rec.Header().Get("Retry-After"))
 			}
 		})
 	}

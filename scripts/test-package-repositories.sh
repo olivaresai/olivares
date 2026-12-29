@@ -1049,15 +1049,20 @@ publish_release_2() {
 # serve_bucket: the hosts read the bucket over HTTP, as they read https://packages.olivares.ai. apt 3 does not use the
 # by-hash indexes of a file: origin: it reads the plain names there, which belong to two releases during a publication.
 serve_bucket() {
-	local _
-	python3 -I -u -m http.server --bind 127.0.0.1 --directory "$bucket" 0 >"$scratch/bucket-http.out" 2>"$scratch/bucket-http.log" &
+	local _ out
+	out="$(mktemp "$scratch/bucket-http.XXXXXX")"
+	python3 -I -u -m http.server --bind 127.0.0.1 --directory "$bucket" 0 >"$out" 2>"$scratch/bucket-http.log" &
 	bucket_server=$!
 	for _ in {1..100}; do
-		bucket_origin="$(sed -nE 's#^Serving HTTP on 127\.0\.0\.1 port ([0-9]+) .*#http://127.0.0.1:\1#p' "$scratch/bucket-http.out")"
-		[[ -z "$bucket_origin" ]] || return 0
+		bucket_origin="$(sed -nE 's#^Serving HTTP on 127\.0\.0\.1 port ([0-9]+) .*#http://127.0.0.1:\1#p' "$out")"
+		if [[ -n "$bucket_origin" ]]; then
+			rm -f -- "$out"
+			return 0
+		fi
 		kill -0 "$bucket_server" 2>/dev/null || break
 		sleep 0.1
 	done
+	rm -f -- "$out"
 	printf '%s\n' 'test-package-repositories: COULD NOT CHECK — the loopback HTTP server of the bucket did not start' >&2
 	sed -n '1,20p' "$scratch/bucket-http.log" >&2
 	exit 2

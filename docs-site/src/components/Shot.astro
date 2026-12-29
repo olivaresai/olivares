@@ -1,0 +1,22 @@
+---
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// A framed screenshot of public/overview for an MDX page, one image for each theme. The caption is the slot.
+// The page shows the image of its own theme, so the theme menu changes it too.
+interface Props {
+	name: string
+	alt: string
+	width?: number
+	height?: number
+}
+const { name, alt, width = 1440, height = 900 } = Astro.props
+const image = { alt, width, height, loading: 'lazy', decoding: 'async' } as const
+---
+
+<figure class="olv-shot">
+	<img class="light:sl-hidden" src={`/overview/${name}-dark.webp`} {...image} />
+	<img class="dark:sl-hidden" src={`/overview/${name}-light.webp`} {...image} />
+	{Astro.slots.has('default') && <figcaption><slot /></figcaption>}
+</figure>

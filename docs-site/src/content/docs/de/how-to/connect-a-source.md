@@ -45,7 +45,7 @@ kündigen keine an. Zwei Identitätseinträge, die ein Connector
 bedient (`okta` und `entra` teilen `idp`) mit `as_source: true`, verdrahten
 jetzt beide. Das trennt für sich genommen nicht zwei Anbieter-Sessions oder
 Konfigurations-Homes Ende zu Ende — das ist
-[Eine Anbieter-Session betreiben](/how-to/operate-provider-sessions/).
+[Eine Anbieter-Session betreiben](/de/how-to/operate-provider-sessions/).
 
 ## Provenienz und Konfidenz: warum die Quelle zählt
 
@@ -115,7 +115,7 @@ Wähle die Stufe bewusst. Ein Store der sauberen Stufe mit Per-Agent-Identität 
 
 ## Eine echte Quelle verkabeln
 
-Echte (Nicht-Demo-)Quellen werden aus einer einzigen Operator-Konfigurationsdatei verkabelt, benannt durch die Umgebungsvariable `OLIVARES_SOURCES_CONFIG`, gelesen **bevor die Engine startet**. Die Konfiguration ist ein JSON-Dokument; Secrets leben in dieser Datei (per Wert referenziert) und werden niemals von der Engine persistiert.
+Echte (Nicht-Demo-)Quellen werden aus einer einzigen Operator-Konfigurationsdatei verkabelt, benannt durch die Umgebungsvariable `OLIVARES_SOURCES_CONFIG`, gelesen **bevor die Engine startet**. Die Konfiguration ist ein JSON-Dokument. Eine geheime Einstellung enthält einen Verweis wie `env:NAME` oder `file:/pfad/zur/datei`: Der Server lehnt eine Quelle ab, in der dort das Secret selbst steht.
 
 Das Dokument deklariert eine Liste von Quellen. Jeder Quelleneintrag wählt einen Connector per Kind, benennt den Tenant, zu dem seine Beobachtungen gehören, und trägt die eigenen Einstellungen des Connectors. Die allgemeine Form ist:
 
@@ -134,11 +134,15 @@ Das Dokument deklariert eine Liste von Quellen. Jeder Quelleneintrag wählt eine
 }
 ```
 
-Die Felder oberhalb des Per-Connector-`config`-Blocks — ein Quellenname, der Connector-`kind`, der besitzende `tenant` und ein optionales Poll-Intervall für Batch-Quellen — sind der stabile Verkabelungsvertrag.
+Die Felder oberhalb des Per-Connector-`config`-Blocks — ein Quellenname, der Connector-`kind`, der besitzende `tenant` und ein optionales Poll-Intervall (`poll_seconds`) für Batch-Quellen — sind der stabile Verkabelungsvertrag. Eine Batch-Quelle ohne `poll_seconds` liest einmal, bei jedem Start des Servers.
 
 :::caution[Per-Connector-Config-Schlüssel werden hier absichtlich generisch beschrieben]
 Die genauen Schlüssel innerhalb des `config`-Blocks jedes Connectors (Log-Pfade, Endpoints, Credential-Referenzen) gehören jedem Connector und werden hier nicht reproduziert, weil das Veröffentlichen eines unverifizierten Schlüssels schlimmer wäre als das Weglassen. Lies die eigene Dokumentation des Connectors für seine Einstellungen, oder beschreibe es generisch, bis du die Schlüssel gegen den Connector verifiziert hast, den du deployst. Kopiere kein Schema, das du nicht verifiziert hast. Siehe [Grenzen](/de/start/honesty-and-limits/).
 :::
+
+### Der Server führt seine eigene Liste
+
+Der Server kopiert die `sources` der Datei in seine eigene Liste, wenn er startet und diese Liste keine Quellen hat. Mit `documents` macht er dasselbe, außer bei einem Eintrag mit `plugin`, der in der Datei bleibt. Solange die Liste Quellen hat, ignoriert der Server diesen Teil der Datei, auch nach einem Neustart. Wenn Sie die letzte Quelle aus der Liste entfernen, entfernen Sie sie auch aus der Datei, sonst importiert der nächste Start die Datei erneut. Um eine Quelle hinzuzufügen oder zu ändern, verwenden Sie die Konsole oder, bei gestopptem Server, [`olivares sources set`](/de/reference/cli/#command-olivares-sources-set). Den Teil `identity` liest der Server bei jedem Start.
 
 ### Eine unkonfigurierte Quelle warnt ehrlich
 

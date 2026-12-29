@@ -6,7 +6,7 @@ description: >-
 ---
 
 Diese Seite nennt, was Olivares AI nicht tut.
-Die aktuelle Version ist **<!-- release -->1.0.6<!-- /release -->**.
+Die aktuelle Version ist **<!-- release -->1.0.7<!-- /release -->**.
 
 ## Die KI
 

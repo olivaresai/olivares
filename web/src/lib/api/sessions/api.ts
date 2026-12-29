@@ -1593,7 +1593,8 @@ export const agentOpsApi = {
     http.post<{ moved: boolean }>(
       `${WORKSPACES}/${ref(r)}/files/move`,
       { from, to },
-      request,
+      // The route replaces what stands at `to`: a rename takes a free name only (409).
+      { ...request, headers: { 'If-None-Match': '*' } },
     ),
   deleteFile: (
     r: string,

@@ -76,6 +76,7 @@ func TestRegisterDescriptorsAndContracts(t *testing.T) {
 		{DPEventKind, DPEventTable, true, nil},
 		{MemoryProposalKind, MemoryProposalTable, false, nil},
 		{AccessHistoryKind, AccessHistoryTable, false, nil},
+		{GroupClearanceKind, GroupClearanceTable, false, []string{model.ColTenantID, colGroupRef}},
 	}
 
 	if len(reg.descs) != len(want) {

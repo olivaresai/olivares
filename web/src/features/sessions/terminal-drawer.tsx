@@ -307,8 +307,8 @@ function SessionTerminalDrawer({ run, workspaceRef, root }: TerminalPlace) {
       data-testid="terminal-drawer"
       data-covers={(open && covers) || undefined}
       className={cn(
-        // On the frame, under the page (CONCEPT §4.4).
-        'flex min-h-0 shrink-0 flex-col border-t border-line-strong bg-frame',
+        // A well under the page, as every surface machine text stands in; its bar is a pane.
+        'flex min-h-0 shrink-0 flex-col border-t border-line-strong bg-well',
         // Maximized, it takes the column; the conversation keeps a sliver.
         open && maximized && !covers && 'shrink flex-[100_1_0%]',
         open && covers && 'absolute inset-0 z-30 border-t-0',

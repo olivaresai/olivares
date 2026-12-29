@@ -81,6 +81,7 @@ vi.mock('@/features/first-hour/api', async (orig) => ({
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { findRawI18nKeys } from '@/test/i18n-keys'
+import { readAgain } from '@/test/read-again'
 import { ProviderAccountsPanel } from './provider-accounts-panel'
 import type {
   ProviderAccountDTO,
@@ -1148,6 +1149,36 @@ describe('ProviderAccountsPanel — display name metadata', () => {
     expect(
       screen.getByRole('heading', { name: 'Research account' }),
     ).toBeInTheDocument()
+  })
+
+  it('keeps the label being typed when the account cannot be read again for a moment', async () => {
+    const user = userEvent.setup()
+    const { qc } = wrap()
+    await user.click(await screen.findByRole('button', { name: 'work-claude' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit label and color' }),
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Display name' }),
+      'Research',
+    )
+
+    api.getAccount.mockRejectedValueOnce(
+      new ApiError(503, 'unavailable', 'The database is restarting.'),
+    )
+    await readAgain(qc)
+    expect(screen.getByRole('textbox', { name: 'Display name' })).toHaveValue(
+      'Research',
+    )
+
+    // A refusal does take it away.
+    api.getAccount.mockRejectedValueOnce(
+      new ApiError(404, 'not_found', 'provider account not found'),
+    )
+    await readAgain(qc)
+    expect(
+      screen.queryByRole('textbox', { name: 'Display name' }),
+    ).not.toBeInTheDocument()
   })
 
   it('retires the editor when account write is revoked, without retaining its draft', async () => {

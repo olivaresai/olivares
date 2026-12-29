@@ -233,6 +233,9 @@ func coreCallbackContracts(dia dialect.Dialect) (map[int]string, error) {
 	// v38: per-point, per-day refusal_tallies relation.
 	contracts[coreRefusalTallyVersion] = hashParts(reconcileDescriptorContractStmts(dia, []model.EntityDescriptor{refusalTallyDescriptor})...)
 
+	// v39: users address_unconfirmed and sso_link_unconfirmed, api_tokens step_up_owed columns.
+	contracts[coreSignInProvenanceVersion] = hashParts(reconcileDescriptorContractStmts(dia, signInProvenanceV39())...)
+
 	return contracts, nil
 }
 

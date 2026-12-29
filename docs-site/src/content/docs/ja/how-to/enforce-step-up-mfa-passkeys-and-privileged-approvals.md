@@ -27,7 +27,7 @@ Olivares AI は RBAC 権限とは別にセッション保証レベルを追跡�
 
 ブラウザーが WebAuthn パスキーを実行できるのは **ホスト名** に対してのみです（生の IP アドレスでは動作しません）。パスキーを必須にする前に、信頼された TLS ホスト名の背後にサーバーを配置してください。詳細は [セルフホスティング](/ja/how-to/self-hosting/) を参照してください。
 
-1. **Settings → Sign-in and security** を開きます（または `POST /v1/auth/webauthn/register/options` に続けて `POST /v1/auth/webauthn/register` を呼び出します）。
+1. **設定 → サインイン** を開きます（または `POST /v1/auth/webauthn/register/options` に続けて `POST /v1/auth/webauthn/register` を呼び出します）。
 2. **最初の** パスキーを登録するには、第2要素を使用済みかパスワード確認済みのセッション（`POST /v1/auth/confirm-password`）が必要です。そうでない場合、API は `403 password_confirmation_required` を返します。**追加の** パスキー登録にはステップアップが必要です。
 3. 登録済みパスキーの一覧表示と削除は `GET /v1/auth/webauthn/credentials` および `DELETE /v1/auth/webauthn/credentials/{id}`（ステップアップ必須）で行います。
 
@@ -41,7 +41,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ### TOTP を登録し管理者の TOTP ポリシーを強制する
 
-1. **Settings → Sign-in and security** または `POST /v1/auth/totp/enrol` から登録を開始します（シークレットと QR コードが1度だけ返されます）。
+1. **設定 → サインイン** または `POST /v1/auth/totp/enrol` から登録を開始します（シークレットと QR コードが1度だけ返されます）。
 2. `POST /v1/auth/totp/activate` で最初のコードを検証して要素を有効化すると、**10個の使い捨てリカバリーコード** が1度だけ表示されます。
 3. `PUT /v1/auth/totp/policy` により、すべての管理者にパスワードログイン完了前の TOTP 登録を義務付けます（システム管理権限と `AAL3` セッションが必要）。現在のポリシーは `GET /v1/auth/totp/policy` で取得できます。
 4. TOTP 要素の削除（`DELETE /v1/auth/totp`）にも `AAL3` セッションが必要です。
@@ -50,7 +50,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ## 3. 特権コンソール操作にステップアップを強制する
 
-管理ステップアップは **Settings → Sign-in and security** または `GET /v1/auth/step-up-policy` と `PUT /v1/auth/step-up-policy` で設定します。
+管理ステップアップは **設定 → サインイン** または `GET /v1/auth/step-up-policy` と `PUT /v1/auth/step-up-policy` で設定します。
 
 | ポリシー値 | 意味 |
 |---|---|

@@ -57,6 +57,8 @@
     "lostTouch": "サーバーとの接続が途切れました。サインインはまだ実行中の可能性があります。",
     "method": "サインイン方法",
     "methods": {
+      "claudeai": "Claude サブスクリプション",
+      "console": "Anthropic Console（従量課金）",
       "opencode": "OpenCode Zen と無料モデル (APIキー)",
       "opencode-go": "OpenCode Go (APIキー)",
       "chatgpt-headless": "ChatGPT Pro/Plus (ブラウザーなし)",

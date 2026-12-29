@@ -138,6 +138,13 @@ func TestCommunityPublishesFollowsThePlacement(t *testing.T) {
 		{"GET", "/v1/m/sessions/tool-rings", false},
 		{"POST", "/v1/m/sessions/tool-rings/{driver}/rollback", false},
 		{"POST", "/v1/m/governance/roster/sync", false},
+		// How the console looks: its styling is Engineer (V16) and the organization's branding
+		// Business (V17), and the Community build answers every route only with that refusal.
+		{"GET", "/v1/console/styling", false},
+		{"PUT", "/v1/console/styling", false},
+		{"DELETE", "/v1/console/branding", false},
+		{"PUT", "/v1/console/branding/assets/{slot}", false},
+		{"GET", "/v1/branding/assets/{slot}", false},
 		// The inbound SCIM server (I7) is Business: the Community build answers every route
 		// 501 naming Business, and describes none.
 		{"GET", "/v1/scim/v2/Users", false},
@@ -171,8 +178,8 @@ func TestCommunityPublishesFollowsThePlacement(t *testing.T) {
 // identity, and every route of connections (X8), break-glass (R22), shared
 // vaults (X7), tool version rings (FL4), the directory roster sync (I5), access requests (R23),
 // session and folder sharing (K4), a work item's session attachments (K2), FinOps' stored
-// definitions and records (U4b, U5), the completion of a stored source removal and the inbound
-// SCIM server (I7). The gate refuses none of them in any build, so the licensed build keeps
+// definitions and records (U4b, U5), the completion of a stored source removal, the console's
+// look (V16, V17) and the inbound SCIM server (I7). The gate refuses none of them in any build, so the licensed build keeps
 // serving them as it does today; the two M7 rows sit under a placed prefix and are open routes
 // of the gate for that reason.
 func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
@@ -227,6 +234,9 @@ func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 		"GET POST PUT DELETE /v1/m/governance/guardian",
 		"GET HEAD DELETE /v1/m/sessions/work-items/{id}/session-attachments",
 		"GET HEAD DELETE /v1/console/sso",
+		"GET PUT DELETE /v1/console/styling",
+		"GET PUT DELETE /v1/console/branding",
+		"GET /v1/branding/assets",
 		"GET HEAD POST PUT PATCH DELETE /v1/scim/v2",
 		"POST /v1/ssf/events",
 		"GET HEAD DELETE /v1/m/sessions/usage/limits",

@@ -2124,23 +2124,23 @@ describe('the look of a terminal', () => {
     root.removeProperty('--frame')
   })
 
-  // CONCEPT §4.4 and Supervisor ruling R2 (area 4932, V1): the terminal is a mono surface ON THE
-  // FRAME, with no other chrome than its title row; a well color of the console never replaces it.
-  it('paints its screen the color of the frame, whatever the console has as a well', async () => {
+  // The terminal reads as the wells do: the output of a command in the conversation and the
+  // shell it could come from stand in the same recess, with no other chrome than its title row.
+  it('paints its screen the color of the wells, whatever the frame is', async () => {
     root.setProperty('--frame', 'rgb(1, 1, 1)')
     root.setProperty('--well', 'rgb(2, 2, 2)')
     await openIt()
     expect(xterm.terms[0]!.options.theme).toMatchObject({
-      background: 'rgb(1, 1, 1)',
-      cursorAccent: 'rgb(1, 1, 1)',
+      background: 'rgb(2, 2, 2)',
+      cursorAccent: 'rgb(2, 2, 2)',
     })
   })
 
-  it('holds its screen on the frame token, not a well', async () => {
+  it('holds its screen on the well token, as every well does', async () => {
     await openIt()
     const host = screen.getByTestId('terminal-screen')
-    expect(host.className).toContain('bg-frame')
-    expect(host.className).not.toContain('--well')
+    expect(host).toHaveClass('bg-well')
+    expect(host.className).not.toContain('bg-frame')
   })
 
   it('draws its text in the console mono face, never a face of its own', async () => {
@@ -2148,14 +2148,31 @@ describe('the look of a terminal', () => {
       (el: Element) =>
         ({
           fontFamily: el.classList.contains('font-mono')
-            ? "'Adwaita Mono', monospace"
+            ? "'JetBrains Mono', monospace"
             : '',
           getPropertyValue: () => '',
         }) as unknown as CSSStyleDeclaration,
     )
-    expect(await terminalFont()).toBe("'Adwaita Mono', monospace")
+    // A letter of the Latin, the extended Latin and the Cyrillic part: the browser loads a part
+    // for a character of its range, and the canvas keeps the first glyph it drew.
+    const load = vi.fn(() => Promise.resolve([]))
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { load },
+    })
+    try {
+      expect(await terminalFont()).toBe("'JetBrains Mono', monospace")
+      expect(load).toHaveBeenCalledWith(
+        "13px 'JetBrains Mono', monospace",
+        'a\u0101\u0431',
+      )
+    } finally {
+      Reflect.deleteProperty(document, 'fonts')
+    }
     await openIt()
-    expect(xterm.terms[0]!.options.fontFamily).toBe("'Adwaita Mono', monospace")
+    expect(xterm.terms[0]!.options.fontFamily).toBe(
+      "'JetBrains Mono', monospace",
+    )
   })
 
   it('leads its title row with the tabs, then the folder and shell, quiet, then the controls', async () => {

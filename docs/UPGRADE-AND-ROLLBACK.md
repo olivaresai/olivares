@@ -66,7 +66,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.6`<!-- /release -->, image tags <!-- release -->`:1.0.6`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.7`<!-- /release -->, image tags <!-- release -->`:1.0.7`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -85,11 +85,11 @@ digest**; a tag is mutable, a digest is exactly what you verified:
 
 <!-- release -->
 ```sh
-cosign verify docker.io/olivaresai/olivares:1.0.6 \
+cosign verify docker.io/olivaresai/olivares:1.0.7 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then resolve and use the digest you verified (same value on either registry):
-crane digest docker.io/olivaresai/olivares:1.0.6   # -> sha256:<…>
+crane digest docker.io/olivaresai/olivares:1.0.7   # -> sha256:<…>
 ```
 <!-- /release -->
 
@@ -290,6 +290,16 @@ lists the files it would touch). A secret forwarded that way before should be ch
 Pull and **verify** the new image/package first (§1), then:
 
 **Docker (`docker run`)**
+
+The new container starts with the options of this block and with none of the old container's. They are
+those of [INSTALL.md](../INSTALL.md#docker): give it the ports, the `OLIVARES_PUBLIC_URL` and any other
+option that you installed with. `docker inspect olivares` shows them while the old container exists.
+
+**As written, the block publishes the console on every address of the host.** A container started with the
+command of the Docker Hub page, or with this block in the guide of 1.0.6<!-- release-fixed --> or earlier, answers on the host only.
+Run `docker port olivares` first. If it shows `127.0.0.1`, write `-p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444`
+in the block, and leave the `OLIVARES_PUBLIC_URL` line out if the old container had none.
+
 ```sh
 docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json && # the new release's session profiles
@@ -305,17 +315,19 @@ fi &&
 if docker container inspect olivares >/dev/null 2>&1; then
   docker stop olivares && docker rm olivares # the named data volume is NOT removed
 fi &&
-docker run -d --restart unless-stopped --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
+docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
-  --security-opt systempaths=unconfined \
+  --security-opt systempaths=unconfined --device /dev/net/tun \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   docker.io/olivaresai/olivares@sha256:<new-digest> \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 If a step fails, correct what it names and run the whole block again: it stops at the first failure, and
 a container already removed is not a failure.
-(`--listen :8443` listens dual-stack inside the container; the `-p 127.0.0.1:…` host mapping
-keeps it loopback-only on the host.)
+(`--listen :8443` listens dual-stack inside the container; the `-p` host mapping decides who reaches it.)
+Without `--device /dev/net/tun` a session reaches HTTP and HTTPS only, and with another
+`OLIVARES_PUBLIC_URL` the certificate and the passkeys follow the new address.
 
 `docker run` needs `--security-opt systempaths=unconfined` and the shipped `olivares-sessions.json`: on a
 server of two or more people a session mounts a `/proc` of its own, and without them the session does not
@@ -473,7 +485,10 @@ snapshot's directories again without replacing the original database copy. Packa
 success only means the restart was requested: verify `/readyz` and the new running version
 afterward. Keep sufficient disk space for the database copy; up to 3 completed pre-upgrade
 snapshots are retained automatically under `<data-dir>/backups/pre-upgrade/` (the newest
-is always kept), and you may remove older ones after the start completes. Once that start
+is always kept), and you may remove older ones after the start completes. A start that is
+killed while it takes the snapshot leaves an unfinished copy there, in a `.snapshot-<number>`
+folder; the next start that takes a snapshot removes it first. A `.snapshot-*` folder that may
+belong to something else stays, and the log names it. Once that start
 has opened the migrated store, the engine records the request as done in
 `<data-dir>/upgrade-snapshot.consumed`, so removing the snapshot is safe: a later start
 neither copies the migrated store again nor refuses for lack of space. They protect the
@@ -847,7 +862,7 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
 
   <!-- release -->
   ```bash
-  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.6
+  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.7
   ```
   <!-- /release -->
 
@@ -1012,9 +1027,13 @@ license is managed out-of-band): never a silently shadowed file.*
   your organization stored keeps holding. The engine logs a `WARN`, and the console shows a
   renewal banner. To restore the edition, bring the renewed license to the engine; how depends
   on how the license got there:
-  - *Activated with your key* (`olivares activate`): there is nothing to do. The server renews
-    the license by itself while it can reach the license service
+  - *Activated with your key* (`olivares activate`): there is nothing to do while the
+    subscription runs. The server renews the license by itself while it can reach the license
+    service
     ([What renews the license](https://docs.olivares.ai/how-to/install-a-license/#what-renews-the-license)).
+    After a final refusal it does not ask again, for example because the subscription ended or
+    the license moved to another server: `olivares license status` shows `stopped` and says why.
+    When you have paid or bought again, run `sudo olivares activate`.
   - *Connected* (`olivares license connect`): there is no file to fetch and nothing to do.
     While it runs, the commercial engine refreshes the credential installed in its data
     directory with the license service by itself, halfway to the credential's end and at
@@ -1034,6 +1053,12 @@ license is managed out-of-band): never a silently shadowed file.*
     contract, each term is a new license file. Install it before that date; the console applies
     it at once, a file install on the next reload or start. A server that uses a file gets no
     signed grace: a grace reaches only a connected server.
+
+  When the payment of a renewal fails, a server that renews by itself keeps its edition for 7
+  days after the paid term, once in 365 days for each subscription. After that it goes on asking
+  as long as the subscription is not canceled, and its edition comes back without a command when
+  the late payment is booked. If you were charged and it does not come back, open a support ticket
+  in the customer portal.
 
   **Your user accounts are untouched**: they are unlimited in every edition, so a lapse
   never caps, disables or deletes one.

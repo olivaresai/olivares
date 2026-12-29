@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
@@ -84,6 +85,7 @@ type sessionScheduleCreateArgs struct {
 type sessionScheduleListArgs struct {
 	ScheduledTaskID    string `json:"scheduled_task_id,omitempty"`
 	CurrentSessionOnly bool   `json:"current_session_only,omitempty"`
+	All                bool   `json:"all,omitempty"`
 }
 
 type sessionScheduleUpdateArgs struct {
@@ -159,11 +161,11 @@ func (h *sessionMCPHandler) scheduleTools(_ context.Context, _ auth.Principal, _
 	return []mcpc.Tool{
 		sessionTool(scheduleCreateTool, "Create a one-shot timer (once with run_at or duration_seconds) or recurring schedule (interval with every_ms >= 60000, or fixed_time with UTC time_of_day HH:MM and optional weekdays 0..6) under your launcher's exact RBAC ceiling. Bound to this session by default (bind_to_current_session=true) or launches a fresh session in this session's folder.",
 			sessionScheduleCreateArgs{}, []string{"prompt"}, false),
-		sessionTool(scheduleListTool, "List your session schedules and timers in this workspace, including next_run_at, enabled state, and run_count.",
+		sessionTool(scheduleListTool, "List the schedules and timers that this session and the sessions it started made in this workspace, including next_run_at, enabled state, and run_count. not_listed counts your person's others: all, or the scheduled_task_id of one of them, lists them too once a person approves it.",
 			sessionScheduleListArgs{}, nil, true),
-		sessionTool(scheduleUpdateTool, "Update an existing session schedule or pause/resume it with enabled=false/true. A change waits for a person's approval when the schedule belongs to a session that this one did not start or that may do more than it, or when it starts sessions in a folder that is not this session's; pausing never waits.",
+		sessionTool(scheduleUpdateTool, "Update an existing session schedule or pause/resume it with enabled=false/true. A change waits for a person's approval when the schedule belongs to a session that this one did not start or that may do more than it, or when it starts sessions in a folder that is not this session's. Pausing waits only for one that this session, or a session it started, did not make.",
 			sessionScheduleUpdateArgs{}, []string{"scheduled_task_id"}, false),
-		sessionTool(scheduleDeleteTool, "Delete a session schedule or timer immediately by scheduled_task_id.",
+		sessionTool(scheduleDeleteTool, "Delete a session schedule or timer by scheduled_task_id. It waits for a person's approval when neither this session nor a session it started made it.",
 			sessionScheduleDeleteArgs{}, []string{"scheduled_task_id"}, false),
 		sessionTool(scheduleRunNowTool, "Trigger a session schedule immediately under your launcher's live RBAC ceiling and S7 emergency-stop checks. It waits for a person's approval when the schedule belongs to a session that this one did not start or that may do more than it, or when it starts a session in a folder that is not this session's.",
 			sessionScheduleRunNowArgs{}, []string{"scheduled_task_id"}, false),
@@ -574,11 +576,37 @@ func (r sessionScheduleRow) startsElsewhere(folderRef string) bool {
 	return (!r.BindCurrent || r.FreshSession) && r.FolderRef != folderRef
 }
 
+// repeats says when r runs, as a person reads it.
+func (r sessionScheduleRow) repeats() string {
+	switch r.ScheduleType {
+	case "once":
+		return "once, at " + rRunAtStr(r.RunAt)
+	case "interval":
+		return "every " + (time.Duration(r.EveryMs) * time.Millisecond).String()
+	}
+	days := make([]string, 0, 7)
+	for _, d := range parseWeekdaysCSV(r.WeekdaysCSV) {
+		days = append(days, time.Weekday(d).String())
+	}
+	if len(days) == 0 {
+		return "every day at " + r.TimeOfDay + " UTC"
+	}
+	return "every " + strings.Join(days, ", ") + " at " + r.TimeOfDay + " UTC"
+}
+
 // facts are what a person reads of the schedule before they approve it.
 func (r sessionScheduleRow) facts() string {
-	facts := "schedule: " + firstNonEmptyStr(r.Title, r.ID.String())
+	facts := "schedule: " + firstNonEmptyStr(r.Title, r.ID.String()) + "\nruns: " + r.repeats()
+	if !r.Enabled {
+		facts += " (paused)"
+	}
 	if r.NextRunAt != nil {
 		facts += "\nnext run: " + r.NextRunAt.String()
+	}
+	if !r.BindCurrent || r.FreshSession {
+		facts += "\nstarts: a new session each time"
+	} else {
+		facts += "\nwakes: the session that made it"
 	}
 	return facts + "\nprompt: " + r.Prompt
 }
@@ -590,29 +618,74 @@ func (r sessionScheduleRow) terms() sessionScheduleDTO {
 	return terms
 }
 
-// askSchedule asks the person before a call changes row, or runs it now, when the calling
-// session would otherwise choose what runs with another session's rights
-// (sessions.AgentSchedule) or in another folder than its own (startsElsewhere).
-func (e *engine) askSchedule(ctx context.Context, session, launcher auth.Principal, folderRef string, tenant model.TenantID, tool string, row sessionScheduleRow) error {
-	does := "This session changes a schedule"
-	if tool == scheduleRunNowTool {
-		does = "This session runs a schedule now"
-	}
+// readSchedule is the launcher's schedule id in workspace; ok is false when there is none.
+func (e *engine) readSchedule(ctx context.Context, tenant model.TenantID, launcher auth.Principal, workspace, id model.ID) (row sessionScheduleRow, ok bool, err error) {
+	err = e.store.View(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(orchestrationschema.SessionScheduleKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		row = sessionScheduleFromRecord(rec)
+		ok = row.OwnerUserID == launcher.UserID && row.WorkspaceID == workspace
+		return nil
+	})
+	return row, ok, err
+}
+
+// scheduleAct is what a call does with a schedule. stops: it starts nothing, so it is the
+// calling session's to do on the schedules of every session it started, whatever these hold.
+type scheduleAct struct {
+	tool, does string
+	stops      bool
+}
+
+var (
+	scheduleChanges = scheduleAct{tool: scheduleUpdateTool, does: "This session changes a schedule"}
+	schedulePauses  = scheduleAct{tool: scheduleUpdateTool, does: "This session pauses a schedule", stops: true}
+	scheduleDeletes = scheduleAct{tool: scheduleDeleteTool, does: "This session deletes a schedule", stops: true}
+	scheduleRuns    = scheduleAct{tool: scheduleRunNowTool, does: "This session runs a schedule now"}
+)
+
+// askSchedule asks the person before a call changes row, stops it or runs it now, when the
+// calling session would otherwise choose what runs with another session's rights
+// (sessions.AgentSchedule) or in another folder than its own (startsElsewhere), or stop what
+// its person had another session do.
+func (e *engine) askSchedule(ctx context.Context, session, launcher auth.Principal, folderRef string, tenant model.TenantID, act scheduleAct, row sessionScheduleRow) error {
 	var made *sessions.AgentReachApproval
 	err := e.sessionsMod.AgentSchedule(ctx, tenant, row.WorkspaceID, session, launcher, row.SessionRun)
+	if errors.As(err, &made) && act.stops {
+		// One that it started and that holds more than it now is still its own to stop.
+		if _, own := e.sessionsMod.AgentSession(ctx, tenant, session, launcher, row.SessionRun, false); own == nil {
+			return nil
+		}
+		return e.askPerson(ctx, session, sessionAsk{
+			tool: act.tool, why: act.does + " that another session made. It then no longer runs until someone turns it on or makes it again.",
+			facts: redact.Clean(reachFacts(made.Target, "") + "\n" + row.facts()),
+		})
+	}
 	switch {
 	case errors.As(err, &made):
 		facts := reachFacts(made.Target, "")
 		if made.Target.PermissionMode != "" {
 			facts += "\npermission mode: " + made.Target.PermissionMode
+			if made.ToolMode != "" {
+				facts += "\nmode its tool last reported: " + redact.Clean(oneLine(made.ToolMode))
+			}
 		}
 		return e.askPerson(ctx, session, sessionAsk{
-			tool: tool, why: does + " that another session made. Its prompt runs with the rights of that session, not of this one.",
+			tool: act.tool, why: act.does + " that another session made. Its prompt runs with the rights of that session, not of this one.",
 			facts: facts + "\n" + row.facts(),
 		})
 	case err != nil:
 		return err
-	case !row.startsElsewhere(folderRef):
+	case act.stops || !row.startsElsewhere(folderRef):
 		return nil
 	}
 	folder, err := e.sessionsMod.ReadRunWorkspacePath(ctx, tenant, row.WorkspaceID, row.SessionRun)
@@ -620,12 +693,58 @@ func (e *engine) askSchedule(ctx context.Context, session, launcher auth.Princip
 		folder = row.FolderRef
 	}
 	return e.askPerson(ctx, session, sessionAsk{
-		tool: tool, why: does + " that starts sessions in a folder that is not its own.", facts: "folder: " + folder + "\n" + row.facts(),
+		tool: act.tool, why: act.does + " that starts sessions in a folder that is not its own.", facts: "folder: " + folder + "\n" + row.facts(),
 	})
 }
 
-// writeScheduleAskRefusal answers why a call that waited for a person does not go on.
-func writeScheduleAskRefusal(w http.ResponseWriter, err error) {
+// ownSchedules answers, for the run_ref of the session that made a schedule, whether the
+// calling session reads it as its own: it made the schedule, or it started the one that did.
+func (e *engine) ownSchedules(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal) func(maker string) (bool, error) {
+	known := map[string]bool{session.SessionRunRef: true}
+	return func(maker string) (bool, error) {
+		if own, ok := known[maker]; ok {
+			return own, nil
+		}
+		_, err := e.sessionsMod.AgentSession(ctx, tenant, session, launcher, maker, false)
+		if status, _ := sessions.AgentStatusCode(err); err != nil && status != http.StatusForbidden && status != http.StatusNotFound {
+			return false, err
+		}
+		known[maker] = err == nil
+		return err == nil, nil
+	}
+}
+
+// askSchedules asks the person before the calling session reads schedules that neither it nor a
+// session it started made: their prompts are what the person had other sessions do.
+func (e *engine) askSchedules(ctx context.Context, session, launcher auth.Principal, tenant model.TenantID, others []sessionScheduleRow) error {
+	const atMost = 20
+	facts := fmt.Sprintf("schedules of other sessions: %d", len(others))
+	for i, row := range others {
+		if i == atMost {
+			facts += fmt.Sprintf("\nand %d more", len(others)-atMost)
+			break
+		}
+		facts += "\nschedule: " + oneLineCut(firstNonEmptyStr(row.Title, row.ID.String()), 80)
+	}
+	return e.askPerson(ctx, session, sessionAsk{
+		tool: scheduleListTool, covers: "read schedules", facts: facts,
+		why: "This session reads schedules of yours that neither it nor a session it started made: their prompts, when they run and the sessions they ran in. Approved for the session, it may read all your schedules in this workspace until it stops.",
+		recheck: func(ctx context.Context) error {
+			_, err := e.sessionsMod.AgentSession(ctx, tenant, session, launcher, session.SessionRunRef, false)
+			return err
+		},
+	})
+}
+
+// writeScheduleChanged answers a call whose schedule is no longer the one its person read.
+func writeScheduleChanged(w http.ResponseWriter) {
+	writePRWatchJSON(w, http.StatusConflict, map[string]any{
+		"error": map[string]string{"code": "conflict", "message": "The schedule changed in the meantime; read it and call again."},
+	})
+}
+
+// writeAskRefusal answers why a call that waited for a person does not go on.
+func writeAskRefusal(w http.ResponseWriter, err error) {
 	status, message := sessions.AgentStatusCode(err)
 	code := agentErrorCode(status)
 	if status == http.StatusUnauthorized {
@@ -884,7 +1003,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			activeCount := 0
 			for _, rec := range existing {
 				row := sessionScheduleFromRecord(rec)
-				if clientReqID != "" && row.ClientReqID == clientReqID && row.WorkspaceID == workspace {
+				if clientReqID != "" && row.ClientReqID == clientReqID && row.WorkspaceID == workspace && row.SessionRun == session.SessionRunRef {
 					created = row
 					return nil
 				}
@@ -958,7 +1077,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			}
 			filterID = parsed
 		}
-		items := []sessionScheduleDTO{}
+		var rows []sessionScheduleRow
 		err = e.store.View(callCtx, tenant, func(sc store.Scope) error {
 			repo, rerr := sc.Ext(orchestrationschema.SessionScheduleKind)
 			if rerr != nil {
@@ -980,7 +1099,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				if !filterID.IsZero() && row.ID != filterID {
 					continue
 				}
-				items = append(items, row.dto())
+				rows = append(rows, row)
 			}
 			return nil
 		})
@@ -990,7 +1109,33 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			})
 			return nil
 		}
-		writePRWatchJSON(w, http.StatusOK, map[string]any{"items": items})
+		own := e.ownSchedules(callCtx, tenant, session, launcher)
+		var others []sessionScheduleRow
+		listed := make([]sessionScheduleDTO, 0, len(rows))
+		for _, row := range rows {
+			mine, oerr := own(row.SessionRun)
+			if oerr != nil {
+				writeAskRefusal(w, oerr)
+				return nil
+			}
+			if !mine {
+				others = append(others, row)
+				if !a.All && filterID.IsZero() {
+					continue
+				}
+			}
+			listed = append(listed, row.dto())
+		}
+		answer := map[string]any{"items": listed}
+		if len(others) > 0 {
+			if !a.All && filterID.IsZero() {
+				answer["not_listed"] = len(others)
+			} else if aerr := e.askSchedules(callCtx, session, launcher, tenant, others); aerr != nil {
+				writeAskRefusal(w, aerr)
+				return nil
+			}
+		}
+		writePRWatchJSON(w, http.StatusOK, answer)
 		return nil
 
 	case scheduleUpdateTool:
@@ -1031,6 +1176,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 		// waiting is the schedule as the change leaves it, while a person may have to approve it
 		// (askSchedule); approved is the one they did, or that needs nobody.
 		var waiting, approved *sessionScheduleRow
+		act := scheduleChanges
 
 		change := func(sc store.Scope) error {
 			waiting = nil
@@ -1170,8 +1316,13 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 				}
 			}
 
-			// Pausing asks nobody: it starts nothing.
-			if (row.Enabled || edited) && (row.SessionRun != session.SessionRunRef || row.startsElsewhere(folderRef)) &&
+			// What it changes, and the pause of a schedule another session made, may be the
+			// person's to approve. Pausing its own asks nobody: that starts nothing.
+			act = scheduleChanges
+			if !row.Enabled && !edited {
+				act = schedulePauses
+			}
+			if (row.SessionRun != session.SessionRunRef || !act.stops && row.startsElsewhere(folderRef)) &&
 				(approved == nil || !reflect.DeepEqual(approved.terms(), row.terms())) {
 				waiting = &row
 				return nil
@@ -1204,15 +1355,13 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 		}
 		err = e.store.Mutate(callCtx, tenant, change)
 		if err == nil && waiting != nil {
-			if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, tool, *waiting); aerr != nil {
-				writeScheduleAskRefusal(w, aerr)
+			if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, act, *waiting); aerr != nil {
+				writeAskRefusal(w, aerr)
 				return nil
 			}
 			approved = waiting
 			if err = e.store.Mutate(callCtx, tenant, change); err == nil && waiting != nil {
-				writePRWatchJSON(w, http.StatusConflict, map[string]any{
-					"error": map[string]string{"code": "conflict", "message": "The schedule changed in the meantime; read it and call again."},
-				})
+				writeScheduleChanged(w)
 				return nil
 			}
 		}
@@ -1244,45 +1393,59 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 		if perr != nil || schedID.IsZero() {
 			return errors.New("scheduled_task_id is not a valid schedule id")
 		}
-		deleted := false
-		err = e.store.Mutate(callCtx, tenant, func(sc store.Scope) error {
-			repo, rerr := sc.Ext(orchestrationschema.SessionScheduleKind)
-			if rerr != nil {
-				return rerr
-			}
-			rec, gerr := repo.Get(callCtx, schedID)
-			if errors.Is(gerr, store.ErrNotFound) {
+		asked, found, err := e.readSchedule(callCtx, tenant, launcher, workspace, schedID)
+		if err == nil && found {
+			if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, scheduleDeletes, asked); aerr != nil {
+				writeAskRefusal(w, aerr)
 				return nil
 			}
-			if gerr != nil {
-				return gerr
-			}
-			row := sessionScheduleFromRecord(rec)
-			if row.OwnerUserID != launcher.UserID || row.WorkspaceID != workspace {
-				return nil
-			}
-			if derr := repo.Delete(callCtx, row.ID); derr != nil {
-				return derr
-			}
-			deleted = true
-			_, aerr := sc.Audit().Append(callCtx, model.AuditDraft{
-				Actor:      launcher.Actor(),
-				ActorKind:  launcher.ActorKind(),
-				Action:     "orchestration.session_schedule.deleted",
-				TargetKind: orchestrationschema.SessionScheduleKind,
-				TargetID:   row.ID,
-				Meta: map[string]any{
-					"workspace_id":  workspace.String(),
-					"schedule_type": row.ScheduleType,
-					"session_run":   row.SessionRun,
-				},
+		}
+		deleted, changed := false, false
+		if err == nil && found {
+			err = e.store.Mutate(callCtx, tenant, func(sc store.Scope) error {
+				repo, rerr := sc.Ext(orchestrationschema.SessionScheduleKind)
+				if rerr != nil {
+					return rerr
+				}
+				rec, gerr := repo.Get(callCtx, schedID)
+				if errors.Is(gerr, store.ErrNotFound) {
+					return nil
+				}
+				if gerr != nil {
+					return gerr
+				}
+				row := sessionScheduleFromRecord(rec)
+				if !reflect.DeepEqual(row.terms(), asked.terms()) {
+					changed = true
+					return nil
+				}
+				if derr := repo.Delete(callCtx, row.ID); derr != nil {
+					return derr
+				}
+				deleted = true
+				_, aerr := sc.Audit().Append(callCtx, model.AuditDraft{
+					Actor:      launcher.Actor(),
+					ActorKind:  launcher.ActorKind(),
+					Action:     "orchestration.session_schedule.deleted",
+					TargetKind: orchestrationschema.SessionScheduleKind,
+					TargetID:   row.ID,
+					Meta: map[string]any{
+						"workspace_id":  workspace.String(),
+						"schedule_type": row.ScheduleType,
+						"session_run":   row.SessionRun,
+					},
+				})
+				return aerr
 			})
-			return aerr
-		})
+		}
 		if err != nil {
 			writePRWatchJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"error": map[string]string{"code": "schedule_store_unavailable", "message": "Could not delete session schedule."},
 			})
+			return nil
+		}
+		if changed {
+			writeScheduleChanged(w)
 			return nil
 		}
 		if !deleted {
@@ -1303,27 +1466,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 		if perr != nil || schedID.IsZero() {
 			return errors.New("scheduled_task_id is not a valid schedule id")
 		}
-		var row sessionScheduleRow
-		var found bool
-		err = e.store.View(callCtx, tenant, func(sc store.Scope) error {
-			repo, rerr := sc.Ext(orchestrationschema.SessionScheduleKind)
-			if rerr != nil {
-				return rerr
-			}
-			rec, gerr := repo.Get(callCtx, schedID)
-			if errors.Is(gerr, store.ErrNotFound) {
-				return nil
-			}
-			if gerr != nil {
-				return gerr
-			}
-			r := sessionScheduleFromRecord(rec)
-			if r.OwnerUserID == launcher.UserID && r.WorkspaceID == workspace {
-				row = r
-				found = true
-			}
-			return nil
-		})
+		row, found, err := e.readSchedule(callCtx, tenant, launcher, workspace, schedID)
 		if err != nil {
 			writePRWatchJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"error": map[string]string{"code": "schedule_store_unavailable", "message": "Could not read session schedule."},
@@ -1341,8 +1484,21 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			writeScheduleEditionRefusal(w, minEd)
 			return nil
 		}
-		if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, tool, row); aerr != nil {
-			writeScheduleAskRefusal(w, aerr)
+		if aerr := e.askSchedule(callCtx, session, launcher, folderRef, tenant, scheduleRuns, row); aerr != nil {
+			writeAskRefusal(w, aerr)
+			return nil
+		}
+		// The person approved the schedule they read, which may have changed or gone while they did.
+		read := row.terms()
+		row, found, err = e.readSchedule(callCtx, tenant, launcher, workspace, schedID)
+		if err != nil {
+			writePRWatchJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error": map[string]string{"code": "schedule_store_unavailable", "message": "Could not read session schedule."},
+			})
+			return nil
+		}
+		if !found || !reflect.DeepEqual(row.terms(), read) {
+			writeScheduleChanged(w)
 			return nil
 		}
 		now = time.Now().UTC()

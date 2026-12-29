@@ -133,10 +133,13 @@ hash of the one before it, so any silent alteration breaks the chain and is
 detectable. On top of the chain, the engine produces **Ed25519-signed** checkpoints,
 so the tail cannot be rewritten without the signing key.
 
+<img class="light:sl-hidden" src="/overview/10-audit-dark.webp" alt="The ledger, filtered to the sessions of Codex: each record with its time, its author and its action.">
+<img class="dark:sl-hidden" src="/overview/10-audit-light.webp" alt="The ledger, filtered to the sessions of Codex: each record with its time, its author and its action.">
+
 The product states the limit of an on-box ledger: an attacker with full
 control of the data directory and the on-box key could in principle re-sign a forged
-chain. The per-event signature defends against the **database-only** compromise (
-injection, a stolen backup or replica, a row-level-security bypass) and against
+chain. The per-event signature defends against the **database-only** compromise
+(injection, a stolen backup or replica, a row-level-security bypass) and against
 deletion of checkpoints; it does not, by itself, defend against total host compromise.
 
 So the **real anti-tamper control is external**. The ledger is exported to a

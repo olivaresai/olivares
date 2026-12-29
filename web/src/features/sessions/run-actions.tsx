@@ -3,8 +3,8 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // A session's lifecycle actions (interrupt the turn, stop, resume, clean up, delete), shared
-// by the session card and the session header, and driven by the same capability model the
-// card shows. Delete's question is shared with a session row's menu too.
+// by the session card, the session's sheet and the menu of its page, and driven by the same
+// capability model the card shows. Delete's question is shared with a session row's menu too.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowRightLeft,
@@ -15,10 +15,11 @@ import {
   Square,
   Trash2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { DiscardWorktreeOption } from '@/features/agentops/discard-worktree-option'
@@ -32,9 +33,15 @@ import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { sessionsKeys } from './api'
-import { canHandoffSession, startsAgain, type Capability } from './provenance'
+import {
+  canHandoffSession,
+  isAsleepRun,
+  startsAgain,
+  type Capability,
+} from './provenance'
 import { DisabledTip, IconTip } from './icon-tip'
 import { MoveSessionDialog } from './session-move'
+import { askApprovalAgain } from './wake'
 import './i18n'
 
 /**
@@ -76,52 +83,31 @@ function InterruptIcon({
   return <IconTip label={`${label}. ${hint}`}>{button}</IconTip>
 }
 
-/** The real lifecycle controls, driven by the SAME capability model shown above, so a
- * button can never appear that the block just said was unavailable. */
-export function RunActions({
-  run,
-  caps,
-  onClose,
-  only,
-  compact = false,
-}: {
-  run?: RunDTO
-  caps: Capability[]
-  onClose: () => void
-  /** Limit to these actions (the session header shows Interrupt, Stop and Resume). */
-  only?: readonly Capability['id'][]
-  /**
-   * The thread header's form: Interrupt and Stop as icon buttons (a name and a hover each,
-   * Stop in the danger tone, asking first when the person's Stop setting says so), Resume
-   * as the one labelled button. The session card keeps the labelled buttons.
-   */
-  compact?: boolean
-}) {
+/**
+ * What a person may do with a session's process, for every form that offers it: End session,
+ * asked first while their setting says so, Resume, Wake or Start again, and Move to. `dialogs` is
+ * drawn by the caller where it stays mounted, never inside a menu that closes under it.
+ */
+function useLifecycle(
+  run: RunDTO | undefined,
+  caps: readonly Capability[],
+  only?: readonly Capability['id'][],
+  /** Where the keyboard goes when a question asked from a menu closes. */
+  onCloseAutoFocus?: (e: Event) => void,
+) {
   const { t } = useTranslation('sessions')
-  const { t: tOps } = useTranslation('agentops')
-  const { activeTenant } = useAuth()
-  const turn = useTurnInterrupt(run)
-  const noticeDiscarded = useDiscardedQueueNotice()
-  const qc = useQueryClient()
   const { t: tSettings } = useTranslation('settings')
+  const { activeTenant } = useAuth()
+  const qc = useQueryClient()
   const confirmStop = useClientSettings((s) => s.confirmStop)
-  const [confirm, setConfirm] = useState<null | 'cleanup' | 'delete' | 'stop'>(
-    null,
-  )
-  // The person's confirmation to discard the session's git worktree and branch with
-  // unmerged or uncommitted work; asked only of a session that has one.
-  const [discardWorktree, setDiscardWorktree] = useState(false)
-  const closeConfirm = () => {
-    setConfirm(null)
-    setDiscardWorktree(false)
-  }
+  const [askStop, setAskStop] = useState(false)
   // "Move to…": the same session on another account of its tool, or a linked session
   // in another tool. Offered where Resume is, for a session that has a conversation.
   const [moveOpen, setMoveOpen] = useState(false)
 
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
-    void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
+  const invalidate = (tenant: string | null) => {
+    void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+    void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
   }
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : t('card.actionFailed'))
@@ -136,19 +122,19 @@ export function RunActions({
         run ? await currentControlFence(run, { tenant }) : undefined,
         { tenant },
       ),
-    onSuccess: () => {
-      setConfirm(null)
+    onSuccess: (_data, tenant) => {
+      setAskStop(false)
       void qc.invalidateQueries({
-        queryKey: governanceKeys.approvals(activeTenant),
+        queryKey: governanceKeys.approvals(tenant),
       })
-      invalidate()
+      invalidate(tenant)
     },
     onError: onErr,
   })
   const resume = useMutation({
     mutationFn: (tenant: string | null) =>
       agentOpsApi.resume(run?.run_ref as string, undefined, { tenant }),
-    onSuccess: invalidate,
+    onSuccess: (_data, tenant) => invalidate(tenant),
     // A session that holds secrets can ask the person for the administrative step-up:
     // offer the ceremony, and resume after it.
     onError: (err, tenant) => {
@@ -157,24 +143,252 @@ export function RunActions({
       else onErr(err)
     },
   })
-  const cleanup = useMutation({
-    mutationFn: (tenant: string | null) =>
-      agentOpsApi.cleanup(run?.run_ref as string, discardWorktree, {
-        tenant,
-      }),
-    onSuccess: (released) => {
-      noticeDiscarded(released.discarded_queue)
-      closeConfirm()
-      invalidate()
-    },
-    onError: onErr,
-  })
 
   const allow = (id: Capability['id']) =>
     (!only || only.includes(id)) && caps.some((c) => c.id === id && c.available)
   // A Stop question whose session stopped meanwhile is dropped, so it cannot come back
   // by itself the next time Stop is offered.
-  if (confirm === 'stop' && !allow('stop')) setConfirm(null)
+  if (askStop && !allow('stop')) setAskStop(false)
+  const again = !!run && startsAgain(run)
+  const movable =
+    !!run &&
+    (allow('resume') || allow('stop')) &&
+    !again &&
+    canHandoffSession(run)
+
+  return {
+    allow,
+    invalidate,
+    onErr,
+    stopping: stop.isPending,
+    end: () => (confirmStop ? setAskStop(true) : stop.mutate(activeTenant)),
+    resuming: resume.isPending,
+    resume: () => resume.mutate(activeTenant),
+    // Asleep first: its conversation is kept, so nothing starts again.
+    resumeLabel:
+      run && isAsleepRun(run)
+        ? t('sleep.wake')
+        : again
+          ? t('card.actions.startAgain')
+          : t('card.actions.resume'),
+    movable,
+    move: () => setMoveOpen(true),
+    dialogs: (
+      <>
+        {/* ONE STOP QUESTION FOR EVERY FORM: the header's menu, the sheet's icon and the
+            card's labelled button all ask first while the person's Stop setting says so. */}
+        <ConfirmDialog
+          open={askStop}
+          onOpenChange={(o) => !o && setAskStop(false)}
+          title={tSettings('stopConfirm.title')}
+          description={tSettings('stopConfirm.description')}
+          confirmLabel={tSettings('stopConfirm.confirm')}
+          pending={stop.isPending}
+          onConfirm={() => stop.mutate(activeTenant)}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+        {/* Mounted only while open: it reads profiles and the handoff preview, and a
+            card that never opens it must not pay for either. */}
+        {run && movable && moveOpen ? (
+          <MoveSessionDialog
+            key={run.run_ref}
+            run={run}
+            onClose={() => setMoveOpen(false)}
+          />
+        ) : null}
+      </>
+    ),
+  }
+}
+
+/**
+ * The thread's menu items for the session's process, in words: Stop this turn where the page
+ * has no composer to stop it from, Resume or Start again, Move to, and End session.
+ */
+export function useRunMenu(
+  run: RunDTO | undefined,
+  caps: readonly Capability[],
+  {
+    stopsTurn,
+    onCloseAutoFocus,
+  }: { stopsTurn: boolean; onCloseAutoFocus?: (e: Event) => void },
+): { items: ReactNode; dialogs: ReactNode } {
+  const { t } = useTranslation('sessions')
+  const { t: tOps } = useTranslation('agentops')
+  const turn = useTurnInterrupt(run)
+  const life = useLifecycle(run, caps, undefined, onCloseAutoFocus)
+  if (!run) return { items: null, dialogs: null }
+  const stopTurn = stopsTurn && life.allow('interrupt') && turn.offered
+  const items = [
+    stopTurn ? (
+      <DropdownMenuItem
+        key="interrupt"
+        disabled={!turn.allowed || turn.pending}
+        title={
+          turn.fenceUnavailable
+            ? tOps('live.interruptFenceUnavailable')
+            : tOps('live.interruptHint')
+        }
+        onSelect={turn.interrupt}
+      >
+        <Square />
+        {t('card.actions.stop')}
+      </DropdownMenuItem>
+    ) : null,
+    life.allow('resume') ? (
+      <DropdownMenuItem
+        key="resume"
+        disabled={life.resuming}
+        onSelect={life.resume}
+      >
+        <Play />
+        {life.resumeLabel}
+      </DropdownMenuItem>
+    ) : null,
+    life.movable ? (
+      <DropdownMenuItem key="move" onSelect={life.move}>
+        <ArrowRightLeft />
+        {t('move.open')}
+      </DropdownMenuItem>
+    ) : null,
+    life.allow('stop') ? (
+      <DropdownMenuItem
+        key="end"
+        variant="destructive"
+        disabled={life.stopping}
+        onSelect={life.end}
+      >
+        <Power />
+        {t('card.actions.end')}
+      </DropdownMenuItem>
+    ) : null,
+  ].filter(Boolean)
+  return {
+    items: items.length > 0 ? items : null,
+    dialogs: life.dialogs,
+  }
+}
+
+/** The one next step of a session at rest, beside its notice or on its row: Resume, Wake, or
+ * Start again. */
+export function ResumeButton({
+  run,
+  caps,
+}: {
+  run: RunDTO
+  caps: readonly Capability[]
+}) {
+  const life = useLifecycle(run, caps, ['resume'])
+  return life.allow('resume') ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={(e) => {
+        // On a row, going on with the session is not opening it.
+        e.stopPropagation()
+        life.resume()
+      }}
+      disabled={life.resuming}
+    >
+      <Play />
+      {life.resumeLabel}
+    </Button>
+  ) : null
+}
+
+/** The one next step of a session whose approval request a restart closed: it goes on and its
+ * tool asks again. Nothing is approved here; the new request waits for a person as any other. */
+export function AskAgainButton({
+  run,
+  caps,
+}: {
+  run: RunDTO
+  caps: readonly Capability[]
+}) {
+  const { t } = useTranslation('sessions')
+  const { activeTenant } = useAuth()
+  const qc = useQueryClient()
+  const ask = useMutation({
+    mutationFn: (tenant: string | null) =>
+      askApprovalAgain(run.run_ref, { tenant }),
+    onError: (err: unknown) =>
+      toast.error(
+        err instanceof ApiError ? err.message : t('card.actionFailed'),
+      ),
+    // A start that itself needs an approval is refused here and shows on the run.
+    onSettled: (_data, _err, tenant) => {
+      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+      void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
+      void qc.invalidateQueries({
+        queryKey: governanceKeys.approvals(tenant),
+      })
+    },
+  })
+  if (!caps.some((c) => (c.id === 'resume' || c.id === 'drive') && c.available))
+    return null
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={() => ask.mutate(activeTenant)}
+      disabled={ask.isPending}
+    >
+      <Play />
+      {t('card.actions.askAgain')}
+    </Button>
+  )
+}
+
+/** The real lifecycle controls, driven by the SAME capability model shown above, so a
+ * button can never appear that the block just said was unavailable. */
+export function RunActions({
+  run,
+  caps,
+  onClose,
+  only,
+  compact = false,
+}: {
+  run?: RunDTO
+  caps: Capability[]
+  onClose: () => void
+  /** Limit to these actions (the session sheet shows Interrupt, Stop and Resume). */
+  only?: readonly Capability['id'][]
+  /**
+   * The session sheet's form, which has no composer: Interrupt and Stop as icon buttons (a
+   * name and a hover each, Stop in the danger tone, asking first when the person's Stop
+   * setting says so), Resume as the one labelled button. The session card keeps the labelled
+   * buttons, and a session's page has them in its menu (`useRunMenu`).
+   */
+  compact?: boolean
+}) {
+  const { t } = useTranslation('sessions')
+  const { t: tOps } = useTranslation('agentops')
+  const { activeTenant } = useAuth()
+  const turn = useTurnInterrupt(run)
+  const noticeDiscarded = useDiscardedQueueNotice()
+  const life = useLifecycle(run, caps, only)
+  const { allow } = life
+  const [confirm, setConfirm] = useState<null | 'cleanup' | 'delete'>(null)
+  // The person's confirmation to discard the session's git worktree and branch with
+  // unmerged or uncommitted work; asked only of a session that has one.
+  const [discardWorktree, setDiscardWorktree] = useState(false)
+  const closeConfirm = () => {
+    setConfirm(null)
+    setDiscardWorktree(false)
+  }
+  const cleanup = useMutation({
+    mutationFn: (tenant: string | null) =>
+      agentOpsApi.cleanup(run?.run_ref as string, discardWorktree, {
+        tenant,
+      }),
+    onSuccess: (released, tenant) => {
+      noticeDiscarded(released.discarded_queue)
+      closeConfirm()
+      life.invalidate(tenant)
+    },
+    onError: life.onErr,
+  })
+
   if (!run) return null
   if (
     !allow('interrupt') &&
@@ -184,20 +398,6 @@ export function RunActions({
     !allow('delete')
   )
     return null
-
-  // ONE STOP QUESTION FOR BOTH FORMS: the header's icon and the card's labelled button
-  // both ask first while the person's Stop setting says so.
-  const stopConfirm = (
-    <ConfirmDialog
-      open={confirm === 'stop'}
-      onOpenChange={(o) => !o && setConfirm(null)}
-      title={tSettings('stopConfirm.title')}
-      description={tSettings('stopConfirm.description')}
-      confirmLabel={tSettings('stopConfirm.confirm')}
-      pending={stop.isPending}
-      onConfirm={() => stop.mutate(activeTenant)}
-    />
-  )
 
   if (compact)
     return (
@@ -225,10 +425,8 @@ export function RunActions({
               size="icon"
               aria-label={t('card.actions.end')}
               className="text-bad hover:bg-bad-soft hover:text-bad"
-              onClick={() =>
-                confirmStop ? setConfirm('stop') : stop.mutate(activeTenant)
-              }
-              disabled={stop.isPending}
+              onClick={life.end}
+              disabled={life.stopping}
             >
               <Power />
             </Button>
@@ -238,41 +436,26 @@ export function RunActions({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => resume.mutate(activeTenant)}
-            disabled={resume.isPending}
+            onClick={life.resume}
+            disabled={life.resuming}
           >
             <Play />
-            {startsAgain(run)
-              ? t('card.actions.startAgain')
-              : t('card.actions.resume')}
+            {life.resumeLabel}
           </Button>
         )}
-        {(allow('resume') || allow('stop')) &&
-          !startsAgain(run) &&
-          canHandoffSession(run) && (
-            <>
-              <IconTip label={t('move.open')}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('move.open')}
-                  onClick={() => setMoveOpen(true)}
-                >
-                  <ArrowRightLeft />
-                </Button>
-              </IconTip>
-              {/* Mounted only while open: it reads profiles and the handoff preview, and a
-                card that never opens it must not pay for either. */}
-              {moveOpen && (
-                <MoveSessionDialog
-                  key={run.run_ref}
-                  run={run}
-                  onClose={() => setMoveOpen(false)}
-                />
-              )}
-            </>
-          )}
-        {stopConfirm}
+        {life.movable && (
+          <IconTip label={t('move.open')}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('move.open')}
+              onClick={life.move}
+            >
+              <ArrowRightLeft />
+            </Button>
+          </IconTip>
+        )}
+        {life.dialogs}
       </div>
     )
 
@@ -298,10 +481,8 @@ export function RunActions({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() =>
-            confirmStop ? setConfirm('stop') : stop.mutate(activeTenant)
-          }
-          disabled={stop.isPending}
+          onClick={life.end}
+          disabled={life.stopping}
         >
           <Power className="size-3.5" />
           {t('card.actions.end')}
@@ -311,36 +492,19 @@ export function RunActions({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => resume.mutate(activeTenant)}
-          disabled={resume.isPending}
+          onClick={life.resume}
+          disabled={life.resuming}
         >
           <Play className="size-3.5" />
-          {startsAgain(run)
-            ? t('card.actions.startAgain')
-            : t('card.actions.resume')}
+          {life.resumeLabel}
         </Button>
       )}
-      {(allow('resume') || allow('stop')) &&
-        !startsAgain(run) &&
-        canHandoffSession(run) && (
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setMoveOpen(true)}
-            >
-              <ArrowRightLeft className="size-3.5" />
-              {t('move.open')}
-            </Button>
-            {moveOpen && (
-              <MoveSessionDialog
-                key={run.run_ref}
-                run={run}
-                onClose={() => setMoveOpen(false)}
-              />
-            )}
-          </>
-        )}
+      {life.movable && (
+        <Button variant="secondary" size="sm" onClick={life.move}>
+          <ArrowRightLeft className="size-3.5" />
+          {t('move.open')}
+        </Button>
+      )}
       {allow('cleanup') && (
         <Button
           variant="secondary"
@@ -361,7 +525,7 @@ export function RunActions({
           {t('card.actions.delete')}
         </Button>
       )}
-      {stopConfirm}
+      {life.dialogs}
       <ConfirmDialog
         open={confirm === 'cleanup'}
         onOpenChange={(o) => !o && closeConfirm()}

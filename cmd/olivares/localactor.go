@@ -72,6 +72,7 @@ const (
 	viaCLIEventing      = "cli:eventing"
 	viaCLIKeys          = "cli:keys"
 	viaCLIDRBackup      = "cli:dr-backup"
+	viaCLIDRRestore     = "cli:dr-restore-folder"
 	viaBootSeed         = "boot/seed"
 	viaBootSealerKeys   = "boot/sealer-keys"
 	viaHostSIGHUP       = "sighup/host-operator"
@@ -82,5 +83,5 @@ const (
 // attributable and to carry its provenance.
 var localPaths = []string{
 	viaCLISecrets, viaCLISources, viaCLISuperadmin, viaCLIAdminRecover, viaCLIAdminPassword, viaCLIAdminAddress,
-	viaCLIAdminPolicy, viaCLIEventing, viaCLIKeys, viaCLIDRBackup, viaBootSeed, viaBootSealerKeys, viaHostSIGHUP,
+	viaCLIAdminPolicy, viaCLIEventing, viaCLIKeys, viaCLIDRBackup, viaCLIDRRestore, viaBootSeed, viaBootSealerKeys, viaHostSIGHUP,
 }

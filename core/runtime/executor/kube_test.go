@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,10 @@ type kubeAPIStub struct {
 	liveImage   string // image of the present object
 	liveRepl    int    // replicas of the present object
 	liveCommand []string
+	// labels of the present object, and its pods' securityContext
+	liveLabels   map[string]string
+	liveSecurity map[string]any
+	liveRequests map[string]string
 
 	// recorded requests
 	gotAuth        []string // Authorization header per request
@@ -57,16 +62,19 @@ func (s *kubeAPIStub) handler() http.Handler {
 				return
 			}
 			repl := s.liveRepl
+			labels := map[string]string{ownerMark: "t1"}
+			maps.Copy(labels, s.liveLabels)
 			live := map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "Deployment",
-				"metadata":   map[string]any{"name": "acme-bot", "namespace": "agents", "uid": "uid-1", "labels": map[string]any{ownerMark: "t1"}},
+				"metadata":   map[string]any{"name": "acme-bot", "namespace": "agents", "uid": "uid-1", "labels": labels},
 				"spec": map[string]any{
 					"replicas": repl,
 					"template": map[string]any{
 						"spec": map[string]any{
+							"securityContext": s.liveSecurity,
 							"containers": []map[string]any{
-								{"image": s.liveImage, "command": s.liveCommand},
+								{"image": s.liveImage, "command": s.liveCommand, "resources": map[string]any{"requests": s.liveRequests}},
 							},
 						},
 					},
@@ -116,6 +124,86 @@ func kubeServer(t *testing.T, stub *kubeAPIStub) *httptest.Server {
 	srv := httptest.NewTLSServer(stub.handler())
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// The compute that a deployment asks for reaches Kubernetes, under the names Kubernetes has.
+func TestKubeAsksForTheResourcesOfTheDeployment(t *testing.T) {
+	stub := &kubeAPIStub{}
+	kb, d := newKubeFor(t, kubeServer(t, stub))
+	plan := func() Plan {
+		t.Helper()
+		p, err := kb.Plan(context.Background(), d, mockCred())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := plan(); strings.Contains(p.Handle, "resources") {
+		t.Errorf("a deployment that asks for nothing sends %s", p.Handle)
+	}
+	d.Resources = map[string]string{"cpu": "0.5", "mem": "1024Mi"}
+	const requests = `"resources":{"requests":{"cpu":"0.5","memory":"1024Mi"}}`
+	if p := plan(); !strings.Contains(p.Handle, requests) {
+		t.Errorf("the create is %s, want %s", p.Handle, requests)
+	}
+	stub.present, stub.liveImage, stub.liveRepl = true, d.Image, 3
+	for _, c := range []struct {
+		live map[string]string
+		same bool
+	}{
+		{nil, false},
+		{map[string]string{"cpu": "500m"}, false},
+		{map[string]string{"cpu": "500m", "memory": "2Gi"}, false},
+		{map[string]string{"cpu": "500m", "memory": "1Gi", "ephemeral-storage": "1Gi"}, true},
+	} {
+		stub.liveRequests = c.live
+		p := plan()
+		if p.Diff.Empty() != c.same {
+			t.Errorf("with %v there: %+v, want no change %v", c.live, p.Diff, c.same)
+		}
+		if !c.same && (len(p.Diff.Updates) != 1 || p.Diff.Updates[0].Detail != "resources change" || !strings.Contains(p.Handle, requests)) {
+			t.Errorf("with %v there: %+v, %s", c.live, p.Diff, p.Handle)
+		}
+	}
+
+	gb, _, _ := gitopsNewBackend(t, &gitopsFakeRunner{})
+	if m := gb.gitopsRenderManifest(d); !strings.Contains(m, "            requests:\n              cpu: 0.5\n              memory: 1024Mi\n") {
+		t.Errorf("gitops: the manifest is\n%s", m)
+	}
+
+	// A request without a quantity asks for nothing: Kubernetes refuses an empty one.
+	stub.present = false
+	for _, c := range []struct {
+		asked map[string]string
+		want  string
+	}{
+		{map[string]string{"mem": ""}, ""},
+		{map[string]string{"cpu": "1", "mem": ""}, `"resources":{"requests":{"cpu":"1"}}`},
+		{map[string]string{"cpu": "", "mem": "", "memory": "1Gi"}, `"resources":{"requests":{"memory":"1Gi"}}`},
+		{map[string]string{"mem": "1Gi", "memory": ""}, `"resources":{"requests":{"memory":"1Gi"}}`},
+	} {
+		d.Resources = c.asked
+		if p := plan(); !strings.Contains(p.Handle, c.want) || c.want == "" && strings.Contains(p.Handle, "resources") {
+			t.Errorf("a deployment that asks for %v sends %s, want %q", c.asked, p.Handle, c.want)
+		}
+		if m := gb.gitopsRenderManifest(d); strings.Contains(m, `: ""`) || c.want == "" && strings.Contains(m, "resources:") {
+			t.Errorf("gitops: a deployment that asks for %v has the manifest\n%s", c.asked, m)
+		}
+	}
+}
+
+func TestKubeSameQuantity(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"0.3", "300m", true}, {"1e3", "1k", true}, {"1536Mi", "1.5Gi", true}, {"2", "2000m", true}, {"0", "0Mi", true},
+		{"512Mi", "512M", false}, {"1", "1m", false}, {"", "1", false}, {"a lot", "a lot", true}, {"a lot", "1", false},
+	} {
+		if kubeSameQuantity(c.a, c.b) != c.same || kubeSameQuantity(c.b, c.a) != c.same {
+			t.Errorf("%q and %q: want the same quantity %v", c.a, c.b, c.same)
+		}
+	}
 }
 
 // --- Plan: 404 => create ---------------------------------------------------------

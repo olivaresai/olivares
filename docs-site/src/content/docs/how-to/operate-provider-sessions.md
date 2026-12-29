@@ -94,7 +94,7 @@ answer it, with its id filled in: `olivares session approve <session> <request>`
 request and refuses one the session no longer waits on. The engine denies the tool call
 if nobody answers before its deadline.
 
-Use **Interrupt** to end the current turn while leaving the conversation open.
+Use **Interrupt turn** to end the current turn while leaving the conversation open.
 Use **Stop** to end the process, confirming if asked. **Resume** restarts that
 same session on the same profile, account and folder; it rechecks credentials
 and policy. Send a new message after resuming.

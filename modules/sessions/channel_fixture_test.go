@@ -429,14 +429,19 @@ func communicationOpenFixtureWithClock(
 	t.Helper()
 	ctx := context.Background()
 	m := New()
-	register := m.RegisterSchema
-	if backend.registerSchema != nil {
-		register = backend.registerSchema
-	}
-	st, err := engine.Open(ctx, store.Config{
+	cfg := store.Config{
 		Engine: backend.engineName, DSN: backend.dsn, OwnerDSN: backend.ownerDSN,
 		Debug: true, Clock: clock,
-	}, register)
+	}
+	var (
+		st  store.Store
+		err error
+	)
+	if backend.registerSchema == nil {
+		st, err = openSessionsTemplateStore(ctx, t, cfg, m.RegisterSchema)
+	} else {
+		st, err = engine.Open(ctx, cfg, backend.registerSchema)
+	}
 	if err != nil {
 		t.Fatalf("open %s: %v", backend.name, err)
 	}
@@ -724,6 +729,7 @@ var providerProfileDescriptorKinds = map[model.Kind]string{
 // they make of a folder (written by Business only), and the run shares an owner makes with a
 // guest and the guest's proposals on them (collaboration storage, collaboration_schema.go), and
 // the browsers they registered to be told in by Web Push.
+// The prompts they save for themselves and for a folder are quick_commands.go's.
 // Like B1 and K5 it is absent from the pre-K3 schema the upgrade tests reopen from, and a new
 // kind must be listed here.
 var personalStateDescriptorKinds = map[model.Kind]string{
@@ -743,6 +749,8 @@ var personalStateDescriptorKinds = map[model.Kind]string{
 	scheduleRunKind:         scheduleRunTable,
 	threadBridgeKind:        threadBridgeTable,
 	threadBridgeEventKind:   threadBridgeEventTable,
+	quickCommandKind:        quickCommandTable,
+	workspaceCommandKind:    workspaceCommandTable,
 }
 
 // workAttachmentDescriptorKinds is the manifest of the sessions attached to a work item,

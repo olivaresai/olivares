@@ -5,10 +5,12 @@
 package sessions
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -345,10 +347,19 @@ func TestOrganisationKeyNeverReachesTheSession(t *testing.T) {
 // on a key from Providers.
 func keyRuntimeTestProfile(t *testing.T, m *Module, tenant model.TenantID) string {
 	t.Helper()
+	return keyRuntimeTestProfileAt(t, m, tenant, "")
+}
+
+// keyRuntimeTestProfileAt is keyRuntimeTestProfile with the key's provider at baseURL, "" for the
+// vendor's own.
+func keyRuntimeTestProfileAt(t *testing.T, m *Module, tenant model.TenantID, baseURL string) string {
+	t.Helper()
 	if m.rt.environmentRef == "" {
 		m.UseExecutionEnvironmentRef(testEnvRef)
 	}
-	rec := mustCreateRecord(t, m, tenant, anthropicInput("Organization key"))
+	in := anthropicInput("Organization key")
+	in.BaseURL = baseURL
+	rec := mustCreateRecord(t, m, tenant, in)
 	// Shared with everyone on the server, so every launch path below may run on it: what is
 	// asserted is where the key goes, not who may use it.
 	shared := true
@@ -606,6 +617,116 @@ func TestAKeySessionOnAnotherNodeLeavesItsKeyInThisServer(t *testing.T) {
 		if !slices.Equal(policy.Relayed, []string{"https://api.anthropic.com"}) || policy.ProviderDial == nil {
 			t.Fatalf("the node reaches %v through this server (a way to it: %v), want the key's provider", policy.Relayed, policy.ProviderDial != nil)
 		}
+	}
+}
+
+// askFromNode sends one request to target with credential, as the session proxy of spec's node does:
+// over the connection to this server that the launch gave it. The error is of a connection that
+// reaches nothing.
+func askFromNode(t *testing.T, spec LaunchSpec, target, credential string) (int, string, error) {
+	t.Helper()
+	conn, err := spec.NetworkPolicy.ProviderDial(t.Context())
+	if err != nil {
+		return 0, "", err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(testHangBound))
+	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(`{"model":"m"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Api-Key", credential)
+	if err := req.WriteProxy(conn); err != nil {
+		return 0, "", err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	answer, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(answer), err
+}
+
+// What a node is given for a session on a key from Providers is worth that session's requests to
+// its provider, while it runs: nothing of the launch holds the key, the token of another session of
+// the node is refused, no other host is reached, and with the session's end the way is gone.
+func TestANodeReachesOnlyTheProviderOfALiveKeySession(t *testing.T) {
+	keys := make(chan string, 8)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys <- r.Header.Get("X-Api-Key")
+		_, _ = io.WriteString(w, "a turn on "+r.Header.Get("X-Api-Key"))
+	}))
+	defer provider.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("a request for another host reached it: %s", r.URL)
+	}))
+	defer other.Close()
+
+	remote := &fakeRunner{}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunPlacement(&fakeRunPlacement{runner: remote}), WithCredentialSource(staticCred()), WithProviderSecretVault(newFakeVault()))
+	profile := keyRuntimeTestProfileAt(t, m, tenant, provider.URL)
+	start := func(sid string) (string, LaunchSpec, string) {
+		t.Helper()
+		remote.initSID = sid
+		run, err := m.createRun(t.Context(), tenant, CreateRunParams{RunOn: "node-remote", Transport: TransportStreamJSON, Isolation: IsolationNative,
+			Actor: "user:u1", ActorKind: model.ActorUser, ProviderProfileRef: profile})
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := remote.lastSpec()
+		return run.RunRef, spec, envOf(spec.Env, "ANTHROPIC_API_KEY")
+	}
+	run, spec, token := start("key-one")
+	_, neighbor, neighborToken := start("key-two")
+	if !strings.HasPrefix(token, sessionTokenPrefix) || token == neighborToken {
+		t.Fatal("two sessions of a node do not hold a token each")
+	}
+	for _, launched := range []LaunchSpec{spec, neighbor} {
+		for _, part := range []any{launched, launched.NetworkPolicy} { // what crosses to the node
+			raw, err := json.Marshal(part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNoKey(t, "what the node is sent", string(raw))
+		}
+	}
+
+	if code, answer, err := askFromNode(t, spec, provider.URL+"/v1/messages", token); err != nil || code != http.StatusOK || answer != "a turn on "+token {
+		t.Fatalf("the session's request = %d %q %v, want 200 with its token where the provider said the key", code, answer, err)
+	}
+	if got := <-keys; got != testProviderKey {
+		t.Fatal("the provider did not get the organization's key in place of the session's token")
+	}
+	for name, asked := range map[string]struct{ target, credential string }{
+		"the token of another session": {provider.URL, neighborToken},
+		"a token nobody was given":     {provider.URL, sessionTokenPrefix + "made-up"},
+		"another host":                 {other.URL, token},
+	} {
+		if code, _, err := askFromNode(t, spec, asked.target+"/v1/messages", asked.credential); err != nil || code != http.StatusForbidden {
+			t.Errorf("%s = %d %v, want 403", name, code, err)
+		}
+	}
+
+	if _, err := m.stopRun(t.Context(), tenant, run, "user:u1", model.ActorUser); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(testHangBound); ; time.Sleep(5 * time.Millisecond) {
+		if _, _, err := askFromNode(t, spec, provider.URL+"/v1/messages", "of-an-ended-session"); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the way to the provider outlived its session")
+		}
+	}
+	if code, _, err := askFromNode(t, neighbor, provider.URL+"/v1/messages", token); err != nil || code != http.StatusForbidden {
+		t.Errorf("the token of an ended session on a live one = %d %v, want 403", code, err)
+	}
+	if code, _, err := askFromNode(t, neighbor, provider.URL+"/v1/messages", neighborToken); err != nil || code != http.StatusOK {
+		t.Fatalf("the other session after the end of the first = %d %v, want 200", code, err)
+	}
+	if got := <-keys; got != testProviderKey || len(keys) != 0 {
+		t.Errorf("the provider was reached by a refused request, or without the organization's key: %d more requests", len(keys))
 	}
 }
 

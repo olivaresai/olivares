@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/auth/authtest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -67,5 +68,83 @@ func TestAddingAProviderFollowsTheStepUpPolicy(t *testing.T) {
 	}
 	if r := patch(open, admin, tenant, r.body["provider_ref"].(string), map[string]any{"api_key": "sk-ant-api03-ROTATED-0123456789-WXYZ"}); r.code != http.StatusOK {
 		t.Fatalf("rotate the key under the default policy = %d %s, want 200", r.code, r.raw)
+	}
+}
+
+// Exchanging a session for a token does not meet the step-up the session owes. Under both
+// policies a token that an editor got below the step-up is refused where their session is, and
+// so is one got with that token. One got before the policy, or after the step-up, works, and
+// neither the exchange nor any other route asks the editor for anything.
+func TestATokenOwesTheStepUpItsPersonOwedForAProviderKey(t *testing.T) {
+	t.Cleanup(auth.SetStepUpCacheTTLForTest(0))
+	for _, policy := range []string{auth.StepUpTOTP, auth.StepUpPasskey} {
+		t.Run(policy, func(t *testing.T) {
+			onBothStores(t, func(t *testing.T) {
+				h := newHarness(t, New(WithProviderSecretVault(newFakeVault())))
+				admin := h.adminLogin()
+				tenant := h.createOrg(admin, "acme")
+				session := h.userToken(admin, tenant, "editor@acme.com", auth.RoleEditor)
+				a := auth.NewAuthenticator(h.st, nil)
+				add := func(token, name string) resp {
+					return h.doJSON("POST", "/v1/m/sessions/providers", token,
+						map[string]any{"kind": "anthropic", "display_name": name, "api_key": testProviderKey}, tenantHdr(tenant))
+				}
+				patch := func(token, ref string, body map[string]any) resp {
+					return h.doJSON("PATCH", "/v1/m/sessions/providers/"+ref, token, body, tenantHdr(tenant))
+				}
+				refused := func(what string, r resp) {
+					t.Helper()
+					refusal, _ := r.body["error"].(map[string]any)
+					if r.code != http.StatusForbidden || refusal["code"] != "step_up_required" {
+						t.Fatalf("%s = %d %s, want 403 step_up_required", what, r.code, r.raw)
+					}
+				}
+				rotated := map[string]any{"api_key": "sk-ant-api03-ROTATED-0123456789-WXYZ"}
+				moved := map[string]any{"base_url": "https://anthropic-gw.example.com"}
+
+				before := authtest.Exchange(t, a, session, "write")
+				if err := h.st.AuthMutate(t.Context(), func(as store.AuthScope) error {
+					_, err := as.AuthPolicy().Create(t.Context(), model.AuthPolicy{AdminStepUp: policy})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				added := add(before, "From before the policy")
+				if added.code != http.StatusCreated {
+					t.Fatalf("a token from before the policy adds a key = %d %s, want 201", added.code, added.raw)
+				}
+				ref := added.body["provider_ref"].(string)
+
+				refused("the session adds a key", add(session, "By the session"))
+				below := authtest.Exchange(t, a, session, "write")
+				for name, token := range map[string]string{
+					"a token got below the step-up": below,
+					"a token got with that token":   authtest.Exchange(t, a, below, "write"),
+				} {
+					refused(name+" adds a key", add(token, name))
+					refused(name+" replaces the key", patch(token, ref, rotated))
+					refused(name+" changes the address", patch(token, ref, moved))
+					if r := patch(token, ref, map[string]any{"display_name": name}); r.code != http.StatusOK {
+						t.Fatalf("%s renames the key = %d %s, want 200", name, r.code, r.raw)
+					}
+				}
+
+				person, err := a.Authenticate(t.Context(), session)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.ElevateSession(t.Context(), person, "webauthn", auth.AAL3); err != nil {
+					t.Fatal(err)
+				}
+				after := authtest.Exchange(t, a, session, "write")
+				if r := add(after, "After the step-up"); r.code != http.StatusCreated {
+					t.Fatalf("a token got after the step-up adds a key = %d %s, want 201", r.code, r.raw)
+				}
+				if r := patch(after, ref, rotated); r.code != http.StatusOK {
+					t.Fatalf("a token got after the step-up replaces the key = %d %s, want 200", r.code, r.raw)
+				}
+				refused("the token got below the step-up, once the session has met it, adds a key", add(below, "Late"))
+			})
+		})
 	}
 }

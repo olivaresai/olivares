@@ -13,7 +13,7 @@ import { usePortalContainer } from './portal-container'
  * Sheet — a side drawer built on Radix Dialog (same focus trap / Escape / ARIA as
  * Dialog, just edge-anchored). Right side by default. Drawn as direction A2 draws a
  * dialog: the highest surface (`bg-raised`) with the pop shadow and a hairline on the inner
- * edge, a heading title, a small round close and the answers on their own band; slides in
+ * edge, a heading title, a small close and the answers on their own band; slides in
  * via translate keyed off data-state at the sheet duration token. Mirrors Dialog's
  * Header/Footer/Title/Description.
  */
@@ -91,9 +91,9 @@ export function SheetContent({
           <DialogPrimitive.Close
             data-slot="sheet-close"
             className={cn(
-              // A small round close, as in a GNOME dialog, with a 44 px hit area.
-              'absolute right-4 top-4 inline-flex size-7 items-center justify-center rounded-full',
-              "bg-active text-text-2 transition-colors ease-out outline-none after:absolute after:-inset-2 after:content-['']",
+              // A small close with the corner of every other control and a 44 px hit area.
+              'absolute right-4 top-4 inline-flex size-7 items-center justify-center rounded-ctl',
+              "border border-transparent bg-active text-text-2 transition-colors ease-out outline-none after:absolute after:-inset-[9px] after:content-['']",
               'hover:bg-[var(--pressed)] hover:text-text',
               'focus-ring',
               'disabled:pointer-events-none disabled:opacity-45',

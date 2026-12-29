@@ -4,7 +4,23 @@
 import { BoxedListRow } from '@/components/ui/boxed-list'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '@/lib/api/errors'
 
+/** What a form says beside the value that was not saved; the notice of the failed request tells
+ * why. A step-up still waiting for the person is a question, not a failure. */
+export function NotSaved({ error }: { error: unknown }) {
+  const { t } = useTranslation('settings')
+  if (!error || (error instanceof ApiError && error.isStepUpRequired))
+    return null
+  return (
+    <p role="alert" className="text-caption text-bad">
+      {t('notSaved')}
+    </p>
+  )
+}
+
+/** Gives a changed setting back its default. Its name is the text it shows, and then what it
+ * resets: whoever speaks to the page says what they see (WCAG 2.5.3). */
 export function ChangedReset({
   show,
   onReset,
@@ -12,6 +28,7 @@ export function ChangedReset({
 }: {
   show: boolean
   onReset: () => void
+  /** What it resets: the name of its row. */
   label?: string
 }) {
   const { t } = useTranslation('settings')
@@ -20,7 +37,7 @@ export function ChangedReset({
     <button
       type="button"
       onClick={onReset}
-      aria-label={label}
+      aria-label={label && `${t('changedReset')}: ${label}`}
       className="inline-flex items-center gap-1 text-caption font-medium text-text underline underline-offset-[3px]"
     >
       {t('changedReset')}
@@ -34,8 +51,8 @@ export function SettingsRow({
   changed = false,
   onReset,
   control,
-  resetLabel,
   descriptionId,
+  error,
 }: {
   name: string
   description: string
@@ -43,9 +60,10 @@ export function SettingsRow({
   changed?: boolean
   onReset?: () => void
   control: ReactNode
-  resetLabel?: string
   /** The sentence's id, for a control it describes (`aria-describedby`). */
   descriptionId?: string
+  /** The failed save of this row's value: the row says it was not saved. */
+  error?: unknown
 }) {
   return (
     <BoxedListRow className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -53,7 +71,7 @@ export function SettingsRow({
         <div className="flex flex-wrap items-center gap-2 text-body font-medium text-text">
           <span>{name}</span>
           {onReset ? (
-            <ChangedReset show={changed} onReset={onReset} label={resetLabel} />
+            <ChangedReset show={changed} onReset={onReset} label={name} />
           ) : null}
         </div>
         {description ? (
@@ -61,6 +79,7 @@ export function SettingsRow({
             {description}
           </p>
         ) : null}
+        <NotSaved error={error} />
       </div>
       <div className="justify-self-start sm:justify-self-end">{control}</div>
     </BoxedListRow>

@@ -123,19 +123,40 @@ function RefusalNotice({ refusal }: { refusal: ChangeRefusal }) {
   )
 }
 
-/** What a change that was taken did: applied, applied by the restart under way, or saved for
- * the next start because the engine takes it only then. */
-const doneMessage = (status: ModuleSelection) =>
-  status.restarting
-    ? 'modules.applied'
-    : status.restart_required
-      ? 'modules.savedForNextStart'
-      : 'modules.appliedNow'
+/** What a change that was taken did to the modules it chose (name to on or off): applied,
+ * applied by the restart under way, saved for the next start because the engine takes it
+ * only then, or some of each. One that waited before is not part of it: its row says so. */
+function doneMessage(status: ModuleSelection, chosen: Map<string, boolean>) {
+  if (status.restarting) return 'modules.applied'
+  if (!status.restart_required) return 'modules.appliedNow'
+  const waiting = [...chosen].filter(([name, on]) => {
+    const m = status.modules.find((module) => module.name === name)
+    return !m || m.selected !== on || moduleRowState(m) === 'needsRestart'
+  })
+  if (waiting.length === 0) return 'modules.appliedNow'
+  return waiting.length < chosen.size
+    ? 'modules.appliedInPart'
+    : 'modules.savedForNextStart'
+}
+
+type Waiting = 'modules.appliedInPart' | 'modules.savedForNextStart'
+
+/** What stays said beside the modules after a change; null when none of it waits. */
+function waitingMessage(
+  status: ModuleSelection,
+  chosen: Map<string, boolean>,
+): Waiting | null {
+  const message = doneMessage(status, chosen)
+  return message === 'modules.appliedInPart' ||
+    message === 'modules.savedForNextStart'
+    ? message
+    : null
+}
 
 /** Beside what waits for the next start, once the toast that said it is gone. */
-function WaitingNotice() {
+function WaitingNotice({ message }: { message: Waiting }) {
   const { t } = useTranslation('settings')
-  return <Notice icon={<Info />}>{t('modules.savedForNextStart')}</Notice>
+  return <Notice icon={<Info />}>{t(message)}</Notice>
 }
 
 export type ModuleRowState =
@@ -203,7 +224,7 @@ export function ModulesSettings() {
   })
   const [draft, setDraft] = useState<Set<string> | null>(null)
   const [refusal, setRefusal] = useState<ChangeRefusal | null>(null)
-  const [waits, setWaits] = useState(false)
+  const [waits, setWaits] = useState<Waiting | null>(null)
   const restart = useRestartWait(() => setDraft(null))
   const restarting = restart.phase === 'waiting'
   const applyReasonId = useId()
@@ -269,19 +290,12 @@ export function ModulesSettings() {
     members.push(module)
     groups.set(area, members)
   }
-  const changes = (query.data?.modules ?? []).filter(
-    (module) =>
-      !module.always_on && choice.has(module.name) !== module.selected,
-  ).length
-  // The engine applies a save whole or not at all: when one pending change waits for
-  // the next start (eventing, say), the whole save does, so every pending row says so.
-  const saveWaits = (query.data?.modules ?? []).some(
-    (m) =>
-      !m.always_on &&
-      !byAddOn(m) &&
-      choice.has(m.name) !== m.selected &&
-      m.applies_live === false,
+  const chosen = new Map(
+    (query.data?.modules ?? [])
+      .filter((m) => !m.always_on && choice.has(m.name) !== m.selected)
+      .map((m) => [m.name, choice.has(m.name)]),
   )
+  const changes = chosen.size
 
   const apply = usePrivilegedMutation<void, ModuleSelection>({
     mutationFn: () =>
@@ -290,13 +304,13 @@ export function ModulesSettings() {
           .filter((m) => !m.always_on && choice.has(m.name))
           .map((m) => m.name),
       ),
-    successMessage: (status) => t(doneMessage(status)),
+    successMessage: (status) => t(doneMessage(status, chosen)),
     stepUpAction: 'modules',
     onDone: (status) => {
       // Show what the engine answered; a read now could reach the stopping process.
       queryClient.setQueryData(modulesKey, { ...status, restarting: false })
       setDraft(null)
-      setWaits(status.restart_required === true)
+      setWaits(waitingMessage(status, chosen))
       if (status.restarting) restart.start()
       else
         void queryClient.invalidateQueries({ queryKey: queryKeys.serverInfo })
@@ -359,7 +373,7 @@ export function ModulesSettings() {
             aria-describedby={applyReason ? applyReasonId : undefined}
             onClick={() => {
               setRefusal(null)
-              setWaits(false)
+              setWaits(null)
               apply.mutate()
             }}
           >
@@ -393,7 +407,7 @@ export function ModulesSettings() {
         />
       ) : null}
       {refusal ? <RefusalNotice refusal={refusal} /> : null}
-      {waits ? <WaitingNotice /> : null}
+      {waits ? <WaitingNotice message={waits} /> : null}
       {query.isLoading ? (
         <StateBlock state="loading" rows={6} />
       ) : readFailed ? (
@@ -429,11 +443,10 @@ export function ModulesSettings() {
                     const name = t(`modules.names.${m.name}`, {
                       defaultValue: readable(m.name),
                     })
-                    const own =
+                    const when =
                       state === 'willTurnOn' || state === 'willTurnOff'
                         ? appliesWhen(m)
                         : null
-                    const when = own && saveWaits ? 'appliesAtNextStart' : own
                     const above = editionOf(m.name)
                     // Above this edition the engine refuses turning it on; one that
                     // is on already can still be turned off.
@@ -603,7 +616,7 @@ export function TurnOnModule({
   const queryClient = useQueryClient()
   const restart = useRestartWait()
   const [refusal, setRefusal] = useState<ChangeRefusal | null>(null)
-  const [waits, setWaits] = useState(false)
+  const [waits, setWaits] = useState<Waiting | null>(null)
   const turnOn = usePrivilegedMutation<void, ModuleSelection>({
     mutationFn: async () => {
       const current = await modulesApi.get()
@@ -612,10 +625,11 @@ export function TurnOnModule({
         .map((m) => m.name)
       return modulesApi.select([...new Set([...selected, module])])
     },
-    successMessage: (status) => t(doneMessage(status)),
+    successMessage: (status) =>
+      t(doneMessage(status, new Map([[module, true]]))),
     stepUpAction: 'modules',
     onDone: (status) => {
-      setWaits(status.restart_required === true)
+      setWaits(waitingMessage(status, new Map([[module, true]])))
       if (status.restarting) restart.start()
       else
         void queryClient.invalidateQueries({ queryKey: queryKeys.serverInfo })
@@ -658,7 +672,7 @@ export function TurnOnModule({
       </p>
     )
   // Saved for the next start: nothing more to press here.
-  if (waits) return <WaitingNotice />
+  if (waits) return <WaitingNotice message={waits} />
   if (refusal === 'savedForNextStart')
     return <RefusalNotice refusal={refusal} />
   return (

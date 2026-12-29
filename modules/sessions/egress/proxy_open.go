@@ -113,9 +113,22 @@ func (p *proxy) serveOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Header.Del("Proxy-Authorization")
+	via, err := p.upstream.via(r.Context(), r.URL)
+	if why := refusal(err); why != "" {
+		http.Error(w, why, http.StatusForbidden)
+		return
+	}
+	if err != nil {
+		http.Error(w, "session destination unavailable", http.StatusBadGateway)
+		return
+	}
+	transport := p.openTransport()
+	if via != nil {
+		transport = p.upstreamTransport(via)
+	}
 	forward := &httputil.ReverseProxy{
 		Rewrite:   func(pr *httputil.ProxyRequest) { pr.Out.URL = pr.In.URL; pr.Out.Host = pr.In.Host },
-		Transport: p.openTransport(),
+		Transport: transport,
 		ErrorLog:  log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			if why := refusal(err); why != "" {
@@ -151,7 +164,7 @@ func (p *proxy) serveOpenTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), openDialTimeout)
-	upstream, err := p.dialOpen(ctx, "tcp", r.Host)
+	upstream, err := p.dialOpenTunnel(ctx, r.Host)
 	cancel()
 	if why := refusal(err); why != "" {
 		http.Error(w, why, http.StatusForbidden)

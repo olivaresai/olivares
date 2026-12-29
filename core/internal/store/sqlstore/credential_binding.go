@@ -23,22 +23,22 @@ var credentialBindingDescriptor = model.EntityDescriptor{
 	Table: "core_credential_bindings",
 	Fields: []model.FieldSpec{
 		pdecl(field("target_tenant_id", model.KindUUID, false),
-			model.None("the subject's business tenant, compared with the resolving tenant: core/auth/credential_binding.go:772")),
+			model.None("the subject's business tenant, compared with the resolving tenant: core/auth/credential_binding.go:774")),
 		pdecl(field("subject_kind", model.KindText, false),
-			model.None("a subject kind from a closed set, compared: core/auth/credential_binding.go:772")),
+			model.None("a subject kind from a closed set, compared: core/auth/credential_binding.go:774")),
 		pdecl(field("subject_ref", model.KindUUID, false),
-			model.None("the subject's id, a workflow run, compared: core/auth/credential_binding.go:772")),
+			model.None("the subject's id, a workflow run, compared: core/auth/credential_binding.go:774")),
 		field("subject_generation", model.KindInt, false),
 		// The account every binding of the subject belongs to. It only ever
 		// refuses a successor bound to another account.
 		pdecl(field("subject_user_id", model.KindUUID, false), model.Ref(model.EncodeUserID, model.ClassRestrict)),
 		pdecl(field("credential_kind", model.KindText, false),
-			model.None("the closed credential kind user or token, switched on: core/auth/credential_binding.go:725")),
+			model.None("the closed credential kind user or token, switched on: core/auth/credential_binding.go:727")),
 		pdecl(field("credential_id", model.KindUUID, false),
-			model.None("the session or token row, reloaded as such when bound and at every resolution: core/auth/credential_binding.go:727, core/auth/credential_binding.go:739, core/auth/principal_evidence.go:307, core/auth/principal_evidence.go:402")),
+			model.None("the session or token row, reloaded as such when bound and at every resolution: core/auth/credential_binding.go:729, core/auth/credential_binding.go:741, core/auth/principal_evidence.go:307, core/auth/principal_evidence.go:413")),
 		field("credential_version", model.KindInt, false),
 		field("os_uid", model.KindInt, true),
-		pdecl(field("os_account", model.KindText, true), model.None("the immutable native account name, compared without deriving a product subject: core/auth/credential_binding.go:777")),
+		pdecl(field("os_account", model.KindText, true), model.None("the immutable native account name, compared without deriving a product subject: core/auth/credential_binding.go:779")),
 		// The subject's authority ceiling, copied from its first binding into
 		// every successor and sealed with the row.
 		pdecl(field("ceiling_kind", model.KindText, false),
@@ -53,7 +53,7 @@ var credentialBindingDescriptor = model.EntityDescriptor{
 		field("superseded_at", model.KindTimestamp, true),
 		pdecl(field("authorized_by_actor", model.KindText, true), pdeclActorEvidence),
 		pdecl(field("seal", model.KindBytes, false),
-			model.None("SHA-256 over the row's immutable fields, only compared: core/auth/credential_binding.go:819, core/auth/credential_binding.go:784")),
+			model.None("SHA-256 over the row's immutable fields, only compared: core/auth/credential_binding.go:821, core/auth/credential_binding.go:786")),
 	},
 	Indexes: []model.IndexSpec{
 		{Name: "core_credential_bindings_subject_generation_uniq", Columns: []string{

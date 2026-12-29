@@ -331,8 +331,12 @@ var _ complianceschema.TombstoneLog = (*erasureTombstoneLog)(nil)
 // Key mints the key only for a data dir that holds no tombstone yet: tombstones
 // copied to another host without their key cannot be opened by a new one. A key file a
 // power cut left without a whole key is replaced the same way, only while no tombstone
-// was written under it (sealerkeys.go): a file that holds anything is kept aside.
+// was written under it (sealerkeys.go): a file that holds anything is kept aside. An interrupted
+// rotation is settled first (cmd_keys_rotate_erasure.go), so the key is the one that opens the log.
 func (l *erasureTombstoneLog) Key() ([]byte, error) {
+	if _, err := l.settle(); err != nil {
+		return nil, err
+	}
 	keyPath := filepath.Join(l.dir, erasureTombstoneKeyFile)
 	logPath := filepath.Join(l.dir, erasureTombstoneFile)
 	state := sealerKeyFileState(keyPath)

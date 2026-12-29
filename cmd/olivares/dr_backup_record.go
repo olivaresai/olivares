@@ -130,9 +130,9 @@ func drBackupLedgerOpens(cmd *cobra.Command, dataDir string, sf drFlags) error {
 // opened.
 var drBackupSchemaRegistrar = bootSchemaRegistrar
 
-// drBackupOtherEditionStep is the step of a store this binary cannot open to write the entry:
+// drOtherEditionStep is the step of a store this binary cannot open to write an act's entry:
 // another edition (a fuller module census) wrote it.
-const drBackupOtherEditionStep = "run the backup with the olivares of the edition that wrote this store, or start its engine so it records the backup"
+const drOtherEditionStep = "run the %[1]s with the olivares of the edition that wrote this store, or start its engine so it records the %[1]s"
 
 // openDRBackupLedger opens the store of dataDir for a backup's one entry, with no engine of this
 // host that writes to it. A backup never changes the server's state: the store is opened with the schema a
@@ -140,12 +140,18 @@ const drBackupOtherEditionStep = "run the backup with the olivares of the editio
 // else is written. A store this binary cannot open (another edition wrote it) is refused, with
 // the step, and so is a signing key that store's ledger retired: the entry would never verify.
 func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.Store, error) {
+	return openDRLedger(cmd, dataDir, sf, drBackupRecordRefused, "backup")
+}
+
+// openDRLedger is openDRBackupLedger for the DR act named act ("backup", "restore"): refused
+// starts its refusals.
+func openDRLedger(cmd *cobra.Command, dataDir string, sf drFlags, refused, act string) (store.Store, error) {
 	if err := refuseBusinessCustodyInCommunity(); err != nil {
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	cfg, dir, err := offlineStoreConfig(cmd, dataDir, sf.engineKind, sf.dsn, sf.ownerDSN)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	if cfg.Engine == store.EnginePostgres {
 		adminRef := sf.adminDSN
@@ -157,47 +163,47 @@ func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.S
 		if adminRef != "" {
 			cfg.AdminDSN, err = resolveDSNRef(cmd.Context(), "--admin-dsn", adminRef, osGetenv)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+				return nil, fmt.Errorf("%s: %w", refused, err)
 			}
 		}
 	}
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	registrar, err := drBackupSchemaRegistrar(quiet)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	// Signed as the engine signs every event: with its own audit key, never a minted one.
 	key, err := loadAuditSigningKey(dataDir, quiet, withoutMinting())
 	if err != nil {
-		return nil, fmt.Errorf("%s: the engine's audit signing key could not be loaded to sign it (%w); start the engine and run the backup again, so the engine records it", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: the engine's audit signing key could not be loaded to sign it (%w); start the engine and run the %s again, so the engine records it", refused, err, act)
 	}
 	// The off-box key signs nothing here: it says whether the audit key was retired.
 	var opts []audit.Option
 	offBox, err := buildCheckpointKey(quiet)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	if offBox != nil {
 		opts = append(opts, audit.WithCheckpointKey(offBox))
 	}
 	signer, err := audit.NewSigner(key.priv, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	cfg.SignEvent = signer.SignEvent
 	st, err := coreengine.Open(cmd.Context(), cfg, registrar)
 	if err != nil {
-		return nil, fmt.Errorf("%s: the store could not be opened to write it (%w); %s", drBackupRecordRefused, err, drBackupLedgerOpenStep(err))
+		return nil, fmt.Errorf("%s: the store could not be opened to write it (%w); %s", refused, err, drLedgerOpenStep(err, act))
 	}
 	if err := refuseRetiredAuditKey(cmd.Context(), st, signer, key.mode, dir, slog.Default()); err != nil {
 		_ = st.Close()
-		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		return nil, fmt.Errorf("%s: %w", refused, err)
 	}
 	return st, nil
 }
 
-// drBackupLedgerOpenStep is the step that lets the entry's store open, by why it did not.
-func drBackupLedgerOpenStep(err error) string {
+// drLedgerOpenStep is the step that lets the entry's store open for act, by why it did not.
+func drLedgerOpenStep(err error, act string) string {
 	var coded interface{ Code() int }
 	code := -1
 	if errors.As(err, &coded) {
@@ -206,15 +212,15 @@ func drBackupLedgerOpenStep(err error) string {
 	msg := strings.ToLower(err.Error())
 	switch {
 	case errors.Is(err, coreengine.ErrGuardManifestNoEdge):
-		return drBackupOtherEditionStep
+		return fmt.Sprintf(drOtherEditionStep, act)
 	// SQLITE_BUSY, SQLITE_LOCKED: another connection holds the database.
 	case code == 5 || code == 6 || strings.Contains(msg, "database is locked") || strings.Contains(msg, "sqlite_busy"):
-		return "another olivares is using this store: stop it, and run the backup again"
+		return "another olivares is using this store: stop it, and run the " + act + " again"
 	// SQLITE_CORRUPT, SQLITE_NOTADB: the file is not a sound database.
 	case code == 11 || code == 26 || strings.Contains(msg, "malformed") || strings.Contains(msg, "file is not a database"):
-		return "the store is damaged: restore it from its last good bundle with `olivares dr restore`, and run the backup again"
+		return "the store is damaged: restore it from its last good bundle with `olivares dr restore`, and run the " + act + " again"
 	default:
-		return "start the engine and run the backup again, so the engine records it"
+		return "start the engine and run the " + act + " again, so the engine records it"
 	}
 }
 

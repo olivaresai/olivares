@@ -17,6 +17,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -52,6 +53,7 @@ type Source struct {
 	now          func() time.Time
 	ollamaClient *modelprovider.Client
 	vllmClient   *modelprovider.Client
+	vllmRead     map[string]modelTokens // the totals of the last reading; nil before the first one
 }
 
 // Compile-time proof that Source satisfies both contracts.
@@ -101,6 +103,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	}
 	s.vllmURL = cfg.Get("vllm_url")
 	s.vllmKey = cfg.Get("vllm_api_key")
+	s.vllmRead = nil
 	if v := cfg.Get("cost_per_mtok_usd"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 			s.costPerMTok = f
@@ -120,8 +123,9 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 }
 
 // Gather scrapes vLLM's Prometheus token counters and emits one CostSample per
-// model. The counters are cumulative, so each gather is a running-total snapshot
-// (the engine/FinOps diff successive samples). Ollama exposes no aggregate token
+// model with the tokens used since the last reading. The counters only grow, and the
+// engine adds every sample it gets, so a total is never sent: the first reading after
+// Open is the start of the count and sends zero. Ollama exposes no aggregate token
 // metrics, so it contributes no METERING — but it does contribute RESIDENCY posture
 // from /api/ps, which is what it is holding in memory right now rather than what it
 // could serve. A batch source: returns nil when the scrape completes.
@@ -130,9 +134,12 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	// right now, which /api/tags cannot. Without it this connector reports what is
 	// INSTALLED and calls it local inference posture — the gap the connectors reference
 	// used to have to declare in prose.
-	if err := s.gatherOllamaResidency(ctx, sink); err != nil {
-		return err
-	}
+	// Ollama is on by default, so one that does not answer must not keep vLLM from being read.
+	return errors.Join(s.gatherOllamaResidency(ctx, sink), s.gatherVLLMUsage(ctx, sink))
+}
+
+// gatherVLLMUsage sends what each vLLM model used since the last reading.
+func (s *Source) gatherVLLMUsage(ctx context.Context, sink sdk.Sink) error {
 	if s.vllmClient == nil {
 		return nil // no vLLM configured: nothing to meter
 	}
@@ -140,21 +147,31 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	if err != nil {
 		return err
 	}
+	totals := parseVLLMTokens(body)
+	if s.vllmRead == nil {
+		s.vllmRead = make(map[string]modelTokens, len(totals))
+		for modelRef, tok := range totals {
+			s.vllmRead[modelRef] = *tok
+		}
+	}
 	occurred := s.clock().UTC()
-	for modelRef, tok := range parseVLLMTokens(body) {
+	for modelRef, tok := range totals {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		used := tok.since(s.vllmRead[modelRef])
 		u := modelprovider.Usage{
 			ProviderRef:  modelprovider.ProviderVLLM,
 			ModelRef:     modelRef,
-			InputTokens:  tok.prompt,
-			OutputTokens: tok.generation,
+			InputTokens:  used.prompt,
+			OutputTokens: used.generation,
 			OccurredAt:   occurred,
 		}
+		// A model that was not used is sent too, with zero: the AI inventory knows it by its samples.
 		if err := sink.Emit(ctx, s.usageSample(u)); err != nil {
-			return err
+			return err // this model's use is still open: the next reading sends it
 		}
+		s.vllmRead[modelRef] = *tok
 	}
 	return nil
 }

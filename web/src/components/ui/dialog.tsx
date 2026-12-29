@@ -19,7 +19,7 @@ import { lowerToasts, raiseToasts } from './toast-host'
 /**
  * Dialog — the centered modal primitive over Radix Dialog, as direction A2 draws it: the
  * highest surface (`bg-raised`) with the pop shadow and a hairline inside it instead of an
- * outline, a heading title, a small round close and the answers (`DialogFooter`) on their own
+ * outline, a heading title, a small close and the answers (`DialogFooter`) on their own
  * band behind a hairline. The overlay is a calm dim (`bg-overlay`); enter/exit are subtle
  * data-state opacity (overlay) + opacity/scale (content) transitions at the panel duration
  * token. The close is built into `DialogContent` with an sr-only label. Radix supplies focus
@@ -71,7 +71,7 @@ export interface DialogContentProps extends ComponentProps<
 > {
   /** Hide the built-in top-right X close button. */
   hideClose?: boolean
-  /** The close is a 44 px target below md (a sheet on a phone); from md the small round one. */
+  /** The close is a 44 px target below md (a sheet on a phone); from md the small one. */
   touchClose?: boolean
   /** A consent, approval or step-up dialog: a brand or pack cannot restyle it (TrustChrome). */
   trust?: boolean
@@ -132,6 +132,16 @@ function raise(node: HTMLDialogElement | null) {
     chosen.focus({ preventScroll: true })
 }
 
+/** Whether a part of the dialog lies below its fold or under its answers, also in part. */
+function outOfSight(part: HTMLElement, dialog: HTMLElement): boolean {
+  const at = part.getBoundingClientRect()
+  if (at.bottom > dialog.getBoundingClientRect().bottom + 1) return true
+  const answers = dialog.querySelector('[data-slot="dialog-footer"]')
+  if (!answers || answers.contains(part)) return false
+  const band = answers.getBoundingClientRect()
+  return at.bottom > band.top + 1 && at.top < band.bottom
+}
+
 export function DialogContent({
   className,
   children,
@@ -164,13 +174,21 @@ export function DialogContent({
     // handler, once the modal is shown: the platform's focusing steps would already have moved focus,
     // and the scope skips a candidate that holds it. So the scope's choice is made here, before the
     // modal: its first tabbable element, links aside, a field's text selected.
-    if (!event.defaultPrevented && node) {
+    let first: HTMLElement | undefined
+    const ours = !event.defaultPrevented
+    if (ours && node) {
       event.preventDefault()
-      const first = firstTabbable(node)
+      first = firstTabbable(node)
       ;(first ?? node).focus({ preventScroll: true })
       if (first instanceof HTMLInputElement) first.select()
     }
     raise(node)
+    if (!ours || !node) return
+    // The dialog opens at its top, so that what it asks is read first; the platform's focusing steps may
+    // have scrolled to a link. An element that lies there below the fold or under the answers would hold
+    // the focus unseen: the dialog holds it, and Tab goes on from its start.
+    node.scrollTop = 0
+    if (first && outOfSight(first, node)) node.focus({ preventScroll: true })
   }
   useEffect(() => {
     const node = dialog.current
@@ -218,6 +236,8 @@ export function DialogContent({
           // One column that can narrow: an auto column grows to its widest unbreakable line
           // (a command), and the dialog then scrolls sideways; this way that line scrolls alone.
           'fixed inset-0 z-50 m-auto grid h-fit grid-cols-1 w-[calc(100%-2rem)] max-w-[35rem] max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto',
+          // A field you move to stops above the answers, where they stay on screen (DialogFooter).
+          'scroll-pb-(--dialog-answers) max-sm:[@media(max-height:30rem)]:scroll-pb-0',
           'rounded-panel border-0 bg-raised p-6 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
           'transition-opacity duration-[var(--duration-panel)] ease-out',
           'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',
@@ -251,17 +271,17 @@ export function DialogContent({
           <div
             ref={layerRef}
             data-slot="dialog-layer"
-            className="fixed top-0 left-0 size-0"
+            className="fixed top-0 left-0 z-50 size-0"
           />
           {!hideClose && (
             <DialogPrimitive.Close
               data-slot="dialog-close"
               className={cn(
-                // A small round close, as in a GNOME dialog, with a 44 px hit area.
+                // A small close with the corner of every other control and a 44 px hit area.
                 touchClose
-                  ? 'absolute right-4 top-4 inline-flex size-11 items-center justify-center rounded-full md:size-7'
-                  : 'absolute right-4 top-4 inline-flex size-7 items-center justify-center rounded-full',
-                "bg-active text-text-2 transition-colors ease-out outline-none after:absolute after:-inset-2 after:content-['']",
+                  ? 'absolute right-4 top-4 inline-flex size-11 items-center justify-center rounded-ctl md:size-7'
+                  : 'absolute right-4 top-4 inline-flex size-7 items-center justify-center rounded-ctl',
+                "border border-transparent bg-active text-text-2 transition-colors ease-out outline-none after:absolute after:-inset-[9px] after:content-['']",
                 touchClose && 'after:hidden md:after:block',
                 'hover:bg-[var(--pressed)] hover:text-text',
                 'focus-ring',
@@ -292,17 +312,41 @@ export function DialogHeader({
   )
 }
 
+/** Tells the dialog how much of its foot the answers cover, so that a field that takes focus is
+ * scrolled clear of them (WCAG 2.4.11). */
+function keepFocusClear(answers: HTMLDivElement | null) {
+  const dialog = answers?.closest('dialog')
+  if (!answers || !dialog) return
+  const measure = () => {
+    // And 8 px for the field's focus ring.
+    dialog.style.setProperty(
+      '--dialog-answers',
+      `${answers.offsetHeight + 8}px`,
+    )
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(answers)
+  return () => observer.disconnect()
+}
+
 export function DialogFooter({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      ref={keepFocusClear}
       data-slot="dialog-footer"
       className={cn(
+        // Always on screen: a dialog taller than the window scrolls under its answers, so their band
+        // is opaque. Only a window that is narrow and low at once (a phone's width at 400 % zoom) lets
+        // them scroll, because stacked they would leave no room to read. The foot is counted from
+        // inside the dialog's padding, hence the negative.
+        'sticky -bottom-6 z-20 max-sm:[@media(max-height:30rem)]:static',
         // The answers sit on their own band behind a hairline, edge to edge under the
         // body's padding.
-        '-mx-6 mt-2 flex flex-col-reverse gap-2 border-t border-line bg-frame/30 px-6 py-3.5 *:min-w-22 sm:flex-row sm:justify-end',
+        '-mx-6 mt-2 flex flex-col-reverse gap-2 border-t border-line bg-[color-mix(in_srgb,var(--frame)_30%,var(--raised))] px-6 py-3.5 *:min-w-22 sm:flex-row sm:justify-end',
         // And down to the dialog's foot when nothing of the body follows: as the dialog's own
         // last part, or as the last part of the form (or page) that is.
         'has-[+[data-slot=dialog-layer]]:-mb-6 [:has(+[data-slot=dialog-layer])>&:last-child]:-mb-6',

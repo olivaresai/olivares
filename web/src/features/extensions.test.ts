@@ -6,6 +6,7 @@ import { BUSINESS_BUILD } from './business-build'
 import {
   ANONYMOUS_EXTENSION_ROUTES,
   ANONYMOUS_FEATURE_EXTENSIONS,
+  CONSOLE_LOOK,
   EXTENSION_ROUTES,
   FEATURE_EXTENSIONS,
   LAUNCH_IDENTITY_EXTENSION,
@@ -43,6 +44,10 @@ describe.skipIf(BUSINESS_BUILD)('default console extensions', () => {
     for (const panels of Object.values(PANEL_EXTENSIONS)) {
       expect(Object.isFrozen(panels)).toBe(true)
     }
+  })
+
+  it("has the product's own look only", () => {
+    expect(CONSOLE_LOOK).toBeUndefined()
   })
 
   it('contains no anonymous route or login choice', () => {

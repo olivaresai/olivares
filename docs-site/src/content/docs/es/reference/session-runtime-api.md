@@ -39,7 +39,7 @@ Enforcement existente en las rutas del módulo:
 
 | Permiso | Rutas |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -70,6 +70,7 @@ Base: `/v1/m/sessions`. Autentica. Envía `X-Olivares-Tenant`.
 | `GET` | `/push/key` | La clave del servidor de aplicación con la que se suscribe un navegador (`PushManager.subscribe`); responde 200 `{public_key}`. 503 cuando este motor no tiene Web Push |
 | `POST` | `/push/subscriptions` | Registra el navegador del llamante para Web Push: `{endpoint, keys: {p256dh, auth}}`, la forma de una `PushSubscription` de un navegador. Responde 200 `{id}`, el SHA-256 hexadecimal del endpoint; el mismo navegador que se registra de nuevo actualiza sus claves. El endpoint debe ser `https` en el puerto 443 y un nombre, nunca una dirección (400 en otro caso). Es del propio llamante, como un pin: una sesión suya que pide una aprobación o termina, salvo por su propia detención, se envía como push a él, cifrada para el navegador (RFC 8291) y firmada con la clave VAPID del motor (RFC 8292). Una persona conserva como máximo 10 navegadores: el más antiguo se va cuando se registra un 11.º. Un servicio push que ya no conoce un navegador (404 o 410) lo elimina |
 | `DELETE` | `/push/subscriptions/{id}` | Elimina uno de los navegadores del propio llamante, por el `id` que respondió el registro. Idempotente: responde 204 tanto si estaba registrado como si ya no estaba o es de otra persona |
+| `GET` | `/email` | Adónde va el correo de sesiones del llamante: 200 `{address}`, la dirección de su propia cuenta (vacía cuando la cuenta no tiene ninguna). Una sesión suya que pide una aprobación o termina se le envía allí por cada evento que haya activado en la columna Correo de Ajustes › Notificaciones (apagado por defecto), nunca durante sus horas de silencio, a través del destino de correo que el despliegue usa para las invitaciones (`OLIVARES_INVITE_MAIL_DESTINATION`, sin tenant, con `--public-url`). 503 cuando este servidor no tiene ajustes de correo. No se responde nada sobre el destino |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Pospone la sesión para el llamante hasta un momento, o termina el aplazamiento. `POST` recibe `{until}`, una hora RFC 3339 en el futuro (400 en otro caso); un segundo `POST` la mueve. El aplazamiento es propio del llamante, como el fijado: la consola deja la sesión fuera de la lista de esa persona hasta `until`, y no cambia la lista de nadie más. Ambos responden 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` y `GET /runs/{ref}` llevan el `snoozed_until` del llamante solo mientras dura el aplazamiento. Liberar o borrar una sesión elimina todos los aplazamientos sobre ella. Una sesión liberada responde 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Marca la sesión como terminada para el llamante, o quita la marca. La consola archiva una sesión terminada en Anteriores en la lista de esa persona. Ambas son idempotentes y responden 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` y `GET /runs/{ref}` llevan el `done` del llamante. Liberar o borrar una sesión elimina todas las marcas sobre ella. Una sesión liberada responde 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Marca la sesión como no leída para el llamante (`POST`) o como leída (`DELETE`). El estado de lectura es del propio llamante, como la fijación: una sesión es no leída cuando hizo algo después del momento en que el llamante la vio por última vez. La consola envía `DELETE` al abrir una sesión; `POST` hace que la sesión figure como no leída haga lo que haga. Ambas son idempotentes y responden 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` y `GET /runs/{ref}` llevan el `unread` del llamante. Una sesión que nadie abrió ni marcó no tiene punto de partida y figura como leída. Liberar o borrar una sesión elimina todas las marcas sobre ella. Una sesión liberada responde 409 |
@@ -275,7 +276,7 @@ se concedió).
 
 En la CLI son `olivares agent workspace add`, `ls`, `rename` y `rm-workspace`. En gRPC
 son `ListFolders`, `RegisterFolder`, `RenameFolder` y `RemoveFolder` de
-`olivares.api.v1.ControlPlane` ([referencia gRPC](/reference/grpc/)): cada una la
+`olivares.api.v1.ControlPlane` ([referencia gRPC](/es/reference/grpc/)): cada una la
 sirve en el motor su gemela REST, con los mismos rechazos, estado y registro.
 
 ### Traer las carpetas que tus herramientas ya usaban
@@ -524,9 +525,9 @@ nuevos.
 
 ## Relacionado
 
-- [Operar una sesión de proveedor](/how-to/operate-provider-sessions/)
-- [Módulo II — operación en vivo](/reference/modules/ii-sessions/)
-- [Conectar Claude Code](/how-to/connect-claude-code/)
+- [Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/)
+- [Módulo II — operación en vivo](/es/reference/modules/ii-sessions/)
+- [Conectar Claude Code](/es/how-to/connect-claude-code/)
 - [OpenAPI beta](/reference/api-beta/)
 
 ## Asistencia de IA en los commits de Git

@@ -66,9 +66,10 @@ type OnboardInput struct {
 	Password string
 	// Invite selects invite mode (mint a single-use token) instead of a password.
 	Invite bool
-	// Link says that the invitation's token goes to the actor's own screen, and not to the
-	// invitee's mail.
-	Link bool
+	// Mailed says that the invitation's token goes to the invitee's mail alone. A caller that
+	// says nothing shows it to the actor, who then holds a way in to the account, as with a
+	// password.
+	Mailed bool
 }
 
 // OnboardResult is the outcome of OnboardMember.
@@ -138,8 +139,18 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 		inviteCred = c
 	}
 
+	raised, err := a.askRaised(ctx, actor, tenant, roleOf(actor, tenant), in.Role, func(ctx context.Context, as store.AuthScope) (model.ID, error) {
+		existing, _, err := as.Users().List(ctx, byEq("email", email, 1))
+		if err != nil || len(existing) == 0 {
+			return "", err
+		}
+		return existing[0].ID, nil
+	})
+	if err != nil {
+		return OnboardResult{}, err
+	}
 	var action string
-	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// A foreign-claimed domain is refused before the address is looked up, so
 		// the answer reveals configuration, never an account.
 		if err := refuseForeignDomain(ctx, as, tenant, email, ""); err != nil {
@@ -167,8 +178,11 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			res.Created = false
 			// A password for a person who signs in through the organization's single
 			// sign-on would open a second way in around it: refused with nothing
-			// written, never dropped in silence.
-			if !in.Invite && u.SsoSubject != "" {
+			// written, never dropped in silence. An owner who brings back a person they
+			// removed can: the password replaces the link, which is how an owner ends one
+			// that is somebody else's (sso_link.go).
+			replacesLink := custodian && actsAsOwner(actor, tenant)
+			if !in.Invite && u.SsoSubject != "" && !replacesLink {
 				return ErrSSOAccount
 			}
 			// Nor is a password ever set on, or said to be set on, a member: an
@@ -189,14 +203,23 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 				// invitation through which the person chooses her own. One that signs
 				// in through the organization's single sign-on comes back to that
 				// sign-on alone, with no link to set a password.
-				if u.SsoSubject == "" && (!in.Invite || in.Link) {
+				if u.SsoSubject == "" && (!in.Invite || !in.Mailed) {
 					if err := checkDirectoryPerson(actor, tenant, u, actGiveWayIn); err != nil {
+						return err
+					}
+					// A policy can still name a person who was removed.
+					if err := raised.refuse(u.ID, in.Role, nil, actGiveWayIn); err != nil {
 						return err
 					}
 				}
 				u, m, err := readmitWithPassword(ctx, as, actor, u, tenant, in.Role, "", passwordHash)
 				if err != nil {
 					return err
+				}
+				if !in.Invite && replacesLink {
+					if u, _, err = confirmSignIn(ctx, as, actor, u, tenant, true); err != nil {
+						return err
+					}
 				}
 				res.User, res.Membership, action = u, m, "membership.readmit"
 				switch {
@@ -234,6 +257,10 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			}
 			res.User = u
 			res.Created = true
+			// An invitation of whoever had the address before is not this person's (invitedAccount).
+			if err := deleteTenantInvites(ctx, as, email, tenant, false); err != nil {
+				return err
+			}
 			if in.Invite {
 				if err := a.issueInvite(ctx, as, actor, tenant, email, in.Role, inviteCred, &res); err != nil {
 					return err
@@ -466,14 +493,25 @@ func (a *Authenticator) pendingInvite(ctx context.Context, as store.AuthScope, s
 	if inv.AcceptedAt != nil || !a.clock.Now().Before(inv.ExpiresAt) || !SecretMatches(secret, inv.SecretHash) {
 		return model.UserInvite{}, model.User{}, ErrInviteInvalid
 	}
-	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
+	u, found, err := invitedAccount(ctx, as, inv)
 	if err != nil {
 		return model.UserInvite{}, model.User{}, err
 	}
-	if len(users) == 0 {
+	if !found {
 		return model.UserInvite{}, model.User{}, ErrInviteInvalid
 	}
-	return inv, users[0], nil
+	return inv, u, nil
+}
+
+// invitedAccount is the account that inv invites: the one with its address, which was there when the
+// invitation was made (OnboardMember). An address passes to somebody else once its person has another one,
+// so an account made after the invitation is not found, and the invitation opens nothing.
+func invitedAccount(ctx context.Context, as store.AuthScope, inv model.UserInvite) (u model.User, found bool, err error) {
+	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
+	if err != nil || len(users) == 0 || inv.CreatedAt.Before(users[0].CreatedAt) {
+		return model.User{}, false, err
+	}
+	return users[0], true, nil
 }
 
 // ListPendingInvites returns a tenant's unaccepted, unexpired invitations (no
@@ -503,7 +541,9 @@ func (a *Authenticator) ListPendingInvites(ctx context.Context, tenant model.Ten
 }
 
 // ResendInvite rotates a pending invitation's secret and restarts its expiry,
-// so only the new token redeems it. It returns the invitation and the new token
+// so only the new token redeems it. An invitation that opens nobody's account any
+// more is refused (ErrInviteInvalid): its mail would reach whoever has the address
+// now. It returns the invitation and the new token
 // for its one path (see OnboardResult.InviteToken): with toActor the actor's own
 // screen, which takes the ceiling of the invited person (checkInvitedCeiling),
 // else the invitee's mail.
@@ -511,6 +551,19 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 	cred, err := NewCredential(PrefixInvite)
 	if err != nil {
 		return model.UserInvite{}, "", err
+	}
+	var raised raisedAnswer
+	if toActor {
+		if raised, err = a.askRaised(ctx, actor, tenant, roleOf(actor, tenant), "", func(ctx context.Context, as store.AuthScope) (model.ID, error) {
+			inv, err := as.Invites().Get(ctx, id)
+			if err != nil || inv.TargetTenantID != tenant {
+				return "", err
+			}
+			u, _, err := invitedAccount(ctx, as, inv)
+			return u.ID, err
+		}); err != nil {
+			return model.UserInvite{}, "", err
+		}
 	}
 	var out model.UserInvite
 	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
@@ -528,8 +581,16 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 		if inv.AcceptedAt != nil {
 			return ErrInviteInvalid
 		}
+		// Whoever sends it, a link that opens nobody's account goes to nobody (invitedAccount).
+		u, found, err := invitedAccount(ctx, as, inv)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return ErrInviteInvalid // as at its redemption (pendingInvite)
+		}
 		if toActor {
-			if err := checkInvitedCeiling(ctx, as, actor, inv); err != nil {
+			if err := checkInvitedCeiling(ctx, as, actor, inv.TargetTenantID, u, raised); err != nil {
 				return err
 			}
 		}
@@ -550,31 +611,27 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 	return out, cred.Token, nil
 }
 
-// checkInvitedCeiling refuses actor the link of a person above their role, or of a person
-// of the directory unless actor is an owner: whoever holds it chooses the account's
+// checkInvitedCeiling refuses actor the link of u, invited to tenant, when u is above their
+// role, or actor is no owner and u is of the directory or raised: whoever holds it chooses the account's
 // password and signs in as that person. The role is the one the person has now, which can
 // have changed since the invitation gave it. An actor confined to a workspace gets no link,
 // as in OnboardMember: the HTTP PEP refuses the request already, this is the service-layer
 // backstop.
-func checkInvitedCeiling(ctx context.Context, as store.AuthScope, actor Principal, inv model.UserInvite) error {
-	if _, confined := actor.ConfinedWorkspaceIn(inv.TargetTenantID); confined {
+func checkInvitedCeiling(ctx context.Context, as store.AuthScope, actor Principal, tenant model.TenantID, u model.User, raised raisedAnswer) error {
+	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
 		return ErrWorkspaceConfined
 	}
-	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
+	grants, subjects, _, err := loadGrants(ctx, as, u.ID, u.IsSuperadmin)
 	if err != nil {
 		return err
 	}
-	if len(users) == 0 {
-		return ErrInviteInvalid // as at its redemption (pendingInvite): it is nobody's
-	}
-	grants, _, _, err := loadGrants(ctx, as, users[0].ID, users[0].IsSuperadmin)
-	if err != nil {
+	if err := checkPersonCeiling(actor, tenant, grants[tenant], actNewLink); err != nil {
 		return err
 	}
-	if err := checkPersonCeiling(actor, inv.TargetTenantID, grants[inv.TargetTenantID], actNewLink); err != nil {
+	if err := raised.refuse(u.ID, grants[tenant], subjects[tenant], actNewLink); err != nil {
 		return err
 	}
-	return checkDirectoryPerson(actor, inv.TargetTenantID, users[0], actNewLink)
+	return checkDirectoryPerson(actor, tenant, u, actNewLink)
 }
 
 // RevokeInvite deletes a pending invitation. It is bound to tenant so a caller
@@ -638,17 +695,13 @@ func (a *Authenticator) RevokeInvite(ctx context.Context, actor Principal, tenan
 // no membership, no password and no invitation: nothing signs in as it, and an
 // administrator who invites the address again starts from that account.
 func (a *Authenticator) withdrawInvitedAccount(ctx context.Context, as store.AuthScope, actor Principal, inv model.UserInvite) error {
-	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
-	if err != nil {
+	u, found, err := invitedAccount(ctx, as, inv)
+	if err != nil || !found {
 		return err
-	}
-	if len(users) == 0 {
-		return nil
 	}
 	// RevokeInvite's admission already holds the global directory lock, so no
 	// writer moves the account between this check and the offboard, which
 	// declares the account before its first write.
-	u := users[0]
 	if err := inviteStillOwnsAccount(ctx, as, inv, u); errors.Is(err, ErrInviteInvalid) {
 		return nil
 	} else if err != nil {

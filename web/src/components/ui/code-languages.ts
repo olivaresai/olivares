@@ -203,7 +203,7 @@ export const editorTheme = EditorView.theme({
   },
   // The caret is a FOREGROUND mark on the editor surface: the ink, which holds 3:1 on it in
   // every theme. Selection below is the ink at 18 %: orange is neither a caret nor a
-  // selection (#4936 V15).
+  // selection.
   '.cm-content': { caretColor: 'var(--foreground)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--foreground)' },
   '.cm-gutters': {

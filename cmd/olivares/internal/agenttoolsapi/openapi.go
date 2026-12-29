@@ -4,6 +4,7 @@
 package agenttoolsapi
 
 import (
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/api/oas"
 	"github.com/olivaresai/olivares/core/driverfacts"
@@ -54,6 +55,13 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		declaration.SuccessResponses = map[string]any{"202": jsonResponse("Installation job accepted or identical request replayed", oas.Overlay(oas.SchemaFor[Job](), jobSchema()))}
 	case "GET /jobs/{id}":
 		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Persisted installation job", jobSchema())}
+	case "GET /updates":
+		declaration.Parameters = []map[string]any{{"name": "driver", "in": "query", "required": true, "schema": text()}}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Which installer owns the tool's executable, proven from its real path, and how it is updated", toolUpdateBody())}
+	case "POST /updates":
+		declaration.BodyKind = api.ModuleOperationJSONBody
+		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"driver": text(), "request_id": map[string]any{"type": "string", "format": "uuid"}}, "driver", "request_id")}}}
+		declaration.SuccessResponses = map[string]any{"202": jsonResponse("Update job accepted or identical request replayed; it succeeds only when the tool's version changed", oas.Overlay(oas.SchemaFor[Job](), jobSchema()))}
 	case "GET /detect":
 		declaration.Parameters = []map[string]any{{"name": "driver", "in": "query", "required": true, "schema": text()}, {"name": "probe_path", "in": "query", "required": false, "description": "Exact detected path selected for a bounded --version execution; requires the administrative step-up and a writable server.", "schema": text()}}
 	case "GET /inventory":
@@ -156,9 +164,19 @@ func ollamaPullSchema() map[string]any {
 	count := func() map[string]any { return map[string]any{"type": "integer", "format": "int64"} }
 	return map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "format": "uuid"}, "model": text(), "state": map[string]any{"type": "string", "enum": []string{"running", "succeeded", "failed"}}, "status": text(), "completed": count(), "total": count(), "error": text()}, "required": []string{"id", "model", "state", "completed", "total"}}
 }
+
+// toolUpdateBody is ToolUpdate as the handler writes it, with its closed values named.
+func toolUpdateBody() map[string]any {
+	return oas.Overlay(oas.SchemaFor[ToolUpdate](), map[string]any{"type": "object", "properties": map[string]any{
+		"owner": map[string]any{"type": "string", "enum": []string{"", toolinstall.OwnerOlivares, toolinstall.OwnerNPM, toolinstall.OwnerHomebrew, toolinstall.OwnerVendor, "unknown"}},
+		"update_with": map[string]any{"type": "string", "enum": []string{updateWithInstall, updateWithOwner, updateWithNone},
+			"description": "install: plan and install the new release (POST /plans, POST /installs). owner: POST /updates. none: not from here; reason says why and command is what to run on the server."},
+	}, "required": []string{"driver", "installed", "owner", "update_with", "pinned", "live_sessions"}})
+}
+
 func jobSchema() map[string]any {
 	text := func() map[string]any { return map[string]any{"type": "string"} }
-	return map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "format": "uuid"}, "plan_digest": text(), "driver": text(), "version": text(), "state": map[string]any{"type": "string", "enum": []string{"running", "succeeded", "failed", "interrupted"}}, "progress": text(), "error": text(), "audit_error": text(), "receipt": map[string]any{}, "created_at": map[string]any{"type": "string", "format": "date-time"}, "updated_at": map[string]any{"type": "string", "format": "date-time"}}, "required": []string{"id", "plan_digest", "driver", "version", "state", "progress", "created_at", "updated_at"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "format": "uuid"}, "plan_digest": text(), "driver": text(), "version": text(), "state": map[string]any{"type": "string", "enum": []string{"running", "succeeded", "failed", "interrupted"}}, "progress": text(), "error": text(), "audit_error": text(), "receipt": map[string]any{}, "kind": map[string]any{"type": "string", "enum": []string{jobKindUpdate}}, "owner": text(), "from_version": text(), "command": text(), "created_at": map[string]any{"type": "string", "format": "date-time"}, "updated_at": map[string]any{"type": "string", "format": "date-time"}}, "required": []string{"id", "plan_digest", "driver", "version", "state", "progress", "created_at", "updated_at"}}
 }
 
 // signInBody is a login in progress as SignIn writes it, with its states named.

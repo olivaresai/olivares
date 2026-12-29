@@ -167,6 +167,9 @@ sessions enregistrées. Olivares AI Engineer ajoute la **Carte des accès**, les
 **Sécurité** et l'état du connecteur dans **Santé**. Olivares AI Business ajoute les budgets et les
 rapports de coût dans **Coût et FinOps**.
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Coût et FinOps dans Olivares AI Business : les dépenses du mois, leur évolution et leur répartition.">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Coût et FinOps dans Olivares AI Business : les dépenses du mois, leur évolution et leur répartition.">
+
 ## Limites
 
 - Le hook voit les appels d'outils de Claude Code, pas ce que fait un programme après son lancement

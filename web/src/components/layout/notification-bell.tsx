@@ -43,6 +43,7 @@ import { viewById } from '@/features/navigation/model'
 import { auditApi } from '@/lib/api/endpoints'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { cn } from '@/lib/utils'
 import { useStepUpStore } from '@/stores/step-up'
 import {
   actorOf,
@@ -66,6 +67,10 @@ const RECENT_LIMIT = 10
 // Read enough rows to keep internal records from crowding out people's actions.
 const RECENT_READ = 50
 const REFETCH_INTERVAL = 60_000
+
+/** Both dots of the bell are a border and a fill of one ink: high contrast takes the fill away and
+ * keeps the border, which alone leaves a hole at 1x, where half a pixel is not drawn. */
+const DOT = 'size-[7px] rounded-full border-[3.5px] border-current bg-current'
 
 function actionTone(action: string): string {
   if (
@@ -292,10 +297,17 @@ export function NotificationBell() {
             title={label}
             className="relative"
           >
-            <Bell className="size-4" />
-            {needsYou && (
-              <span className="absolute right-1 top-1 size-2 rounded-full bg-accent-strong" />
-            )}
+            <span className="relative">
+              <Bell className="size-4" />
+              {needsYou && (
+                <span
+                  className={cn(
+                    DOT,
+                    'absolute -top-px right-0 text-warn shadow-[0_0_0_2px_var(--canvas)]',
+                  )}
+                />
+              )}
+            </span>
           </Button>
         </PopoverTrigger>
         {/* One scroller for the whole popover: every request keeps its actions in reach. */}
@@ -395,7 +407,12 @@ export function NotificationBell() {
                     {/* The dot is a shape beside the words; the word is for a screen reader. */}
                     <span
                       aria-hidden
-                      className={`mt-1.5 size-2 shrink-0 rounded-full ${unread ? 'bg-accent-strong' : ''}`}
+                      className={cn(
+                        DOT,
+                        'mt-1.5 shrink-0',
+                        // Not a clear border: high contrast would draw it.
+                        unread ? 'text-text' : 'invisible',
+                      )}
                     />
                     {unread ? (
                       <span className="sr-only">

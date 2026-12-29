@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
-for (const theme of ['light', 'dark']) {
+for (const theme of ['light', 'dark', 'black']) {
   for (const width of [1280, 390]) {
     test(`button contrast and components captures (${theme} ${width})`, async ({
       page,
@@ -25,12 +25,13 @@ for (const theme of ['light', 'dark']) {
       })
       const buttons = [
         ['primary', board.locator('button.bg-accent').first()],
-        ['secondary', board.locator('button.bg-active').nth(0)],
-        ['outline', board.locator('button.bg-active').nth(1)],
+        ['secondary', board.locator('button.bg-tile').nth(0)],
+        ['outline', board.locator('button.bg-tile').nth(1)],
         ['ghost', board.locator('button.bg-transparent').first()],
         // Destructive is outlined in its color and never filled at rest (button.tsx).
         ['destructive', board.locator('button.text-bad').first()],
         ['destructive-solid', board.locator('button.bg-danger-solid')],
+        ['solid', board.locator('button.bg-text')],
         ['link', board.locator('button.underline')],
         ['icon', board.locator('[data-icon-actions="icon"] button').first()],
         [
@@ -55,11 +56,23 @@ for (const theme of ['light', 'dark']) {
           }, state)
           if (state === 'hover' || state === 'aria-disabled')
             await button.hover()
-          // Reduce motion removes CSS transitions; measure the final rendered colors.
-          const colors = await button.evaluate((node) => {
+          // Reduce motion leaves each CSS transition 0.01 ms, so a color read at once can be the
+          // one it starts from: let them end, then measure the final rendered colors.
+          const colors = await button.evaluate(async (node) => {
+            await Promise.allSettled(
+              node.getAnimations().map((a) => a.finished),
+            )
+            // A mixed color computes to `color(srgb r g b / a)`, its channels from 0 to 1; any
+            // other to `rgb(r, g, b)`, from 0 to 255.
             const rgba = (value: string) => {
-              const parts = value.match(/[\d.]+/g)!.map(Number)
-              return [parts[0], parts[1], parts[2], parts[3] ?? 1]
+              const parts = value.match(/[\d.]+(?:e[-+]?\d+)?/g)!.map(Number)
+              const scale = value.startsWith('color(srgb ') ? 255 : 1
+              return [
+                parts[0] * scale,
+                parts[1] * scale,
+                parts[2] * scale,
+                parts[3] ?? 1,
+              ]
             }
             const over = (top: number[], bottom: number[]) =>
               top
@@ -123,30 +136,46 @@ for (const theme of ['light', 'dark']) {
         5,
       )
       await expect(stateBoard.locator('[data-slot="tag"]')).toHaveCount(2)
-      // The state word's dot is 8 px (status-chip.tsx, as direction A2 draws it).
-      const dots = page.locator('[data-slot="status-dot"]')
-      for (const dot of await dots.all()) {
-        const geometry = await dot.boundingBox()
-        expect(geometry?.width).toBe(8)
-        expect(geometry?.height).toBe(8)
+      // A fact's dot is 8 px and the shape of a state 14 px (status-chip.tsx).
+      for (const [slot, size] of [
+        ['status-dot', 8],
+        ['status-shape', 14],
+      ] as const) {
+        const marks = await page.locator(`[data-slot="${slot}"]`).all()
+        expect(marks.length).toBeGreaterThan(0)
+        for (const mark of marks) {
+          const geometry = await mark.boundingBox()
+          expect(geometry?.width).toBe(size)
+          expect(geometry?.height).toBe(size)
+        }
       }
       for (const badge of await page
         .locator('[data-slot="count-badge"]')
         .all()) {
         expect((await badge.boundingBox())?.height).toBe(18)
       }
-      const workingDot = page.locator(
-        '[data-status="working"] [data-slot="status-dot"]',
+      const working = page.locator(
+        '[data-status="working"] [data-slot="status-shape"]',
       )
       expect(
-        await workingDot.evaluate((el) => getComputedStyle(el).animationName),
+        await working.evaluate((el) => getComputedStyle(el).animationName),
       ).toBe('none')
+      // The well that holds more than it shows is a stop for the keyboard, by its name; one that
+      // shows everything is none.
+      const wells = page.locator('[data-slot="well"]')
+      await expect(wells).toHaveCount(3)
+      await expect(wells.nth(1)).toHaveAttribute('tabindex', '0')
+      await expect(wells.nth(1)).toHaveAttribute('aria-label', /\S/)
+      for (const whole of [wells.nth(0), wells.nth(2)])
+        await expect(whole).not.toHaveAttribute('tabindex', /./)
       const a11y = await new AxeBuilder({ page })
         .include('section[aria-labelledby="p1"]')
         .include('section[aria-labelledby="p3"]')
         .include('section[aria-labelledby="p4"]')
         .include('section[aria-labelledby="p5"]')
         .include('section[aria-labelledby="p6"]')
+        .include('section[aria-labelledby="p7"]')
+        .include('section[aria-labelledby="p8"]')
         .analyze()
       await writeFile(
         testInfo.outputPath('a11y.json'),
@@ -154,15 +183,33 @@ for (const theme of ['light', 'dark']) {
       )
       expect(a11y.violations).toEqual([])
       await page.emulateMedia({ forcedColors: 'active' })
-      const forcedDot = await workingDot.evaluate((el) => {
-        const style = getComputedStyle(el)
-        return {
-          fill: style.backgroundColor,
-          adjustment: style.forcedColorAdjust,
-        }
-      })
+      // Forced colors keep both: the dot paints its own fill, the shape the system's ink.
+      const forcedDot = await page
+        .locator('[data-slot="status-dot"]')
+        .first()
+        .evaluate((el) => {
+          const style = getComputedStyle(el)
+          return {
+            fill: style.backgroundColor,
+            adjustment: style.forcedColorAdjust,
+          }
+        })
       expect(forcedDot.fill).not.toBe('rgba(0, 0, 0, 0)')
       expect(forcedDot.adjustment).toBe('none')
+      expect(
+        await working.evaluate((el) => {
+          const style = getComputedStyle(el)
+          const word = getComputedStyle(el.parentElement!)
+          return style.stroke === style.color && style.color === word.color
+        }),
+      ).toBe(true)
+      // The two segmented choices, the tab and the toggle that is on: their fill is gone there.
+      const chosen = page.locator(
+        '[data-slot="segmented"] [aria-checked="true"], [role="tab"][aria-selected="true"], button[aria-pressed="true"]',
+      )
+      await expect(chosen).toHaveCount(4)
+      for (const one of await chosen.all())
+        await expect(one).toHaveCSS('outline-style', 'solid')
       await writeFile(
         testInfo.outputPath('forced-colors.json'),
         JSON.stringify(forcedDot, null, 2),

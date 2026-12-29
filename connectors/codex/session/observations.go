@@ -141,7 +141,7 @@ func DenyFinding(req Request, dec Decision) (model.FindingReport, bool) {
 		Kind:        "session.policy.deny",
 		Severity:    sev,
 		Title:       fmt.Sprintf("codex %s denied (%s): %s", req.Event, posture, orUnknown(req.Tool)),
-		DetailHash:  detailHash(req.Event, req.Tool, req.ResourceRef, req.Mode, dec.Reason),
+		DetailHash:  detailHash(req.Event, req.Tool, req.RecordedRef(), req.Mode, dec.Reason),
 		OccurredAt:  req.At,
 		AgentRef:    dec.AgentRef,
 	}, true

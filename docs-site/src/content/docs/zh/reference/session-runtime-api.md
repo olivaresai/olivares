@@ -35,7 +35,7 @@ Claude Code hook 路径仍为 `olivares claude-hook`（PreToolUse PEP）。那�
 
 | 权限 | 路由 |
 |---|---|
-| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}`、`GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -65,6 +65,7 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `GET` | `/push/key` | 浏览器用来订阅的应用服务器密钥（`PushManager.subscribe`），返回 200 `{public_key}`。当此引擎没有 Web Push 时返回 503 |
 | `POST` | `/push/subscriptions` | 为调用者的浏览器注册 Web Push：`{endpoint, keys: {p256dh, auth}}`，即浏览器 `PushSubscription` 的形状。返回 200 `{id}`，即端点的十六进制 SHA-256；同一浏览器再次注册会更新其密钥。端点必须是 443 端口上的 `https` 且是名称而不是地址（否则 400）。它属于调用者自己，与固定一样：此人的会话请求批准或结束（本人亲自停止的除外）时，会推送给它，为浏览器加密（RFC 8291）并用引擎的 VAPID 密钥签名（RFC 8292）。一个人最多保留 10 个浏览器：第 11 个注册时，最旧的会被移除。推送服务不再认识某个浏览器（404 或 410）时，会将其移除 |
 | `DELETE` | `/push/subscriptions/{id}` | 按注册时返回的 `id` 移除调用者自己的一个浏览器。幂等：无论它已注册、已不存在还是属于别人，都返回 204 |
+| `GET` | `/email` | 调用者的会话邮件发往何处：200 `{address}`，即其自己账户的地址（账户没有地址时为空）。当其会话请求审批或结束时，会针对其在“设置 › 通知”的邮件列中开启的每个事件向该地址发送邮件（默认关闭），绝不会在其免打扰时段发送，并经由部署用于邀请的邮件目标（`OLIVARES_INVITE_MAIL_DESTINATION`，不属于任何租户，并配合 `--public-url`）。当此服务器没有邮件设置时返回 503。不会返回关于该目标的任何信息 |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | 为调用者固定会话，或取消固定。该固定属于调用者本人，并跟随其到另一台浏览器或机器；它从不改变他人的列表。两次调用都是幂等的，均返回 200 `{run_ref, pinned, pinned_at}`。每人最多保留 20 个固定：固定第 21 个时，最旧的一个被移除。释放或删除会话会清除其上的所有固定。`GET /runs` 和 `GET /runs/{ref}` 携带调用者自己的 `pinned` 与 `pinned_at`；`GET /runs` 还会返回调用者落在本页之外的已固定会话（比 `limit` 多至多 20 行；`pagination=cursor` 不增加任何行，因为它本身一次就能遍历每个会话）。固定属于创建它的凭证：某人的控制台与 `olivares login` 会话共享固定，API 令牌则保留各自的固定。已释放的会话回答 409 |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | 为调用者将会话延后到某一时刻，或结束延后。`POST` 接受 `{until}`，即一个未来的 RFC 3339 时间（否则为 400）；再次 `POST` 会移动该时间。延后属于调用者本人，与固定一样：控制台会在 `until` 之前将该会话移出此人的列表，其他人的列表不变。两者均返回 200 `{run_ref, snoozed_until?, done, unread}`。`GET /runs` 和 `GET /runs/{ref}` 仅在延后仍有效期间携带调用者的 `snoozed_until`。释放或删除会话会清除其上的所有延后。已释放的会话回答 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | 为调用者将会话标记为已完成，或清除该标记。控制台会把已完成的会话归入此人列表中的「更早」。两者均幂等，并返回 200 `{run_ref, snoozed_until?, done, unread}`。`GET /runs` 和 `GET /runs/{ref}` 携带调用者的 `done`。释放或删除会话会清除其上的所有标记。已释放的会话回答 409 |
@@ -203,7 +204,7 @@ Claude Code、Codex 或 OpenCode 会话的已存储对话（Grok 会话回答 42
 
 CLI 中为 `olivares agent workspace add`、`ls`、`rename` 和 `rm-workspace`。gRPC 中为
 `olivares.api.v1.ControlPlane` 的 `ListFolders`、`RegisterFolder`、`RenameFolder` 和
-`RemoveFolder`（[gRPC 参考](/reference/grpc/)）：每个都由引擎中对应的 REST 接口提供，
+`RemoveFolder`（[gRPC 参考](/zh/reference/grpc/)）：每个都由引擎中对应的 REST 接口提供，
 拒绝、状态和记录都相同。
 
 ### 引入你的工具已使用过的文件夹
@@ -364,9 +365,9 @@ Read them, and if you trust them, accept the repository from your own computer o
 
 ## 相关
 
-- [操作提供商会话](/how-to/operate-provider-sessions/)
-- [模块 II — 实时运行](/reference/modules/ii-sessions/)
-- [连接 Claude Code](/how-to/connect-claude-code/)
+- [操作提供商会话](/zh/how-to/operate-provider-sessions/)
+- [模块 II — 实时运行](/zh/reference/modules/ii-sessions/)
+- [连接 Claude Code](/zh/how-to/connect-claude-code/)
 - [Beta OpenAPI](/reference/api-beta/)
 
 ## Git 提交中的 AI 协助

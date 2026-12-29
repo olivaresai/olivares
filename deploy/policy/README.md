@@ -56,6 +56,13 @@ denied. This is the same control the upstream Pod Security **restricted** profil
 applies; here it is bound client-side so the customer catches it before merge
 rather than at admission.
 
+The Deployments that Olivares AI Business creates declare it. For an image that runs
+as root, set `"allow_root": true` in the `k8s` or `gitops` block of the deploy executor
+file (`OLIVARES_DEPLOY_EXECUTOR_CONFIG`) and restart the server. This gate then denies
+those Deployments, so exempt them in it first. A Deployment that the `k8s` executor has
+already created keeps `runAsNonRoot` until its next change; to drop it at once, retire the
+deployment and apply it again.
+
 ### Identity-bound governance labels
 
 A `Deployment` must carry both governance labels with non-empty values:

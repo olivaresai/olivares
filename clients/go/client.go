@@ -404,15 +404,23 @@ func (c *Client) once(ctx context.Context, method, route, path string, body any,
 	defer func() { _ = resp.Body.Close() }()
 	c.noticeDeprecation(method, route, path, resp)
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
 	if err != nil {
 		return nil, 0, err
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if len(raw) > bodyLimit {
+			return nil, 0, errBodyTooLarge
+		}
 		return raw, 0, nil
 	}
 	return nil, retryAfterOf(resp), apiError(resp, raw)
 }
+
+// bodyLimit is the largest answer the client returns. A larger one is an error, never its first part.
+const bodyLimit = 64 << 20
+
+var errBodyTooLarge = errors.New("olivares: the answer is larger than 64 MiB, the most this client returns; ask for less, or download it with the console")
 
 type redirectOriginError struct{ origin string }
 

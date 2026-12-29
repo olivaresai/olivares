@@ -21,13 +21,16 @@
 // Nothing about the resolution itself changed in the move: every comment below is the
 // one that was in `session-card.tsx`, and the card's own tests are the control.
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RunDTO } from '@/lib/api/sessions/types'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { useLiveStream } from '@/features/shared'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { sessionsApi, sessionsKeys } from './api'
+import { useFolderNames } from './folder-names'
+import { namedByTheirPerson } from './overseen-name'
 import {
   echoRefsOf,
   isScopedRow,
@@ -43,6 +46,7 @@ export interface SessionGrants {
   runRead: boolean
   runWrite: boolean
   runAdmin: boolean
+  stop?: boolean
 }
 
 /** One session as the engine answers for it, with what could NOT be read said out loud. */
@@ -75,7 +79,7 @@ const ECHO_PAGE = 5
 export function useSessionResolution(
   target: SessionTarget | null,
 ): SessionResolution {
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const queryClient = useQueryClient()
   const canLiveRead = can('sessions:live:read')
   const canRunRead = can('sessions:run:read')
@@ -223,11 +227,27 @@ export function useSessionResolution(
 
   // Every run the engine linked to this session, plus the seed run when the card was
   // opened from a run that has not announced a session id (so it is never dropped).
-  const linked = runsQuery.data?.items ?? []
-  const runs: RunDTO[] =
-    seed && !linked.some((r) => r.run_ref === seed.run_ref)
-      ? [seed, ...linked]
-      : linked
+  // Another person's is called as the list calls it, by them and its folder: what the list
+  // never shows of their words, the open session's own heading does not show either.
+  const linked = runsQuery.data?.items
+  const viewer = principal?.user_id
+  const folderNames = useFolderNames(
+    [seed, ...(linked ?? [])].map((r) =>
+      r && !r.name?.trim() && launchedByAnother(r, viewer)
+        ? r.workspace_ref
+        : null,
+    ),
+  )
+  const runs: RunDTO[] = useMemo(() => {
+    const all = linked ?? []
+    return namedByTheirPerson(
+      seed && !all.some((r) => r.run_ref === seed.run_ref)
+        ? [seed, ...all]
+        : all,
+      viewer,
+      folderNames,
+    )
+  }, [seed, linked, viewer, folderNames])
 
   // A managed row's hook calls and turn usage live on legacy rows keyed by its run ref and
   // canonical id (HU-R24). They are read through the list filtered by that id, which answers

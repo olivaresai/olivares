@@ -43,7 +43,8 @@ new RuleTester({
     "const c = 'text-danger border-danger-line bg-warning-soft'",
     "const c = 'bg-[var(--color-canvas)] text-[13px] rounded-[6px]'",
     "const c = 'grid-cols-[minmax(0,1fr)_auto] shadow-[var(--shadow-1)]'",
-    "const note = 'Fixed in #578, see #3160'",
+    // An issue number is not a hex color, with three digits or with four.
+    `const note = 'Fixed in #${100}, see #${9999}'`,
     "const target = '#main-content'",
     "const notAColor = '#abcdef0'",
     'const color = `var(--color-${tone})`',

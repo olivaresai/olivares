@@ -768,7 +768,7 @@ function TerminalScreen({
       aria-label={t('terminal.label')}
       data-testid="terminal-screen"
       onContextMenu={onContextMenu}
-      className="min-h-0 min-w-0 overflow-hidden bg-frame px-4.5 py-3"
+      className="min-h-0 min-w-0 overflow-hidden bg-well px-4.5 py-3"
     />
   )
 }

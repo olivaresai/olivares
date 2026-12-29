@@ -4,7 +4,8 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # check-dockerfile-node-toolchain.sh — a Dockerfile stage on Node.js 25 or later must install
-# corepack (or pnpm) before it runs it, and every install of either names an exact version.
+# corepack (or pnpm) before it runs it, every install of either names an exact version, and every
+# Node.js base image names its digest.
 #
 # WHY. Node.js stopped bundling corepack in version 25. The web stages of Dockerfile,
 # Dockerfile.fips and Dockerfile.stig moved to `FROM node:26-bookworm-slim` with a dependency
@@ -27,14 +28,17 @@
 #     other name, such as the binary `pnpx`, so the gate refuses it too, in every stage;
 #   - an `ONBUILD RUN` trigger runs in a later build FROM the stage, so it is judged with the
 #     stage's state at its end.
+#   - in EVERY stage, a base image named node is pinned as node:<tag>@sha256:<64 hex>: its tag moves,
+#     and with it the Node.js and the npm that build the console. Whether that digest is the one the
+#     registry serves is not known here (no network); the image build finds that out.
 # A stage on node 24 or earlier still has its bundled corepack and is not judged for installs.
 #
 # WHAT IT READS. Every Dockerfile* at the repository root and under packaging/container/, as instructions: a leading byte order
 # mark is dropped, comment lines are dropped (also between continuation lines), escape-newline is
 # joined, heredoc bodies belong to their RUN or ONBUILD RUN. Shell text is split into simple
 # commands on operators, newlines, `(`, `)`, `$(` and backticks; `sh -c` / `bash -c` strings and
-# command substitutions are read recursively. A `#` starts a comment only at the start of a
-# word, as in the shell. Limits, declared: build-arg overrides are not known (defaults are
+# command substitutions are read recursively, each `$(` with quotes of its own; single-quoted text
+# is data. A `#` starts a comment only at the start of a word, as in the shell. Limits, declared: build-arg overrides are not known (defaults are
 # judged); installers other than npm, npx and corepack (for example a curl | sh script) are not
 # recognized, so a pnpm or yarn they provide is reported as not installed; CMD and ENTRYPOINT
 # are not judged; an ONBUILD trigger is judged once, at the end of its stage, not again in each
@@ -42,8 +46,9 @@
 #
 # Exit 0 = CLEAN. Exit 1 = VIOLATION, each named with file and line. Exit 2 = COULD NOT LOOK
 # (no root, no Dockerfile at the root, an unreadable file, a file with no FROM, an instruction
-# made only of an escape character, an unterminated heredoc, an unbalanced quote, or any other
-# error of this program). Never a clean verdict for something it did not read.
+# made only of an escape character, an unterminated heredoc, an unbalanced quote, a command
+# substitution left open, or any other error of this program). The other files are still judged and
+# their violations named, and the answer stays 2. Never a clean verdict for something it did not read.
 #
 # USAGE: scripts/check-dockerfile-node-toolchain.sh [ROOT]   (default: this script's repository)
 set -euo pipefail
@@ -137,13 +142,26 @@ def instructions(name, text):
 
 
 def commands(text):
-    """Simple commands (word lists) of a shell text."""
+    """Simple commands (word lists) of a shell text, those of its command substitutions included."""
+    return scan(text, 0, False)[0]
+
+
+def scan(text, i, nested):
+    """The simple commands of text from i, and where the reading ended: the end of text or, when nested,
+    past the `)` that closes the `$(` before i. Every `$(` starts with its own quoting, also inside double
+    quotes: in "$(printf '%s' "a")" the inner double quotes do not close the outer ones."""
     out, cur = [], []
+    opened = []  # the "(" and "case" still open: a case pattern's ")" closes no "("
     st = {"word": None, "redirect": False}
 
     def flush_word():
         if st["word"] is not None:
             if not st["redirect"]:
+                if st["word"] in ("case", "esac") and all(w in LEAD for w in cur):
+                    if st["word"] == "case":
+                        opened.append("case")
+                    elif opened and opened[-1] == "case":
+                        opened.pop()
                 cur.append(st["word"])
             st["redirect"] = False
             st["word"] = None
@@ -154,7 +172,7 @@ def commands(text):
             out.append(list(cur))
         cur.clear()
 
-    i, n, q = 0, len(text), None
+    n, q = len(text), None
     while i < n:
         c = text[i]
         if q == "'":
@@ -168,6 +186,14 @@ def commands(text):
             if c == "\\" and i + 1 < n and text[i + 1] in '"\\$`':
                 st["word"] += text[i + 1]
                 i += 2
+                continue
+            if c == "`" or text.startswith("$(", i):
+                # Its commands are read here; the word keeps the raw text, so a version that comes from a
+                # substitution is never taken for an exact one.
+                inner, end = backquoted(text, i + 1) if c == "`" else scan(text, i + 2, True)
+                out.extend(inner)
+                st["word"] += text[i:end]
+                i = end
                 continue
             if c == '"':
                 q = None
@@ -204,13 +230,30 @@ def commands(text):
         if c in ";&|()\n`" or (c == "$" and text[i + 1 : i + 2] == "("):
             flush_cmd()
             i += 2 if c == "$" else 1
+            if c in "$(":
+                opened.append("(")
+            elif c == ")" and opened:
+                if opened[-1] == "(":
+                    opened.pop()
+            elif c == ")" and nested:
+                return out, i
             continue
         st["word"] = (st["word"] or "") + c
         i += 1
     if q:
         raise CannotLook("an unbalanced quote in shell text")
+    if nested:
+        raise CannotLook("a command substitution that is never closed")
     flush_cmd()
-    return out
+    return out, i
+
+
+def backquoted(text, i):
+    """The commands of the `…` substitution inside double quotes that starts before i, and where it ends."""
+    m = re.compile(r"((?:[^`\\]|\\.)*)`", re.S).match(text, i)
+    if not m:
+        raise CannotLook("a command substitution that is never closed")
+    return commands(re.sub(r'\\([\\$`"])', r"\1", m.group(1))), m.end()
 
 
 def split_spec(spec):
@@ -233,9 +276,6 @@ def positional(args):
 def events(words, depth):
     """(kind, tool, detail) for one simple command: install, prepare, use, enable."""
     ev = []
-    for w in words:
-        for inner in re.findall(r"\$\((.*)\)", w) + re.findall(r"`([^`]*)`", w):
-            ev += text_events(inner, depth + 1)
     k = 0
     while k < len(words):
         if words[k] in LEAD or ASSIGN.match(words[k]):
@@ -415,6 +455,10 @@ def judge(fname):
             parent = stages.get(image.lower()) if image else None
             st = Stage(name, line, image, parent)
             all_stages.append(st)
+            if parent is None and image and image_facts(image)[0] and not re.search(r"@sha256:[0-9a-f]{64}$", image):
+                report(fname, line, st, "digest",
+                       f"{st.label()} names no sha256 digest, so its tag chooses the Node.js of each build; "
+                       f"pin it, for example {image.split('@', 1)[0]}@sha256:<64 hex digits>")
             if name:
                 stages[name] = st
             continue
@@ -556,15 +600,21 @@ def main():
         raise CannotLook(f"cannot list {ROOT}: {e}")
     if not names:
         raise CannotLook(f"no Dockerfile* at {ROOT} or {ROOT}/packaging/container; the root is wrong or the enumeration failed")
-    stages = []
+    stages, unread = [], []
     for n in names:
-        stages += judge(n)
+        try:
+            stages += judge(n)
+        except CannotLook as e:  # it must not hide what is wrong in the other files
+            unread.append(str(e))
     judged = [s for s in stages if s.judged]
     using = [s for s in judged if s.uses]
     if findings:
         for f in findings:
             print(f"{PROG}: VIOLATION — {f}", file=sys.stderr)
         print(f"{PROG}: {len(findings)} violation(s) in {len(names)} Dockerfile(s).", file=sys.stderr)
+    if unread:
+        raise CannotLook("; ".join(unread))
+    if findings:
         return 1
     print(f"{PROG}: CLEAN — {len(names)} Dockerfile(s), {len(stages)} stage(s); {len(judged)} on node 25 or later "
           f"or unresolved, {len(using)} of them run corepack, pnpm or yarn after a pinned install.")

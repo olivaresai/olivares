@@ -92,7 +92,7 @@
       "aal2": "Início de sessão único com um segundo fator",
       "aal3": "Chave de acesso ou chave de segurança"
     },
-    "unenrolled": "Ainda não há nenhuma chave de acesso registada para a sua conta. Registe uma chave de acesso no seu dispositivo ou uma chave de segurança no separador Início de sessão privilegiado e depois autentique-se.",
+    "unenrolled": "Ainda não há nenhuma chave de acesso registada para a sua conta. Registe uma chave de acesso no seu dispositivo ou uma chave de segurança em Definições › Início de sessão e depois autentique-se.",
     "unenrolledInline": "Ainda não há nenhuma chave de acesso registada para a sua conta. Registe uma abaixo.",
     "enrollHint": "Registe a sua primeira chave de acesso neste dispositivo ou numa chave de segurança. O registo, por si só, não autentica a sua sessão nem conclui a ação pendente.",
     "passkeyName": "Nome da chave de acesso",
@@ -203,7 +203,13 @@
     "baseUrl": "URL base de SCIM",
     "issue": "Emitir um token para o seu fornecedor de identidade",
     "issueHint": "Um token associado a esta organização com a função Administrador, de que as escritas de utilizadores e grupos do SCIM precisam. É mostrado uma vez: cole-o, com o URL base, nas definições SCIM do seu fornecedor de identidade.",
-    "issueFailed": "Não foi possível emitir o token."
+    "issueFailed": "Não foi possível emitir o token.",
+    "copyUrl": "Copiar o URL base do SCIM",
+    "tokensTitle": "Tokens com que o seu fornecedor de identidade se liga",
+    "noTokens": "Nenhum token SCIM ativo: o seu fornecedor de identidade ainda não se pode ligar.",
+    "neverUsed": "Nunca utilizado",
+    "revokeTitle": "Revogar este token SCIM?",
+    "revokeBody": "O fornecedor de identidade que usa {{name}} deixa de imediato de adicionar, alterar e remover pessoas e grupos. Os que já cá estão ficam."
   },
   "roster": {
     "label": "Identidades não humanas e humanas",
@@ -414,7 +420,7 @@
     "loadFailed": "Não foi possível ler esta definição. Atualize a página para tentar novamente.",
     "note": "Para exigir uma chave de acesso, inicie primeiro sessão aqui com a sua chave de acesso. Para exigir um código do autenticador, inicie primeiro sessão com o seu código. Para a desligar ou reduzir, passe primeiro a verificação atual. Uma alteração entra em vigor em poucos segundos em todos os servidores.",
     "refused": {
-      "passkey_not_enrolled": "Adicione primeiro uma chave de acesso à sua conta (Identidade > Chaves de acesso) e depois ative esta opção.",
+      "passkey_not_enrolled": "Adicione primeiro uma chave de acesso à sua conta (Definições › Início de sessão) e depois ative esta opção.",
       "totp_sign_in_required": "Configure primeiro uma aplicação de autenticação e inicie sessão com o respetivo código, e depois ative esta opção."
     }
   },

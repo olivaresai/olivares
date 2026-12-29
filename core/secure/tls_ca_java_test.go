@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -197,7 +198,7 @@ func TestAnAuthorityJavaRefusesIsWrittenAgainAndKeepsItsTrust(t *testing.T) {
 // Stopped anywhere while it writes the certificate again, the next start finishes with one whole
 // pair of the same authority and the record of its rotation.
 func TestAnInterruptedRewriteOfTheAuthorityIsFinishedByTheNextStart(t *testing.T) {
-	for _, step := range []string{"rename-ca", "rename-record", "remove-marker"} {
+	for _, step := range []string{"rewrite-record", "rewrite-ca", "rewritten"} {
 		t.Run(step, func(t *testing.T) {
 			cert, key := tlsPair(t)
 			dns, ips := localTLSNames(publicHostDNS)
@@ -254,5 +255,39 @@ func TestTheAppliancePairFollowsAnAuthorityWrittenAgain(t *testing.T) {
 	}
 	if !bytes.HasSuffix(readTLSFixture(t, pair), readTLSFixture(t, cert+".ca")) {
 		t.Error("the pair does not carry the authority's new certificate")
+	}
+}
+
+// A step beside the server (the Appliance's console certificate) waits for the authority the server is about to write
+// again, and for nothing else: not for one Java reads, not for one the server leaves alone behind a company
+// certificate, not for one that is not there.
+func TestLocalCAToRewriteIsTrueOnlyUntilTheServersNextStart(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	if LocalCAToRewrite(cert) {
+		t.Error("an authority that is not there is to be written again")
+	}
+	dns, ips := localTLSNames("")
+	serverUpTo105(t, cert, key, dns, ips)
+	if !LocalCAToRewrite(cert) {
+		t.Error("the authority of 1.0.5 is not to be written again")
+	}
+	if _, _, err := EnsureTLSCertForHost(cert, key, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if LocalCAToRewrite(cert) {
+		t.Error("the authority is still to be written again after the server's start")
+	}
+
+	company, unused := t.TempDir(), t.TempDir()
+	cert, key = filepath.Join(company, "tls.crt"), filepath.Join(company, "tls.key")
+	serverUpTo105(t, cert, key, dns, ips)
+	other := filepath.Join(unused, "tls.crt")
+	serverUpTo105(t, other, filepath.Join(unused, "tls.key"), dns, ips)
+	if err := os.WriteFile(cert, readTLSFixture(t, other), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if LocalCAToRewrite(cert) {
+		t.Error("an authority that did not sign the certificate in use is to be written again")
 	}
 }

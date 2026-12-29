@@ -84,7 +84,7 @@ type Policy struct {
 	// launch.
 	Folder *os.File `json:"-"`
 	// ExecDomain is the SELinux domain the program's exec enters under the Olivares Server policy:
-	// TerminalDomain for a person's shell. Empty leaves the exec to the policy's own transitions, and
+	// TerminalDomain for a person's shell, ModelServerDomain for a model server. Empty leaves the exec to the policy's own transitions, and
 	// a domain the helper may not name is refused. Off that policy it changes nothing.
 	ExecDomain string `json:",omitempty"`
 	// Guarded are paths the mount layer binds read-only, and Pinned are directories it binds

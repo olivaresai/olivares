@@ -16,7 +16,7 @@ import { http, type RequestOptions } from '@/lib/api'
 import type { components } from '@/lib/api/openapi.gen'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { SettingsRow } from './settings-row'
+import { NotSaved, SettingsRow } from './settings-row'
 
 export type TracingChoices = components['schemas']['TracingSettings']
 export type TracingStatus = components['schemas']['TracingStatus']
@@ -61,7 +61,7 @@ export function TracingSettings() {
   ) => setDraft({ ...choices, [field]: value })
   return (
     <form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex max-w-form flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         save.mutate(choices)
@@ -198,9 +198,12 @@ export function TracingSettings() {
           query.data.effective.enabled ? 'tracing.active' : 'tracing.inactive',
         )}
       </p>
-      <Button type="submit" disabled={save.isPending}>
-        {t('tracing.apply')}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={save.isPending}>
+          {t('tracing.apply')}
+        </Button>
+        <NotSaved error={save.error} />
+      </div>
     </form>
   )
 }

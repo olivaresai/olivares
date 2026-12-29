@@ -16,7 +16,7 @@ Téléchargez l'image (`olivares-appliance-server-amd64.iso`, `olivares-applianc
 ```sh
 set -euo pipefail
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```
@@ -83,7 +83,7 @@ Au premier démarrage, le serveur génère sa propre autorité de certification 
 
 Pour remplacer l'autorité locale par un certificat d'entreprise ou un renouvellement automatique ACME DNS-01 :
 
-1. Activez **Paramètres › Connexion et sécurité › Vérification supplémentaire pour les actions administratives** avec un code d'authentification (`totp`) ou une `passkey` (requis avant toute modification TLS ou ACME).
+1. Activez **Paramètres › Connexion › Vérification supplémentaire pour les actions d’administration** avec un code d'authentification (`totp`) ou une `passkey` (requis avant toute modification TLS ou ACME).
 2. Enregistrez l'adresse `https://` du serveur dans **Paramètres › Adresse du serveur**, puis connectez-vous en CLI (`olivares login`).
 3. Importez une chaîne PEM et une clé existantes, ou configurez ACME DNS-01 (renouvellement 30 jours avant expiration sans port public entrant) :
 

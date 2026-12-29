@@ -44,7 +44,7 @@ no anuncian ninguna. Dos entradas de identidad servidas por un
 connector (`okta` y `entra` comparten `idp`) con `as_source: true` ahora
 cablean ambas. Esto no separa por sí solo dos sesiones de proveedor ni homes
 de configuración de extremo a extremo — eso es
-[Operar una sesión de proveedor](/how-to/operate-provider-sessions/).
+[Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/).
 
 ## Procedencia y confianza: por qué importa la fuente
 
@@ -114,7 +114,7 @@ Elige el nivel deliberadamente. Un almacén de nivel limpio con identidad por ag
 
 ## Cablear una fuente real
 
-Las fuentes reales (no de demo) se cablean desde un único fichero de configuración de operador nombrado por la variable de entorno `OLIVARES_SOURCES_CONFIG`, leído **antes de que el motor arranque**. La configuración es un documento JSON; los secretos viven en ese fichero (referenciados por valor) y el motor nunca los persiste.
+Las fuentes reales (no de demo) se cablean desde un único fichero de configuración de operador nombrado por la variable de entorno `OLIVARES_SOURCES_CONFIG`, leído **antes de que el motor arranque**. La configuración es un documento JSON. Un ajuste secreto contiene una referencia, como `env:NOMBRE` o `file:/ruta/al/fichero`: el servidor rechaza una fuente que tenga ahí el propio secreto.
 
 El documento declara una lista de fuentes. Cada entrada de fuente selecciona un connector por kind, nombra el tenant al que pertenecen sus observaciones y transporta los ajustes propios del connector. La forma general es:
 
@@ -133,11 +133,15 @@ El documento declara una lista de fuentes. Cada entrada de fuente selecciona un 
 }
 ```
 
-Los campos por encima del bloque `config` por connector — un nombre de fuente, el `kind` del connector, el `tenant` propietario y un intervalo de poll opcional para fuentes por lotes — son el contrato de cableado estable.
+Los campos por encima del bloque `config` por connector — un nombre de fuente, el `kind` del connector, el `tenant` propietario y un intervalo de poll opcional (`poll_seconds`) para fuentes por lotes — son el contrato de cableado estable. Una fuente por lotes sin `poll_seconds` lee una vez, cada vez que arranca el servidor.
 
 :::caution[Las claves de config por connector se describen genéricamente aquí a propósito]
 Las claves exactas dentro del bloque `config` de cada connector (rutas de log, endpoints, referencias de credenciales) son propiedad de cada connector y no se reproducen aquí, porque publicar una clave no verificada sería peor que omitirla. Lee la propia documentación del connector para sus ajustes, o descríbelo genéricamente hasta que hayas confirmado las claves contra el connector que estás desplegando. No copies esquema que no hayas verificado. Consulta [Límites](/es/start/honesty-and-limits/).
 :::
+
+### El servidor mantiene su propia lista
+
+El servidor copia las `sources` del fichero a su propia lista cuando arranca y esa lista no tiene fuentes. Hace lo mismo con `documents`, salvo una entrada con `plugin`, que se queda en el fichero. Mientras la lista tenga fuentes, el servidor ignora esa parte del fichero, también tras un reinicio. Si quitas la última de la lista, quítala también del fichero; si no, el siguiente arranque importa el fichero otra vez. Para añadir o cambiar una fuente, usa la consola o, con el servidor parado, [`olivares sources set`](/es/reference/cli/#command-olivares-sources-set). El servidor lee la parte `identity` en cada arranque.
 
 ### Una fuente no configurada avisa honestamente
 

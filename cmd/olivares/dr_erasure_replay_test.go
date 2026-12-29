@@ -29,6 +29,14 @@ import (
 // handler, with the e2e helpers: the setup token, the first admin and a tenant.
 func bootedHarness(t *testing.T, eng *engine, dir string) *harness {
 	t.Helper()
+	h := administratorHarness(t, eng, dir)
+	h.tenantA = h.createOrg("Acme", "acme")
+	return h
+}
+
+// administratorHarness is the same with no organization, for a store that has its own.
+func administratorHarness(t *testing.T, eng *engine, dir string) *harness {
+	t.Helper()
 	h := &harness{t: t, h: eng.api.Handler(), st: eng.store, authr: eng.authr}
 	tok, _, err := secure.NewSetupToken(filepath.Join(dir, "setup.token")).Ensure()
 	if err != nil {
@@ -40,7 +48,6 @@ func bootedHarness(t *testing.T, eng *engine, dir string) *harness {
 		t.Fatalf("setup = %d %s", code, raw)
 	}
 	h.adminToken = h.login(t, "admin@replay.test", "supersecret-replay")
-	h.tenantA = h.createOrg("Acme", "acme")
 	return h
 }
 

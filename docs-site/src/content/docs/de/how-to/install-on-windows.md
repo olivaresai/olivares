@@ -497,7 +497,7 @@ Pakete herunter.
 Releases von [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (das
 neueste ist als «latest» markiert) in einen Ordner herunter, zum Beispiel `C:\iso`. Die
 Seite des Releases unter [Server releases](https://github.com/olivaresai/olivares-server/releases)
-auf GitHub enthält dieselbe Prüfsummendatei, die Release-Notes und einen Link zu jedem
+auf GitHub enthält die Release-Notes und einen Link zu jedem
 Image. Führen Sie den Prüfsummen-Block von
 [Ein Release verifizieren](/de/how-to/verify-a-release/#ein-server-image-verifizieren) in einer
 [WSL-2](#wsl-2-schritt-für-schritt)-Shell in diesem Ordner aus (`cd /mnt/c/iso`). Fahren Sie

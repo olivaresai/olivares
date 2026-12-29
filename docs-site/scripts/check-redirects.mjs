@@ -47,6 +47,9 @@ const WITHDRAWN = {
     'vs-llm-observability', 'vs-witnessai', 'where-olivares-fits-vs-your-gateway',
   ],
 }
+// Short addresses that never were a page: [address, page]. Each answers 301 to that page in the same
+// language, with and without the trailing slash.
+const SHORT_ADDRESSES = [['editions', 'explanation/open-core-and-licensing']]
 // Pages withheld from the public Community export must redirect to their public successors
 // when absent from dist/ (and must NOT have redirect rules when present in dist/, checked above).
 // Keep in sync with docs-site/scripts/gen-redirects.mjs.
@@ -104,17 +107,35 @@ const WITHHELD_FALLBACKS = [
 // redirect in one hop per locale to their public successors (same language where translated, else
 // English) when absent from dist/. Keep in sync with docs-site/scripts/gen-redirects.mjs.
 const RETIRED_API_FALLBACKS = [
+  ['reference/api-beta/operations/v1maccessmapattack-pathssummary', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1maccessmapdrift', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mcapabilitiesserversid', 'how-to/connectors/mcp-governance'],
   ['reference/api-beta/operations/v1mclaude-policysurfacedistribution', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mcompliancedepthccmsnapshots', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mcompliancedepthccmsnapshotsid', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mcompliancedepthus-lawid/delete', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mcompliancenis2incidentsid/delete', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1meventingdead-letters', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1meventingsubscriptionsid/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsadmissionreconciliation', 'how-to/connectors/anthropic-admin-plane'],
   ['reference/api-beta/operations/v1mfinopsadmissionreserve', 'how-to/connectors/anthropic-admin-plane'],
   ['reference/api-beta/operations/v1mfinopscost-centersid/put', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mfinopsmodel-rates/post', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mfinopsmodel-ratesid/delete', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post', 'reference/api/operations/v1mgovernanceapprovalsiddecisions/post'],
+  ['reference/api-beta/operations/v1mgovernanceapprovalsreview-quality', 'reference/api/operations/v1mgovernanceapprovalsreview-quality'],
+  ['reference/api-beta/operations/v1mgovernancepdpactive/delete', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mhealthchecks/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mhealthincidents', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1minventoryentitieskindidobservations', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgecontext-policies/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgedlprulesid', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mknowledgeprompts/post', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mknowledgepromptsidrevisions/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsfinetune-jobs/post', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mmodelsinference-deployments/post', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mmodelsmodel-groups/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsmodel-versionsid', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mmodelsmodels', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mmodelsrouting-policies/get', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1mnotifymatch-types', 'reference/modules/overview'],
@@ -122,9 +143,22 @@ const RETIRED_API_FALLBACKS = [
   ['reference/api-beta/operations/v1mrecordingsessionsidreplay', 'reference/modules/ii-sessions'],
   ['reference/api-beta/operations/v1mreportingreportstype', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1msecuritycasesid/patch', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecuritycasesidexport', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecurityfindingsid/get', 'reference/modules/overview'],
   ['reference/api-beta/operations/v1msecuritysafety-posture', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionschannelsidgrantsgrant_idrevoke', 'reference/modules/ii-sessions'],
+  ['reference/api-beta/operations/v1msessionsdeliveriesidack', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionsmessagesid', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionsprotocol-bindingsid', 'reference/modules/ii-sessions'],
+  ['reference/api-beta/operations/v1msessionsprovider-accounts/post', 'reference/modules/ii-sessions'],
   ['reference/api-beta/operations/v1msessionsprovider-profilesrefhost-tools', 'reference/api/operations/v1msessionsprovider-profilesrefhost-tools'],
+  ['reference/api-beta/operations/v1msessionsrunsrefname', 'reference/api/operations/v1msessionsrunsrefname'],
+  ['reference/api-beta/operations/v1msessionstemplatesidduplicate', 'reference/modules/ii-sessions'],
+  ['reference/api-beta/operations/v1msessionswork-itemsidleaserenew', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionsworkspacesreffilesmove', 'reference/api/operations/v1msessionsworkspacesreffilesmove'],
   ['reference/api-beta/operations/v1msessionsworkspacesrefproject-config', 'reference/api/operations/v1msessionsworkspacesrefproject-config'],
+  ['reference/api-beta/operations/v1msourcescopeworkspace-connectorsid/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mvoicesessionsref', 'reference/modules/overview'],
   ['reference/api/operations/getssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
   ['reference/api/operations/puttenantssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
   ['reference/api/operations/testssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
@@ -245,6 +279,16 @@ async function main() {
     }
     const bare = `/${[loc, WITHDRAWN.dir].filter(Boolean).join('/')}`
     if (lookup(bare)?.to !== want) findings.push(`${bare} without a trailing slash has no 301 rule to ${want}`)
+  }
+  for (const [short, page] of SHORT_ADDRESSES) {
+    for (const loc of ['', ...PUBLISHED_LOCALES]) {
+      const want = `/${[loc, page].filter(Boolean).join('/')}/`
+      const bare = `/${[loc, short].filter(Boolean).join('/')}`
+      for (const url of [bare, `${bare}/`]) {
+        const end = follow(url)
+        if (end !== want) findings.push(`${url} (short address) ends on ${end ?? 'no built page'}, not on ${want}`)
+      }
+    }
   }
   if (!lookup(`/${RETIRED}`) || !PUBLISHED_LOCALES.every((l) => lookup(`/${l}/${RETIRED}`))) {
     findings.push(`/${RETIRED} or /<locale>/${RETIRED} without a trailing slash has no rule`)

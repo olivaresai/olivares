@@ -17,22 +17,15 @@
  *   dist/style/props.css:176-184 @media 50em jumps h1 to --sl-text-5xl (2.625rem)
  *   dist/style/markdown.css:81-97 headings consume --sl-text-h1..h6
  *   dist/components/PageTitle.astro:8-15 page h1 consumes --sl-text-h1
- *   dist/components/Hero.astro:102-124 splash h1 clamp(3xl, 0.25rem+5vw, 6xl)
- *                                     and padding-block clamp(2.5rem, 1rem+10vmin, 10rem)
  *   dist/user-components/LinkButton.astro:29-69 padding 0.9375rem 1.25rem at 50rem
  *   dist/components/Page.astro:57-59 splash pages set --sl-content-width: 67.5rem
  *
- * Stock --sl-text-6xl is 4rem (64px). Combined with the splash padding, the
- * home hero measured 67.7 % of a 1440×900 viewport and 73.2 % at 1024×768
- * (receipts/before/before.json). That is the owner's complaint.
- *
  * SCALE: minor third, ratio 1.2, base 1 rem.
  *   1.00 body · 1.20 (snapped to 1.25 h3) · 1.44 (snapped to 1.50 h2)
- *   · 1.728 (snapped to 1.75 h1 mobile) · 2.074 (snapped to 2.25 h1 desktop)
+ *   · 1.728 (snapped to 1.875 h1 mobile) · 2.488 (snapped to 2.50 h1 desktop)
  * Heading roles snap to the rounded ceilings rather than the raw powers so
  * h3 is distinct from body and the desktop page title has a real step up from
- * mobile. --sl-text-5xl and --sl-text-6xl are capped at 2.25 rem so the hero
- * clamp cannot outgrow the page title.
+ * mobile. The home page sets its own title size (home.css).
  *
  * Display face (Space Grotesk, --olv-font-display) is used only on the page
  * title — the same pairing as the public site, not a second body face.
@@ -62,7 +55,7 @@
   --sl-text-code: var(--sl-text-sm);
   --sl-text-code-sm: var(--sl-text-xs);
 
-  --sl-text-h1: 1.75rem;
+  --sl-text-h1: 1.875rem;
   --sl-text-h2: 1.5rem;
   --sl-text-h3: 1.25rem;
   --sl-text-h4: 1.125rem;
@@ -72,53 +65,52 @@
   --sl-line-height-headings: 1.2;
 
   --sl-sidebar-width: 18.75rem;
-  --sl-content-width: 45rem;
+  --sl-content-width: 48rem;
 }
 
 @media (min-width: 50em) {
   :root {
-    --sl-text-h1: 2.25rem;
-    --sl-text-h2: 1.5rem;
+    --sl-text-h1: 2.5rem;
+    --sl-text-h2: 1.625rem;
     --sl-text-h3: 1.25rem;
     --sl-text-h4: 1.125rem;
   }
 }
 
 /* Page title: the brand display face, only here. */
-.hero h1,
 h1#_top {
   font-family: var(--olv-font-display), var(--sl-font);
   font-weight: 600;
   letter-spacing: -0.02em;
-}
-
-/* Splash hero: stock padding-block is 10 vmin and eats the first screen. */
-.hero .stack {
-  gap: 1.25rem;
-}
-.hero .tagline {
-  font-size: var(--sl-text-base);
-  line-height: 1.5;
-}
-@media (min-width: 50rem) {
-  .hero {
-    padding-block: clamp(1.25rem, calc(1rem + 1.5vmin), 2rem);
-  }
+  text-wrap: balance;
 }
 
 /*
- * Primary / secondary actions. Starlight's 50rem rule sets 0.9375rem block
- * padding on 1 rem type (~51 px). Floor 40 px (WCAG 2.2 2.5.8 is 24 px);
- * ceiling 44 px.
+ * Primary / secondary actions, 44 px high. The primary one is the brand fill
+ * with the ink the tokens give it, as on the main site and in the console.
  */
 .sl-link-button {
-  min-height: 2.5rem;
-  min-width: 2.5rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
   box-sizing: border-box;
+  justify-content: center;
+  padding: 0.5rem 1.375rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
-@media (min-width: 50rem) {
-  .sl-link-button {
-    font-size: var(--sl-text-sm);
-    padding: 0.5rem 1rem;
-  }
+.sl-link-button.primary,
+.sl-link-button.primary:hover {
+  border-color: transparent;
+  background: var(--sl-color-bg-accent);
+  color: var(--olv-on-accent);
+}
+.sl-link-button.primary:hover {
+  background: var(--olv-accent-hover);
+}
+.sl-link-button.secondary {
+  border-color: var(--sl-color-hairline-light);
+  background: var(--olv-surface);
+}
+.sl-link-button.secondary:hover {
+  border-color: var(--sl-color-gray-4);
 }

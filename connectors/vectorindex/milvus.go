@@ -317,6 +317,10 @@ func (m *milvus) call(ctx context.Context, method, path string, body, out any) e
 	if m.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+m.apiKey)
 	}
+	// Asked here and not of the doer, which may be a caller's own that asks nothing.
+	if err := keyguard.Check(req); err != nil {
+		return fmt.Errorf("vectorindex: milvus %s %s: %w", method, path, err)
+	}
 	resp, err := m.doer.Do(req)
 	if err != nil {
 		return fmt.Errorf("vectorindex: milvus %s %s: %w", method, path, err)

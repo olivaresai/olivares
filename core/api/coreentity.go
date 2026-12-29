@@ -138,8 +138,14 @@ func validateCoreEntityRef(ref EntityRef, resolver CoreEntityAuthorizationResolv
 	if ref.DeniedRoleDisclosed && !ref.ConcealDeniedAsNotFound {
 		return fmt.Errorf("api: role disclosure of a denial requires concealment")
 	}
+	if ref.RefusalDisclosedTo != nil && !ref.ConcealDeniedAsNotFound {
+		return fmt.Errorf("api: disclosing refusals to a caller requires concealment from the others")
+	}
 	if ref.HiddenFrom != nil && (!ref.ConcealDeniedAsNotFound || ref.Kind == "" || ref.CoreKind != CoreKindNone || ref.IDParam == "" || ref.BodyIDField != "" || ref.BodyKindField != "" || len(ref.BodyKinds) != 0) {
 		return fmt.Errorf("api: a module rule hiding a row requires concealment, a module Kind and a path locator")
+	}
+	if ref.AlsoAdmits != nil && (ref.Kind == "" || ref.CoreKind != CoreKindNone || ref.IDParam == "" || ref.BodyIDField != "" || ref.BodyKindField != "" || len(ref.BodyKinds) != 0) {
+		return fmt.Errorf("api: another admitting permission requires a module Kind and a path locator")
 	}
 	if ref.BodyKindField != "" || len(ref.BodyKinds) != 0 {
 		if ref.BodyKindField == "" || len(ref.BodyKinds) == 0 || ref.Kind != "" || ref.CoreKind != CoreKindNone || ref.IDParam != "" || ref.BodyIDField != "" || ref.LookupColumn != "" || ref.WorkspaceColumn != "" || ref.ResourceKind != "" || ref.DeniedReadPermission != "" {

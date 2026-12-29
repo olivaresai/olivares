@@ -19,7 +19,7 @@ OpenAPI, который движок отдаёт, а [справочник API]
 
 :::note[Статус распространения]
 SDK находятся в репозитории продукта в каталоге `clients/` и версионируются вместе
-с ним. Эта страница не утверждает, что клиенты Olivares AI <!-- release -->1.0.6<!-- /release --> есть в pkg.go.dev,
+с ним. Эта страница не утверждает, что клиенты Olivares AI <!-- release -->1.0.7<!-- /release --> есть в pkg.go.dev,
 Maven Central, PyPI или npm. Берите их из репозитория (путь модуля Go выше,
 `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`), если вы сами не проверили пакет реестра
@@ -119,6 +119,24 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 Ошибки — это экземпляры `APIError`; сигналы устаревания приходят один раз на
 конечную точку через `console.warn` или ваш коллбэк `onDeprecation`.
+
+## Скачать файл, например резервную копию
+
+Используйте метод, который возвращает байты файла:
+
+| SDK | Метод для резервной копии |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+В Java и TypeScript метод с тем же именем без `Bytes` возвращает файл как текст. Это
+портит резервную копию, архив или изображение, поэтому не сохраняйте его результат в
+файл.
+
+Клиенты Go, Java и Python возвращают не более 64 МиБ. Файл большего размера приводит к
+ошибке; скачайте его через консоль.
 
 ## Версионирование и перегенерация
 

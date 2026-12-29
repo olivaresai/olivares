@@ -7,18 +7,18 @@ import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * Avatar — user/agent identity chip over Radix Avatar. A flat `muted` circle that
+ * Avatar — user/agent identity chip over Radix Avatar. A circle with a tile's fill and line that
  * renders an image when it loads and a text fallback (initials, or a lucide icon)
  * otherwise — Radix handles the load/error swap so there is no broken-image flash.
  * Three sizes for member rows (`sm`), default lists (`base`), and profile headers (`lg`).
  */
 const avatarVariants = cva(
-  'relative flex shrink-0 overflow-hidden rounded-full bg-muted',
+  'relative flex shrink-0 overflow-hidden rounded-full border border-line-strong bg-tile',
   {
     variants: {
       size: {
         sm: 'size-6 text-metadata',
-        base: 'size-7 text-caption',
+        base: 'size-7 text-metadata',
         lg: 'size-9 text-body',
       },
     },
@@ -53,7 +53,7 @@ export function AvatarFallback({
   return (
     <Fallback
       className={cn(
-        'flex h-full w-full items-center justify-center font-medium text-muted-foreground bg-muted',
+        'flex h-full w-full items-center justify-center font-semibold text-text-2',
         className,
       )}
       {...props}

@@ -918,6 +918,7 @@ describe('the palette row gives its width to the name', () => {
     // what they are. jsdom cannot measure a box, so what is pinned here is the pair of
     // decisions the measurement produced; the browser probe owns the pixels.
     expect(firstRow()).toHaveClass('py-0.5', 'min-h-9')
-    expect(paletteContext(firstRow())).toHaveClass('leading-4')
+    // 12 px on a 16 px line, the size of every second line.
+    expect(paletteContext(firstRow())).toHaveClass('text-metadata')
   })
 })

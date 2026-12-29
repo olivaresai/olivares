@@ -89,6 +89,17 @@ export function StatusSection() {
   )
 }
 
+/** Another server that still holds the directory and storage that does not answer are both
+ * `degraded`: the reason tells them apart, by the words `olivares doctor` looks for. */
+function dataDirectoryText(c: ComponentStatusDTO) {
+  if (
+    c.status === 'degraded' &&
+    c.reason?.includes('storage of the data directory does not answer')
+  )
+    return 'status.dataDirectory.silent'
+  return DATA_DIRECTORY_TEXT[c.status] ?? 'status.dataDirectory.inUse'
+}
+
 function StatusBody({ components }: { components: ComponentStatusDTO[] }) {
   const { t } = useTranslation('operations')
   const name = (c: ComponentStatusDTO) =>
@@ -126,10 +137,7 @@ function StatusBody({ components }: { components: ComponentStatusDTO[] }) {
               {/* Listed only while a server has something to say about it. */}
               {c.name === 'data_directory' && (
                 <span className="mt-0.5 block text-caption font-normal text-muted-foreground">
-                  {t(
-                    DATA_DIRECTORY_TEXT[c.status] ??
-                      'status.dataDirectory.inUse',
-                  )}{' '}
+                  {t(dataDirectoryText(c))}{' '}
                   <a
                     href={DATA_DIRECTORY_GUIDE}
                     target="_blank"

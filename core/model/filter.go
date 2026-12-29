@@ -23,8 +23,13 @@ const (
 	OpGt Op = "gt"
 	// OpGte is greater-than-or-equal (>=).
 	OpGte Op = "gte"
-	// OpLike is a case-sensitive pattern match (LIKE) for text columns.
+	// OpLike is a pattern match (LIKE) for text columns. SQLite ignores the case of the letters A
+	// to Z in it and PostgreSQL does not, so its caller writes the prefix it looks for itself and
+	// does not depend on the case.
 	OpLike Op = "like"
+	// OpLikeFold is OpLike for what a person types in a search: it ignores the case of the
+	// letters A to Z on both engines, and of no other letter.
+	OpLikeFold Op = "like_fold"
 	// OpIn is set membership (IN (...)). Value is a NON-EMPTY slice of scalars
 	// ([]string, []ID or []any of them); each element binds as its own
 	// placeholder, so the set never reaches SQL as interpolated text. An empty
@@ -60,7 +65,7 @@ const (
 // Valid reports whether o is a supported operator.
 func (o Op) Valid() bool {
 	switch o {
-	case OpEq, OpNe, OpLt, OpLte, OpGt, OpGte, OpLike, OpIn, OpEqOrUnset, OpUnsetOrGt, OpIsNull, OpNotNull:
+	case OpEq, OpNe, OpLt, OpLte, OpGt, OpGte, OpLike, OpLikeFold, OpIn, OpEqOrUnset, OpUnsetOrGt, OpIsNull, OpNotNull:
 		return true
 	default:
 		return false

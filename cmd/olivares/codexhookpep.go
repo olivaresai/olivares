@@ -295,7 +295,7 @@ func (d *codexHookDecider) pdpForbidsCodex(ctx context.Context, p auth.Principal
 		},
 		// The policy engine logs a refusal: its log names the program, not the command's text.
 		EvidenceRedactor: func(text string) string {
-			if text == req.ResourceRef {
+			if text != "" && text == req.ResourceRef {
 				return req.RecordedRef()
 			}
 			return text

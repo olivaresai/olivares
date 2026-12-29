@@ -22,7 +22,7 @@ kontinuitätssicheres Audit-Ledger innerhalb Ihrer RPO- und RTO-Ziele erhalten.
 
 ## Automatisierte Backups und Verifizierung planen
 
-Konfigurieren Sie automatisierte Backups über den Konsolenbereich **Backups**
+Konfigurieren Sie automatisierte Backups über den Konsolenbereich **Sicherungen**
 (`/backups`) oder per `PUT /v1/console/dr/schedule` mit einem
 Systemadministrator-Token (`system:admin`). Die Engine betreibt einen
 Leader-gesteuerten periodischen Pump (`dr-backup-schedule`, gesteuert über
@@ -45,6 +45,23 @@ Lesen Sie `GET /v1/console/dr/schedule`, um `last_run`, `next_run`,
 `last_verify`, `last_verify_status`, `last_verify_rto_ms`, `rpo_exceeded`,
 `rto_exceeded` und `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` oder `unknown`) zu überwachen.
+
+Ein geplantes Backup oder ein geplanter Restore-Test, den ein Stopp oder Neustart
+des Servers abbricht, endet als `failed` mit dem Grund `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) und läuft innerhalb
+weniger Minuten nach dem nächsten Start noch einmal. Ein Server, der ohne
+Vorwarnung endete (Absturz, Stromausfall), vermerkt das beim nächsten Start. Wird
+auch der zweite Versuch abgebrochen, läuft der nächste zur geplanten Zeit. Bei
+mehreren Knoten an einer PostgreSQL-Datenbank führt ihn nur der aktive Knoten
+aus. Auch ein aus einem geplanten Backup wiederhergestellter Server startet mit
+diesem Backup als `interrupted`, weil die Kopie während des Laufs entstand, und
+erstellt ein neues.
+
+Ein Wiederherstellungstest, der vor dem ersten geplanten Backup fällig wird, hat
+noch nichts zu testen. Er vermerkt kein Ergebnis, `olivares dr status` und die
+Backup-Seite der Konsole sagen das, und er läuft nach diesem Backup. War ein
+Backup fällig und es gibt keines, oder sind die geplanten Backups ausgeschaltet,
+endet der Test als `failed`.
 
 ## Zerstörungsfreie Restore-Drills ausführen
 

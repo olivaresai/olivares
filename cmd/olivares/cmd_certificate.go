@@ -35,6 +35,7 @@ func newCertificateCmd() *cobra.Command {
 		Example: "  olivares certificate show\n" +
 			"  olivares certificate upload --cert chain.pem --key server-key.pem\n" +
 			"  olivares certificate revert --yes\n" +
+			"  olivares certificate replace-authority --reason \"the key may have been read\" --yes\n" +
 			"  olivares certificate acme set --email it@example.com --provider cloudflare --token-file token.txt",
 	}
 	flags.addPersistent(root)
@@ -55,7 +56,7 @@ func newCertificateCmd() *cobra.Command {
 			return renderCertificate(cmd, raw)
 		},
 	})
-	root.AddCommand(certificateUploadCmd(client), certificateRevertCmd(client), certificateACMECmd(client))
+	root.AddCommand(certificateUploadCmd(client), certificateRevertCmd(client), certificateReplaceAuthorityCmd(client), certificateACMECmd(client))
 	return root
 }
 
@@ -120,6 +121,59 @@ func certificateRevertCmd(client bootstrapClient) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm serving the server's own authority again")
+	return cmd
+}
+
+// certificateReplaceAuthorityCmd asks for a new authority of the server, with a new key, and a new key of
+// the server (POST /v1/server/ca/replace, new_authority), also when the one in use is limited to
+// the server's names already.
+func certificateReplaceAuthorityCmd(client bootstrapClient) *cobra.Command {
+	var yes bool
+	var reason string
+	cmd := &cobra.Command{
+		Annotations: map[string]string{"changes_data": "write"},
+		Use:         "replace-authority --reason <why> --yes",
+		Short:       "Give the server a new authority and a new key; every device must trust it again",
+		Long: "Replace the server's own certificate authority and the server's own key, for example when somebody may " +
+			"have read tls.key or tls.key.ca. The server restarts and serves a certificate of the new authority. " +
+			"From then on every browser, workstation and program that trusted the old authority refuses the server " +
+			"until it trusts the new one from the server's /trust page, and one that pinned the server's key needs " +
+			"the new pin. Remove the old authority from those devices: its key can still sign for this server's " +
+			"names. Other nodes that share the server's data directory serve the new certificate after a restart; a " +
+			"node with a data directory of its own has its own authority: run the command against it too.\n\n" +
+			"A server that serves the company's certificate answers that there is no authority of its own to replace.",
+		Example: "  olivares certificate replace-authority --reason \"the key may have been read\" --yes",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			reason = strings.TrimSpace(reason)
+			if reason == "" {
+				return exitcode.New(exitcode.Usage, errors.New("--reason says why the authority is replaced: the audit record keeps it"))
+			}
+			if !yes {
+				return exitcode.New(exitcode.Usage, errors.New("every device must trust the server again after this, from its /trust page: pass --yes to replace the server's own authority and the server's key; nothing was changed"))
+			}
+			raw, err := client.expect(cmd, http.MethodPost, "/v1/server/ca/replace", map[string]any{"new_authority": true, "reason": reason}, http.StatusOK)
+			if err != nil {
+				return err
+			}
+			var done struct {
+				Restarting bool `json:"restarting"`
+			}
+			if err := decodeBootstrapJSON("certificate", raw, &done); err != nil {
+				return err
+			}
+			return renderOut(cmd, func(out io.Writer) error {
+				how := "Restart the server: it makes the new authority and the new key at its start."
+				if done.Restarting {
+					how = "The server restarts now and makes the new authority and the new key."
+				}
+				_, err := fmt.Fprintf(out, "The old authority was retired. %s\nEvery device must trust the server again: open its /trust page on each one, and remove the old authority there.\n", how)
+				return err
+			}, done)
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why the authority is replaced, for the audit record")
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm that every device must trust the server again")
 	return cmd
 }
 

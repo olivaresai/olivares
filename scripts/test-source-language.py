@@ -1036,6 +1036,121 @@ class SourceLanguageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("directory symlink", result.stderr)
 
+    def private_config(self, text='{"data_paths": ["web/*/sections.json"], "imported_subtree": "imported/"}\n'):
+        self.write(".github/ci/source-language-private.json", text)
+
+    def head(self):
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, env=self.env, text=True).strip()
+
+    def accepts(self, *args):
+        result = self.check(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def rejects(self, *args, naming):
+        result = self.check(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual([line.split(": ")[0] for line in result.stdout.splitlines()[:-1]], naming, result.stdout)
+
+    def test_locale_catalogs_of_a_prefixed_i18n_folder_are_data(self):
+        locale = '{"title": "Configuración"}\n'  # language-data: locale fixture
+        for name in ("web/src/features/example/sample-i18n/es.json", "web/src/features/example/sample-i18n/fr.json"):
+            self.write(name, locale)
+            self.accepts(name)
+        # The English catalog, and a folder whose name only ends the same way, stay checked.
+        for name in ("web/src/features/example/sample-i18n/en.json", "web/src/features/example/samplei18n/es.json"):
+            self.write(name, locale)
+            self.rejects(name, naming=[name + ":1"])
+
+    def test_the_private_configuration_names_the_locale_data_paths(self):
+        locales = '{"en": {"reports": "Reports"}, "es": {"reports": "Informes"}}\n'  # language-data: locale fixture
+        listed, other = "web/src/features/example/sections.json", "docs/sections.json"
+        self.write(listed, locales)
+        self.write(other, locales)
+        self.rejects(listed, other, naming=[listed + ":1", other + ":1"])  # the public tree has no such file
+        self.private_config()
+        self.rejects(listed, other, naming=[other + ":1"])
+        self.private_config("{")
+        result = self.check(listed)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def import_subtree(self):
+        """main with one file, then the merge that imports a repository of its own history. Returns the commit before."""
+        legacy = "package pkg\n// Informes heredados.\n"  # language-data: the old text of the imported repository
+        self.git("init", "-q", "-b", "main")
+        self.private_config()
+        self.write(".github/ci/source-language-count.txt", "0\n")
+        self.write("core/english.go", "package core\n// English comment.\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "core")
+        before = self.head()
+        self.git("checkout", "-q", "--orphan", "other-repository")
+        self.git("rm", "-rfq", ".")
+        self.write("pkg/legacy.go", legacy)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "other repository")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "-s", "ours", "--no-commit", "--allow-unrelated-histories", "other-repository")
+        self.git("read-tree", "--prefix=imported/", "-u", "other-repository")
+        self.git("commit", "-qm", "import")
+        return before
+
+    def test_the_import_of_a_subtree_passes_and_what_it_adds_is_checked(self):
+        before = self.import_subtree()
+        added = "// El archivo no existe.\n"  # language-data: rejection fixture
+        self.accepts("--base", before)
+        legacy = self.root / "imported/pkg/legacy.go"
+        legacy.write_text(legacy.read_text(encoding="utf-8") + added, encoding="utf-8")
+        self.rejects("--base", before, naming=["imported/pkg/legacy.go:3"])
+        self.git("checkout", "--", "imported")
+        self.write("imported/pkg/new.go", "package pkg\n" + added)
+        self.git("add", "-A")
+        self.rejects("--base", before, naming=["imported/pkg/new.go:2"])
+
+    def test_an_imported_subtree_is_outside_the_whole_tree_count_and_inside_every_diff(self):
+        self.import_subtree()
+        self.accepts()
+        self.accepts("--ratchet", ".github/ci/source-language-count.txt")
+        self.rejects("imported/pkg/legacy.go", naming=["imported/pkg/legacy.go:2"])
+        added = "// El archivo no existe.\n"  # language-data: rejection fixture
+        legacy = self.root / "imported/pkg/legacy.go"
+        legacy.write_text(legacy.read_text(encoding="utf-8") + added, encoding="utf-8")
+        for flag in ("--base", "--compare"):
+            with self.subTest(flag=flag):
+                self.rejects(flag, "HEAD", naming=["imported/pkg/legacy.go:3"])
+
+    def test_no_other_merge_is_taken_for_the_import_of_the_subtree(self):
+        added = "// El archivo no existe.\n"  # language-data: rejection fixture
+        before = self.import_subtree()
+        imported = self.head()
+
+        def merged(name, start, other, *options):
+            self.git("checkout", "-q", "-B", name, start)
+            self.git("merge", "-q", "--no-ff", "--no-edit", *options, other)
+
+        # The commit a pull request is checked out at: its first parent has no folder and its own tree has it.
+        merged("checkout", before, imported)
+        self.accepts("--base", before)
+        # A branch from before the import that takes main in.
+        self.git("checkout", "-q", "-B", "older", before)
+        self.write("core/older.go", "package core\n// Older branch.\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "older")
+        merged("older", "older", imported)
+        self.accepts("--base", before)
+        # A later branch of the other repository, merged into the folder: it is not a second import.
+        self.git("checkout", "-q", "-B", "later", "other-repository")
+        self.write("pkg/later.go", "package pkg\n// Later work.\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "later")
+        self.git("checkout", "-q", "-B", "joined", imported)
+        self.write("imported/pkg/legacy.go", "package pkg\n// Old reports.\n")
+        self.git("commit", "-qam", "translate")
+        merged("joined", "joined", "later", "-X", "subtree=imported/")
+        self.accepts("--base", before)
+        self.write("imported/pkg/later.go", "package pkg\n// Later work.\n" + added)
+        self.git("commit", "-qam", "Spanish")
+        self.rejects("--base", before, naming=["imported/pkg/later.go:3"])
+
 
 if __name__ == "__main__":
     unittest.main()

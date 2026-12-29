@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	coreegress "github.com/olivaresai/olivares/core/egress"
 )
 
 // THE NETWORK IS THE ORGANISATION'S; THE SERVER ITSELF IS NOT.
@@ -43,20 +45,9 @@ const (
 	refusedUnreadable = "the server's own network could not be read"
 )
 
-// metadataAddrs are the fixed addresses of the clouds' metadata and host-control services: the one
-// list, which the proxy, the session's route and the grants (GrantRefused) all read.
-var metadataAddrs = []netip.Addr{
-	netip.MustParseAddr("169.254.169.254"),    // AWS, Azure, Google Cloud, Oracle Cloud and others
-	netip.MustParseAddr("fd00:ec2::254"),      // AWS EC2 over IPv6, a unique local address
-	netip.MustParseAddr("fd00:ec2::23"),       // AWS EKS Pod Identity over IPv6, a unique local address
-	netip.MustParseAddr("fd20:ce::254"),       // Google Compute Engine over IPv6, a unique local address
-	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud over IPv6, a unique local address
-	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Akamai (Linode) over IPv6, a unique local address
-	netip.MustParseAddr("fd00:42::42"),        // Scaleway over IPv6, a unique local address
-	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud ECS, in the shared (CGNAT) range
-	netip.MustParseAddr("168.63.129.16"),      // Azure's wire server, a public address
-	netip.MustParseAddr("192.0.0.192"),        // Oracle Cloud's earlier address
-}
+// metadataAddrs are the fixed addresses of the clouds' metadata and host-control services, which the
+// proxy, the session's route and the grants (GrantRefused) all read: the engine's own list.
+var metadataAddrs = coreegress.MetadataAddrs()
 
 // networkGuard is what the server holds: its own addresses and the container networks it is
 // attached to.
@@ -66,9 +57,17 @@ type networkGuard struct {
 }
 
 // refuses names why a session may not reach ip, or "" when it may. An address written with a zone
-// (fd00::1%eth0) is that address: the kernel heeds a zone on a link-local one only.
+// (fd00::1%eth0) is that address: the kernel heeds a zone on a link-local one only. One that
+// carries an IPv4 address (coreegress.InnerIPv4) is judged as itself and as that one.
 func (g networkGuard) refuses(ip netip.Addr) string {
 	ip = ip.Unmap().WithZone("")
+	if why := g.refusesAs(ip); why != "" {
+		return why
+	}
+	return g.refusesAs(coreegress.InnerIPv4(ip))
+}
+
+func (g networkGuard) refusesAs(ip netip.Addr) string {
 	switch {
 	case !ip.IsValid() || ip.IsLoopback() || ip.IsUnspecified():
 		return refusedLoopback

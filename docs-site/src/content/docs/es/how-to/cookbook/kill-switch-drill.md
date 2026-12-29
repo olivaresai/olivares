@@ -36,6 +36,10 @@ olivares users create --email '<correo>' --password-file '<archivo>' --member-of
 La consola sigue funcionando. Una parada abarca todos los agentes o un solo agente. Olivares AI Business
 también puede detener las sesiones de una persona, un grupo, un proveedor o un nodo.
 
+El servidor también termina las sesiones abiertas cuando no puede leer si hay una parada activa, por
+ejemplo mientras PostgreSQL no responde. Cuando puede leerlo de nuevo y ninguna parada las abarca, las
+sesiones continúan solas, como después de reiniciar el servidor.
+
 ## Detener
 
 1. Mientras una sesión trabaja, la barra inferior de la consola muestra **Detener todo**. La página

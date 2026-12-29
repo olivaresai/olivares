@@ -65,12 +65,15 @@ func TestTheExternalHooksRefuseAnAgentTheirRefusalsSuspended(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	tenant := createOrganizationFixture(t, eng.store, "External hooks", "external-hooks").TenantID
-	// A token acts as an agent only while the agent is registered and its sponsor holds the token.
+	// A token acts as an agent only while the agent is registered and its sponsor, who may do as much, holds the token.
 	const sponsorRef = "directory:external-hooks"
 	var sponsor model.User
 	if err := eng.store.AuthMutate(ctx, func(as store.AuthScope) error {
 		var err error
-		sponsor, err = as.Users().Create(ctx, model.User{Email: "sponsor@external-hooks.test", ExternalID: sponsorRef, Status: model.StatusActive})
+		if sponsor, err = as.Users().Create(ctx, model.User{Email: "sponsor@external-hooks.test", ExternalID: sponsorRef, Status: model.StatusActive}); err != nil {
+			return err
+		}
+		_, err = as.Memberships().Create(ctx, model.Membership{UserID: sponsor.ID, TargetTenantID: tenant, Role: auth.RoleEditor})
 		return err
 	}); err != nil {
 		t.Fatal(err)

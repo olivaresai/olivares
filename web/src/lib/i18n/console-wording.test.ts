@@ -46,7 +46,7 @@ it('uses the full product name for fallback push notifications', () => {
 // Technical terms retain their precise meaning: compliance framework controls,
 // two-person (dual-control) approval, Anthropic remote-control, and control characters.
 // prettier-ignore
-const technicalPattern = 'access control|dual[ -]control|remote[ -]control|control characters|control or hidden characters|security control|control dual|doble control|control remoto|control de seguridad|caracteres de control|puntos? de control|control de admisión|control de contenido' // language-data: translated technical terms
+const technicalPattern = 'access control|dual[ -]control|remote[ -]control|control characters?|control or hidden characters|security control|control dual|doble control|control remoto|control de seguridad|car[aá]cter(?:es)? de control|puntos? de control|control de admisión|control de contenido' // language-data: translated technical terms
 const technical = new RegExp(technicalPattern, 'gi')
 const frameworkTerms = new Set([
   'attestation.artifacts.columns.control',

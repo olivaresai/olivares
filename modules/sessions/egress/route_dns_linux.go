@@ -30,9 +30,25 @@ import (
 // A resolver on the network is reached over the route as it is. One that is a cloud's metadata
 // service too (Azure's 168.63.129.16, Google Cloud's and Oracle Cloud's 169.254.169.254) is refused
 // but for DNS: its port 53 stays routed (allowSessionNetwork).
+//
+// The file can be replaced while the session runs: NetworkManager writes a new one and renames it
+// over the old. The session may read the file that was there when it started, not the new one: a
+// Landlock grant is on the file, and one on /etc would open the server's configuration in it. A
+// resolver that may not read the file asks 127.0.0.1 (resolv.conf(5); glibc, musl and Go alike), so
+// the helper always answers there (fallbackNameserver), from the nameservers the file names now
+// (currentResolvers).
+// ponytail: a short name is then completed with the domain of the server's own host name, not with
+// the new file's search list; a view of /etc of the session's own, if that list is ever needed.
 
 // resolvConf is the file the session's resolver reads; a variable for tests.
 var resolvConf = "/etc/resolv.conf"
+
+const (
+	// fallbackNameserver is where a resolver that cannot read resolv.conf asks.
+	fallbackNameserver = "127.0.0.1:53"
+	// stackDNS is where the stack answers with the host's resolver.
+	stackDNS = routeDNS + ":53"
+)
 
 // loopbackNameservers are the nameservers of resolv.conf on a loopback address, each with DNS's
 // port 53.
@@ -80,13 +96,50 @@ func nameservers(path string) []netip.Addr {
 	return out
 }
 
-// dnsRelayTimeout bounds one relayed UDP query; a resolver retries on its own.
+// currentResolvers are where a query to fallbackNameserver goes, read for each query: the
+// nameservers the file at path names now, in its order, a loopback one through the stack; and last
+// the stack, which also reaches one that the session's own route is refused.
+func currentResolvers(path string) []string {
+	var out []string
+	for _, ip := range nameservers(path) {
+		to := net.JoinHostPort(ip.String(), "53")
+		if ip.IsLoopback() {
+			to = stackDNS
+		}
+		if !slices.Contains(out, to) {
+			out = append(out, to)
+		}
+	}
+	if !slices.Contains(out, stackDNS) {
+		out = append(out, stackDNS)
+	}
+	return out
+}
+
+// startSessionDNS answers DNS on the session's own loopback: on each loopback nameserver of the file
+// at path, through the stack, and on fallbackNameserver, from the file as it is at each query.
+func startSessionDNS(path string) (func(), error) {
+	named := slices.DeleteFunc(loopbackNameservers(path), func(a string) bool { return a == fallbackNameserver })
+	stopNamed, err := startDNSRelays(named, func() []string { return []string{stackDNS} })
+	if err != nil {
+		return nil, err
+	}
+	stopFallback, err := startDNSRelays([]string{fallbackNameserver}, func() []string { return currentResolvers(path) })
+	if err != nil {
+		stopNamed()
+		return nil, err
+	}
+	return func() { stopFallback(); stopNamed() }, nil
+}
+
+// dnsRelayTimeout bounds one relayed UDP query, over all the resolvers it is sent to; a resolver
+// retries on its own.
 const dnsRelayTimeout = 5 * time.Second
 
-// startDNSRelays listens on every address (a loopback nameserver of resolv.conf and port 53), over
-// UDP and TCP, and relays to upstream. It returns a function that closes them. An IPv6 loopback the
-// namespace does not have is skipped; any other failure is returned.
-func startDNSRelays(addresses []string, upstream string) (func(), error) {
+// startDNSRelays listens on every address (a loopback nameserver and port 53), over UDP and TCP, and
+// relays each query to the first of upstreams that answers. It returns a function that closes them.
+// An IPv6 loopback the namespace does not have is skipped; any other failure is returned.
+func startDNSRelays(addresses []string, upstreams func() []string) (func(), error) {
 	var closers []func()
 	closeAll := func() {
 		for _, c := range closers {
@@ -104,19 +157,19 @@ func startDNSRelays(addresses []string, upstream string) (func(), error) {
 			return nil, err
 		}
 		closers = append(closers, func() { _ = pc.Close() })
-		go relayDNSPackets(pc, upstream)
+		go relayDNSPackets(pc, upstreams)
 		l, err := netbind.Listen(context.Background(), "tcp", address, netbind.Policy{Component: "sessions", Purpose: "session DNS relay"})
 		if err != nil {
 			closeAll()
 			return nil, err
 		}
 		closers = append(closers, func() { _ = l.Close() })
-		go relayDNSStreams(l, upstream)
+		go relayDNSStreams(l, upstreams)
 	}
 	return closeAll, nil
 }
 
-func relayDNSPackets(pc net.PacketConn, upstream string) {
+func relayDNSPackets(pc net.PacketConn, upstreams func() []string) {
 	buf := make([]byte, 65535)
 	for {
 		n, from, err := pc.ReadFrom(buf)
@@ -128,26 +181,48 @@ func relayDNSPackets(pc net.PacketConn, upstream string) {
 		}
 		query := append([]byte(nil), buf[:n]...)
 		go func() {
-			c, err := net.DialTimeout("udp", upstream, dnsRelayTimeout)
-			if err != nil {
-				return
+			to := upstreams()
+			for _, upstream := range to {
+				if answer, err := askDNS(upstream, query, dnsRelayTimeout/time.Duration(len(to))); err == nil {
+					_, _ = pc.WriteTo(answer, from)
+					return
+				}
 			}
-			defer c.Close()
-			_ = c.SetDeadline(time.Now().Add(dnsRelayTimeout))
-			if _, err := c.Write(query); err != nil {
-				return
-			}
-			answer := make([]byte, 65535)
-			m, err := c.Read(answer)
-			if err != nil {
-				return
-			}
-			_, _ = pc.WriteTo(answer[:m], from)
 		}()
 	}
 }
 
-func relayDNSStreams(l net.Listener, upstream string) {
+// askDNS sends query to upstream over UDP and returns its answer, within timeout.
+func askDNS(upstream string, query []byte, timeout time.Duration) ([]byte, error) {
+	c, err := net.DialTimeout("udp", upstream, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	if err := c.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return nil, err
+	}
+	if _, err := c.Write(query); err != nil {
+		return nil, err
+	}
+	answer := make([]byte, 65535)
+	n, err := c.Read(answer)
+	return answer[:n], err
+}
+
+// dialDNS connects to the first of upstreams that accepts, over TCP, within dnsRelayTimeout.
+func dialDNS(upstreams []string) (net.Conn, error) {
+	err := errors.New("no resolver")
+	for _, upstream := range upstreams {
+		var c net.Conn
+		if c, err = net.DialTimeout("tcp", upstream, dnsRelayTimeout/time.Duration(len(upstreams))); err == nil {
+			return c, nil
+		}
+	}
+	return nil, err
+}
+
+func relayDNSStreams(l net.Listener, upstreams func() []string) {
 	for {
 		client, err := l.Accept()
 		if err != nil {
@@ -158,9 +233,7 @@ func relayDNSStreams(l net.Listener, upstream string) {
 		}
 		go func() {
 			defer client.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), dnsRelayTimeout)
-			server, err := (&net.Dialer{}).DialContext(ctx, "tcp", upstream)
-			cancel()
+			server, err := dialDNS(upstreams())
 			if err != nil {
 				return
 			}

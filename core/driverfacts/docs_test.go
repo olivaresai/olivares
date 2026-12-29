@@ -17,6 +17,9 @@ func TestAddProviderDocsMatchBindings(t *testing.T) {
 	type readers struct{ any, custom []string }
 	want := map[string]readers{}
 	for _, facts := range All() {
+		if facts.NotOffered != "" { // the guide names only the tools that the product offers
+			continue
+		}
 		for _, binding := range facts.Bindings {
 			row := want[binding.Kind]
 			row.any = append(row.any, "`"+facts.Key+"`")

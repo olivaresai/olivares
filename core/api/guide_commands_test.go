@@ -18,6 +18,7 @@ import (
 // stopped: the CLI then writes the ledger entry itself and needs no sign-in.
 var stoppedEngineBackups = map[string]bool{
 	"explanation/the-server-for-the-sysadmin.md": true,
+	"how-to/replace-the-keys-of-a-server.md":     true,
 }
 
 var (

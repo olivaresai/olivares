@@ -45,6 +45,10 @@ go through your own `java.net.http.HttpClient` via
 as `Map`/`List`/scalars by the dependency-free `Json` codec; raw request bytes keep
 their declared media type.
 
+A download has two methods. To save a file, such as a backup, use the one that ends
+in `Bytes` (`getV1ConsoleDrBackupsByIdDownloadBytes`): it returns a `byte[]`. The
+other one returns text, which damages a file that is not text.
+
 If you supply your own HttpClient with redirects enabled, its redirect policy applies; the SDK refuses a response from a different origin.
 
 Versioning: `ApiMetadata.API_VERSION` is the API contract major this client was

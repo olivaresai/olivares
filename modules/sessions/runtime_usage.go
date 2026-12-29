@@ -7,13 +7,16 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // runtime_usage.go turns what a governed turn COST into two durable facts: the
@@ -733,13 +736,14 @@ func (m *Module) postSpendRows(ctx context.Context, lr *liveRun, deltas []credit
 		}
 		return
 	}
+	workspaceRef := m.workspaceRefForCost(ctx, lr)
 	for _, d := range deltas {
 		sample := SessionCostSample{
 			RunRef:       lr.runRef,
 			SessionRef:   lr.claim.SID,
 			ModelRef:     d.ModelRef,
 			ProviderRef:  lr.providerRefForCost(),
-			WorkspaceRef: lr.workspaceRefForCost(),
+			WorkspaceRef: workspaceRef,
 			AgentRef:     lr.agentRef,
 
 			InputTokens:            d.Usage.totalInputTokens(),
@@ -785,11 +789,70 @@ func runUsageModel(rec model.Record) string {
 	return rec.String(colRunModelRef)
 }
 
-// workspaceRefForCost is the billing workspace dimension: the run's own
-// authorization lineage is not a finance dimension, so the operator-facing
-// workspace reference is used, and an unworkspaced run reports none rather than
-// borrowing one.
-func (lr *liveRun) workspaceRefForCost() string { return lr.workspaceRef }
+// workspaceRefForCost is the billing workspace dimension: the folder the session works in, by
+// its operator-facing reference. A session in no registered folder, such as one in a new folder
+// of its own, reports the slug of the department it belongs to, so the department's budget
+// counts it: the one the membership of the person who started it places them in, or the one a
+// work item or an orchestration named. A session of no department reports none rather than
+// borrowing one, and somebody whose groups are filed in several departments is placed in none.
+func (m *Module) workspaceRefForCost(ctx context.Context, lr *liveRun) string {
+	data := m.runtimeData(ctx)
+	if lr.workspaceRef != "" || data == nil {
+		return lr.workspaceRef
+	}
+	var department string
+	if err := data.View(ctx, lr.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		rec, err := findRunRec(ctx, repo, lr.runRef)
+		if err != nil || rec.String(colRunAuthzWorkspaceID) == "" {
+			return err
+		}
+		department, err = departmentRef(ctx, sc, model.ID(rec.String(colRunAuthzWorkspaceID)))
+		return err
+	}); err != nil {
+		m.warnf("sessions: the department of a governed turn's cost could not be read; the spend ledger holds it under none",
+			"run_ref", lr.runRef, "err", redactErr(err))
+	}
+	return department
+}
+
+// DepartmentOfSession is the department that the spend of session sid counts for while the
+// session works in no registered folder, named as workspaceRefForCost records it. It is read from
+// the session's identity, which a launch writes before its budgets are asked and before it has a
+// run, and with the engine's authority: the budgets are the organization's. "" is a session of no
+// department, and one that has no identity.
+func (m *Module) DepartmentOfSession(ctx context.Context, tenant model.TenantID, sid string) (string, error) {
+	data := m.runtimeData(ctx)
+	if sid == "" || data == nil {
+		return "", nil
+	}
+	ctx = api.DetachRequestContext(ctx)
+	var department string
+	err := data.View(ctx, tenant, func(sc store.Scope) error {
+		identity, err := ReadSessionIdentityInScope(ctx, sc, sid)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		department, err = departmentRef(ctx, sc, identity.WorkspaceID)
+		return err
+	})
+	return department, err
+}
+
+// departmentRef is the slug of department id, or "" for none and for the whole organization.
+func departmentRef(ctx context.Context, sc store.Scope, id model.ID) (string, error) {
+	slug, err := store.WorkspaceSlug(ctx, sc, id)
+	if err != nil || slug == model.DefaultWorkspaceSlug {
+		return "", err
+	}
+	return slug, nil
+}
 
 // encodeCreditedUsage serializes per-model cumulative baselines credited in this
 // run so a resumed Claude Code incarnation after an engine restart does not

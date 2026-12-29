@@ -120,14 +120,14 @@ slsa-verifier verify-image "$REF" \
 
 ## 4. Verifying Olivares AI Server Images
 
-Olivares AI Server is the installable system image that sets up a machine with Olivares AI Community (upgradable via license to Olivares AI Engineer or Olivares AI Business). Because GitHub Releases caps individual assets at 2 GiB, Server images are hosted at [`downloads.olivares.ai/server/`](https://downloads.olivares.ai/server/) alongside `SHA256SUMS-server` (also published in the [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases)).
+Olivares AI Server is the installable system image that sets up a machine with Olivares AI Community (upgradable via license to Olivares AI Engineer or Olivares AI Business). Because GitHub Releases caps individual assets at 2 GiB, Server images are hosted at [`downloads.olivares.ai/server/`](https://downloads.olivares.ai/server/) alongside `SHA256SUMS-server`. The page of each release in [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases) links each image.
 
 Download the image and `SHA256SUMS-server` from the **same release** into one directory and verify:
 
 ```bash
 set -euo pipefail
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

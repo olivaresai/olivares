@@ -107,8 +107,12 @@ export function useSessionProfiles(
   )
   const defaultUsage = toolReadiness?.usage
   const toolNotInstalled = toolReadiness?.code === 'tool_not_installed'
+  // An administrator also reads the sign-ins of other people here, to see them as metadata.
+  // Nobody runs a session on another person's sign-in, so those are not a choice.
+  const isTheirs = (a: ProviderAccountDTO) =>
+    !!a.owner_id && a.owner_id !== principal?.user_id
   const accounts = (list.data?.accounts ?? []).filter(
-    (a) => a.driver === driver,
+    (a) => a.driver === driver && !isTheirs(a),
   )
   const keyProfiles = (list.data?.keyProfiles ?? []).filter(
     (p) => p.driver === driver,
@@ -246,14 +250,17 @@ export function useSessionProfiles(
     ...accounts.map((a) => a.account_ref),
     ...keyProfiles.map((p) => p.profile_ref),
   ])
-  const inactive = list.data?.inactive ?? new Set<string>()
+  // A session on a profile that was removed or switched off, or on another person's sign-in,
+  // says nothing about which profile to start on now.
+  const notUsable = new Set([
+    ...(list.data?.inactive ?? []),
+    ...(list.data?.accounts ?? []).filter(isTheirs).map((a) => a.account_ref),
+  ])
   const recent = runs
     .filter(
       (r) =>
         r.provider_driver === driver &&
-        // A session on a profile that was removed or switched off says nothing about
-        // which profile to start on now.
-        !(r.provider_profile_ref && inactive.has(r.provider_profile_ref)),
+        !(r.provider_profile_ref && notUsable.has(r.provider_profile_ref)),
     )
     .map((r) =>
       r.provider_profile_ref && knownRefs.has(r.provider_profile_ref)

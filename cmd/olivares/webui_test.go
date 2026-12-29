@@ -177,6 +177,23 @@ func TestSPA_NoncePerResponse(t *testing.T) {
 	}
 }
 
+// The look an administrator gave the console is written into the document after the nonce: a
+// text of theirs that is the nonce's placeholder stays text, on every route of the console.
+func TestSPA_WritesTheLookAfterTheNonce(t *testing.T) {
+	h := newSPAHandler(sentinelAPI(), testWebFS(), spaDocument{page: func(_ context.Context, document []byte) []byte {
+		return []byte(strings.Replace(string(document), "<head>", `<head><meta name="look" content="__CSP_NONCE__">`, 1))
+	}})
+	for _, path := range []string{"/", "/settings"} {
+		rr := do(h, http.MethodGet, path)
+		if body := rr.Body.String(); !strings.Contains(body, `<meta name="look" content="__CSP_NONCE__">`) || strings.Count(body, "__CSP_NONCE__") != 1 {
+			t.Errorf("GET %s: %s", path, body)
+		}
+		if nonce := cspNonce(rr.Header().Get("Content-Security-Policy")); nonce == "" || !strings.Contains(rr.Body.String(), `<script nonce="`+nonce+`">`) {
+			t.Errorf("GET %s: the scripts of the document do not have its nonce", path)
+		}
+	}
+}
+
 func TestSPA_FallbackForClientRoute(t *testing.T) {
 	h := newSPAHandler(sentinelAPI(), testWebFS())
 	rr := do(h, http.MethodGet, "/inventory/agents")
@@ -392,7 +409,7 @@ func TestBuildCSP_L3Shape(t *testing.T) {
 
 func TestSPA_LocalTLSDisablesWorkerBeforeBrowserFetch(t *testing.T) {
 	for _, direct := range []bool{false, true} {
-		s := &spaServer{fsys: testWebFS(), localTLS: func() bool { return true }}
+		s := &spaServer{fsys: testWebFS(), document: spaDocument{localTLS: func() bool { return true }}}
 		req := httptest.NewRequest(http.MethodGet, "http://localhost/", nil)
 		if direct {
 			req.TLS = &tls.ConnectionState{}

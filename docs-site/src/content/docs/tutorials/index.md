@@ -1,6 +1,6 @@
 ---
 title: "Tutorials"
-description: "Install Olivares AI step by step and start a first session."
+description: "Install Olivares AI step by step on a Linux server, Docker Compose, Kubernetes, or an air-gapped site and start a verified first session."
 ---
 
 Follow one tutorial from start to end.

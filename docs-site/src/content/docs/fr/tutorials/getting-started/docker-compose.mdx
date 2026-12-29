@@ -20,11 +20,11 @@ Le conteneur enveloppe le **même binaire unique** que toute autre installation 
 l'emballage diffère. Les commandes ci-dessous sont les points d'entrée documentés de la
 stack elle-même (`deploy/compose/*.yml`), et le flux de premier démarrage qu'elles pilotent
 est le même que celui vérifié de bout en bout contre le binaire dans le
-[tutoriel nœud unique](/tutorials/getting-started/single-node/).
+[tutoriel nœud unique](/fr/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.6">
-Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1.0.6` avant tout déploiement en production.
+<Aside type="note" title="Olivares AI 1.0.7">
+Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1.0.7` avant tout déploiement en production.
 </Aside>
 {/* /release */}
 
@@ -66,7 +66,7 @@ Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1
    ```
 
 3. Créez le premier administrateur, connectez-vous, et créez votre organisation —
-   exactement comme dans le [tutoriel nœud unique](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)
+   exactement comme dans le [tutoriel nœud unique](/fr/tutorials/getting-started/single-node/#3-réclamer-le-jeton-de-configuration-à-usage-unique)
    (l'API est la même ; le certificat TLS est auto-signé au premier démarrage, donc
    `curl -k` pour le bootstrap) :
 
@@ -128,7 +128,7 @@ Un reverse proxy dans un conteneur termine TLS, comme sur une plateforme d'hébe
 ## 2. Câbler les sources
 
 Les sources sont déclarées dans un seul fichier opérateur nommé par
-`OLIVARES_SOURCES_CONFIG` ([connecter une source](/how-to/connect-a-source/)). Pour le
+`OLIVARES_SOURCES_CONFIG` ([connecter une source](/fr/how-to/connect-a-source/)). Pour le
 conteneur, montez le fichier et définissez la variable avec un petit override :
 
 ```yaml
@@ -180,7 +180,7 @@ Enveloppez cette commande dans un cron de l'hôte pour un RPO planifié, et **me
 le volume `olivares-backups` hors site** — une sauvegarde sur le même hôte n'est pas une
 reprise après sinistre, et la passphrase doit voyager séparément des bundles (3-2-1). La
 procédure complète, y compris l'exercice de restauration (`olivares dr verify`), est dans
-[sauvegarde & restauration](/how-to/backup-and-restore/).
+[sauvegarde & restauration](/fr/how-to/backup-and-restore/).
 
 ## 4. Optionnel : l'override Postgres multi-tenant
 
@@ -210,7 +210,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 L'override se connecte avec `sslmode=disable` à l'intérieur du réseau compose — acceptable
 pour l'évaluation, **pas** pour la production. Un déploiement Postgres de production utilise
 TLS avec `sslmode=verify-full` et un secret DSN — c'est la
-[voie Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
+[voie Kubernetes/Helm](/fr/tutorials/getting-started/kubernetes/).
 </Aside>
 
 ## 5. Olivares AI Engineer ou Olivares AI Business
@@ -224,7 +224,7 @@ docker exec -it olivares olivares activate
 ```
 
 Le conteneur exécute ensuite le build sous licence de la même version et le garde après un redémarrage,
-une recréation et une nouvelle image. [Installer une licence](/how-to/install-a-license/#docker-and-compose) donne les détails, la forme sans invite
+une recréation et une nouvelle image. [Installer une licence](/fr/how-to/install-a-license/#docker-et-compose) donne les détails, la forme sans invite
 et le sens de chaque refus.
 
 ## Santé
@@ -237,8 +237,8 @@ curl -ks https://localhost:8443/metrics | grep olivares_store_up
 
 ## Étapes suivantes
 
-- **Câbler de vrais signaux :** les [guides de connecteurs](/how-to/connectors/pgaudit/).
-- **Planifier et exercer les sauvegardes :** [sauvegarde & restauration](/how-to/backup-and-restore/).
-- **Le superviser :** [métriques Prometheus, SLO et alertes](/how-to/monitor-with-prometheus/).
-- **Passer en multi-nœuds ?** [Kubernetes avec Helm](/tutorials/getting-started/kubernetes/),
+- **Câbler de vrais signaux :** les [guides de connecteurs](/fr/how-to/connectors/pgaudit/).
+- **Planifier et exercer les sauvegardes :** [sauvegarde & restauration](/fr/how-to/backup-and-restore/).
+- **Le superviser :** [métriques Prometheus, SLO et alertes](/fr/how-to/monitor-with-prometheus/).
+- **Passer en multi-nœuds ?** [Kubernetes avec Helm](/fr/tutorials/getting-started/kubernetes/),
   y compris la HA et le DaemonSet des collecteurs.

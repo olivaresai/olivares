@@ -43,6 +43,9 @@ seule.
 }
 ```
 
+La source interroge les serveurs une fois, à chaque démarrage du serveur Olivares AI. Ajoutez
+`poll_seconds` à l'entrée pour les interroger de nouveau à intervalles réguliers.
+
 Pointez-la vers les serveurs de l'une ou l'autre façon :
 
 | Clé | Signification |
@@ -101,14 +104,14 @@ serveurs fantômes, usage de fonctionnalités dépréciées, dérive de registre
 
 ## Ce que vous verrez dans la console
 
-**MCP & skills** est le catalogue de capacités en direct — serveurs, leurs
+**Outils > Extensions** est le catalogue de capacités en direct — serveurs, leurs
 outils et indications déclarées, skills, et la manière dont chacun est câblé aux
 agents :
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="La vue MCP & skills : le catalogue de capacités en direct avec serveurs, outils, câblage et configurations managées." />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="La vue MCP & skills : le catalogue de capacités en direct avec serveurs, outils, câblage et configurations managées." />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Extensions dans Olivares AI Engineer : les serveurs MCP des sessions, avec les outils qui s’exécutent sans approbation et ceux qui demandent d’abord." />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Extensions dans Olivares AI Engineer : les serveurs MCP des sessions, avec les outils qui s’exécutent sans approbation et ceux qui demandent d’abord." />
 
-Les indications apportent la surface *déclarée* à la **Access map** (Olivares AI Engineer) ; le panneau
+Les indications apportent la surface *déclarée* à la **Carte des accès** (Olivares AI Engineer) ; le panneau
 de dérive est l'endroit où un outil déclaré en lecture seule observé en train
 d'écrire cesse d'être un problème d'indication pour devenir un constat.
 

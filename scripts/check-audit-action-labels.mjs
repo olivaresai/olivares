@@ -140,6 +140,10 @@ export const FAMILIES = [
   { prefix: 'agenttools.', file: 'cmd/olivares/internal/agenttoolsapi/module.go', suffixes: AGENTTOOLS_ACTS },
   // The MCP gate's record of a tool call it decided on (GateAuditor.bestEffortAnchor).
   { prefix: 'mcp.tool.', file: 'cmd/olivares/internal/mcpgateway/auditor.go', suffixes: ['allow', 'deny'] },
+  // A call to the sessions tools over MCP: one record before it and one with its outcome (appendOrchestrationAudit).
+  { prefix: 'mcp.sessions.', file: 'cmd/olivares/agent_orchestration_mcp.go', suffixes: ['session_create', 'session_send', 'session_wait', 'session_read', 'session_list', 'session_interrupt'] },
+  // A schedule that the routine policies refused (auditAgentScheduleRefusal).
+  { prefix: 'orchestration.session_schedule.', file: 'cmd/olivares/sessionmcp_schedulerules.go', suffixes: ['create', 'update', 'fire'].map((v) => `${v}.routine_policy_denied`) },
   // The outcome of applying the modules the deployment settings turn on (liveActivation.record).
   { prefix: 'deployment.settings.modules.apply.', file: 'cmd/olivares/activation_live.go', suffixes: ['applied', 'refused'] },
   // A session's request to schedule sessions, or a due start, that the rules refused (auditAgentScheduleRefusal).
@@ -160,11 +164,15 @@ export const DYNAMIC = new Map([
   ['string(r.desc.Kind.Name())+"."+verb', 'generic create/update/delete of a record kind'],
   ['string(kind)+"."+verb', 'generic create/update/delete of a record kind'],
   ['string(modelAccessKind)+".retire"', 'retirement of a record kind'],
+  ['string(l.kind)+"."+change', 'a quick command of a person or of a folder: named in EXTRA below'],
   ['"gitpublish."+s.effect', 'the approval request of a publication, not a ledger record'],
   ['req.Driver+".approval."+string(out.Disposition)', 'a driver\'s tool approval: <driver>.approval.allow|ask|deny, read as toolApproval.*'],
 ])
 /** Names that no source line spells out. */
-const EXTRA = ['sessions.run.stop.claim', 'sessions.run.stop.settle']
+const EXTRA = [
+  'sessions.run.stop.claim', 'sessions.run.stop.settle',
+  ...['sessions.quick_command', 'sessions.workspace_command'].flatMap((k) => ['created', 'updated', 'deleted'].map((v) => `${k}.${v}`)),
+]
 /** Strings of the right shape that the sources hold but the ledger never records as an action. */
 export const NOT_ACTIONS = new Map([
   ['sessions.provider.approval', 'the governed action of an approval request, not a ledger record'],
@@ -179,7 +187,6 @@ export const NOT_ACTIONS = new Map([
   ['sessions.message_delivery', 'a record kind'],
   ['work.lease.ended', 'a work event type'],
   ['auth.bootstrap', 'a request label'],
-  ['sessions.run.messages', 'a prefix; the action is sessions.run.messages.text'],
   ['auth.session.cookie', 'an authentication method, not a ledger record'],
   ['auth.superadmin.tenant_entry', 'an admission reason, not a ledger record'],
   ['auth.owner_scoped_grant', 'an admission reason, not a ledger record'],

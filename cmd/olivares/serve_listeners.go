@@ -99,15 +99,10 @@ func httpBindAddr(addr string, insecure, reusePort bool) string {
 //   - the gRPC listener does not pass through here. It is covered, but by the
 //     FLAG-level guard on --grpc-listen, which is the mechanism the paragraph above
 //     argues against relying on alone.
-//   - in-process source connectors open their own servers entirely outside both
-//     guards. THREE of them carry no loopback refusal and no allow_public_bind
-//     opt-in: github and gitlab call ListenAndServe directly
-//     (connectors/{github,gitlab}/gather.go) with WILDCARD defaults :9800/:9801,
-//     and connectors/tak serves plaintext CoT over TCP/UDP with 0.0.0.0 examples
-//     in its own field docs. --insecure governs none of them.
-//
-// Those bypasses predate this guard and are reported separately; do not read the
-// line above as covering them.
+//   - in-process source connectors open their own listeners outside both guards, and
+//     --insecure governs none of them. Their guard is sdk/netbind: it refuses an address
+//     that is not loopback, before the socket exists, unless the source declares
+//     allow_public_bind.
 func plaintextBindRefusal(addr string, insecure, allowPublicBind bool) error {
 	if insecure && !allowPublicBind && !hostIsLoopback(addr) {
 		return fmt.Errorf("refusing to serve PLAINTEXT on %q, which is reachable off-host: with --insecure there is no TLS, so this listener's traffic (bearer tokens, governed decisions, the first-boot setup token) would cross the network in the clear. Bind it to loopback, drop --insecure, or — only if something in front of the engine terminates TLS — declare it with --insecure-allow-public-bind", addr)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
 	internal "github.com/olivaresai/olivares/connectors/internal/delivery"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 type Doer = internal.Doer
@@ -23,3 +24,10 @@ func New(doer Doer, opts Options) *Client { return internal.New(doer, opts) }
 func StallTransport(base http.RoundTripper) http.RoundTripper {
 	return boundedhttp.StallTransport(base)
 }
+
+// ErrPrivateKey is the refusal of a request that carries a private key.
+var ErrPrivateKey = keyguard.ErrPrivateKey
+
+// RefusePrivateKey returns ErrPrivateKey when a header or the URL of req carries a private key.
+// It is for a client that StallTransport is not for: one whose answer can stay quiet for longer.
+func RefusePrivateKey(req *http.Request) error { return keyguard.Check(req) }

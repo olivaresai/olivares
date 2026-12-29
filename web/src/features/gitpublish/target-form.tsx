@@ -59,6 +59,9 @@ export function TargetFormDialog({
   const { t } = useTranslation('gitpublish')
   const kept = useKeptForm(`publication-target:${target?.id ?? 'new'}`)
   const { activeTenant } = useAuth()
+  // What the fields were filled from. The sheet behind reads the target again, and a save with
+  // that newer version would replace what somebody else saved with these older fields.
+  const [opened] = useState(target)
   const [credential, setCredential] = useState('')
   const [repository, setRepository] = useState('')
   const [prefix, setPrefix] = useState(target?.push_prefix ?? '')
@@ -90,9 +93,12 @@ export function TargetFormDialog({
     workspace === '' ? [] : approved.isSuccess ? approved.data.items : null
   const chosen = bindings?.find((b) => b.id === credential)
 
-  const save = usePrivilegedMutation<void, PublicationTarget>({
+  const save = usePrivilegedMutation<
+    PublicationTarget | undefined,
+    PublicationTarget
+  >({
     stepUpAction: 'publishing',
-    mutationFn: () => {
+    mutationFn: (target) => {
       const request = { tenant: activeTenant }
       const merge_bases = parseMergeBases(bases)
       return target
@@ -164,7 +170,7 @@ export function TargetFormDialog({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (valid && !save.isPending) save.mutate()
+            if (valid && !save.isPending) save.mutate(opened)
           }}
         >
           {choosing ? (
@@ -199,7 +205,7 @@ export function TargetFormDialog({
             )}
             {target ? (
               <KvRow label={t('columns.version')} mono>
-                {target.version}
+                {opened?.version}
               </KvRow>
             ) : null}
           </KvList>

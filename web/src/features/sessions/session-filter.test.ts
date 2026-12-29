@@ -210,6 +210,25 @@ describe('the State, Tool and Person chips', () => {
     })
   })
 
+  it('offers Asleep apart from Paused and Done', () => {
+    const list = mergeSessions(
+      [],
+      [
+        run({ run_ref: 'z', name: 'done-one', state: 'stopped' }),
+        {
+          ...run({ run_ref: 'y', name: 'asleep-one', state: 'stopped' }),
+          hibernated: true,
+        } as RunDTO,
+      ],
+    )
+    expect(facetOptions(list).states).toEqual(['asleep', 'done'])
+    expect(
+      filterByFacets(list, { ...none, state: 'asleep' }).map(
+        (s) => s.runs[0]!.name,
+      ),
+    ).toEqual(['asleep-one'])
+  })
+
   it('narrows by each facet, and by all of them together', () => {
     expect(named({})).toEqual(['fix-parser', 'write-docs', 'tune-cache'])
     expect(named({ state: 'failed' })).toEqual(['write-docs'])

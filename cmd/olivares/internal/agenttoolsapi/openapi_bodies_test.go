@@ -19,6 +19,8 @@ func TestTheInstallAndSignInOperationsPublishTheirBodies(t *testing.T) {
 	signIn := []reflect.Type{reflect.TypeFor[SignIn]()}
 	oastest.CheckOperations(t, (&Module{}).OperationDocumentation, []oastest.Operation{
 		{Method: http.MethodPost, Pattern: "/installs", Bodies: map[string][]reflect.Type{"202": {reflect.TypeFor[Job]()}}},
+		{Method: http.MethodGet, Pattern: "/updates", Bodies: map[string][]reflect.Type{"200": {reflect.TypeFor[ToolUpdate]()}}},
+		{Method: http.MethodPost, Pattern: "/updates", Bodies: map[string][]reflect.Type{"202": {reflect.TypeFor[Job]()}}},
 		{Method: http.MethodGet, Pattern: "/sign-in", Bodies: map[string][]reflect.Type{"200": {reflect.TypeFor[SignInStatus]()}}},
 		{Method: http.MethodPost, Pattern: "/sign-in", Bodies: map[string][]reflect.Type{"202": signIn}},
 		{Method: http.MethodGet, Pattern: "/sign-in/{id}", Bodies: map[string][]reflect.Type{"200": signIn}},

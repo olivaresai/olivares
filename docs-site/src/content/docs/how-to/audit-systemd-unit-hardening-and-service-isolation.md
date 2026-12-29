@@ -101,7 +101,7 @@ olivares doctor
 ```
 
 2. Verify that the session seccomp and network boundary is active:
-   - Every native session and folder terminal runs behind a per-session proxy that blocks host loopback (`127.0.0.0/8`, `::1`), link-local ranges (`169.254.0.0/16`, `fe80::/10`), cloud metadata endpoints (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`), server interface addresses, and attached container bridges.
+   - Every native session and folder terminal runs behind a per-session proxy that blocks host loopback (`127.0.0.0/8`, `::1`), link-local ranges (`169.254.0.0/16`, `fe80::/10`), cloud metadata endpoints (`169.254.169.254`, `fd00:ec2::254`, `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), server interface addresses, and attached container bridges.
    - The session seccomp filter blocks `AF_UNIX` `socket` creation, `setns`, `unshare`, namespace `clone`/`clone3`, `ptrace`, `process_vm_readv`/`process_vm_writev`, `pidfd_getfd`, and `io_uring`.
 
 ### SELinux (RHEL, Fedora, Rocky, AlmaLinux, openSUSE Leap)

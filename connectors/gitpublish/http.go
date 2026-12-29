@@ -69,8 +69,7 @@ func ValidateEndpoint(raw string, allowed []string) error {
 var errRedirectRefused = errors.New("gitpublish: redirects are refused")
 
 // NewHTTPClient returns the adapter's client: no redirects, no proxy from the
-// environment, and no connection to loopback, link-local, unspecified or
-// multicast addresses.
+// environment, and no connection to an address of RefusedPeer.
 func NewHTTPClient(timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: refusePeer}
 	return &http.Client{
@@ -97,11 +96,14 @@ func refusePeer(_, address string, _ syscall.RawConn) error {
 }
 
 // RefusedPeer reports whether a publication may not reach ip: no address, loopback,
-// link-local, unspecified or multicast. A LAN address is allowed: an on-premises forge
-// lives there. The plain Git path, which dials through the git binary, asks it of every
-// address its host resolves to before it pushes.
+// link-local, unspecified, multicast or a cloud's metadata service, also as the IPv4 address
+// inside an IPv6 one. A LAN address is allowed: an on-premises forge lives there. The plain
+// Git path, which dials through the git binary, asks it of every address its host resolves
+// to before it pushes.
 func RefusedPeer(ip net.IP) bool {
-	return ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+	ip = netbind.InnerIPv4(ip)
+	return ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() ||
+		netbind.MetadataAddress(ip)
 }
 
 // maxBody bounds any host response body the adapter decodes.

@@ -147,10 +147,12 @@ prints a new token. The token only opens first setup.
 ## 5. Use a passkey, by name or through a tunnel
 
 Some acts ask for a passkey: the administrative step-up, when an administrator
-chooses **Passkey** for it, and in Olivares AI Business the admin shell, which
-always asks for a passkey or a PIV card. A browser runs a passkey ceremony only
-at a name, never at an IP address, and only on a page with no certificate
-warning. Two ways work:
+chooses **Passkey** for it, and in Olivares AI Business the admin shell, in that
+case and for a person whose account has a passkey. Otherwise the admin shell opens
+with your password and a code from an authenticator app, at an IP address too; a
+PIV card works in place of either. A browser runs a passkey ceremony only at a
+name, never at an IP address, and only on a page with no certificate warning. Two
+ways work:
 
 - **A name.** Open the console at a name its certificate carries (step 1), from
   a computer that trusts the server's authority (step 3).
@@ -171,7 +173,7 @@ warning. Two ways work:
   the server's port.
 
 A passkey belongs to the address it was registered at. Register it under
-**Settings**, **Sign-in and security**, at the address you will use: a passkey
+**Settings**, **Sign-in**, at the address you will use: a passkey
 registered at `localhost` works only through the tunnel, and one registered at
 the name works only at the name.
 

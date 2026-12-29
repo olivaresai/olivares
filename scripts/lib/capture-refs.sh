@@ -4,12 +4,12 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Which published console captures does the site actually use? One definition, sourced by
-# docs-captures.sh (what it publishes) and check-screenshot-coverage.sh (what it allows to stay).
+# docs-captures.sh and docs-captures-release.sh (what they publish and what a run must take).
 #
-# referenced_captures <repo root>: file names (sorted, unique) that a docs page under docs-site/src,
-# a README at the repository root or launch material under docs/launch names as
-# console/<name>.png. Launch posts count because check-launch-image-refs.sh fails on an embedded
-# image that is gone. Pinned snapshots under console/<YYYY-MM>/ do not match: the name must follow
+# referenced_captures <repo root>: file names (sorted, unique) that a docs page under docs-site/src or
+# a README at the repository root names as console/<name>.png. A launch draft under docs/launch does not
+# count: the site would serve an image that no page shows, so a draft takes its picture from the run's
+# output. Pinned snapshots under console/<YYYY-MM>/ do not match: the name must follow
 # console/ directly. Returns 2, with a message, when it cannot read the tree: an empty set means "no
 # page names any capture", never "could not look".
 referenced_captures() {
@@ -19,7 +19,7 @@ referenced_captures() {
 		echo "capture-refs: ⛔ COULD NOT CHECK: missing ${paths[0]}" >&2
 		return 2
 	}
-	for f in "$root"/README*.md "$root"/docs/i18n/README.*.md "$root/docs/launch"; do
+	for f in "$root"/README*.md "$root"/docs/i18n/README.*.md; do
 		[ -e "$f" ] && paths+=("$f")
 	done
 	# grep exits 1 for "no match" (an empty set) and 2 for a fault: only the first is an answer.

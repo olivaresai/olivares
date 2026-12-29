@@ -58,6 +58,17 @@ var corePermissions = map[string]string{
 	"searchAuthzenResources": string(auth.PermAuthzRead),
 	"getTOTPPolicy":          "system:admin",
 	"setTOTPPolicy":          "system:admin",
+	// How the console looks (console_appearance.go: systemRoute system:admin). Everyone reads
+	// getBrandingAsset, which has no permission.
+	"getConsoleStyling":          "system:admin",
+	"setConsoleStyling":          "system:admin",
+	"removeConsoleStyling":       "system:admin",
+	"getConsoleBranding":         "system:admin",
+	"setConsoleBranding":         "system:admin",
+	"removeConsoleBranding":      "system:admin",
+	"getConsoleBrandingAsset":    "system:admin",
+	"setConsoleBrandingAsset":    "system:admin",
+	"removeConsoleBrandingAsset": "system:admin",
 	// Administrative step-up policy (handlers_stepup_policy.go: authzSystem system:admin).
 	"getConsoleExposure":          "system:admin",
 	"setConsoleExposure":          "system:admin",

@@ -25,6 +25,7 @@ func scrubExcerptOnce(s string) string {
 	// — which is how a DSN password used to disappear here: by accident, and only
 	// when the host looked like a domain.
 	out = urlUserinfoRe.ReplaceAllString(out, "$1[redacted:url-userinfo]@")
+	out = basicAuthRe.ReplaceAllString(out, "${1}[redacted:"+ruleBasicAuth+"]")
 	out = keyValueSecretRe.ReplaceAllString(out, "$1[redacted]")
 	for _, p := range piiShapes {
 		out = p.re.ReplaceAllString(out, "[redacted:"+p.rule+"]")
@@ -90,7 +91,8 @@ func MatchesSecretOrPII(s string) bool {
 	// support bundle's fail-closed final guard) documents the invariant "for every
 	// input, a change made by RedactText implies this function returns true" — a
 	// rule the scrubber knows and this predicate does not would break exactly that
-	// guarantee, silently, on the one path whose job is to fail closed.
+	// guarantee, silently, on the one path whose job is to fail closed. ContainsSecretOrPII asks
+	// for an Authorization header itself (basicAuthRe): it is no finding here.
 	if urlUserinfoRe.MatchString(s) {
 		return true
 	}

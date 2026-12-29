@@ -47,6 +47,7 @@ func TestErrorConstructorsAndAuthMappingCoverage(t *testing.T) {
 		wantCode   string
 		wantStatus int
 	}{
+		{name: "rights_data_unavailable", err: auth.ErrRightsDataUnavailable, wantCode: "rights_data_unavailable", wantStatus: http.StatusServiceUnavailable},
 		{name: "step_up_policy_unavailable", err: auth.ErrStepUpPolicyUnavailable, wantCode: "policy_unavailable", wantStatus: http.StatusServiceUnavailable},
 		{name: "step_up_required", err: auth.ErrStepUpRequired, wantCode: "step_up_required", wantStatus: http.StatusForbidden},
 		{name: "scoped_grant_required", err: auth.ErrScopedGrantRequired, wantCode: "scoped_grant_required", wantStatus: http.StatusForbidden},

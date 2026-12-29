@@ -16,6 +16,9 @@ export interface RailHandoff {
   work_item: { id: string }
   handoff: {
     from: { ref: string }
+    /** The name of who offered it, and of the person who started that session, when known. */
+    from_name?: string
+    from_person?: string
     created_at: string
     state?: string
   }

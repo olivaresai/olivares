@@ -28,7 +28,7 @@ Les charges de travail non interactives, pipelines CI, collecteurs de télémét
 
 Le moteur applique quatre règles deny-closed sur chaque opération de jeton :
 
-1. **Plafond de rôle** : vous ne pouvez pas émettre un jeton doté d'un rôle supérieur au vôtre dans le tenant cible.
+1. **Plafond de rôle** : vous ne pouvez pas émettre un jeton doté d'un rôle supérieur au vôtre dans le tenant cible. Le plafond vaut aussi ensuite : à chaque requête, le jeton agit avec le rôle de son émission ou avec celui que vous avez à ce moment-là, le moins élevé des deux.
 2. **Confinement d'espace de travail** : un principal confiné à un workspace ne peut pas émettre de jeton d'API lié à un tenant, car les jetons d'API ont une portée globale sur le tenant et ne portent pas de confinement d'espace de travail.
 3. **Prévention d'oracle inter-tenants** : tenter de faire tourner ou de révoquer un jeton hors de votre périmètre renvoie `404 Not Found` plutôt que `403 Forbidden`, empêchant de sonder l'existence d'un identifiant de jeton dans un autre tenant.
 4. **Identité dédiée par charge de travail** : émettez un jeton par service ou collecteur plutôt que de partager un identifiant entre plusieurs pools d'agents ; un identifiant partagé dégrade l'attribution et élargit le rayon d'impact d'une révocation.
@@ -130,6 +130,8 @@ Lister les jetons (`GET /v1/tokens`) et consulter les journaux d'audit (`GET /v1
 | Secret du jeton d'API perdu | Le moteur ne stocke que le sélecteur et le condensat ; aucun secret n'est récupérable | Émettez un nouveau jeton (`olivares tokens issue`), déployez-le puis révoquez l'ID du jeton perdu |
 | `403 Forbidden` sur `tokens issue` | L'appelant ne possède pas `token:write`, le rôle demandé dépasse son plafond ou l'appelant est confiné à un workspace | Demandez l'émission à un `admin`/`owner` du tenant sans confinement disposant d'un rôle au moins égal |
 | `403 step_up_required` sur `tokens issue` ou `tokens rotate` | Le jeton peut administrer et votre session n'a pas effectué le step-up administratif | Effectuez le step-up dans la console et créez-y le jeton, ou demandez un rôle inférieur |
+| `403 Forbidden` sur des appels qu'un jeton effectuait auparavant | Le rôle de la personne qui a émis le jeton a été abaissé, et le jeton n'agit pas au-delà du rôle de cette personne | Émettez un nouveau jeton depuis un compte qui détient le rôle dont le service a besoin, déployez-le puis révoquez l'ancien |
+| `401 Unauthorized` sur des appels qu'un jeton effectuait auparavant | La personne qui a émis le jeton n'a plus de rôle dans le tenant, ou est passée de `viewer` à `member` (Olivares AI Business) ou l'inverse : aucun de ces deux rôles n'inclut l'autre | Émettez un nouveau jeton depuis un compte qui détient le rôle dont le service a besoin, déployez-le puis révoquez l'ancien |
 | `404 Not Found` sur `tokens rotate` ou `tokens revoke` | L'ID de jeton n'existe pas ou appartient à un tenant hors de l'autorité de l'appelant | Vérifiez l'ID de jeton et le contexte de tenant actif via `olivares tokens ls --include-revoked` |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Tentative de rotation sur un jeton déjà révoqué | Émettez un nouveau jeton avec `olivares tokens issue` |
 | Erreur d'utilisation en combinant `--superadmin` avec `--tenant` ou `--role` | Les jetons superadmin sont inter-tenants et non liés | Omettez `--tenant` et `--role` avec `--superadmin`, ou omettez `--superadmin` pour un jeton lié à un tenant |

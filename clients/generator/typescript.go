@@ -85,6 +85,9 @@ func emitTypeScript(doc *Document) []byte {
 		if op.Deprecated {
 			fmt.Fprintf(&b, "   * @deprecated %s\n", op.docDeprecation())
 		}
+		if op.BinaryBody {
+			fmt.Fprintf(&b, "   *\n   * It returns the file as text, which damages a file that is not text.\n   * {@link %sBytes} returns its bytes.\n", name)
+		}
 		b.WriteString("   */\n")
 		var params []string
 		for _, p := range op.PathParams {
@@ -107,6 +110,17 @@ func emitTypeScript(doc *Document) []byte {
 		if op.RawBody {
 			fmt.Fprintf(&b, "  %s(%s): Promise<string> {\n", op.tsName(), strings.Join(params, ", "))
 			fmt.Fprintf(&b, "    return this.doRaw(%q, %q, %s, opts);\n  }\n\n", op.Method, op.Path, tsPathExpr(op.Path))
+			if op.BinaryBody {
+				fmt.Fprintf(&b, "  /**\n   * %s %s — %s\n   * It returns the bytes of the file.\n", op.Method, op.Path, sentence(op.Summary))
+				if op.Stability != "" {
+					fmt.Fprintf(&b, "   *\n   * Stability: %s.\n", op.Stability)
+				}
+				if op.Deprecated {
+					fmt.Fprintf(&b, "   * @deprecated %s\n", op.docDeprecation())
+				}
+				fmt.Fprintf(&b, "   */\n  %sBytes(%s): Promise<Uint8Array> {\n", op.tsName(), strings.Join(params, ", "))
+				fmt.Fprintf(&b, "    return this.doBytes(%q, %q, %s, opts);\n  }\n\n", op.Method, op.Path, tsPathExpr(op.Path))
+			}
 			continue
 		}
 		// Raw REQUEST body: the bytes are sent as-is under the declared media type.

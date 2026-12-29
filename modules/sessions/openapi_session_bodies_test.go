@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api/oas"
@@ -31,6 +32,7 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 	deleted := reflect.TypeFor[deletedDTO]()
 	timeline := reflect.TypeFor[listResponse[timelineDTO]]()
 	handoff := reflect.TypeFor[handoffResultDTO]()
+	switched := reflect.TypeFor[switchRunResponse]()
 	oastest.CheckOperations(t, (&Module{}).OperationDocumentation, []oastest.Operation{
 		{Method: http.MethodPost, Pattern: "/runs", Bodies: map[string][]reflect.Type{"201": {run}, "202": {run}}},
 		{Method: http.MethodDelete, Pattern: "/runs/{ref}", Bodies: one(deleted)},
@@ -41,6 +43,7 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 		{Method: http.MethodPut, Pattern: "/runs/{ref}/peers", Bodies: one(run)},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/handoff", Bodies: one(reflect.TypeFor[handoffPreviewDTO]())},
 		{Method: http.MethodPost, Pattern: "/runs/{ref}/handoff", Bodies: map[string][]reflect.Type{"201": {handoff}, "202": {handoff}}},
+		{Method: http.MethodPost, Pattern: "/runs/{ref}/switch", Bodies: map[string][]reflect.Type{"200": {switched}, "202": {switched}}},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity", Bodies: one(reflect.TypeFor[activityDTO]())},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity/agents/{agent}", Bodies: one(reflect.TypeFor[activityAgentDTO]())},
 		{Method: http.MethodGet, Pattern: "/runs/{ref}/activity/agents/{agent}/lines", Bodies: one(reflect.TypeFor[activityAgentLinesDTO]())},
@@ -78,6 +81,16 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 		{Method: http.MethodPost, Pattern: "/workspaces/{ref}/files/dir", Bodies: created(reflect.TypeFor[fileEntry]())},
 		{Method: http.MethodPost, Pattern: "/workspaces/{ref}/files/move", Bodies: one(reflect.TypeFor[movedDTO]())},
 		{Method: http.MethodDelete, Pattern: "/workspaces/{ref}/files", Bodies: one(deleted)},
+		{Method: http.MethodGet, Pattern: "/workspaces/{ref}/backups", Bodies: one(reflect.TypeFor[folderBackupListDTO]())},
+		{Method: http.MethodPost, Pattern: "/workspaces/{ref}/restore", Bodies: created(reflect.TypeFor[folderRestoreDTO]())},
+		{Method: http.MethodGet, Pattern: "/quick-commands", Bodies: one(reflect.TypeFor[quickCommandListDTO]())},
+		{Method: http.MethodPost, Pattern: "/quick-commands", Bodies: created(reflect.TypeFor[quickCommandDTO]())},
+		{Method: http.MethodPatch, Pattern: "/quick-commands/{id}", Bodies: one(reflect.TypeFor[quickCommandDTO]())},
+		{Method: http.MethodDelete, Pattern: "/quick-commands/{id}", Bodies: map[string][]reflect.Type{"204": nil}},
+		{Method: http.MethodGet, Pattern: "/workspaces/{ref}/quick-commands", Bodies: one(reflect.TypeFor[quickCommandListDTO]())},
+		{Method: http.MethodPost, Pattern: "/workspaces/{ref}/quick-commands", Bodies: created(reflect.TypeFor[quickCommandDTO]())},
+		{Method: http.MethodPatch, Pattern: "/workspaces/{ref}/quick-commands/{id}", Bodies: one(reflect.TypeFor[quickCommandDTO]())},
+		{Method: http.MethodDelete, Pattern: "/workspaces/{ref}/quick-commands/{id}", Bodies: map[string][]reflect.Type{"204": nil}},
 		{Method: http.MethodGet, Pattern: "/workspaces/{ref}/terminals", Bodies: one(reflect.TypeFor[terminalListDTO]())},
 		{Method: http.MethodPost, Pattern: "/workspaces/{ref}/terminals", Bodies: created(reflect.TypeFor[terminalStartedDTO]())},
 		{Method: http.MethodDelete, Pattern: "/workspaces/{ref}/terminals/{tid}", Bodies: one(reflect.TypeFor[terminalClosedDTO]())},
@@ -95,6 +108,22 @@ func TestDeletingASessionKeepsItsLegalHoldAnswers(t *testing.T) {
 	for _, status := range []string{"423", "503"} {
 		if _, ok := doc.Responses[status]; !ok {
 			t.Errorf("DELETE /runs/{ref} no longer publishes %s", status)
+		}
+	}
+}
+
+// A handoff, its preview and a stored conversation can wait for the server that leads and for the
+// tool's home: the document says so, and to try again.
+func TestReadingOrHandingOverAConversationPublishesThatItMayHaveToWait(t *testing.T) {
+	for _, o := range []struct{ method, pattern string }{
+		{http.MethodGet, "/runs/{ref}/handoff"},
+		{http.MethodPost, "/runs/{ref}/handoff"},
+		{http.MethodGet, "/runs/{ref}/messages"},
+	} {
+		doc, _ := (&Module{}).OperationDocumentation(o.method, o.pattern)
+		answer, _ := doc.Responses["503"].(map[string]any)
+		if text, _ := answer["description"].(string); !strings.Contains(text, "does not lead") || !strings.Contains(text, "Retry-After") {
+			t.Errorf("%s %s publishes 503 as %q", o.method, o.pattern, text)
 		}
 	}
 }

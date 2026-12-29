@@ -37,6 +37,10 @@ Die Konsole funktioniert weiter. Ein Stopp gilt für alle Agenten oder für eine
 Olivares AI Business kann auch die Sitzungen einer Person, einer Gruppe, eines Anbieters oder eines
 Knotens stoppen.
 
+Der Server beendet die offenen Sitzungen auch dann, wenn er nicht lesen kann, ob ein Stopp aktiv ist,
+zum Beispiel solange PostgreSQL nicht antwortet. Sobald er es wieder lesen kann und kein Stopp für sie
+gilt, laufen die Sitzungen von selbst weiter, wie nach einem Neustart des Servers.
+
 ## Stoppen
 
 1. Solange eine Sitzung arbeitet, zeigt die Leiste am unteren Rand der Konsole **Alle stoppen**. Die

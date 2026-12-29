@@ -9,12 +9,18 @@ import { routeTree } from '@/app/routes'
 import { BUSINESS_ONLY_VIEW_IDS, FEATURE_VIEWS } from '@/features/registry'
 import census from '@/features/route-census.json'
 import {
+  findSections,
   MOVED_SECTIONS,
   SETTINGS_SECTIONS,
   settingsSearchEntries,
   settingsSections,
 } from './sections'
+import { LANGUAGE_CODES } from '@/lib/i18n'
 import { withEveryLanguage } from '@/test/languages'
+// The words of the settings other folders hold, which the page registers with their parts.
+import '@/features/console/i18n'
+import '@/features/identity/i18n'
+import '@/features/server-trust/i18n'
 
 withEveryLanguage()
 
@@ -111,6 +117,40 @@ const MOVED = [
   ['deploy', '/deploy'],
   ['updates', '/updates'],
 ] as const
+
+describe('the search of the page', () => {
+  const everyone = settingsSections(true, () => true)
+
+  it.each(LANGUAGE_CODES)(
+    'finds every section by the name of each of its settings in %s',
+    async (lng) => {
+      await i18n.changeLanguage(lng)
+      for (const section of everyone)
+        for (const key of [
+          `settings:nav.${section.id}`,
+          ...(section.names ?? []),
+        ]) {
+          const name = i18n.t(key, { defaultValue: '' })
+          // A module this console has no words for is named by its id, on its own page only.
+          if (!name && key.startsWith('settings:modules.names.')) continue
+          expect(name, `${lng}: ${key}`).not.toBe('')
+          expect(
+            findSections(i18n.t, everyone, name).map((f) => f.section.id),
+            `${lng}: ${name}`,
+          ).toContain(section.id)
+        }
+      await i18n.changeLanguage('en')
+    },
+  )
+
+  it('names the settings that matched, and finds nothing for an empty search', () => {
+    expect(findSections(i18n.t, everyone, '  ')).toEqual([])
+    const tracing = findSections(i18n.t, everyone, 'collector')
+    expect(tracing.map((f) => [f.section.id, f.settings])).toEqual([
+      ['tracing', ['Collector endpoint']],
+    ])
+  })
+})
 
 describe('sections another place holds', () => {
   it.each(MOVED)('offers no %s section, in the list or the palette', (id) => {
@@ -217,23 +257,29 @@ describe('the palette finds Appearance', () => {
   )
 })
 
-// My accounts, a person's own provider accounts, is a
-// section for whoever may make an account of their own (sessions:own-account:write), a member
-// included, and for nobody else. The gate is the production one, asked with that permission.
+// My accounts, a person's own provider accounts and vendor keys, is a section for whoever may
+// keep either (sessions:own-account:write, sessions:own-vendor-key:write), a member included, and
+// for nobody else. The gate is the production one, asked with that permission.
 describe('My accounts', () => {
   const gateOf =
     (held: string[]) => (_view: unknown, section?: { requires: string }) =>
       !section || held.includes(section.requires)
 
-  it('is offered to a person who may make their own account, in the list and the palette', () => {
-    const gate = gateOf(['sessions:own-account:write'])
-    expect(settingsSections(false, gate).map((s) => s.id)).toContain('accounts')
-    expect(
-      settingsSearchEntries(i18n.t, false, gate).find(
-        (e) => e.sectionId === 'accounts',
-      )?.path,
-    ).toBe('/settings?section=accounts')
-  })
+  // A person confined to one department keeps keys of their own and no account.
+  it.each(['sessions:own-account:write', 'sessions:own-vendor-key:write'])(
+    'is offered to whoever holds %s, in the list and the palette',
+    (held) => {
+      const gate = gateOf([held])
+      expect(settingsSections(false, gate).map((s) => s.id)).toContain(
+        'accounts',
+      )
+      expect(
+        settingsSearchEntries(i18n.t, false, gate).find(
+          (e) => e.sectionId === 'accounts',
+        )?.path,
+      ).toBe('/settings?section=accounts')
+    },
+  )
 
   it('is offered to nobody who may not', () => {
     const gate = gateOf([])

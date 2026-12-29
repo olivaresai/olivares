@@ -102,7 +102,7 @@ function PersonAccount({ account }: { account: OwnedAccount }) {
         <Button
           type="button"
           variant="link"
-          size="sm"
+          size="flush"
           disabled={signOut.isPending}
           onClick={() => setAsking(true)}
         >
@@ -130,15 +130,39 @@ function PersonAccount({ account }: { account: OwnedAccount }) {
   )
 }
 
+/** How many of a person's accounts their row shows before the rest is asked for: someone with an
+ * account of every tool made a row taller than the page. */
+const SHOWN = 3
+
 /** The person's own accounts in use (retired ones are not), each with its state and Sign out. */
 export function PersonAccounts({ accounts }: { accounts: OwnedAccount[] }) {
   const { t } = useTranslation('home')
+  const [all, setAll] = useState(false)
   if (accounts.length === 0) return null
+  // One more than SHOWN is drawn: the control would take its line.
+  const folded = accounts.length > SHOWN + 1 ? accounts.length - SHOWN : 0
   return (
-    <ul aria-label={t('accounts.theirAccounts')} className="mt-1 flex flex-col">
-      {accounts.map((a) => (
-        <PersonAccount key={a.account_ref} account={a} />
-      ))}
-    </ul>
+    <>
+      <ul
+        aria-label={t('accounts.theirAccounts')}
+        className="mt-1 flex flex-col"
+      >
+        {(folded && !all ? accounts.slice(0, SHOWN) : accounts).map((a) => (
+          <PersonAccount key={a.account_ref} account={a} />
+        ))}
+      </ul>
+      {folded ? (
+        <Button
+          type="button"
+          variant="link"
+          size="flush"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          offlineOk
+        >
+          {all ? t('needs.fewer') : t('needs.more', { count: folded })}
+        </Button>
+      ) : null}
+    </>
   )
 }

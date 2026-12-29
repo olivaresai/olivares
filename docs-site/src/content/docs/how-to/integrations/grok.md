@@ -37,11 +37,11 @@ Do not enter an xAI key for this source. It has no secret field and makes no inf
 2. Add a source of type `grok` with the name `grok-demo` (or a stable host name), the tenant, a batch
    interval, and enabled status. `60` seconds provides visible posture changes during a pilot
    without turning local file reads into a continuous loop.
-3. Save the source, select **Test**, and reload the roster. The row confirms the roster entry; the
+3. Save the source, select **Test connection**, and reload the roster. The row confirms the roster entry; the
    first subsequent `Gather` is what reads the files and emits findings.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configure who gets in and what they can administer: onboard users, connect SSO, and shape workspaces and agent-groups.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configure who gets in and what they can administer: onboard users, connect SSO, and shape workspaces and agent-groups.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="The Connectors tab: the connectors of Claude Code, Codex and Grok Build, each with its mode and its status, above the list of supported connectors.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="The Connectors tab: the connectors of Claude Code, Codex and Grok Build, each with its mode and its status, above the list of supported connectors.">
 
 ## Configure Grok Build
 
@@ -70,7 +70,7 @@ command-line options and the environment can affect the configuration, whereas
 `requirements.toml` is the constraining layer.
 
 To restrict MCP, declare in `requirements.toml` only the
-`[mcp_servers.<nombre-aprobado>]` tables that the fleet may use. Olivares AI inventories the names,
+`[mcp_servers.<approved-name>]` tables that the fleet may use. Olivares AI inventories the names,
 not the commands, URLs, or credentials in those tables. A missing file, an unreadable file, and a
 present file without `[mcp_servers]` produce different states; “not measured” is never displayed
 as “none.”
@@ -123,12 +123,12 @@ Collection reduces traces to attribution, span name, and `session_id`; it does n
 In this version, the next poll emits an aggregate finding with span, session, and drop counts. Use
 the hook for the timeline and per-tool control.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="The Edit connector dialog: a change to a connector needs a passkey or a security key.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="The Edit connector dialog: a change to a connector needs a passkey or a security key.">
 
 ## CLI usage
 
-The following examples were run with the worktree binary on August 30, 2026. General startup
+The following examples were run on August 30, 2026. General startup
 messages are omitted.
 
 ### Register the local source
@@ -172,7 +172,7 @@ sudo -u olivares olivares sources set \
 
 ### Connectivity test and actual file reading
 
-The reproducible measurement taken on the screenshot host on August 30, 2026 produced this result:
+The command and its result, measured on a test server on August 30, 2026:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -223,7 +223,7 @@ claiming enforcement.
 |---|---|---|
 | **Administration > Connectors** (`/console`) | `grok` roster, configured paths, interval, mode, and Test/Save/Reload actions. | The test opens and closes the connector; it does not read the TOML files. |
 | **Health > Connectors** (`/health`) | Source status, message, trend, and latest poll. | Process health does not prove that a missing file is governed. |
-| **Observability > Ingestion** (`/observability`) | Findings emitted by `olivares.grok`, first/last record, and, when enabled, aggregate OTLP activity. | Process-wide counters since startup; they reset and are not tenant-specific. |
+| **Observability > Ingestion health** (`/observability`) | Findings emitted by `olivares.grok`, first/last record, and, when enabled, aggregate OTLP activity. | Process-wide counters since startup; they reset and are not tenant-specific. |
 | **Security** (`/security`) | Observed and enforced sandbox profile, MCP names, requirement presence/validity, managed-settings compatibility, and disabled hook names. | “Unreadable” remains unknown rather than becoming absent. |
 | **Sessions** (`/sessions`) | Session, action, identity, permission mode, latest activity, and `enforced` or `observed` posture. | Requires hook events. Local inventory does not create a session. |
 | **Audit** (`/audit`) | Attributable PEP decisions and chained evidence. | Exists only for calls that reached the PEP; a disabled hook leaves a gap. |
@@ -231,10 +231,10 @@ claiming enforcement.
 Do not expect a model catalog, xAI spend, or prompts: this source does not use the xAI API, and
 the OTLP receiver discards content.
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Standards-based ingestion health and ledger-correlated trace drill-down. Figures are engine-wide (process-global), not per-tenant; standards are pinned to the versions and maturities the upstream bodies declare.">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Standards-based ingestion health and ledger-correlated trace drill-down. Figures are engine-wide (process-global), not per-tenant; standards are pinned to the versions and maturities the upstream bodies declare.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Records by source: how many records each connector sent, by signal.">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Records by source: how many records each connector sent, by signal.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Security: what holds every session, the active stops, and the checks while agents work.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Security: what holds every session, the active stops, and the checks while agents work.">
 
 ## Production use
 

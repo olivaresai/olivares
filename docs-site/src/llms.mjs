@@ -17,7 +17,7 @@
 // file: Vite bundles the endpoints, which breaks paths built from import.meta.url, so the OpenAPI
 // path count arrives as an argument.
 
-import { ARCHIVED_SLUGS, PUBLISHED_LOCALES } from './site-locales.mjs'
+import { ARCHIVED_SLUGS, OPENAPI_BASES, PUBLISHED_LOCALES } from './site-locales.mjs'
 
 export const DOCS_ORIGIN = 'https://docs.olivares.ai'
 export const SITE_ORIGIN = 'https://olivares.ai'
@@ -45,13 +45,16 @@ export const SESSION_TOOLS = [
 ]
 
 /** Top-level docs folders, in reading order, with the heading each gets in llms.txt. */
-const SECTIONS = [
+export const SECTIONS = [
   ['start', 'Start here'],
   ['tutorials', 'Tutorials'],
   ['how-to', 'How-to guides'],
   ['explanation', 'Explanation'],
   ['reference', 'Reference'],
 ]
+
+/** Target ceiling for inline section Markdown files; larger sections emit a compact .md index. */
+export const LLMS_SECTION_MAX_BYTES = 150 * 1024
 
 // Build date in UTC; SOURCE_DATE_EPOCH (integer seconds) makes a reproducible build print the same day.
 const epoch = process.env.SOURCE_DATE_EPOCH || undefined
@@ -61,8 +64,25 @@ if (epoch !== undefined && !/^\d+$/.test(epoch)) {
 export const UPDATED = new Date(epoch === undefined ? Date.now() : Number(epoch) * 1000).toISOString().slice(0, 10)
 
 const OTHER_TREES = new Set([...PUBLISHED_LOCALES, ...ARCHIVED_SLUGS])
+const SECTION_DIRS = new Set(SECTIONS.map(([dir]) => dir))
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim()
 const urlOf = (id) => `${DOCS_ORIGIN}/${id}/`
+const mdUrlOf = (id) => `${DOCS_ORIGIN}/${id}.md`
+
+/**
+ * The standalone `.md` URL for a built HTML pathname, or `null` when that page has no generated
+ * `.md` endpoint (home, 404, locales, archived snapshots, OpenAPI pages).
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+export function markdownAlternateHref(pathname) {
+  const clean = pathname.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '')
+  if (!clean || clean === '404') return null
+  const [first] = clean.split('/')
+  if (OTHER_TREES.has(first) || !SECTION_DIRS.has(first)) return null
+  if (OPENAPI_BASES.some((base) => clean === base || clean.startsWith(`${base}/`))) return null
+  return `/${clean}.md`
+}
 
 /**
  * The pages llms.txt lists, grouped by section in reading order, each section sorted by id.
@@ -83,6 +103,11 @@ export function pagesBySection(entries) {
 const OPTIONAL = [
   [SITE_ORIGIN, 'Olivares AI', 'The product site: what Olivares AI is, editions, pricing and downloads.'],
   [`${SITE_ORIGIN}/llms.txt`, 'Olivares AI for assistants (llms.txt)', "The product site's summary for AI assistants."],
+  ...SECTIONS.map(([dir, heading]) => [
+    `${DOCS_ORIGIN}/llms-${dir}.txt`,
+    `${heading} (llms-${dir}.txt)`,
+    `Section file for "${heading}": inline Markdown when compact, otherwise an index of standalone .md pages.`,
+  ]),
   [`${DOCS_ORIGIN}/llms-full.txt`, 'These docs as one file', 'The full text of every page listed above, as Markdown.'],
   [`${DOCS_ORIGIN}/reference/api/`, 'REST API reference', 'Every route of the REST API, generated from its OpenAPI document.'],
   [`${DOCS_ORIGIN}/reference/api-beta/`, 'Module routes (beta)', 'The beta module routes, generated from their OpenAPI document.'],
@@ -124,6 +149,86 @@ export function renderLlmsFullTxt(entries, corePaths) {
     }
   }
   return `${parts.join('\n\n')}\n`
+}
+
+/**
+ * Renders a single page as standalone Markdown for `/<slug>.md`.
+ * @param {{id: string, body?: string, data: {title: string, description?: string}}} entry
+ * @param {number} corePaths
+ */
+export function renderPageMarkdown(entry, corePaths) {
+  const { id, body, data } = entry
+  if (typeof body !== 'string') {
+    throw new Error(`llms: ${id} has no body in the docs collection, so its Markdown page would be empty`)
+  }
+  const parts = [`# ${oneLine(data.title)}`]
+  if (data.description) parts.push(`> ${oneLine(data.description)}`)
+  parts.push(`Source: ${urlOf(id)}`, toMarkdown(body, id, corePaths))
+  return `${parts.join('\n\n')}\n`
+}
+
+/**
+ * Renders `/llms-<section>.txt`: inline Markdown when the section fits within `maxBytes`,
+ * otherwise a compact index pointing to each page's standalone `.md` URL (dropping descriptions
+ * only if the described index itself still exceeds `maxBytes`).
+ *
+ * @param {string} section
+ * @param {{id: string, body?: string, data: {title: string, description?: string, draft?: boolean}}[]} entries
+ * @param {number} corePaths
+ * @param {number} [maxBytes=LLMS_SECTION_MAX_BYTES]
+ */
+export function renderLlmsSectionTxt(section, entries, corePaths, maxBytes = LLMS_SECTION_MAX_BYTES) {
+  const sectionMeta = SECTIONS.find(([dir]) => dir === section)
+  if (!sectionMeta) throw new Error(`llms: unknown section ${JSON.stringify(section)}`)
+  const [, heading] = sectionMeta
+  const sectionIndex = SECTIONS.findIndex(([dir]) => dir === section)
+  const { pages } = pagesBySection(entries)[sectionIndex]
+
+  const inlineParts = [
+    `# ${TITLE} - ${heading}`,
+    `> Full Markdown text of the "${heading}" section of Olivares AI documentation. Individual pages are also available as .md files.`,
+    `Last updated: ${UPDATED}`,
+  ]
+  let totalBytes = Buffer.byteLength(`${inlineParts.join('\n\n')}\n`, 'utf8')
+  let fitsInline = true
+
+  for (const { id, body, data } of pages) {
+    if (typeof body !== 'string') throw new Error(`llms: ${id} has no body in the docs collection, so its section would be empty`)
+    if (!fitsInline) continue
+    const block = `## ${oneLine(data.title)}\n\nSource: ${urlOf(id)}\nMarkdown: ${mdUrlOf(id)}\n\n${toMarkdown(body, id, corePaths)}`
+    totalBytes += 2 + Buffer.byteLength(block, 'utf8')
+    if (totalBytes > maxBytes) {
+      fitsInline = false
+      continue
+    }
+    inlineParts.push(block)
+  }
+
+  if (fitsInline) return `${inlineParts.join('\n\n')}\n`
+
+  const maxKiB = Math.round(maxBytes / 1024)
+  const described = [
+    `# ${TITLE} - ${heading} (index)`,
+    '',
+    `> This section exceeds ${maxKiB} KiB of inline Markdown, so this file indexes every page with its standalone .md URL.`,
+    '',
+    `Last updated: ${UPDATED}`,
+    '',
+    ...pages.map(({ id, data }) => `- [${oneLine(data.title)}](${mdUrlOf(id)})${data.description ? `: ${oneLine(data.description)}` : ''}`),
+  ]
+  const describedText = `${described.join('\n')}\n`
+  if (Buffer.byteLength(describedText, 'utf8') <= maxBytes) return describedText
+
+  const compact = [
+    `# ${TITLE} - ${heading} (index)`,
+    '',
+    `> This section exceeds ${maxKiB} KiB of inline Markdown, so this file lists every page with its standalone .md URL. Descriptions are omitted to keep this index compact.`,
+    '',
+    `Last updated: ${UPDATED}`,
+    '',
+    ...pages.map(({ id, data }) => `- [${oneLine(data.title)}](${mdUrlOf(id)})`),
+  ]
+  return `${compact.join('\n')}\n`
 }
 
 // The English pages are Markdown with a few MDX components and Starlight directives. MDX would

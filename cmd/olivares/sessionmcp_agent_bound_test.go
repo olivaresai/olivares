@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,6 +20,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	orchestrationschema "github.com/olivaresai/olivares/modules/schema/orchestration"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -186,6 +188,47 @@ func (r *agentBoundRig) setRun(ref string, columns model.Record) {
 	}
 }
 
+// storedSchedule is a schedule as its session tool answers it, read from the store, whoever
+// made it: a session reads only its own without asking.
+func storedSchedule(t *testing.T, eng *engine, tenant model.TenantID, id string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	err := eng.store.View(context.Background(), tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(orchestrationschema.SessionScheduleKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(context.Background(), model.ID(id))
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(sessionScheduleFromRecord(rec).dto())
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &out)
+	})
+	if err != nil {
+		t.Fatalf("read schedule %s: %v", id, err)
+	}
+	return out
+}
+
+// dropSchedule removes a schedule from the store, whoever made it; one already gone is fine.
+func dropSchedule(t *testing.T, eng *engine, tenant model.TenantID, id string) {
+	t.Helper()
+	err := eng.store.Mutate(context.Background(), tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(orchestrationschema.SessionScheduleKind)
+		if err != nil {
+			return err
+		}
+		return repo.Delete(context.Background(), model.ID(id))
+	})
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("remove schedule %s: %v", id, err)
+	}
+}
+
 // call calls a session tool with a session's credential: the HTTP status the tool answers, its
 // body, and the raw answer.
 func (r *agentBoundRig) call(h *sessionMCPHandler, bearer, name string, args any) (int, map[string]any, string) {
@@ -244,6 +287,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 	r := newAgentBoundRig(t)
 	parent := r.launch("default")
 	pb := r.bearer(parent)
+	approve := map[string]any{"decision": "approve"}
 
 	t.Run("delegate and launch: a parent whose stored mode is none of the product's starts read only at most", func(t *testing.T) {
 		r := r.in(t)
@@ -333,7 +377,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 		target := r.launch("acceptEdits")
 		r.stop(target)
 		for _, mode := range []string{"auto", "restart"} {
-			if status, _, raw := r.call(r.h, pb, "olivares_session_send", map[string]any{"run_ref": target, "text": "go on", "mode": mode}); status != http.StatusForbidden || !strings.Contains(raw, "wider than it ran") {
+			if _, status, _, raw := r.asked(pb, "olivares_session_send", map[string]any{"run_ref": target, "text": "go on", "mode": mode}, approve); status != http.StatusForbidden || !strings.Contains(raw, "wider than it ran") {
 				t.Fatalf("a plan session's send %s to a stopped acceptEdits one = %d %s; want 403", mode, status, raw)
 			}
 			if state := r.run(target)["state"]; state != "stopped" {
@@ -343,7 +387,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 		r.setRun(parent, model.Record{"permission_mode": "acceptEdits"})
 		narrower := r.launch("default")
 		r.stop(narrower)
-		status, body, raw := r.call(r.h, pb, "olivares_session_send", map[string]any{"run_ref": narrower, "text": "go on", "mode": "auto"})
+		_, status, body, raw := r.asked(pb, "olivares_session_send", map[string]any{"run_ref": narrower, "text": "go on", "mode": "auto"}, approve)
 		resume, _ := body["resume"].(map[string]any)
 		if status != http.StatusOK || resume["http_status"] != float64(http.StatusOK) || r.run(narrower)["state"] == "stopped" {
 			t.Fatalf("an acceptEdits session's send to a stopped default one = %d %s; want it resumed", status, raw)
@@ -365,7 +409,9 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"` + model.NewID().String() + `"}`))
 		}
 		for _, mode := range []string{"auto", "restart"} {
-			_, body, raw := r.call(&peer, pb, "olivares_peer_send", map[string]any{"to_sid": sid, "title": "Review", "brief_md": "please review", "idempotency_key": "k-" + mode, "mode": mode})
+			at := *r
+			at.h = &peer
+			_, _, body, raw := at.asked(pb, "olivares_peer_send", map[string]any{"to_sid": sid, "title": "Review", "brief_md": "please review", "idempotency_key": "k-" + mode, "mode": mode}, approve)
 			refused, _ := body["delivery_error"].(map[string]any)
 			if refused["http_status"] != float64(http.StatusForbidden) || !strings.Contains(raw, "wider than it ran") || r.run(target)["state"] != "stopped" {
 				t.Fatalf("a plan session's peer send %s to a stopped Full one = %s; want the wake refused 403 and the session stopped", mode, raw)
@@ -406,7 +452,7 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 			t.Fatalf("create a schedule bound to the session = %d %s", status, raw)
 		}
 		bound, _ := created["scheduled_task_id"].(string)
-		defer r.call(r.h, pb, scheduleDeleteTool, map[string]any{"scheduled_task_id": bound})
+		defer dropSchedule(t, r.eng, r.tenant, bound)
 		authz, _ := r.run(own)["authz_workspace_id"].(string)
 		workspace, err := model.ParseID(authz)
 		if err != nil {
@@ -443,7 +489,6 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 			t.Fatalf("the refused pull request wake left the session %v", state)
 		}
 		// Another session runs its schedule once the person approves, and it wakes on its terms still.
-		approve := map[string]any{"decision": "approve"}
 		if _, status, _, raw := r.asked(pb, scheduleRunNowTool, map[string]any{"scheduled_task_id": bound}, approve); status != http.StatusConflict || !strings.Contains(raw, "status 403") {
 			t.Fatalf("the bound schedule's wake of a plan session under a dontAsk template = %d %s; want the resume refused 403", status, raw)
 		}
@@ -502,10 +547,8 @@ func TestEveryAgentPathToASessionHoldsTheBoundOnTheRealEngine(t *testing.T) {
 		if fired != 0 || r.runs() != before {
 			t.Fatalf("a schedule whose session was deleted fired %d and started a session", fired)
 		}
-		_, listed, raw := r.call(r.h, pb, scheduleListTool, map[string]any{"scheduled_task_id": id})
-		items, _ := listed["items"].([]any)
-		if len(items) != 1 || items[0].(map[string]any)["enabled"] != false || items[0].(map[string]any)["pause_reason"] != "run_deleted" {
-			t.Fatalf("the schedule whose session was deleted = %s; want it paused, run_deleted", raw)
+		if left := storedSchedule(t, r.eng, r.tenant, id); left["enabled"] != false || left["pause_reason"] != "run_deleted" {
+			t.Fatalf("the schedule whose session was deleted = %v; want it paused, run_deleted", left)
 		}
 	})
 

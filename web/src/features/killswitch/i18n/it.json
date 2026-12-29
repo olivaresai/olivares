@@ -162,5 +162,9 @@
     "doneBody": "Pacchetto dell'incidente a prova di manomissione {{file}}: cronologia, prova delle due approvazioni, segnalazioni e piano di rollback.",
     "truncated": "Pacchetto di evidenze scaricato, ma è LIMITATO",
     "truncatedBody": "{{file}} è salvato, ma il motore ha limitato la sua cronologia o le segnalazioni. Non è l'incidente completo: leggi i flag di troncamento all'inizio del file prima di trarne conclusioni."
+  },
+  "box": {
+    "more": "Un solo agente, la cronologia e cosa fa un arresto",
+    "startAgain": "Chiedi di ripartire"
   }
 }

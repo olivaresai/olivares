@@ -109,6 +109,13 @@ func statusModule(t *testing.T, script string) (*Module, model.TenantID) {
 	return m, model.TenantID(filepath.Base(home))
 }
 
+func outputWait(t *testing.T, d time.Duration) {
+	t.Helper()
+	previous := toolOutputWait
+	toolOutputWait = d
+	t.Cleanup(func() { toolOutputWait = previous })
+}
+
 func slowAfter(t *testing.T, d time.Duration) {
 	t.Helper()
 	previous := slowStatusRead
@@ -166,12 +173,45 @@ func TestATimedOutStatusReadIsLoggedAsATimeout(t *testing.T) {
 // A tool that exits but leaves a child holding its output is cut off after the wait delay
 // and answers as a deadline does, still checking: the log says timeout too.
 func TestAStatusReadCutOffByTheWaitDelayIsLoggedAsATimeout(t *testing.T) {
+	outputWait(t, 200*time.Millisecond)
 	m, tenant := statusModule(t, "sleep 2 & printf 'OpenAI oauth\\n'")
 	logs := captureLog(t)
 	if installed, usable, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil || !installed || !usable {
 		t.Fatalf("status cut off by the wait delay = %v %v %v, want still checking (installed, never refused, no error)", installed, usable, err)
 	}
 	wantLines(t, logs, "opencode", "timeout", 0, "process", "read")
+}
+
+// A tool that has ended has answered, also when the last of its output arrives a second later, as
+// on a busy server: a login that worked was told as one that did not complete.
+func TestAStatusReadWaitsForTheOutputOfAToolThatHasEnded(t *testing.T) {
+	slowAfter(t, 50*time.Millisecond)
+	m, tenant := statusModule(t, "sleep 1 & printf 'OpenAI oauth\\n'")
+	logs := captureLog(t)
+	if installed, signedIn, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil || !installed || !signedIn {
+		t.Fatalf("status = %v %v %v, want signed in", installed, signedIn, err)
+	}
+	// "ok" is an answer: a read that is still checking would be logged as a timeout.
+	wantLines(t, logs, "opencode", "ok", 1000, "process", "read")
+}
+
+// The time of a read can end while its child is still being built, and the child is then
+// refused for a reason that is not the tool's. The read timed out as any other: it answers
+// still checking, and the log says timeout.
+func TestAStatusReadWhoseTimeEndsBeforeItsChildIsBuiltIsLoggedAsATimeout(t *testing.T) {
+	previous := statusTimeout
+	statusTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { statusTimeout = previous })
+	m, tenant := statusModule(t, "exit 1")
+	m.SetChildCommand(func(ctx context.Context, _, _ []string, _ string, _ ...string) (*exec.Cmd, error) {
+		<-ctx.Done()
+		return nil, errors.New("confine: refused")
+	})
+	logs := captureLog(t)
+	if installed, usable, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil || !installed || !usable {
+		t.Fatalf("status whose time ended before its child was built = %v %v %v, want still checking (installed, never refused, no error)", installed, usable, err)
+	}
+	wantLines(t, logs, "opencode", "timeout", 200, "process", "read")
 }
 
 // A status answer the reader cannot read is neither signed in nor signed out: the read

@@ -23,6 +23,23 @@ var datasetAliases = map[string]string{
 // Every entry names WHY it is not in the dataset; when the dataset adds the
 // model, the row and its reason go.
 var claudeFallback = map[string]modelprovider.ModelPricing{
+	// Newer than the dataset. Read on 2026-12-28 at
+	// platform.claude.com/docs/en/about-claude/pricing.
+	"claude-opus-5-6": {
+		InputPerMTokUSD: 4, OutputPerMTokUSD: 20,
+		CacheWritePerMTokUSD: 5, CacheWrite1hPerMTokUSD: 8, CacheReadPerMTokUSD: 0.20,
+		Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
+	},
+	"claude-sonnet-5-6": {
+		InputPerMTokUSD: 2, OutputPerMTokUSD: 10,
+		CacheWritePerMTokUSD: 2.50, CacheWrite1hPerMTokUSD: 4, CacheReadPerMTokUSD: 0.10,
+		Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
+	},
+	"claude-mythos-5-1": {
+		InputPerMTokUSD: 10, OutputPerMTokUSD: 50,
+		CacheWritePerMTokUSD: 12.50, CacheWrite1hPerMTokUSD: 20, CacheReadPerMTokUSD: 0.25,
+		Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
+	},
 	// Limited availability (Project Glasswing, not generally available), so the
 	// dataset has no row; the published Fable 5 pricing it shares was verified on
 	// the pricing + launch pages 2026-06-09.
@@ -35,7 +52,7 @@ var claudeFallback = map[string]modelprovider.ModelPricing{
 
 // ClaudePricingFor returns declared Claude list pricing for modelID: the
 // embedded dataset first (see For), then the curated fallback for models the
-// dataset lacks. Returns ok=false for unknown models — never guesses a price.
+// dataset lacks, by exact id or dated snapshot of it. Returns ok=false for unknown models — never guesses a price.
 func ClaudePricingFor(modelID string) (modelprovider.ModelPricing, bool) {
 	if p, ok := For(modelprovider.ProviderAnthropic, datasetAliases[modelID]); ok {
 		return p, true
@@ -43,6 +60,5 @@ func ClaudePricingFor(modelID string) (modelprovider.ModelPricing, bool) {
 	if p, ok := For(modelprovider.ProviderAnthropic, modelID); ok {
 		return p, true
 	}
-	p, ok := claudeFallback[modelID]
-	return p, ok
+	return curatedFor(claudeFallback, modelID)
 }

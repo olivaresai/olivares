@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -16,19 +17,15 @@ import (
 // agent that shares it would answer for the other. sc is the organization's scope: another
 // department's agent counts too. Agents that already share one keep it until they are edited.
 func refuseTakenExternalID(ctx context.Context, sc store.Scope, externalID string, self model.ID) error {
-	if externalID == "" {
-		return nil
+	a, ok, err := store.FindUniqueAgentByExternalID(ctx, sc, externalID)
+	if errors.Is(err, store.ErrAmbiguous) {
+		return agentExternalIDTaken{}
 	}
-	agents, _, err := sc.Agents().List(ctx, model.Query{
-		Filters: []model.Filter{{Column: "external_id", Op: model.OpEq, Value: externalID}}, Limit: 2,
-	})
 	if err != nil {
 		return err
 	}
-	for _, a := range agents {
-		if a.ID != self {
-			return agentExternalIDTaken{}
-		}
+	if ok && a.ID != self {
+		return agentExternalIDTaken{}
 	}
 	return nil
 }

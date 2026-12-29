@@ -8,9 +8,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +24,8 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // electedByTest is a store's elector that leads when the test says so.
@@ -96,6 +102,102 @@ func TestAServerSaysThatItsDataDirectoryIsNotTheOneOfTheServerThatLeads(t *testi
 
 	if idle, err := settings.SessionIdleSettings(t.Context()); err != nil || idle.IdleStopMinutes != 6 {
 		t.Errorf("the record lost another setting: session idle is %+v, %v; want 6 minutes", idle, err)
+	}
+}
+
+// A start may restart itself before it serves, once it has stopped the sessions a restore brought back
+// and removed the restore's marker. The person who restored must not read then that the files are gone,
+// and a server whose files are really missing must still say so.
+func TestAStartThatRestartsItselfAfterARestoreDoesNotSayThatFilesAreMissing(t *testing.T) {
+	eng, _ := bootForSettings(t)
+	var said bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&said, nil))
+	start := func(name, dir string, leads bool) *dataDirectoryWatch {
+		t.Helper()
+		w := newDataDirectoryWatch(newProductSettings(eng.store, dir), &electedByTest{eng.store.Leader(), leads}, nil, log)
+		if w == nil {
+			t.Fatal("a server whose store elects compares nothing")
+		}
+		w.server = name
+		return w
+	}
+	look := func(when string, w *dataDirectoryWatch, want api.DataDirectoryNotice, logged string) {
+		t.Helper()
+		said.Reset()
+		if err := w.look(t.Context()); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if got := w.notice(); got != want {
+			t.Errorf("%s: notice %q, want %q", when, got, want)
+		}
+		if (logged == "" && said.Len() != 0) || !strings.Contains(said.String(), logged) {
+			t.Errorf("%s: want %q in the log, which says %q", when, logged, said.String())
+		}
+	}
+	restore := func() (dir, marker string) {
+		t.Helper()
+		dir = t.TempDir()
+		if err := dr.MarkRestoredSessions(dir); err != nil {
+			t.Fatal(err)
+		}
+		return dir, filepath.Join(dir, dr.RestoredSessionsMarker)
+	}
+	const missing = "led before it"
+
+	before := t.TempDir()
+	look("the server that was backed up", start("a", before, true), "", "")
+
+	dir, marker := restore()
+	start("a", dir, true).restoredRunsStopped(t.Context(), marker, log) // and restarts itself before its first look
+	if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the restore's marker is still there: %v", err)
+	}
+	look("the restored server, after it restarted itself", start("a", dir, true), "", "")
+	look("the restored server, started again", start("a", dir, true), "", "")
+	look("a server that stands by on the directory from before", start("b", before, false), api.DataDirectoryApart, "stands by")
+	look("the same server, started again", start("b", before, false), api.DataDirectoryApart, "stands by")
+
+	// Without a restart of its own, the sessions may be stopped before the first look.
+	dir, marker = restore()
+	restored := start("a", dir, true)
+	restored.restoredRunsStopped(t.Context(), marker, log)
+	look("the restored server, without a restart of its own", restored, "", "")
+
+	// The restore excuses one directory, once. No other server's files are here.
+	look("a server that leads with an empty directory", start("b", t.TempDir(), true), api.DataDirectoryApart, missing)
+	restored.leader.(*electedByTest).leads = false
+	look("the restored server, which stands by now", restored, api.DataDirectoryApart, "stands by")
+	restored.leader.(*electedByTest).leads = true
+	look("the restored server, which leads again after another directory", restored, api.DataDirectoryApart, missing)
+
+	// A start that restarts itself before it serves, and restored nothing, says it once it serves.
+	empty := t.TempDir()
+	start("a", empty, true)
+	look("a server without the files, after it restarted itself", start("a", empty, true), api.DataDirectoryApart, missing)
+}
+
+// waitsForDirectory is a sessions module that leads and has not the lock of the data directory yet.
+type waitsForDirectory struct{ why error }
+
+func (w waitsForDirectory) WaitsForDataDirectory() (string, error) { return "", w.why }
+
+// A server that waits for the data directory blames another server only when one holds its lock: while
+// the storage does not answer, or the lock cannot be taken, there may be none.
+func TestAServerThatWaitsForItsDataDirectorySaysForWhat(t *testing.T) {
+	for _, tc := range []struct {
+		why  error
+		want api.DataDirectoryNotice
+	}{
+		{confine.ErrChildTempHeld, api.DataDirectoryInUse},
+		{sessions.ErrStorageSilent, api.DataDirectorySilent},
+		{fs.ErrPermission, api.DataDirectoryUnlocked},
+		{nil, api.DataDirectoryApart},
+	} {
+		w := &dataDirectoryWatch{sessions: waitsForDirectory{tc.why}}
+		w.apart.Store(true) // the wait is what keeps sessions from starting
+		if got := w.notice(); got != tc.want {
+			t.Errorf("a wait because of %v: notice %q, want %q", tc.why, got, tc.want)
+		}
 	}
 }
 
@@ -185,8 +287,13 @@ func TestDoctorAndStatusNameTheDataDirectoryServersShare(t *testing.T) {
 		t.Errorf("a server with another data directory: %t, %+v", ok, c)
 	}
 	c, ok = doctorSharedDataDirectory(t.Context(), answer(statusComponent{Name: "data_directory", Status: "degraded", Reason: "in use"}), o, "")
-	if !ok || c.Status != "warn" || !strings.Contains(c.Remediation, "/data/tool-tmp.lock") {
+	if !ok || c.Status != "warn" || !strings.Contains(c.Remediation, "/data/tool-tmp.lock") || !strings.Contains(c.Remediation, "server that led before") {
 		t.Errorf("a server that waits for the data directory: %t, %+v", ok, c)
+	}
+	silent := statusComponent{Name: "data_directory", Status: "degraded", Reason: "the storage of the data directory does not answer; no session starts here until it does"}
+	c, ok = doctorSharedDataDirectory(t.Context(), answer(silent), o, "")
+	if !ok || c.Status != "warn" || !strings.Contains(c.Remediation, "mount and network of /data") {
+		t.Errorf("a server whose data directory storage does not answer: %t, %+v", ok, c)
 	}
 	c, ok = doctorSharedDataDirectory(t.Context(), answer(statusComponent{Name: "data_directory", Status: statusOutage, Reason: "no lock"}), o, "")
 	if !ok || c.Status != "warn" || strings.Contains(c.Remediation, "delete") || !strings.Contains(c.Remediation, "/data/tool-tmp.lock belongs to") {

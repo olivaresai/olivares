@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -211,9 +212,9 @@ func TestDRRestoreFolderPrecheckUnwritableAndSELinuxRefusal(t *testing.T) {
 		labeledFolders = append([]string(nil), folders...)
 		return true, nil
 	}
-	restoreSELinuxLabels = func(paths []string) (bool, error) {
+	restoreSELinuxLabels = func(_ string, paths []string) (bool, dr.LabelsLeft, error) {
 		relabeledPaths = append([]string(nil), paths...)
-		return true, nil
+		return true, dr.LabelsLeft{}, nil
 	}
 	if out, err := runDR(t, "restore", "--in", f.bundle, "--data-dir", f.dataDir, "--passphrase-file", f.pass,
 		"--folder", "alpha", "--files-root", filesRoot); err != nil {
@@ -224,6 +225,24 @@ func TestDRRestoreFolderPrecheckUnwritableAndSELinuxRefusal(t *testing.T) {
 	}
 	if len(relabeledPaths) != 1 || relabeledPaths[0] != wantDest {
 		t.Fatalf("restoreSELinuxLabels called with %v, want [%s] (must never include dataDir)", relabeledPaths, wantDest)
+	}
+
+	// A --files-root that is a link: the rule and the labels are for the place it leads to.
+	disk, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "files-root")
+	if err := os.Symlink(disk, link); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runDR(t, "restore", "--in", f.bundle, "--data-dir", f.dataDir, "--passphrase-file", f.pass,
+		"--folder", "alpha", "--files-root", link); err != nil {
+		t.Fatalf("root SELinux single-folder restore behind a link: %v\n%s", err, out)
+	}
+	wantReal := filepath.Join(disk, "folder-alpha")
+	if len(labeledFolders) != 1 || labeledFolders[0] != wantReal || len(relabeledPaths) != 1 || relabeledPaths[0] != wantReal {
+		t.Fatalf("behind a link the rule is for %v and the labels for %v, want %s", labeledFolders, relabeledPaths, wantReal)
 	}
 
 	// 3. Unwritable destination parent fails closed with exit 5 and exact sudo install -d command.

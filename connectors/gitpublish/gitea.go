@@ -33,8 +33,9 @@ type Gitea struct {
 }
 
 var (
-	_ Host        = (*Gitea)(nil)
-	_ CommentHost = (*Gitea)(nil)
+	_ Host              = (*Gitea)(nil)
+	_ CommentHost       = (*Gitea)(nil)
+	_ PullRequestLister = (*Gitea)(nil)
 )
 
 // NewGitea validates the binding and returns the adapter.
@@ -66,6 +67,9 @@ func (g *Gitea) Mint(ctx context.Context, _ Effect) (Token, error) {
 		return Token{}, &he
 	}
 	if c.status != http.StatusOK {
+		if he := rateLimited(c.status, c.header); he != nil {
+			return Token{}, he
+		}
 		kind := ErrHostUnavailable
 		if c.status >= 400 && c.status < 500 {
 			kind = ErrCredentialRefused

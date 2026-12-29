@@ -45,6 +45,7 @@
     "about": "About",
     "sections": "Settings sections",
     "signing": "Report signing",
+    "consoleAppearance": "Console appearance",
     "tracing": "Tracing",
     "sessionIdle": "Session memory",
     "updates": "Updates",
@@ -65,7 +66,14 @@
       "editor": "Code editor"
     },
     "theme": "Theme",
-    "themeHint": "Follows the system unless you choose light, dark or black.",
+    "themeHint": "System follows your device; light, dark and black stay as they are.",
+    "font": "Font",
+    "fontHint": "Changes the typeface across the console. Code and the terminal keep theirs.",
+    "fonts": {
+      "default": "Default",
+      "system": "System",
+      "mono": "Monospace"
+    },
     "fontSize": "Font size",
     "fontSizeHint": "Makes text and interface elements larger across the console.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "While the tool works",
     "sendWhileRunningHint": "What the send key does while a turn is running. When Enter sends, Ctrl+Enter does the other.",
     "sendQueue": "Queue it",
-    "sendSteer": "Steer the turn"
+    "sendSteer": "Steer the turn",
+    "cockpitFirst": "Open the Cockpit first",
+    "cockpitFirstHint": "When you sign in, the Cockpit opens in place of your start page.",
+    "sessionShape": "Show sessions as",
+    "sessionShapeHint": "How the Cockpit draws your sessions.",
+    "sessionShapes": {
+      "cards": "Cards",
+      "rows": "Rows",
+      "terminals": "Terminals",
+      "conversations": "Conversations"
+    }
   },
   "sessionNotifications": {
     "title": "Session notifications",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: keys not changed.",
     "browserKeeps": "The browser keeps {{keys}}: the console never receives it. Press other keys.",
-    "resetLabel": "Reset the keys of {{command}}",
     "resetAll": "Reset all keys",
     "resetDone": "{{command}}: default keys again.",
     "allReset": "Every row has its default keys again."
@@ -217,7 +234,7 @@
         "license": "Package notices"
       },
       "fonts": {
-        "name": "Adwaita Sans and Adwaita Mono",
+        "name": "Inter, Space Grotesk and JetBrains Mono",
         "what": "The typefaces of the console.",
         "license": "SIL OFL 1.1"
       },
@@ -257,6 +274,7 @@
     "apply_other": "Apply {{count}} changes",
     "applied": "Module selection saved.",
     "appliedNow": "Applied. No session was stopped.",
+    "appliedInPart": "Applied. What is marked “Needs restart” applies the next time the engine starts; no running session was stopped.",
     "appliesNow": "Applies now",
     "appliesAtNextStart": "Applies at the next start",
     "savedForNextStart": "Saved. It applies the next time the engine starts; no running session was stopped.",
@@ -490,7 +508,10 @@
     "hint": "Use 0 to turn off, or 6–10080 minutes. The idle window begins after five minutes without output. Sessions with approvals, running children or peers, or a newer message stay running.",
     "saved": "Session memory setting saved.",
     "group": "Idle stop",
-    "stop": "Stop idle sessions"
+    "stop": "Stop idle sessions",
+    "wake": "Wake when someone writes",
+    "wakeHint": "A message to a stopped session starts it again in the same folder, and it goes on with its conversation. If that start needs approval, the message waits for it.",
+    "wakeAlways": "Always"
   },
   "updates": {
     "releaseVersion": "{{version}} is available",
@@ -593,7 +614,6 @@
     "worktreeHint": "Each session gets a worktree of its own in a registered folder, so two sessions do not edit the same files.",
     "automatic": "Automatic",
     "unavailable": "No longer available",
-    "reset": "Reset {{name}}",
     "readFailed": "Could not read your choices. Try again by reopening this page.",
     "fallback": "A saved default is no longer available. Using the first usable choice.",
     "scope": "Your defaults for New session. Saved for your account on this server."
@@ -642,5 +662,6 @@
     "delete": "Delete…",
     "deleteNamed": "Delete {{name}}",
     "more": "Show more"
-  }
+  },
+  "notSaved": "Not saved. Try again."
 }

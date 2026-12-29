@@ -50,6 +50,32 @@ describe('PermissionMatrix', () => {
     expect(screen.getByLabelText('compliance:risk:admin')).toBeInTheDocument()
   })
 
+  // A permission whose id says too little is named, and its id stays: policy and the audit
+  // record write the id.
+  it('names the permission to keep your own provider keys, beside its id', () => {
+    render(
+      <PermissionMatrix
+        catalog={{
+          ...catalog,
+          kinds: [...catalog.kinds, 'sessions:own-vendor-key'],
+          permissions: [
+            ...catalog.permissions,
+            'sessions:own-vendor-key:write',
+          ],
+        }}
+        value={[]}
+        onChange={vi.fn()}
+      />,
+    )
+    const row = screen
+      .getByText('Own API keys for known providers')
+      .closest('tr')!
+    expect(row).toHaveTextContent('sessions:own-vendor-key')
+    expect(
+      screen.getByLabelText('sessions:own-vendor-key:write'),
+    ).toBeInTheDocument()
+  })
+
   it('toggles a module permission through onChange', async () => {
     const onChange = vi.fn()
     render(

@@ -566,6 +566,22 @@ export function SessionPush({
         </p>
       ) : !pushed ? (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          {/* What Push does, before it is pressed; a detached HEAD has no branch to send. */}
+          {branch ? (
+            <p
+              data-testid="push-does"
+              className="basis-full text-caption text-text-2"
+            >
+              <Trans
+                t={t}
+                i18nKey="git.pushDoes"
+                values={{ remote, commit: head.commit.slice(0, 7) }}
+                components={{
+                  branch: <PathText value={pushBranch} copy={false} />,
+                }}
+              />
+            </p>
+          ) : null}
           <DisabledReason
             mode="native"
             disabled={!!pushReason}
@@ -657,6 +673,18 @@ export function SessionPush({
                 {t('gitpublish:fields.draft')}
               </Label>
             </div>
+            {/* What opening it does, before it is pressed: nothing is merged by it. */}
+            <p data-testid="pull-does" className="text-caption text-text-2">
+              <Trans
+                t={t}
+                i18nKey="git.pullDoes"
+                values={{ remote }}
+                components={{
+                  branch: <PathText value={pushBranch} copy={false} />,
+                  base: <PathText value={pullBase} copy={false} />,
+                }}
+              />
+            </p>
             <DisabledReason
               mode="native"
               disabled={!!pullReason}

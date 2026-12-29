@@ -407,8 +407,14 @@ func TestRestoreSingleFolderAtomicRejectsTraversalAndEscapingSymlinks(t *testing
 			seamWrite(t, filepath.Join(dest, "live.txt"), "safe live\n", 0o600)
 			tree, work := sealCraftedTar(t, c, "docs", dest, tc.write)
 
-			if _, err := RestoreSingleFolderAtomic(c, work, TreeTarget{Tree: tree, Dest: dest}, "20261215-102000"); err == nil {
+			_, err := RestoreSingleFolderAtomic(c, work, TreeTarget{Tree: tree, Dest: dest}, "20261215-102000")
+			if err == nil {
 				t.Fatalf("%s: malicious archive unexpectedly succeeded", tc.label)
+			}
+			// A project with a Python virtual environment holds an absolute link: whoever is
+			// refused its folder is told how to get the files.
+			if strings.Contains(tc.label, "symlink") && !strings.Contains(err.Error(), "olivares dr restore-folder") {
+				t.Fatalf("%s: the refusal names no way to the files: %v", tc.label, err)
 			}
 			if got, _ := os.ReadFile(filepath.Join(dest, "live.txt")); string(got) != "safe live\n" {
 				t.Fatalf("%s: live dest altered: %q", tc.label, got)

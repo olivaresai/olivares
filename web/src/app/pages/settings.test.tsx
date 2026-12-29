@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from 'i18next'
 import { LANGUAGE_CODES } from '@/lib/i18n'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
@@ -55,8 +57,20 @@ import { fakeRouter } from '@/test/fake-router'
 import { SettingsSectionNavigation } from '@/components/layout/settings-section-navigation'
 
 // Setup is a room with its own tests; here it only has to open INSIDE Settings.
+// What a person keeps of their own has its own tests; here, who is shown which.
+vi.mock('@/features/home/your-accounts', () => ({
+  YourAccounts: () => <section aria-label="Your accounts" />,
+}))
+vi.mock('@/features/providers/my-vendor-keys', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  MyVendorKeys: () => <section aria-label="Your vendor keys" />,
+}))
 vi.mock('@/features/onboarding/index', () => ({
-  OnboardingView: () => <section aria-label="Setup wizard" />,
+  OnboardingView: () => (
+    <section aria-label="Setup wizard">
+      <input aria-label="Setup note" />
+    </section>
+  ),
 }))
 // Whether setup is done has its own tests (features/first-hour/setup-progress.test.ts).
 const setup = vi.hoisted(() => ({ done: false }))
@@ -162,12 +176,18 @@ beforeEach(async () => {
   useThemeStore.setState({
     theme: fresh,
     resolved: resolveDark(fresh) ? 'dark' : 'light',
+    defaultTheme: 'system',
   })
   usePreferencesStore.setState({
     density: 'comfortable',
+    densityChosen: false,
+    defaultDensity: 'comfortable',
     reduceMotion: false,
+    font: 'default',
     fontSize: 'default',
     moreContrast: false,
+    openCockpitFirst: false,
+    showSessionsAs: 'cards',
   })
   setup.done = false
   useClientSettings.setState({
@@ -180,6 +200,12 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   localStorage.removeItem('olivares.lang')
 })
+
+/** One choice of a named row: Theme and Font both have a «System». */
+const choiceOf = (group: string, name: string) =>
+  within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', {
+    name,
+  })
 
 describe('Settings', () => {
   it('opens the shared license status and actions as Settings › Edition, with the Settings list beside it', async () => {
@@ -667,7 +693,7 @@ describe('Settings', () => {
     await user.click(screen.getByRole('button', { name: 'Keyboard' }))
     await user.click(
       screen.getByRole('button', {
-        name: 'Reset the keys of Open the command palette',
+        name: 'Changed · reset: Open the command palette',
       }),
     )
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -679,7 +705,7 @@ describe('Settings', () => {
     })
     await user.click(
       screen.getByRole('button', {
-        name: 'Reset the keys of Show these shortcuts',
+        name: 'Changed · reset: Show these shortcuts',
       }),
     )
     expect(useClientSettings.getState().keyOverrides).toStrictEqual({
@@ -751,7 +777,7 @@ describe('Settings', () => {
     render(<SettingsPage />)
 
     async function chooseTheme(code: Theme, label: string, witness?: string) {
-      await user.click(screen.getByRole('radio', { name: label }))
+      await user.click(choiceOf('Theme', label))
       expect(useThemeStore.getState().theme, witness).toBe(code)
       expect(localStorage.getItem('olivares.theme')).toBe(code)
       expect(document.documentElement.classList.contains('dark')).toBe(
@@ -908,28 +934,59 @@ describe('Settings', () => {
     expect(useThemeStore.getState().theme).toBe('dark')
     await user.keyboard('{Home}')
     expect(useThemeStore.getState().theme).toBe('system')
-    expect(screen.getByRole('radio', { name: 'System' })).toHaveFocus()
+    expect(choiceOf('Theme', 'System')).toHaveFocus()
   })
 
   it('treats System as the theme default: no marker, and reset returns to it', async () => {
     const user = userEvent.setup()
     render(<SettingsPage />)
-    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
+    expect(choiceOf('Theme', 'System')).toBeChecked()
     expect(
       screen.queryByRole('button', { name: /Changed · reset/ }),
     ).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        'Follows the system unless you choose light, dark or black.',
+        'System follows your device; light, dark and black stay as they are.',
       ),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: 'Dark' }))
     await user.click(screen.getByRole('button', { name: /Changed · reset/ }))
     expect(useThemeStore.getState().theme).toBe('system')
-    expect(localStorage.getItem('olivares.theme')).toBe('system')
+    // No choice of their own is left behind: a default that changes later reaches them.
+    expect(localStorage.getItem('olivares.theme')).toBeNull()
     expect(
       screen.queryByRole('button', { name: /Changed · reset/ }),
     ).not.toBeInTheDocument()
+  })
+
+  it('goes back to the defaults of the server, where it has its own', async () => {
+    useThemeStore.getState().setDefaultTheme('black')
+    usePreferencesStore.getState().setDefaultDensity('compact')
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+    expect(choiceOf('Theme', 'Black')).toBeChecked()
+    expect(choiceOf('Density', 'Compact')).toBeChecked()
+    expect(
+      screen.queryByRole('button', { name: /Changed · reset/ }),
+    ).not.toBeInTheDocument()
+    await user.click(choiceOf('Theme', 'Light'))
+    await user.click(choiceOf('Density', 'Comfortable'))
+    const markers = screen.getAllByRole('button', { name: /Changed · reset/ })
+    expect(markers).toHaveLength(2)
+    await user.click(markers[0]!)
+    expect(useThemeStore.getState().theme).toBe('black')
+    await user.click(
+      screen.getByRole('button', { name: 'Restore all defaults' }),
+    )
+    await user.click(
+      within(
+        await screen.findByRole('dialog', { name: 'Restore all defaults?' }),
+      ).getByRole('button', { name: 'Restore all defaults' }),
+    )
+    expect(choiceOf('Theme', 'Black')).toBeChecked()
+    expect(choiceOf('Density', 'Compact')).toBeChecked()
+    expect(localStorage.getItem('olivares.theme')).toBeNull()
+    expect(usePreferencesStore.getState().densityChosen).toBe(false)
   })
 
   it('lets the person choose the send key and what it does while the tool works', async () => {
@@ -1029,6 +1086,39 @@ describe('Settings', () => {
     expect(document.documentElement.hasAttribute('data-contrast')).toBe(false)
   })
 
+  it('changes the font at once, keeps it over a reload, and restores it', async () => {
+    const user = userEvent.setup()
+    const first = render(<SettingsPage />)
+    const font = (name: string) => choiceOf('Font', name)
+    expect(font('Default')).toBeChecked()
+    await user.click(font('System'))
+    expect(document.documentElement.dataset.font).toBe('system')
+    await user.click(font('Monospace'))
+    expect(document.documentElement.dataset.font).toBe('mono')
+    first.unmount()
+
+    // A reload: the store and the document start from nothing and read the person's row.
+    const saved = preferenceStorage.getItem('olivares.prefs')!
+    usePreferencesStore.setState({ font: 'default' })
+    document.documentElement.removeAttribute('data-font')
+    preferenceStorage.setItem('olivares.prefs', saved)
+    await usePreferencesStore.persist.rehydrate()
+    render(<SettingsPage />)
+    expect(font('Monospace')).toBeChecked()
+    expect(document.documentElement.dataset.font).toBe('mono')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Restore all defaults' }),
+    )
+    await user.click(
+      within(
+        await screen.findByRole('dialog', { name: 'Restore all defaults?' }),
+      ).getByRole('button', { name: 'Restore all defaults' }),
+    )
+    expect(font('Default')).toBeChecked()
+    expect(document.documentElement.dataset.font).toBe('default')
+  })
+
   it('finds font size and contrast from the settings search', async () => {
     fakeRouter.reset('/settings?q=contrast')
     render(<SettingsPage />)
@@ -1038,6 +1128,71 @@ describe('Settings', () => {
     expect(
       screen.queryByRole('radiogroup', { name: 'Density' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('finds a setting by its name wherever it is, in the group of its section', async () => {
+    fakeRouter.reset('/settings?q=sample ratio')
+    const view = render(<SettingsPage />)
+    const found = screen.getByRole('region', { name: 'System administration' })
+    expect(
+      within(found).getByRole('link', { name: 'Tracing' }),
+    ).toHaveAttribute('href', '/settings?section=tracing')
+    expect(within(found).getByText('Sample ratio (0–1)')).toBeVisible()
+    view.unmount()
+
+    // A word that names General and none of its rows still leads there.
+    fakeRouter.reset('/settings?q=appearance')
+    const general = render(<SettingsPage />)
+    expect(screen.getByRole('link', { name: 'General' })).toHaveAttribute(
+      'href',
+      '/settings?section=general',
+    )
+    general.unmount()
+
+    fakeRouter.reset('/settings?q=no such setting')
+    render(<SettingsPage />)
+    expect(screen.getByText('No setting matches.')).toBeVisible()
+  })
+
+  it('finds no administrator section for a person who is not one', () => {
+    auth.isSuperadmin = false
+    fakeRouter.reset('/settings?q=sample ratio')
+    render(<SettingsPage />)
+    expect(screen.queryByRole('link', { name: 'Tracing' })).toBeNull()
+    expect(screen.getByText('No setting matches.')).toBeVisible()
+  })
+
+  it('draws each theme sample with the values of the tokens', () => {
+    const css = readFileSync(
+      join(process.cwd(), 'src/styles/tokens.css'),
+      'utf8',
+    )
+    // As the browser writes a color back, so a hex and an rgb() compare.
+    const painted = (color: string) => {
+      const probe = document.createElement('span')
+      probe.style.background = color
+      return probe.style.background
+    }
+    render(<SettingsPage />)
+    for (const [theme, block] of [
+      ['light', ':root'],
+      ['dark', '.dark'],
+      ['black', '.dark.black'],
+    ] as const) {
+      const at = css.indexOf(`\n${block} {`)
+      const rule = css.slice(at, css.indexOf('\n}', at))
+      const preview = document.getElementById(`theme-${theme}`)!
+      const sample = Array.from(
+        preview.querySelectorAll<HTMLElement>('[style]'),
+        (part) => part.style.background,
+      )
+      for (const token of ['frame', 'canvas', 'surface'])
+        expect(sample, `${theme}: ${token}`).toContain(
+          painted(new RegExp(`--${token}: ([^;]+);`).exec(rule)![1]!),
+        )
+      // The accent is the token itself, so a sample has the one the console has.
+      expect(preview.querySelectorAll('.bg-accent')).toHaveLength(1)
+    }
   })
 
   it('chooses the editor that file links open, and resets to VS Code', async () => {
@@ -1379,8 +1534,8 @@ describe('Settings', () => {
       ],
       [
         'SIL OFL 1.1',
-        'SIL OFL 1.1, for Adwaita Sans and Adwaita Mono',
-        '/licenses/fonts/AdwaitaFonts-OFL.txt',
+        'SIL OFL 1.1, for Inter, Space Grotesk and JetBrains Mono',
+        '/licenses/fonts/OFL.txt',
       ],
       [
         'Apache 2.0',
@@ -1531,6 +1686,25 @@ describe('Settings', () => {
     ).toBeVisible()
   })
 
+  it('keeps what was typed in the open section while a search is over it', async () => {
+    fakeRouter.reset('/settings' + '?section=setup')
+    const view = render(<SettingsPage />)
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Setup note' }), 'Draft')
+    fakeRouter.reset('/settings' + '?section=setup&q=theme')
+    view.rerender(<SettingsPage />)
+    expect(
+      await screen.findByRole('radiogroup', { name: 'Theme' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Setup note' })).toBeNull()
+    fakeRouter.reset('/settings' + '?section=setup')
+    view.rerender(<SettingsPage />)
+    expect(
+      await screen.findByRole('textbox', { name: 'Setup note' }),
+    ).toHaveValue('Draft')
+  })
+
   it('offers as a start page only pages this installation runs', async () => {
     const user = userEvent.setup()
     const startPages = async () => {
@@ -1555,6 +1729,77 @@ describe('Settings', () => {
     render(<SettingsPage />)
     expect(await startPages()).not.toContain('Deployment')
   })
+})
+
+// The Cockpit is Engineer's: the two rows about it are drawn where the edition has it, so a
+// Community server, and a tree without its folder, says nothing of it.
+describe('Settings > the Cockpit', () => {
+  const engineer = () => {
+    server.edition = 'enterprise'
+    server.licensedEdition = 'engineer'
+    server.license = { status: 'valid', licensee: '' }
+  }
+  afterEach(() => {
+    server.edition = 'community'
+  })
+
+  it('has no row on a server without it', () => {
+    render(<SettingsPage />)
+    expect(
+      screen.queryByRole('switch', { name: 'Open the Cockpit first' }),
+    ).toBeNull()
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Show sessions as' }),
+    ).toBeNull()
+  })
+
+  it.runIf(HOLDS_EDITION_FOLDERS)(
+    'opens first as the start page, whichever of the two rows says so',
+    async () => {
+      engineer()
+      const user = userEvent.setup()
+      render(<SettingsPage />)
+      const appearance = screen.getByRole('region', { name: 'Appearance' })
+      const first = within(appearance).getByRole('switch', {
+        name: 'Open the Cockpit first',
+      })
+      const start = screen.getByRole('combobox', { name: 'Start page' })
+      expect(first).not.toBeChecked()
+      await user.click(first)
+      expect(first).toBeChecked()
+      expect(start).toHaveTextContent('Cockpit')
+      expect(useClientSettings.getState().startPage).toBe('sessionsInWork')
+      expect(usePreferencesStore.getState().openCockpitFirst).toBe(true)
+
+      await user.click(start)
+      await user.click(await screen.findByRole('option', { name: 'Overview' }))
+      expect(first).not.toBeChecked()
+      expect(usePreferencesStore.getState().openCockpitFirst).toBe(false)
+    },
+  )
+
+  it.runIf(HOLDS_EDITION_FOLDERS)(
+    'draws the sessions as cards, rows or terminals, and restores cards',
+    async () => {
+      engineer()
+      const user = userEvent.setup()
+      render(<SettingsPage />)
+      const shapes = screen.getByRole('radiogroup', {
+        name: 'Show sessions as',
+      })
+      await user.click(within(shapes).getByRole('radio', { name: 'Terminals' }))
+      expect(usePreferencesStore.getState().showSessionsAs).toBe('terminals')
+      await user.click(
+        screen.getByRole('button', { name: 'Restore all defaults' }),
+      )
+      await user.click(
+        within(
+          await screen.findByRole('dialog', { name: 'Restore all defaults?' }),
+        ).getByRole('button', { name: 'Restore all defaults' }),
+      )
+      expect(usePreferencesStore.getState().showSessionsAs).toBe('cards')
+    },
+  )
 })
 
 const badgeFixture = vi.hoisted(() => ({ edition: null as string | null }))
@@ -1594,10 +1839,13 @@ describe('Settings > section list', () => {
   )
   // A section an edition folder fills (Report signing is Reporting's, Business) is
   // listed where the tree holds that folder: the Community export withholds Business-only
-  // slots while keeping Community slots such as Dictation.
+  // slots while keeping Community slots such as Dictation. Only the licensed build has the
+  // console's appearance, whose folder is in its overlay.
   const offered = own.filter(
     (s) =>
-      HOLDS_EDITION_FOLDERS || !('slot' in s) || Boolean(EDITION_SLOTS[s.slot]),
+      !('slot' in s) ||
+      Boolean(EDITION_SLOTS[s.slot]) ||
+      (HOLDS_EDITION_FOLDERS && s.id !== 'consoleAppearance'),
   )
 
   it.each(offered.map((s) => s.id))('lists %s for an administrator', (id) => {
@@ -1615,6 +1863,37 @@ describe('Settings > section list', () => {
       else expect(row).toBeVisible()
     },
   )
+
+  // A person confined to one department keeps vendor keys of their own and no account.
+  it.each([true, false])(
+    'shows the vendor keys in My accounts, and the accounts only to whoever may make one (%s)',
+    (makes) => {
+      auth.isSuperadmin = false
+      if (!makes) auth.denied.add('sessions:own-account:write')
+      fakeRouter.reset('/settings' + '?section=accounts')
+      render(<SettingsPage />)
+      expect(
+        screen.getByRole('heading', { level: 1, name: label('accounts') }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('region', { name: 'Your vendor keys' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryAllByRole('region', { name: 'Your accounts' }),
+      ).toHaveLength(makes ? 1 : 0)
+    },
+  )
+
+  // The list draws its three groups by itself; the search groups by the section's own word.
+  it('lists every section under the group it names', () => {
+    render(<SettingsPage />)
+    for (const { id, group } of offered) {
+      const row = screen.getByRole('button', { name: label(id) })
+      expect(row.closest('section'), id).toHaveTextContent(
+        i18n.t(`groups.${group}`, { ns: 'settings' }),
+      )
+    }
+  })
 
   it('opens Session idle by its row, under the section title', async () => {
     const user = userEvent.setup()

@@ -26,13 +26,13 @@ export function ComposerField({
   fieldRef: RefObject<HTMLTextAreaElement | null>
 } & Omit<ComponentProps<'textarea'>, 'value' | 'ref'>) {
   const text = useOfWords(words, allOf)
-  // The field grows with its text from 2 to 8 rows, then scrolls.
+  // The field grows with its text from its own rows to 8, then scrolls.
   useLayoutEffect(() => {
     const el = fieldRef.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_PX)}px`
-  }, [fieldRef, text])
+  }, [fieldRef, text, field.rows])
   return <textarea {...field} ref={fieldRef} value={text} />
 }
 

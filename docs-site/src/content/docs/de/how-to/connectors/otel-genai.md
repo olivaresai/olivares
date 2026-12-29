@@ -1,10 +1,8 @@
 ---
 title: "OpenTelemetry GenAI (jeder instrumentierte Agent)"
 description: >-
-  Speisen Sie die Access Map und FinOps aus JEDEM OTel-instrumentierten Agenten —
-  LangChain, LangGraph, CrewAI, AutoGen, Google ADK und vergleichbare — über das
-  herstellerneutrale gen_ai.*-Ingest-Profil: opt-in, fixiert auf semconv v1.41.1,
-  und normalisiert die drei GenAI-Dialekte, die in realen Flotten koexistieren.
+  OpenTelemetry GenAI für Claude Code und andere Agenten: gen_ai.* per OTLP an
+  Zugriffskarte und FinOps senden (opt-in, semconv v1.41.1).
 sidebar:
   order: 4
 ---
@@ -14,8 +12,8 @@ einzige kooperative Agent, den Sie betreiben. Derselbe Connector, der die
 Telemetrie von Claude Code empfängt (`kind: claude`), führt ein
 **opt-in, herstellerneutrales OpenTelemetry-GenAI-Profil**: Richten Sie einen
 beliebigen OTel-instrumentierten Agenten oder ein Framework auf denselben
-OTLP-Receiver, und seine `gen_ai.*`-Telemetrie speist die Access-Map- (Olivares AI Engineer) und
-Kosten-Pipeline — LangChain, LangGraph, CrewAI, AutoGen, Google ADK und alles
+OTLP-Receiver, und seine `gen_ai.*`-Telemetrie speist die Zugriffskarte (Olivares AI Engineer) und
+die Kosten-Pipeline — LangChain, LangGraph, CrewAI, AutoGen, Google ADK und alles
 andere, das die semantischen GenAI-Konventionen über Spans oder Log-Events
 emittiert.
 
@@ -92,13 +90,13 @@ Kernel-Backstops, nicht eines öffentlichen OTLP-Ports.
 
 ## Was Sie in der Konsole sehen
 
-Instrumentierte Sessions erscheinen unter **Sessions** als Live-Aktivität,
+Instrumentierte Sessions erscheinen unter **Sitzungen** als Live-Aktivität,
 dem emittierenden Agenten zugeordnet; ihre Modellaufrufe speisen
-**Budgets**; MCP- und Tool-Spans tragen Kanten zur **Access Map** (Olivares AI Engineer) bei
+**Budgets**; MCP- und Tool-Spans tragen Kanten zur **Zugriffskarte** (Olivares AI Engineer) bei
 wie jede kooperative Quelle:
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Die Sessions-Ansicht zeigt Live-Aktivität von Agenten-Sessions aus kooperativer Telemetrie." />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Die Sessions-Ansicht zeigt Live-Aktivität von Agenten-Sessions aus kooperativer Telemetrie." />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Die Tabelle der Sitzungen: Zustand, Modell, Tokens und Kosten jeder Sitzung." />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Die Tabelle der Sitzungen: Zustand, Modell, Tokens und Kosten jeder Sitzung." />
 
 ## Ehrliche Grenzen
 

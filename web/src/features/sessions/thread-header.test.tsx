@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE THREAD HEADER IS ONE 48 px BAR, A WINDOW TITLE: the name over one quiet line of its
-// facts (folder, branch, tool, model); on the right the state in words, the cost, Interrupt
-// (only while a turn runs), Stop, Context and a `⋯` menu. The badges and the working
-// folder's path are the Context pane's.
+// THE THREAD HEADER IS A WINDOW TITLE: the name over one quiet line of its facts (folder,
+// branch, tool, model, account); on the right the state in words, the cost, Details and a `⋯`
+// menu, which holds what acts on the session in words. The page's one session has it in the
+// console's bar; the session's sheet, with no composer, keeps Stop and End session in view.
+// The badges and the working folder's path are the Context pane's.
 import {
   act,
   cleanup,
@@ -288,7 +289,10 @@ describe('thread header — one line', () => {
     const h = header()
     const mark = h.querySelector('[data-slot="session-tool-mark"]')!
     expect(mark).toHaveAttribute('data-driver', 'codex')
-    expect(mark.querySelector('[data-vendor="openai"]')).not.toBeNull()
+    expect(mark.querySelector('[data-vendor="openai"]')).toHaveClass(
+      'size-9.5',
+      'bg-tile',
+    )
     // The mark comes before the title it marks.
     const title = h.querySelector('[data-slot="thread-title"]')!
     expect(follows(mark as HTMLElement, title as HTMLElement)).toBe(true)
@@ -312,11 +316,11 @@ describe('thread header — one line', () => {
     const h = header()
     const state = within(h).getByTestId('rail-row-state')
     expect(state).toHaveTextContent(/^Working/)
-    // On the controls' side: after the name, before Stop.
+    // On the controls' side: after the name, before the menu.
     const name = within(h).getByRole('heading', { level: 2 })
-    const stop = within(h).getByRole('button', { name: 'Stop' })
+    const menu = within(h).getByTestId('narrative-menu')
     expect(follows(name, state)).toBe(true)
-    expect(follows(state, stop)).toBe(true)
+    expect(follows(state, menu)).toBe(true)
     // A narrow pane keeps the dot alone, named by the word.
     expect(state.parentElement!.className.split(/\s+/)).toEqual(
       expect.arrayContaining(['hidden', '@min-[40rem]/thread:inline-flex']),
@@ -395,10 +399,10 @@ describe('thread header — one line', () => {
   })
 
   it.each(['Stop', 'End session'])(
-    'names the %s icon button and shows its name as a tooltip on hover',
+    'names the %s icon button of the sheet and shows its name as a tooltip on hover',
     async (name) => {
       const user = userEvent.setup()
-      renderThread()
+      renderThread(run(), { stacked: true })
       await user.hover(within(header()).getByRole('button', { name }))
       await waitFor(() =>
         expect(
@@ -411,7 +415,7 @@ describe('thread header — one line', () => {
   )
 
   it("shows an icon button's name as a tooltip on keyboard focus", async () => {
-    renderThread()
+    renderThread(run(), { stacked: true })
     act(() => within(header()).getByRole('button', { name: 'Stop' }).focus())
     await waitFor(() =>
       expect(
@@ -423,7 +427,7 @@ describe('thread header — one line', () => {
   })
 
   it('keeps Stop quiet: a ghost icon whose glyph is the danger tone, tinted on hover', () => {
-    renderThread()
+    renderThread(run(), { stacked: true })
     const stop = within(header()).getByRole('button', { name: 'End session' })
     const cls = stop.className.split(/\s+/)
     expect(cls).toContain('text-bad')
@@ -435,7 +439,9 @@ describe('thread header — one line', () => {
 
   it("keeps a disabled Interrupt's reason reachable by keyboard", async () => {
     // A work-bound run without a usable fence: Interrupt is shown, and waits for a refresh.
-    renderThread(run({ work_item_id: 'work-a', work_lease_fence: 0 }))
+    renderThread(run({ work_item_id: 'work-a', work_lease_fence: 0 }), {
+      stacked: true,
+    })
     const button = within(header()).getByRole('button', {
       name: 'Stop',
     })
@@ -450,7 +456,7 @@ describe('thread header — one line', () => {
   })
 
   it('offers Interrupt only while a turn runs', () => {
-    renderThread(run({ state: 'idle' }))
+    renderThread(run({ state: 'idle' }), { stacked: true })
     expect(within(header()).queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(
       within(header()).getByRole('button', { name: 'End session' }),
@@ -462,9 +468,8 @@ describe('thread header — Stop keeps the confirm setting', () => {
   it('asks first when the setting says so, and stops on confirm', async () => {
     const user = userEvent.setup()
     renderThread()
-    await user.click(
-      within(header()).getByRole('button', { name: 'End session' }),
-    )
+    await user.click(screen.getByTestId('narrative-menu'))
+    await user.click(screen.getByRole('menuitem', { name: 'End session' }))
     expect(ops.stop).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog')
     await user.click(
@@ -481,15 +486,121 @@ describe('thread header — Stop keeps the confirm setting', () => {
     const user = userEvent.setup()
     useClientSettings.setState({ confirmStop: false })
     renderThread()
-    await user.click(
-      within(header()).getByRole('button', { name: 'End session' }),
-    )
+    await user.click(screen.getByTestId('narrative-menu'))
+    await user.click(screen.getByRole('menuitem', { name: 'End session' }))
     await waitFor(() =>
       expect(ops.stop).toHaveBeenCalledWith('run-1', undefined, {
         tenant: 'tnt-demo',
       }),
     )
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('thread header — what acts on the session is in the ⋯ menu, in words', () => {
+  const names = () =>
+    screen.getAllByRole('menuitem').map((item) => item.textContent)
+
+  it('leaves no icon of its own for them in the header', () => {
+    renderThread()
+    for (const name of ['Stop', 'End session', 'Resume', 'Move to…'])
+      expect(within(header()).queryByRole('button', { name })).toBeNull()
+  })
+
+  it('leads with End session while the session runs, in the danger tone', async () => {
+    renderThread(run(), { composerId: 'composer' })
+    openMenu()
+    const items = await screen.findAllByRole('menuitem')
+    expect(items[0]).toHaveTextContent('End session')
+    expect(items[0]).toHaveAttribute('data-variant', 'destructive')
+    // The composer stops the turn: the menu does not say it a second time.
+    expect(names()).not.toContain('Stop')
+  })
+
+  it('offers Stop where no composer does', async () => {
+    renderThread()
+    openMenu()
+    act(() => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
+    })
+    await waitFor(() => expect(ops.interrupt).toHaveBeenCalledTimes(1))
+    expect(ops.stop).not.toHaveBeenCalled()
+  })
+
+  it('resumes a stopped session', async () => {
+    renderThread(
+      run({ state: 'stopped', claude_session_id: 'conversation-1' }),
+      { composerId: 'composer' },
+    )
+    openMenu()
+    expect(names()).not.toContain('End session')
+    act(() => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Resume' }))
+    })
+    await waitFor(() =>
+      expect(ops.resume).toHaveBeenCalledWith('run-1', undefined, {
+        tenant: 'tnt-demo',
+      }),
+    )
+  })
+
+  it('gives the keyboard back to the menu when the question is refused', async () => {
+    const user = userEvent.setup()
+    renderThread()
+    await user.click(screen.getByTestId('narrative-menu'))
+    await user.click(screen.getByRole('menuitem', { name: 'End session' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByTestId('narrative-menu')).toHaveFocus()
+    expect(ops.stop).not.toHaveBeenCalled()
+  })
+})
+
+// The page's one session: its header is the console's bar (work-surface.tsx, useThreadInBar).
+describe('thread header — in the bar', () => {
+  it('is no header of its own: the title is a run of the bar, the facts are whole', async () => {
+    accountMarks.set('ppf_codex', { label: 'Research', accent: 'teal' })
+    renderThread(run({ worktree_branch: 'review/calc', effort: 'high' }), {
+      inBar: true,
+    })
+    const h = header()
+    expect(h.tagName).toBe('SPAN')
+    expect(screen.queryByRole('banner')).toBeNull()
+    expect(within(h).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'calc-review',
+    )
+    const facts = h.querySelector('[data-slot="thread-facts"]') as HTMLElement
+    // One line says where and with what; there is no pane to measure, so nothing waits
+    // for a container's width and the phone's second line is not drawn.
+    expect(within(facts).getByTestId('thread-tool')).toHaveTextContent('Codex')
+    expect(within(facts).getByTestId('thread-branch')).toBeInTheDocument()
+    expect(
+      within(facts).getByTestId('thread-tool').parentElement!.className,
+    ).not.toContain('hidden')
+    expect(within(h).queryByTestId('thread-identity-phone')).toBeNull()
+    // The tool's mark leads the name; the facts name the tool and do not draw it again.
+    expect(within(h).getAllByTestId('tool-mark')).toHaveLength(1)
+    expect(within(facts).queryByTestId('tool-mark')).toBeNull()
+    // The account is the last of the facts.
+    const badge = within(h).getByTestId('account-badge')
+    expect(follows(facts, badge)).toBe(true)
+  })
+
+  it('says the state and the cost on the right, whole, before the menu', () => {
+    renderThread(run({ cost_micro_usd: 1_840_000 }), { inBar: true })
+    const controls = document.querySelector(
+      '[data-slot="thread-controls"]',
+    ) as HTMLElement
+    const state = within(controls).getByTestId('rail-row-state')
+    const cost = within(controls).getByTestId('thread-cost')
+    const menu = within(controls).getByTestId('narrative-menu')
+    expect(state).toHaveTextContent(/^Working/)
+    expect(cost).toHaveTextContent('$1.84')
+    expect(state.parentElement!.className).not.toContain('hidden')
+    expect(cost.className).not.toContain('hidden')
+    expect(follows(state, cost)).toBe(true)
+    expect(follows(cost, menu)).toBe(true)
   })
 })
 
@@ -944,9 +1055,8 @@ it('explains an idle-policy stop and resumes with one click', async () => {
     }),
   )
   expect(screen.getByText('Stopped to free memory.')).toBeInTheDocument()
-  await userEvent.click(
-    within(header()).getByRole('button', { name: 'Resume' }),
-  )
+  // The one next step stands beside the sentence.
+  await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
   await waitFor(() =>
     expect(ops.resume).toHaveBeenCalledWith('run-1', undefined, {
       tenant: 'tnt-demo',
@@ -1040,6 +1150,28 @@ describe('thread header — the usage of the session account', () => {
     expect(await within(header()).findByRole('status')).toHaveTextContent(
       /5-hour limit reached, resets /,
     )
+  })
+
+  it('names the window that is nearly used up, and none that has reset since', async () => {
+    const answer = vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
+      items: [account(86, '2030-01-01T10:00:00Z')],
+      has_more: false,
+    })
+    renderThread()
+    expect(
+      await within(header()).findByTestId('thread-near-limit'),
+    ).toHaveTextContent(/86/)
+    expect(header()).not.toHaveTextContent(/Weekly/)
+    cleanup()
+    answer.mockResolvedValue({
+      items: [account(86, '2020-01-01T10:00:00Z')],
+      has_more: false,
+    })
+    answer.mockClear()
+    renderThread()
+    await waitFor(() => expect(answer).toHaveBeenCalled())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.queryByTestId('thread-near-limit')).toBeNull()
   })
 
   it('says nothing for a session whose account reported no usage', async () => {

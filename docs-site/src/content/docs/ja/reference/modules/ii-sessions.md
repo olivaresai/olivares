@@ -14,10 +14,13 @@ Claude Code 状態、そして再構成可能なタイムラインである。�
 永続的なエステートを具現化するのに対し、モジュール II は同じ観測ストリーム上で、セッション
 ごとの**ライブ運用オーバーレイ**を保持し、そのストリームが誠実に運ぶものだけを表示する。
 
-Olivares AI <!-- release -->1.0.6<!-- /release --> は公式プロバイダー CLI も
-[プロバイダープロファイル](/how-to/operate-provider-sessions/) の下で所有する子として
+Olivares AI <!-- release -->1.0.7<!-- /release --> は公式プロバイダー CLI も
+[プロバイダープロファイル](/ja/how-to/operate-provider-sessions/) の下で所有する子として
 **起動**します。その管理経路は同じモジュールです。オーバーレイを置き換えず、同じ
 プロバイダーセッション id を告げる 2 つのホームをマージしません。
+
+<img class="light:sl-hidden" src="/overview/14-agents-lineage-dark.webp" alt="セッションのエージェント：メインエージェント、それが開始したサブエージェント、選択したエージェントの会話。">
+<img class="dark:sl-hidden" src="/overview/14-agents-lineage-light.webp" alt="セッションのエージェント：メインエージェント、それが開始したサブエージェント、選択したエージェントの会話。">
 
 ## それは何か
 
@@ -98,7 +101,7 @@ legacy 行にだけ答えます。
 ドライバーは各ノードの起動時に登録されます。セッション起動時には、エンジンは
 最新の検証済み管理インストール、次に自身の `PATH` 上の CLI を使用します。
 `OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`、`_CODEX_BIN`、`_GROK_BIN`、`_OPENCODE_BIN`
-はこの解決順序を明示的に上書きします（[設定](/reference/configuration/)）。
+はこの解決順序を明示的に上書きします（[設定](/ja/reference/configuration/)）。
 実行ファイルが見つからなければ、起動を拒否します。プロファイルの認証や起動ポリシー
 など、ほかの準備状態チェックも適用されます。オペレータ手順:
 [プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)。

@@ -297,3 +297,29 @@ func replayRecorded(ctx context.Context, log store.AuditLog, erasure string) (bo
 	}
 	return false, err
 }
+
+// TombstoneOpensWith reports whether key opens the subject t seals. A t whose tenant is not a
+// tenant id is an error: no key opens it.
+func TombstoneOpensWith(t ErasureTombstone, key []byte) (bool, error) {
+	tenant, err := model.ParseTenantID(t.Tenant)
+	if err != nil {
+		return false, err
+	}
+	_, _, err = OpenTombstoneSubject(tenant, t, key)
+	return err == nil, nil
+}
+
+// ResealTombstone is t with its subject opened under current and sealed again under next, the
+// two tombstone keys of a rotation. Nothing else of it changes.
+func ResealTombstone(t ErasureTombstone, current, next []byte) (ErasureTombstone, error) {
+	tenant, err := model.ParseTenantID(t.Tenant)
+	if err != nil {
+		return ErasureTombstone{}, err
+	}
+	ref, aliases, err := OpenTombstoneSubject(tenant, t, current)
+	if err != nil {
+		return ErasureTombstone{}, err
+	}
+	t.Subject, err = sealSubjectPayload(tenant, SubjectKey{ID: model.ID(t.KeyID), Kind: t.Kind, Ref: ref, Aliases: aliases, dek: next})
+	return t, err
+}

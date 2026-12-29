@@ -93,6 +93,7 @@ func (s *Server) handleTOTPEnrol(w http.ResponseWriter, r *http.Request, mc Modu
 		s.writeError(w, r, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"secret":        enroll.Secret,
 		"uri":           enroll.URI,
@@ -134,6 +135,7 @@ func (s *Server) handleTOTPActivate(w http.ResponseWriter, r *http.Request, mc M
 		s.writeError(w, r, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 }
 

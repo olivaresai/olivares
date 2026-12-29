@@ -420,16 +420,26 @@ func TestDRFirstPeriodicTickAfterFreshSeedDoesNotRunImmediateBackup(t *testing.T
 		if err != nil || ran {
 			t.Fatalf("Sunday 02:59:30 UTC tick = ran:%v err:%v, want false, nil", ran, err)
 		}
-		bclk.advance(30 * time.Second) // Sunday 03:00:00 UTC hits verify_cron before any backup exists
+		// Sunday 03:00:00 UTC hits verify_cron before any backup was due: there is nothing to
+		// test yet, which is not a failure.
+		bclk.advance(30 * time.Second)
 		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
-		if ran || err == nil || !strings.Contains(err.Error(), "no completed scheduled backup to verify") {
-			t.Fatalf("Sunday 03:00:00 UTC tick = ran:%v err:%v, want false and missing-bundle verify error", ran, err)
+		if ran || err != nil {
+			t.Fatalf("Sunday 03:00:00 UTC tick = ran:%v err:%v, want false, nil", ran, err)
 		}
 		if bundles, err := filepath.Glob(filepath.Join(bdir, "backups", "*.drbundle")); err != nil || len(bundles) != 0 {
 			t.Fatalf("Sunday 03:00:00 UTC wrote unexpected bundles: %v, %v", bundles, err)
 		}
-		if r := bh.do("GET", "/v1/console/dr/schedule", badmin, nil, nil); r.code != http.StatusOK || r.body["last_run"] != nil {
+		if r := bh.do("GET", "/v1/console/dr/schedule", badmin, nil, nil); r.code != http.StatusOK || r.body["last_run"] != nil ||
+			r.body["last_verify"] != nil || r.body["last_verify_status"] != nil || r.body["last_verify_error"] != nil {
 			t.Fatalf("schedule after Sunday 03:00:00 UTC tick = %d %s", r.code, r.raw)
+		}
+		// The first backup, on Monday at 02:00 UTC, brings the restore test with it. The test
+		// uses this server's audit key and reads the ledger, whose entries openDRStore leaves unsigned.
+		bclk.advance(23 * time.Hour)
+		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if !ran || err == nil || !strings.Contains(err.Error(), "event-sig-missing") {
+			t.Fatalf("Monday 02:00:00 UTC tick = ran:%v err:%v, want the backup and its restore test", ran, err)
 		}
 	})
 

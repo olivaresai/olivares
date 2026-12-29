@@ -69,7 +69,8 @@
       "noModel": "Aucun modèle",
       "noModelHint": "Ollama a répondu, mais il n’a encore aucun modèle. Sur l’ordinateur où il s’exécute, téléchargez-en un avec « ollama pull » et le nom du modèle, puis testez la connexion.",
       "refusedHint": "Le point de terminaison a refusé la demande de métadonnées. Vérifiez ses paramètres d’accès.",
-      "unreachableHint": "Le point de terminaison local n’a pas répondu. Vérifiez son adresse et sa disponibilité."
+      "unreachableHint": "Le point de terminaison local n’a pas répondu. Vérifiez son adresse et sa disponibilité.",
+      "unreachableLoopbackHint": "Rien n’a répondu à l’adresse propre de ce serveur. Si ce serveur s’exécute dans Docker, cette adresse est le conteneur lui-même. Ajoutez à nouveau le fournisseur avec l’adresse de réseau privé de l’ordinateur où Ollama s’exécute, par exemple http://192.168.1.20:11434, et vérifiez qu’Ollama y écoute (son réglage OLLAMA_HOST)."
     },
     "models_one": "{{count}} modèle",
     "models_many": "{{count}} modèles",
@@ -110,6 +111,7 @@
     "advanced": "Avancé : point de terminaison personnalisé",
     "missingFields": "Renseignez les champs manquants : {{fields}}.",
     "requiredEndpointHint": "Saisissez le point de terminaison du service : https, ou http simple sur une adresse de bouclage ou de réseau privé.",
+    "localEndpointHint": "127.0.0.1 ne convient que si Ollama s’exécute directement sur ce serveur. Si ce serveur s’exécute dans Docker, ou si Ollama est sur un autre ordinateur, saisissez l’adresse de réseau privé de l’ordinateur où Ollama s’exécute, par exemple http://192.168.1.20:11434.",
     "worksWith": "Fonctionne avec {{tools}}",
     "otherKinds": "Autre (point de terminaison personnalisé)",
     "keyLink": "Obtenir une clé d'API chez {{vendor}}",
@@ -255,5 +257,40 @@
   "signInElsewhere": {
     "text": "Vous préférez vous connecter avec votre abonnement Claude, Antigravity, ChatGPT ou Grok ?",
     "link": "Connectez-vous dans Outils d’IA"
+  },
+  "mine": {
+    "title": "Vos propres clés",
+    "description": "Des clés d’API que seules vos propres sessions utilisent. Le serveur scelle chacune d’elles et ne l’affiche plus jamais.",
+    "none": "Vous n’avez pas encore de clé à vous. Choisissez un fournisseur ci-dessous pour en ajouter une.",
+    "noneBlocked": "Vous n’avez pas de clé à vous.",
+    "forbidden": "Une règle de votre organisation ne vous permet pas d’utiliser vos propres clés d’API. Vous pouvez toujours désactiver ou retirer celles que vous avez.",
+    "rule": "La règle : {{rule}}",
+    "vendors": "Fournisseurs pour lesquels vous pouvez ajouter une clé",
+    "add": "Ajouter une clé",
+    "addFor": "Ajouter une clé pour {{vendor}}",
+    "moreVendors_one": "Afficher {{count}} autre fournisseur",
+    "moreVendors_many": "Afficher {{count}} d’autres fournisseurs",
+    "moreVendors_other": "Afficher {{count}} autres fournisseurs",
+    "fewerVendors": "Afficher moins de fournisseurs",
+    "endpoint": "Un point de terminaison à vous",
+    "endpointHint": "Un service compatible avec l’API d’OpenAI, ou un serveur Ollama, à l’adresse que vous indiquez.",
+    "addEndpoint": "Ajouter un point de terminaison",
+    "added": "Clé ajoutée.",
+    "use": "Utiliser {{name}}",
+    "turnedOn": "Clé activée.",
+    "turnedOff": "Clé désactivée. Aucune session ne démarre avec elle tant que vous ne la réactivez pas.",
+    "replace": "Remplacer la clé",
+    "replaceTitle": "Remplacer la clé de {{name}}",
+    "replaceDescription": "Ce qui s’en sert continue de fonctionner avec la nouvelle clé. Une session déjà en cours garde la clé avec laquelle elle a démarré.",
+    "replaced": "Clé remplacée.",
+    "remove": "Retirer",
+    "removeTitle": "Retirer {{name}}",
+    "removeDescription": "Le serveur détruit sa copie de la clé, et les profils qui s’en servent ne démarrent plus de session. Cette action est irréversible.",
+    "removeAtVendor": "La clé elle-même fonctionne toujours chez {{vendor}} : révoquez-la aussi là-bas.",
+    "removed": "Clé retirée de ce serveur.",
+    "showRemoved_one": "Afficher {{count}} clé révoquée",
+    "showRemoved_many": "Afficher {{count}} de clés révoquées",
+    "showRemoved_other": "Afficher {{count}} clés révoquées",
+    "hideRemoved": "Masquer les clés révoquées"
   }
 }

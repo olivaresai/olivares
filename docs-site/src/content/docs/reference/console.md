@@ -10,8 +10,8 @@ description: >-
 SSO with an OIDC or SAML provider, SCIM, directory roster sources (LDAP, Okta/Entra and agent/workload IdPs) and managed identity lifecycle, which fill the identity inventory, require Olivares AI Business. Reading the identity inventory stays in every edition. The access map and security findings are in Olivares AI Engineer and Olivares AI Business. Olivares AI Community keeps generic source ingestion, the resource catalog, local accounts, roles and bindings, policies and approvals. Olivares AI Community hides the paid console panels and CLI commands; their published API routes return HTTP `501`. Selecting a module does not add its Olivares AI Business implementation.
 :::
 
-This page is the map of the console. It lists **every route the application mounts** (
-not a selection, not the ones somebody remembered to write up) with the permission a
+This page is the map of the console. It lists **every route the application mounts**
+(not a selection, not the ones somebody remembered to write up) with the permission a
 principal needs to enter it and where to read more.
 
 The console has **one navigation: the left sidebar**. It lists **Sessions**, **Files** and

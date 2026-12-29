@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -184,11 +185,14 @@ func snapshotPackageUpgradeWithOptions(ctx context.Context, request, dataDir str
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
+	// Before the new copy, so that the space of an abandoned one is free for it.
+	removeAbandonedSnapshotStages(parent, claudeHookProcessStartedAt)
 	stage, err := os.MkdirTemp(parent, ".snapshot-")
 	if err != nil {
 		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	unlock, _ := tryLockDir(stage) // where nothing can be locked, no other start removes it either
+	defer func() { _ = os.RemoveAll(stage); unlock() }()
 	snapshot := filepath.Join(stage, name)
 	started := time.Now()
 	slog.Info("package upgrade: taking the pre-migration snapshot; migrations wait for it, with no time limit", "path", snapshot)
@@ -252,6 +256,77 @@ func wrapPreUpgradeSnapshotSpaceErr(parent string, err error) error {
 		return fmt.Errorf("no space left on disk while capturing the pre-migration snapshot under %s (no migrations were applied); free space on the data volume (older snapshots under %s may be removed) and restart olivares: %w", parent, parent, err)
 	}
 	return err
+}
+
+// snapshotStageName is the name os.MkdirTemp gives a capture's staging directory, and
+// snapshotStageFiles is all that a capture writes in one: the copy, and what SQLite keeps beside it.
+var snapshotStageName = regexp.MustCompile(`^\.snapshot-[0-9]+$`)
+
+var snapshotStageFiles = map[string]bool{
+	"olivares.db": true, "olivares.db-journal": true, "olivares.db-wal": true, "olivares.db-shm": true,
+	"dump.pgcustom": true,
+}
+
+// removeAbandonedSnapshotStages removes the staging directories a start left when it was killed
+// during its capture: each holds up to a full copy of the store, and nothing else removes them.
+// One that is not certainly such a leftover stays, and the log names it and says why.
+func removeAbandonedSnapshotStages(parent string, processStarted time.Time) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".snapshot-") {
+			continue
+		}
+		stage := filepath.Join(parent, e.Name())
+		if err := removeAbandonedSnapshotStage(stage, processStarted); err != nil {
+			slog.Warn("package upgrade: a snapshot folder stays, because it is not certain that a killed start left it; if nothing uses it, remove it to free its space", "path", stage, "reason", err)
+			continue
+		}
+		slog.Info("package upgrade: removed the unfinished pre-migration snapshot of a start that was killed", "path", stage)
+	}
+}
+
+// removeAbandonedSnapshotStage removes one staging directory, or says why it may not. A capture at
+// work holds the lock of its directory; one of a release that took no lock keeps writing its file.
+func removeAbandonedSnapshotStage(stage string, processStarted time.Time) error {
+	if !snapshotStageName.MatchString(filepath.Base(stage)) {
+		return errors.New("its name is not one that a capture gives")
+	}
+	unlock, locked := tryLockDir(stage)
+	defer unlock()
+	if !locked {
+		return errors.New("another start may be writing it, or its filesystem has no locks")
+	}
+	info, err := os.Lstat(stage)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return err
+	}
+	recent := !info.ModTime().Before(processStarted)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !snapshotStageFiles[e.Name()] {
+			return fmt.Errorf("it holds %q, which no capture writes", e.Name())
+		}
+		if info, err = e.Info(); err != nil {
+			return err
+		}
+		recent = recent || !info.ModTime().Before(processStarted)
+	}
+	if recent {
+		return errors.New("it was written after this start began")
+	}
+	// File by file and not RemoveAll: what is not named above is never removed.
+	for _, e := range entries {
+		if err := os.Remove(filepath.Join(stage, e.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(stage)
 }
 
 func isPreUpgradeSnapshotDir(name string) bool {

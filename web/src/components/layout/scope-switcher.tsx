@@ -33,7 +33,7 @@ function ScopeFace({ name }: { name: string }) {
 }
 
 const FACE_CLASS =
-  'inline-flex h-[34px] w-full min-w-0 shrink items-center gap-2 rounded-ctl px-2 text-caption text-text'
+  'inline-flex h-[34px] w-full min-w-0 shrink items-center gap-2 rounded-ctl px-[9px] text-caption text-text'
 
 export function ScopeSwitcher() {
   const tenant = useTenantChoices()

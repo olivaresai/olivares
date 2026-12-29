@@ -248,7 +248,7 @@ func readACMEToken(cmd *cobra.Command, path string) (string, error) {
 		defer f.Close()
 		r = f
 	}
-	raw, err := io.ReadAll(io.LimitReader(r, 8<<10))
+	raw, err := readTextInput(r, 8<<10)
 	if err != nil {
 		return "", exitcode.New(exitcode.Usage, fmt.Errorf("read the token: %w", err))
 	}

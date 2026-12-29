@@ -171,7 +171,7 @@ vez al lanzar; no una sesión que falla a mitad de un handshake.
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -210,8 +210,7 @@ Esto requiere `sessions:profile:write`; sin ese permiso, elige un perfil
 explícitamente. Siguen aplicándose los rechazos de resolución del perfil y de
 lanzamiento.
 
-Desde la consola, el mismo camino es **Onboarding → Agentes y primera sesión**, o
-**Sesiones → Nueva sesión**.
+Desde la consola, usa **Sesiones → Nueva sesión**.
 
 ## Rotación y revocación
 
@@ -265,7 +264,7 @@ herramienta y no necesita ninguna de las dos variables.
 
 ## Relacionado
 
-- [Proveedores y herramientas](/reference/providers-and-tools/)
+- [Proveedores y herramientas](/es/reference/providers-and-tools/)
 - [Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/)
 - [Tu primera hora](/es/how-to/first-hour/)
 - [Referencia del CLI](/es/reference/cli/)

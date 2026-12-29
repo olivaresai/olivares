@@ -19,6 +19,63 @@ description: "Olivares AI サーバーの検証済み設定サーフェス：ser
 
 **NATS イベント配信:** Core NATS ブリッジと NATS JetStream には Olivares AI Business Identity & Scale が必要です。Olivares AI Community はプロセス内でイベントを配信します。
 
+## 保存されるトレース設定
+
+システム管理者は、**設定 → トレース** または `olivares config tracing get` と `olivares config tracing set` で、
+同じデプロイの設定を管理できます。例:
+
+```sh
+olivares config tracing set --endpoint https://collector.example:4318 --protocol http/protobuf --enabled
+olivares config tracing set --enabled=false
+```
+
+変更はセッションを再起動せずに動作中のノードに適用され、次回の起動後も残ります。トレースは既定で無効です。
+エクスポートを無効にしても、W3C トレースの伝播とセッション自体の集計は続きます。既存の `OLIVARES_OTEL_*` と
+OpenTelemetry の環境変数は引き続き優先されます。設定の応答には優先されている名前が並び、`olivares doctor` は自分の
+プロセスの環境にあるものを示します。保存した設定を使うには、エンジン側の変数を取り除いてください。コレクターの URL に
+認証情報、クエリ、フラグメントを含めることはできません。SDK の既存の認証情報の渡し方は、運用者が引き続き使えます。
+平文の通信は、信頼できるコレクターのネットワークでのみ使ってください。
+
+### セッションのトレースに含まれるもの
+
+スパンは OpenTelemetry の GenAI セマンティック規約（ステータス: Development）に従います。1 つのセッションの
+`invoke_agent`、`execute_tool`、`chat` のスパンは同じトレースに入ります。
+
+| スパン | 1 つにつき |
+| --- | --- |
+| `invoke_agent {driver}` | セッションの実行。起動から終了まで（トレースのルート） |
+| `execute_tool {tool}` | 統制されたツール呼び出しの判定。結果は `ai.olivares.tool.decision` に入る |
+| `load_skill {skill}` | 保存された割り当てで固定されたスキル |
+| `chat {model}` | 推論プロキシ経由のモデル呼び出し |
+
+どのスパンにもセッションの実行参照である `gen_ai.conversation.id` が付くため、コレクターでその値を検索すると
+セッションが見つかります。`load_skill` のスパンは独立したトレースで、割り当てがセッションを対象とするときだけ会話を
+示します。`execute_tool` のスパンは認証済みの呼び出し元にだけ作られます。トレースが無効なときに始めたセッションでは、
+再起動するまでモデルとツールのスパンがそのトレースに入りません。実行参照とエージェント名はスパンと一緒にホストの外に
+出るため、SaaS の送信先はそれらを受け取ります。メッセージとツール引数の内容（`gen_ai.input.messages`、
+`gen_ai.output.messages`、`gen_ai.tool.call.*`）は規約では任意で、Olivares AI が付けることはありません。
+
+### 外部の OTLP 送信先
+
+4 つの送信先がこれらのトレースを受け付けます。パスのある URL はそのまま使われるので、HTTP だけに対応する送信先には
+トレース用の完全なパスを指定してください。認証情報は URL ではなく、標準の変数 `OTEL_EXPORTER_OTLP_HEADERS` で渡します
+（シェルにキーを入力せず、シークレットのファイルまたはマネージャーから設定してください）。Jaeger はメトリクスの
+エクスポートに 404 を返し、エンジンがそれをログに残しますが、トレースには影響しません。ローカルの送信先は平文で、
+`--collector-insecure` が必要です。信頼できるネットワークでのみ使ってください。
+
+| 送信先 | プロトコル | `--endpoint` | 認証 |
+| --- | --- | --- | --- |
+| Jaeger | gRPC `:4317` または HTTP `:4318` | `localhost:4317`（`grpc`）または `http://localhost:4318`（`http/protobuf`） | localhost では不要 |
+| Langfuse | HTTP/protobuf のみ | `https://cloud.langfuse.com/api/public/otel/v1/traces`（セルフホスト v3.22 以降: `http://localhost:3000/api/public/otel/v1/traces`） | `Authorization=Basic <base64 pk:sk>` と `x-langfuse-ingestion-version=4` |
+| Arize Phoenix | gRPC `:4317` または HTTP `:6006` | `localhost:4317`（`grpc`）または `http://localhost:6006/v1/traces`（`http/protobuf`） | 既定では不要 |
+| Opik | HTTP/protobuf のみ | `https://www.comet.com/opik/api/v1/private/otel/v1/traces`（セルフホスト: `http://localhost:5173/api/v1/private/otel/v1/traces`） | クラウド: `Authorization`、`projectName`、`Comet-Workspace` ヘッダー |
+
+```sh
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic ${AUTH_STRING},x-langfuse-ingestion-version=4"  # AUTH_STRING: base64 of pk:sk, from your secrets file
+olivares config tracing set --endpoint https://cloud.langfuse.com/api/public/otel/v1/traces \
+  --protocol http/protobuf --enabled
+```
+
 ## `serve` サブコマンド
 
 `olivares serve` は REST/web HTTP サーバーと gRPC サーバーを 1 つのプロセスで実行し、Web UI は API と同じオリジンから提供されます。以下のフラグは、そのコマンドへの検証済み設定入力です。
@@ -65,7 +122,7 @@ TLS はデフォルトでオンです。`--tls-cert`/`--tls-key` が供給され
 | --- | --- |
 | `OLIVARES_SOURCES_CONFIG` | エンジン起動前に、実際の観測ソースと ID ロスタープロバイダを配線する JSON ファイルへのパス。 |
 
-`OLIVARES_SOURCES_CONFIG` は、非デモのシグナルソースと ID ロスタープロバイダが解決される唯一の入力です。これはオペレータのシークレットを保持する設定であり、意図的にストアの外に置かれます。エンジンは起動中にこれを読み取り、ランタイムの起動 **前に** すべてのソースを登録します。
+`OLIVARES_SOURCES_CONFIG` は、新しいサーバーに最初のシグナルソースを渡し、起動のたびに ID ロスタープロバイダを渡します。エンジンは起動中、ランタイムの起動 **前に** このファイルを読み取ります。起動時に自身のリストに `sources` や `documents` がなければ、ファイルのものをそのリストにコピーします。リストにある間は、ファイルのその部分を無視します。リストから最後の 1 つを削除するときは、ファイルからも削除してください。削除しないと、次の起動時に再び取り込まれます。変更するには、コンソールを使うか、サーバーを停止してから [`olivares sources set`](/ja/reference/cli/#command-olivares-sources-set) を使います。`identity` と、`documents` のうち `plugin` のあるエントリは、起動のたびに読み取ります。シークレットの設定には `env:NAME` のような参照を書き、シークレットそのものは書きません。
 
 起動時は、変数が未設定の場合と、ファイルが指定されている場合を区別します：
 
@@ -169,7 +226,7 @@ The table below is generated from the product's own sources: 396 variables and 1
 | `OLIVARES_CODEX_HOOK_TENANT` | No | none | Tenant the Codex hook client reports. |
 | `OLIVARES_CODEX_HOOK_TOKEN` | No | none | Token the Codex hook client presents to the enforcement point. |
 | `OLIVARES_CODEX_HOOK_URL` | No | none | Base URL of the enforcement point the Codex hook client calls. |
-| `OLIVARES_COMMUNICATION_ACTIVATION` | No | none | REQUESTED K3 communication activation (`on` or `off`; default off), read at boot only by Olivares AI Engineer and Olivares AI Business; a Community binary logs once that the variable is ignored. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. |
+| `OLIVARES_COMMUNICATION_ACTIVATION` | No | none | REQUESTED K3 communication activation (`on` or `off`; default off), read at boot only by Olivares AI Engineer and Olivares AI Business; a Community binary logs once that the variable is ignored. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. Where several servers share one database, a server that loses the lead for a moment keeps its sessions; with `on` it ends them when it leads again, because its new turn revokes the credentials that such a session holds. |
 | `OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE` | Yes | none | Path to the JSON keyring the communication content sealer loads at boot (cmd/olivares/boot.go). Secret-bearing, so it is a file rather than a value: sealed message bodies are verified against the keys it carries, and an engine started without it cannot open content sealed by a peer that had one. |
 | `OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE` | Yes | none | Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring. Read only by Olivares AI Engineer and Olivares AI Business; a Community binary logs once that the variable is ignored. Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key. |
 | `OLIVARES_COMMUNICATION_TOKEN` | Yes | none | The session's own communication credential, injected by the session launcher and read by message commands. Reserved on the launch path; operators must not supply it. Its value is always redacted. |
@@ -440,8 +497,8 @@ The table below is generated from the product's own sources: 396 variables and 1
 | `OLIVARES_SECRET_STORE_KEY` | No | none | Key that encrypts operator secrets held in the store. |
 | `OLIVARES_SERVERTOOL_EGRESS_CONFIG` | No | none | Path to the JSON grants file of the egress gate for provider server tools (web search, web fetch, code execution) in the inline proxy. Read only by the Olivares AI Business edition (AI Runtime Security). Unset keeps those tools observe-only; a file that cannot be read or parsed denies every recognized egress server tool until the file is fixed and the engine is restarted. |
 | `OLIVARES_SERVER_URL` | No | none | Base URL of the engine the CLI talks to, when `--server` is not given. |
-| `OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN` | No | none | Listen address of the agent enrollment endpoint, as `host:port`: the server-only TLS endpoint where a node agent enrolls with a one-use token before it holds a certificate. Read at startup; empty, the default, means no listener. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set. |
-| `OLIVARES_SESSIONS_AGENT_LINK_LISTEN` | No | none | Listen address of the agent link, as `host:port`: the mutual-TLS endpoint an edition built on this tree serves for its node agents. Read at startup; empty, the default, means no listener. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set. |
+| `OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN` | No | none | Listen address of the agent enrollment endpoint, as `host:port`: the server-only TLS endpoint where a node agent enrolls with a one-use token before it holds a certificate. Read at startup. Set it together with `OLIVARES_SESSIONS_AGENT_LINK_LISTEN`: one without the other stops the start. With neither set, Olivares AI Business listens on `:7444` on every interface, and Olivares AI Engineer on loopback for this server's own node. A Community binary has no such listener and refuses to serve while it is set. |
+| `OLIVARES_SESSIONS_AGENT_LINK_LISTEN` | No | none | Listen address of the agent link, as `host:port`: the mutual-TLS endpoint that enrolled node agents dial. Read at startup. Set it together with `OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN`: one without the other stops the start. With neither set, Olivares AI Business listens on `:7443` on every interface, and Olivares AI Engineer on loopback for this server's own node. A Community binary has no such listener and refuses to serve while it is set. |
 | `OLIVARES_SESSIONS_MANAGED_STOP_ADMISSION_TIMEOUT` | No | `10s` | Maximum time to admit a managed Stop request, as a positive Go duration with units. Read at startup; invalid or nonpositive values prevent startup. This does not bound process teardown. |
 | `OLIVARES_SESSIONS_SFTP_LISTEN` | No | none | Address (`host:port`) on which the engine accepts SFTP and SCP to a folder. Unset, nothing listens and the console shows no Connect card. It needs the operating system's `sftp-server` (on Debian and Ubuntu the `openssh-sftp-server` package, which the Olivares package only suggests: install it with `sudo apt install --no-install-recommends openssh-sftp-server` so that it brings no SSH server; on the rpm family the `openssh-server` package, which you install yourself and which the Olivares package does not pull in) and Landlock; without them it stays off and says why in the log. With SELinux enforcing, choose a port that no other service has in `semanage port -l` and label it once before you restart; the SELinux guide and the server's log give the command that checks the port and labels it. |
 | `OLIVARES_SESSION_BUDGET_AVAILABILITY` | No | none | Whether session budget enforcement is required, and what happens when the budget service cannot answer. |

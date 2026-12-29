@@ -61,6 +61,32 @@ func TestTheToolChildrenAreBuiltWithTheDataDirectorysCover(t *testing.T) {
 	}
 }
 
+// A model server the engine runs names a SELinux domain of its own (agenttoolsapi startModelServer), which the helper
+// enters for its exec of the program; a tool's login, probe or Ollama names none.
+func TestAToolChildEntersTheDomainItsStartNames(t *testing.T) {
+	confine.RequireLandlock(t, 0)
+	data, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		want bool
+	}{
+		"a model server": {confine.WithExecDomain(t.Context(), confine.ModelServerDomain), true},
+		"any other tool": {t.Context(), false},
+	} {
+		cmd, release, err := confinedToolCommand(data)(tc.ctx, []string{t.TempDir()}, nil, "/bin/true")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		release()
+		if got := strings.Contains(strings.Join(cmd.Args, " "), `"ExecDomain":"`+confine.ModelServerDomain+`"`); got != tc.want {
+			t.Errorf("%s: the helper names the model servers' domain: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func confinedToolCommandFunc(dataDir string) func(context.Context, []string, []string, string, ...string) (*exec.Cmd, func(), error) {
 	return confinedToolCommand(dataDir)
 }

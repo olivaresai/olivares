@@ -22,6 +22,9 @@ Olivares AI 不是身份提供商（IdP），也不会取代你的 IdP。本页�
 在 Olivares AI Community 和 Olivares AI Engineer 中，人员使用服务器的账户登录。如果你尝试添加身份
 提供商，服务器会拒绝，并说明哪个版本包含该功能。
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="Olivares AI Business 中的“人员”：每个人的角色、账户和最近活动，旁边是每个角色可以执行的操作。">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="Olivares AI Business 中的“人员”：每个人的角色、账户和最近活动，旁边是每个角色可以执行的操作。">
+
 ## 智能体
 
 云平台现在会为每个智能体提供自己的身份。借助 Identity & Scale，Olivares AI Business 可以读取这些身份：

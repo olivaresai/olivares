@@ -187,9 +187,6 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 			}
 		}
 	}
-	if spec.NetworkPolicy != nil && m.egressResolver != nil {
-		spec.NetworkPolicy.Resolver = m.egressResolver
-	}
 	if spec.NetworkPolicy != nil && keyHeaderKinds[d.cred.bound.Kind] && spec.NetworkPolicy.CredentialSHA256 == ([sha256.Size]byte{}) {
 		m.warnf("sessions: a launch on a provider key has no key to pin; the session proxy does not check which key it forwards",
 			"run_ref", runRef, "kind", d.cred.bound.Kind)
@@ -229,6 +226,10 @@ func createCancelled(err error) error {
 // last look at whether the start was canceled (canceled says so: the request's context
 // for a start that waits, the start's own for one the session owns) and the process.
 func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, ws *resolvedWorkspace, spec LaunchSpec, canceled func() error) (Process, string, error) {
+	// A setup may have run since the program was resolved, and an update begun meanwhile.
+	if err := m.toolUpdateRefusal(*p); err != nil {
+		return nil, "tool version selection", err
+	}
 	if launchDriverKey(*p) == providerDriverAntigravity && spec.RunOn == "" && (spec.Isolation == "" || spec.Isolation == IsolationNative) {
 		if _, noexec, err := confine.ChildTempRootNoExec(); err == nil && noexec {
 			return nil, "session temporary directory", &runErr{503, "Antigravity unpacks native runtime libraries into the session temporary directory, which is mounted with noexec on this host; remount the data directory or tool-tmp without noexec and run olivares doctor"}
@@ -372,6 +373,9 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		netModel = launchNetworkModel(driverKey, p, d)
 	}
 	network := childNetworkPolicy(p, m.rt.baseURL, driverKey, d.cred.bound, netModel, d.gateEnv, d.providerEnv)
+	if network != nil && m.egressResolver != nil {
+		network.Resolver = m.egressResolver
+	}
 	if network != nil && len(d.cred.heldKey) > 0 {
 		// The child holds the session token; its proxy, in this process, holds the key and
 		// puts it in place of the token on the bound endpoint (provider_key_held.go).
@@ -793,6 +797,9 @@ func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.
 	}
 	m.configureApprovedRemotes(ctx, tenant, runRef, p, spec)
 	applyEgressGrants(p, spec)
+	if err := m.configureProfileDevices(ctx, tenant, p, spec); err != nil {
+		return "profile devices", err
+	}
 	if err := p.asks.refuseNetwork(launchReachesBeyondProvider(spec.NetworkPolicy, provider)); err != nil {
 		return "organization policy", err
 	}
@@ -936,6 +943,7 @@ func sessionNetworkPolicy(driver string, bound BoundProvider, model string, inje
 			}
 		}
 	}
+	p.ProviderOffServer = bound.OffServer
 	withHookControls(p, injected)
 	return p
 }

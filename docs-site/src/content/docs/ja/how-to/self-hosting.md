@@ -11,7 +11,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.6`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
+Olivares AI <!-- release -->`1.0.7`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
 
 Olivares AI は**セルフホストを第一に**設計されています。製品全体が Web UI を含む 1 つの静的
 バイナリなので、最も簡単なデプロイは 1 つのファイルです。複数ノードや本番環境には Compose と
@@ -23,11 +23,11 @@ Kubernetes を使えます。どの方法でも初期設定は同じように安
 このガイドはデプロイの **意思決定ページ** です — 選択肢とそのセキュアなデフォルト設定を
 一目で把握できます。各シナリオの手順を追ったインストールについては、getting-started
 チュートリアルがすべての経路をエンドツーエンドで解説しています:
-[単一ノード (systemd)](/tutorials/getting-started/single-node/) ·
-[Docker Compose](/tutorials/getting-started/docker-compose/) ·
-[Kubernetes/Helm](/tutorials/getting-started/kubernetes/) ·
-[air-gapped (エアギャップ)](/tutorials/getting-started/air-gapped/)。まず成果物を暗号的に
-検証するには [ダウンロードしたものを検証する](/how-to/verify-a-release/) を、
+[単一ノード (systemd)](/ja/tutorials/getting-started/single-node/) ·
+[Docker Compose](/ja/tutorials/getting-started/docker-compose/) ·
+[Kubernetes/Helm](/ja/tutorials/getting-started/kubernetes/) ·
+[air-gapped (エアギャップ)](/ja/tutorials/getting-started/air-gapped/)。まず成果物を暗号的に
+検証するには [ダウンロードしたものを検証する](/ja/how-to/verify-a-release/) を、
 ネットワーク非接続のサイトについては
 [エアギャップ環境でインストールする](/how-to/air-gap-install/) を参照してください。
 
@@ -164,11 +164,11 @@ SDD 04 §6: 設定可能な各フィールドは owner、schema、accepted sourc
 とき、または preserve が既にサービス設定の横にアンインストール証人を残しているときに
 限り、そのカスタムディレクトリを認めます。記録された AgentOps レイアウトは
 `olivares doctor` で診断します —
-[トラブルシューティング](/how-to/troubleshooting/#agentops-layout-check)。
+[トラブルシューティング](/ja/how-to/troubleshooting/#agentops-layout-check)。
 
 パッケージインストールの既定は `/var/lib/olivares` のままです。
-[パッケージからインストール](/how-to/install-from-packages/)。macOS は
-[Homebrew でインストール](/how-to/install-from-homebrew/)。
+[パッケージからインストール](/ja/how-to/install-from-packages/)。macOS は
+[Homebrew でインストール](/ja/how-to/install-from-homebrew/)。
 
 ## 選択肢 2 — Docker Compose (単一ノード、SQLite)
 
@@ -201,7 +201,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 到達できるかはホスト側のポートマッピングで決まります。Compose スタックは既定で
 ポート 8443 と 8444 をホストのすべてのインターフェースに公開します。ホスト自身に
 限定するには `deploy/compose/.env` に `OLIVARES_BIND=127.0.0.1` を設定してください。
-Compose を使わずにコンテナを 1 つ動かす場合は、[Docker でデプロイする](/how-to/docker-deployment/)
+Compose を使わずにコンテナを 1 つ動かす場合は、[Docker でデプロイする](/ja/how-to/docker-deployment/)
 の堅牢化した `docker run` の手順に従ってください。コンテナで動くリバースプロキシが TLS を
 終端する場合は、ポートを公開しない `docker-compose.proxy.yml` を使ってください:
 [プロキシをコンテナで動かす](/ja/how-to/docker-deployment/#プロキシをコンテナで動かす)。
@@ -228,12 +228,12 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 
 **data-plane (コレクター) は常に自分のインフラ上で動作します** — サーバーだけが
 ホスト先を選べる対象です。トレードオフについては
-[アーキテクチャ概要](/explanation/architecture/overview/) が説明しています。
+[アーキテクチャ概要](/ja/explanation/architecture/overview/) が説明しています。
 
 ## 実際のソースを接続する
 
 新規インストールの estate は空です。実際のソース (Postgres pgAudit、CloudTrail、
 エージェントからの OpenTelemetry、eBPF) を結線して access map を埋めましょう —
-[ソースを接続する](/how-to/connect-a-source/) と
-[Claude Code を接続する](/how-to/connect-claude-code/) を参照してください。設定の全体像は
-[設定リファレンス](/reference/configuration/) を参照してください。
+[ソースを接続する](/ja/how-to/connect-a-source/) と
+[Claude Code を接続する](/ja/how-to/connect-claude-code/) を参照してください。設定の全体像は
+[設定リファレンス](/ja/reference/configuration/) を参照してください。

@@ -56,13 +56,13 @@ func TestFederationU8_DomainIndexMaintainedOnWrite(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
 
-	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com"))
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "idp-corp" {
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("https://idp-corp", true, "corp.com"))
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "https://idp-corp" {
 		t.Fatalf("home-realm corp.com → %q via the index, want idp-corp", iss)
 	}
 	// Re-write the SAME IdP claiming a DIFFERENT domain: the index must follow.
-	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.io"))
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.io"}); iss != "idp-corp" {
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("https://idp-corp", true, "corp.io"))
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.io"}); iss != "https://idp-corp" {
 		t.Fatalf("after re-claim, corp.io → %q, want idp-corp", iss)
 	}
 	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "" {
@@ -80,24 +80,24 @@ func TestFederationU8_DeleteFreesDomain(t *testing.T) {
 	tA, tB := model.NewTenantID(), model.NewTenantID()
 
 	// (1) Physical delete of a non-default IdP frees its domain.
-	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a", true, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("https://idp-a", true, "corp.com"))
 	if err := svc.DeleteConfigIdP(ctx, actor, tA, "corp"); err != nil {
 		t.Fatalf("delete corp: %v", err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, tB, "corp", oidcDomains("idp-b", true, "corp.com")); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, tB, "corp", oidcDomains("https://idp-b", true, "corp.com")); err != nil {
 		t.Fatalf("corp.com must be re-claimable after delete, got %v", err)
 	}
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "idp-b" {
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "https://idp-b" {
 		t.Fatalf("corp.com must now route to the re-claiming IdP, got %q", iss)
 	}
 
 	// (2) The DEFAULT tombstone (which clears ClaimedDomains) also frees the domain.
 	tC, tD := model.NewTenantID(), model.NewTenantID()
-	mustPutIDP(t, svc, tC, "default", oidcDomains("idp-c", true, "eu.com"))
+	mustPutIDP(t, svc, tC, "default", oidcDomains("https://idp-c", true, "eu.com"))
 	if err := svc.DeleteConfigIdP(ctx, actor, tC, "default"); err != nil {
 		t.Fatalf("delete default: %v", err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, tD, "default", oidcDomains("idp-d", true, "eu.com")); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, tD, "default", oidcDomains("https://idp-d", true, "eu.com")); err != nil {
 		t.Fatalf("eu.com must be re-claimable after the default tombstone, got %v", err)
 	}
 }
@@ -148,9 +148,9 @@ func TestFederationU8_ReconcileBackfillsAndQuarantines(t *testing.T) {
 
 	// Pre-U8 state: three configs with domains but NO index rows. corp.com is claimed by TWO
 	// configs (a uniqueness breach that a pre-U8 Postgres race could have committed); eu.com by one.
-	seedConfig(t, st, tA, "corp", "idp-a", "corp.com")
-	seedConfig(t, st, tB, "corp", "idp-b", "corp.com") // duplicate claim
-	seedConfig(t, st, tC, "eu", "idp-c", "eu.com")
+	seedConfig(t, st, tA, "corp", "https://idp-a", "corp.com")
+	seedConfig(t, st, tB, "corp", "https://idp-b", "corp.com") // duplicate claim
+	seedConfig(t, st, tC, "eu", "https://idp-c", "eu.com")
 
 	// Before the reconcile the index is empty → nothing routes.
 	if domainResolves(t, svc, "eu.com") {
@@ -183,7 +183,7 @@ func TestFederationU8_ReconcileRemovesOrphan(t *testing.T) {
 	svc, st := u8Svc(t)
 	ctx := context.Background()
 	tA := model.NewTenantID()
-	cid := seedConfig(t, st, tA, "corp", "idp-a", "corp.com")
+	cid := seedConfig(t, st, tA, "corp", "https://idp-a", "corp.com")
 
 	// A stale/orphan index row: it points at the config but for a domain the config never claims.
 	if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
@@ -213,7 +213,7 @@ func TestFederationResolveLoginKeepsBuildCause(t *testing.T) {
 		return nil, broken
 	}, auth.NoFederation{}, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
-	mustPutIDP(t, svc, tenant, model.DefaultFederationAlias, oidcDomains("idp-broken", true, "broken.example"))
+	mustPutIDP(t, svc, tenant, model.DefaultFederationAlias, oidcDomains("https://idp-broken", true, "broken.example"))
 
 	fed, resolved := svc.ResolveLogin(context.Background(), auth.SelectionInput{Tenant: tenant})
 	absent, ok := fed.(auth.NoFederation)

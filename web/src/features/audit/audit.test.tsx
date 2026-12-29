@@ -419,7 +419,7 @@ describe('AuditView — a ledger of internal records only', () => {
 })
 
 describe('AuditView — ledger list', () => {
-  it('loads as skeleton rows at the ledger table row height, a hairline between them (#4950 V5)', async () => {
+  it('loads as skeleton rows at the ledger table row height, a hairline between them', async () => {
     api.recent.mockReturnValue(new Promise(() => {}))
     wrap(<AuditView />)
 
@@ -1006,6 +1006,37 @@ describe('AuditView — the chain notice', () => {
     expect(
       await screen.findByText('Chain verified · no signed checkpoint yet'),
     ).toBeVisible()
+  })
+
+  it('checks again on «Check it now», and says a check that failed instead of the old verdict', async () => {
+    const user = userEvent.setup()
+    api.list.mockResolvedValue({ items: [ev1], has_more: false })
+    api.verify.mockResolvedValue(verdict)
+    wrap(<AuditView />)
+    await screen.findByText(/^Chain verified/)
+    api.verify.mockRejectedValue(new Error('down'))
+    await user.click(screen.getByRole('button', { name: 'Check it now' }))
+    expect(
+      await screen.findByText('Verification could not be completed.'),
+    ).toBeVisible()
+    expect(screen.queryByText(/^Chain verified/)).toBeNull()
+
+    api.verify.mockResolvedValue(verdict)
+    await user.click(screen.getByRole('button', { name: 'Check it now' }))
+    expect(await screen.findByText(/^Chain verified/)).toBeVisible()
+    expect(api.verify).toHaveBeenCalledTimes(3)
+  })
+
+  it('has nothing to check while the ledger holds no entry', async () => {
+    api.list.mockResolvedValue({ items: [ev1], has_more: false })
+    api.verify.mockResolvedValue({
+      ...verdict,
+      chain: { ...verdict.chain, checked: 0 },
+    })
+    wrap(<AuditView />)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Check it now' })).toBeNull(),
+    )
   })
 
   it('never says verified over a broken chain', async () => {

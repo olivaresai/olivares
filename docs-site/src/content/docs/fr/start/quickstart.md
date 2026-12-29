@@ -43,6 +43,9 @@ olivares quickstart
 
 Ouvrez **Outils d’IA**, installez celui que vous voulez et connectez-vous avec votre propre compte. Pour une clé d’API ou un modèle local, choisissez **Fournisseurs** : voir [ajouter un fournisseur](/fr/how-to/add-a-provider/).
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="La boîte de dialogue de connexion à Claude Code : un bouton ouvre la page de connexion et un champ reçoit le code de cette page.">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="La boîte de dialogue de connexion à Claude Code : un bouton ouvre la page de connexion et un champ reçoit le code de cette page.">
+
 ## 4. Lancez une session
 
 1. Ouvrez **Sessions** et choisissez **Nouvelle session**.
@@ -50,6 +53,9 @@ Ouvrez **Outils d’IA**, installez celui que vous voulez et connectez-vous avec
 3. Appuyez sur **Démarrer** et écrivez ce que vous voulez faire.
 
 L’agent travaille sur le serveur : vous pouvez fermer le navigateur et revenir plus tard. Dans la session, **Ouvrir un terminal** donne un terminal dans le même dossier, et **Modifications** montre le diff.
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="Une session : la conversation, chaque commande et chaque modification, et les fichiers modifiés.">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="Une session : la conversation, chaque commande et chaque modification, et les fichiers modifiés.">
 
 ## Si quelque chose vous arrête
 

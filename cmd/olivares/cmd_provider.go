@@ -74,7 +74,7 @@ func newProviderCmd() *cobra.Command {
 	cmd.AddCommand(
 		newProviderAddCmd(), newProviderListCmd(), newProviderGetCmd(),
 		newProviderTestCmd(), newProviderSetCmd(), newProviderRotateCmd(), newProviderBindCmd(), newProviderRemoveCmd(),
-		newProviderAccountCmd(),
+		newProviderAccountCmd(), newProviderMineCmd(),
 	)
 	return cmd
 }
@@ -106,7 +106,7 @@ func readProviderKey(cmd *cobra.Command, keyEnv string) (string, error) {
 					"pipe it in, redirect a file, or name an environment variable"))
 		}
 	}
-	raw, err := io.ReadAll(io.LimitReader(in, 64<<10))
+	raw, err := readTextInput(in, 64<<10)
 	if err != nil {
 		return "", err
 	}

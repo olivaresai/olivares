@@ -32,19 +32,20 @@ var errApproversUndecided = errors.New("the policy that says who may approve cou
 // hold the permission and those of Group. A token and an agent decide nothing. undecided
 // reports that the policy could not be evaluated for somebody, who is left out.
 func (a Approvers) People(ctx context.Context, tenant model.TenantID) (people []Principal, undecided bool, err error) {
-	people, undecided, _, err = a.people(ctx, tenant)
+	people, _, undecided, err = a.people(ctx, tenant)
 	return people, undecided, err
 }
 
-// people is People, and whether a rule failed for somebody who is left out (failed).
-func (a Approvers) people(ctx context.Context, tenant model.TenantID) (people []Principal, undecided, failed bool, err error) {
+// people is People, and those who are left out because a rule failed for them (failed): whether
+// they may approve is not known.
+func (a Approvers) people(ctx context.Context, tenant model.TenantID) (people, failed []Principal, undecided bool, err error) {
 	// Asking who may approve is nobody's act: it is not retained in the audit chain.
 	ctx = WithAuthorizationRecording(ctx, nil)
 	// shortcut: one pass over the tenant's people per question; a tenant with thousands of
 	// members wants the answer cached for a few seconds.
 	population, err := a.Authenticator.TenantPrincipals(ctx, tenant, AAL3)
 	if err != nil {
-		return nil, false, false, err
+		return nil, nil, false, err
 	}
 	people = []Principal{}
 	for _, p := range population {
@@ -52,27 +53,35 @@ func (a Approvers) people(ctx context.Context, tenant model.TenantID) (people []
 			continue
 		}
 		holds, unknown, broken := a.holds(ctx, tenant, p)
-		if holds || a.InGroup(ctx, tenant, p) {
-			people = append(people, p)
-			continue
+		if !holds && !broken {
+			holds, broken = a.inGroup(ctx, tenant, p)
 		}
-		undecided, failed = undecided || unknown, failed || broken
+		switch {
+		case holds:
+			people = append(people, p)
+		case broken:
+			failed = append(failed, p)
+		}
+		undecided = undecided || unknown
 	}
-	return people, undecided, failed, nil
+	return people, failed, undecided, nil
 }
 
 // holds reports whether p holds the permission for the organization. A person placed in a
-// department does not: they decide nothing for the organization. failed reports a refusal that
-// is no answer about p: a role without the permission, a rule that refuses it and an account
-// removed from the organization are answers, and what is left is a rule that failed. A forbid
-// that fails is refused in the engine, so it is failed and not undecided.
+// department does not: they decide nothing for the organization. A forbid that fails is refused
+// in the engine, so it is failed (ruleFailed) and not undecided.
 func (a Approvers) holds(ctx context.Context, tenant model.TenantID, p Principal) (yes, undecided, failed bool) {
 	if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
 		return false, false, false
 	}
 	decision := a.Authorizer.Authorize(ctx, a.request(tenant, p))
-	failed = !decision.Allow && !p.ExcludedFrom(tenant) && decision.Reason != ReasonRBACNotPermitted && decision.Class != ClassPolicy
-	return decision.Allow, decision.Undecided(), failed
+	return decision.Allow, decision.Undecided(), !p.ExcludedFrom(tenant) && ruleFailed(decision)
+}
+
+// ruleFailed reports a refusal that is no answer about the person: a role without the permission
+// and a rule that refuses it are answers, and what is left is a rule that failed.
+func ruleFailed(d Decision) bool {
+	return !d.Allow && d.Reason != ReasonRBACNotPermitted && d.Class != ClassPolicy
 }
 
 // InGroup reports whether p is one of the people of Group and no policy keeps them from
@@ -80,36 +89,43 @@ func (a Approvers) holds(ctx context.Context, tenant model.TenantID, p Principal
 // a rule that refuses the permission to this person still refuses it. A person placed in a
 // department is asked as anybody else in the group.
 func (a Approvers) InGroup(ctx context.Context, tenant model.TenantID, p Principal) bool {
+	yes, _ := a.inGroup(ctx, tenant, p)
+	return yes
+}
+
+// inGroup is InGroup, and whether it is no because a rule failed for p (failed).
+func (a Approvers) inGroup(ctx context.Context, tenant model.TenantID, p Principal) (yes, failed bool) {
 	if a.Group == "" || !slices.Contains(p.GroupsIn(tenant), a.Group) || p.ExcludedFrom(tenant) {
-		return false
+		return false, false
 	}
 	if _, member := p.RoleIn(tenant); !member && !p.Superadmin {
-		return false
+		return false, false
 	}
 	ctx = WithAuthorizationRecording(ctx, nil)
 	req := a.request(tenant, p).WithinConfinement()
 	decision := a.Authorizer.Authorize(ctx, req)
 	if decision.Allow || decision.Reason != ReasonRBACNotPermitted {
-		return decision.Allow
+		return decision.Allow, ruleFailed(decision)
 	}
-	_, refused := a.Authorizer.OverlayRefusal(ctx, req)
-	return !refused
+	refusal, refused := a.Authorizer.OverlayRefusal(ctx, req)
+	return !refused, refused && ruleFailed(refusal)
 }
 
 func (a Approvers) request(tenant model.TenantID, p Principal) Request {
 	return Request{Principal: p, Tenant: tenant, Permission: a.Permission, Resource: ResourceFor(a.Permission), Purpose: sdk.PurposeCurrentWhatIf}
 }
 
-// Count is how many people could approve. It is an error when the policy could not be
-// evaluated for somebody: a count that is too low would ask for fewer approvals than there are
-// people to give.
+// Count is how many people could approve. A count that is too low would ask for fewer approvals
+// than there are people to give, or for none. So it is an error when the policy could not be
+// evaluated for somebody, and it takes in whoever a rule failed for: they may be an approver, and
+// an error would hold every request of the organization until that one rule is corrected.
 func (a Approvers) Count(ctx context.Context, tenant model.TenantID) (int64, error) {
 	return a.Besides(ctx, tenant, "")
 }
 
 // Besides is Count without person: how many people could approve what person asks for.
 func (a Approvers) Besides(ctx context.Context, tenant model.TenantID, person model.ID) (int64, error) {
-	people, undecided, err := a.People(ctx, tenant)
+	people, failed, undecided, err := a.people(ctx, tenant)
 	if err != nil {
 		return 0, err
 	}
@@ -117,7 +133,7 @@ func (a Approvers) Besides(ctx context.Context, tenant model.TenantID, person mo
 		return 0, errApproversUndecided
 	}
 	var n int64
-	for _, p := range people {
+	for _, p := range slices.Concat(people, failed) {
 		if p.UserID != person {
 			n++
 		}
@@ -126,14 +142,14 @@ func (a Approvers) Besides(ctx context.Context, tenant model.TenantID, person mo
 }
 
 // NobodyBesides reports whether person is the only one who could approve, so nobody else could
-// approve what they ask for. Besides counts who can approve now; this also asks whether that is
-// the policies' answer, and is an error when a rule failed for somebody: they may be an approver.
+// approve what they ask for. It is an error when a rule failed for somebody: they may be an
+// approver.
 func (a Approvers) NobodyBesides(ctx context.Context, tenant model.TenantID, person model.ID) (bool, error) {
-	people, _, failed, err := a.people(ctx, tenant)
+	people, failed, undecided, err := a.people(ctx, tenant)
 	if err != nil {
 		return false, err
 	}
-	if failed {
+	if undecided || len(failed) > 0 {
 		return false, errApproversUndecided
 	}
 	return !slices.ContainsFunc(people, func(p Principal) bool { return p.UserID != person }), nil

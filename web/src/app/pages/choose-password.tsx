@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Navigate } from '@tanstack/react-router'
 import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -78,9 +78,7 @@ export function ChoosePasswordPage() {
     <AuthShell>
       <AuthSheet>
         <div className="flex flex-col gap-1">
-          <h1 className="text-[1.375rem]/7 font-extrabold text-balance text-text">
-            {t('choosePassword.title')}
-          </h1>
+          <AuthTitle>{t('choosePassword.title')}</AuthTitle>
           <p className="text-body text-pretty text-text-2">
             {t('choosePassword.body')}
           </p>

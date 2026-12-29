@@ -31,6 +31,7 @@ import {
 import type { RunDTO, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { WorkspaceBrowser } from '@/features/agentops/workspace-browser'
 import { EDITION_SLOTS } from '@/features/edition-slots'
+import { FolderRestore } from '@/features/files/folder-restore'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
@@ -496,6 +497,14 @@ function FilesPage({
                     }}
                   />
                 )}
+                <FolderRestore
+                  key={current.workspace_ref}
+                  tenant={tenant}
+                  folder={current}
+                  onOpenCopy={(path) =>
+                    patchLocation({ path, file: undefined })
+                  }
+                />
                 <Button
                   variant="ghost"
                   size="sm"

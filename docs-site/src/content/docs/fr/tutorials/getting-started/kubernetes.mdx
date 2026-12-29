@@ -225,6 +225,15 @@ fonctionne, et un redémarrage du pod la conserve. Après un `helm upgrade` vers
 le build sous licence de cette version avant de répondre. Tant que ce build n'est pas disponible, il exécute le build sous
 licence qu'il a déjà.
 
+Le build sous licence est conservé dans `ota/`, dans le volume de données, et ne s'exécute que si `ota/`
+appartient au compte sous lequel le serveur s'exécute (identifiant utilisateur 65532 par défaut). À chaque
+démarrage, le serveur retire au groupe de `ota/` et aux autres l'accès en écriture à ce répertoire, y compris sur
+un volume avec `fsGroup`. Si le volume ne le permet pas, ou si `ota/` appartient à un autre compte, le pod consigne
+la raison dans le journal et exécute le programme de l'image ; l'image publique exécute alors Olivares AI
+Community. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) donne les raisons et la marche à suivre.
+Utilisez un volume persistant qui conserve les propriétaires et les modes des fichiers, ou l'image sous licence
+depuis votre propre registre, comme indiqué plus bas.
+
 Une licence est active sur un serveur à la fois. Tous les réplicas d'une release sont ce serveur : ils partagent une
 identité, dans le Secret `<release>-instance-id`, que le chart crée à l'installation et conserve lors des mises à niveau.
 Une autre release avec la même clé est refusée.

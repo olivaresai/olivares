@@ -285,13 +285,14 @@
   "shell": {
     "more": "Mehr",
     "searchCommands": "Suche und Befehle",
-    "search": "Suche",
     "searchGo": "Suche, öffnen…",
     "stopAll": "Alle stoppen",
     "workspaceCount": "Arbeitsbereiche: {{count}}",
     "rail": {
       "seeAll_one": "{{count}} Sitzung ansehen",
       "seeAll_other": "Alle {{count}} Sitzungen ansehen",
+      "more_one": "{{count}} weitere",
+      "more_other": "{{count}} weitere",
       "groups": {
         "needsYou": "Braucht Sie",
         "working": "Läuft",

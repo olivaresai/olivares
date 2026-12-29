@@ -11,6 +11,7 @@ import { ChevronDown, Plus } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Card, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -60,6 +61,7 @@ import {
   type ToolPlan,
 } from './api'
 import { YourAccounts } from '@/features/home/your-accounts'
+import { MyVendorKeys } from '@/features/providers/my-vendor-keys'
 import { AccountsAndKeys } from './accounts-and-keys'
 import { defaultVersion, InstallDetails } from './install-details'
 import { InstalledHere } from './installed-here'
@@ -67,6 +69,8 @@ import { ProfileRowView, useAccountRow, useDefaultRow } from './profile-row'
 import { ProfileSheet } from './profile-sheet'
 import { ProfileSignInDialog } from './profile-sign-in'
 import { ToolBox } from './tool-box'
+import { JobVersions, ToolUpdateDialog } from './tool-update'
+import { toolUpdatesApi } from './tool-updates-api'
 import { useProfileEnabled } from './use-profile-enabled'
 import { needsDefaultRow, useProfileList } from './use-profiles'
 import {
@@ -208,6 +212,21 @@ function Tools({ epoch }: { epoch: number }) {
         request: { plan_digest: plan.digest, request_id: crypto.randomUUID() },
       }),
   })
+  // Who installed the tool decides how it is updated, and is asked when a person presses
+  // Update: this server's own install is reviewed as any other, and a tool npm, Homebrew or
+  // its vendor put there is updated by that installer (ToolUpdateDialog).
+  const [updating, setUpdating] = useState<Awaited<
+    ReturnType<typeof toolUpdatesApi.owner>
+  > | null>(null)
+  const lookUp = useMutation({
+    mutationFn: ({ driver }: { driver: string; version: string }) =>
+      toolUpdatesApi.owner(driver),
+    onSuccess: (update, { driver, version }) => {
+      if (update.update_with !== 'install') return setUpdating(update)
+      setUpdating(null)
+      review(driver, version)
+    },
+  })
   const install = usePrivilegedMutation<InstallRequest, ToolJob>({
     mutationFn: (body, authority) => agentToolsApi.install(body, authority),
     stepUpAction: 'agentTools',
@@ -220,8 +239,9 @@ function Tools({ epoch }: { epoch: number }) {
   // The job this page started, else the latest one the engine reports: derived, not
   // copied into state by an effect (react-hooks/set-state-in-effect).
   const jobID = startedJobID ?? inventory.data?.jobs?.[0]?.id ?? null
+  const jobKey = (id: string | null) => ['agent-tools', epoch, 'job', id]
   const job = useQuery({
-    queryKey: ['agent-tools', epoch, 'job', jobID],
+    queryKey: jobKey(jobID),
     queryFn: ({ signal }) => agentToolsApi.job(jobID!, signal),
     enabled: isSuperadmin && !!jobID,
     refetchInterval: (query) =>
@@ -258,7 +278,9 @@ function Tools({ epoch }: { epoch: number }) {
     [epoch, qc],
   )
   const busy = install.isPending || job.data?.state === 'running'
-  const installReason = install.isPending ? t('starting') : t('state.running')
+  const installReason = install.isPending
+    ? t('starting')
+    : t(job.data?.kind === 'update' ? 'update.state.running' : 'state.running')
   // Without the inventory nothing can be reviewed or installed: said, not hidden.
   const inventoryAvailable = !!inventory.data && !inventory.isError
   const reviewDisabledReason = inventory.isPending
@@ -271,13 +293,21 @@ function Tools({ epoch }: { epoch: number }) {
           ? installReason
           : preview.isPending
             ? t('planning')
-            : undefined
+            : lookUp.isPending
+              ? t('update.checking')
+              : undefined
   const sourceDisabledReason =
     reviewDisabledReason ?? (!tenant ? t('from.tenant') : undefined)
   const review = (driver: string, version: string) => {
     setApproval(null)
     install.reset()
     preview.mutate({ driver, version })
+  }
+  const update = (driver: string, version: string) => {
+    setApproval(null)
+    install.reset()
+    preview.reset()
+    lookUp.mutate({ driver, version })
   }
   // An account row that says its tool is not installed (Your accounts, the accounts list)
   // offers the same review the Install menu starts, to the deployment administrator alone
@@ -415,7 +445,7 @@ function Tools({ epoch }: { epoch: number }) {
                 />
               )}
               {inventory.data?.read_only && (
-                <p role="status" className="text-sm text-muted-foreground">
+                <p role="status" className="text-caption text-text-2">
                   {t('readOnly')}
                 </p>
               )}
@@ -463,6 +493,7 @@ function Tools({ epoch }: { epoch: number }) {
                     }
                     disabledReason={reviewDisabledReason}
                     onReview={review}
+                    onUpdate={update}
                     job={job.data?.driver === f.driver ? job.data : undefined}
                     engineTool={engineTools.data?.find(
                       (tool) => tool.key === f.driver,
@@ -556,7 +587,7 @@ function Tools({ epoch }: { epoch: number }) {
                 </div>
               )}
               {!!inventory.data?.inventory.leftovers.length && (
-                <p role="status" className="text-sm text-muted-foreground">
+                <p role="status" className="text-caption text-text-2">
                   {t('leftovers', {
                     count: inventory.data?.inventory.leftovers.length ?? 0,
                   })}
@@ -572,66 +603,104 @@ function Tools({ epoch }: { epoch: number }) {
               ) : null}
             </>
           )}
-          <details className="rounded-md border border-border p-4">
-            <summary className="cursor-pointer text-sm font-medium">
-              {t('from.title')}
-            </summary>
-            <form
-              className="mt-3 flex flex-col gap-3"
-              onSubmit={(event) => {
-                event.preventDefault()
-                setApproval(null)
-                install.reset()
-                preview.mutate({
-                  driver: '',
-                  version: fromVersion.trim(),
-                  from: fromURL.trim(),
-                })
-              }}
-            >
-              <p className="text-sm text-muted-foreground">{t('from.hint')}</p>
-              <div className="space-y-1">
-                <Label htmlFor="tool-source-url">{t('from.source')}</Label>
-                <Input
-                  id="tool-source-url"
-                  type="url"
-                  pattern="https://.*"
-                  required
-                  value={fromURL}
-                  onChange={(event) => setFromURL(event.target.value)}
-                  disabled={!!sourceDisabledReason}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="tool-source-version">{t('from.version')}</Label>
-                <Input
-                  id="tool-source-version"
-                  required
-                  value={fromVersion}
-                  onChange={(event) => setFromVersion(event.target.value)}
-                  disabled={!!sourceDisabledReason}
-                />
-              </div>
-              <Button
-                type="submit"
-                className="self-start"
-                disabled={!!sourceDisabledReason}
-                aria-describedby={
-                  sourceDisabledReason ? 'tool-source-reason' : undefined
-                }
+          <Card>
+            <details className="px-4 py-3">
+              <summary className="cursor-pointer rounded-ctl text-body font-medium outline-none focus-ring">
+                {t('from.title')}
+              </summary>
+              <form
+                className="mt-3 flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  setApproval(null)
+                  install.reset()
+                  preview.mutate({
+                    driver: '',
+                    version: fromVersion.trim(),
+                    from: fromURL.trim(),
+                  })
+                }}
               >
-                {t('from.review')}
-              </Button>
-              {sourceDisabledReason && (
-                <p
-                  id="tool-source-reason"
-                  className="text-sm text-muted-foreground"
+                <p className="text-caption text-text-2">{t('from.hint')}</p>
+                <div className="space-y-1">
+                  <Label htmlFor="tool-source-url">{t('from.source')}</Label>
+                  <Input
+                    id="tool-source-url"
+                    type="url"
+                    pattern="https://.*"
+                    required
+                    value={fromURL}
+                    onChange={(event) => setFromURL(event.target.value)}
+                    disabled={!!sourceDisabledReason}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="tool-source-version">
+                    {t('from.version')}
+                  </Label>
+                  <Input
+                    id="tool-source-version"
+                    required
+                    value={fromVersion}
+                    onChange={(event) => setFromVersion(event.target.value)}
+                    disabled={!!sourceDisabledReason}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  className="self-start"
+                  disabled={!!sourceDisabledReason}
+                  aria-describedby={
+                    sourceDisabledReason ? 'tool-source-reason' : undefined
+                  }
                 >
-                  {sourceDisabledReason}
-                </p>
-              )}
-            </form>
-          </details>
+                  {t('from.review')}
+                </Button>
+                {sourceDisabledReason && (
+                  <p
+                    id="tool-source-reason"
+                    className="text-caption text-text-2"
+                  >
+                    {sourceDisabledReason}
+                  </p>
+                )}
+              </form>
+            </details>
+          </Card>
+          {lookUp.isPending && !updating ? (
+            <p role="status">{t('update.checking')}</p>
+          ) : null}
+          {lookUp.isError && !updating ? (
+            <QueryErrorState
+              error={lookUp.error}
+              description={message(lookUp.error)}
+              retry={() => {
+                if (lookUp.variables) lookUp.mutate(lookUp.variables)
+              }}
+            />
+          ) : null}
+          {updating ? (
+            <ToolUpdateDialog
+              update={updating}
+              name={nameOf(updating.driver)}
+              job={job.data}
+              checking={lookUp.isPending}
+              checkFailed={message(lookUp.error)}
+              onCheck={() => {
+                if (lookUp.variables) lookUp.mutate(lookUp.variables)
+              }}
+              onStarted={(started) => {
+                // Read as running from here on, so its progress is asked for even if the
+                // first read of it fails.
+                qc.setQueryData(jobKey(started.id), started)
+                setJobID(started.id)
+              }}
+              onClose={() => {
+                setUpdating(null)
+                lookUp.reset()
+              }}
+            />
+          ) : null}
           {preview.isPending && <p role="status">{t('planning')}</p>}
           {preview.isError && (
             <QueryErrorState
@@ -654,60 +723,56 @@ function Tools({ epoch }: { epoch: number }) {
             />
           )}
           {approval && (
-            <section
-              ref={showApproval}
-              aria-labelledby="tool-approval"
-              className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-4"
-            >
-              <h2 id="tool-approval" className="text-heading">
-                {t('approval')}
-              </h2>
-              <p>
-                {nameOf(approval.plan.driver)} ·{' '}
-                <strong>{approval.plan.version}</strong>
-              </p>
-              {approval.plan.document?.newest_unsupported && (
-                <p role="note" className="text-sm">
-                  {t('newestUnsupported', {
-                    name: nameOf(approval.plan.driver),
-                    newest: approval.plan.document.newest_unsupported,
-                    version: approval.plan.version,
-                  })}
-                </p>
-              )}
-              <p className="text-sm text-muted-foreground">
-                {t(`verification.${approval.plan.verification}`, {
-                  defaultValue: approval.plan.verification,
-                })}
-              </p>
-              <p className="break-all font-mono text-xs text-muted-foreground">
-                {approval.plan.executable}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {t('installHint')}
-              </p>
-              {install.isError && (
-                <QueryErrorState
-                  error={install.error}
-                  description={message(install.error)}
-                />
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  onClick={() => install.mutate(approval.request)}
-                  disabled={!!busy}
-                >
-                  {install.isPending ? t('starting') : t('install')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={install.isPending}
-                  onClick={() => setApproval(null)}
-                  offlineOk
-                >
-                  {t('cancel')}
-                </Button>
-              </div>
+            <section ref={showApproval} aria-labelledby="tool-approval">
+              <Card>
+                <div className="flex min-w-0 flex-col gap-3 px-4 py-3">
+                  <CardTitle id="tool-approval">{t('approval')}</CardTitle>
+                  <p>
+                    {nameOf(approval.plan.driver)} ·{' '}
+                    <strong>{approval.plan.version}</strong>
+                  </p>
+                  {approval.plan.document?.newest_unsupported && (
+                    <p role="note" className="text-body">
+                      {t('newestUnsupported', {
+                        name: nameOf(approval.plan.driver),
+                        newest: approval.plan.document.newest_unsupported,
+                        version: approval.plan.version,
+                      })}
+                    </p>
+                  )}
+                  <p className="text-caption text-text-2">
+                    {t(`verification.${approval.plan.verification}`, {
+                      defaultValue: approval.plan.verification,
+                    })}
+                  </p>
+                  <p className="break-all font-mono text-mono-s text-text-2">
+                    {approval.plan.executable}
+                  </p>
+                  <p className="text-caption text-text-2">{t('installHint')}</p>
+                  {install.isError && (
+                    <QueryErrorState
+                      error={install.error}
+                      description={message(install.error)}
+                    />
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      onClick={() => install.mutate(approval.request)}
+                      disabled={!!busy}
+                    >
+                      {install.isPending ? t('starting') : t('install')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={install.isPending}
+                      onClick={() => setApproval(null)}
+                      offlineOk
+                    >
+                      {t('cancel')}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
             </section>
           )}
           {job.isError && (
@@ -723,7 +788,7 @@ function Tools({ epoch }: { epoch: number }) {
               className="flex min-w-0 flex-col gap-1"
             >
               <h2 id="tool-job" className="sr-only">
-                {t('job')}
+                {t(job.data.kind === 'update' ? 'update.job' : 'job')}
               </h2>
               {/* One line: the log of the install is in the tool's details sheet. */}
               <p
@@ -731,19 +796,26 @@ function Tools({ epoch }: { epoch: number }) {
                 role="status"
                 className="text-caption text-text-2"
               >
-                {t(`state.${job.data.state}`)} · {nameOf(job.data.driver)}{' '}
-                {job.data.version}
+                {job.data.kind === 'update' ? (
+                  <>
+                    {t(`update.state.${job.data.state}`)} ·{' '}
+                    {nameOf(job.data.driver)}
+                    <JobVersions job={job.data} />
+                  </>
+                ) : (
+                  <>
+                    {t(`state.${job.data.state}`)} · {nameOf(job.data.driver)}{' '}
+                    {job.data.version}
+                  </>
+                )}
               </p>
               {job.data.error && (
-                <p
-                  role="alert"
-                  className="break-words text-sm text-destructive"
-                >
+                <p role="alert" className="break-words text-body text-danger">
                   {job.data.error}
                 </p>
               )}
               {job.data.audit_error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-body text-danger">
                   {job.data.audit_error}
                 </p>
               )}
@@ -770,6 +842,8 @@ function Tools({ epoch }: { epoch: number }) {
         {can('sessions:own-account:write') && can('sessions:account:read') ? (
           <YourAccounts />
         ) : null}
+        {/* Their own vendor keys have a tab on Providers; who cannot open it finds them here. */}
+        {can('sessions:provider:read') ? null : <MyVendorKeys />}
         <AccountsAndKeys folded={isSuperadmin} />
       </InstallToolContext.Provider>
     </div>
@@ -819,6 +893,7 @@ function InstalledTool({
   verification,
   disabledReason,
   onReview,
+  onUpdate,
   job,
   engineTool,
 }: {
@@ -835,6 +910,8 @@ function InstalledTool({
   verification?: string
   disabledReason?: string
   onReview: (driver: string, version: string) => void
+  /** Asks who installed the tool, then updates it that way. */
+  onUpdate: (driver: string, version: string) => void
   job?: ToolJob
   /** The engine's row of this tool, with the compatibility of the release a session runs. */
   engineTool?: EngineTool
@@ -853,11 +930,11 @@ function InstalledTool({
         name={name}
         version={version}
         updateTo={updateTo}
-        onUpdateTo={updateTo ? () => onReview(driver, updateTo) : undefined}
+        onUpdateTo={updateTo ? () => onUpdate(driver, updateTo) : undefined}
         onUpdate={
           newestKnown
             ? undefined
-            : () => onReview(driver, defaultVersion(driver))
+            : () => onUpdate(driver, defaultVersion(driver))
         }
         source={
           ACP_REGISTRY_SESSION_TOOLS.has(driver) ? t('acpRegistry') : undefined
@@ -1013,7 +1090,7 @@ function DefaultRow({
       />
       {/* The server's own login is not how people sign in: each signs in their own
           account (Your accounts), and one subscription is never shared. */}
-      <li className="px-4 pb-2 text-caption text-text-2">
+      <li data-note className="px-4 pb-3 text-caption text-text-2">
         {t('profiles.defaultHint')}
       </li>
       {sheet && (

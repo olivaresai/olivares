@@ -37,6 +37,10 @@ La console continue de fonctionner. Un arrêt concerne tous les agents ou un seu
 Olivares AI Business peut aussi arrêter les sessions d'une personne, d'un groupe, d'un fournisseur ou
 d'un nœud.
 
+Le serveur termine aussi les sessions ouvertes quand il ne peut pas lire si un arrêt est actif, par
+exemple tant que PostgreSQL ne répond pas. Dès qu'il peut le lire de nouveau et qu'aucun arrêt ne les
+concerne, les sessions continuent d'elles-mêmes, comme après un redémarrage du serveur.
+
 ## Arrêter
 
 1. Tant qu'une session travaille, la barre en bas de la console affiche **Tout arrêter**. La page

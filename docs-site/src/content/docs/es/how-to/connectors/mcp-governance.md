@@ -42,6 +42,9 @@ hacer el diff. Se corrobora con fuentes observadas, nunca se confía en él solo
 }
 ```
 
+La fuente consulta los servidores una vez, cada vez que arranca el servidor de Olivares AI. Añade
+`poll_seconds` a la entrada para repetir la consulta a intervalos.
+
 Apúntala a los servidores de cualquiera de las dos formas:
 
 | Clave | Significado |
@@ -97,13 +100,13 @@ servidores shadow, uso de funcionalidades deprecadas, drift del registry.
 
 ## Qué verás en la consola
 
-**MCP & skills** es el catálogo de capacidades vivo — servidores, sus tools y
+**Herramientas > Extensiones** es el catálogo de capacidades vivo — servidores, sus tools y
 hints declarados, skills, y cómo cada uno se cablea a los agentes:
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="La vista de MCP & skills: el catálogo de capacidades vivo con servidores, tools, cableado y configuraciones gestionadas." />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="La vista de MCP & skills: el catálogo de capacidades vivo con servidores, tools, cableado y configuraciones gestionadas." />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Extensiones en Olivares AI Engineer: los servidores MCP que usan las sesiones, con las herramientas que se ejecutan sin aprobación y las que preguntan antes." />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Extensiones en Olivares AI Engineer: los servidores MCP que usan las sesiones, con las herramientas que se ejecutan sin aprobación y las que preguntan antes." />
 
-Los hints aportan la superficie *declarada* al **Access map** (Olivares AI Engineer); el panel de drift
+Los hints aportan la superficie *declarada* al **Mapa de acceso** (Olivares AI Engineer); el panel de drift
 es donde una tool declarada de solo lectura observada escribiendo deja de ser un
 problema de hint y se convierte en un finding.
 

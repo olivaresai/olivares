@@ -19,7 +19,7 @@ sirve y que la [referencia de la API](/reference/api/) renderiza:
 
 :::note[Estado de distribución]
 Los SDK viven en el repositorio del producto bajo `clients/` y se versionan
-con él. Esta página no afirma que los clientes de Olivares AI <!-- release -->1.0.6<!-- /release --> estén en
+con él. Esta página no afirma que los clientes de Olivares AI <!-- release -->1.0.7<!-- /release --> estén en
 pkg.go.dev, Maven Central, PyPI o npm. Consúmelos desde el repo
 (ruta del módulo Go de arriba, `mvn -f clients/java install`,
 `pip install ./clients/python`, `npm install ./clients/typescript`)
@@ -118,6 +118,24 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 Los errores son instancias de `APIError`; las señales de obsolescencia llegan una vez por endpoint
 vía `console.warn` o tu callback `onDeprecation`.
+
+## Descarga un archivo, como una copia de seguridad
+
+Usa el método que devuelve los bytes del archivo:
+
+| SDK | Método para una copia de seguridad |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+En Java y TypeScript, el método del mismo nombre sin `Bytes` devuelve el archivo como
+texto. Eso daña una copia de seguridad, un archivo comprimido o una imagen, así que no
+guardes su resultado como archivo.
+
+Los clientes de Go, Java y Python devuelven como máximo 64 MiB. Un archivo mayor da un
+error; descárgalo con la consola.
 
 ## Versionado y regeneración
 

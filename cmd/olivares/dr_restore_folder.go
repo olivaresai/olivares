@@ -15,7 +15,6 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/dr"
-	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -35,6 +34,16 @@ type drRestoreFolderOpts struct {
 }
 
 func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error) {
+	// Named last, after every other line, also of a restore that fails with the folder in place
+	// (dr_restore_source.go).
+	var owners restoredOwners
+	var restored dr.TreeRestoreReport
+	defer func() {
+		if line := owners.taken(restored); line != "" {
+			drNote(cmd, line)
+		}
+	}()
+
 	// Refuse full-estate / database-only flags before reading or decrypting the bundle.
 	if opts.inPlace {
 		return exitcode.New(exitcode.Usage, fmt.Errorf("--folder cannot be combined with --in-place (single-folder restore always stages and swaps atomically without touching the store)"))
@@ -123,6 +132,18 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 		return err
 	}
 
+	// The account the folder's files go to where the engine owned them when the backup was taken
+	// (dr_restore_source.go), read without touching the data directory.
+	uid, gid, ok, err := dataowner.AccountOf(opts.sf.dataDir)
+	if err != nil {
+		return fmt.Errorf("%w; nothing was written", err)
+	}
+	targets := []dr.TreeTarget{target}
+	if owners, err = giveRestoredTrees(cipher, work, m, opts.sf.dataDir, targets, uid, gid, ok); err != nil {
+		return err
+	}
+	target = targets[0]
+
 	// Only engage dataowner handover when the folder lives inside dataDir; never touch
 	// dataDir when restoring an external folder or under --files-root.
 	var handover *dataowner.Handover
@@ -132,29 +153,31 @@ func runDRRestoreFolder(cmd *cobra.Command, opts drRestoreFolderOpts) (err error
 			return err
 		}
 		defer func() { err = handover.Finish(func(line string) { drNote(cmd, line) }, err) }()
-		if uid, gid, ok := handover.Account(); ok {
-			target.Account = &dr.TreeAccount{UID: uid, GID: gid}
-		}
 	}
 
-	var restoredDest string
+	wrote := false
 	defer func() {
-		if restoredDest != "" {
-			err = relabelRestoredSingleFolder(cmd, opts.sf.dataDir, restoredDest, err)
+		if wrote {
+			at, outside := restoredAt(target, opts.sf.dataDir)
+			err = relabelRestoredSingleFolder(cmd, at, outside, err)
 		}
 	}()
 
 	ts := time.Now().UTC().Format("20060102-150405")
 	res, err := dr.RestoreSingleFolderAtomic(cipher, work, target, ts)
+	restored = res.Report
 	if err != nil {
 		return err
 	}
 	if handover != nil {
 		handover.Keep(res.Report.RootOwned...)
 	}
-	restoredDest = res.Dest
+	wrote = true
 
 	fmt.Fprintf(cmd.OutOrStdout(), "restored folder %s (%d files, %d bytes) into %s\n", res.Tree.Name, res.Report.Files, res.Report.Bytes, res.Dest)
+	if line := owners.note(res.Report); line != "" {
+		drNote(cmd, line)
+	}
 	if res.BackupPath != "" {
 		drNote(cmd, fmt.Sprintf("previous folder preserved at %s (remove once verified)", res.BackupPath))
 	}
@@ -169,15 +192,14 @@ func destExistsAndNonEmpty(dest string) bool {
 	return err == nil && len(entries) > 0
 }
 
-// relabelRestoredSingleFolder applies SELinux file-context rules and restorecon strictly
-// to dest, never touching dataDir or unrelated workspaces.
-func relabelRestoredSingleFolder(cmd *cobra.Command, dataDir, dest string, result error) error {
+// relabelRestoredSingleFolder applies SELinux file-context rules and open-handle relabeling
+// strictly to dest (restoredAt), never touching the data directory or unrelated workspaces.
+func relabelRestoredSingleFolder(cmd *cobra.Command, dest string, outside bool, result error) error {
 	if _, statErr := os.Stat(dest); statErr != nil {
 		return result
 	}
 	var errs []error
 	labeled := false
-	outside := !dataowner.Inside(dest, dataDir)
 	if outside {
 		var err error
 		labeled, err = labelRestoredFolders([]string{dest})
@@ -187,9 +209,9 @@ func relabelRestoredSingleFolder(cmd *cobra.Command, dataDir, dest string, resul
 		}
 	}
 	paths := []string{dest}
-	on, err := restoreSELinuxLabels(paths)
+	on, left, err := restoreSELinuxLabels("", paths)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("give the restored folder the SELinux labels of this host's policy: %w; until it has them the engine may be refused it: run restorecon -R %s", err, hostcmd.Words(paths...)))
+		errs = append(errs, fmt.Errorf("give the restored folder the SELinux labels of this host's policy: %w; until it has them the engine may be refused it: %s", err, relabelCommand(paths)))
 	}
 	if len(errs) > 0 {
 		return errors.Join(append([]error{result}, errs...)...)
@@ -198,7 +220,7 @@ func relabelRestoredSingleFolder(cmd *cobra.Command, dataDir, dest string, resul
 		if labeled {
 			drNote(cmd, "SELinux: the restored folder outside the data directory has the workspaces' type ("+sessions.FolderSELinuxType+", semanage fcontext): "+dest)
 		}
-		drNote(cmd, "SELinux: the restored folder has the labels of this host's policy (restorecon -R "+shellQuote(dest)+")")
+		noteLabels(cmd, "the restored folder has", paths, left)
 	}
 	return result
 }

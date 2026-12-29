@@ -1,0 +1,26 @@
+---
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// Sidebar override: on pages outside /reference/api/ and /reference/api-beta/, replace the ~500
+// individual generated OpenAPI operation links with direct links to the two API overview pages.
+// That brings <h1> from ~183 KB into the first ~15 KB of HTML while keeping Starlight's own
+// <nav aria-label>, state persistence and mobile menu footer intact, and keeping the full API
+// tree when reading the REST references.
+import MobileMenuFooter from '@astrojs/starlight/components/MobileMenuFooter.astro'
+import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro'
+import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro'
+import { trimApiSidebar } from '../sidebar-trim.mjs'
+
+const { sidebar, lang } = Astro.locals.starlightRoute
+const trimmed = trimApiSidebar(sidebar, Astro.url.pathname, lang)
+---
+
+<SidebarPersister>
+	<SidebarSublist sublist={trimmed} />
+</SidebarPersister>
+
+<div class="md:sl-hidden">
+	<MobileMenuFooter />
+</div>

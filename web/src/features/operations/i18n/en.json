@@ -15,6 +15,7 @@
     "attention": "Needs attention: {{list}}.",
     "dataDirectory": {
       "apart": "The servers of this installation do not share one data directory. Files, tool sign-ins and keys saved on one of them are missing on the others.",
+      "silent": "The storage that holds the data directory does not answer. Sessions start here once it does.",
       "inUse": "Another server still uses the data directory. Sessions start here once it gives it back.",
       "unlocked": "This server cannot lock the data directory. Sessions start here once it can. The server's log says why.",
       "guide": "How to share it"
@@ -160,6 +161,16 @@
     "requestsCaption": "Last 5 minutes",
     "jobQueue": "Job queue",
     "jobQueueCaption": "Events waiting for their handlers"
+  },
+  "automaticUpdates": {
+    "title": "Automatic updates",
+    "answer": {
+      "yes": "This server installs Olivares AI releases by itself.",
+      "no": "This server does not install Olivares AI releases by itself.",
+      "unknown": "It is not known whether this server installs Olivares AI releases by itself."
+    },
+    "nextRun": "Next run: {{time}}",
+    "command": "Run on the server"
   },
   "chartEmpty": {
     "title": "Nothing to draw yet",

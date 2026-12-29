@@ -132,7 +132,7 @@
     "escalatedTo": "Escaladée vers {{group}}",
     "escalatedHint": "Cette demande a dépassé sa fenêtre d’escalade et a été escaladée.",
     "filterStatus": "Statut",
-    "statusAll": "Tous les statuts",
+    "statusAll": "Toutes les décisions",
     "runSweep": "Traiter les demandes en retard",
     "newRequest": "Nouvelle demande",
     "empty": "Aucune demande d’approbation",
@@ -153,7 +153,12 @@
     "approving": "Approbation…",
     "deny": "Rejeter",
     "noMatch": "Aucune demande ne correspond à la recherche",
-    "noMatchHint": "Effacez la recherche pour voir toutes les demandes de cette liste."
+    "noMatchHint": "Effacez la recherche pour voir toutes les demandes de cette liste.",
+    "view": "Demandes",
+    "waiting": "En attente",
+    "decided": "Décidées",
+    "moreWaiting": "{{shown}} affichées. D’autres sont en attente.",
+    "moreDecided": "{{shown}} affichées. D’autres ont été décidées."
   },
   "status": {
     "pending": "En attente",
@@ -195,10 +200,10 @@
     "body": "Elle apparaîtra dans la file d’approbation et requerra le nombre configuré d’approbations humaines avant que l’action puisse se poursuivre. Une politique d’approbation correspondante a priorité sur les valeurs ci-dessous.",
     "action": "Action",
     "actionHint": "L’action nécessitant une approbation (obligatoire).",
-    "subjectKind": "Type de sujet",
-    "subjectKindHint": "La classe de chose que l’action vise (facultatif).",
-    "subjectRef": "Référence du sujet",
-    "subjectRefHint": "Quel sujet précis (facultatif, référence opaque).",
+    "subjectKind": "Ce sur quoi elle agit",
+    "subjectKindHint": "Le type d’élément que l’action modifie, par exemple deployment (facultatif).",
+    "subjectRef": "Lequel précisément",
+    "subjectRefHint": "Son nom ou son ID, pour que les personnes qui décident sachent lequel (facultatif).",
     "reason": "Motif",
     "reasonHint": "Contexte pour les relecteurs (facultatif).",
     "requiredApprovals": "Approbations requises",
@@ -213,8 +218,8 @@
     "title": "Demande d’approbation",
     "overview": "Vue d’ensemble",
     "action": "Action",
-    "subjectKind": "Type de sujet",
-    "subjectRef": "Sujet",
+    "subjectKind": "Ce sur quoi elle agit",
+    "subjectRef": "Lequel précisément",
     "requestedBy": "Demandé par",
     "status": "Statut",
     "threshold": "Seuil",
@@ -265,9 +270,10 @@
       "empty": "Les rôles intégrés apparaissent ici, chacun avec ce qu’il peut faire.",
       "does": {
         "owner": "Toutes les permissions au sein du locataire",
-        "admin": "Ce qui précède, plus l'IAM du locataire — utilisateurs, appartenances, tokens, paramètres",
+        "admin": "Ce qui précède, plus l'IAM du locataire (utilisateurs, appartenances, tokens, paramètres), la piste d'audit, les règles, les constats de sécurité et les dépenses",
         "editor": "Ce qui précède, plus écrire les données opérationnelles",
-        "viewer": "Lire les données opérationnelles et la piste d'audit"
+        "member": "Démarrer des sessions et travailler avec les fichiers des dossiers qui lui sont confiés",
+        "viewer": "Lire les données opérationnelles"
       }
     },
     "empty": "Aucune politique",
@@ -281,8 +287,7 @@
     "enabledYes": "Activée",
     "enabledNo": "Désactivée",
     "customPolicies": "Politiques personnalisées",
-    "newApproval": "Nouveau seuil d’approbation",
-    "foldNote": "Les règles de refus s’écrivent ci-dessous, comme politiques personnalisées. Les règles déjà enregistrées ici continuent de s’appliquer et restent modifiables ici."
+    "foldNote": "Les nouvelles règles s’écrivent ci-dessous, dans un seul éditeur : ce qui est autorisé, ce qui ne l’est pas et ce qui demande une approbation. Les règles déjà enregistrées ici continuent de s’appliquer et restent modifiables ici."
   },
   "policyEditor": {
     "createTitle": "Nouvelle politique",
@@ -300,7 +305,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "Verbe",
     "ruleResource": "Ressource",
-    "rulePrincipalKind": "Type de principal",
+    "rulePrincipalKind": "Qui elle arrête",
     "ruleAny": "Tout",
     "ruleMinAal": "Connexion minimale",
     "ruleMinAalNone": "Aucune",
@@ -314,8 +319,8 @@
     "countError": "Saisissez un nombre entier de 0 à {{max}}.",
     "matchAction": "Action à faire correspondre",
     "matchActionHint": "Vide = correspond à toute action.",
-    "matchSubjectKind": "Type de sujet à faire correspondre",
-    "matchSubjectKindHint": "Vide = correspond à tout type de sujet.",
+    "matchSubjectKind": "Seulement pour les demandes qui agissent sur",
+    "matchSubjectKindHint": "Le type d’élément, par exemple deployment. Laissez vide pour tous.",
     "create": "Créer la politique",
     "save": "Enregistrer les modifications",
     "confirmCreateBody": "Une politique ABAC activée restreint davantage l’accès immédiatement ; une politique d’approbation activée commence à exiger des approbations humaines pour les actions correspondantes. Prend effet immédiatement.",
@@ -325,6 +330,10 @@
     "credentialWarning": "Cela ressemble à une valeur d’identifiants. Les règles de politique ne portent que des références et des sélecteurs — jamais un secret.",
     "expiresIn": "Expire dans",
     "escalateIn": "Escalade dans",
+    "callers": {
+      "user": "Personnes",
+      "token": "Jetons d’API"
+    },
     "fallbackGroup": "Ensuite, demander à ce groupe",
     "fallbackGroupHint": "Une fois ce délai écoulé, les personnes de ce groupe sont prévenues et peuvent décider.",
     "fallbackGroupNone": "Personne d’autre"
@@ -655,7 +664,10 @@
       "unreadable": "Une règle que vous ne pouvez pas lire",
       "unknown": "Une règle qui n'a pas pu être lue"
     },
-    "securityWarning": "Avertissement de sécurité de l’outil"
+    "securityWarning": "Avertissement de sécurité de l’outil",
+    "ruleLabel": "Règle",
+    "reachLabel": "Atteint",
+    "approvedBy": "Approuvée par"
   },
   "list": {
     "loadedOnly": "La recherche ne couvre que les lignes déjà chargées ; chargez-en davantage pour continuer."
@@ -678,5 +690,54 @@
     "empty": "Rien n'a été décidé aujourd'hui.",
     "by": "par {{names}}",
     "more": "Les {{shown}} plus récentes sont affichées. D'autres ont été décidées aujourd'hui."
+  },
+  "rulesThatAsk": {
+    "title": "Règles qui demandent",
+    "none": "Aucune règle d’approbation n’est active. Une demande n’attend que là où le serveur demande par défaut.",
+    "actionOn": "{{action}}, sur {{target}}",
+    "anythingOn": "Toute action sur {{target}}",
+    "everything": "Toutes les demandes",
+    "all": "Voir et modifier les règles",
+    "approvals": "{{count}} approbations",
+    "approvals_one": "{{count}} approbation",
+    "approvals_many": "{{count}} approbations",
+    "approvals_other": "{{count}} approbations"
+  },
+  "rulesElsewhere": {
+    "title": "Règles sur d’autres pages"
+  },
+  "ruleCheck": {
+    "run": "Tester cette règle",
+    "title": "Ce que ferait cette règle",
+    "matchesNothing": "La règle {{n}} ne correspond à aucune autorisation de ce serveur : elle n’arrêterait rien.",
+    "andMore": "et {{more}} de plus",
+    "locksRules": "Elle retire aussi l’autorisation de modifier les règles : personne ne pourrait revenir ici l’annuler.",
+    "requests": "Elle correspond à {{matched}} des {{total}} demandes lues : celles en attente et les dernières décidées.",
+    "noRequests": "Il n’y a encore aucune demande pour la tester.",
+    "cannotReadQueue": "Vous ne pouvez pas lire les demandes : il n’y a rien pour la tester.",
+    "noteDeny": "Lu dans les autorisations de ce serveur. Rien n’est enregistré tant que vous n’enregistrez pas la règle.",
+    "noteApproval": "Si une autre règle d’approbation correspond à la même demande, le serveur décide laquelle s’applique. Rien n’est enregistré tant que vous n’enregistrez pas la règle.",
+    "who": {
+      "everyone": "La règle {{n}} retire {{count}} autorisations à tous, personnes et jetons d’API :",
+      "everyone_one": "La règle {{n}} retire {{count}} autorisation à tous, personnes et jetons d’API :",
+      "everyone_many": "La règle {{n}} retire {{count}} autorisations à tous, personnes et jetons d’API :",
+      "everyone_other": "La règle {{n}} retire {{count}} autorisations à tous, personnes et jetons d’API :",
+      "people": "La règle {{n}} retire {{count}} autorisations aux personnes, pas aux jetons d’API :",
+      "people_one": "La règle {{n}} retire {{count}} autorisation aux personnes, pas aux jetons d’API :",
+      "people_many": "La règle {{n}} retire {{count}} autorisations aux personnes, pas aux jetons d’API :",
+      "people_other": "La règle {{n}} retire {{count}} autorisations aux personnes, pas aux jetons d’API :",
+      "tokens": "La règle {{n}} retire {{count}} autorisations aux jetons d’API, pas aux personnes :",
+      "tokens_one": "La règle {{n}} retire {{count}} autorisation aux jetons d’API, pas aux personnes :",
+      "tokens_many": "La règle {{n}} retire {{count}} autorisations aux jetons d’API, pas aux personnes :",
+      "tokens_other": "La règle {{n}} retire {{count}} autorisations aux jetons d’API, pas aux personnes :",
+      "below": "La règle {{n}} retire {{count}} autorisations à toute personne connectée sous AAL{{level}} et à tous les jetons d’API :",
+      "below_one": "La règle {{n}} retire {{count}} autorisation à toute personne connectée sous AAL{{level}} et à tous les jetons d’API :",
+      "below_many": "La règle {{n}} retire {{count}} autorisations à toute personne connectée sous AAL{{level}} et à tous les jetons d’API :",
+      "below_other": "La règle {{n}} retire {{count}} autorisations à toute personne connectée sous AAL{{level}} et à tous les jetons d’API :",
+      "peopleBelow": "La règle {{n}} retire {{count}} autorisations aux personnes connectées sous AAL{{level}} :",
+      "peopleBelow_one": "La règle {{n}} retire {{count}} autorisation aux personnes connectées sous AAL{{level}} :",
+      "peopleBelow_many": "La règle {{n}} retire {{count}} autorisations aux personnes connectées sous AAL{{level}} :",
+      "peopleBelow_other": "La règle {{n}} retire {{count}} autorisations aux personnes connectées sous AAL{{level}} :"
+    }
   }
 }

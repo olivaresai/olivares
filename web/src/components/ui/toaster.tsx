@@ -12,8 +12,8 @@ import { toastHost } from './toast-host'
 /**
  * Toaster — the app-wide notification surface, wrapping `sonner`, drawn as direction A2
  * draws a toast: one line on the INVERSE surface (`--inverse`, its words `--on-inverse`),
- * a pill with the pop shadow, at most one action in `--inverse-accent`, and a way to dismiss
- * it at the end of the line. It sits low and centred on the sheet it speaks about, not on
+ * with the corner and the shadow of a menu, at most one action in `--inverse-accent`, and a way
+ * to dismiss it at the end of the line. It sits low and centred on the sheet it speaks about, not on
  * the window: beside the sidebar it moves right by half the sidebar's width (248 px, or the
  * 60 px rail); on a phone it sits above the bottom bar. `unstyled` hands every slot to
  * these classes, because sonner's own skin is unlayered CSS that would win over them. A toast's kind is its icon's shape and its words,
@@ -70,26 +70,26 @@ export function Toaster({
         classNames: {
           toast: cn(
             'inset-x-0 mx-auto flex w-fit max-w-full items-center gap-1.5 font-sans',
-            'min-h-11 rounded-[22px] bg-[var(--inverse)] py-1.5 ps-5 pe-1.5 text-body font-medium text-[var(--on-inverse)] shadow-pop',
+            'min-h-11 rounded-tile bg-[var(--inverse)] py-1.5 ps-4 pe-1.5 text-body font-medium text-[var(--on-inverse)] shadow-pop',
           ),
           title: 'text-body font-medium',
-          // sonner's dark theme paints this line light gray, `unstyled` or not, and the pill is
-          // almost white there: `!` keeps the pill's own ink.
+          // sonner's dark theme paints this line light gray, `unstyled` or not, and the toast is
+          // almost white there: `!` keeps its own ink.
           description: 'text-caption text-inherit! opacity-80',
           icon: 'shrink-0 [&_svg]:size-4',
           content: 'me-2.5 flex min-w-0 flex-col gap-0.5',
           actionButton: cn(
-            'h-8 shrink-0 cursor-pointer rounded-full bg-current/10 px-3.5 text-body font-bold text-[var(--inverse-accent)]',
+            'h-8 shrink-0 cursor-pointer rounded-sm border border-transparent bg-current/10 px-3 text-body font-semibold text-[var(--inverse-accent)]',
             'transition-colors hover:bg-current/15 active:bg-current/20',
             ON_INVERSE_FOCUS,
           ),
           cancelButton: cn(
-            'h-8 shrink-0 cursor-pointer rounded-full bg-current/10 px-3.5 text-body font-bold',
+            'h-8 shrink-0 cursor-pointer rounded-sm border border-transparent bg-current/10 px-3 text-body font-medium',
             'transition-colors hover:bg-current/15 active:bg-current/24',
             ON_INVERSE_FOCUS,
           ),
           closeButton: cn(
-            'order-last inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-80',
+            'order-last inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-transparent opacity-80',
             'transition-colors hover:bg-current/10 hover:opacity-100 active:bg-current/24',
             ON_INVERSE_FOCUS,
           ),

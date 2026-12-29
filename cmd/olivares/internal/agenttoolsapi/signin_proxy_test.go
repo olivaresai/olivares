@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -28,12 +30,28 @@ import (
 // reaches its vendor with the standard proxy and trust variables.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
-		os.Exit(confine.RunHelper(os.Args[2:]))
+		os.Exit(sessions.RunConfinementHelper(os.Args[2:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "login" {
 		os.Exit(proxiedCodex(os.Args[2:]))
 	}
 	os.Exit(m.Run())
+}
+
+// wallChildren makes m's children confined ones, as the server composes them, that may also write rw
+// and read ro: they get a network of their own.
+func wallChildren(t *testing.T, m *Module, rw, ro []string) {
+	t.Helper()
+	confine.RequireLandlock(t, 0)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro = append(slices.Clone(ro), filepath.Dir(self)) // the fixture tools run this test binary
+	m.SetChildCommand(func(ctx context.Context, childRW, childRO []string, program string, args ...string) (*exec.Cmd, error) {
+		cmd, _, err := confine.Command(ctx, confine.Policy{ReadWrite: append(slices.Clone(childRW), rw...), ReadOnly: append(slices.Clone(childRO), ro...)}, program, args...)
+		return cmd, err
+	})
 }
 
 const vendorPath = "/api/accounts/deviceauth/usercode"
@@ -79,8 +97,15 @@ func proxiedCodex(args []string) int {
 
 // TestSignInReachesTheVendorThroughTheEnginesProxy: on a host that
 // reaches the vendor only through an HTTPS proxy with its own CA, the engine's
-// HTTPS_PROXY, no_proxy and SSL_CERT_FILE reach the login, and no engine secret.
+// HTTPS_PROXY, no_proxy and SSL_CERT_FILE reach the login, and no engine secret. A login in a
+// network of its own cannot reach that proxy: it reaches the vendor through it all the same, by the
+// proxy of its own network, and never learns the engine's.
 func TestSignInReachesTheVendorThroughTheEnginesProxy(t *testing.T) {
+	t.Run("on the server's network", func(t *testing.T) { signInThroughTheEnginesProxy(t, false) })
+	t.Run("in a network of its own", func(t *testing.T) { signInThroughTheEnginesProxy(t, true) })
+}
+
+func signInThroughTheEnginesProxy(t *testing.T, walled bool) {
 	var reached atomic.Int32
 	vendor := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == vendorPath {
@@ -144,6 +169,9 @@ func TestSignInReachesTheVendorThroughTheEnginesProxy(t *testing.T) {
 			}
 			return filepath.Join(bin, driver)
 		})
+		if walled {
+			wallChildren(t, m, nil, []string{filepath.Dir(caFile)})
+		}
 	})
 	code, s := call("POST", "/v1/m/agenttools/sign-in", map[string]string{"driver": "codex"})
 	if code != 202 {
@@ -158,7 +186,14 @@ func TestSignInReachesTheVendorThroughTheEnginesProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := strings.Split(string(raw), "\n")
-	for _, want := range []string{"HTTPS_PROXY=" + proxy.URL, "no_proxy=internal.example", "SSL_CERT_FILE=" + caFile} {
+	wants := []string{"HTTPS_PROXY=" + proxy.URL, "no_proxy=internal.example", "SSL_CERT_FILE=" + caFile}
+	if walled {
+		wants = []string{"SSL_CERT_FILE=" + caFile}
+		if slices.ContainsFunc(seen, func(kv string) bool { return strings.Contains(kv, proxy.URL) }) {
+			t.Error("the login learned the engine's own proxy")
+		}
+	}
+	for _, want := range wants {
 		if !slices.Contains(seen, want) {
 			t.Errorf("the login's environment lacks %s; it has %q", want, envNames(seen))
 		}

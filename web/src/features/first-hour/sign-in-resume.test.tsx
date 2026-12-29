@@ -201,6 +201,33 @@ describe('a sign-in in progress, after a reload', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument()
   })
 
+  it('ignores a late answer after cancellation', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(signInApi, 'status').mockResolvedValue({
+      driver: 'codex',
+      installed: true,
+      signed_in: false,
+      pending: waiting,
+    })
+    let answerPoll!: (flow: SignInFlow) => void
+    vi.mocked(signInApi.get).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answerPoll = resolve
+        }),
+    )
+    vi.spyOn(signInApi, 'cancel').mockResolvedValue({ ok: true })
+    wrap(<SignIn driver="codex" />)
+    await screen.findByText('ABCD-1234')
+    await waitFor(() => expect(signInApi.get).toHaveBeenCalledTimes(1), {
+      timeout: 2500,
+    })
+    await user.click(screen.getByRole('button', { name: /cancel/i }))
+    await act(async () => answerPoll(waiting))
+    expect(screen.queryByText('ABCD-1234')).toBeNull()
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument()
+  })
+
   it('does not bring back a sign-in the person cancelled', async () => {
     const user = userEvent.setup()
     vi.spyOn(signInApi, 'status').mockResolvedValue({

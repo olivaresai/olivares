@@ -71,6 +71,13 @@ var keyValueSecretRe = regexp.MustCompile(`(?i)(` + sensitiveKey + `)([^\s"'&;]{
 // and nothing is denied. The narrow rule lives where a false positive is an outage.
 var urlUserinfoRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)([^\s/?#@"']*:[^\s/?#@"']*)@`)
 
+// basicAuthRe matches the credential of an Authorization header, also as Go prints one, keeping
+// the header and the word Basic (submatch 1). Only the redactors use it: example headers are common
+// in documents, and a finding can refuse a file. A plain word after Basic, as in "Basic
+// authentication failed", is no credential: base64 has a capital, a digit or a sign inside. Nor
+// is the next field of a log line, as in "basic status=401": base64 has = only at its end.
+var basicAuthRe = regexp.MustCompile(`(?i)(auth(?:orization)?["']?\s*[:=]\s*[\["']*basic\s+)(?-i:[0-9A-Za-z+/_-]+[0-9A-Z+/][0-9A-Za-z+/_-]*={0,2})`)
+
 // openAIKey matches the keys OpenAI issues: the ones of a project, of a service account and of
 // an administrator (sk-proj-…, sk-svcacct-…, sk-admin-…), whose random part has hyphens and
 // underscores, and the older sk-…, which other services issue too. T3BlbkFJ is OpenAI's mark
@@ -97,6 +104,12 @@ var secretShapes = []shape{
 	{rule: "github-token", re: regexp.MustCompile(`gh[pousr]_[0-9A-Za-z]{36,255}`), sev: sdkmodel.SeverityHigh, title: "GitHub token exposed", owasp: "LLM02:2025"},
 	{rule: "github-pat", re: regexp.MustCompile(`github_pat_[0-9A-Za-z_]{22,255}`), sev: sdkmodel.SeverityHigh, title: "GitHub fine-grained PAT exposed", owasp: "LLM02:2025"},
 	{rule: "slack-token", re: regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`), sev: sdkmodel.SeverityHigh, title: "Slack token exposed", owasp: "LLM02:2025"},
+	// What the engine itself issues: an API token, a session, an invitation, a hook's bearer, the
+	// secret of an event subscription.
+	{rule: "olivares-token", re: regexp.MustCompile(`olv(?:[a-z]_[A-Z2-7]{26}_[A-Z2-7]{52}|(?:sess|w)_[0-9a-f]{48,64})`), sev: sdkmodel.SeverityHigh, title: "Olivares AI token exposed", owasp: "LLM02:2025"},
+	{rule: "gitlab-token", re: regexp.MustCompile(`glpat-[0-9A-Za-z_-]{20,}`), sev: sdkmodel.SeverityHigh, title: "GitLab token exposed", owasp: "LLM02:2025"},
+	{rule: "hugging-face-token", re: regexp.MustCompile(`\bhf_[0-9A-Za-z]{34,}`), sev: sdkmodel.SeverityHigh, title: "Hugging Face token exposed", owasp: "LLM02:2025"},
+	{rule: "npm-token", re: regexp.MustCompile(`\bnpm_[0-9A-Za-z]{36}`), sev: sdkmodel.SeverityHigh, title: "npm token exposed", owasp: "LLM02:2025"},
 	{rule: "google-api-key", re: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35}`), sev: sdkmodel.SeverityHigh, title: "Google API key exposed", owasp: "LLM02:2025"},
 	{rule: "anthropic-key", re: regexp.MustCompile(`sk-ant-[0-9A-Za-z_-]{20,}`), sev: sdkmodel.SeverityHigh, title: "Anthropic API key exposed", owasp: "LLM02:2025"},
 	{rule: "openai-key", re: regexp.MustCompile(openAIKey), sev: sdkmodel.SeverityHigh, title: "OpenAI-style API key exposed", owasp: "LLM02:2025"},

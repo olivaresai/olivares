@@ -43,7 +43,7 @@ Codex 的信用余额。信用余额与百分比限额是两回事：未知的�
 
 若要改用 API 密钥，请打开 **工具**，在 **API 密钥** 下添加提供商，并测试连接。对于
 本地模型，请添加一个引擎可以访问的 Ollama 端点；无需 API 密钥。参见
-[添加提供商](/how-to/add-a-provider/)。对于需要模型的工具（例如 Codex），如果提供商
+[添加提供商](/zh/how-to/add-a-provider/)。对于需要模型的工具（例如 Codex），如果提供商
 没有已保存的默认模型，请选择连接测试返回的某个模型。Claude Code 可以使用其原生默认
 模型。
 
@@ -78,7 +78,7 @@ Codex 的信用余额。信用余额与百分比限额是两回事：未知的�
 它们是否仍然可用。
 
 关于持续运行、CLI 和可选的配置文件设置，请参阅
-[运营提供商会话](/how-to/operate-provider-sessions/)。
+[运营提供商会话](/zh/how-to/operate-provider-sessions/)。
 
 ## 原生启动消息
 
@@ -101,4 +101,4 @@ session runtime: no inference credential source configured; stream-json launches
 
 这会限制使用托管注入但未绑定提供商的 Claude 配置文件。绑定的提供商密钥或工具已授权
 的登录是另一种凭据来源；参见
-[运营提供商会话](/how-to/operate-provider-sessions/#choose-how-the-tool-connects)。
+[运营提供商会话](/zh/how-to/operate-provider-sessions/#选择工具如何连接)。

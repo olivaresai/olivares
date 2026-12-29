@@ -16,10 +16,13 @@ en direct, un état Claude Code dérivé, et une chronologie reconstructible. L�
 opérationnelle en direct** par session au-dessus du même flux d'observations — et ne montre
 que ce que ce flux porte honnêtement.
 
-Olivares AI <!-- release -->1.0.6<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
-détenus sous un [profil fournisseur](/how-to/operate-provider-sessions/). Ce
+Olivares AI <!-- release -->1.0.7<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
+détenus sous un [profil fournisseur](/fr/how-to/operate-provider-sessions/). Ce
 chemin géré est le même module. Il ne remplace pas la surcouche et ne fusionne
 pas deux homes qui annoncent le même id de session fournisseur.
+
+<img class="light:sl-hidden" src="/overview/14-agents-lineage-dark.webp" alt="Les agents d’une session : l’agent principal, les sous-agents qu’il a lancés et la conversation de celui qui est sélectionné.">
+<img class="dark:sl-hidden" src="/overview/14-agents-lineage-light.webp" alt="Les agents d’une session : l’agent principal, les sous-agents qu’il a lancés et la conversation de celui qui est sélectionné.">
 
 ## Ce qu'il est
 
@@ -105,7 +108,7 @@ Les pilotes sont enregistrés sur chaque nœud au démarrage. Au lancement d’u
 session, le moteur utilise l’installation gérée vérifiée la plus récente, puis
 la CLI dans son `PATH`. `OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`, `_CODEX_BIN`,
 `_GROK_BIN` et `_OPENCODE_BIN` remplacent explicitement cette résolution
-(voir [Configuration](/reference/configuration/)). Si aucun exécutable n’est trouvé,
+(voir [Configuration](/fr/reference/configuration/)). Si aucun exécutable n’est trouvé,
 le lancement est refusé. Les autres vérifications, dont l’authentification du profil
 et la politique de lancement, s’appliquent toujours. Étapes opérateur :
 [Exploiter une session de fournisseur](/fr/how-to/operate-provider-sessions/).

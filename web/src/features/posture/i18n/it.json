@@ -11,7 +11,9 @@
     "container": "Le sessioni girano come processi di questo host per impostazione predefinita, e in un proprio container quando una sessione lo chiede.",
     "mountsRefused": "Questo host rifiuta i mount in sola lettura di una sessione ({{reason}}), quindi solo Landlock le impedisce di modificare ciò che non può scrivere. Con due o più persone su questo server non si avvia nessuna sessione.",
     "mountsUnanswered": "Il motore non ha potuto provare i mount in sola lettura di una sessione ({{reason}}): finché non può, nessuna sessione si avvia.",
-    "processViewRefused": "Questo host non dà a una sessione una vista dei soli suoi processi ({{reason}}): con due o più persone su questo server non si avvia alcuna sessione, terminale o sessione SFTP."
+    "processViewRefused": "Questo host non dà a una sessione una vista dei soli suoi processi ({{reason}}): con due o più persone su questo server non si avvia alcuna sessione, terminale o sessione SFTP.",
+    "mountsGiven": "Ciò che una sessione non può scrivere è montato per lei in sola lettura.",
+    "processViewGiven": "Con due o più persone su questo server, una sessione vede solo i propri processi."
   },
   "ceilings": {
     "name": "Limiti delle sessioni",
@@ -36,7 +38,7 @@
     }
   },
   "audit": {
-    "name": "Registro di audit",
+    "name": "Registro firmato",
     "unknown": "Questo nodo non ha detto se il suo registro di audit è integro.",
     "pending_one": "La catena regge sul suo {{count}} evento; ancora nessun checkpoint firmato, arriva col tempo.",
     "pending_other": "La catena regge sui suoi {{count}} eventi; ancora nessun checkpoint firmato, arriva col tempo.",
@@ -44,7 +46,9 @@
     "attested_other": "La catena regge sui suoi {{count}} eventi, firmata fino all’evento {{seq}}.",
     "broken": "La catena o un checkpoint firmato non si verifica. Apri la pagina di audit per vedere dove.",
     "pending_many": "La catena regge sui suoi {{count}} eventi; ancora nessun checkpoint firmato, arriva col tempo.",
-    "attested_many": "La catena regge sui suoi {{count}} eventi, firmata fino all’evento {{seq}}."
+    "attested_many": "La catena regge sui suoi {{count}} eventi, firmata fino all’evento {{seq}}.",
+    "description": "Ogni voce porta l’hash di quella precedente.",
+    "open": "Apri la pagina di audit"
   },
   "state": {
     "unknown": "Non noto",
@@ -64,7 +68,10 @@
       "shared": "Condivisi",
       "off": "Disattivati",
       "unknown": "Sconosciuto"
-    }
+    },
+    "refusedByHost": "Rifiutato da questo host",
+    "onRequest": "Quando una sessione lo chiede",
+    "notAvailable": "Non disponibile qui"
   },
   "pageDescription": "Come questa installazione confina le sessioni, fa accedere le persone e conserva le sue prove.",
   "figures": {
@@ -110,5 +117,31 @@
     "secondPersonTitle": "Con due o più persone, su questo server non si avvia alcuna sessione",
     "secondPerson": "Il suo host rifiuta ciò che separa i programmi di una persona da quelli di un’altra ({{reason}}), quindi non si avvia alcuna sessione, terminale o sessione SFTP.",
     "remedy": "Per consentirlo: {{remedy}}."
+  },
+  "walls": {
+    "title": "Cosa trattiene ogni sessione",
+    "description": "Cosa questo server mette attorno a una sessione prima che il suo strumento si avvii, come rilevato dal suo motore.",
+    "folder": "La propria cartella",
+    "readOnly": "File che non può modificare",
+    "processes": "I propri processi",
+    "container": "Un contenitore proprio"
+  },
+  "checks": {
+    "title": "Controlli mentre gli agenti lavorano"
+  },
+  "installed": {
+    "title": "Cosa è installato",
+    "description": "Il verdetto del motore sulla prova firmata di ogni parte.",
+    "open": "Vedi le prove",
+    "verified": "{{n}} di {{total}} verificati",
+    "tool_one": "{{count}} strumento di IA",
+    "tool_many": "{{count}} di strumenti di IA",
+    "tool_other": "{{count}} strumenti di IA",
+    "connector_one": "{{count}} connettore",
+    "connector_many": "{{count}} di connettori",
+    "connector_other": "{{count}} connettori",
+    "mcp_server_one": "{{count}} server MCP",
+    "mcp_server_many": "{{count}} di server MCP",
+    "mcp_server_other": "{{count}} server MCP"
   }
 }

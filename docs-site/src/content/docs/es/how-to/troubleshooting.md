@@ -95,11 +95,107 @@ final: el motor imprime base64 sin relleno a propósito, para que el valor salga
 sin comillas en el log y sobreviva a un copiar y pegar, pero curl exige la forma
 con relleno.
 
+### Tras un corte de luz, un archivo de clave de sellado está vacío
+
+El motor guarda cuatro claves de sellado en su directorio de datos y las crea en el primer
+arranque:
+
+| Archivo | Qué se sella con ella |
+|---|---|
+| `secret-store.key` | los secretos guardados: claves de proveedor, credenciales de conexiones y de MCP, elementos de la caja fuerte |
+| `totp-seed.key` | los registros de la aplicación de autenticación (inicio de sesión en dos pasos) |
+| `sso-secret.key` | los secretos de cliente y las claves de proveedor de servicio del inicio de sesión único |
+| `eventing-secret.key` | los secretos de firma y las credenciales de entrega de las suscripciones a eventos; la clave de Web Push se deriva de ella |
+
+Hasta la 1.0.5<!-- release-fixed --> el motor las escribía sin forzar su paso al disco. Un corte
+de luz, o una máquina virtual detenida en seco, en los primeros segundos tras el primer arranque
+podía dejar las cuatro con 0 bytes: se midieron hasta 25 a 40 segundos en ext4 y de 3 a 22
+segundos en XFS. Todo lo que se guardó en esos segundos quedó sellado con una clave que nunca
+llegó al disco, así que nada puede abrirlo ya. No se pierde nada más: los usuarios, las sesiones,
+el ledger de auditoría y las claves de firma están enteros. En las versiones posteriores a la
+1.0.5<!-- release-fixed --> cada clave está en el disco antes de que el motor la use.
+
+En una versión hasta la 1.0.5<!-- release-fixed -->, cada arranque registra entonces:
+
+```text
+level=ERROR msg="secret-store: sealer unavailable; secret writes and store: references are disabled until fixed" err="eventing: \"/var/lib/olivares/secret-store.key\" is not a valid sealer key file"
+```
+
+y cada secreto nuevo se rechaza con `503 secret_store_unavailable`.
+
+**Qué hacen al arrancar las versiones posteriores a la 1.0.5<!-- release-fixed -->.** Para cada
+archivo de clave de sellado que esté vacío, cortado o ausente, el motor cuenta lo que el store
+guarda sellado con ella, sin abrir nada:
+
+- **Nada.** Una clave nueva ocupa su lugar, en el disco antes de usarse, y el registro dice
+  `sealer keys: … nothing was sealed under it: a new key took its place`. Un archivo que tenía
+  algo se conserva a su lado como `<name>.unusable-<time>`; uno vacío se elimina. Un comando que
+  se ejecuta a mano, como `olivares secrets put`, no sustituye la clave del store de secretos y
+  dice por qué: solo el motor sabe si tiene esa clave de su propio entorno. Arranca antes el
+  motor una vez.
+- **Algo, o no se puede contar** (el store no responde, o una organización está suspendida). No se
+  crea ninguna clave nueva, porque ocultaría que esos valores ya no se pueden abrir nunca. El
+  archivo se deja como está, esa función queda apagada y el resto del servidor arranca. El registro
+  dice qué se ha perdido y el único comando que empieza de nuevo
+  (`level=ERROR msg="sealer keys: /var/lib/olivares/secret-store.key is empty, and 1 stored
+  secret(s) sealed under it cannot be opened any more …"`), `olivares doctor` falla su comprobación
+  `sealer-keys` con la misma frase, la página Secretos de la consola dice que la clave se ha perdido
+  y que un administrador ejecute `olivares doctor`, la lista de claves (`GET /v1/console/keys`) marca
+  la clave como perdida con el recuento y el comando, y la escritura de un secreto rechazada lleva
+  la clave de solución `secret_store_key_lost`.
+
+Mientras una clave está perdida se siguen haciendo copias de seguridad y no se borra ninguna
+anterior, porque una de ellas puede contener la única copia de la clave. Si el archivo de la clave se
+borró con el servidor en marcha, `olivares dr backup` solo puede saberlo por una copia anterior, en la
+misma carpeta que la nueva, que contenga la clave. Si ejecutas `olivares dr prune --offsite`,
+detenlo hasta que la clave haya vuelto.
+
+**La salida.** Si una copia hecha con la clave la contiene, devuélvela a su sitio: restaura la copia
+(`olivares dr restore`) o copia el archivo de vuelta con modo `0600` y la cuenta del motor como
+propietaria. Si no, empieza de nuevo con el motor detenido:
+
+```sh
+sudo systemctl stop olivares
+sudo olivares doctor
+sudo olivares keys reset-store --data-dir /var/lib/olivares --confirm-lost-key --actor <you> --reason "secret-store.key empty after a power cut"
+sudo systemctl start olivares
+```
+
+`reset-store` aparta el archivo inservible, escribe una clave nueva, elimina los secretos guardados
+que ya nada puede abrir y registra `secret.store_key.reset` en el ledger de auditoría. Vuelve a
+introducir esos secretos con los mismos nombres y haz después una copia nueva. Para las otras tres
+claves, `olivares doctor` nombra `olivares keys reset-sealer --key totp|sso|eventing` con los mismos
+flags: escribe una clave nueva y registra `keys.sealer.reset`. Con `totp` elimina también los registros
+que ya nada puede verificar, así que esas personas inician sesión con su contraseña y vuelven a
+registrar su aplicación de autenticación; con `sso`, vuelve a introducir el secreto de cliente o la
+clave de proveedor de servicio de cada configuración; con `eventing`, da a cada suscripción un secreto
+de firma nuevo y otra vez su credencial de entrega.
+
+Cuando varios servidores comparten un store PostgreSQL, no empieces de nuevo como primera medida: un servidor sin
+la clave es casi siempre uno al que no se le dio. Dale la clave que usan los demás (el mismo
+`OLIVARES_SECRET_STORE_KEY` o las variables equivalentes de las otras claves, o una copia del archivo de
+la clave). Empezar de nuevo elimina lo que los otros servidores aún abren. En un store así, un servidor
+cuya `secret-store.key` está vacía, cortada o ausente no crea una clave propia mientras el store tenga
+registrada la clave con la que trabaja.
+
+La copia de seguridad que hagas antes de recuperarte también se hace: deja fuera los archivos que no
+contienen clave, los nombra y lleva el resto.
+
+**En una versión hasta la 1.0.5<!-- release-fixed -->.** Actualiza a la versión que la sigue y sigue la
+salida de arriba. Si aún no puedes actualizar: no basta con eliminar los archivos vacíos, porque el
+siguiente arranque crea claves nuevas y luego se niega con
+`secret store key does not match the key in effect for this store`. Detén el motor, elimina solo los
+archivos de clave vacíos (`sudo find /var/lib/olivares -maxdepth 1 -name '*.key' -size 0 -delete`),
+ejecuta el comando `olivares keys reset-store` de arriba y da la clave que escribió a la cuenta del
+motor, porque esas versiones la dejan a `root`
+(`sudo chown olivares:olivares /var/lib/olivares/secret-store.key`). Después ejecuta
+`sudo systemctl reset-failed olivares` y arranca el motor.
+
 ## Diagnóstico de la instalación del host
 
 La referencia CLI generada describe `olivares doctor` así: diagnose this host
 installation without printing secrets
-([CLI](/reference/cli/#command-olivares-doctor)). Los flags incluyen `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
+([CLI](/es/reference/cli/#command-olivares-doctor)). Los flags incluyen `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
 No trates esta tabla como texto de ayuda extra; es ese comando generado. En una
 instalación por paquete, ejecuta `sudo olivares doctor` para que compruebe la
 instalación del sistema en lugar de tu directorio personal de usuario.
@@ -156,6 +252,8 @@ hecha con ella la contiene). La comprobación es obligatoria en cuanto hay una c
 Para un store que `olivares serve` recibe solo con `--dsn`, pase a doctor los mismos
 `--engine` y `--dsn` (también como referencia `file:` o `env:`); sin ellos doctor no
 puede nombrar ese store e informa `unknown`.
+En una instalación con paquete, doctor toma la clave y el store que usted no indique de
+la configuración del servicio, `/etc/olivares/olivares.env`.
 
 Si la clave del store se ha perdido para siempre (ningún nodo la tiene y ninguna copia de
 seguridad la guarda), ejecute con el motor detenido
@@ -165,6 +263,33 @@ del store de su clave perdida, y escribe una entrada en el registro de auditorí
 (`secret.store_key.reset`) con el actor, el motivo y lo que eliminó, por nombre y tipo,
 nunca un valor. Arranque el motor, que registra la clave en vigor, y vuelva a introducir
 los secretos eliminados con los mismos nombres. No se puede deshacer.
+
+### Comprobación `sealer-keys`
+
+`olivares doctor` informa de una comprobación llamada `sealer-keys`. Mira los cuatro archivos de clave de
+sellado del directorio de datos, lee el store sin arrancar el motor y no cambia nada. Una clave que dan
+`OLIVARES_SECRET_STORE_KEY`, `OLIVARES_TOTP_SEED_KEY`, `OLIVARES_SSO_SECRET_KEY` u
+`OLIVARES_EVENTING_SECRET_KEY`, en el archivo de configuración del servicio o en el entorno del comando,
+no es un archivo y no se mira. Cuando ese archivo de configuración nombra un store PostgreSQL, la
+comprobación lee ese store; para otro, pasa `--engine` y `--dsn`.
+
+| Estado | Cuándo |
+|---|---|
+| `pass` | cada archivo contiene una clave entera, o el motor la crea en su primer arranque |
+| `warn` | un archivo de clave está vacío o cortado y no hay nada sellado con ella: el siguiente arranque pone una clave nueva en su lugar |
+| `fail` | un archivo de clave está vacío o cortado, o un arranque del motor la registró como perdida, y el store guarda valores sellados con ella o no se puede leer para saberlo; o el archivo está y el motor lo rechaza, porque otras cuentas pueden leerlo o no es un archivo normal |
+| `unknown` | falta un archivo de clave, el store guarda valores sellados con ella y ningún arranque del motor la ha registrado como perdida; o esta cuenta no puede leer un archivo de clave; o doctor no puede usar el archivo de configuración del servicio, que puede dar la clave que parece perdida |
+
+El motor puede tener una clave que doctor no ve, por ejemplo de un drop-in de su unidad. Esa clave no está
+perdida, así que doctor dice `unknown` de un archivo que falta hasta que un arranque del motor comprueba
+que él tampoco tiene clave. Ese arranque registra la pérdida junto al archivo, como `<name>.lost`. Por sí
+solo, `unknown` de un archivo que falta no cambia el código de salida de doctor.
+
+Una comprobación fallida nombra cada archivo y lo que queda apagado. De una clave perdida dice cuántos
+valores están sellados con ella y el comando que empieza de nuevo
+([tras un corte de luz](#tras-un-corte-de-luz-un-archivo-de-clave-de-sellado-está-vacío)); de un archivo
+que el motor rechaza, el `chmod` que lo corrige. Mientras el archivo de la clave del store no contiene una
+clave entera, la comprobación `secret-store-key` informa `unknown` y esta dice por qué.
 
 ## Fuentes y el access map
 

@@ -4,8 +4,9 @@
 //
 // Where a build mounts a Run on control, the node it picks goes with the Advanced handover
 // (new-session-model.test.tsx and new-session-profile.test.tsx pin that an unset node is left
-// out of it). The control is a build-time seam, so this file mounts a stand-in for it.
-import { screen } from '@testing-library/react'
+// out of it), and the session starts there in a new folder, never in one of this server. The
+// control is a build-time seam, so this file mounts a stand-in for it.
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '@/test/intel'
@@ -22,15 +23,27 @@ vi.mock('./api', async (orig) => ({
       Promise.resolve({ driver, installed: true, signed_in: true }),
   },
 }))
+// An edition can limit what a session may do, and Start waits for that limit. Here every
+// permission is allowed.
+vi.mock('@/features/agentops/permission-restriction', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  usePermissionRestriction: () => ({ allows: () => true }),
+}))
 vi.mock('@/features/extensions', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   RUN_ON_EXTENSION: ({ onChange }: { onChange: (node: string) => void }) => (
-    <button type="button" onClick={() => onChange('node-remote')}>
-      Pick node-remote
-    </button>
+    <>
+      <button type="button" onClick={() => onChange('node-remote')}>
+        Pick node-remote
+      </button>
+      <button type="button" onClick={() => onChange('')}>
+        Pick this server
+      </button>
+    </>
   ),
 }))
 
+import { useClientSettings } from '@/features/settings/preferences'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from './first-hour'
@@ -123,5 +136,91 @@ describe('the Run on node in the Advanced handover', () => {
         runOn: 'node-remote',
       }),
     )
+  })
+})
+
+// Real use: the folder stayed on «My files», and the engine refused the start, because a
+// folder of this server does not exist on the node.
+describe('the folder of a session that runs on a node', () => {
+  const folder = (workspace_ref: string, name: string) => ({
+    workspace_ref,
+    name,
+    root_path: `/srv/${workspace_ref}`,
+    state: 'active',
+  })
+
+  it('is a new one there, and the folder chosen before is back with this server', async () => {
+    const user = userEvent.setup()
+    const defaults = {
+      tool: '',
+      account: '',
+      model: '',
+      effort: '',
+      folder: 'ws_mine',
+    }
+    useClientSettings.setState({ sessionDefaults: defaults })
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf({
+        claude: 'own_login',
+        grok: 'own_login',
+        opencode: 'own_login',
+        codex: 'own_login',
+      }),
+    )
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({
+      items: [
+        folder('ws_mine', 'My files'),
+        folder('ws_payments', 'payments-api'),
+      ],
+      has_more: false,
+    } as Awaited<ReturnType<typeof agentOpsApi.listWorkspaces>>)
+    vi.spyOn(agentOpsApi, 'resolveProfile').mockResolvedValue({
+      profile: { profile_ref: 'ppf_claude' },
+    } as Awaited<ReturnType<typeof agentOpsApi.resolveProfile>>)
+    const createRun = vi.spyOn(agentOpsApi, 'createRun').mockResolvedValue({
+      run_ref: 'run_1',
+      state: 'running',
+    } as Awaited<ReturnType<typeof agentOpsApi.createRun>>)
+    renderWithProviders(<StartSessionForm />, { auth: AUTH })
+    await chooseTool(user, 'Claude Code')
+    const picker = await screen.findByRole('combobox', { name: 'Folder' })
+    expect(picker).toHaveTextContent('My files')
+    await user.click(picker)
+    await user.click(
+      await screen.findByRole('option', { name: 'payments-api' }),
+    )
+    expect(picker).toHaveTextContent('payments-api')
+
+    await user.click(screen.getByRole('button', { name: 'Pick node-remote' }))
+    expect(picker).toHaveTextContent('A new folder for this session')
+    await user.click(picker)
+    expect(
+      (await screen.findAllByRole('option')).map((o) => o.textContent),
+    ).toEqual(['A new folder for this session'])
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Pick this server' }))
+    expect(picker).toHaveTextContent('payments-api')
+
+    await user.click(screen.getByRole('button', { name: 'Pick node-remote' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(createRun).toHaveBeenCalledOnce())
+    expect(createRun.mock.calls[0]![0]).toMatchObject({
+      run_on: 'node-remote',
+      workspace_ref: '',
+      new_folder: true,
+    })
+    // The folder kept for the next start is one of this server: this start changes none.
+    await waitFor(() =>
+      expect(useClientSettings.getState().sessionDefaults).toMatchObject({
+        tool: 'claude',
+        folder: 'ws_mine',
+      }),
+    )
+    useClientSettings.setState({ sessionDefaults: { ...defaults, folder: '' } })
   })
 })

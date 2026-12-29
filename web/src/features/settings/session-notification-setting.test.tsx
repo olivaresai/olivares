@@ -43,7 +43,9 @@ it('saves each event choice independently and offers its reset', async () => {
     finished: false,
     failed: true,
   })
-  await userEvent.click(screen.getByRole('button', { name: 'Reset Finished' }))
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Changed · reset: Finished' }),
+  )
   expect(useClientSettings.getState().notificationEvents.finished).toBe(true)
 })
 it('lets a person silence console events without changing browser events', async () => {
@@ -53,7 +55,9 @@ it('lets a person silence console events without changing browser events', async
   )
   expect(useClientSettings.getState().inAppEvents.finished).toBe(false)
   expect(useClientSettings.getState().notificationEvents.finished).toBe(true)
-  await userEvent.click(screen.getByRole('button', { name: 'Reset Finished' }))
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Changed · reset: Finished' }),
+  )
   expect(useClientSettings.getState().inAppEvents.finished).toBe(true)
 })
 

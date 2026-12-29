@@ -63,15 +63,22 @@ n'est pas une lecture. Voir [Permissions de session](/fr/reference/permission-mo
 Une politique d'approbation fait attendre une action dans toutes les sessions, quelle que soit leur
 permission :
 
-1. Ouvrez **Règles > Permissions > Politiques** et sélectionnez **Nouveau seuil d'approbation**.
-2. Saisissez un nom. Remplissez **Action à faire correspondre** et **Type de sujet à faire correspondre**
-   d'après ce tableau, et laissez **Approbations requises** vide.
+1. Ouvrez **Règles > Permissions > Politiques** et sélectionnez **Nouvelle règle**. Dans **Type**,
+   sélectionnez **Approbation**.
+2. Saisissez un nom. Remplissez **Action à faire correspondre** et **Seulement pour les demandes qui
+   agissent sur** d'après ce tableau, et laissez **Approbations requises** vide.
 3. Sélectionnez **Créer la politique**. Elle s'applique aussitôt, y compris aux sessions ouvertes.
 
-| Ce qui attend | Action à faire correspondre | Type de sujet à faire correspondre |
+| Ce qui attend | Action à faire correspondre | Seulement pour les demandes qui agissent sur |
 |---|---|---|
 | Chaque appel d'outil de Claude Code, lectures comprises | `claude.tool.use` | `claude.tool` |
 | Chaque action pour laquelle un autre outil d'IA interroge le serveur | `sessions.provider.approval` | `session_run` |
+
+Dans Olivares AI Business, **Nouvelle règle** ouvre l'éditeur de toutes les règles. Dans **Quoi**,
+sélectionnez **Utiliser un outil dans une session**, puis l'outil d'IA. Sélectionnez **Seulement avec
+approbation** et **Enregistrer la règle d'approbation**. Une règle pour un département ou un groupe est
+enregistrée désactivée : un autre administrateur approuve à qui elle s'applique, puis vous l'activez dans la
+liste des règles.
 
 Un administrateur approuve ce qu'une politique couvre. Démarrez dans un dossier partagé les sessions qui
 ont besoin de cette approbation.

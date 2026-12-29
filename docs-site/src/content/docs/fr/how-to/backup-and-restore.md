@@ -159,6 +159,8 @@ disque fait perdre les trois. Ajoutez une cible hors site sur la page Sauvegarde
 (ou copiez un bundle avec `olivares dr push`) et conservez la clé de reprise en
 dehors de l'hôte. Pour vérifier vous-même un bundle planifié, passez cette clé à
 `olivares dr verify` : `--passphrase-file /var/lib/olivares/dr-recovery.key`.
+Si quelqu'un a pu lire cette clé
+ou un bundle, [remplacez les clés du serveur](/fr/how-to/replace-the-keys-of-a-server/).
 
 Pour votre propre cadence ou destination, la stack Compose livre également un
 [profil de sauvegarde](/fr/tutorials/getting-started/docker-compose/#3-sauvegardes-dr-chiffrées-le-profil-backup),
@@ -292,10 +294,19 @@ démarre sur les fichiers restaurés sans rien de plus à faire. Ce qui apparten
 restent à côté des fichiers restaurés sous le nom `*.pre-restore-*` ; supprimez-les
 lorsque vous en êtes satisfait.
 
-Les dossiers enregistrés hors du répertoire de données font exception : leurs fichiers
-gardent les numéros de propriétaire et de groupe qu'ils avaient sur le premier serveur. Si
-`olivares` a un autre numéro sur ce serveur, le service ne peut pas ouvrir un tel dossier et
-répond `workspace root is not a directory on this node`. Cela arrive quand le premier serveur a
+Dans les dossiers enregistrés hors du répertoire de données, les fichiers qui appartenaient à
+`olivares` sur le premier serveur passent à `olivares` sur celui-ci, quel que soit son numéro
+ici, de même que les entrées d'ACL qui le nommaient. La restauration affiche combien de
+fichiers et de dossiers elle a changés, avec un exemple. Les fichiers des autres comptes
+gardent leurs numéros. Quand l'un de ces numéros est celui d'`olivares` sur ce serveur, les
+dernières lignes de la restauration le signalent et nomment jusqu'à cinq de ces fichiers :
+vérifiez à qui ils appartiennent.
+
+Une restauration faite avec une version antérieure ne le fait pas : les fichiers de ces
+dossiers gardent les numéros de propriétaire et de groupe qu'ils avaient sur le premier
+serveur. Si `olivares` a un autre numéro sur ce serveur, le service ne peut pas ouvrir un tel
+dossier et répond qu'il n'a pas la permission de l'ouvrir. Une version antérieure répond
+`workspace root is not a directory on this node`. Cela arrive quand le premier serveur a
 été installé avec la 1.0.0<!-- release-fixed --> ou la 1.0.1<!-- release-fixed --> et celui-ci avec
 une version ultérieure, ou quand le compte a reçu un autre numéro pour toute autre raison.
 Après la restauration, comparez les numéros, avec le chemin de votre dossier :
@@ -407,6 +418,23 @@ La pile Compose a son propre
 | **La KEK du PRA** (phrase secrète ou clé brute) | sans elle, chaque bundle n'est que du bruit. Stockez-la dans un système différent de celui des bundles ; perdre les deux à la fois est le mode de défaillance |
 | **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | le serveur signe son ledger avec cette clé d'opérateur, et un bundle la nomme sans la contenir. Gardez-en une copie avec vos bundles, ailleurs que la DR KEK : une restauration sur une autre machine a besoin de la même clé |
 | **`audit-signing.key`** (dans le data dir) | sauvegardez-la hors machine au provisionnement — le moteur ne fait qu'**avertir** au premier démarrage, il n'y a pas de séquestre imposé, et une clé perdue rend le ledger définitivement invérifiable. Épinglez aussi la clé publique hors machine (`GET /v1/audit/pubkey`) |
+
+## Les clés de scellement
+
+Quatre autres clés du répertoire de données scellent ce que le serveur stocke : `secret-store.key` (les secrets
+stockés), `totp-seed.key` (enregistrements des applications d'authentification), `sso-secret.key` (secrets de
+l'authentification unique) et `eventing-secret.key` (secrets des abonnements aux événements). Le moteur les crée
+à son premier démarrage et chaque bundle les emporte scellées ; une restauration les ramène donc avec ce qu'elles
+ont scellé. Une clé fournie par l'environnement (`OLIVARES_SECRET_STORE_KEY` et les variables équivalentes)
+appartient au déploiement : gardez-la comme vous gardez la DR KEK.
+
+Faites la première sauvegarde dès que la configuration initiale est terminée. Si le fichier est perdu, une
+sauvegarde faite avec la clé est le seul moyen de retrouver ce qui a été scellé avec elle : jusqu'à la
+1.0.5<!-- release-fixed -->, une coupure de courant dans les premières secondes après le premier démarrage pouvait
+laisser ces fichiers vides. Dans les versions suivantes, le moteur écrit chaque clé sur le disque avant de
+l'utiliser, et un démarrage qui trouve un fichier de clé vide dit ce qui était scellé avec elle et comment s'en
+remettre
+([après une coupure de courant](/fr/how-to/troubleshooting/#après-une-coupure-de-courant-un-fichier-de-clé-de-scellement-est-vide)).
 
 Pour la garde des clés de signature elles-mêmes via KMS (enveloppes BYOK,
 cérémonies de rotation, `olivares keys`), voir la

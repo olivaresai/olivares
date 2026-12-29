@@ -43,6 +43,27 @@ func TestClaudeFallbackCoversOnlyDatasetGaps(t *testing.T) {
 	}
 }
 
+// Prices of the models released since the dataset, and of a dated snapshot of one.
+func TestClaudePricingForModelsNewerThanTheDataset(t *testing.T) {
+	for _, tc := range []struct {
+		id                                    string
+		input, output, write5m, write1h, read float64
+	}{
+		{"claude-opus-5-6", 4, 20, 5, 8, 0.20},
+		{"claude-opus-5-6-20261201", 4, 20, 5, 8, 0.20},
+		{"claude-sonnet-5-6", 2, 10, 2.50, 4, 0.10},
+		{"claude-mythos-5-1", 10, 50, 12.50, 20, 0.25},
+	} {
+		p, ok := ClaudePricingFor(tc.id)
+		if !ok || p.InputPerMTokUSD != tc.input || p.OutputPerMTokUSD != tc.output || p.CacheWritePerMTokUSD != tc.write5m || p.CacheWrite1hPerMTokUSD != tc.write1h || p.CacheReadPerMTokUSD != tc.read {
+			t.Errorf("%s = %+v, %v; want %v/%v, cache %v/%v/%v", tc.id, p, ok, tc.input, tc.output, tc.write5m, tc.write1h, tc.read)
+		}
+	}
+	if p, ok := ClaudePricingFor("claude-opus-5-6-pro"); ok {
+		t.Errorf("claude-opus-5-6-pro = %+v, want no price", p)
+	}
+}
+
 func TestClaudePricingForDatedRates(t *testing.T) {
 	for _, tc := range []struct {
 		id                                    string

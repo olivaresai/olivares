@@ -42,9 +42,9 @@ export interface ChartTheme {
 // instead of handing Recharts empty strings.
 export const FALLBACK: ChartTheme = {
   text: '#fafaf9',
-  mutedText: '#cfcac5',
+  mutedText: '#d8d5d0',
   grid: 'rgba(255, 255, 255, 0.07)',
-  lead: '#cfcac5',
+  lead: '#d8d5d0',
   success: '#86dfa0',
   warning: '#f2d04f',
   danger: '#ffaead',
@@ -54,7 +54,7 @@ export const FALLBACK: ChartTheme = {
   surface: '#343437',
   elevated: '#38383c',
   border: 'rgba(255, 255, 255, 0.13)',
-  series: ['#cfcac5', '#5be0d8', '#9ec7f7', '#f2d04f', '#86dfa0', '#9c9ca3'],
+  series: ['#d8d5d0', '#5be0d8', '#9ec7f7', '#f2d04f', '#86dfa0', '#9c9ca3'],
 }
 
 function readVar(

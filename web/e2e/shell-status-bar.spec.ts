@@ -124,17 +124,20 @@ async function shoot(page: Page, name: string) {
 const statusBar = (page: Page) =>
   page.getByRole('contentinfo', { name: 'Status' })
 
-/** One fact, one number, one word: the Sessions place's count is the status bar's open count. */
-async function expectOneOpenCount(page: Page) {
-  const open = statusBar(page).getByText(/^\d+ sessions? open$/)
-  await expect(open).toBeVisible()
-  await expect(statusBar(page)).not.toContainText('running')
-  const count = (await open.textContent())?.match(/\d+/)?.[0] ?? ''
-  await expect(
-    page
-      .locator('[data-slot="sidebar"] a[data-place="sessions"]')
-      .locator('[data-slot="count-badge"]'),
-  ).toHaveText(count)
+/** One fact, one number, one word: the status bar says how many sessions are open and how many
+ * need the person, and the Sessions place counts only the second; with none, neither says it. */
+async function expectOneCount(page: Page) {
+  const bar = statusBar(page)
+  await expect(bar.getByText(/^\d+ sessions? open$/)).toBeVisible()
+  await expect(bar).not.toContainText('running')
+  const waiting = bar.getByText(/^\d+ needs? you$/)
+  const badge = page
+    .locator('[data-slot="sidebar"] a[data-place="sessions"]')
+    .locator('[data-slot="count-badge"]')
+  if (await waiting.count()) {
+    const count = (await waiting.textContent())?.match(/\d+/)?.[0] ?? ''
+    await expect(badge).toHaveText(count)
+  } else await expect(badge).toHaveCount(0)
 }
 
 test('@shell Stop all: absent with no working session, idle ones included, present with one, through the confirmation', async ({
@@ -174,7 +177,7 @@ test('@shell Stop all: absent with no working session, idle ones included, prese
   // Open, not running: the count includes idle sessions, which are not working.
   await expect(bar.getByText('1 session open')).toBeVisible()
   await expect(bar).not.toContainText('running')
-  await expectOneOpenCount(page)
+  await expectOneCount(page)
   const stop = bar.getByRole('button', { name: 'Stop all' })
   await expect(stop).toBeVisible()
 
@@ -230,7 +233,7 @@ for (const theme of THEMES)
         await expect(
           statusBar(page).getByRole('button', { name: 'Stop all' }),
         ).toBeVisible()
-        await expectOneOpenCount(page)
+        await expectOneCount(page)
         // The console keeps a live feed open, so the network never idles: wait for
         // the page's own loading states to end, then let the last paint settle.
         await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, {

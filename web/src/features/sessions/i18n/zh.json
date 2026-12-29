@@ -65,10 +65,12 @@
     "truncated": "显示前 200 个文件或分支。缩小更改范围后请刷新。",
     "fileStatus": "索引：{{index}}；工作区：{{worktree}}",
     "commitHint": "仅提交已暂存的更改，使用个人资料中的姓名和邮箱。",
+    "commitDoes_other": "将 {{n}} 个已暂存文件提交到 <branch />。",
     "working": "正在处理…",
     "nothingStaged": "尚未暂存任何内容。暂存文件后即可提交。",
     "noMessage": "请填写提交说明。",
     "push": "推送",
+    "pushDoes": "将提交 {{commit}} 以 <branch /> 发送到 {{remote}}。",
     "pushed": "已将 <branch /> 推送到 {{remote}}，提交 {{commit}}。",
     "remoteGithub": "GitHub",
     "remoteGitlab": "GitLab",
@@ -80,6 +82,7 @@
     "pushRepositoryOn": "目标：{{remote}} 上的 {{repository}}，{{prefix}} 下",
     "pushRepository": "目标：{{repository}}，{{prefix}} 下",
     "openPullRequest": "打开拉取请求",
+    "pullDoes": "在 {{remote}} 上提议将 <branch /> 合并到 <base />。仅打开不会合并任何内容。",
     "noTitle": "请填写拉取请求的标题。",
     "noTitleFix": "请用几个词描述这次更改。",
     "publishingDoor": "打开 Git 发布",
@@ -195,7 +198,7 @@
     "state": "状态",
     "action": "当前操作",
     "model": "模型",
-    "tokens": "Token（输入 / 输出）",
+    "tokens": "Token (入/出)",
     "cost": "成本",
     "lastSeen": "最后活动",
     "provenance": "来源",
@@ -366,6 +369,7 @@
       "stop": "停止",
       "resume": "恢复",
       "startAgain": "重新开始",
+      "askAgain": "继续并再次请求",
       "cleanup": "清理",
       "delete": "删除",
       "cleanupHint": "结束该运行并释放其恢复句柄，此后将无法再恢复。生命周期账本予以保留。",
@@ -422,7 +426,8 @@
     "idlePolicyStopped": "已停止以释放内存。",
     "engineCutApprovalClosed": "重启关闭了此会话正在等待的审批请求，调用未运行。如果会话仍需要它，会再次请求。",
     "engineCutApprovalStopped": "此会话因重启而中断，需要审批后才能继续恢复。",
-    "engineCutStopped": "此会话因重启而中断。请恢复会话以继续该回合。"
+    "engineCutStopped": "此会话因重启而中断。请恢复会话以继续该回合。",
+    "restartFailed": "服务器已重启，未能自行继续此会话。请检查它的最后一步，然后恢复会话。"
   },
   "facet": {
     "observed": "观察态：{{state}}",
@@ -677,6 +682,9 @@
     "jumpToLatest": "跳到最新",
     "modelChanged": "模型已更换：{{from}} → {{to}}",
     "modelChangedAt": "模型于 {{time}} 更换：{{from}} → {{to}}",
+    "effortChanged": "推理强度已更换：{{from}} → {{to}}",
+    "accountChanged": "账户已更换：{{from}} → {{to}}",
+    "accountChangedUnnamed": "账户已更换",
     "sentPending": "已发送。正在等待工具接收。",
     "sentNotTaken": "会话在工具接收之前已结束。",
     "interrupted": "已被你中断",
@@ -686,6 +694,7 @@
     "background": "在后台",
     "agentWorking": "工作中",
     "openAgent": "打开智能体",
+    "agentSteps": "{{name}} 的步骤",
     "work": {
       "join": "，",
       "ran_other": "运行了 {{count}} 条命令",
@@ -796,6 +805,7 @@
     "call": {
       "sent": "发送的内容",
       "result": "结果",
+      "lines": "更改的行",
       "raw": "原始",
       "showAll_other": "显示全部 · {{lines}} 行",
       "showRest": "显示全部 · {{bytes}} 字节",
@@ -873,6 +883,7 @@
     "none": "此会话在此服务器上没有文件夹。",
     "loading": "正在读取文件夹…",
     "error": "无法读取更改。请稍后重试。",
+    "same": "文件内容与之前相同。",
     "back": "全部更改",
     "binary": "二进制文件，{{size}}。",
     "fileTruncated": "显示前 256 KB。",
@@ -1048,6 +1059,7 @@
     "finishedCount": "{{n}} 个已完成",
     "showFinished": "显示已完成",
     "allFinished": "所有会话都已结束。",
+    "restartEnded": "因重启而中断",
     "stateFilter": "按状态筛选",
     "allStates": "所有状态",
     "toolFilter": "按工具筛选",
@@ -1063,7 +1075,7 @@
     },
     "table": {
       "session": "会话",
-      "tool": "工具",
+      "doing": "正在做什么",
       "folder": "文件夹",
       "state": "状态",
       "duration": "时长",
@@ -1220,6 +1232,7 @@
     "requestedBy": "请求方",
     "reachUnknown": "未报告",
     "notYours": "此请求由其他有批准权限的人决定。",
+    "readInSession": "在会话中查看",
     "approved": "已批准",
     "denied": "已拒绝",
     "ended": "不再等待",
@@ -1329,25 +1342,19 @@
     "costToday": "今天 {{amount}}",
     "label": "会话概览"
   },
-  "viewSwitch": {
-    "label": "会话视图",
-    "list": "列表",
-    "cockpit": "驾驶舱"
-  },
   "agentView": {
     "collapse": "折叠 {{name}} 启动的智能体",
     "expand": "显示 {{name}} 启动的智能体",
     "back": "返回 {{name}}",
     "backToSession": "返回会话",
     "path": "此智能体所在位置",
+    "delegatedPath": "此会话的来源",
     "session": "会话",
-    "agents": "它启动的智能体",
     "agentsOf": "{{name}} 启动的智能体",
-    "conversation": "对话",
     "noTranscript": "{{tool}} 不为它启动的每个智能体保存对话，因此此智能体只显示其状态和结果。",
     "notNamed": "工具尚未指明此智能体的记录；指明后其对话会显示在这里。",
-    "contextPending": "此智能体尚未写入其上下文。",
     "noTurns": "尚未写入任何内容。",
+    "notHere": "此处没有可阅读的该智能体的对话。",
     "tab": "智能体",
     "settled_other": "{{n}} 个已结束",
     "total": "Σ {{value}} 令牌",
@@ -1376,5 +1383,72 @@
   "sessionLink": {
     "openSession": "打开会话",
     "chipAria": "打开会话 {{title}}"
+  },
+  "switch": {
+    "account": "账户",
+    "ownAccount": "此会话的账户",
+    "holdsSecrets": "此会话已获得机密，因此只能留在其账户。",
+    "checking": "正在检查此更改的影响…",
+    "mode": {
+      "live_hot": "从下一条消息起生效，无需重启。",
+      "in_place_relaunch": "工具会重启，并继续同一对话。",
+      "handoff_created": "新会话会根据你先阅读的摘要继续。"
+    },
+    "apply": "更改此会话",
+    "ask": "请求批准",
+    "review": "阅读摘要…",
+    "doneHot": "已更改，从你的下一条消息起生效。",
+    "doneRelaunch": "已更改，会话将继续同一对话。",
+    "waits": "已请求批准。批准后，会话将按此更改继续。",
+    "refused": {
+      "approval_required": "需先由他人批准。",
+      "work_bound_relaunch_unsupported": "此会话属于某个工作项，因此无法用其他选择重启其工具。",
+      "template_pins_model": "此会话所用的模板固定了模型。",
+      "template_pins_effort": "此会话所用的模板固定了推理强度。"
+    }
+  },
+  "queue": {
+    "steerNow": "立即插入当前轮",
+    "afterTurn": "本轮之后",
+    "now": "立即"
+  },
+  "quick": {
+    "title": "快捷命令",
+    "hint": "以名称保存的提示词。从“/”中选择，即可放入消息。",
+    "new": "新建快捷命令",
+    "edit": "编辑“{{name}}”",
+    "remove": "删除“{{name}}”",
+    "name": "名称",
+    "prompt": "提示词",
+    "tooLong": "一条快捷命令最多 {{limit}}。",
+    "who": "谁可以使用",
+    "onlyYou": "仅自己",
+    "everyone": "{{folder}} 中的所有人",
+    "yours": "我的",
+    "ofFolder": "在 {{folder}} 中共享",
+    "empty": "尚未保存。",
+    "failed": "无法读取。",
+    "saved": "已保存。可从“/”中选择。",
+    "notSaved": "无法保存更改。",
+    "menu": {
+      "own": "我的快捷命令",
+      "folder": "{{folder}} 的快捷命令",
+      "project": "项目的技能",
+      "user": "我的技能",
+      "plugin": "来自插件",
+      "built-in": "{{tool}} 的命令",
+      "other": "其他",
+      "agent": "智能体",
+      "save": "保存为快捷命令…",
+      "manage": "管理快捷命令…"
+    }
+  },
+  "sleep": {
+    "state": "休眠中",
+    "wake": "唤醒",
+    "message": "发送消息即可唤醒",
+    "notice": "此会话正在休眠以释放内存。对话会保留。",
+    "waiting": "唤醒此会话需要审批。请求获批后会话会继续。",
+    "queue": "会话正在休眠。队列会保留。"
   }
 }

@@ -94,6 +94,11 @@
     "restore": "Recuperarlo",
     "discard": "Descartar"
   },
+  "newerVersion": {
+    "saved": "Se guardó una versión más reciente mientras editabas, y tus cambios siguen aquí.",
+    "load": "Cargar la versión más reciente",
+    "saveOver": "Guardar la mía encima"
+  },
   "states": {
     "loading": "Cargando…",
     "empty": "Aún no hay nada aquí",

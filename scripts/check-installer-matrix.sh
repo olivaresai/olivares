@@ -202,7 +202,7 @@ assert not re.search(r"^\s+ref:", workflow, re.M), "a checkout takes a handed re
 assert workflow.count("fetch-tags:") == 2
 draft_checkout = (
     "      - uses: actions/checkout@[0-9a-f]{40} # v[0-9][^\\s]*\n"
-    "        timeout-minutes: 3\n"
+    "        timeout-minutes: 10\n"
     "        with:\n"
     "(?:          #.*\n)+"
     + re.escape(

@@ -630,6 +630,8 @@ func (r *Runtime) Stop(ctx context.Context) error {
 		r.markStoppedUnlessFailed(&s.status, &s.err)
 	}
 
+	r.drainBus(ctx)
+
 	// Stop modules in reverse registration order.
 	for i := len(modules) - 1; i >= 0; i-- {
 		m := modules[i]
@@ -698,6 +700,22 @@ func sourcesShare(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithDeadline(ctx, time.Now().Add(time.Until(deadline)/2))
+}
+
+// drainBus lets the modules handle the events they were given before they are taken off the bus,
+// which drops the rest: what a source observed, or a collector sent and was told that it arrived,
+// is not lost by a stop. It takes at most half of what is left of the bound, as the sources do.
+// What is not handled by then is said with its number.
+func (r *Runtime) drainBus(ctx context.Context) {
+	bus, ok := r.bus.(eventbus.Drainer)
+	if !ok {
+		return
+	}
+	drainCtx, cancel := sourcesShare(ctx)
+	defer cancel()
+	if left := bus.Drain(drainCtx); left > 0 {
+		r.log.Warn("runtime: the stop does not wait longer for the modules; events they did not handle are lost", "events", left)
+	}
 }
 
 // errStopBound marks a teardown call Stop stopped waiting for: its context ended first.

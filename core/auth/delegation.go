@@ -516,6 +516,10 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 	// tombstone) — never gated from inside the callback (that would roll the gap back).
 	var claimRow model.PDPDecisionClaim
 	var refusedUser model.ID
+	agent, err := a.askDelegatedAgent(ctx, selector, secret, pep.Tenant())
+	if err != nil {
+		return VerifiedDelegation{}, err
+	}
 	mutErr := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		now := a.clock.Now()
 
@@ -583,7 +587,7 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 			return err
 		}
 		// 8. Subject revalidation (effective = current ∩ mint ceiling), deny-closed.
-		effRole, groups, floor, err := a.revalidateSubject(ctx, as, handle, pep.Tenant())
+		effRole, groups, floor, err := a.revalidateSubject(ctx, as, handle, pep.Tenant(), agent)
 		if err != nil {
 			if errors.Is(err, ErrDelegationInvalid) && !handle.SubjectUserID.IsZero() {
 				if st, serr := loadStanding(ctx, as, handle.SubjectUserID, ""); serr == nil {
@@ -697,17 +701,64 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 // binds it whatever the handle was minted with.
 type delegatedGroups struct{ effective, current []string }
 
+// delegatedAgent is the lifecycle checker's answer about the agent a handle is bound to
+// and the sponsor it was asked for.
+type delegatedAgent struct {
+	ref, sponsor string
+	eligible     bool
+}
+
+// askDelegatedAgent asks the lifecycle checker about the agent the presented handle is bound
+// to, with no transaction open: the checker reads the store, and SQLite has one connection, so
+// asking inside the claim would wait for the claim itself. It decides nothing alone. An unknown
+// selector, a wrong secret and a handle without an agent give the zero answer, and the claim
+// refuses what it must. The secret is compared on both paths, as in the claim.
+func (a *Authenticator) askDelegatedAgent(ctx context.Context, selector, secret string, tenant model.TenantID) (delegatedAgent, error) {
+	var agent delegatedAgent
+	if a.agentChecker == nil {
+		return agent, nil
+	}
+	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		handle, found, err := lookupDelegationBySelector(ctx, as, selector)
+		if err != nil {
+			return err
+		}
+		if !found {
+			SecretMatches(secret, dummySecretHash[:])
+			return nil
+		}
+		if !SecretMatches(secret, handle.SecretHash) || handle.AgentRef == "" {
+			return nil
+		}
+		u, err := as.Users().Get(ctx, handle.SubjectUserID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		agent.ref, agent.sponsor = handle.AgentRef, u.ExternalID
+		return nil
+	})
+	if err != nil || agent.ref == "" {
+		return agent, err
+	}
+	agent.eligible = a.agentChecker.CheckAgentForExchange(ctx, tenant, agent.ref, agent.sponsor) == nil
+	return agent, nil
+}
+
 // revalidateSubject resolves the subject's CURRENT authority and intersects it
 // with the mint-time ceiling, deny-closed at every step: the source credential
 // must still be live, and a scoped source session must be scoped to the tenant;
 // the subject user must be active; the tenant must not exclude the account, nor
 // the source session; the tenant relationship (a session's membership or a
 // token's bound grant) must still exist; a NEW workspace confinement
-// invalidates; and an agent binding re-runs the lifecycle checker. It returns the
+// invalidates; and an agent binding needs the lifecycle checker's yes, asked before
+// this transaction (askDelegatedAgent) for the same agent and sponsor. It returns the
 // effective role (lower of current and mint), the subject's groups (delegatedGroups)
 // and the tenant's retirement floor for the subject, if any. Every
 // invalidation returns ErrDelegationInvalid; only raw store errors propagate.
-func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScope, handle model.DelegationHandle, tenant model.TenantID) (string, *delegatedGroups, *int64, error) {
+func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScope, handle model.DelegationHandle, tenant model.TenantID, agent delegatedAgent) (string, *delegatedGroups, *int64, error) {
 	now := a.clock.Now()
 
 	var token Principal // what a token source is and is bound by now
@@ -732,9 +783,10 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		session = s.ID
 	case "token":
 		// A token source revalidates the token as direct authentication does (authToken,
-		// authenticator.go): its role is its own, not a membership row's, and a token whose
-		// owner, or the person it acts for, is confined to a workspace now is confined, so
-		// its handle is refused like a confined person's below.
+		// authenticator.go): its role is the one it was issued with, no higher than its
+		// people's are now, and a token whose owner, or the person it acts for, is confined
+		// to a workspace now is confined, so its handle is refused like a confined person's
+		// below.
 		t, err := as.Tokens().Get(ctx, handle.SourceCredID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -748,14 +800,7 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		if t.ExpiresAt != nil && t.ExpiresAt.Before(now) {
 			return "", nil, nil, ErrDelegationInvalid
 		}
-		if t.BoundTenantID != tenant || !IsRole(t.Role) {
-			return "", nil, nil, ErrDelegationInvalid
-		}
-		role, admitted, err := currentTokenRole(ctx, as, t)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		if !admitted {
+		if t.BoundTenantID != tenant {
 			return "", nil, nil, ErrDelegationInvalid
 		}
 		token, err = withTokenMembership(ctx, as, Principal{}, t)
@@ -768,7 +813,7 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 		if _, confined := token.ConfinedWorkspaceIn(tenant); confined {
 			return "", nil, nil, ErrDelegationInvalid // newly confined
 		}
-		tokenRole = role
+		tokenRole, _ = token.RoleIn(tenant)
 		isToken = true
 	default:
 		return "", nil, nil, ErrDelegationInvalid
@@ -820,10 +865,7 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 	}
 
 	if handle.AgentRef != "" {
-		if a.agentChecker == nil {
-			return "", nil, nil, ErrDelegationInvalid
-		}
-		if err := a.agentChecker.CheckAgentForExchange(ctx, tenant, handle.AgentRef, u.ExternalID); err != nil {
+		if !agent.eligible || agent.ref != handle.AgentRef || agent.sponsor != u.ExternalID {
 			return "", nil, nil, ErrDelegationInvalid
 		}
 	}

@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 var (
@@ -26,6 +28,8 @@ var (
 
 type signInCallbackOwner struct {
 	pid int
+	// network is always nil here: a child has a network of its own on Linux only.
+	network *sessions.ToolChildNetwork
 }
 
 func captureSignInCallbackOwner(pid int) signInCallbackOwner {

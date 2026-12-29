@@ -42,7 +42,7 @@ OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
 Après avoir activé la vérification supplémentaire d'administration (code
-d'authentification ou passkey) dans **Paramètres → Connexion et sécurité**,
+d'authentification ou passkey) dans **Paramètres → Connexion**,
 ajustez le port si nécessaire et importez la chaîne de certificats d'entreprise
 dont le Subject Alternative Name (SAN) couvre `DNS:ai.corp.example` :
 

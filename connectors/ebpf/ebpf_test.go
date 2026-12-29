@@ -6,6 +6,7 @@ package ebpf
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,10 +35,17 @@ func TestOpenValidation(t *testing.T) {
 		require.NoError(t, s.Open(ctx, cfgWith("events_path", "-")))
 		assert.True(t, s.useStdin)
 	})
-	t.Run("missing file errors", func(t *testing.T) {
+	t.Run("missing file errors when it is read once", func(t *testing.T) {
 		s := New()
-		err := s.Open(ctx, cfgWith("events_path", filepath.Join(t.TempDir(), "nope.jsonl")))
-		assert.Error(t, err)
+		err := s.Open(ctx, sdk.Config{Settings: map[string]string{
+			"events_path": filepath.Join(t.TempDir(), "nope.jsonl"), "follow": "false",
+		}})
+		assert.ErrorIs(t, err, fs.ErrNotExist)
+	})
+	t.Run("missing folder errors", func(t *testing.T) {
+		s := New()
+		err := s.Open(ctx, cfgWith("events_path", filepath.Join(t.TempDir(), "nope", "events.jsonl")))
+		assert.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("directory errors", func(t *testing.T) {
 		s := New()

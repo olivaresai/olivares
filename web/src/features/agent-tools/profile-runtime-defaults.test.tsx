@@ -262,6 +262,8 @@ describe("a profile's defaults for its new sessions", () => {
   })
 
   it('offers none for a tool whose launch takes no effort', () => {
+    // Not an administrator of the organization either, who also lists the GPUs here.
+    auth.can = (permission) => permission !== 'tenant:admin'
     mount(
       <ProfileRuntime
         account={account({ driver: 'gemini-cli', name: 'gemini-a' })}

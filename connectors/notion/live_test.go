@@ -384,3 +384,44 @@ func TestNotionExportModeStillWorks(t *testing.T) {
 		t.Error("expected FetchACL to return error in export mode")
 	}
 }
+
+func TestNotionOpenValidatesBaseURL(t *testing.T) {
+	for _, validURL := range []string{
+		"",
+		"https://api.notion.com/v1",
+		"https://notion-gateway.corp.example/v1/",
+		"http://127.0.0.1:8080/v1",
+		"http://[::1]:8080/v1",
+		"http://localhost:8080/v1",
+	} {
+		s := New()
+		err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+			"mode":           "live",
+			"base_url":       validURL,
+			"credential_ref": "test-token",
+		}})
+		if err != nil {
+			t.Errorf("Open(%q) returned unexpected error: %v", validURL, err)
+		}
+	}
+
+	for name, badURL := range map[string]string{
+		"remote plaintext http": "http://proxy.example/v1",
+		"remote ip http":        "http://192.0.2.15/v1",
+		"embedded userinfo":     "https://user:secret@api.notion.com/v1",
+		"missing scheme":        "api.notion.com/v1",
+		"unsupported scheme":    "ftp://api.notion.com/v1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := New()
+			err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+				"mode":           "live",
+				"base_url":       badURL,
+				"credential_ref": "test-token",
+			}})
+			if err == nil || !strings.Contains(err.Error(), "notion: invalid base_url:") {
+				t.Fatalf("Open(%q) = %v, want notion: invalid base_url refusal", badURL, err)
+			}
+		})
+	}
+}

@@ -54,9 +54,11 @@ gegen seine Implementierung verifiziert:
   Records, statt einen falschen Zeitstempel zu raten. `log_timezone = 'UTC'`
   ist die unterstützte Konfiguration.
 - **`csvlog` ist Batch; `jsonlog` kann folgen.** csvlog-Records können sich
-  über Zeilenumbrüche erstrecken, daher wird dieses Format bei jedem Durchlauf
-  als Batch gelesen; `jsonlog` ist zeilenbegrenzt und unterstützt
-  kontinuierliches Tailing (`follow`, der Standard).
+  über Zeilenumbrüche erstrecken, daher liest die Quelle die ganze Datei bei jedem
+  Start des Servers und mit `poll_seconds` erneut in jedem Intervall. `jsonlog` ist
+  zeilenbegrenzt und unterstützt kontinuierliches Tailing (`follow`, der Standard).
+  Auch damit beginnt die Quelle am Anfang der Datei. Jedes Lesen zählt alle Einträge
+  noch einmal, auch das nach einem Neustart.
 
 Damit die Attribution scharf wird, lassen Sie Anwendungen den
 `application_name` pro Agent setzen — das ist es, was eine Kante von einer
@@ -97,10 +99,10 @@ Starten Sie die Engine neu und bestätigen Sie die Boot-Zeile
 
 ## 3. Was Sie in der Konsole sehen
 
-Öffnen Sie die **Access Map** (Olivares AI Engineer). Jeder auditierte Zugriff wird als Kante von der
+Öffnen Sie die **Zugriffskarte** (Olivares AI Engineer). Jeder auditierte Zugriff wird als Kante von der
 Rolle oder Anwendung zur Tabelle gerendert, eingefärbt als Lese- oder
 Schreibzugriff, mit dem `CLEAN`-Coverage-Badge auf Postgres-Ressourcen. Das
-Panel **Permitted vs observed** legt jeden Zugriff offen, der keinem Grant
+Panel **Gestattet vs. beobachtet** legt jeden Zugriff offen, der keinem Grant
 entspricht — mit angebundenem pgAudit und noch ohne deklarierte Grants ist
 *jeder* beobachtete Zugriff ehrlicher Drift, was der erwartete erste Zustand
 ist.

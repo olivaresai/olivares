@@ -16,10 +16,13 @@ Estate materialisiert, hält Modul II ein **Live-Betriebs-Overlay** pro Session
 über demselben Beobachtungsstrom — und zeigt nur, was dieser Strom ehrlich
 trägt.
 
-Olivares AI <!-- release -->1.0.6<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
-[Anbieterprofil](/how-to/operate-provider-sessions/). Dieser verwaltete Pfad
+Olivares AI <!-- release -->1.0.7<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
+[Anbieterprofil](/de/how-to/operate-provider-sessions/). Dieser verwaltete Pfad
 ist dasselbe Modul. Er ersetzt das Overlay nicht und führt zwei Homes, die
 dieselbe Anbieter-Session-ID bekanntgeben, nicht zusammen.
+
+<img class="light:sl-hidden" src="/overview/14-agents-lineage-dark.webp" alt="Die Agenten einer Sitzung: der Hauptagent, die von ihm gestarteten Subagenten und das Gespräch des ausgewählten.">
+<img class="dark:sl-hidden" src="/overview/14-agents-lineage-light.webp" alt="Die Agenten einer Sitzung: der Hauptagent, die von ihm gestarteten Subagenten und das Gespräch des ausgewählten.">
 
 ## Was es ist
 
@@ -108,7 +111,7 @@ Treiber werden beim Start auf jedem Knoten registriert. Beim Sitzungsstart
 verwendet die Engine die neueste verifizierte verwaltete Installation, danach
 die CLI im `PATH` der Engine. `OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`, `_CODEX_BIN`,
 `_GROK_BIN` und `_OPENCODE_BIN` überschreiben diese Auflösung ausdrücklich
-(siehe [Konfiguration](/reference/configuration/)). Wird keine Programmdatei
+(siehe [Konfiguration](/de/reference/configuration/)). Wird keine Programmdatei
 gefunden, wird der Start verweigert. Weitere Bereitschaftsprüfungen, einschließlich
 Profil-Authentifizierung und Startrichtlinie, gelten weiterhin. Operator-Schritte:
 [Eine Provider-Session betreiben](/de/how-to/operate-provider-sessions/).

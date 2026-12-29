@@ -71,8 +71,8 @@ Pin the engine by digest and verify it first:
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -89,6 +89,10 @@ From **AI tools** in the console, or with the CLI:
 olivares tool install claude
 olivares tool login claude
 ```
+
+The command signs in with a Claude subscription. For an Anthropic Console account, which is
+billed by use, run `olivares tool login claude --method console`. In **AI tools**, **Sign in**
+asks which of the two you want.
 
 The tool lives in the data volume and the sign-in belongs to your organization; sessions
 never use a sign-in stored in the server account's home.
@@ -259,10 +263,16 @@ install it from Docker's official repository for your distribution, remove `podm
 Restart the engine; `olivares doctor` shows the runtime it found.
 
 **Rootless podman on a package install.** The packaged service has `NoNewPrivileges=true`, so rootless podman
-cannot set up its user namespace from inside it. It answers `cannot set user namespace` and the container
-session does not start. This was measured on Debian 13. Keep the setting, which protects the server, and start
-the session without `--isolation container`: native sessions are not affected. An Olivares AI Server comes with
-podman set up.
+cannot set up its user namespace from inside it. Keep the setting, which protects the server, and turn on the
+podman service of the `olivares` account once. The engine finds it and starts its containers through it, as the
+same account:
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+While that service is off, podman answers `cannot set user namespace` and the container session does not start.
+Native sessions are not affected. An Olivares AI Server comes with podman set up.
 
 **Where container sessions start.** The container's first process is the engine's own program: it checks
 that every folder mounted in the container is the folder the engine checked (the same device and inode), and

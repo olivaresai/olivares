@@ -92,7 +92,7 @@
       "aal2": "Inicio de sesión único con segundo factor",
       "aal3": "Llave de acceso o llave de seguridad"
     },
-    "unenrolled": "Tu cuenta aún no tiene ninguna passkey registrada. Registra una passkey de tu dispositivo o una llave de seguridad en la pestaña de acceso privilegiado y después autentícate.",
+    "unenrolled": "Tu cuenta aún no tiene ninguna passkey registrada. Registra una passkey de tu dispositivo o una llave de seguridad en Ajustes › Inicio de sesión y después autentícate.",
     "unenrolledInline": "Tu cuenta aún no tiene ninguna passkey registrada. Registra una aquí.",
     "enrollHint": "Registra tu primera passkey en este dispositivo o en una llave de seguridad. El registro por sí solo no autentica la sesión ni completa la acción pendiente.",
     "passkeyName": "Nombre de la passkey",
@@ -203,7 +203,13 @@
     "baseUrl": "URL base de SCIM",
     "issue": "Emitir un token para tu proveedor de identidad",
     "issueHint": "Un token vinculado a esta organización con el rol Administrador, que necesitan las escrituras de usuarios y grupos de SCIM. Se muestra una sola vez: pégalo, con la URL base, en la configuración SCIM de tu proveedor de identidad.",
-    "issueFailed": "No se pudo emitir el token."
+    "issueFailed": "No se pudo emitir el token.",
+    "copyUrl": "Copiar la URL base de SCIM",
+    "tokensTitle": "Tokens con los que se conecta tu proveedor de identidad",
+    "noTokens": "No hay ningún token SCIM activo: tu proveedor de identidad aún no puede conectarse.",
+    "neverUsed": "Nunca usado",
+    "revokeTitle": "¿Revocar este token SCIM?",
+    "revokeBody": "El proveedor de identidad que usa {{name}} deja de añadir, cambiar y quitar personas y grupos de inmediato. Los que ya están aquí se quedan."
   },
   "roster": {
     "label": "Identidades no humanas y humanas",
@@ -414,7 +420,7 @@
     "loadFailed": "No se pudo leer este ajuste. Recarga la página para volver a intentarlo.",
     "note": "Para exigir una passkey, inicia sesión aquí con tu passkey primero. Para exigir un código del autenticador, inicia sesión con tu código primero. Para desactivarla o rebajarla, supera primero la comprobación actual. Un cambio se aplica en pocos segundos en todos los servidores.",
     "refused": {
-      "passkey_not_enrolled": "Añade primero una passkey a tu cuenta (Identidad y acceso > Passkeys) y luego actívala.",
+      "passkey_not_enrolled": "Añade primero una passkey a tu cuenta (Ajustes › Inicio de sesión) y luego actívala.",
       "totp_sign_in_required": "Configura una app de autenticación e inicia sesión con su código primero; luego actívala."
     }
   },

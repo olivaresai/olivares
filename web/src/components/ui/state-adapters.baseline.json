@@ -26,7 +26,6 @@
   "features/catalog/entry-detail.tsx",
   "features/claude-policy/drift.tsx",
   "features/claude-policy/managed-agents-hitl.tsx",
-  "features/cockpit/cockpit-view.tsx",
   "features/communications/channel-admin-sheet.tsx",
   "features/communications/channel-administration.tsx",
   "features/communications/channel-catalog.tsx",

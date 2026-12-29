@@ -36,6 +36,10 @@ olivares users create --email '<email>' --password-file '<file>' --member-of '<o
 The console continues to work. A stop covers all agents or one agent. Olivares AI Business can also
 stop the sessions of one person, group, provider or node.
 
+The server also ends the open sessions when it cannot read whether a stop is active, for example while
+PostgreSQL does not answer. When it can read it again and no stop covers them, the sessions go on by
+themselves, as after a restart of the server.
+
 ## Stop
 
 1. While a session works, the bar at the bottom of the console has **Stop all**. The page

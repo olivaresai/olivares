@@ -61,7 +61,7 @@ import { useKillSwitchState } from './use-killswitch-state'
 import { useSessionRail } from './use-session-rail'
 
 /** The status line's step: 12 px, for machine state out of the way, never content. */
-const META = 'text-[12px]'
+const META = 'text-metadata'
 
 const loadConfirm = () => import('@/features/killswitch/engage-card')
 
@@ -197,10 +197,11 @@ function StopAll({ active, running }: { active: number; running: number }) {
           }}
           className={cn(
             META,
-            'inline-flex h-5 shrink-0 items-center gap-1 rounded-ctl px-1.5 font-medium text-text-2 hover:bg-bad-soft hover:text-bad',
+            // Its face is 20 px and what a pointer hits 24, so the 28 px bar has room for its ring.
+            "relative inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-1.5 font-medium text-text-2 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] hover:bg-bad-soft hover:text-bad",
           )}
         >
-          <OctagonX aria-hidden className="size-3 text-bad" />
+          <OctagonX aria-hidden className="size-[13px] text-bad" />
           {t('shell.stopAll')}
         </button>
       ) : null}
@@ -239,8 +240,8 @@ function Signature() {
           {STORES[info.engine] ?? info.engine}
         </span>
       ) : null}
-      <span className="flex shrink-0 items-center gap-[7px] font-medium text-text-2 max-[760px]:hidden">
-        <BrandMark className="size-3.5 shrink-0 text-text" />
+      <span className="flex shrink-0 items-center gap-1.5 text-text-2 max-[760px]:hidden">
+        <BrandMark className="size-[15px] shrink-0 text-text" />
         <span>{name}</span>
       </span>
     </>
@@ -267,7 +268,8 @@ export function StatusBar() {
       data-slot="status-bar"
       className={cn(
         META,
-        'flex h-7 min-h-7 shrink-0 items-center gap-5 border-t border-line bg-canvas px-4 pb-1 text-text-3 max-[760px]:sr-only max-[760px]:focus-within:not-sr-only print:hidden',
+        // The sheet clips at the bar's foot: 2 px there keep the focus ring of its controls whole.
+        'flex h-7 min-h-7 shrink-0 items-center gap-3.5 border-t border-line bg-canvas px-3 pb-0.5 text-text-3 max-[760px]:sr-only max-[760px]:focus-within:not-sr-only print:hidden',
       )}
     >
       {/* At 760 px and narrower the bar is out of sight (CONCEPT §8): the bottom bar is the phone's chrome.
@@ -276,9 +278,9 @@ export function StatusBar() {
           reaches the estate link shows the bar. Stop all stays within two actions there through the
           palette and the kill switch page. */}
       {/* What can give way on a narrow window is on the left; Stop all on the right never does. */}
-      <span className="flex min-w-0 flex-1 items-center gap-5 overflow-x-clip">
+      <span className="flex min-w-0 flex-1 items-center gap-3.5 overflow-x-clip">
         <EngineStatus
-          className={cn(META, 'flex-none gap-1.5 rounded-none p-0')}
+          className={cn(META, 'flex-none gap-[7px] rounded-none p-0')}
         />
         {open ? (
           <span className="flex shrink-0 items-center gap-1.5 tabular-nums max-[760px]:hidden">
@@ -291,7 +293,7 @@ export function StatusBar() {
             {needsYou ? (
               <>
                 <span aria-hidden>·</span>
-                <span className="text-warn">
+                <span className="font-medium text-warn">
                   {t('shell.status.needYou', { count: needsYou })}
                 </span>
               </>
@@ -307,7 +309,7 @@ export function StatusBar() {
           </PanelSlot>
         ))}
       </span>
-      <span className="flex shrink-0 items-center gap-5 max-[760px]:hidden">
+      <span className="flex shrink-0 items-center gap-3.5 max-[760px]:hidden">
         <StopAll active={active} running={running} />
         {showsBuild ? <Signature /> : null}
       </span>

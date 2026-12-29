@@ -291,6 +291,8 @@ type ksEngageOutcome struct {
 // caller's transaction. Idempotent on the scope key: an existing ACTIVE stop
 // for the same key is returned as AlreadyActive (the guardian path treats that
 // as success; the operator handler maps it to a 409 naming the existing stop).
+// A reference that several agents carry stores one stop for each agent that has
+// none yet (ksAgentsNamed); the outcome is the first.
 func (m *Module) engageKillSwitchLocked(ctx context.Context, sc store.Scope, p ksEngageParams, now model.Timestamp) (ksEngageOutcome, error) {
 	generation, err := lockKillSwitchGeneration(ctx, sc)
 	if err != nil {
@@ -301,52 +303,100 @@ func (m *Module) engageKillSwitchLocked(ctx context.Context, sc store.Scope, p k
 		return ksEngageOutcome{}, err
 	}
 
-	// Resolve the agent (by UUID, then by external_id) so the stop matches the
-	// agent under EVERY identifier the actuation surfaces use. Resolution is
-	// best-effort and honest: an unknown ref still engages (a rogue agent that
-	// never reached the inventory must still be stoppable by the ref the PEP
-	// sees), it just matches on the given string only.
-	agentID, agentExternal := "", ""
-	if p.ScopeKind == ksScopeAgent {
-		ref := strings.TrimSpace(p.ScopeRef)
-		if id, perr := model.ParseID(ref); perr == nil && !id.IsZero() {
-			if a, gerr := sc.Agents().Get(ctx, id); gerr == nil {
-				agentID, agentExternal = a.ID.String(), a.ExternalID
-			} else if !isNotFound(gerr) {
-				return ksEngageOutcome{}, gerr
-			}
-		}
-		if agentID == "" {
-			if agents, _, lerr := sc.Agents().List(ctx, model.Query{Filters: []model.Filter{eq("external_id", ref)}, Limit: 1}); lerr != nil {
-				return ksEngageOutcome{}, lerr
-			} else if len(agents) > 0 {
-				agentID, agentExternal = agents[0].ID.String(), agents[0].ExternalID
-			}
-		}
+	agents, err := ksAgentsNamed(ctx, sc, p)
+	if err != nil {
+		return ksEngageOutcome{}, err
 	}
-
-	scopeKey := ksScopeKey(p.ScopeKind, p.ScopeRef, agentID)
 
 	// Friendly fast path for the sentinel race: an active stop for this scope
 	// already exists. The unique (tenant_id, active_guard) index backstops it.
-	if existing, found, err := findOne(ctx, repo, eq(colKSActiveGuard, "stop:"+scopeKey)); err != nil {
-		return ksEngageOutcome{}, err
-	} else if found {
-		return ksEngageOutcome{Record: existing, AlreadyActive: true}, nil
+	var standing model.Record
+	running := agents[:0]
+	for _, a := range agents {
+		existing, found, err := findOne(ctx, repo, eq(colKSActiveGuard, "stop:"+ksScopeKey(p.ScopeKind, p.ScopeRef, a.id)))
+		if err != nil {
+			return ksEngageOutcome{}, err
+		}
+		if !found {
+			running = append(running, a)
+		} else if standing == nil {
+			standing = existing
+		}
+	}
+	if len(running) == 0 {
+		return ksEngageOutcome{Record: standing, AlreadyActive: true}, nil
 	}
 
 	if err := advanceKillSwitchGeneration(ctx, sc, generation); err != nil {
 		return ksEngageOutcome{}, err
 	}
+	var first model.Record
+	for _, a := range running {
+		rec, err := m.stopScopeLocked(ctx, sc, repo, p, a, now)
+		if err != nil {
+			return ksEngageOutcome{}, err
+		}
+		if first == nil {
+			first = rec
+		}
+	}
+	return ksEngageOutcome{Record: first}, nil
+}
+
+// ksAgent is an agent a stop is for: its core id and its external id, both "" when the stop
+// is not of an agent or names one the inventory does not hold.
+type ksAgent struct{ id, external string }
+
+// ksAgentsNamed resolves what p stops to agents (by UUID, then by external_id) so the stop
+// matches an agent under EVERY identifier the actuation surfaces use. An external_id is not
+// unique in a database from before 1.0.6: the reference may mean any of the agents that carry
+// it, so each one is stopped, and each is re-enabled on its own. Resolution is best-effort and
+// honest: an unknown ref still engages (a rogue agent that never reached the inventory must
+// still be stoppable by the ref the PEP sees), it just matches on the given string only. The
+// answer has at least one entry.
+func ksAgentsNamed(ctx context.Context, sc store.Scope, p ksEngageParams) ([]ksAgent, error) {
+	ref := strings.TrimSpace(p.ScopeRef)
+	if p.ScopeKind != ksScopeAgent || ref == "" {
+		return []ksAgent{{}}, nil
+	}
+	if id, perr := model.ParseID(ref); perr == nil && !id.IsZero() {
+		a, err := sc.Agents().Get(ctx, id)
+		if err == nil {
+			return []ksAgent{{id: a.ID.String(), external: a.ExternalID}}, nil
+		}
+		if !isNotFound(err) {
+			return nil, err
+		}
+	}
+	var out []ksAgent
+	q := model.Query{Filters: []model.Filter{eq("external_id", ref)}, Limit: listCap}
+	if err := store.WalkPages(ctx, sc.Agents().List, q, store.UnboundedRows, func(agents []model.Agent) error {
+		for _, a := range agents {
+			out = append(out, ksAgent{id: a.ID.String(), external: a.ExternalID})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return []ksAgent{{}}, nil
+	}
+	return out, nil
+}
+
+// stopScopeLocked stores the stop of p for one agent (the zero ksAgent for any other scope),
+// revokes its pending approvals and seals the engage, in the caller's transaction.
+func (m *Module) stopScopeLocked(ctx context.Context, sc store.Scope, repo store.GenericRepo, p ksEngageParams, agent ksAgent, now model.Timestamp) (model.Record, error) {
+	scopeKey := ksScopeKey(p.ScopeKind, p.ScopeRef, agent.id)
 
 	// Revoke the queued work: cancel every PENDING approval for an in-scope
 	// actuation action, so a pre-stop intent cannot ripen into an approved
 	// grant behind the stop's back. A row that races to decided in parallel
 	// simply skips (it is no longer pending; the dispatch gates still deny it
 	// while the stop is active).
-	revokedIDs, err := m.cancelActuationApprovals(ctx, sc, p, agentID, agentExternal, now)
+	revokedIDs, err := m.cancelActuationApprovals(ctx, sc, p, agent.id, agent.external, now)
 	if err != nil {
-		return ksEngageOutcome{}, err
+		return nil, err
 	}
 
 	rec := model.Record{
@@ -357,18 +407,18 @@ func (m *Module) engageKillSwitchLocked(ctx context.Context, sc store.Scope, p k
 		colKSRevokedCount: int64(len(revokedIDs)), colKSReviewed: false,
 		colKSActiveGuard: "stop:" + scopeKey,
 	}
-	if agentID != "" {
-		rec[colKSAgentID] = agentID
+	if agent.id != "" {
+		rec[colKSAgentID] = agent.id
 	}
-	if agentExternal != "" {
-		rec[colKSAgentExternal] = agentExternal
+	if agent.external != "" {
+		rec[colKSAgentExternal] = agent.external
 	}
 	if p.RuleRef != "" {
 		rec[colKSRuleRef] = p.RuleRef
 	}
 	created, err := repo.Create(ctx, rec)
 	if err != nil {
-		return ksEngageOutcome{}, err // unique-index race maps at the caller (isConflict)
+		return nil, err // unique-index race maps at the caller (isConflict)
 	}
 	id := model.ID(created.String(model.ColID))
 
@@ -397,15 +447,15 @@ func (m *Module) engageKillSwitchLocked(ctx context.Context, sc store.Scope, p k
 		Meta: meta,
 	})
 	if err != nil {
-		return ksEngageOutcome{}, err
+		return nil, err
 	}
 	// Seq 0 = evidence dropped under the degrade spool policy (honest zero).
 	created[colKSEngageSeq] = sealed.Seq
 	created, err = repo.Update(ctx, created)
 	if err != nil {
-		return ksEngageOutcome{}, err
+		return nil, err
 	}
-	return ksEngageOutcome{Record: created}, nil
+	return created, nil
 }
 
 // cancelActuationApprovals cancels the PENDING approvals an engage revokes and

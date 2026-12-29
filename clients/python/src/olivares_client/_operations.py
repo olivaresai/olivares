@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "1b75b7452727c9ba9b26a1a5790f91bcd6bf46d8cf0c1333134d0aa8ad664512"
+SPEC_HASH = "736db80d74eee1959588f4fa3afe2ce31f4ba1a56eb35f7e835726e1243aede2"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -1487,6 +1487,55 @@ class OperationsMixin:
         """
         return self._do_json_required("POST", "/v1/m/sessions/providers", "/v1/m/sessions/providers", body=body, query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_providers_mine(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/providers/mine — Lists the authenticated person's own personal vendor API keys as metadata and four-character hints, never returning a secret.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/providers/mine", "/v1/m/sessions/providers/mine", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_providers_mine(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/providers/mine — Seals and registers a personal API key owned exclusively by the authenticated person for a known cloud vendor.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/providers/mine", "/v1/m/sessions/providers/mine", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_providers_mine_vendors(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/providers/mine/vendors — Lists the cloud vendors eligible for personal API keys along with the caller's active personal-key policy.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/providers/mine/vendors", "/v1/m/sessions/providers/mine/vendors", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_providers_mine_by_ref(self, ref, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/providers/mine/{ref} — Returns metadata and the last probe outcome for one personal vendor API key owned by the authenticated person.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/providers/mine/{ref}", "/v1/m/sessions/providers/mine/" + quote(str(ref), safe=""), query=query, headers=headers, tenant=tenant)
+
+    def patch_v1_m_sessions_providers_mine_by_ref(self, ref, body, *, tenant=None, headers=None, **query):
+        """PATCH /v1/m/sessions/providers/mine/{ref} — Rotates the secret, updates the label or default model, or toggles the state of one personal vendor API key owned by the caller.
+
+        Stability: stable.
+        """
+        return self._do_json_required("PATCH", "/v1/m/sessions/providers/mine/{ref}", "/v1/m/sessions/providers/mine/" + quote(str(ref), safe=""), body=body, query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_providers_mine_by_ref(self, ref, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/providers/mine/{ref} — Withdraws a personal vendor API key owned by the caller permanently and destroys its sealed credential.
+
+        Stability: stable.
+        """
+        return self._do("DELETE", "/v1/m/sessions/providers/mine/{ref}", "/v1/m/sessions/providers/mine/" + quote(str(ref), safe=""), query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_providers_mine_by_ref_test(self, ref, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/providers/mine/{ref}/test — Probes the vendor endpoint with the caller's sealed personal API key and records the connection verdict.
+
+        Stability: stable.
+        """
+        return self._do("POST", "/v1/m/sessions/providers/mine/{ref}/test", "/v1/m/sessions/providers/mine/" + quote(str(ref), safe="") + "/test", query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_providers_by_ref(self, ref, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/providers/{ref} — Returns one registered provider by its reference, without its credential.
 
@@ -1563,6 +1612,13 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/lines", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/activity/agents/" + quote(str(agent), safe="") + "/lines", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_runs_by_ref_activity_agents_by_agent_stream(self, ref, agent, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream — Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+
+        Stability: stable.
+        """
+        return self._do_raw("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/activity/agents/" + quote(str(agent), safe="") + "/stream", query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_runs_by_ref_activity_calls_by_call(self, ref, call, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/runs/{ref}/activity/calls/{call} — Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.
@@ -1949,6 +2005,13 @@ class OperationsMixin:
         """
         return self._do("POST", "/v1/m/sessions/runs/{ref}/stop", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/stop", body=body, query=query, headers=headers, tenant=tenant)
 
+    def post_v1_m_sessions_runs_by_ref_switch(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/runs/{ref}/switch — Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/runs/{ref}/switch", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/switch", body=body, query=query, headers=headers, tenant=tenant)
+
     def post_v1_m_sessions_runs_by_ref_tasks_by_task_stop(self, ref, task, *, tenant=None, headers=None, **query):
         """POST /v1/m/sessions/runs/{ref}/tasks/{task}/stop — Stops one background task of a live session and answers with the session, which stays running (stopRunTask).
 
@@ -2054,6 +2117,13 @@ class OperationsMixin:
         """
         return self._do("DELETE", "/v1/m/sessions/workspaces/{ref}", "/v1/m/sessions/workspaces/" + quote(str(ref), safe=""), query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_workspaces_by_ref_backups(self, ref, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/workspaces/{ref}/backups — Lists the backups that hold a folder, newest first, with the count and size of what each holds of it and never a file's name; only who may restore the folder, and an audit role in Olivares AI Business, reads it.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/workspaces/{ref}/backups", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/backups", query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_workspaces_by_ref_files(self, ref, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:read)
 
@@ -2152,6 +2222,34 @@ class OperationsMixin:
         """
         return self._do_json_required("POST", "/v1/m/sessions/workspaces/{ref}/project-config/approve", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/project-config/approve", body=body, query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_workspaces_by_ref_quick_commands(self, ref, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/workspaces/{ref}/quick-commands — sessions module route (requires sessions:workspace:read)
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/workspaces/{ref}/quick-commands", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/quick-commands", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_workspaces_by_ref_quick_commands(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/workspaces/{ref}/quick-commands — sessions module route (requires sessions:workspace:write)
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/workspaces/{ref}/quick-commands", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/quick-commands", body=body, query=query, headers=headers, tenant=tenant)
+
+    def patch_v1_m_sessions_workspaces_by_ref_quick_commands_by_id(self, ref, id, body, *, tenant=None, headers=None, **query):
+        """PATCH /v1/m/sessions/workspaces/{ref}/quick-commands/{id} — sessions module route (requires sessions:workspace:write)
+
+        Stability: stable.
+        """
+        return self._do_json_required("PATCH", "/v1/m/sessions/workspaces/{ref}/quick-commands/{id}", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/quick-commands/" + quote(str(id), safe=""), body=body, query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_workspaces_by_ref_quick_commands_by_id(self, ref, id, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/workspaces/{ref}/quick-commands/{id} — sessions module route (requires sessions:workspace:write)
+
+        Stability: stable.
+        """
+        return self._do("DELETE", "/v1/m/sessions/workspaces/{ref}/quick-commands/{id}", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/quick-commands/" + quote(str(id), safe=""), query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_workspaces_by_ref_remote(self, ref, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
 
@@ -2172,6 +2270,13 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("DELETE", "/v1/m/sessions/workspaces/{ref}/remote", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/remote", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_workspaces_by_ref_restore(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/workspaces/{ref}/restore — Puts what a backup holds of a folder into a new subfolder of it, restored-YYYYMMDD unless the request names another, and changes nothing that is there; symbolic links are left out and named, and the restore is recorded in the audit ledger before a file is written.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/workspaces/{ref}/restore", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/restore", body=body, query=query, headers=headers, tenant=tenant)
 
     def put_v1_m_sessions_workspaces_by_ref_setup_command(self, ref, body, *, tenant=None, headers=None, **query):
         """PUT /v1/m/sessions/workspaces/{ref}/setup-command — Stores the exact setup command text of one folder, or clears it when the text is empty.
@@ -2265,7 +2370,7 @@ class OperationsMixin:
         return self._do("GET", "/v1/members/default-role", "/v1/members/default-role", query=query, headers=headers, tenant=tenant)
 
     def delete_v1_members_by_id(self, id, *, tenant=None, headers=None, **query):
-        """DELETE /v1/members/{id} — Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)
+        """DELETE /v1/members/{id} — Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up; the answer has the header X-Olivares-Still-Superadmin: true when the person still administers the server)
 
         Stability: stable.
         """
@@ -2384,7 +2489,7 @@ class OperationsMixin:
         return self._do_raw("GET", "/v1/server/ca.crt", "/v1/server/ca.crt", query=query, headers=headers, tenant=tenant)
 
     def post_v1_server_ca_replace(self, body=None, *, tenant=None, headers=None, **query):
-        """POST /v1/server/ca/replace — Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up.
+        """POST /v1/server/ca/replace — Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. With new_authority the authority is replaced also when it is limited already, with a new key of the server. Requires a configured administrative step-up.
 
         Stability: stable.
         """
@@ -2475,7 +2580,7 @@ class OperationsMixin:
         return self._do("POST", "/v1/system/orgs", "/v1/system/orgs", body=body, query=query, headers=headers, tenant=tenant)
 
     def delete_v1_system_orgs_by_tenant_id(self, tenant_id, *, tenant=None, headers=None, **query):
-        """DELETE /v1/system/orgs/{tenant_id} — Hard-delete a tenant org after the cloud grace period (superadmin)
+        """DELETE /v1/system/orgs/{tenant_id} — Hard-delete a tenant org after the cloud grace period (superadmin; a signed-in person also needs the administrative step-up)
 
         Stability: stable.
         """
@@ -2788,6 +2893,20 @@ class OperationsMixin:
         Stability: beta.
         """
         return self._do_json_required("DELETE", "/v1/m/agenttools/releases", "/v1/m/agenttools/releases", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_agenttools_updates(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/agenttools/updates — Proves which installer owns a tool's executable and says how it is updated, without changing anything.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/agenttools/updates", "/v1/m/agenttools/updates", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_agenttools_updates(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/agenttools/updates — Updates a tool in place with the installer that owns it, and succeeds only when its version changed.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/agenttools/updates", "/v1/m/agenttools/updates", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_claude_agents_sessions_by_id_events(self, id, *, tenant=None, headers=None, **query):
         """GET /v1/m/claude-agents/sessions/{id}/events — Serves a session's thread events from the wired events reader.
@@ -3404,6 +3523,34 @@ class OperationsMixin:
         Stability: beta.
         """
         return self._do("DELETE", "/v1/m/sessions/push/subscriptions/{id}", "/v1/m/sessions/push/subscriptions/" + quote(str(id), safe=""), query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_quick_commands(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/quick-commands — Lists the prompts the caller saved for themselves, by name; nobody else reads them.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/quick-commands", "/v1/m/sessions/quick-commands", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_quick_commands(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/quick-commands — Saves a prompt under a name for the caller alone, at most 200 of them, and records it in the audit ledger without its text.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/quick-commands", "/v1/m/sessions/quick-commands", body=body, query=query, headers=headers, tenant=tenant)
+
+    def patch_v1_m_sessions_quick_commands_by_id(self, id, body, *, tenant=None, headers=None, **query):
+        """PATCH /v1/m/sessions/quick-commands/{id} — Changes the name or the prompt of one of the caller's own saved commands; a version that is no longer the current one is refused.
+
+        Stability: beta.
+        """
+        return self._do_json_required("PATCH", "/v1/m/sessions/quick-commands/{id}", "/v1/m/sessions/quick-commands/" + quote(str(id), safe=""), body=body, query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_quick_commands_by_id(self, id, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/quick-commands/{id} — Deletes one of the caller's own saved commands.
+
+        Stability: beta.
+        """
+        return self._do("DELETE", "/v1/m/sessions/quick-commands/{id}", "/v1/m/sessions/quick-commands/" + quote(str(id), safe=""), query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_restrictions(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/restrictions — Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.

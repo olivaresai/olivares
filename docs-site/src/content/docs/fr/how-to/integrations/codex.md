@@ -14,9 +14,9 @@ seule, accès aux API enterprise.
 
 Cette page est le chemin **connecteur et hook PEP**. Pour installer ou vérifier la
 CLI officielle, enregistrer un reçu de sonde et lancer ou arrêter une session
-gouvernée, utilisez [Installer la CLI Codex](/how-to/install-codex-cli/). Le chemin
+gouvernée, utilisez [Installer la CLI Codex](/fr/how-to/install-codex-cli/). Le chemin
 d’exploitation est
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/)
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_CODEX_BIN` pour choisir explicitement un exécutable ; sinon l’installation
 gérée vérifiée la plus récente, puis `codex` dans le `PATH` du moteur,
 plus un profil fournisseur).
@@ -36,7 +36,7 @@ plus un profil fournisseur).
 - Un socket loopback dédié au PEP Codex. Sa valeur par défaut est `127.0.0.1:8448` ; ne le partagez
   pas avec Claude ou Grok, car chaque agent attend un format de réponse différent.
 
-1. Ouvrez **Administration** (`/console`) et sélectionnez **Connectors**.
+1. Ouvrez **Administration** (`/console`) et sélectionnez **Connecteurs**.
 2. Ajoutez une source de type `codex` avec un nom stable, le tenant et un intervalle par lot.
    `300` secondes constituent un point de départ raisonnable pour un pilote ; adaptez la fréquence
    au budget de l'API et à l'objectif de fraîcheur.
@@ -48,8 +48,8 @@ Vous pouvez aussi ajouter `codex` sans identifiant pour inventorier le catalogue
 n'interroge ni Analytics, ni Compliance, ni Audit Logs, ni Costs, et `Gather` n'émet aucune
 observation distante.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configurez qui accède et ce qu'il peut administrer : intégrez des utilisateurs, connectez le SSO et façonnez les espaces de travail et les groupes d'agents.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configurez qui accède et ce qu'il peut administrer : intégrez des utilisateurs, connectez le SSO et façonnez les espaces de travail et les groupes d'agents.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="L’onglet des connecteurs : les connecteurs de Claude Code, Codex et Grok Build, chacun avec son mode et son état, au-dessus de la liste des connecteurs pris en charge.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="L’onglet des connecteurs : les connecteurs de Claude Code, Codex et Grok Build, chacun avec son mode et son état, au-dessus de la liste des connecteurs pris en charge.">
 
 ## Configurer Codex
 
@@ -197,8 +197,8 @@ secrets ; ne les incorporez pas dans `hooks.json`.
 Sans application de la confiance, Codex peut omettre un hook sans produire d'événement ni
 d'avertissement ; une installation silencieuse n'est pas une preuve d'enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="La boîte de dialogue de modification d’un connecteur : une modification exige une clé d’accès (passkey) ou une clé de sécurité.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="La boîte de dialogue de modification d’un connecteur : une modification exige une clé d’accès (passkey) ou une clé de sécurité.">
 
 ## Utilisation de la CLI
 
@@ -232,7 +232,7 @@ PostgreSQL. La console est la voie recommandée pour les modifications à chaud.
 
 ### Test de connectivité et ses limites
 
-La mesure reproductible effectuée sur l'hôte des captures le 30 août 2026 a donné ce résultat :
+La commande et son résultat, mesurés le 30 août 2026 sur un serveur de test :
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -287,22 +287,22 @@ Codex doit aussi être testée sur un hôte où le hook est marqué comme étant
 
 | Emplacement | Ce qui est affiché | Condition d'affichage |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Source, mode, fréquence, configuration non secrète et actions Test/Save/Reload. | La source persistée apparaît immédiatement ; ses données, non. |
-| **Health > Connectors** (`/health`) | État du connecteur, message, tendance et dernière activité. | Après rechargement du roster. |
-| **Observability > Ingestion** (`/observability`) | Compteurs pour `olivares.codex`, types d'observation et première/dernière réception. | Après que `Gather` a émis des données. Ces compteurs couvrent tout le processus, démarrent au boot et sont remis à zéro au redémarrage. |
+| **Administration > Connecteurs** (`/console`) | Source, mode, fréquence, configuration non secrète et actions Test/Save/Reload. | La source persistée apparaît immédiatement ; ses données, non. |
+| **Santé > Connecteurs** (`/health`) | État du connecteur, message, tendance et dernière activité. | Après rechargement du roster. |
+| **Observabilité > Santé d’ingestion** (`/observability`) | Compteurs pour `olivares.codex`, types d'observation et première/dernière réception. | Après que `Gather` a émis des données. Ces compteurs couvrent tout le processus, démarrent au boot et sont remis à zéro au redémarrage. |
 | **Budgets** (`/stored-budgets`) | Consommation par rapport à chaque limite de budget enregistrée, calculée à partir de l'utilisation Analytics estimée et, si activé, du coût facturé quotidien. | Un identifiant valide, `workspace_id` et des API autorisées ; `costs` exige un opt-in explicite. |
-| **Security** (`/security`) | Constats d'adoption, surfaces enterprise indisponibles et analyse structurée opt-in des données Compliance. | Après collecte ; les réponses 403/404 des surfaces enterprise deviennent des preuves de posture, pas un succès. |
+| **Sécurité** (`/security`) | Constats d'adoption, surfaces enterprise indisponibles et analyse structurée opt-in des données Compliance. | Après collecte ; les réponses 403/404 des surfaces enterprise deviennent des preuves de posture, pas un succès. |
 | **Sessions** (`/sessions`) | Sessions et chronologie avec action, modèle, identité, coût et posture. | Provient du hook gouverné. La source batch seule ne crée pas de session active. |
-| **Audit** (`/audit`) | Preuves d'activité importées et décisions PEP ancrées dans le ledger. | Après réception de logs ou de décisions attribuables. |
+| **Registre d’audit** (`/audit`) | Preuves d'activité importées et décisions PEP ancrées dans le ledger. | Après réception de logs ou de décisions attribuables. |
 
 Ne considérez pas le catalogue hors ligne comme la preuve que le panneau des modèles contient un
-inventaire distant. Le connecteur fournit un catalogue au runtime, mais aucun consommateur de
-module dans cet arbre ne le publie sur cet écran.
+inventaire distant. Le connecteur fournit un catalogue au runtime, mais aucun module ne
+l'affiche sur cet écran.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Disponibilité, fiabilité et dépendances de votre parc, dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Disponibilité, fiabilité et dépendances de votre parc, dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Santé : combien d’agents sont en bon état, dégradés ou en panne, et l’état de chacun.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Santé : combien d’agents sont en bon état, dégradés ou en panne, et l’état de chacun.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent.">
 
 ## Utilisation en production
 

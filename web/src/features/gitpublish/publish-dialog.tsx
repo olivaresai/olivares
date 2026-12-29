@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -98,7 +99,7 @@ export function PublishDialog({
   /** Offered once a push applied: open a draft pull request for the pushed commit. */
   onPullRequest?: (initial: Draft) => void
 }) {
-  const { t } = useTranslation('gitpublish')
+  const { t } = useTranslation(['gitpublish', 'common'])
   const kept = useKeptForm(`publication:${target.id}:${effect}`)
   const { activeTenant, can } = useAuth()
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -405,6 +406,10 @@ export function PublishDialog({
           />
         ) : null}
 
+        {/* A button's new words are not announced by themselves. */}
+        <p aria-live="polite" className="sr-only">
+          {request.isPending ? t('common:privileged.working') : null}
+        </p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} offlineOk>
             {t('actions.close')}
@@ -416,7 +421,10 @@ export function PublishDialog({
               variant="primary"
               disabled={!valid || request.isPending}
             >
-              {t(`publish.${effect}.submit`)}
+              {request.isPending ? <Spinner size="sm" aria-hidden /> : null}
+              {request.isPending
+                ? t('common:privileged.working')
+                : t(`publish.${effect}.submit`)}
             </Button>
           ) : null}
         </DialogFooter>

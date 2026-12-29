@@ -53,9 +53,11 @@ su implementación:
   lugar de adivinar una marca de tiempo errónea. `log_timezone = 'UTC'` es la
   configuración soportada.
 - **`csvlog` es por lotes; `jsonlog` puede seguirse.** Los registros csvlog
-  pueden abarcar varios saltos de línea, así que ese formato se lee como un lote
-  en cada pasada; `jsonlog` está delimitado por líneas y soporta seguimiento
-  continuo (`follow`, el valor por defecto).
+  pueden abarcar varios saltos de línea, así que la fuente lee el fichero entero cada
+  vez que arranca el servidor y, con `poll_seconds`, otra vez en cada intervalo.
+  `jsonlog` está delimitado por líneas y soporta seguimiento continuo (`follow`, el
+  valor por defecto). También empieza por el principio del fichero. Cada lectura vuelve
+  a contar todas las entradas, también la que sigue a un reinicio.
 
 Para que la atribución sea precisa, haz que las aplicaciones establezcan
 `application_name` por agente — eso es lo que eleva una arista de un rol

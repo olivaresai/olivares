@@ -115,7 +115,7 @@ function ago(ms: number, now: number): string {
 
 /**
  * The status's mark and word (Failed; Needs you; Working, with how long it has worked;
- * Done; Paused; Idle), Pending before a run starts. Any session that is not working also says how
+ * Done; Paused; Asleep; Idle), Pending before a run starts. Any session that is not working also says how
  * long ago it last did something, the date on the hover; one paused until a scheduled
  * resume still ahead says when it resumes instead. The word is the state for a screen reader too, and its colour only repeats it.
  */
@@ -132,7 +132,6 @@ export function StateWord({
   const statusWord = useStatusWord()
   const display = displayOf(session)
   const run = primaryRun(session.runs)
-  const pending = display.runState === 'pending'
   const working = isWorking(display)
   // A second for a working clock; an age in minutes needs no more than half a minute.
   const now = useClock(true, { everyMs: working ? 1000 : 30_000 })
@@ -140,9 +139,7 @@ export function StateWord({
   // ONE WORD PER STATUS: a session that finished says Done whatever ended it
   // (stopped, ended, cleaned up), so the list never shows two words for one state. The
   // run's own word is in the thread. Only a run not yet started says Pending.
-  const word = pending
-    ? t('agentops:state.pending')
-    : statusWord(display.status)
+  const word = statusWord(display.status, display.runState)
   const worked =
     since === null || wordOnly
       ? null
@@ -158,14 +155,13 @@ export function StateWord({
         data-testid="rail-row-state"
         data-status={display.status}
         className={cn(
-          'inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-overline font-normal tabular-nums',
+          // The look of StatusChip: the shape, then the word, warm and bold for a need.
+          'inline-flex shrink-0 items-center gap-1.5 text-caption font-medium whitespace-nowrap tabular-nums',
           display.tone === 'failed'
-            ? 'text-danger'
+            ? 'text-bad'
             : display.group === 'attention'
-              ? 'text-warning'
-              : working
-                ? 'text-text'
-                : 'text-text-3',
+              ? 'font-bold text-warn'
+              : 'text-text-2',
         )}
       >
         <SessionStatusMark status={display.status} decorative />

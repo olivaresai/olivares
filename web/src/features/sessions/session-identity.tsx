@@ -11,8 +11,8 @@
 //           tool, «model · provider · effort», where the model's name is cut first
 //   panel   the Details rows: Tool with the mark, Account, Model «model · effort»
 //   chip    a row of the sessions list: the mark, «model · effort»
-//   cell    the Tool cell of the Sessions table: the mark and the tool's name, and under them
-//           «model · effort» with the account, so the column named Tool says the tool
+//   cell    the line under a session's name in the wide list, whose tile holds the mark: the
+//           tool's name, «model · effort», and the account
 //
 // ⛔ ONLY WHAT THE ENGINE REPORTED. The model is the one the turns ran on (`usage_model_ref`), else
 //    the one the launch asked for (`model_ref`), else the one an observed session's hooks named
@@ -72,6 +72,7 @@ export function SessionIdentity({
   account,
   provider = null,
   nameModel = modelName,
+  mark = true,
   className,
 }: {
   session: UnifiedSession
@@ -86,6 +87,8 @@ export function SessionIdentity({
   provider?: string | ProviderSaid | null
   /** The model's name; a caller that read the profile's catalog passes its namer. */
   nameModel?: (id: string) => string
+  /** The header form's mark; false where the caller draws the tool's mark beside it. */
+  mark?: boolean
   className?: string
 }) {
   const { t } = useTranslation(['sessions', 'agentops'])
@@ -159,7 +162,7 @@ export function SessionIdentity({
             className,
           )}
         >
-          <ToolMark driver={driver} />
+          {mark ? <ToolMark driver={driver} /> : null}
           {/* The tool's name gives way last: the folder, then the model, are cut before it. */}
           <span
             data-testid="thread-tool"
@@ -188,9 +191,9 @@ export function SessionIdentity({
   ) : null
   const title = [tool, modelEffort].filter(Boolean).join(' · ')
 
-  // THE TOOL CELL OF THE TABLE names the tool, as its heading says: the model was the line a
-  // reader took for the tool («Claude Sonnet 5.5» on an OpenCode session). The model and the
-  // effort, and the account, are the quieter line under it.
+  // UNDER THE NAME OF A ROW, beside the mark the row draws in its tile: the tool by its name,
+  // then its model and effort, then the account. The tool's name gives way last, so a reader
+  // never takes the model for the tool.
   if (form === 'cell')
     return (
       <span
@@ -198,30 +201,29 @@ export function SessionIdentity({
         data-form="cell"
         data-testid="session-identity-cell"
         title={title}
-        className={cn('flex min-w-0 flex-col gap-0.5', className)}
+        className={cn(
+          'flex min-w-0 items-center gap-1.5 text-caption text-text-3',
+          className,
+        )}
       >
-        <span className="flex min-w-0 items-center gap-1.5 text-body font-medium text-text">
-          <ToolMark driver={driver} className="size-5 rounded-[5px]" />
-          <span
-            data-testid="session-identity-tool"
-            className="min-w-0 truncate"
-          >
-            {tool}
-          </span>
+        <span
+          data-testid="session-identity-tool"
+          className="min-w-[4ch] shrink-[0.25] truncate"
+        >
+          {tool}
         </span>
-        {modelEffort || account ? (
-          <span className="flex min-w-0 items-center gap-1.5 ps-[26px] text-caption text-text-3">
-            {modelEffort ? (
-              <span
-                data-testid="session-identity-model"
-                className="min-w-0 truncate"
-              >
-                {modelEffort}
-              </span>
-            ) : null}
-            {account}
-          </span>
+        {modelEffort ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span
+              data-testid="session-identity-model"
+              className="min-w-0 truncate"
+            >
+              {modelEffort}
+            </span>
+          </>
         ) : null}
+        {account}
       </span>
     )
 

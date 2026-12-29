@@ -26,7 +26,7 @@ name: olivares
 services:
   olivares:
     # release
-    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.6}
+    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.7}
     # /release
     # PROXY: no container_name. A platform names its containers itself.
     hostname: olivares

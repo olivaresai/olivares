@@ -35,13 +35,17 @@ function resolveSpecifier(specifier: string, from: string): string | undefined {
   ].find((candidate) => existsSync(candidate) && statSync(candidate).isFile())
 }
 
-function staticImports(file: string): string[] {
+function importSpecifiers(file: string): string[] {
   if (!/\.tsx?$/.test(file)) return []
   const source = readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
-  return [...source.matchAll(IMPORT)]
-    .map((m) => resolveSpecifier(m[1], file))
+  return [...source.matchAll(IMPORT)].map((m) => m[1])
+}
+
+function staticImports(file: string): string[] {
+  return importSpecifiers(file)
+    .map((specifier) => resolveSpecifier(specifier, file))
     .filter((f): f is string => f !== undefined)
 }
 
@@ -94,6 +98,17 @@ describe('the startup graph', () => {
       /\/features\/[^/]+\/i18n\/index\.ts$/.test(f),
     )
     expect(bundles.map(via)).toEqual([])
+  })
+
+  // No first screen validates with Zod: the pages that do are lazy, and the library's one setting
+  // is made by the document (security/zod-jitless.test.ts), which costs no import.
+  it('loads no Zod: a page that validates with it brings it in its own chunk', () => {
+    const users = [...graph.keys()].filter((f) =>
+      importSpecifiers(f).some((s) =>
+        /^(?:zod|@hookform\/resolvers\/zod)(?:\/|$)/.test(s),
+      ),
+    )
+    expect(users.map(via)).toEqual([])
   })
 
   it('bundles each feature in English only: its other languages are fetched when active', () => {

@@ -70,11 +70,10 @@ export function HostingBadge({ hosting }: { hosting?: ConnectorHosting }) {
  * OpenAI / Gemini / a local Ollama?" — a question the console previously could not
  * answer without a hardware key.
  *
- * The search matches the kind AND the title, because the two differ in exactly the
- * cases that matter: `gemini`, `gemini-cli` and `vertex` are THREE different connectors
- * (the Gemini API, Google's CLI agent governance, and the Gemini Enterprise Agent
- * Platform) and an operator typing "gemini" must see all three, labelled, rather than
- * pick the first.
+ * The search matches the kind AND the title, because the two differ in the cases
+ * that matter: `gemini` and `vertex` are distinct connectors (the Gemini API and
+ * the Vertex AI platform) and an operator typing "gemini" must see every matching
+ * connector, labelled, rather than pick the first.
  */
 export function ConnectorCatalog({ kinds }: { kinds: ConnectorInfo[] }) {
   const { t } = useTranslation(['console', 'common'])

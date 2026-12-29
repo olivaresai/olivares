@@ -369,7 +369,7 @@ describe('row 3: an opened call', () => {
     await openWork(user)
     const opened = await open(user, 'c1')
     expect(within(opened).getByText('Exit code 2')).toHaveClass('text-danger')
-    expect(within(opened).getByTestId('call-result')).toHaveClass('text-danger')
+    expect(within(opened).getByTestId('call-result')).toHaveClass('text-bad')
     const facts = within(opened).getByTestId('call-facts')
     expect(facts).toHaveTextContent('1.5s')
     const time = facts.querySelector('time')!
@@ -743,6 +743,143 @@ describe('row 6: background work and waits', () => {
   })
 })
 
+describe('an edit that is opened', () => {
+  const lines = (n: number, word: string) =>
+    Array.from({ length: n }, (_, i) => `${word} ${i}`)
+  const removed = lines(20, 'old')
+  const added = lines(30, 'new')
+  const edit = (fields: Partial<ConversationItem> = {}) =>
+    call('e1', {
+      toolName: 'Edit',
+      toolKind: 'edit',
+      toolPath: 'src/a.ts',
+      toolArgsSummary: 'src/a.ts',
+      toolInput: {
+        file_path: 'src/a.ts',
+        old_string: removed.join('\n'),
+        new_string: added.join('\n'),
+      },
+      toolDiff: {
+        added: 30,
+        removed: 20,
+        lines: removed.slice(0, 6).map((line) => `-${line}`),
+      },
+      raw: [
+        JSON.stringify({
+          type: 'user',
+          tool_use_result: {
+            structuredPatch: [
+              {
+                oldStart: 8,
+                newStart: 8,
+                lines: [
+                  ...removed.map((line) => `-${line}`),
+                  ...added.map((line) => `+${line}`),
+                ],
+              },
+            ],
+          },
+        }),
+      ],
+      ...fields,
+    })
+
+  it('names its file with its counts over every line, numbered, and keeps what was sent one click away', async () => {
+    const user = userEvent.setup()
+    work([edit()])
+    await openWork(user)
+    expect(screen.getByTestId('conversation-diff').children).toHaveLength(6)
+    const opened = await open(user, 'e1')
+    // The excerpt gives its place to the whole of it.
+    expect(screen.queryByTestId('conversation-diff')).toBeNull()
+    const sent = within(opened).getByTestId('call-input')
+    expect(sent).toHaveTextContent('a.ts')
+    expect(sent).toHaveTextContent('+30')
+    expect(sent).toHaveTextContent('−20')
+    const diff = within(opened).getByTestId('call-diff')
+    expect(diff.children).toHaveLength(40)
+    await user.click(
+      within(opened).getByRole('button', { name: 'Show all · 50 lines' }),
+    )
+    expect(diff.children).toHaveLength(50)
+    const numbers = [...diff.querySelectorAll('[data-line]')].map((el) =>
+      el.getAttribute('data-line'),
+    )
+    expect([numbers[0], numbers[19], numbers[20], numbers[49]]).toEqual([
+      '8',
+      '27',
+      '8',
+      '37',
+    ])
+    await user.click(within(opened).getByRole('button', { name: 'Raw' }))
+    expect(within(opened).getByTestId('call-raw')).toHaveTextContent(
+      'old_string',
+    )
+  })
+
+  it('says what a failed one was sent, never its lines as if it had changed them', async () => {
+    const user = userEvent.setup()
+    work([edit({ toolFailed: true })])
+    await openWork(user)
+    const opened = await open(user, 'e1')
+    expect(within(opened).queryByTestId('call-diff')).toBeNull()
+    expect(within(opened).getByTestId('call-input')).toHaveTextContent(
+      'old_string',
+    )
+  })
+})
+
+describe('the call at work', () => {
+  const command = (fields: Partial<ConversationItem>) =>
+    call('c9', {
+      toolKind: 'command',
+      toolCommand: 'make test',
+      toolStatus: 'running',
+      toolResultSummary: undefined,
+      ...fields,
+    })
+  function active(item: ConversationItem) {
+    const part = threadParts([item]).find((p) => p.kind === 'work')
+    if (part?.kind !== 'work') throw new Error('no work row')
+    return render(
+      <WorkRow
+        items={part.items}
+        nested={part.nested}
+        runRef="run_1"
+        driver="opencode"
+        live
+        active
+        running={[item]}
+        canInterrupt={false}
+      />,
+      { wrapper: Providers },
+    )
+  }
+
+  it('shows its last lines in a well, with a cursor that stands still', () => {
+    active(
+      command({
+        toolResultText: Array.from({ length: 9 }, (_, i) => `ok ${i}`).join(
+          '\n',
+        ),
+      }),
+    )
+    const well = screen.getByTestId('live-output')
+    expect(well).toHaveAttribute('data-slot', 'well')
+    expect(well.textContent).toBe('ok 3\nok 4\nok 5\nok 6\nok 7\nok 8')
+    const cursor = well.querySelector('[data-slot="cursor"]')!
+    expect(cursor).toHaveAttribute('aria-hidden')
+    expect(cursor.className).not.toMatch(/animate|blink|pulse/)
+    // The thread is a log: what arrives is not read out line by line.
+    expect(well.closest('[aria-live="off"]')).not.toBeNull()
+  })
+
+  it('draws no empty well for a tool that sends nothing until it ends', () => {
+    active(command({}))
+    expect(screen.queryByTestId('live-output')).toBeNull()
+  })
+})
+
 describe('row 7: a subagent opens to its own view', () => {
   const agentCall = () =>
     call('a1', {
@@ -779,14 +916,75 @@ describe('row 7: a subagent opens to its own view', () => {
     )
     await openWork(user)
     const agent = screen.getByTestId('conversation-agent')
-    await user.click(agent.querySelector('summary')!)
-    await user.click(within(agent).getByRole('button', { name: 'Open agent' }))
+    // The line itself opens it; the arrow beside it unfolds what it did here.
+    await user.click(within(agent).getByTitle('Open agent'))
     expect(opened).toEqual(['toolu_agent_1'])
+    const steps = within(agent).getByRole('button', {
+      name: 'Steps of Count entries · Explore',
+    })
+    expect(steps).toHaveAttribute('aria-expanded', 'false')
+    await user.click(steps)
+    expect(steps).toHaveAttribute('aria-expanded', 'true')
+    expect(opened).toHaveLength(1)
   })
 
-  // Show in inspector on a subagent shows it where the inspector draws agents: its own card,
-  // chosen in the Agents tab's lineage, and the line itself under Details.
-  it('shows a subagent in the inspector as its card in the Agents tab', async () => {
+  it('says its model, what it does now and for how long while it works', () => {
+    vi.useFakeTimers({ now: Date.parse(AT) + 65_000 })
+    try {
+      const agent = { ...agentCall(), toolResultSummary: undefined }
+      const step = call('s1', {
+        toolKind: 'command',
+        toolCommand: 'make test',
+        toolArgsSummary: 'make test',
+        parentToolId: 'toolu_agent_1',
+        toolResultSummary: undefined,
+        at: AT,
+      })
+      const said: ConversationItem = {
+        kind: 'assistant',
+        id: 'w1',
+        summary: 'Looking',
+        text: 'Looking at the tests.',
+        model: 'claude-haiku-5-5',
+        parentToolId: 'toolu_agent_1',
+        raw: ['{}'],
+      }
+      work([{ ...agent, at: AT }, said, step], {
+        live: true,
+      })
+      const row = screen.getByTestId('conversation-agent')
+      expect(row).toHaveTextContent('Count entries · Explore')
+      expect(row).toHaveTextContent('Claude Haiku 5.5')
+      expect(row.querySelector('[data-slot="agent-now"]')).toHaveTextContent(
+        /^Running make test$/,
+      )
+      expect(row).toHaveTextContent(/Working · 1m/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says what came of it and how long it took once it answered', () => {
+    work([
+      {
+        ...agentCall(),
+        at: AT,
+        toolEndAt: new Date(Date.parse(AT) + 42_000).toISOString(),
+        toolResultSummary: 'There are 4 entries.',
+      },
+    ])
+    const row = screen.getByTestId('conversation-agent')
+    expect(row.querySelector('[data-slot="agent-now"]')).toHaveTextContent(
+      'There are 4 entries.',
+    )
+    expect(row).toHaveTextContent('42s')
+    // No model reported, none drawn.
+    expect(row).not.toHaveTextContent(/Claude/)
+  })
+
+  // The line opens the agent's page; Show in inspector shows the call itself under Details
+  // and leaves the person in the conversation.
+  it('shows a subagent’s call in the inspector without leaving the conversation', async () => {
     const user = userEvent.setup()
     const opened: string[] = []
     const inspected: string[] = []
@@ -810,12 +1008,12 @@ describe('row 7: a subagent opens to its own view', () => {
     )
     await openWork(user)
     const agent = screen.getByTestId('conversation-agent')
-    await user.click(agent.querySelector('summary')!)
+    await user.click(within(agent).getByRole('button', { name: /^Steps of/ }))
     await user.click(
       within(agent).getByRole('button', { name: 'Show in inspector' }),
     )
     expect(inspected).toEqual(['a1'])
-    expect(opened).toEqual(['toolu_agent_1'])
+    expect(opened).toEqual([])
   })
 
   it('only unfolds in place where no panel is held', async () => {
@@ -824,9 +1022,8 @@ describe('row 7: a subagent opens to its own view', () => {
     await openWork(user)
     const agent = screen.getByTestId('conversation-agent')
     await user.click(agent.querySelector('summary')!)
-    expect(
-      within(agent).queryByRole('button', { name: 'Open agent' }),
-    ).toBeNull()
+    expect(within(agent).queryByTitle('Open agent')).toBeNull()
+    expect(agent).toHaveAttribute('open')
   })
 })
 
@@ -1097,11 +1294,7 @@ describe('enhanced tool, JSON result, paged truncation, and subagent inspection'
       )
       await openWork(user)
       const runSummary = row('run1').querySelector('summary')!
-      expect(
-        runSummary.querySelector(
-          '[data-slot="status-dot"][data-ring="static"]',
-        ),
-      ).not.toBeNull()
+      expect(runSummary.querySelector('[data-shape="ring"]')).not.toBeNull()
       expect(runSummary).toHaveTextContent(/5s/)
       expect(row('fail1').querySelector('summary')).toHaveTextContent(
         /Exit code 2 · Failed/,
@@ -1173,7 +1366,7 @@ describe('enhanced tool, JSON result, paged truncation, and subagent inspection'
     ).toHaveLength(40)
   })
 
-  it('shows tool count on AgentRow summary and places Open agent first inside the opened subagent', async () => {
+  it('shows how many tools a subagent used on its line, and its own calls under it', async () => {
     const user = userEvent.setup()
     const agent = call('a1', {
       toolName: 'Agent',
@@ -1209,13 +1402,11 @@ describe('enhanced tool, JSON result, paged truncation, and subagent inspection'
     )
     await openWork(user)
     const agentEl = screen.getByTestId('conversation-agent')
-    expect(agentEl.querySelector('summary')).toHaveTextContent('2 tools')
-    await user.click(agentEl.querySelector('summary')!)
-    const firstLi = agentEl.querySelector('ol > li')!
-    expect(
-      within(firstLi as HTMLElement).getByRole('button', {
-        name: 'Open agent',
-      }),
-    ).toBeVisible()
+    expect(within(agentEl).getByTitle('Open agent')).toHaveTextContent(
+      '2 tools',
+    )
+    expect(within(agentEl).queryAllByTestId('conversation-item')).toEqual([])
+    await user.click(within(agentEl).getByRole('button', { name: /^Steps of/ }))
+    expect(within(agentEl).getAllByTestId('conversation-item')).toHaveLength(2)
   })
 })

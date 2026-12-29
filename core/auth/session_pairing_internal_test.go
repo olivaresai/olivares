@@ -43,7 +43,7 @@ func TestSessionPairingPendingRefIsNotAuthority(t *testing.T) {
 		t.Fatalf("pending credential pin=%v", err)
 	}
 	if err := f.raw.AuthView(f.ctx, func(as store.AuthScope) error {
-		_, _, _, err := f.a.revalidateSubject(f.ctx, as, model.DelegationHandle{SourceCredKind: "user", SourceCredID: f.session.ID, SubjectUserID: f.user.ID}, f.tenant)
+		_, _, _, err := f.a.revalidateSubject(f.ctx, as, model.DelegationHandle{SourceCredKind: "user", SourceCredID: f.session.ID, SubjectUserID: f.user.ID}, f.tenant, delegatedAgent{})
 		return err
 	}); !errors.Is(err, ErrDelegationInvalid) {
 		t.Fatalf("pending delegation source=%v", err)

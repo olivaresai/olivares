@@ -63,7 +63,7 @@ CHANNELS = {
 }
 FAMILIES = {
     "apt": "The apt repository for Debian and Ubuntu, amd64 and arm64.",
-    "rpm": "The dnf repository for AlmaLinux, RHEL, Rocky Linux and Fedora, x86_64 and aarch64.",
+    "rpm": "The dnf and zypper repository for AlmaLinux, RHEL, Rocky Linux, Fedora and openSUSE Leap, x86_64 and aarch64.",
     "apk": "The apk repository for Alpine Linux, x86_64 and aarch64.",
     "pacman": "The pacman repository for Arch Linux, x86_64.",
 }
@@ -98,9 +98,14 @@ def install_blocks(readme: str) -> tuple[list[tuple[str, str, str]], str]:
             if not qual.endswith("."):
                 qual += "."
         blocks.append((match["systems"].strip(), qual, body))
-    families = {"dnf": "dnf install", "apt": "apt install", "apk": "apk add"}
-    for family, needle in families.items():
-        if not any(needle in body for _, _, body in blocks):
+    families = {
+        "dnf": r"\bdnf\b[^\n]*\binstall\b",
+        "apt": r"\bapt\b[^\n]*\binstall\b",
+        "zypper": r"\bzypper\b[^\n]*\binstall\b",
+        "apk": r"\bapk\b[^\n]*\badd\b",
+    }
+    for family, pattern in families.items():
+        if not any(re.search(pattern, body) for _, _, body in blocks):
             raise Refused(f"the README gives no {family} command block from the signed package repository")
     keys = re.search(r"(?m)^The OpenPGP repository key's fingerprint is .*$", readme)
     if not keys:
@@ -248,7 +253,7 @@ def folder_page(folder: str, entry: dict) -> str:
 def root_page(entry: dict, blocks: list[tuple[str, str, str]], keys_sentence: str) -> str:
     body = [
         "<h1>Olivares AI package repositories</h1>",
-        "<p>Signed apt, dnf and apk repositories of Olivares AI Community. Add the repository to your system with the "
+        "<p>Signed apt, dnf, zypper and apk repositories of Olivares AI Community. Add the repository to your system with the "
         "commands for it below.</p>",
     ]
     for systems, qualifier, commands in blocks:
@@ -371,6 +376,14 @@ def test_overrides_allowed() -> bool:
     return True
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        raise Refused(f"refusing HTTP {code} redirect to avoid forwarding credentials")
+
+
+_R2_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class R2:
     """The Cloudflare REST API for one bucket: get and put. The token travels in a header and is never printed."""
 
@@ -379,6 +392,8 @@ class R2:
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         if not token:
             raise Blind("CLOUDFLARE_API_TOKEN is absent")
+        if not re.fullmatch(r"[\x21-\x7e]+", token):
+            raise Blind("CLOUDFLARE_API_TOKEN holds a space, a line break or another character a token cannot have")
         if not re.fullmatch(r"[0-9a-f]{32}", account):
             raise Blind("CLOUDFLARE_ACCOUNT_ID is absent or malformed")
         api = os.environ.get("OLIVARES_CF_API_URL", DEFAULT_API).rstrip("/")
@@ -393,8 +408,10 @@ class R2:
             request = urllib.request.Request(self.base + urllib.parse.quote(key, safe=""), data=data, method=method,
                                              headers={"Authorization": "Bearer " + self.token, **(headers or {})})
             try:
-                with urllib.request.urlopen(request, timeout=120) as answer:
+                with _R2_OPENER.open(request, timeout=120) as answer:
                     return answer.status, answer.read()
+            except Refused:
+                raise
             except urllib.error.HTTPError as err:
                 body = err.read()
                 if err.code < 500 and err.code != 429:

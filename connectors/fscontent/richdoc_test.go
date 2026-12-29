@@ -52,6 +52,7 @@ func openWith(t *testing.T, root string, ext contentsource.RichDocExtractor) *So
 	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{fRoot: root}}); err != nil {
 		t.Fatalf("open: %v", err)
 	}
+	listAll(t, s) // the listing walks the folder
 	return s
 }
 

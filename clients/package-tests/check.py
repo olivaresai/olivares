@@ -22,7 +22,7 @@ def run(*args, **kwargs):
 
 
 def contract(documents):
-    methods, hashes = {}, []
+    methods, downloads, hashes = {}, set(), []
     for name in ("openapi.json", "openapi.beta.json"):
         raw = (documents / name).read_bytes()
         hashes.append(hashlib.sha256(raw).hexdigest())
@@ -34,8 +34,12 @@ def contract(documents):
                     parts.append("by")
                 parts.extend(re.findall(r"[a-z0-9]+", segment.lower()))
             for verb in item.keys() & {"get", "put", "patch", "post", "delete", "head", "options", "trace"}:
-                methods["_".join([verb, *parts])] = verb + "".join(p.capitalize() for p in parts)
-    return methods, hashlib.sha256(":".join(hashes).encode()).hexdigest()
+                name = verb + "".join(p.capitalize() for p in parts)
+                methods["_".join([verb, *parts])] = name
+                answer = item[verb]["responses"].get("200", {}).get("content", {})
+                if answer and not any(t == "application/json" or t.startswith("text/") for t in answer):
+                    downloads.add(name)  # a file, which need not be text
+    return methods, downloads, hashlib.sha256(":".join(hashes).encode()).hexdigest()
 
 
 def python_package(source):
@@ -74,7 +78,7 @@ def python_client(source, methods, digest):
     return sorted(dtos)
 
 
-def typescript_client(source, methods, digest, dtos, module="@olivaresai/client",
+def typescript_client(source, methods, downloads, digest, dtos, module="@olivaresai/client",
                       generated="/operations.gen.d.ts", community=True):
     package = source / "clients/typescript"
     run("pnpm", "install", "--frozen-lockfile", cwd=package)
@@ -129,6 +133,8 @@ console.log(JSON.stringify([SPEC_HASH, names, methods]));
     # The two optional-body operations also retain their published bodyless overload.
     expected |= {n + "WithBody" for n in expected if n in {
         "postV1MSessionsRunsByRefCleanup", "postV1MSessionsRunsByRefResume"}}
+    # A download has a second method, which returns its bytes.
+    expected |= {n + "Bytes" for n in downloads}
     assert set(operations) == expected, set(operations) ^ expected
 
 
@@ -191,10 +197,10 @@ def enter_consumer(source, consumer):
 
 if __name__ == "__main__":
     source = enter_consumer(*sys.argv[1:])
-    methods, digest = contract(source / "web/openapi")
+    methods, downloads, digest = contract(source / "web/openapi")
     dtos = python_client(source, methods, digest)
     print(f"community installed Python client: {len(methods)} operations, {len(dtos)} DTOs", flush=True)
-    typescript_client(source, methods, digest, dtos)
+    typescript_client(source, methods, downloads, digest, dtos)
     print("community installed TypeScript client: public declarations and operations match", flush=True)
     go_java_clients(source)
     print(f"community: imported four clients, {len(methods)} document operations, {len(dtos)} typed DTOs")

@@ -109,6 +109,9 @@ The reports appear in **Security**, a page of Olivares AI Engineer. Olivares AI 
 them. Olivares AI Engineer also checks and writes the managed settings file from the console, in
 **Managed policy**.
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="Managed policy: two rules of the policy that are missing from the settings file of a computer.">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="Managed policy: two rules of the policy that are missing from the settings file of a computer.">
+
 ## Limits
 
 - The rules reach only a Claude Code that has the hook in its settings. People can remove it from their

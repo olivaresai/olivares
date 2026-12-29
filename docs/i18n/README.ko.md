@@ -40,7 +40,7 @@
 curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
 ```
 
-AlmaLinux, Rocky Linux, RHEL 10, Fedora 44와 45, Debian 12와 13, Ubuntu 24.04와 26.04, openSUSE Leap 16([별도 절차](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160))에서 테스트했습니다. 명령은 `bash`, `sh`, `zsh`용입니다. `fish`에서는 먼저 `bash`를 실행하세요.
+패키지는 AlmaLinux, Rocky Linux, RHEL 10, Fedora 44와 45, Debian 12와 13, Ubuntu 24.04와 26.04, openSUSE Leap 16에서 테스트했습니다. 명령은 `bash`, `sh`, `zsh`용입니다. `fish`에서는 먼저 `bash`를 실행하세요.
 
 그런 다음 아무 컴퓨터에서나 `https://<server>:8443`을 열고 [첫 세션](#첫-세션)을 따라 하세요. 시스템의 패키지 관리자나 다른 플랫폼을 쓰려면 해당 항목을 펼치세요.
 
@@ -93,7 +93,7 @@ Docker Engine이 있는 모든 호스트에서 사용할 수 있습니다. 최�
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || img=ghcr.io/olivaresai/olivares:$tag; } && apparmor= &&
 docker run --rm --entrypoint cat $img \
   /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
@@ -236,7 +236,7 @@ vCPU 2개(x86-64-v3), 메모리 4 GB, 디스크 12 GB부터: [Proxmox와 vSphere
 
 | | 대상 | 추가 기능 |
 |---|---|---|
-| **Olivares&nbsp;AI&nbsp;Community**<br>무료,&nbsp;AGPL-3.0 | 한 사람, 가족, 첫 팀 | 위의 모든 기능 |
+| **Olivares&nbsp;AI&nbsp;Community**<br>무료,&nbsp;AGPL-3.0 | 한 사람, 가족, 첫 팀 | 세션, 채팅, 직접 연결한 프로바이더, 터미널, 파일, Git, 승인, 서명된 기록 |
 | **Olivares&nbsp;AI&nbsp;Engineer**<br>월&nbsp;US$19 | 고급 사용자 또는 작은 팀 | 한 화면에서 보는 여러 세션, 접근 지도, 규칙, 스킬, 지식, 메모리, MCP 서버, 사용량과 한도, 공유 프로바이더, 사람별 폴더 권한, 에이전트는 쓰지만 아무도 읽지 못하는 시크릿 |
 | **Olivares&nbsp;AI&nbsp;Business**<br>월&nbsp;US$99 | 회사 | 회사 디렉터리 로그인(LDAP, SAML, OIDC, SCIM), 그룹과 부서, 서버, 데이터베이스, API 연결, 코딩하지 않는 사람을 위한 포털, 사람별·부서별 비용, 감사 증빙 |
 | **Olivares&nbsp;AI&nbsp;Enterprise**<br>계약 | 여러 조직 또는 인터넷이 없는 곳 | 하나의 배포에서 여러 조직 운영, 네트워크와 분리된 설치 |

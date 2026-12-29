@@ -41,6 +41,11 @@ func TestEveryTestModuleResolvesWithoutTheHostsDNS(t *testing.T) {
 	if _, ok := m.egressResolver.(*testEgressResolver); !ok {
 		t.Fatalf("a module built with New in a test has resolver %T, want the test's fixed answers", m.egressResolver)
 	}
+	// A test that starts the child itself, past Module.launch, uses the spec as childSpec made it.
+	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{})
+	if spec.NetworkPolicy == nil || spec.NetworkPolicy.Resolver != m.egressResolver {
+		t.Fatal("the spec of a child does not carry the module's resolver, so its proxy asks the host's DNS")
+	}
 }
 
 // When the bound provider's name does not resolve, the session does not start: the launch

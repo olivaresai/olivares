@@ -26,9 +26,11 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { MonoMark } from '@/components/ui/mono-mark'
 import { RelTime } from '@/features/shared/rel-time'
 import { StatusChip } from '@/components/ui/status-chip'
+import { Tile } from '@/components/ui/tile'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
 import { RunStateBadge } from '@/features/agentops/run-state-badge'
 import type { ApprovalDTO } from '@/features/governance/types'
@@ -462,385 +464,395 @@ export function Swimlane({
       tabIndex={-1}
       aria-labelledby="swimlane-heading"
       data-testid="estate-swimlane"
-      className="@container/swim mb-6 min-w-0 outline-none rounded-card border border-line bg-surface p-4"
+      className="mb-6 min-w-0 outline-none"
     >
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2
-          id="swimlane-heading"
-          className="text-heading font-semibold text-text"
-        >
-          {t('swimlane.title')}
-        </h2>
-        <p className="text-caption text-text-3">
-          {t('swimlane.range', {
-            from: clock(now - WINDOW_MS),
-            to: clock(now),
-          })}
-        </p>
-        {showAll ? (
-          <Link
-            to={'/sessions' as never}
-            data-testid="now-live-all"
-            className="ms-auto inline-flex items-center gap-1 text-caption text-text-2 hover:text-text"
-          >
-            {t('recent.openAll')}
-            <ArrowRight aria-hidden className="size-3.5" />
-          </Link>
-        ) : null}
-        {approvalsRead && !approvalsMore ? null : (
-          <p className="w-full text-caption text-text-3">
-            {t(
-              approvalsRead
-                ? 'swimlane.approvalsPartial'
-                : 'swimlane.approvalsUnread',
-            )}
-          </p>
-        )}
-      </div>
-
-      <div
-        data-testid="swimlane-area"
-        // Narrow card (a phone): the name and state sit above each bar, which takes the
-        // whole width. From 42rem the name and state flank the bar in two side columns.
-        className="relative touch-pan-y select-none [--label:0px] [--side:0px] @2xl/swim:[--label:15rem] @2xl/swim:[--side:8.5rem] @2xl/swim:xl:[--label:18rem]"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-      >
-        {/* The axis: a ten-minute mark selects its ten minutes (the one-click way to a range). */}
-        <div className="grid grid-cols-[var(--label)_minmax(0,1fr)_var(--side)] items-center">
-          <span />
-          <div
-            ref={plotRef}
-            data-testid="swimlane-plot"
-            className="@container/axis relative h-7"
-          >
-            {ticks.map((tick) =>
-              selects ? (
-                <button
-                  key={tick}
-                  type="button"
-                  aria-label={t('swimlane.selectSlot', {
-                    from: clock(tick),
-                    to: clock(tick + TICK_MS),
-                  })}
-                  onClick={() => {
-                    focusLedger.current = true
-                    setRange({ a: tick, b: Math.min(tick + TICK_MS, now) })
-                  }}
-                  className={cn(
-                    'absolute top-0 h-7 -translate-x-1/2 rounded-full px-1.5 text-caption tabular-nums text-text-3 outline-none hover:bg-hover hover:text-text focus-ring',
-                    narrowAxisHides(tick),
-                  )}
-                  style={{ left: pct(tick, now) }}
-                >
-                  {clock(tick)}
-                </button>
-              ) : (
-                <span
-                  key={tick}
-                  className={cn(
-                    'absolute top-0 flex h-7 -translate-x-1/2 items-center px-1.5 text-caption tabular-nums text-text-3',
-                    narrowAxisHides(tick),
-                  )}
-                  style={{ left: pct(tick, now) }}
-                >
-                  {clock(tick)}
-                </span>
-              ),
+      <Card>
+        <div className="@container/swim p-4">
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2
+              id="swimlane-heading"
+              className="text-heading font-semibold text-text"
+            >
+              {t('swimlane.title')}
+            </h2>
+            <p className="text-caption text-text-3">
+              {t('swimlane.range', {
+                from: clock(now - WINDOW_MS),
+                to: clock(now),
+              })}
+            </p>
+            {showAll ? (
+              <Link
+                to={'/sessions' as never}
+                data-testid="now-live-all"
+                className="ms-auto inline-flex items-center gap-1 text-caption text-text-2 hover:text-text"
+              >
+                {t('recent.openAll')}
+                <ArrowRight aria-hidden className="size-3.5" />
+              </Link>
+            ) : null}
+            {approvalsRead && !approvalsMore ? null : (
+              <p className="w-full text-caption text-text-3">
+                {t(
+                  approvalsRead
+                    ? 'swimlane.approvalsPartial'
+                    : 'swimlane.approvalsUnread',
+                )}
+              </p>
             )}
           </div>
-          <span className="hidden justify-self-start pl-2 text-caption font-medium tabular-nums text-text @2xl/swim:inline">
-            {t('swimlane.now', { at: clock(now) })}
-          </span>
-        </div>
 
-        {/* Grid lines, the selected range and the now line, under and over the lanes. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute top-7 bottom-0 left-[var(--label)] right-[var(--side)]"
-        >
-          {ticks.map((tick) => (
-            <span
-              key={tick}
-              className="absolute top-0 bottom-0 w-px bg-line"
-              style={{ left: pct(tick, now) }}
-            />
-          ))}
-          {range ? (
-            <span
-              data-testid="swimlane-range"
-              className="absolute top-0 bottom-0 bg-text/10"
-              style={span(
-                Math.min(range.a, range.b),
-                Math.max(range.a, range.b),
-                now,
-              )}
-            />
-          ) : null}
-          <span className="absolute top-0 right-0 bottom-0 border-r border-dashed border-text" />
-        </div>
-
-        <ol className="relative grid gap-0.5" aria-label={t('swimlane.lanes')}>
-          {lanes.map((lane, i) => {
-            const s = lane.session
-            const run = primaryRun(s.runs)
-            const naming = sessionNaming(s, untitled, shared, folderNames)
-            const driver =
-              run?.provider_driver || s.live?.provider || s.live?.engine
-            const toolMark = driver ? TOOL_MARK[driver] : undefined
-            const toolColor =
-              driver && !toolMark ? engineTool(driver)?.color : undefined
-            const actsFor = run?.acts_for
-            const meta = metas[i]!.filter(Boolean).join(' · ')
-            // The row leads with its title; the tool, person and folder every row
-            // shares are not repeated on each row (the row's sentence keeps them).
-            const seen = [
-              ...metas[i]!.filter((part, k) => part && !common[k]),
-              stepOf(s, t),
-            ]
-              .filter(Boolean)
-              .join(' · ')
-            const at =
-              s.lastActivityMs > 0
-                ? new Date(s.lastActivityMs).toISOString()
-                : s.live?.last_event_at
-            return (
-              <li
-                key={s.key}
-                data-testid="swimlane-lane"
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-ctl hover:bg-hover @2xl/swim:h-[60px] @2xl/swim:grid-cols-[var(--label)_minmax(0,1fr)_var(--side)]"
+          <div
+            data-testid="swimlane-area"
+            // Narrow card (a phone): the name and state sit above each bar, which takes the
+            // whole width. From 42rem the name and state flank the bar in two side columns.
+            className="relative touch-pan-y select-none [--label:0px] [--side:0px] @2xl/swim:[--label:15rem] @2xl/swim:[--side:8.5rem] @2xl/swim:xl:[--label:18rem]"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+          >
+            {/* The axis: a ten-minute mark selects its ten minutes (the one-click way to a range). */}
+            <div className="grid grid-cols-[var(--label)_minmax(0,1fr)_var(--side)] items-center">
+              <span />
+              <div
+                ref={plotRef}
+                data-testid="swimlane-plot"
+                className="@container/axis relative h-7"
               >
-                <Link
-                  to={'/sessions' as never}
-                  search={{ [SESSION_PARAM]: addressOf(s) } as never}
-                  onClick={(e) => {
-                    if (!onOpen || !opensInSheet(e)) return
-                    e.preventDefault()
-                    onOpen(addressOf(s))
-                  }}
-                  className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 rounded-ctl bg-surface py-1 pr-3 pl-1 outline-none @2xl/swim:bg-transparent focus-ring"
-                >
-                  {actsFor?.kind === 'automation' ? (
-                    <span
-                      aria-hidden
-                      className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-hover text-text-2"
-                    >
-                      <CalendarClock className="size-3.5" />
-                    </span>
-                  ) : actsFor?.name ? (
-                    <MonoMark name={actsFor.name} className="shrink-0" />
-                  ) : (
-                    <span aria-hidden className="size-7 shrink-0" />
-                  )}
-                  <span className="grid min-w-0">
-                    <span
-                      title={naming.name}
-                      className="truncate font-medium text-text"
-                    >
-                      {naming.name}
-                    </span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-caption text-text-3">
-                      {toolMark || toolColor ? (
-                        <span
-                          aria-hidden
-                          data-testid="tool-mark"
-                          className={cn(
-                            'size-2 shrink-0 rounded-[2px]',
-                            toolMark,
-                          )}
-                          style={
-                            toolColor
-                              ? { backgroundColor: toolColor }
-                              : undefined
-                          }
-                        />
-                      ) : null}
-                      <AccountBadge
-                        profileRef={s.profileRef}
-                        className="max-w-28 shrink-0"
-                      />
-                      <span className="min-w-0 truncate">{seen}</span>
-                      {at ? (
-                        <RelTime
-                          ts={at}
-                          className="shrink-0 whitespace-nowrap"
-                        />
-                      ) : null}
-                    </span>
-                  </span>
-                </Link>
-                <div
-                  role="img"
-                  aria-label={laneSentence(
-                    lane,
-                    [naming.name, meta].filter(Boolean).join(', '),
-                    readByKey.get(s.key) ?? 'pending',
-                    clock,
-                    t,
-                  )}
-                  className="relative col-span-2 col-start-1 row-start-2 h-11 overflow-hidden @2xl/swim:col-span-1 @2xl/swim:col-start-2 @2xl/swim:row-start-1 @2xl/swim:h-full"
-                >
-                  <LanePlot lane={lane} now={now} clock={clock} />
-                </div>
-                <span
-                  data-testid="swimlane-lane-state"
-                  className="col-start-2 row-start-1 max-w-24 justify-self-end bg-surface pl-2 @2xl/swim:col-start-3 @2xl/swim:max-w-none @2xl/swim:bg-transparent"
-                >
-                  {lane.state === 'waiting' ? (
-                    // A run stays `running` while a tool call waits on a person (HU-R12):
-                    // the row says what it waits for, not the process state.
-                    <StatusChip
-                      tone="warn"
-                      className="whitespace-normal text-right"
-                    >
-                      {t(
-                        lane.waits.some((w) => w.flagged)
-                          ? 'swimlane.needsYou'
-                          : 'swimlane.waiting',
+                {ticks.map((tick) =>
+                  selects ? (
+                    <button
+                      key={tick}
+                      type="button"
+                      aria-label={t('swimlane.selectSlot', {
+                        from: clock(tick),
+                        to: clock(tick + TICK_MS),
+                      })}
+                      onClick={() => {
+                        focusLedger.current = true
+                        setRange({ a: tick, b: Math.min(tick + TICK_MS, now) })
+                      }}
+                      className={cn(
+                        'absolute top-0 h-7 -translate-x-1/2 rounded-full px-1.5 text-caption tabular-nums text-text-3 outline-none hover:bg-hover hover:text-text focus-ring',
+                        narrowAxisHides(tick),
                       )}
-                    </StatusChip>
-                  ) : run ? (
-                    <RunStateBadge run={run} className="whitespace-nowrap" />
-                  ) : s.live ? (
-                    <CcStateBadge
-                      state={s.live.cc_state}
-                      className="whitespace-nowrap"
-                    />
-                  ) : null}
-                </span>
-              </li>
-            )
-          })}
-        </ol>
-      </div>
-
-      {selects ? (
-        <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3">
-          {selected && range ? (
-            <span className="flex flex-wrap items-center gap-2 text-text">
-              <span id="swimlane-range-text" className="tabular-nums">
-                {t('swimlane.range', {
-                  from: clock(Date.parse(selected.since)),
-                  to: clock(Date.parse(selected.until)),
-                })}
+                      style={{ left: pct(tick, now) }}
+                    >
+                      {clock(tick)}
+                    </button>
+                  ) : (
+                    <span
+                      key={tick}
+                      className={cn(
+                        'absolute top-0 flex h-7 -translate-x-1/2 items-center px-1.5 text-caption tabular-nums text-text-3',
+                        narrowAxisHides(tick),
+                      )}
+                      style={{ left: pct(tick, now) }}
+                    >
+                      {clock(tick)}
+                    </span>
+                  ),
+                )}
+              </div>
+              <span className="hidden justify-self-start pl-2 text-caption font-medium tabular-nums text-text @2xl/swim:inline">
+                {t('swimlane.now', { at: clock(now) })}
               </span>
-              <Button asChild size="sm" variant="outline">
-                <Link
-                  ref={ledgerRef}
-                  to={'/audit' as never}
-                  search={selected as never}
-                  aria-describedby="swimlane-range-text"
-                >
-                  {t('swimlane.openLedger')}
-                </Link>
-              </Button>
-              <Button size="sm" variant="ghost" onClick={clear}>
-                {t('swimlane.clear')}
-              </Button>
-            </span>
-          ) : (
-            <span>{t('swimlane.hint')}</span>
-          )}
-        </div>
-      ) : null}
+            </div>
 
-      <ul
-        className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3"
-        aria-label={t('swimlane.legend')}
-      >
-        <li className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-2.5 w-[22px] rounded-[3px]"
-            style={{
-              background: `linear-gradient(to right, ${tone(1)} 0 50%, ${tone(6)} 50% 100%)`,
-            }}
-          />
-          {t('swimlane.legendRun')}
-        </li>
-        <li className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-2.5 w-[22px] rounded-[3px] border border-warn/50 bg-warn/40"
-          />
-          {t('swimlane.legendWait')}
-        </li>
-        <li className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="w-[22px] border-t-2 border-dotted border-text-3"
-          />
-          {t('swimlane.legendIdle')}
-        </li>
-        <li className="inline-flex items-center gap-2">
-          <span aria-hidden className="h-3.5 w-[3px] rounded-[2px] bg-bad" />
-          {t('swimlane.legendFailure')}
-        </li>
-      </ul>
+            {/* Grid lines, the selected range and the now line, under and over the lanes. */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-7 bottom-0 left-[var(--label)] right-[var(--side)]"
+            >
+              {ticks.map((tick) => (
+                <span
+                  key={tick}
+                  className="absolute top-0 bottom-0 w-px bg-line"
+                  style={{ left: pct(tick, now) }}
+                />
+              ))}
+              {range ? (
+                <span
+                  data-testid="swimlane-range"
+                  className="absolute top-0 bottom-0 bg-text/10"
+                  style={span(
+                    Math.min(range.a, range.b),
+                    Math.max(range.a, range.b),
+                    now,
+                  )}
+                />
+              ) : null}
+              <span className="absolute top-0 right-0 bottom-0 border-r border-dashed border-text" />
+            </div>
 
-      <details className="mt-3">
-        <summary className="cursor-pointer text-caption font-medium text-text-3 hover:text-text">
-          {t('swimlane.table')}
-        </summary>
-        <table className="mt-2 w-full text-caption">
-          <thead className="text-left text-text-3">
-            <tr>
-              <th scope="col" className="py-1 pr-3 font-medium">
-                {t('swimlane.colSession')}
-              </th>
-              <th scope="col" className="py-1 pr-3 font-medium">
-                {t('swimlane.colActive')}
-              </th>
-              <th scope="col" className="py-1 pr-3 text-right font-medium">
-                {t('swimlane.colCalls')}
-              </th>
-              <th scope="col" className="py-1 font-medium">
-                {t('swimlane.colNow')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {lanes.map((lane) => {
-              const naming = sessionNaming(
-                lane.session,
-                untitled,
-                shared,
-                folderNames,
-              )
-              const now_ = stateWords(lane, clock, t)
-              return (
-                <tr key={lane.session.key} className="border-t border-line">
-                  <th
-                    scope="row"
-                    className="py-1 pr-3 text-left font-normal text-text"
+            <ol
+              className="relative grid gap-0.5"
+              aria-label={t('swimlane.lanes')}
+            >
+              {lanes.map((lane, i) => {
+                const s = lane.session
+                const run = primaryRun(s.runs)
+                const naming = sessionNaming(s, untitled, shared, folderNames)
+                const driver =
+                  run?.provider_driver || s.live?.provider || s.live?.engine
+                const toolMark = driver ? TOOL_MARK[driver] : undefined
+                const toolColor =
+                  driver && !toolMark ? engineTool(driver)?.color : undefined
+                const actsFor = run?.acts_for
+                const meta = metas[i]!.filter(Boolean).join(' · ')
+                // The row leads with its title; the tool, person and folder every row
+                // shares are not repeated on each row (the row's sentence keeps them).
+                const seen = [
+                  ...metas[i]!.filter((part, k) => part && !common[k]),
+                  stepOf(s, t),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                const at =
+                  s.lastActivityMs > 0
+                    ? new Date(s.lastActivityMs).toISOString()
+                    : s.live?.last_event_at
+                return (
+                  <li
+                    key={s.key}
+                    data-testid="swimlane-lane"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-ctl hover:bg-hover @2xl/swim:h-[60px] @2xl/swim:grid-cols-[var(--label)_minmax(0,1fr)_var(--side)]"
                   >
-                    {naming.name}
+                    <Link
+                      to={'/sessions' as never}
+                      search={{ [SESSION_PARAM]: addressOf(s) } as never}
+                      onClick={(e) => {
+                        if (!onOpen || !opensInSheet(e)) return
+                        e.preventDefault()
+                        onOpen(addressOf(s))
+                      }}
+                      className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 rounded-ctl bg-surface py-1 pr-3 pl-1 outline-none @2xl/swim:bg-transparent focus-ring"
+                    >
+                      {actsFor?.kind === 'automation' ? (
+                        <Tile size="row">
+                          <CalendarClock />
+                        </Tile>
+                      ) : actsFor?.name ? (
+                        <MonoMark name={actsFor.name} />
+                      ) : (
+                        <span aria-hidden className="size-7 shrink-0" />
+                      )}
+                      <span className="grid min-w-0">
+                        <span
+                          title={naming.name}
+                          className="truncate font-medium text-text"
+                        >
+                          {naming.name}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-1.5 text-caption text-text-3">
+                          {toolMark || toolColor ? (
+                            <span
+                              aria-hidden
+                              data-testid="tool-mark"
+                              className={cn(
+                                'size-2 shrink-0 rounded-[2px]',
+                                toolMark,
+                              )}
+                              style={
+                                toolColor
+                                  ? { backgroundColor: toolColor }
+                                  : undefined
+                              }
+                            />
+                          ) : null}
+                          <AccountBadge
+                            profileRef={s.profileRef}
+                            className="max-w-28 shrink-0"
+                          />
+                          <span className="min-w-0 truncate">{seen}</span>
+                          {at ? (
+                            <RelTime
+                              ts={at}
+                              className="shrink-0 whitespace-nowrap"
+                            />
+                          ) : null}
+                        </span>
+                      </span>
+                    </Link>
+                    <div
+                      role="img"
+                      aria-label={laneSentence(
+                        lane,
+                        [naming.name, meta].filter(Boolean).join(', '),
+                        readByKey.get(s.key) ?? 'pending',
+                        clock,
+                        t,
+                      )}
+                      className="relative col-span-2 col-start-1 row-start-2 h-11 overflow-hidden @2xl/swim:col-span-1 @2xl/swim:col-start-2 @2xl/swim:row-start-1 @2xl/swim:h-full"
+                    >
+                      <LanePlot lane={lane} now={now} clock={clock} />
+                    </div>
+                    <span
+                      data-testid="swimlane-lane-state"
+                      className="col-start-2 row-start-1 max-w-24 justify-self-end bg-surface pl-2 @2xl/swim:col-start-3 @2xl/swim:max-w-none @2xl/swim:bg-transparent"
+                    >
+                      {lane.state === 'waiting' ? (
+                        // A run stays `running` while a tool call waits on a person (HU-R12):
+                        // the row says what it waits for, not the process state.
+                        <StatusChip
+                          status="needs-you"
+                          className="whitespace-normal text-right"
+                        >
+                          {t(
+                            lane.waits.some((w) => w.flagged)
+                              ? 'swimlane.needsYou'
+                              : 'swimlane.waiting',
+                          )}
+                        </StatusChip>
+                      ) : run ? (
+                        <RunStateBadge
+                          run={run}
+                          className="whitespace-nowrap"
+                        />
+                      ) : s.live ? (
+                        <CcStateBadge
+                          state={s.live.cc_state}
+                          className="whitespace-nowrap"
+                        />
+                      ) : null}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+
+          {selects ? (
+            <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3">
+              {selected && range ? (
+                <span className="flex flex-wrap items-center gap-2 text-text">
+                  <span id="swimlane-range-text" className="tabular-nums">
+                    {t('swimlane.range', {
+                      from: clock(Date.parse(selected.since)),
+                      to: clock(Date.parse(selected.until)),
+                    })}
+                  </span>
+                  <Button asChild size="sm" variant="outline">
+                    <Link
+                      ref={ledgerRef}
+                      to={'/audit' as never}
+                      search={selected as never}
+                      aria-describedby="swimlane-range-text"
+                    >
+                      {t('swimlane.openLedger')}
+                    </Link>
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={clear}>
+                    {t('swimlane.clear')}
+                  </Button>
+                </span>
+              ) : (
+                <span>{t('swimlane.hint')}</span>
+              )}
+            </div>
+          ) : null}
+
+          <ul
+            className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3"
+            aria-label={t('swimlane.legend')}
+          >
+            <li className="inline-flex items-center gap-2">
+              <span
+                aria-hidden
+                className="h-2.5 w-[22px] rounded-[3px]"
+                style={{
+                  background: `linear-gradient(to right, ${tone(1)} 0 50%, ${tone(6)} 50% 100%)`,
+                }}
+              />
+              {t('swimlane.legendRun')}
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <span
+                aria-hidden
+                className="h-2.5 w-[22px] rounded-[3px] border border-warn/50 bg-warn/40"
+              />
+              {t('swimlane.legendWait')}
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <span
+                aria-hidden
+                className="w-[22px] border-t-2 border-dotted border-text-3"
+              />
+              {t('swimlane.legendIdle')}
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <span
+                aria-hidden
+                className="h-3.5 w-[3px] rounded-[2px] bg-bad"
+              />
+              {t('swimlane.legendFailure')}
+            </li>
+          </ul>
+
+          <details className="mt-3">
+            <summary className="cursor-pointer text-caption font-medium text-text-3 hover:text-text">
+              {t('swimlane.table')}
+            </summary>
+            <table className="mt-2 w-full text-caption">
+              <thead className="text-left text-text-3">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    {t('swimlane.colSession')}
                   </th>
-                  <td className="py-1 pr-3 tabular-nums">
-                    {!lane.read
-                      ? t(
-                          readByKey.get(lane.session.key) === 'error'
-                            ? 'swimlane.unread'
-                            : 'swimlane.reading',
-                        )
-                      : lane.runs
-                          .map((r) => runWords(r, clock, t))
-                          .join(', ') || '—'}
-                  </td>
-                  <td className="py-1 pr-3 text-right tabular-nums">
-                    {lane.read ? formatInt(lane.toolCalls) : '—'}
-                  </td>
-                  <td className="py-1">
-                    {now_.join('; ') || t('swimlane.working')}
-                  </td>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    {t('swimlane.colActive')}
+                  </th>
+                  <th scope="col" className="py-1 pr-3 text-right font-medium">
+                    {t('swimlane.colCalls')}
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    {t('swimlane.colNow')}
+                  </th>
                 </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </details>
+              </thead>
+              <tbody>
+                {lanes.map((lane) => {
+                  const naming = sessionNaming(
+                    lane.session,
+                    untitled,
+                    shared,
+                    folderNames,
+                  )
+                  const now_ = stateWords(lane, clock, t)
+                  return (
+                    <tr key={lane.session.key} className="border-t border-line">
+                      <th
+                        scope="row"
+                        className="py-1 pr-3 text-left font-normal text-text"
+                      >
+                        {naming.name}
+                      </th>
+                      <td className="py-1 pr-3 tabular-nums">
+                        {!lane.read
+                          ? t(
+                              readByKey.get(lane.session.key) === 'error'
+                                ? 'swimlane.unread'
+                                : 'swimlane.reading',
+                            )
+                          : lane.runs
+                              .map((r) => runWords(r, clock, t))
+                              .join(', ') || '—'}
+                      </td>
+                      <td className="py-1 pr-3 text-right tabular-nums">
+                        {lane.read ? formatInt(lane.toolCalls) : '—'}
+                      </td>
+                      <td className="py-1">
+                        {now_.join('; ') || t('swimlane.working')}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </details>
+        </div>
+      </Card>
     </section>
   )
 }

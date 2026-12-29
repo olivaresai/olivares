@@ -110,6 +110,9 @@ Los avisos aparecen en **Seguridad**, una página de Olivares AI Engineer. Oliva
 página para ellos. Olivares AI Engineer también comprueba y escribe el archivo de configuración gestionada
 desde la consola, en **Política gestionada**.
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="Política gestionada: dos reglas de la política que faltan en el archivo de configuración de un equipo.">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="Política gestionada: dos reglas de la política que faltan en el archivo de configuración de un equipo.">
+
 ## Límites
 
 - Las reglas solo alcanzan a un Claude Code que tenga el hook en su configuración. Una persona puede

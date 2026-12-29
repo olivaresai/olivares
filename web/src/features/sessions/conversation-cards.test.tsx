@@ -10,6 +10,8 @@ import {
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
+import { useStepUpStore } from '@/stores/step-up'
 import { useSentTurns } from './sent-turns'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import {
@@ -322,6 +324,43 @@ describe('conversation cards', () => {
     await waitFor(() => expect(input).toHaveBeenCalledTimes(1))
     const line = JSON.parse(input.mock.calls[0]?.[1] as string)
     expect(line.message.content).toBe('Implement the plan.')
+  })
+
+  // «The plan» is the last one the session proposed: another may come while the person
+  // proves who they are, and that is not the one they approved.
+  it('does not implement a newer plan after the extra check', async () => {
+    const planning = { ...run, permission_mode: 'plan' } as RunDTO
+    resume.mockReset()
+    resume.mockRejectedValueOnce(
+      new ApiError(403, 'step_up_required', 'Confirm it is you.'),
+    )
+    const user = userEvent.setup()
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    })
+    const tree = (answerable: boolean) => (
+      <QueryClientProvider client={client}>
+        <ul>
+          <ConversationCard
+            card={{ kind: 'plan', plan: '1. Read' }}
+            run={planning}
+            answerable={answerable}
+          />
+        </ul>
+      </QueryClientProvider>
+    )
+    const view = render(tree(true))
+    await user.click(screen.getByRole('button', { name: 'Implement' }))
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request?.retry).toBeDefined(),
+    )
+
+    // A newer plan arrives: this card stops offering its own.
+    view.rerender(tree(false))
+    await act(async () => useStepUpStore.getState().request?.retry?.())
+
+    expect(resume).toHaveBeenCalledTimes(1)
+    expect(input).not.toHaveBeenCalled()
   })
 
   it('offers no Implement on a plan once something was said after it', () => {

@@ -4,6 +4,7 @@
 package fscontent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -95,11 +96,14 @@ func walk(root *os.Root, sc *sourceConfig) ([]fileEntry, walkStats, error) {
 		queue = queue[1:]
 
 		df, err := root.Open(dir)
+		if errors.Is(err, os.ErrNotExist) && dir != "." {
+			continue // deleted since its parent was read: the listing without it is the whole one
+		}
 		if err != nil {
-			// A directory that vanished mid-walk or that the root refuses (an escape)
-			// is skipped, not fatal — the walk is best-effort and read-only. But a READ
-			// error (a transient NFS/SMB failure) means the listing is INCOMPLETE, which
-			// the caller must know before treating "absent" as "deleted" (orphan detection).
+			// A directory the root refuses (an escape) or that cannot be read is skipped,
+			// not fatal — the walk is best-effort and read-only. But a READ error (a
+			// transient NFS/SMB failure) means the listing is INCOMPLETE, which the caller
+			// must know before treating "absent" as "deleted" (orphan detection).
 			stats.readErrors++
 			continue
 		}
@@ -134,6 +138,9 @@ func walk(root *os.Root, sc *sourceConfig) ([]fileEntry, walkStats, error) {
 					continue
 				}
 				info, err := ent.Info()
+				if errors.Is(err, os.ErrNotExist) {
+					continue // deleted since the directory was read
+				}
 				if err != nil {
 					// A file whose metadata cannot be read is an incomplete-listing signal
 					// too (it may exist but be un-indexed): count it, do not silently drop.

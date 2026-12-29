@@ -132,3 +132,40 @@ func TestARetirementInterruptedAtAnyBoundaryCompletesOnTheNextStart(t *testing.T
 		})
 	}
 }
+
+// An administrator who no longer trusts the keys gets a new authority and a new key of the server,
+// from an authority that is limited already, and whatever the moment the work was cut at.
+func TestANewAuthorityWithANewServerKeyCompletesFromAnyBoundary(t *testing.T) {
+	for _, step := range []string{"", "retire-marker", "retire-leaf", "retire-ca", "retire-ca-key", "retire-server-key", "retire-remove-marker"} {
+		t.Run("cut at "+step, func(t *testing.T) {
+			cert, key := tlsPair(t)
+			if _, _, err := EnsureTLSCertForHost(cert, key, publicHostDNS, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, limited, _ := CAScopeOfFile(cert + ".ca"); !limited {
+				t.Fatal("the authority to replace is not limited, so this proves nothing")
+			}
+			oldCA, oldCAKey, oldKey := readTLSFixture(t, cert+".ca"), readTLSFixture(t, key+".ca"), readTLSFixture(t, key)
+			if step != "" {
+				injectFault(t, step)
+			}
+			if err := RetireLocalCAAndServerKey(cert, key); (step == "") != (err == nil) || err != nil && !errors.Is(err, errInjected) {
+				t.Fatalf("retiring, with a fault at %q: %v", step, err)
+			}
+			tlsPublishFault = nil
+			if _, _, err := EnsureTLSCertForHost(cert, key, publicHostDNS, false); err != nil {
+				t.Fatalf("the next start: %v", err)
+			}
+			assertWholePair(t, cert, key, publicHostDNS)
+			if bytes.Equal(oldCA, readTLSFixture(t, cert+".ca")) || bytes.Equal(oldCAKey, readTLSFixture(t, key+".ca")) {
+				t.Error("the retired authority is still in use")
+			}
+			if bytes.Equal(oldKey, readTLSFixture(t, key)) {
+				t.Error("the server kept its key")
+			}
+			if fileExists(cert + ".retire") {
+				t.Error("the marker was left there")
+			}
+		})
+	}
+}

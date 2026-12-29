@@ -296,7 +296,7 @@
             "(libstdc++ or libstdc++6)",
             "git",
             "(passt or slirp4netns)",
-            "(olivares-selinux >= 1.0.0-69 if selinux-policy-targeted)"
+            "(olivares-selinux >= 1.0.0-70 if selinux-policy-targeted)"
           ],
           "recommends": [
             "bubblewrap",

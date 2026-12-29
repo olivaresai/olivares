@@ -15,6 +15,9 @@ description: >-
 使归因变得稳固的 **智能体↔身份桥接**、一个仅拒绝（deny-only）的 **ABAC** 引擎、
 **人在回路（human-in-the-loop）** 审批门，以及策略/身份 **编写后端**。这是本产品中每一次 *受治理* 行动的根。
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Olivares AI Business 中的“权限”：每个角色可以执行的操作、拥有该角色的人数，以及要求审批的规则。">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Olivares AI Business 中的“权限”：每个角色可以执行的操作、拥有该角色的人数，以及要求审批的规则。">
+
 ## 它是什么
 
 本模块位于管理层，是服务器的 **决策** 权威：谁与什么可以做什么，以及哪些行动需要先经人工。

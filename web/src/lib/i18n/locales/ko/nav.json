@@ -285,12 +285,12 @@
   "shell": {
     "more": "더 보기",
     "searchCommands": "검색 및 명령",
-    "search": "검색",
     "searchGo": "검색 또는 이동…",
     "stopAll": "모두 중지",
     "workspaceCount": "Workspace: {{count}}",
     "rail": {
       "seeAll_other": "세션 {{count}}개 모두 보기",
+      "more_other": "외 {{count}}개",
       "groups": {
         "needsYou": "확인 필요",
         "working": "작업 중",

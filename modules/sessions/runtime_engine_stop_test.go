@@ -7,11 +7,14 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -80,6 +83,82 @@ func sealCredential(_ context.Context, c auth.QueuedCredential) (auth.QueuedCred
 	return c, nil
 }
 
+// A session the restart ended and the engine could not start again says so in its reason,
+// whether its program never ran or ended before anything was sent to it. A person's own
+// resume that fails, and a session that failed after it had work, do not.
+func TestAFailedRestartResumeSaysTheRestartEndedTheSession(t *testing.T) {
+	for name, tc := range map[string]struct {
+		launchErr error
+		send      bool // the person sends a message before the tool ends
+		want      bool
+	}{
+		"the program did not start":        {launchErr: errors.New("no such program"), want: true},
+		"the tool ended with nothing sent": {want: true},
+		"the tool ended after a message":   {send: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			runner := &fakeRunner{initSID: "restart-failed"}
+			options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
+			m, st, tenant, _ := newRuntimeHarness(t, options...)
+			m.QueuedCredentialCapture = sealCredential
+			launcher := model.NewID()
+			run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "conversation id", func() bool { d, _ := m.getRun(ctx, tenant, run.RunRef); return d.ClaudeSessionID != "" })
+			if err := m.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			runner.failNextLaunch(tc.launchErr)
+			restarted := restartModule(t, m, st, tenant, options...)
+			if err := restarted.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			restarted.rt.approvalWG.Wait()
+			if tc.launchErr == nil {
+				waitFor(t, "the run is running again", func() bool {
+					d, err := restarted.getRun(ctx, tenant, run.RunRef)
+					return err == nil && d.ProcessState == stateRunning
+				})
+				if tc.send {
+					if err := restarted.sendInput(ctx, tenant, run.RunRef, []byte(`{"type":"user"}`)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				runner.lastProc().finish(1)
+			}
+			failed := func() runDTO {
+				t.Helper()
+				var d runDTO
+				waitFor(t, "the run failed", func() bool {
+					var err error
+					d, err = restarted.getRun(ctx, tenant, run.RunRef)
+					return err == nil && d.State == stateFailed
+				})
+				return d
+			}
+			d := failed()
+			if got := strings.HasSuffix(d.Reason, "; "+engineResumeFailedDetail); got != tc.want {
+				t.Fatalf("reason = %q, says the restart ended it: %v, want %v", d.Reason, got, tc.want)
+			}
+
+			// The person resumes it and that fails too: the restart is not the cause any more.
+			// Direct resumeRun bypasses the HTTP middleware that populates api.RequestPrincipal,
+			// so restore the harness launch gate after the restart pass proved principalGate.
+			restarted.rt.LaunchGate = m.rt.LaunchGate
+			runner.failNextLaunch(errors.New("no such program"))
+			if _, err := restarted.resumeRun(ctx, tenant, run.RunRef, actorU, actorKindU, ""); err == nil || errors.Is(err, auth.ErrUnauthenticated) {
+				t.Fatalf("a resume whose program does not start answered %v, want a launch error", err)
+			}
+			if d := failed(); strings.Contains(d.Reason, engineResumeFailedDetail) || !strings.Contains(d.Reason, "tool process launch failed") {
+				t.Fatalf("a person's failed resume says %q", d.Reason)
+			}
+		})
+	}
+}
+
 // A run that was running when the engine stopped cleanly runs again at the next
 // start, with its conversation, and its ledger says why. A run the user stopped
 // stays stopped.
@@ -121,9 +200,14 @@ func TestRunsStoppedByTheEngineResumeAtTheNextStart(t *testing.T) {
 	runner.initSID = ""
 
 	restarted := restartModule(t, m, st, tenant, options...)
-	var revalidated []auth.QueuedCredential // read after the pass ends (approvalWG.Wait)
+	var (
+		revalidatedMu sync.Mutex
+		revalidated   []auth.QueuedCredential // read after the pass ends (approvalWG.Wait)
+	)
 	restarted.QueuedLaunchAuthorization = func(_ context.Context, _ model.TenantID, c auth.QueuedCredential, _ string, _ model.ID) (auth.Principal, error) {
+		revalidatedMu.Lock()
 		revalidated = append(revalidated, c)
+		revalidatedMu.Unlock()
 		return auth.Principal{Kind: auth.KindUser, UserID: c.UserID}, nil
 	}
 	if err := restarted.Start(ctx); err != nil {
@@ -198,6 +282,72 @@ func TestRunsStoppedByTheEngineResumeAtTheNextStart(t *testing.T) {
 		if want := map[bool]int{true: 0, false: 1}[ref == userStopped]; automatic != want {
 			t.Fatalf("run %s: automatic ledger lines after the second recovery = %d, want %d", ref, automatic, want)
 		}
+	}
+}
+
+// A session that has just reached a limit, or whose launcher has just lost a secret, has its reason before its stop
+// is asked for (stopPipelineRun, stopForReason). A server that stops at that moment keeps the reason: the next start
+// leaves that session stopped and continues the others.
+func TestASessionAtItsLimitStaysStoppedWhenTheServerStops(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		hostFirst    bool // the host ends the session's program before the server begins to stop
+	}{
+		{name: "at its cost cap", reason: "run cost cap reached"},
+		{name: "without its secret", reason: revokedSecretStop("deploy-key")},
+		{name: "at its cost cap, and the host ends it first", reason: "run cost cap reached", hostFirst: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			runner := &fakeRunner{}
+			options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
+			m, st, tenant, _ := newRuntimeHarness(t, options...)
+			m.QueuedCredentialCapture = sealCredential
+			launch := func(sid string) string {
+				t.Helper()
+				runner.initSID = sid
+				run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+				if err != nil {
+					t.Fatal(err)
+				}
+				waitFor(t, "conversation id", func() bool { d, _ := m.getRun(ctx, tenant, run.RunRef); return d.ClaudeSessionID == sid })
+				return run.RunRef
+			}
+			other, limited := launch("goes-on"), launch("at-its-limit")
+			lr, ok := m.rt.getLive(tenant, limited)
+			if !ok {
+				t.Fatal("the session has no process")
+			}
+			lr.mu.Lock()
+			lr.stopReason = tc.reason
+			lr.mu.Unlock()
+			if tc.hostFirst {
+				m.rt.hostStopping = func(context.Context) bool { return true }
+				runner.lastProc().finish(sigtermExit)
+				<-lr.finalizedCh
+			}
+			if err := m.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if d, err := m.getRun(ctx, tenant, limited); err != nil || d.State != stateStopped || d.Reason != tc.reason {
+				t.Errorf("the session at its limit: state %q reason %q (%v), want %q %q", d.State, d.Reason, err, stateStopped, tc.reason)
+			}
+
+			before := launchCount(runner)
+			runner.initSID = ""
+			restarted := restartModule(t, m, st, tenant, options...)
+			if err := restarted.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the other session to go on", func() bool {
+				d, err := restarted.getRun(ctx, tenant, other)
+				return err == nil && d.ProcessState == stateRunning
+			})
+			restarted.rt.approvalWG.Wait() // nothing else may start after this
+			if got := launchCount(runner) - before; got != 1 {
+				t.Errorf("the next start continued %d sessions, want only the one that reached no limit", got)
+			}
+		})
 	}
 }
 
@@ -284,6 +434,38 @@ func TestASessionRunningAtEngineStopIsStoppedNotFailed(t *testing.T) {
 	d, err := m.getRun(ctx, tenant, run.RunRef)
 	if err != nil || d.State != stateStopped || d.Reason != engineStoppedReason {
 		t.Fatalf("after the engine stopped: state %q reason %q (%v), want %q %q", d.State, d.Reason, err, stateStopped, engineStoppedReason)
+	}
+}
+
+// A run that is registered without a process has nothing to end and nobody who finalizes it.
+// The engine's stop goes past it and still ends every other session.
+func TestStopAllRunsGoesPastARunWithoutAProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
+	defer cancel()
+	fr := &fakeRunner{}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+	create := func(sid string) runDTO {
+		t.Helper()
+		fr.initSID = sid
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "running", func() bool { d, _ := m.getRun(ctx, tenant, run.RunRef); return d.ClaudeSessionID == sid })
+		return run
+	}
+	ended, working := create("engine-stop-without-process-ended"), create("engine-stop-without-process-working")
+	if _, err := m.stopRun(ctx, tenant, ended.RunRef, actorU, actorKindU); err != nil {
+		t.Fatal(err)
+	}
+	m.rt.putLive(&liveRun{tenant: tenant, runRef: ended.RunRef})
+
+	if err := m.stopAllRuns(ctx); err != nil {
+		t.Fatalf("the engine's stop beside a run without a process: %v", err)
+	}
+	d, err := m.getRun(ctx, tenant, working.RunRef)
+	if err != nil || d.State != stateStopped || d.Reason != engineStoppedReason {
+		t.Fatalf("the other run after the engine stopped: state %q reason %q (%v), want %q %q", d.State, d.Reason, err, stateStopped, engineStoppedReason)
 	}
 }
 
@@ -683,11 +865,11 @@ func TestARunTheEngineDiedWithResumesAtTheNextStart(t *testing.T) {
 	runner.initSID = ""
 
 	var logs bytes.Buffer
-	var revalidated int // read after the pass ends (approvalWG.Wait)
+	var revalidated atomic.Int64 // read after the pass ends (approvalWG.Wait)
 	restarted := restartModule(t, m, st, tenant, options...)
 	restarted.log = slog.New(slog.NewTextHandler(&logs, nil))
 	restarted.QueuedLaunchAuthorization = func(_ context.Context, _ model.TenantID, c auth.QueuedCredential, _ string, _ model.ID) (auth.Principal, error) {
-		revalidated++
+		revalidated.Add(1)
 		return auth.Principal{Kind: auth.KindUser, UserID: c.UserID}, nil
 	}
 	if err := restarted.Start(ctx); err != nil {
@@ -700,8 +882,8 @@ func TestARunTheEngineDiedWithResumesAtTheNextStart(t *testing.T) {
 		})
 	}
 	restarted.rt.approvalWG.Wait()
-	if got := launchCount(runner) - before; got != 2 || revalidated != 2 {
-		t.Fatalf("launches at the restart = %d, credentials revalidated = %d, want 2 and 2: the two runs the engine died with", got, revalidated)
+	if got := launchCount(runner) - before; got != 2 || revalidated.Load() != 2 {
+		t.Fatalf("launches at the restart = %d, credentials revalidated = %d, want 2 and 2: the two runs the engine died with", got, revalidated.Load())
 	}
 	if strings.Contains(logs.String(), "cannot resume by themselves") {
 		t.Fatalf("every run that was listed resumed, yet a warning counts runs left waiting: %s", logs.String())

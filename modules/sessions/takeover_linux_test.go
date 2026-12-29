@@ -171,6 +171,12 @@ func (openGate) Authorize(context.Context, model.TenantID, LaunchIntent) (Launch
 // firstHAServer is a server that leads the deployment as it starts, over a new store and data directory.
 func firstHAServer(t *testing.T, opts ...Option) *haServer {
 	t.Helper()
+	return firstHAServerOn(t, storeConfigFor(t), opts...)
+}
+
+// firstHAServerOn is firstHAServer over the store cfg names.
+func firstHAServerOn(t *testing.T, cfg store.Config, opts ...Option) *haServer {
+	t.Helper()
 	data := t.TempDir()
 	root := filepath.Join(data, "tool-tmp")
 	t.Cleanup(confine.UseChildTempRoot(root))
@@ -178,7 +184,7 @@ func firstHAServer(t *testing.T, opts ...Option) *haServer {
 		WithSessionWorkspaceRoot(t.TempDir()), WithCredentialSource(staticCred()), WithClaudeHookPEP(data, "/bin/true"), WithLaunchGate(openGate{}),
 	}, opts...)}
 	s.runner = &pairedRunner{fakeRunner: &fakeRunner{}, t: t}
-	s.m, s.st, s.tenant, _ = newRuntimeHarness(t, append(slices.Clone(s.opts), WithRunner(s.runner))...)
+	s.m, s.st, s.tenant, _ = newRuntimeHarnessOn(t, cfg, append(slices.Clone(s.opts), WithRunner(s.runner))...)
 	s.m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{s.tenant}, nil }
 	s.join("server-a")
 	s.election.lead(1)
@@ -524,6 +530,66 @@ func TestWhatRunsOnlyOnTheServerThatLeadsFollowsItsTurn(t *testing.T) {
 	next("begins")
 }
 
+// What another part of the server runs in the data directory (InTurn) begins with each turn and goes on
+// while nobody else leads. When another server takes over, that one waits for it.
+func TestTheDataDirectoryIsGivenBackOnlyWhenTheWorkInTheTurnHasEnded(t *testing.T) {
+	a := firstHAServer(t)
+	b := a.nextHAServer("server-b")
+	b.start()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	began, told, mayEnd := make(chan string, 4), make(chan struct{}), make(chan struct{})
+	var over sync.WaitGroup
+	over.Go(func() {
+		a.m.InTurn(ctx, func(turn context.Context) {
+			began <- "a"
+			<-turn.Done()
+			close(told)
+			<-mayEnd
+		})
+	})
+	over.Go(func() { b.m.InTurn(ctx, func(context.Context) { began <- "b" }) })
+	next := func(want string) {
+		t.Helper()
+		select {
+		case got := <-began:
+			if got != want {
+				t.Fatalf("the work began on %s, want %s", got, want)
+			}
+		case <-time.After(testHangBound):
+			t.Fatalf("the work never began on %s", want)
+		}
+	}
+	next("a")
+
+	a.election.tell(store.LeadershipLost)
+	a.election.lead(2)
+	waitFor(t, "sessions to start again", func() bool { return a.m.rt.leads.refusal() == nil })
+	select {
+	case <-told:
+		t.Fatal("the work was told to end while nobody else led")
+	default:
+	}
+
+	a.election.tell(store.LeadershipLost)
+	a.election.tell(store.LeadershipElsewhere)
+	<-told
+	b.election.lead(3)
+	waitFor(t, "the new leader to say that it waits", func() bool { _, why := b.m.WaitsForDataDirectory(); return why != nil })
+	if !a.directoryHeld() || len(began) != 0 {
+		t.Fatalf("before the work of the last turn ended: data directory held %v, begun %d times more", a.directoryHeld(), len(began))
+	}
+	close(mayEnd)
+	next("b")
+
+	// The module's own stop ends it too.
+	if err := b.m.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	over.Wait()
+}
+
 // What a server ends because another one leads it ends without a word to the store: that one reads
 // the rows, and this one may not reach the database at all.
 func TestAServerWhoseTurnEndedLeavesItsRowsToTheNext(t *testing.T) {
@@ -735,5 +801,225 @@ func TestATerminalEndsWithItsServersTurn(t *testing.T) {
 	case <-term.done():
 	default:
 		t.Fatal("a shell still runs after the data directory was given back")
+	}
+}
+
+// firstTurnEnds makes the first server see that another one leads, and give the directory back.
+func (s *haServer) firstTurnEnds() {
+	s.t.Helper()
+	s.election.tell(store.LeadershipLost)
+	s.election.tell(store.LeadershipElsewhere)
+	waitFor(s.t, "the data directory to be given back", func() bool { return !s.directoryHeld() })
+}
+
+// silentStorage makes the storage of the data directory keep every request for its lock until answer
+// is called, as an NFS mount does whose server is away.
+func silentStorage(t *testing.T) (answer func()) {
+	t.Helper()
+	back := make(chan struct{})
+	ask, wait := tryHoldRoot, storageAnswerWait
+	tryHoldRoot = func(root string) (*confine.RootHold, error) {
+		<-back
+		return ask(root)
+	}
+	storageAnswerWait = 20 * time.Millisecond
+	answer = sync.OnceFunc(func() { close(back) })
+	t.Cleanup(func() { answer(); tryHoldRoot, storageAnswerWait = ask, wait })
+	return answer
+}
+
+// A server whose storage does not answer says so instead of waiting for it, writes nothing there, and
+// takes over once it answers.
+func TestAServerSaysThatItsStorageDoesNotAnswer(t *testing.T) {
+	a := firstHAServer(t)
+	b := a.nextHAServer("server-b")
+	b.start()
+	a.firstTurnEnds()
+	answer := silentStorage(t)
+
+	b.election.lead(2)
+	waitFor(t, "the new leader to say that it waits", func() bool { _, why := b.m.WaitsForDataDirectory(); return why != nil })
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := b.create(short)
+	if _, passes := RetryAfter(err); !passes || !strings.Contains(err.Error(), "storage of the data directory, which does not answer") {
+		t.Fatalf("a session while the storage does not answer: %v", err)
+	}
+	if note, _ := confine.ReadLockNote(b.root); !strings.HasPrefix(note.Server, "server-a") {
+		t.Fatalf("the server wrote to a storage that does not answer: %+v", note)
+	}
+	if holder, why := b.m.WaitsForDataDirectory(); holder != "" || !errors.Is(why, ErrStorageSilent) {
+		t.Fatalf("the new leader waits for %q (%v), want for a storage that does not answer", holder, why)
+	}
+	answer()
+	waitFor(t, "sessions to start", func() bool { return b.m.rt.leads.refusal() == nil })
+	if _, why := b.m.WaitsForDataDirectory(); why != nil {
+		t.Fatalf("the server still says that it waits: %v", why)
+	}
+}
+
+// A lock that the storage gives after the turn has ended goes back at once.
+func TestALockThatComesAfterTheTurnIsGivenBack(t *testing.T) {
+	a := firstHAServer(t)
+	b := a.nextHAServer("server-b")
+	b.start()
+	a.firstTurnEnds()
+	answer := silentStorage(t)
+	b.election.lead(2)
+	waitFor(t, "the new leader to say that it waits", func() bool { _, why := b.m.WaitsForDataDirectory(); return why != nil })
+	b.election.tell(store.LeadershipLost)
+	b.election.tell(store.LeadershipElsewhere)
+	answer()
+	a.election.lead(3)
+	waitFor(t, "sessions to start on the other server", func() bool { return a.m.rt.leads.refusal() == nil })
+}
+
+// A server that is cut off from the database leaves when it reads the note of another one whose turn
+// came after its own, whatever that one is called: a failover to an older copy of the database can
+// give a number again, and two servers can share a host name.
+func TestTheNoteOfAnotherServerEndsTheTurn(t *testing.T) {
+	for name, next := range map[string]struct {
+		server string
+		epoch  uint64
+	}{
+		"a higher number":                   {"server-b", 6},
+		"the same number and the same name": {"server-a", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := firstHAServer(t)
+			a.election.tell(store.LeadershipLost)
+			a.election.lead(5)
+			waitFor(t, "sessions to start again", func() bool { return a.m.rt.leads.refusal() == nil })
+			b := a.nextHAServer(next.server)
+			b.start()
+			b.election.lead(next.epoch)
+			waitFor(t, "the new leader to say that it waits", func() bool { _, why := b.m.WaitsForDataDirectory(); return why != nil })
+			a.election.tell(store.LeadershipLost)
+			waitFor(t, "the first server to leave", func() bool { return b.m.rt.leads.refusal() == nil })
+		})
+	}
+}
+
+// A server that leads again has written its note before it recovers what waits: a late one replaces the
+// note of a server that began to lead since, which then waits until this one stops.
+func TestAServerThatLeadsAgainWritesItsNoteBeforeItRecoversWhatWaits(t *testing.T) {
+	a := firstHAServer(t)
+	a.election.tell(store.LeadershipLost)
+	waitFor(t, "sessions to stop starting", func() bool { return a.m.rt.leads.refusal() != nil })
+	number := make(chan uint64, 1)
+	tenants := a.m.rt.ApprovalRecoveryTenants
+	a.m.rt.ApprovalRecoveryTenants = func(ctx context.Context) ([]model.TenantID, error) {
+		note, _ := confine.ReadLockNote(a.root)
+		select {
+		case number <- note.Epoch:
+		default:
+		}
+		return tenants(ctx)
+	}
+	a.election.lead(5)
+	select {
+	case got := <-number:
+		if got != 5 {
+			t.Fatalf("as the recovery begins, the note has the number %d, want 5", got)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the server that leads again recovers nothing")
+	}
+}
+
+// A note of an earlier turn ends nothing. One of the same number does when it is another server's, and
+// a note of an earlier version, which has no more than the name and the number, goes by its number.
+func TestANoteGoesByItsNumberAndThenByItsServer(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tool-tmp")
+	f := &follower{elector: &turns{epoch: 5}, server: "server-a", id: "0123456789ab", root: root}
+	for _, tt := range []struct {
+		note confine.LockNote
+		want bool
+	}{
+		{confine.LockNote{Server: "server-b", Epoch: 6}, true},
+		{confine.LockNote{Server: "server-b", Epoch: 5}, false},
+		{confine.LockNote{Server: "server-b#ba9876543210", Epoch: 6}, true},
+		{confine.LockNote{Server: "server-b#ba9876543210", Epoch: 5}, true},
+		{confine.LockNote{Server: "server-b#ba9876543210", Epoch: 4}, false},
+		{confine.LockNote{Server: "server-b#ba9876543210"}, true}, // no number to compare
+		{confine.LockNote{Server: "server-a#0123456789ab", Epoch: 6}, false},
+	} {
+		if err := confine.WriteLockNote(root, tt.note); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.askedToLeave(); got != tt.want {
+			t.Errorf("asked to leave by %+v = %v, want %v", tt.note, got, tt.want)
+		}
+	}
+}
+
+// A server's turn can end while the storage answers its request for the lock. It writes no note then:
+// the server that leads again has its own there, and would end its sessions for the late one the next
+// time that it loses the lead for a moment.
+func TestAServerWhoseTurnEndsWhileTheStorageAnswersWritesNoNote(t *testing.T) {
+	a := firstHAServer(t)
+	run := a.session()
+	a.election.tell(store.LeadershipLost)
+	a.election.lead(3)
+	note := func() confine.LockNote { n, _ := confine.ReadLockNote(a.root); return n }
+	waitFor(t, "the note of the server that leads again", func() bool { return note().Epoch == 3 })
+	want := note()
+
+	b := a.nextHAServer("server-b")
+	b.election.lead(2)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	late := &follower{m: b.m, elector: b.election, server: "server-b", id: "ba9876543210", root: b.root, ctx: ctx, wake: make(chan struct{}, 1)}
+	ask := tryHoldRoot
+	defer func() { tryHoldRoot = ask }()
+	tryHoldRoot = func(root string) (*confine.RootHold, error) {
+		hold, err := ask(root)
+		late.told(store.LeadershipLost)
+		return hold, err
+	}
+	late.told(store.LeadershipHere)
+	if late.takeDirectory() || note() != want {
+		t.Fatalf("while the other server has the lock: the note is %+v, want %+v", note(), want)
+	}
+
+	// A late note that is there all the same, because the turn ended as it was written.
+	if err := confine.WriteLockNote(a.root, confine.LockNote{Server: "server-b#ba9876543210", Epoch: 2}); err != nil {
+		t.Fatal(err)
+	}
+	a.election.tell(store.LeadershipLost)
+	time.Sleep(followLook + followLook/2) // it has looked once more whether another server leads
+	if !a.runsHere(run) || a.runner.alive() != 1 || !a.directoryHeld() {
+		t.Fatalf("a note of an earlier turn: session runs %v, %d processes, data directory held %v; want it as it was", a.runsHere(run), a.runner.alive(), a.directoryHeld())
+	}
+
+	// And when the lock is free.
+	a.election.tell(store.LeadershipElsewhere)
+	waitFor(t, "the data directory to be given back", func() bool { return !a.directoryHeld() })
+	if err := confine.WriteLockNote(a.root, want); err != nil {
+		t.Fatal(err)
+	}
+	late.told(store.LeadershipHere)
+	took := late.takeDirectory()
+	late.release()
+	if !took || note() != want {
+		t.Fatalf("with the lock free (taken %v): the note is %+v, want %+v", took, note(), want)
+	}
+}
+
+// A server that leads twice under one number, and waits both times, says so both times.
+func TestAServerSaysThatItWaitsInEachOfItsTurns(t *testing.T) {
+	a := firstHAServer(t)
+	b := a.nextHAServer("server-b")
+	b.start()
+	for _, turn := range []string{"first", "second"} {
+		b.election.lead(2)
+		waitFor(t, "the new leader to say in its "+turn+" turn that it waits", func() bool {
+			holder, why := b.m.WaitsForDataDirectory()
+			return errors.Is(why, confine.ErrChildTempHeld) && holder == "server-a"
+		})
+		b.election.tell(store.LeadershipLost)
+		if _, why := b.m.WaitsForDataDirectory(); why != nil {
+			t.Fatalf("a server that does not lead says that it waits: %v", why)
+		}
 	}
 }

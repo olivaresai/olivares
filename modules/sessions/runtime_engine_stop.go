@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -163,13 +164,109 @@ func (m *Module) engineEnded(lr *liveRun, exit int) bool {
 }
 
 // markEngineStop marks lr as stopped by the engine, unless a stop somebody asked for came
-// first. The caller holds lr.mu.
+// first. A session that has just reached a limit has its reason before its stop is asked for
+// (stopPipelineRun, stopForReason). It keeps that reason, so the next start leaves it stopped.
+// The caller holds lr.mu.
 func (lr *liveRun) markEngineStop() {
-	if lr.finalized || lr.stopRequested && !stoppedByTheEngine(lr.stopReason) {
+	own := lr.ownStop()
+	if lr.finalized || lr.stopRequested && own == "" {
 		return
 	}
-	lr.stopRequested, lr.stopReason = true, engineStoppedReason
-	if lr.approvalCut {
-		lr.stopReason = engineStoppedApprovalCutReason
+	lr.stopRequested = true
+	switch {
+	case own != "":
+		lr.stopReason = own
+	case lr.stopReason == "":
+		lr.stopReason = engineStoppedReason
+	default:
+		return
 	}
+	if lr.approvalCut {
+		lr.stopReason = joinDetail(lr.stopReason, approvalCutDetail)
+	}
+}
+
+// ownStop is the reason of the stop the engine made of lr by itself, without what it cut, and empty
+// for any other stop. The caller holds lr.mu.
+func (lr *liveRun) ownStop() string {
+	if !stoppedByTheEngine(lr.stopReason) {
+		return ""
+	}
+	return strings.TrimSuffix(lr.stopReason, "; "+approvalCutDetail)
+}
+
+// takeStop records that actor asked for the stop of lr, with reason when there is one. The first
+// stop that somebody asked for says who did. It replaces a stop the engine made of lr by itself,
+// which would start the session again, and reports whether it did.
+func (lr *liveRun) takeStop(ctx context.Context, reason, actor, actorKind string) bool {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	byTheEngine := lr.ownStop() != ""
+	if !lr.stopRequested || byTheEngine {
+		lr.stopActor, lr.stopActorKind = actor, actorKind
+		lr.revoked = revocationOf(ctx, lr)
+	}
+	lr.stopRequested = true
+	lr.engineStopReplaced = lr.engineStopReplaced || byTheEngine
+	if reason != "" || byTheEngine {
+		lr.stopReason = reason
+	}
+	return lr.engineStopReplaced
+}
+
+// engineStopped reports whether the engine stopped lr by itself, also when somebody has asked for
+// the stop since.
+func (lr *liveRun) engineStopped() bool {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return lr.engineStopReplaced || lr.ownStop() != ""
+}
+
+// engineStoppedLaunch reports whether the engine stopped launch by itself (engineStopped).
+func (lr *liveRun) engineStoppedLaunch(launch model.ID) bool {
+	return !launch.IsZero() && lr.launchID == launch && lr.engineStopped()
+}
+
+// endsByTheEngine reports whether the engine stopped launch by itself and finalize has begun to record
+// its end, or is done with it.
+func (lr *liveRun) endsByTheEngine(launch model.ID) bool {
+	if !lr.engineStoppedLaunch(launch) {
+		return false
+	}
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return lr.finalized
+}
+
+// engineEndedLaunch reports whether the engine ended launch by itself and collected its process. A stop
+// that finds its row still running has no process left to stop: it only becomes what the row says
+// (takeStop, then holdStop). Stopping the handle again would signal a process group that is gone.
+func (lr *liveRun) engineEndedLaunch(launch model.ID) bool {
+	return lr.engineStopped() && lr.ended(launch) && lr.collectionConfirmed()
+}
+
+// replacedStop is the stop that somebody asked for after the engine had stopped lr by itself, and ok is
+// false when there is none (takeStop).
+func (lr *liveRun) replacedStop() (stop askedStop, ok bool) {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return askedStop{reason: lr.stopReason, actor: lr.stopActor, actorKind: lr.stopActorKind, revoked: lr.revoked}, lr.engineStopReplaced
+}
+
+// askedStop is a stop that somebody asked for: why, who, and what it takes the session from its
+// launcher for.
+type askedStop struct {
+	reason, actor, actorKind string
+	revoked                  SessionRevocationCause
+}
+
+// lostEnd is what a row that did not take the end of lr says about why it ended: the engine's own
+// reason when the engine ended it by itself, and otherwise for any other end.
+func (lr *liveRun) lostEnd(otherwise string) string {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	if lr.ownStop() != "" {
+		return lr.stopReason
+	}
+	return otherwise
 }

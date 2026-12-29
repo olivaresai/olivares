@@ -422,6 +422,10 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	if err := m.registerPushSubscriptionSchema(reg); err != nil {
 		return err
 	}
+	// The prompts people save for themselves and for a folder (quick_commands.go).
+	if err := m.registerQuickCommandSchema(reg); err != nil {
+		return err
+	}
 	if err := m.registerWorkspaceShareSchema(reg); err != nil {
 		return err
 	}

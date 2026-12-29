@@ -828,7 +828,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 					))), tenantParam))
 		}(),
 		"/v1/members/{id}", obj("delete", op204("removeMember",
-			"Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)",
+			"Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up; the answer has the header X-Olivares-Still-Superadmin: true when the person still administers the server)",
 			tagSystem, true, idParam, tenantParam)),
 		"/v1/members/{id}/password", obj("post", memberPasswordReset),
 		"/v1/members/{id}/to-replace", obj("get", op("memberToReplace",
@@ -1031,7 +1031,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				jsonResp("Created", ref("Org")),
 				body(ref("CreateOrgInput")))),
 		"/v1/system/orgs/{tenant_id}", obj(
-			"delete", op204("dropOrg", "Hard-delete a tenant org after the cloud grace period (superadmin)", tagSystem, true, tenantPathParam)),
+			"delete", op204("dropOrg", "Hard-delete a tenant org after the cloud grace period (superadmin; a signed-in person also needs the administrative step-up)", tagSystem, true, tenantPathParam)),
 		"/v1/system/orgs/{tenant_id}/region", obj(
 			"put", op("setOrgRegion", "Set or clear a tenant residency pin (superadmin, AAL3 step-up)", tagSystem, true,
 				jsonResp("OK", ref("Org")),
@@ -1063,7 +1063,8 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"put", op("setServerAddress", "Save the server's https address and restart the engine to serve it; when the server's own authority does not cover the address, a new one is made for it (ca_replaced, audited) and every device trusts the server once again; requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerAddress")), body(ref("ConsoleExposureInput")))),
 		"/v1/server/port", obj(
 			"put", op("setServerPort", "Save the port the console listens on (0: the deployment's) and restart the engine to listen there; a port the server cannot listen on is refused and nothing changes; requires the administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerAddress")), body(ref("ServerPortInput")))),
-		"/v1/server/ca/replace", obj("post", op("replaceServerCA", "Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCAReplaced")), nil)),
+		"/v1/server/ca/replace", obj("post", op("replaceServerCA", "Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. With new_authority the authority is replaced also when it is limited already, with a new key of the server. Requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCAReplaced")),
+			obj("required", false, "content", jsonContent(ref("ServerCAReplace"))))),
 		"/v1/server/certificate", obj(
 			"get", op("getServerCertificate", "The certificate the server serves: who it names, who issued it, its expiry and fingerprint, and whether a company certificate may be uploaded", tagConsole, true, jsonResp("OK", ref("ServerCertificate")), nil),
 			"put", op("uploadServerCertificate", "Upload the company's certificate chain and private key (PEM) and serve them with no restart; requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCertificate")), body(ref("ServerCertificateUpload"))),
@@ -1478,6 +1479,11 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		operation["responses"].(map[string]any)["503"] = jsonResp("Tracing settings or collector configuration unavailable", ref("Error"))
 		operation = paths["/v1/system/session-idle"].(map[string]any)[method].(map[string]any)
 		operation["responses"].(map[string]any)["503"] = jsonResp("Session idle settings unavailable", ref("Error"))
+	}
+	// What a sign-in and a new account ask first, which the server may be unable to read
+	// (rights_data_unavailable, policy_unavailable).
+	for _, path := range []string{"/v1/auth/login", "/v1/auth/webauthn/authenticate", "/v1/auth/webauthn/sign-in", "/v1/users"} {
+		paths[path].(map[string]any)["post"].(map[string]any)["responses"].(map[string]any)["503"] = jsonResp("The server could not read what it must check first, and nothing was changed; try again after Retry-After", ref("Error"))
 	}
 	paths["/v1/system/host"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["501"] = jsonResp("Host metrics are not available on this platform", ref("Error"))
 	applyStabilityWithDeps(paths, StabilityStable, deps)
@@ -2195,6 +2201,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				"updated_by", obj("type", "string"),
 			), "required", arr("kb_name", "profile"))),
 			"update", ref("UpdateStatus"),
+			"automatic_updates", ref("AutomaticUpdates"),
 			"installation", obj("type", "object", "description", "The installation's own figures, measured by this process: requests per minute, the share answered without a server error over the measured window, and the events waiting for their handlers.",
 				"properties", obj(
 					"requests_per_minute", obj("type", "number", "description", "Requests answered per minute, averaged over the last five complete minutes (fewer while the process has run less)."),
@@ -2218,6 +2225,18 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"tls_days_left", obj("type", "integer", "format", "int64"),
 		), "required", arr("healthy", "ready", "store_engine", "connectors_available", "connectors_configured",
 			"connectors_running", "connectors_error", "users", "sso_configured", "version", "retrieval_semantic", "installation")),
+
+		"AutomaticUpdates", obj("type", "object", "description",
+			"Whether this server takes Olivares AI releases by itself, read from local files and timers only; the same answer as `olivares doctor`. It never changes healthy or ready.",
+			"properties", obj(
+				"answer", obj("type", "string", "enum", arr(AutomaticUpdatesYes, AutomaticUpdatesNo, AutomaticUpdatesUnknown), "description",
+					"yes: every condition was read and holds; no: something leaves the releases out, which is a valid choice; unknown: a condition could not be read."),
+				"reason", obj("type", "string", "description", "What decided the answer, in one or two sentences."),
+				"tool", obj("type", "string", "description", "With yes: what installs the releases."),
+				"next_run", obj("type", "string", "format", "date-time", "description",
+					"With yes: when the tool runs next; the service restarts when it installs a release. Absent when the host does not say."),
+				"command", obj("type", "string", "description", "What an administrator runs to change a no or an unknown on this system. The server never runs it."),
+			), "required", arr("answer", "reason")),
 
 		"UpdateStatus", obj("type", "object", "properties", obj(
 			"enabled", obj("type", "boolean"),
@@ -2309,6 +2328,9 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"email", obj("type", "string", "description", "The ACME account's contact address."),
 			"provider", obj("type", "string", "description", "One of the providers GET lists."),
 			"token", obj("type", "string", "format", "password", "writeOnly", true, "description", "Cloudflare DNS API token accepted for compatibility. Omit to keep the existing same-provider credentials. Never returned."))),
+		"ServerCAReplace", obj("type", "object", "properties", obj(
+			"new_authority", obj("type", "boolean", "description", "Make a new authority with a new key, and a new key of the server, also when the authority in use is limited to this server's names. Every device must trust the server again, and a pin on the server's key stops matching. Without it an authority that is limited already answers 409 ca_already_limited."),
+			"reason", obj("type", "string", "description", "Why; required with new_authority. The audit record keeps it."))),
 		"ServerCAReplaced", obj("type", "object", "properties", obj(
 			"restarting", obj("type", "boolean", "description", "The engine is restarting to make a new authority limited to this server's name."))),
 		"ConsoleExposureUpdate", obj("type", "object", "properties", obj("public_url", obj("type", "string"), "restart_required", obj("type", "boolean"))),
@@ -3017,7 +3039,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"offsite", ref("DROffsite"),
 			"last_verify", obj("type", "string", "format", "date-time"),
 			"last_verify_status", obj("type", "string", "enum", arr("running", "completed", "failed"), "description", "Outcome of the last scheduled restore test. When the bundle carries undeclared content, last_verify_status is failed with last_verify_failure_reason=\"unknown_content\" and last_verify_unknown_content listing the omitted paths."),
-			"last_verify_failure_reason", obj("type", "string", "enum", arr("unknown_content"), "description", "Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths)."),
+			"last_verify_failure_reason", obj("type", "string", "enum", arr("unknown_content", "interrupted"), "description", "Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths; interrupted: the server stopped or ended before the test finished, and the test runs again once)."),
 			"last_verify_unknown_content", obj("type", "array", "items", obj("type", "string"), "description", "Paths of the data directory omitted from the last verified bundle because no version of the server declares them."),
 			"last_verify_error", obj("type", "string"),
 			"last_verify_rto_ms", obj("type", "integer", "minimum", 0, "description", "How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified."),
@@ -3035,7 +3057,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"last_run_status", obj("type", "string", "enum", arr("running", "completed", "failed"),
 				"description", "The most recent scheduled run's outcome, so a failing schedule is not a silent gap. When undeclared data-directory content is found, last_run_status is failed with last_run_failure_reason=\"unknown_content\" and last_run_unknown_content listing the omitted paths while keeping the written bundle."),
 			"last_run_error", obj("type", "string"),
-			"last_run_failure_reason", obj("type", "string", "enum", arr("unknown_content"), "description", "Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content)."),
+			"last_run_failure_reason", obj("type", "string", "enum", arr("unknown_content", "interrupted"), "description", "Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content; interrupted: the server stopped or ended before the backup finished, and the backup runs again once)."),
 			"last_run_unknown_content", obj("type", "array", "items", obj("type", "string"), "description", "Paths of the data directory omitted from the last scheduled backup bundle because no version of the server declares them."),
 			"offsite_lock", obj("type", "string", "enum", arr("compliance", "governance", "no_default", "none", "unknown"),
 				"description", "The offsite bucket's S3 Object Lock as the last scheduled copy read it. Only compliance (a default COMPLIANCE retention) keeps the engine's copies from a stolen server credential; absent until a copy ran against this bucket."),
@@ -3142,7 +3164,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 					"description", "Operator explanation of why this module cannot run on this host (for example, the packaged document converter is not installed). When present, running is false."),
 			), "required", arr("name", "selected", "running", "applies_live"))),
 			"restarting", obj("type", "boolean", "description", "The engine is restarting itself to apply the change."),
-			"restart_required", obj("type", "boolean", "description", "The change is saved and applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. No session was stopped."),
+			"restart_required", obj("type", "boolean", "description", "The change is saved and part of it applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. That module waits, with those that need it; the rest of the change runs now. No session was stopped."),
 			"running_sessions", obj("type", "integer",
 				"description", "Sessions this engine runs now. A module change that needs a restart is not applied while any run; it applies at the next start."),
 		), "required", arr("modules", "running_sessions")),
@@ -3191,6 +3213,7 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 
 	addMCPGatewayContracts(paths, schemas)
 	addReachContracts(paths, schemas)
+	addAppearanceContracts(paths, schemas)
 	schemas["FederationAssuranceMapping"] = obj("type", "object", "properties", obj(
 		"amr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"acr", obj("type", arr("array", "null"), "items", obj("type", "string")),

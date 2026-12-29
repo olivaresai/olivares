@@ -104,6 +104,7 @@
     "keep_last": "Mindestanzahl Kopien",
     "lastBackup": "Letzte Sicherung",
     "lastVerify": "Letzte Prüfung",
+    "nothingToVerify": "Noch nichts zu prüfen. Die Prüfung läuft nach der ersten geplanten Sicherung.",
     "freeSpace": "Freier Speicher am Ziel",
     "notAvailable": "Nicht verfügbar",
     "overdue": "Wiederherstellungspunktziel überschritten",

@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE HEAD OF A THREAD: ONE 48 px BAR, A WINDOW TITLE.
+// THE HEAD OF A THREAD IS THE CONSOLE'S OWN BAR (`inBar`): the way back, the tool's mark and
+// the session's name, and under it one quiet line of where it works and with what (the
+// folder, the branch, the tool, the model, its provider and its effort, the account, and a
+// limit of that account once it is near); on the right the state in words, what it has
+// spent, one button for the terminal, one for Details, and a `⋯` menu with everything else
+// in words: Resume or Start again, Move to and End session, the person's marks, Session
+// details, Copy reference, Open in the editor and In a terminal. Stop this turn is the
+// composer's.
 //
-// The session's name, and under it one quiet line of where it works and with what (the
-// folder, the branch, the tool, the model, its provider and its effort); on the right the state in words beside the
-// actions that act on it, what it has spent, the lifecycle controls as icons (Stop only
-// while a turn runs, End session), the Context toggle and a `⋯` menu with the rest (Full
-// controls, Copy reference, Open in the editor, In a terminal, and the pin). It used to be
-// a 280 px block that said the state five times.
+// Two sessions side by side each keep a header of their own over their column, since one bar
+// cannot name two; so do a phone, whose bar has no room for a title and its facts, and the
+// session's sheet (`stacked`), which has no composer and keeps its controls in view.
 //
 // ⛔ WHAT THE LINE DOES NOT SAY IS NOT LOST: the badges (who manages the session, its mode,
 //    the live stream) and the working folder's path are the Context pane's, in plain
@@ -23,7 +27,7 @@ import {
   Pin,
   PinOff,
 } from 'lucide-react'
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
@@ -42,28 +46,36 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { ShellHeaderContent } from '@/components/ui/page-actions'
 import { CommandKeys } from '@/components/layout/command-keys'
 import { PathText } from '@/components/ui/path-text'
 import { toast } from '@/components/ui/toaster'
 import { copyText } from '@/components/ui/use-copy'
-import { AtLimit, useAccountUsageOf } from '@/features/agentops/account-usage'
+import {
+  AtLimit,
+  limitReached,
+  useAccountUsageOf,
+  useWindowName,
+} from '@/features/agentops/account-usage'
 import { launchedByAnother } from '@/features/agentops/run-state-word'
 import {
   AccountBadge,
   AccountMarksContext,
 } from '@/features/agent-tools/account-marks'
-import type { RunDTO } from '@/lib/api/sessions/types'
+import type { ProviderAccountUsage, RunDTO } from '@/lib/api/sessions/types'
 import { formatMicroUsd } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useClock } from '@/features/shared/clock'
 import { useEditorLink } from '@/features/shared/open-in-editor'
 import { folderName, runFolder } from './folder'
 import { registeredFolderName, useFolderWords } from './folder-names'
 import type { Capability, UnifiedSession } from './provenance'
 import { hostBoundaryBlocked } from './provenance'
 import { IconTip } from './icon-tip'
-import { RunActions } from './run-actions'
+import { RunActions, useRunMenu } from './run-actions'
 import { SessionGit } from './session-git'
 import { identityOf, SessionIdentity } from './session-identity'
 import { SessionToolMark } from './session-tool-mark'
@@ -75,8 +87,45 @@ import { useSessionMarks } from './use-session-marks'
 import type { LiveDTO } from './types'
 import './i18n'
 
-/** The lifecycle actions the header offers; the rest stay in the full controls. */
-const HEADER_ACTIONS = ['interrupt', 'stop', 'resume'] as const
+/** The lifecycle actions the sheet's header offers; the rest stay in the full controls. */
+const SHEET_ACTIONS = ['interrupt', 'stop', 'resume'] as const
+
+/** From this share of a window the account's limit is near, as its usage bar warns. */
+const NEAR_LIMIT = 80
+
+/** The window of the session's account that is nearly used up («Weekly 86%»): nothing while
+ * every one is far from its limit, nor once one is reached, which AtLimit says. */
+function NearLimit({
+  usage,
+}: {
+  usage: readonly ProviderAccountUsage[] | undefined
+}) {
+  const { t } = useTranslation('agentops')
+  const windowName = useWindowName()
+  const now = useClock(!!usage, { everyMs: 60_000 })
+  if (limitReached(usage)) return null
+  const [near] = (usage ?? [])
+    .filter(
+      (u) =>
+        !u.credit &&
+        (u.utilization ?? 0) >= NEAR_LIMIT &&
+        // A window that has reset since is the tool's reading from before the reset.
+        !(u.resets_at && Date.parse(u.resets_at) <= now),
+    )
+    .sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))
+  if (!near) return null
+  return (
+    <span
+      data-testid="thread-near-limit"
+      className="shrink-0 text-caption font-medium text-warning"
+    >
+      {t('usage.percent', {
+        window: windowName(near),
+        percent: Math.min(99, Math.round(near.utilization ?? 0)),
+      })}
+    </span>
+  )
+}
 
 /** The three commands that follow the session from a terminal. */
 function terminalCommands(run: RunDTO): string[] {
@@ -112,6 +161,8 @@ export function ThreadHeader({
   contextToggle,
   contextPaneButton,
   stacked = false,
+  inBar = false,
+  stopsTurn = false,
 }: {
   session: UnifiedSession
   run?: RunDTO
@@ -144,8 +195,21 @@ export function ThreadHeader({
    * form's breakpoints read, so there the facts would crowd the name out.
    */
   stacked?: boolean
+  /** The one session of the page: its header is the console's bar. */
+  inBar?: boolean
+  /** No composer stops this session's turn, so the menu does. */
+  stopsTurn?: boolean
 }) {
   const { t } = useTranslation('sessions')
+  const menuButton = useRef<HTMLButtonElement>(null)
+  // The keyboard goes back to the menu a question was asked from.
+  const runMenu = useRunMenu(run, caps, {
+    stopsTurn,
+    onCloseAutoFocus: (e) => {
+      e.preventDefault()
+      menuButton.current?.focus()
+    },
+  })
   const [terminalOpen, setTerminalOpen] = useState(false)
   const { activeTenant, can, principal } = useAuth()
   const boundary = useAuthBoundary()
@@ -216,7 +280,7 @@ export function ThreadHeader({
   // a line of their own (the phone form), while desktop viewports including 1440 px with
   // the right panel open stay a single crisp 48 px row. The stacked form shows them all on
   // this line and lets them wrap.
-  const stackedFacts = stacked || !!run?.limit?.resets_at
+  const stackedFacts = !inBar && (stacked || !!run?.limit?.resets_at)
   const facts = (
     <span
       data-slot="thread-facts"
@@ -272,196 +336,218 @@ export function ThreadHeader({
         run={run}
         form="header"
         provider={provider}
+        // The bar draws the tool's mark before the name; said twice, it took the folder's room.
+        mark={!inBar}
         className={cn(
-          !stackedFacts && 'hidden @min-[38rem]/thread:inline-flex',
+          !stackedFacts && !inBar && 'hidden @min-[38rem]/thread:inline-flex',
         )}
       />
     </span>
   )
 
-  return (
-    <header
-      data-slot="thread-header"
+  const account = (
+    <AccountBadge
+      profileRef={session.profileRef}
       className={cn(
-        '@container/thread flex shrink-0 flex-wrap items-center border-b border-line px-3',
-        // At least 48 px: a pane under 38rem adds the identity's own line.
-        stackedFacts ? 'min-h-12 gap-x-2 gap-y-1 py-2' : 'min-h-12 gap-2 py-1',
+        'max-w-20 shrink-0',
+        inBar
+          ? 'min-[761px]:max-w-24 min-[1600px]:max-w-32'
+          : 'min-[761px]:max-w-32',
+      )}
+    />
+  )
+  const driver = identityOf(session, run).driver
+  const titleBlock = (
+    <div
+      data-slot="thread-title"
+      className={cn(
+        'flex min-w-0 flex-col justify-center',
+        !inBar &&
+          'flex-1 @max-[38rem]/thread:order-last @max-[38rem]/thread:basis-full @max-[38rem]/thread:pb-1',
       )}
     >
-      {back}
-      {/* THE TOOL THAT RUNS THE SESSION, by its own mark: the thread is recognized before its
-          title is read. Its state is the dot and word beside the actions (StateDot). Under
-          38rem the mark leads the identity's line under the name instead. */}
-      <SessionToolMark
-        driver={identityOf(session, run).driver}
-        size="lg"
-        className="hidden @min-[38rem]/thread:inline-flex"
-      />
-      {/* THE NAME NEVER GIVES ITS ROOM TO THE CONTROLS: in a pane under 38rem (a phone, two
-          threads side by side) the way back and the controls keep the first line and the
-          name, with its facts and the identity's line, takes the whole line under them. */}
-      <div
-        data-slot="thread-title"
-        className="flex min-w-0 flex-1 flex-col justify-center @max-[38rem]/thread:order-last @max-[38rem]/thread:basis-full @max-[38rem]/thread:pb-1"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <h2
-            title={titleHint}
-            className={cn(
-              // THE TITLE takes the room the controls leave and is cut there: a width
-              // of its own would push it under them in a narrow pane.
-              'truncate text-body-l font-semibold text-text',
-              titleMono && 'font-mono',
-            )}
-          >
-            {title}
-          </h2>
-          {/* Beside the name, not among the facts: those give way in a narrow pane, and
-              which account a thread runs under is what tells two of the same tool
-              apart there too. */}
-          <AccountBadge
-            profileRef={session.profileRef}
-            className="max-w-20 shrink-0 min-[761px]:max-w-32"
-          />
-        </div>
-        <div
+      <div className="flex min-w-0 items-center gap-2">
+        <h2
+          title={titleHint}
           className={cn(
-            'flex min-w-0 items-center gap-x-2',
-            stackedFacts && 'flex-wrap gap-y-1',
+            // THE TITLE takes the room the controls leave and is cut there: a width
+            // of its own would push it under them in a narrow pane.
+            'truncate text-body-l font-semibold text-text',
+            titleMono && 'font-mono',
           )}
         >
-          {facts}
-          {/* The account's quota is not the session's: it is the status bar's, and
-              Details' "Account usage" (`session-facts.tsx`). Here only a reached limit is
-              said, as it stops the turn. */}
-          <AtLimit usage={accountUsage} className="min-w-0 truncate" />
-          {run ? <LimitNotice run={run} caps={caps} /> : null}
-        </div>
-        {stackedFacts ? null : (
-          <SessionIdentity
-            session={session}
-            run={run}
-            form="phone"
-            provider={provider}
-            className="@min-[38rem]/thread:hidden"
-          />
-        )}
+          {title}
+        </h2>
+        {/* Beside the name in a pane, where the facts give way and the account is what tells
+              two of the same tool apart; in the bar, the last of the facts. */}
+        {inBar ? null : account}
       </div>
-      <span className="ml-auto flex shrink-0 items-center gap-0.5">
-        {folder && run?.workspace_path && !theirs ? (
-          <span
-            className={cn(
-              'me-1 shrink-0 items-center gap-1',
-              !stackedFacts ? 'hidden @min-[40rem]/thread:flex' : 'flex',
-            )}
-          >
-            <SessionGit run={run} variant="init" />
-          </span>
-        ) : null}
-        {/* THE STATE IN WORDS, beside the actions that act on it; a narrow pane keeps its
-            dot, named by the word. */}
+      <div
+        className={cn(
+          'flex min-w-0 items-center gap-x-2',
+          stackedFacts && 'flex-wrap gap-y-1',
+        )}
+      >
+        {facts}
+        {inBar ? account : null}
+        {/* The account's quota is not the session's: it is the status bar's, and
+              Details' "Account usage" (`session-facts.tsx`). Here only a limit
+              that is near, or reached, is said: it stops the turn. */}
+        <AtLimit usage={accountUsage} className="min-w-0 truncate" />
+        <NearLimit usage={accountUsage} />
+        {run ? <LimitNotice run={run} caps={caps} /> : null}
+      </div>
+      {stackedFacts || inBar ? null : (
+        <SessionIdentity
+          session={session}
+          run={run}
+          form="phone"
+          provider={provider}
+          className="@min-[38rem]/thread:hidden"
+        />
+      )}
+    </div>
+  )
+  const controls = (
+    <span
+      data-slot="thread-controls"
+      className={cn('flex shrink-0 items-center gap-0.5', !inBar && 'ml-auto')}
+    >
+      {folder && run?.workspace_path && !theirs ? (
         <span
-          data-slot="thread-state"
-          className="me-1.5 hidden items-center gap-1.5 @min-[40rem]/thread:inline-flex"
+          className={cn(
+            'me-1 shrink-0 items-center gap-1',
+            stackedFacts || inBar ? 'flex' : 'hidden @min-[40rem]/thread:flex',
+          )}
         >
-          <StateWord session={session} />
+          <SessionGit run={run} variant="init" />
         </span>
+      ) : null}
+      {/* THE STATE IN WORDS, beside the actions that act on it; a narrow pane keeps its
+            dot, named by the word. */}
+      <span
+        data-slot="thread-state"
+        className={cn(
+          'me-1.5 items-center gap-1.5',
+          inBar ? 'inline-flex' : 'hidden @min-[40rem]/thread:inline-flex',
+        )}
+      >
+        <StateWord session={session} />
+      </span>
+      {inBar ? null : (
         <StateDot
           session={session}
           className="me-1 @min-[40rem]/thread:hidden"
         />
-        {run?.cost_micro_usd != null ? (
-          <span
-            data-testid="thread-cost"
-            className="me-1 hidden text-caption tabular-nums text-text-2 @min-[40rem]/thread:inline"
-          >
-            {formatMicroUsd(run.cost_micro_usd)}
-          </span>
-        ) : null}
+      )}
+      {run?.cost_micro_usd != null ? (
+        <span
+          data-testid="thread-cost"
+          className={cn(
+            'me-1 text-caption tabular-nums text-text-2',
+            !inBar && 'hidden @min-[40rem]/thread:inline',
+          )}
+        >
+          {formatMicroUsd(run.cost_micro_usd)}
+        </span>
+      ) : null}
+      {stacked ? (
         <RunActions
           compact
           run={run}
           caps={caps}
-          only={HEADER_ACTIONS}
+          only={SHEET_ACTIONS}
           onClose={() => {}}
         />
-        {contextToggle}
-        {contextPaneButton}
-        <DropdownMenu>
-          <IconTip label={t('narrative.menu', { name: title })}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t('narrative.menu', { name: title })}
-                data-testid="narrative-menu"
-              >
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-          </IconTip>
-          <DropdownMenuContent align="end">
-            {/* THE MENU PATH, equal to the `p` key the list listens for — and it lives HERE
+      ) : null}
+      {contextToggle}
+      {contextPaneButton}
+      <DropdownMenu>
+        <IconTip label={t('narrative.menu', { name: title })}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={menuButton}
+              variant="ghost"
+              size="icon"
+              aria-label={t('narrative.menu', { name: title })}
+              data-testid="narrative-menu"
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+        </IconTip>
+        <DropdownMenuContent align="end">
+          {/* WHAT ACTS ON THE SESSION, FIRST AND IN WORDS; the sheet keeps it in view. */}
+          {!stacked && runMenu.items ? (
+            <>
+              {runMenu.items}
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          {/* THE MENU PATH, equal to the `p` key the list listens for — and it lives HERE
                 because a focusable control inside a `role="option"` row is
                 children-presentational in ARIA. The item NAMES what it will do and shows
                 the key that does the same thing. */}
-            {onTogglePin ? (
-              <DropdownMenuItem onClick={() => onTogglePin(address)}>
-                {pinned ? <PinOff /> : <Pin />}
-                {pinned ? t('rail.unpin') : t('rail.pin')}
-                <CommandKeys command="rail.pin" />
-              </DropdownMenuItem>
-            ) : null}
-            {/* The person's own unread, snooze and done need a run the engine
+          {onTogglePin ? (
+            <DropdownMenuItem onClick={() => onTogglePin(address)}>
+              {pinned ? <PinOff /> : <Pin />}
+              {pinned ? t('rail.unpin') : t('rail.pin')}
+              <CommandKeys command="rail.pin" />
+            </DropdownMenuItem>
+          ) : null}
+          {/* The person's own unread, snooze and done need a run the engine
                 still lists; an observed or released session is offered only the way back. */}
-            <SessionMarkItems session={session} marks={marks} />
-            {onOpenDetail ? (
-              <DropdownMenuItem
-                onSelect={onOpenDetail}
-                data-testid="narrative-open-detail"
-              >
-                <ArrowUpRight />
-                {t('narrative.openDetail')}
-              </DropdownMenuItem>
-            ) : null}
-            {reference ? (
-              <DropdownMenuItem
-                onSelect={() => {
-                  // A denied copy says nothing: the reference is still on screen in the
-                  // Context pane, selectable.
-                  void copyText(reference).then((ok) => {
-                    if (ok) toast.success(t('context.copied'))
-                  })
-                }}
-              >
-                {t('thread.copyReference')}
-              </DropdownMenuItem>
-            ) : null}
-            {run?.workspace_path && editorLink ? (
-              <DropdownMenuItem asChild>
-                <a href={editorLink.href}>
-                  <ExternalLink />
-                  {editorLink.label}
-                </a>
-              </DropdownMenuItem>
-            ) : null}
-            {run ? (
-              <DropdownMenuItem onSelect={() => setTerminalOpen(true)}>
-                {t('narrative.terminal')}
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenContext ? (
-              <DropdownMenuItem
-                onSelect={onOpenContext}
-                className="min-[761px]:hidden"
-              >
-                {t('surface.pane.context')}
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </span>
-
+          <SessionMarkItems session={session} marks={marks} />
+          {onOpenDetail ? (
+            <DropdownMenuItem
+              onSelect={onOpenDetail}
+              data-testid="narrative-open-detail"
+            >
+              <ArrowUpRight />
+              {t('narrative.openDetail')}
+            </DropdownMenuItem>
+          ) : null}
+          {reference ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                // A denied copy says nothing: the reference is still on screen in the
+                // Context pane, selectable.
+                void copyText(reference).then((ok) => {
+                  if (ok) toast.success(t('context.copied'))
+                })
+              }}
+            >
+              {t('thread.copyReference')}
+            </DropdownMenuItem>
+          ) : null}
+          {run?.workspace_path && editorLink ? (
+            <DropdownMenuItem asChild>
+              <a href={editorLink.href}>
+                <ExternalLink />
+                {editorLink.label}
+              </a>
+            </DropdownMenuItem>
+          ) : null}
+          {run ? (
+            <DropdownMenuItem onSelect={() => setTerminalOpen(true)}>
+              {t('narrative.terminal')}
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenContext ? (
+            <DropdownMenuItem
+              onSelect={onOpenContext}
+              className="min-[761px]:hidden"
+            >
+              {t('surface.pane.context')}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  )
+  const dialogs = (
+    <>
+      {stacked ? null : runMenu.dialogs}
       {/* THE SAME IN A TERMINAL (Pomerium concept): the exact olivares commands for this
           session, each with Copy. The id is used because a name can hold spaces. `-o json`
           prints every frame as it came, the protocol the conversation does not draw. */}
@@ -480,6 +566,52 @@ export function ThreadHeader({
           </DialogContent>
         </Dialog>
       ) : null}
+    </>
+  )
+
+  if (inBar)
+    return (
+      <>
+        <ShellHeaderContent part="title">
+          {/* The name of the place, before it, keeps its room: this is what gives way. */}
+          <span
+            data-slot="thread-header"
+            className="flex min-w-0 shrink-[999] items-center gap-2.5"
+          >
+            {back}
+            <SessionToolMark driver={driver} size="base" />
+            {titleBlock}
+          </span>
+        </ShellHeaderContent>
+        <ShellHeaderContent part="actions">{controls}</ShellHeaderContent>
+        {dialogs}
+      </>
+    )
+
+  return (
+    <header
+      data-slot="thread-header"
+      className={cn(
+        '@container/thread flex shrink-0 flex-wrap items-center border-b border-line px-3',
+        // At least 48 px: a pane under 38rem adds the identity's own line.
+        stackedFacts ? 'min-h-12 gap-x-2 gap-y-1 py-2' : 'min-h-12 gap-2 py-1',
+      )}
+    >
+      {back}
+      {/* THE TOOL THAT RUNS THE SESSION, by its own mark: the thread is recognized before its
+          title is read. Its state is the dot and word beside the actions (StateDot). Under
+          38rem the mark leads the identity's line under the name instead. */}
+      <SessionToolMark
+        driver={driver}
+        size="lg"
+        className="hidden @min-[38rem]/thread:inline-flex"
+      />
+      {/* THE NAME NEVER GIVES ITS ROOM TO THE CONTROLS: in a pane under 38rem (a phone, two
+          threads side by side) the way back and the controls keep the first line and the
+          name, with its facts and the identity's line, takes the whole line under them. */}
+      {titleBlock}
+      {controls}
+      {dialogs}
     </header>
   )
 }

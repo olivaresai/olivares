@@ -122,3 +122,14 @@ func RootResponds(root string) bool {
 func rootNotResponding(root string) error {
 	return &runErr{http.StatusFailedDependency, "The folder " + root + " is not responding. If it is on a network share, check that its file server is up and reachable."}
 }
+
+// rootNotPermitted is the refusal for a folder the engine's account may not open: the folder is
+// there, and its owner or mode, or a folder's above it, keeps the account out. Where SELinux confines
+// the engine their labels can too, and the engine may not be able to read them.
+func rootNotPermitted(root string) error {
+	check := "the owner and mode of the folder and of the folders above it"
+	if selinuxEnforcing() && selinuxEngineConfined() {
+		check += ", and their SELinux labels (ls -dZ)"
+	}
+	return &runErr{http.StatusFailedDependency, "Olivares AI has no permission to open the folder " + root + " on this server. Check " + check + "."}
+}

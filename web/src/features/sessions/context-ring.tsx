@@ -22,11 +22,12 @@ import './i18n'
 const RADIUS = 4
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 /** From here the ring warns: the tool compacts or stops soon. */
-const NEARLY_FULL = 80
+export const NEARLY_FULL = 80
 
 /** What the session's own record says of it (the side pane's Activity): one query for
- * the ring, the pane and the composer's model, asked only where that record is read. */
-export function useRunActivity(run: RunDTO) {
+ * the ring, the pane and the composer's model, asked only where that record is read. A list
+ * of sessions asks at a slower pace: each answer reads a whole record. */
+export function useRunActivity(run: RunDTO, everyMs = 5000) {
   const { activeTenant, principal } = useAuth()
   return useQuery({
     queryKey: [
@@ -42,8 +43,9 @@ export function useRunActivity(run: RunDTO) {
     // Never borrow usage from another session or organization.
     refetchInterval: (query) =>
       !query.state.error && (run.state === 'running' || run.state === 'idle')
-        ? 5000
+        ? everyMs
         : false,
+    ...(everyMs > 5000 ? { staleTime: everyMs } : {}),
   })
 }
 

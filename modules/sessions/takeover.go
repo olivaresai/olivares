@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
@@ -46,6 +47,7 @@ type follower struct {
 	m       *Module
 	elector store.LeaderElector
 	server  string // how this server names itself in its note
+	id      string // tells its note from one of another server with the same name
 	root    string // the root whose lock is the data directory's (confine.ChildTempRoot), "" for none
 
 	stopWatching func()
@@ -56,6 +58,7 @@ type follower struct {
 
 	mu          sync.Mutex
 	leads       bool
+	turn        uint64             // counts the times it began to lead; the epoch of two may be the same
 	elsewhere   bool               // another server has led since the last step
 	endTakeOver context.CancelFunc // ends the takeover in course, nil without one
 	waits       error              // why it leads without the data directory (WaitsForDataDirectory)
@@ -65,10 +68,32 @@ type follower struct {
 	serving bool // it took over and has not given up since
 	hold    *confine.RootHold
 	left    <-chan struct{} // closed once the work of its last turn has ended
-	asked   uint64          // the epoch in which it last asked for the data directory
+	asked   uint64          // the turn in which it last asked for the data directory
 	heldOff bool            // whether another server used it then
+	silent  bool            // whether its storage did not answer then
 	warned  time.Time       // when it last said that it waits
+
+	// The storage is asked for the lock beside step, because a network mount that is away may never
+	// answer (lockDirectory). taking is nil while nothing is asked.
+	taking      chan directoryLock
+	takingSince time.Time
 }
+
+// directoryLock is the storage's answer to one request for the lock of the data directory.
+type directoryLock struct {
+	hold *confine.RootHold
+	err  error
+}
+
+// ErrStorageSilent is the answer in place of a storage that gives none (lockDirectory).
+var ErrStorageSilent = errors.New("the storage of the data directory does not answer")
+
+// tryHoldRoot and storageAnswerWait, how long the storage has to answer it before the server says
+// that it does not, are variables for tests.
+var (
+	tryHoldRoot       = confine.TryHoldRoot
+	storageAnswerWait = 10 * time.Second
+)
 
 const (
 	// followLook is how often a server looks again at the data directory's lock or note while it
@@ -92,8 +117,9 @@ func (m *Module) follow(ctx context.Context) bool {
 	if !ok || m.rt.ApprovalRecoveryTenants == nil {
 		return false
 	}
-	f := &follower{m: m, elector: elector, server: strings.TrimSpace(m.ScheduleNodeID), root: confine.ChildTempRoot(),
-		wake: make(chan struct{}, 1), done: make(chan struct{})}
+	id := model.NewID().String()
+	f := &follower{m: m, elector: elector, server: strings.TrimSpace(m.ScheduleNodeID), id: id[len(id)-12:], root: confine.ChildTempRoot(),
+		turn: 1, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if f.server == "" {
 		f.server, _ = os.Hostname()
 	}
@@ -145,8 +171,9 @@ func (m *Module) following() *follower {
 func (m *Module) TakesTurns() bool { return m.following() != nil }
 
 // WaitsForDataDirectory says why this server leads and starts no session yet: another server still
-// uses the data directory (confine.ErrChildTempHeld), whose name it returns when it is known, or this
-// one cannot lock it (any other error). It is nil when it does not wait.
+// uses the data directory (confine.ErrChildTempHeld), whose name it returns when it is known, its
+// storage does not answer (ErrStorageSilent), or this one cannot lock it (any other error). It is nil
+// when it does not wait.
 func (m *Module) WaitsForDataDirectory() (server string, why error) {
 	f := m.following()
 	if f == nil {
@@ -157,12 +184,57 @@ func (m *Module) WaitsForDataDirectory() (server string, why error) {
 	return f.holder, f.waits
 }
 
+// InTurn runs work in each turn of this server, one after the other, and returns once ctx or the module
+// has ended. It is for what else runs programs in the data directory and is no session or terminal of
+// this module: work begins once sessions may start here, under a context that ends when another server
+// takes over, and that server gets the data directory only when work has returned. While nobody else
+// leads, the turn goes on. A server on its own has one turn. Call it after Start, which is what says
+// whether this server takes turns.
+func (m *Module) InTurn(ctx context.Context, work func(context.Context)) {
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	if f := m.following(); f != nil {
+		defer context.AfterFunc(f.ctx, end)()
+	}
+	for m.rt.leads.opened(ctx) {
+		turn, left, err := m.rt.leads.enter(ctx, "")
+		if err != nil {
+			continue
+		}
+		work(turn)
+		<-turn.Done()
+		left()
+	}
+}
+
+// opened waits until the gate is open, and reports whether it is: false is that ctx ended first.
+func (g *leaderGate) opened(ctx context.Context) bool {
+	for ctx.Err() == nil {
+		g.mu.Lock()
+		if g.why == nil {
+			g.mu.Unlock()
+			return true
+		}
+		if g.changed == nil {
+			g.changed = make(chan struct{})
+		}
+		changed := g.changed
+		g.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+	}
+	return false
+}
+
 // told is the elector's word on who leads. It runs on the elector's own goroutine.
 func (f *follower) told(now store.Leadership) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.leads = now == store.LeadershipHere
 	if f.leads {
+		f.turn++
 		f.m.rt.leads.set(takingOver("this server has just taken over; try again in a few seconds"), true)
 	} else {
 		f.elsewhere = f.elsewhere || now == store.LeadershipElsewhere
@@ -180,6 +252,7 @@ func (f *follower) told(now store.Leadership) {
 
 func (f *follower) run(again time.Duration) {
 	defer close(f.done)
+	defer f.dropLock()
 	for {
 		var look <-chan time.Time
 		if again > 0 {
@@ -208,11 +281,20 @@ func (f *follower) step() time.Duration {
 	case !leads && f.serving:
 		return followLook // nobody else is known to lead: what runs goes on
 	case !leads:
+		f.dropLock()
 		return 0
 	case f.serving:
-		// It leads again, and nobody else did in between.
-		if f.m.rt.leads.refusal() != nil && f.open() {
-			f.m.RecoverWaitingLaunchesForAllTenants(f.ctx)
+		// It leads again, and nobody else did in between. One that led for a moment may have left
+		// its note, which must not end this server's sessions the next time it loses the lead. This
+		// one's comes first: written after the recovery, which can take long, it replaced the note of
+		// a server that had begun to lead since, and that one waited until this one stopped.
+		if f.m.rt.leads.refusal() != nil {
+			if f.root != "" {
+				f.note()
+			}
+			if f.open() {
+				f.m.RecoverWaitingLaunchesForAllTenants(f.ctx)
+			}
 		}
 		return 0
 	case !f.takeDirectory():
@@ -227,7 +309,7 @@ func (f *follower) takeDirectory() bool {
 	if f.root == "" {
 		return true
 	}
-	hold, err := confine.TryHoldRoot(f.root)
+	hold, err := f.lockDirectory()
 	switch {
 	case errors.Is(err, confine.ErrRootLockUnsupported):
 		f.m.warnf("sessions: the storage of the data directory keeps no file locks, so this server cannot tell whether another one still uses it; it goes on without the lock",
@@ -244,26 +326,81 @@ func (f *follower) takeDirectory() bool {
 	return true
 }
 
+// lockDirectory asks for the lock of the data directory. The call does not return while a network
+// mount that is away keeps it, so it runs beside: past storageAnswerWait the answer here is
+// ErrStorageSilent, and the next look takes up the same request.
+func (f *follower) lockDirectory() (*confine.RootHold, error) {
+	if f.taking == nil {
+		taking := make(chan directoryLock, 1)
+		f.taking, f.takingSince = taking, time.Now()
+		go func() {
+			hold, err := tryHoldRoot(f.root)
+			taking <- directoryLock{hold, err}
+		}()
+	}
+	timer := time.NewTimer(time.Until(f.takingSince.Add(storageAnswerWait)))
+	defer timer.Stop()
+	select {
+	case got := <-f.taking:
+		f.taking = nil
+		return got.hold, got.err
+	case <-timer.C:
+	case <-f.ctx.Done():
+	}
+	return nil, ErrStorageSilent
+}
+
+// dropLock gives up the request for the lock that the storage has not answered, and gives the lock
+// back when it answers after all.
+func (f *follower) dropLock() {
+	if taking := f.taking; taking != nil {
+		f.taking = nil
+		go func() { (<-taking).hold.Release() }()
+	}
+}
+
 // wait keeps the gate closed because this server leads and has no lock of the data directory, as why
-// says: another server still uses it (confine.ErrChildTempHeld), which it asks to give it back, or the
-// lock could not be taken, and then another server may use it too. It asks once for each time this one
-// leads and says once a minute that it waits.
+// says: another server still uses it (confine.ErrChildTempHeld), which it asks to give it back once in
+// each of its turns; the storage does not answer (ErrStorageSilent), and then it writes nothing there,
+// which would not return either; or the lock could not be taken, and then another server may use it
+// too. It says so once a minute in the log.
 func (f *follower) wait(why error) {
-	epoch, held := f.elector.Epoch(), errors.Is(why, confine.ErrChildTempHeld)
-	if f.asked != epoch || f.heldOff != held {
-		f.asked, f.heldOff, f.warned = epoch, held, time.Time{}
-		holder, waits := "", "cannot lock the data directory yet; try again in a minute. If it goes on, the server's log says why"
-		if held {
+	f.mu.Lock()
+	turn, holder, over := f.turn, f.holder, !f.leads || f.elsewhere
+	f.mu.Unlock()
+	if over {
+		return // while the storage answered; the step that follows sees what comes next
+	}
+	held, silent := errors.Is(why, confine.ErrChildTempHeld), errors.Is(why, ErrStorageSilent)
+	if f.asked != turn || f.heldOff != held || f.silent != silent {
+		f.asked, f.heldOff, f.silent, f.warned = turn, held, silent, time.Time{}
+		waits := "cannot lock the data directory yet; try again in a minute. If it goes on, the server's log says why"
+		switch {
+		case silent:
+			waits = "waits for the storage of the data directory, which does not answer; no session starts here until it does"
+		case held:
+			// A note of its own is of an earlier turn, and nobody has taken the directory since: the
+			// server that uses it is the one it named then.
+			if note, ok := confine.ReadLockNote(f.root); !ok {
+				holder = ""
+			} else if server, id := noteServer(note); id != f.id {
+				holder = server
+			}
 			named := "another server"
-			if note, ok := confine.ReadLockNote(f.root); ok && (note.Epoch != epoch || note.Server != f.server) {
-				holder, named = note.Server, "the server "+strconv.Quote(note.Server)
+			if holder != "" {
+				named = "the server " + strconv.Quote(holder)
 			}
 			waits = "waits for the data directory, which " + named + " still uses; try again in a minute"
 		}
-		f.note()
+		if !silent {
+			f.note()
+		}
 		f.mu.Lock()
 		if f.leads && !f.elsewhere {
 			f.waits, f.holder = why, holder
+			if !held {
+				f.holder = ""
+			}
 			f.m.rt.leads.set(takingOver("this server has just taken over and "+waits), true)
 		}
 		f.mu.Unlock()
@@ -272,38 +409,74 @@ func (f *follower) wait(why error) {
 		return
 	}
 	f.warned = time.Now()
+	if silent {
+		f.m.warnf("sessions: this server leads, and the storage of the data directory does not answer; no session starts here until it does",
+			"lock", f.root+".lock", "since", f.takingSince.UTC().Format(time.RFC3339),
+			"remedy", "make sure that the server of that storage is on and that this one reaches it")
+		return
+	}
 	if !held {
 		f.m.warnf("sessions: this server leads and cannot lock the data directory, so it cannot tell whether another server still uses it; no session starts here until it can",
 			"lock", f.root+".lock", "err", redactErr(why),
 			"remedy", "make sure that the storage of the data directory answers and that the lock file belongs to the user this server runs as")
 		return
 	}
-	f.mu.Lock()
-	holder := f.holder
-	f.mu.Unlock()
 	f.m.warnf("sessions: this server leads and waits for the data directory, which another server still uses; no session starts here until that server gives it back or its lock ends",
 		"server", holder, "lock", f.root+".lock",
 		"remedy", "make sure that server is off; if the storage still keeps its lock, delete the lock file")
 }
 
+// noteMark parts, in a note, the name of the server from what tells it from others of that name.
+const noteMark = "#"
+
 // note writes in the lock's file that this server's turn has come. The server before it reads that
-// there when it cannot ask the database (askedToLeave).
+// there when it cannot ask the database (askedToLeave). A server whose turn is over, which it can
+// learn while the storage answers it, writes nothing: the note there may be of the one that leads.
 func (f *follower) note() {
-	if err := confine.WriteLockNote(f.root, confine.LockNote{Server: f.server, Epoch: f.elector.Epoch()}); err != nil {
+	f.mu.Lock()
+	over := !f.leads || f.elsewhere
+	f.mu.Unlock()
+	if over {
+		return
+	}
+	if err := confine.WriteLockNote(f.root, confine.LockNote{Server: f.server + noteMark + f.id, Epoch: f.elector.Epoch()}); err != nil {
 		f.m.warnf("sessions: this server could not write its name in the lock of the data directory; a server that is cut off from the database does not learn from it that this one leads",
 			"lock", f.root+".lock", "err", redactErr(err))
 	}
 }
 
-// askedToLeave reads whether another server's turn has come since this one's. After a failover of the
-// database to a copy without this server's last turn, that turn has the same number.
+// noteServer is the server a note names, and what tells it from others of that name: "" in a note of
+// 1.0.6, which has only the name.
+func noteServer(note confine.LockNote) (server, id string) {
+	if i := strings.LastIndex(note.Server, noteMark); i >= 0 {
+		return note.Server[:i], note.Server[i+len(noteMark):]
+	}
+	return note.Server, ""
+}
+
+// TryAgainLater says to who reads a model list that nothing failed: this server has not taken over yet.
+func (e *takingOverErr) TryAgainLater() bool { return true }
+
+// askedToLeave reports whether the note is of another server whose turn came after this one's. Two
+// turns can have the same epoch, and then whose note it is says so. A lower one is of an earlier
+// turn, whose server may write it late, when this one already leads again: it ends nothing here.
+//
+// ponytail: after a failover of the database to an older copy, a later turn can have a lower epoch.
+// A server that is cut off then keeps the data directory, and the one that leads waits for its lock.
+// Order the turns by something that outlives the database if that wait is met in practice.
 func (f *follower) askedToLeave() bool {
 	if f.root == "" {
 		return false
 	}
 	note, ok := confine.ReadLockNote(f.root)
-	mine := f.elector.Epoch()
-	return ok && (note.Epoch > mine || note.Epoch == mine && note.Server != f.server)
+	if !ok {
+		return false
+	}
+	own := f.elector.Epoch()
+	if _, id := noteServer(note); id != "" {
+		return id != f.id && (note.Epoch >= own || note.Epoch == 0)
+	}
+	return note.Epoch > own
 }
 
 // serve takes over. When its turn ends before it has, it gives the data directory back.
@@ -409,6 +582,10 @@ func (f *follower) finish() {
 	default:
 		return
 	}
+	// What entered the gate and has not left it may have a process that is in no register yet.
+	if f.m.rt.leads.starting() > 0 {
+		return
+	}
 	for _, lr := range f.m.rt.snapshotLive() {
 		if !lr.collectionConfirmed() {
 			return
@@ -485,7 +662,7 @@ func (m *Module) giveUp(ctx context.Context) (left <-chan struct{}, ok bool) {
 		m.stopDeferredSettlementWorker()
 		m.stopLimitResumeWorker()
 		m.stopApprovalWorkers(context.Background())
-		m.awaitRunFollowUps(context.Background())
+		_ = m.awaitRunFollowUps(context.Background()) // it waits for as long as the work takes
 		if ends := m.rt.TurnEnds; ends != nil {
 			ends()
 		}
@@ -540,7 +717,7 @@ func (m *Module) abandon(ctx context.Context, lr *liveRun) {
 		lr.stopDeadline()
 		m.stopRuntimeCredentialHeartbeat(lr)
 		bounded, cancel := context.WithTimeout(ctx, abandonStopWait)
-		err := lr.proc.Stop(bounded)
+		err := lr.stopProcess(bounded)
 		cancel()
 		lr.cancel()
 		// A session on a node of its own uses nothing of the data directory.

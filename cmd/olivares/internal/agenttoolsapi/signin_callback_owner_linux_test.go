@@ -372,7 +372,7 @@ func reservePortFreeOnBothFamilies(t *testing.T, keepNet string) (int, net.Liste
 	return 0, nil
 }
 
-func newOwnerTestSignInServer(t *testing.T, extraEnv []string) func(string, string, any) (int, map[string]any) {
+func newOwnerTestSignInServer(t *testing.T, extraEnv []string, configure ...func(m *Module)) func(string, string, any) (int, map[string]any) {
 	t.Helper()
 	loginRoot := t.TempDir()
 	var script strings.Builder
@@ -398,6 +398,9 @@ func newOwnerTestSignInServer(t *testing.T, extraEnv []string) func(string, stri
 			base := filepath.Join(loginRoot, tenant.String(), driver, ref)
 			return filepath.Join(base, "home"), filepath.Join(base, "config", ".gemini"), nil
 		})
+		for _, c := range configure {
+			c(m)
+		}
 	})
 	return call
 }

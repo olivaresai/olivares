@@ -483,7 +483,7 @@ AlmaLinux 10 и запускает его при первой загрузке. 
 с [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (новейший отмечен
 как «latest») в одну папку, например `C:\iso`. Страница релиза в
 [Server releases](https://github.com/olivaresai/olivares-server/releases) на GitHub содержит
-тот же файл контрольных сумм, заметки к релизу и ссылку на каждый образ. Выполните блок
+заметки к релизу и ссылку на каждый образ. Выполните блок
 проверки контрольной суммы из
 [проверки релиза](/ru/how-to/verify-a-release/#проверка-образа-server) в оболочке
 [WSL 2](#wsl-2-шаг-за-шагом) в этой папке (`cd /mnt/c/iso`). Продолжайте только если для

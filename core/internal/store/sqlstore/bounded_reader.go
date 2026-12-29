@@ -949,7 +949,7 @@ func (r *boundedReader) validateFilters(
 		if !f.Op.Valid() {
 			return nil, invalidBoundedRead("invalid filter operator")
 		}
-		if f.Op == model.OpLike && kind != model.KindText {
+		if (f.Op == model.OpLike || f.Op == model.OpLikeFold) && kind != model.KindText {
 			return nil, invalidBoundedRead("LIKE requires a text column")
 		}
 		if err := params.add(uint64(len(f.Column))+uint64(len(f.Op)), "filter"); err != nil {

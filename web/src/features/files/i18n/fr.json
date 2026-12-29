@@ -1,0 +1,83 @@
+{
+  "open": "Restaurer depuis une sauvegarde",
+  "title": "Restaurer {{name}} depuis une sauvegarde",
+  "description": "Les fichiers reviennent dans un nouveau sous-dossier. Rien de ce que contient le dossier ne change.",
+  "backups": "Sauvegardes qui contiennent ce dossier",
+  "files": "Fichiers : {{n}}",
+  "loading": "Lecture des sauvegardes de ce dossier",
+  "loadFailed": "Les sauvegardes de ce dossier n'ont pas pu être lues.",
+  "empty": {
+    "title": "Aucune sauvegarde ne contient encore ce dossier",
+    "description": "Les sauvegardes qui le contiennent s'afficheront ici dès qu'elles seront faites."
+  },
+  "to": {
+    "label": "Nouveau sous-dossier (facultatif)",
+    "hint": "Laissé vide, le serveur le nomme {{name}}, ou prend le prochain nom libre du jour."
+  },
+  "passphrase": {
+    "label": "Phrase secrète (facultatif)",
+    "hint": "Seulement pour une sauvegarde faite avec sa propre phrase secrète. Le serveur ouvre lui-même ses sauvegardes planifiées."
+  },
+  "submit": "Restaurer",
+  "working": {
+    "label": "Restauration des fichiers",
+    "text": "Restauration en cours. Le serveur décompresse et vérifie d'abord toute la sauvegarde : une grande peut prendre plusieurs minutes. Gardez cette page ouverte."
+  },
+  "done": {
+    "toast": "Fichiers restaurés dans un nouveau sous-dossier",
+    "title": "Les fichiers sont revenus",
+    "description": "Ils sont dans un nouveau sous-dossier de ce dossier, à côté de ce qui s'y trouvait.",
+    "path": "Sous-dossier",
+    "files": "Fichiers",
+    "size": "Taille",
+    "links": "Liens symboliques laissés de côté : {{n}}.",
+    "linksWhy": "Une restauration n'écrit jamais de liens. Recréez ceux dont vous avez besoin.",
+    "linksNamed": "Nommés ici : {{n}}.",
+    "linksUnnamed": "Leur destination n'est pas montrée : ce dossier est celui d'une autre personne.",
+    "linksList": "Liens laissés de côté et leur destination",
+    "entries": "Laissés de côté car ce dossier ne les expose pas : {{n}}",
+    "open": "Ouvrir le sous-dossier"
+  },
+  "failed": {
+    "to": {
+      "what": "Ce n'est pas un nouveau sous-dossier de ce dossier.",
+      "fix": "Rien n'a été écrit. Indiquez-en un dans ce dossier, hors de tout répertoire Git."
+    },
+    "exists": {
+      "what": "Ce sous-dossier existe déjà, ou un autre dossier est en cours de restauration.",
+      "fix": "Rien n'a été écrit. Choisissez un autre nom ou réessayez dans un instant."
+    },
+    "busy": {
+      "what": "Un autre dossier est en cours de restauration.",
+      "fix": "Rien n'a été écrit. Réessayez quand ce sera terminé."
+    },
+    "gone": {
+      "what": "Cette sauvegarde n'existe plus, ou ne contient pas ce dossier.",
+      "fix": "Rien n'a été écrit. Choisissez une autre sauvegarde."
+    },
+    "passphrase": {
+      "what": "La sauvegarde ne s'est pas ouverte : sa phrase secrète est une autre, ou elle est endommagée.",
+      "fix": "Rien n'a été écrit. Saisissez la phrase secrète avec laquelle elle a été faite, ou choisissez une autre sauvegarde."
+    },
+    "copy": {
+      "what": "Le serveur n'a pas pu lire la sauvegarde ou écrire la copie.",
+      "fix": "Rien n'a été écrit. Réessayez ou choisissez une autre sauvegarde."
+    },
+    "none": {
+      "what": "Ce serveur ne garde aucune sauvegarde à restaurer.",
+      "fix": "Demandez à un administrateur de ce serveur."
+    },
+    "unrecorded": {
+      "what": "Le serveur n'a pas pu consigner la restauration ou lire le dossier.",
+      "fix": "Rien n'a été écrit. Réessayez dans un instant."
+    },
+    "room": {
+      "what": "Le serveur manque de place pour la copie ou pour décompresser la sauvegarde.",
+      "fix": "Rien n'a été écrit. Libérez de l'espace sur le serveur, puis réessayez."
+    },
+    "unknown": {
+      "what": "La réponse du serveur n'est pas arrivée : on ne sait pas si la copie a été faite.",
+      "fix": "Cherchez le nouveau sous-dossier avant de réessayer."
+    }
+  }
+}

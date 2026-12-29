@@ -54,7 +54,8 @@ func approvalURL(ref string) string {
 	return "/v1/m/governance/approvals/" + ref
 }
 
-// RecoverWaitingLaunches re-arms readable waiting runs. An unreadable question
+// RecoverWaitingLaunches re-arms readable waiting runs, and the stopped ones whose message or change
+// of account waits for an approval (recoverResumeWaits). An unreadable question
 // stays waiting for repair and is logged without blocking the tenant's other runs.
 func (m *Module) RecoverWaitingLaunches(ctx context.Context, tenant model.TenantID) error {
 	q := model.Query{Limit: 200, Filters: []model.Filter{eq(colState, stateWaitingApproval)}}
@@ -85,7 +86,7 @@ func (m *Module) RecoverWaitingLaunches(ctx context.Context, tenant model.Tenant
 			m.watchApproval(tenant, row.String(colRunRef), intent)
 		}
 		if !page.HasMore || page.Cursor == "" {
-			return nil
+			return m.recoverResumeWaits(ctx, tenant)
 		}
 		if q.Cursor == page.Cursor {
 			return errors.New("waiting launch recovery cursor did not advance")
@@ -230,6 +231,151 @@ func clearQueuedLaunchAuthority(row model.Record) {
 	}
 }
 
+// setQueuedLaunchAuthority keeps on row whose request waits for an approval, and what was asked: the
+// reference and the seal of the caller's credential, never the credential itself. The actor has its own
+// columns, and the claim is acquired again when the session starts.
+func setQueuedLaunchAuthority(row model.Record, actor, actorKind string, c auth.QueuedCredential, intent LaunchIntent) {
+	intent.Actor, intent.ActorKind, intent.Holder, intent.AgentRef = "", "", "", ""
+	intent.Fence = 0
+	intent.ClaimSID = ""
+	question, _ := json.Marshal(intent)
+	row[colRunQueuedIntent] = string(question)
+	setOrNull(row, colRunQueuedUserID, c.UserID.String())
+	setOrNull(row, colRunQueuedCredentialID, c.ID.String())
+	row[colRunQueuedCredentialKind] = string(c.Kind)
+	row[colRunQueuedCredentialVersion] = c.Version
+	row[colRunQueuedCredentialSeal] = c.Seal
+	row[colRunQueuedActor] = actor
+	row[colRunQueuedActorKind] = actorKind
+}
+
+// keptResumeWait reads what keepResumeWait kept on a stopped run: who waits for its approval with which
+// credential, and what was asked. ok is false when the run keeps none, or none that can be read.
+func keptResumeWait(row model.Record) (ref string, intent LaunchIntent, c auth.QueuedCredential, ok bool) {
+	ref = row.String(colRunResumeApprovalRef)
+	c = auth.QueuedCredential{
+		ID: model.ID(row.String(colRunQueuedCredentialID)), UserID: model.ID(row.String(colRunQueuedUserID)),
+		Kind: auth.PrincipalKind(row.String(colRunQueuedCredentialKind)), Version: row.Int(colRunQueuedCredentialVersion),
+		Seal: row.String(colRunQueuedCredentialSeal),
+	}
+	if ref == "" || c.ID.IsZero() || c.Seal == "" || !resumeApprovalWaitableState(row.String(colState), false) ||
+		json.Unmarshal([]byte(row.String(colRunQueuedIntent)), &intent) != nil {
+		return "", LaunchIntent{}, auth.QueuedCredential{}, false
+	}
+	intent.Actor, intent.ActorKind = row.String(colRunQueuedActor), row.String(colRunQueuedActorKind)
+	return ref, intent, c, true
+}
+
+// waitForResumeApproval waits for approval ref of what a person asked of the stopped run rec: a message
+// that wakes it, or a change of its account. Their credential is checked again when it is granted. The
+// wait is kept on the run too, so that a restart of the server, or another server that takes over, goes
+// on with it.
+func (m *Module) waitForResumeApproval(ctx context.Context, tenant model.TenantID, rec model.Record, ref string, intent LaunchIntent, c auth.QueuedCredential) {
+	runRef := rec.String(colRunRef)
+	m.rememberPendingResumeIntent(tenant, runRef, ref, intent)
+	if c.ID.IsZero() || c.Seal == "" {
+		return
+	}
+	m.keepResumeWait(ctx, tenant, runRef, ref, intent, c)
+	m.watchResumeApproval(tenant, runRef, ref, intent, c, rec.String(model.ColID), model.ID(rec.String(colRunAuthzWorkspaceID)), false)
+}
+
+// keepResumeWait keeps on the stopped run what recoverResumeWaits needs to go on with the wait for
+// approval ref. The first person who waits for it is the one kept, as the watcher keeps its own; the
+// transition that ends the wait clears it.
+func (m *Module) keepResumeWait(ctx context.Context, tenant model.TenantID, runRef, ref string, intent LaunchIntent, c auth.QueuedCredential) {
+	ctx = context.WithoutCancel(ctx) // a client that leaves now does not lose the wait
+	// The row names their account from now on, so the write holds its standing.
+	err := m.queuedLaunchMutate(withQueuedLaunchUser(ctx, c.UserID), tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		row, err := findRunRec(ctx, repo, runRef)
+		if err != nil {
+			return err
+		}
+		if row.String(colRunResumeApprovalRef) != ref || row.String(colRunQueuedCredentialID) != "" ||
+			!resumeApprovalWaitableState(row.String(colState), false) {
+			return nil
+		}
+		setQueuedLaunchAuthority(row, intent.Actor, intent.ActorKind, c, intent)
+		_, err = repo.Update(ctx, row)
+		return err
+	})
+	if err != nil {
+		m.warnf("sessions: what waits for an approval could not be kept with its session; after a restart of the server the session starts when somebody resumes it",
+			"run_ref", runRef, "err", redactErr(err))
+	}
+}
+
+// recoverResumeWaits goes on with the waits that keepResumeWait kept on the tenant's stopped runs.
+func (m *Module) recoverResumeWaits(ctx context.Context, tenant model.TenantID) error {
+	var rows []model.Record
+	if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		rows = nil
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		return eachRow(ctx, repo, []model.Filter{
+			{Column: colRunQueuedCredentialID, Op: model.OpNotNull},
+			{Column: colState, Op: model.OpIn, Value: []string{stateStopped, stateFailed}},
+		}, func(row model.Record) error {
+			rows = append(rows, row)
+			return nil
+		})
+	}); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		ref, intent, c, ok := keptResumeWait(row)
+		if !ok {
+			m.warnf("sessions: what a stopped session's approval was asked for is unreadable; the session starts when somebody resumes it",
+				"tenant", tenant.String(), "run_ref", row.String(colRunRef))
+			continue
+		}
+		m.rememberPendingResumeIntent(tenant, row.String(colRunRef), ref, intent)
+		m.watchResumeApproval(tenant, row.String(colRunRef), ref, intent, c, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)), false)
+	}
+	return nil
+}
+
+// endResumeWaitsOf ends, inside a retirement's transaction, the waits that hold user's credential: what
+// they asked of a stopped session does not start after they have left.
+func endResumeWaitsOf(ctx context.Context, sc store.Scope, runs store.GenericRepo, user model.ID, at time.Time) error {
+	var rows []model.Record
+	if err := eachRow(ctx, runs, []model.Filter{
+		eq(colRunQueuedUserID, user.String()),
+		{Column: colState, Op: model.OpIn, Value: []string{stateStopped, stateFailed}},
+	}, func(row model.Record) error {
+		rows = append(rows, row)
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		row[colRunResumeApprovalRef] = nil
+		row[colRunPendingSwitch] = nil
+		clearQueuedLaunchAuthority(row)
+		seq, err := appendRunEvent(ctx, sc, runEventInput{
+			runID: model.ID(row.String(model.ColID)), runRef: row.String(colRunRef),
+			event:     "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
+			fromState: row.String(colState), toState: row.String(colState),
+			detail: "the person who waited for the approval was removed",
+			actor:  model.ActorSystem, actorKind: model.ActorSystem, at: at,
+		})
+		if err != nil {
+			return err
+		}
+		row[colLastEventSeq] = seq
+		if _, err := runs.Update(ctx, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type queuedLaunchUserKey struct{}
 
 func withQueuedLaunchUser(ctx context.Context, user model.ID) context.Context {
@@ -251,6 +397,67 @@ func retryableApprovalWait(err error) bool {
 	return !errors.Is(err, store.ErrNotFound) && !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrNoClaim)
 }
 
+type pendingResumeIntent struct {
+	ref    string
+	intent LaunchIntent
+}
+
+func (m *Module) rememberPendingResumeIntent(tenant model.TenantID, runRef, ref string, intent LaunchIntent) {
+	if ref == "" {
+		return
+	}
+	key := liveKey(tenant, runRef)
+	m.rt.mu.Lock()
+	if m.rt.pendingResumeIntents == nil {
+		m.rt.pendingResumeIntents = map[string]pendingResumeIntent{}
+	}
+	m.rt.pendingResumeIntents[key] = pendingResumeIntent{ref: ref, intent: intent}
+	m.rt.mu.Unlock()
+}
+
+func (m *Module) lookupPendingResumeIntent(tenant model.TenantID, runRef, ref string) (LaunchIntent, bool) {
+	if ref == "" {
+		return LaunchIntent{}, false
+	}
+	key := liveKey(tenant, runRef)
+	m.rt.mu.Lock()
+	entry, ok := m.rt.pendingResumeIntents[key]
+	m.rt.mu.Unlock()
+	if !ok || entry.ref != ref {
+		return LaunchIntent{}, false
+	}
+	return entry.intent, true
+}
+
+func (m *Module) forgetPendingResumeIntent(tenant model.TenantID, runRef string) {
+	key := liveKey(tenant, runRef)
+	m.rt.mu.Lock()
+	delete(m.rt.pendingResumeIntents, key)
+	m.rt.mu.Unlock()
+}
+
+type resumeApprovalWatcher struct {
+	gen        uint64
+	ref        string
+	engineOnly bool
+}
+
+func resumeApprovalWaitableState(state string, engineOnly bool) bool {
+	if state == stateStopped {
+		return true
+	}
+	return !engineOnly && state == stateFailed
+}
+
+func (m *Module) updateResumeApprovalWatcherRef(key string, gen uint64, ref string) {
+	m.rt.mu.Lock()
+	if cur, ok := m.rt.resumeApprovalWatchers[key]; ok && cur.gen == gen {
+		cur.ref = ref
+		m.rt.resumeApprovalWatchers[key] = cur
+	}
+	m.rt.mu.Unlock()
+}
+
 func resumeApprovalWorkerKey(tenant model.TenantID, runRef string) string {
 	return "resume:" + liveKey(tenant, runRef)
 }
@@ -260,16 +467,21 @@ func (m *Module) stopResumeApprovalWatcher(tenant model.TenantID, runRef string)
 	m.rt.mu.Lock()
 	cancel := m.rt.approvalWorkers[key]
 	delete(m.rt.approvalWorkers, key)
+	delete(m.rt.resumeApprovalWatchers, key)
 	m.rt.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	m.forgetPendingResumeIntent(tenant, runRef)
 }
 
-// watchResumeApproval polls a launch gate approval opened for an engine-stopped run after
-// restart, resumes the run automatically once granted, or clears the pending engine-resume
-// state when rejected, canceled, or expired.
-func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef string, intent LaunchIntent, credential auth.QueuedCredential, rowID string, authzWorkspaceID model.ID) {
+// watchResumeApproval polls a launch gate approval opened for a stopped or failed run
+// (either an engine-stopped run on boot when engineOnly is true, or a hibernated,
+// person-stopped, or failed run awaiting wake-on-input or switch approval when engineOnly
+// is false), resumes the run and drains stashed queue messages automatically once granted,
+// or clears the pending resume approval (and any pending switch) when rejected, canceled,
+// or expired.
+func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef string, intent LaunchIntent, credential auth.QueuedCredential, rowID string, authzWorkspaceID model.ID, engineOnly bool) {
 	reader, ok := m.rt.LaunchGate.(LaunchApprovalReader)
 	if !ok || waitingRef == "" || m.rt.QueuedLaunchAuthorization == nil {
 		return
@@ -283,19 +495,36 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 	if m.rt.approvalWorkers == nil {
 		m.rt.approvalWorkers = map[string]context.CancelFunc{}
 	}
-	if _, exists := m.rt.approvalWorkers[key]; exists {
-		m.rt.mu.Unlock()
-		return
+	if m.rt.resumeApprovalWatchers == nil {
+		m.rt.resumeApprovalWatchers = map[string]resumeApprovalWatcher{}
+	}
+	var prevCancel context.CancelFunc
+	if existing, exists := m.rt.approvalWorkers[key]; exists {
+		cur, tracked := m.rt.resumeApprovalWatchers[key]
+		if tracked && cur.ref == waitingRef && cur.engineOnly == engineOnly {
+			m.rt.mu.Unlock()
+			return
+		}
+		prevCancel = existing
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	m.rt.resumeApprovalSeq++
+	myGen := m.rt.resumeApprovalSeq
 	m.rt.approvalWorkers[key] = cancel
+	m.rt.resumeApprovalWatchers[key] = resumeApprovalWatcher{gen: myGen, ref: waitingRef, engineOnly: engineOnly}
 	m.rt.approvalWG.Add(1)
 	m.rt.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
 	go func() {
 		defer func() {
 			cancel()
 			m.rt.mu.Lock()
-			delete(m.rt.approvalWorkers, key)
+			if cur, ok := m.rt.resumeApprovalWatchers[key]; ok && cur.gen == myGen {
+				delete(m.rt.approvalWorkers, key)
+				delete(m.rt.resumeApprovalWatchers, key)
+			}
 			m.rt.mu.Unlock()
 			m.rt.approvalWG.Done()
 		}()
@@ -311,13 +540,32 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 			row, err := m.loadRun(ctx, tenant, runRef)
 			if err != nil {
 				if !warned {
-					m.warnf("sessions: engine-stopped run awaiting resume approval cannot be read", "run_ref", runRef)
+					m.warnf("sessions: stopped run awaiting resume approval cannot be read", "run_ref", runRef)
 					warned = true
 				}
 				continue
 			}
-			if row.String(colState) != stateStopped || !endedByTheEngine(row.String(colReason)) || row.String(colRunResumeApprovalRef) != waitingRef {
+			if !resumeApprovalWaitableState(row.String(colState), engineOnly) {
 				return
+			}
+			if engineOnly && !endedByTheEngine(row.String(colReason)) {
+				return
+			}
+			currentRef := row.String(colRunResumeApprovalRef)
+			if currentRef == "" {
+				return
+			}
+			if currentRef != waitingRef {
+				if engineOnly {
+					return
+				}
+				nextIntent, hasIntent := m.lookupPendingResumeIntent(tenant, runRef, currentRef)
+				if !hasIntent {
+					return
+				}
+				waitingRef = currentRef
+				intent = nextIntent
+				m.updateResumeApprovalWatcherRef(key, myGen, waitingRef)
 			}
 			status, err := reader.ApprovalStatus(ctx, tenant, intent, waitingRef)
 			if err != nil {
@@ -333,7 +581,7 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 				principal, err := m.rt.QueuedLaunchAuthorization(ctx, tenant, credential, rowID, authzWorkspaceID)
 				if errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, store.ErrNotFound) {
 					m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem,
-						"engine stopped before restart; launcher credential no longer authorizes automatic resume")
+						"launcher credential no longer authorizes automatic resume", engineOnly)
 					return
 				}
 				if err != nil {
@@ -349,8 +597,22 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 					}
 					continue
 				}
-				resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
-				_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
+				if engineOnly {
+					resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
+					_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
+				} else {
+					m.adoptQueued(ctx, tenant, runRef, principal) // what they wrote before a restart goes with it
+					resumeCtx := withWakeApprovedPrincipal(withQueuedLaunchUser(ctx, principal.UserID), principal)
+					if m.hasQueuedMessages(ctx, tenant, runRef) {
+						resumeCtx = withSkipAutoContinueCutTurn(resumeCtx)
+					}
+					asks := m.principalAsks(resumeCtx, tenant, principal)
+					_, err = m.resumeRunAsCaller(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), principal.AgentIdentity, asks)
+					if err == nil {
+						m.forgetPendingResumeIntent(tenant, runRef)
+						m.drainRunQueue(ctx, tenant, runRef)
+					}
+				}
 				if err == nil {
 					return
 				}
@@ -358,6 +620,11 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 					waitingRef = nextWaiting.ref
 					if nextIntent.Actor != "" {
 						intent = nextIntent
+					}
+					m.rememberPendingResumeIntent(tenant, runRef, waitingRef, intent)
+					m.updateResumeApprovalWatcherRef(key, myGen, waitingRef)
+					if !engineOnly {
+						m.keepResumeWait(ctx, tenant, runRef, waitingRef, intent, credential)
 					}
 					continue
 				}
@@ -372,44 +639,48 @@ func (m *Module) watchResumeApproval(tenant model.TenantID, runRef, waitingRef s
 				if errors.As(err, &refusal) && refusal.status < http.StatusInternalServerError {
 					reason = "approved resume refused: " + refusal.msg
 				}
-				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, reason)
+				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, reason, engineOnly)
 				return
 			case "rejected", "canceled":
-				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "human review "+status)
+				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "human review "+status, engineOnly)
 				return
 			case "expired":
-				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "approval expired")
+				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "approval expired", engineOnly)
 				return
 			case "pending":
 			default:
-				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "approval is no longer valid")
+				m.cancelPendingResumeApproval(ctx, tenant, runRef, waitingRef, "engine:approval-waiter", model.ActorSystem, "approval is no longer valid", engineOnly)
 				return
 			}
 		}
 	}()
 }
 
-func (m *Module) cancelPendingResumeApproval(ctx context.Context, tenant model.TenantID, runRef, waitingRef, actor, actorKind, reason string) {
+func (m *Module) cancelPendingResumeApproval(ctx context.Context, tenant model.TenantID, runRef, waitingRef, actor, actorKind, reason string, engineOnly bool) {
 	release, err := m.lockRunControl(ctx, tenant, runRef)
 	if err != nil {
 		return
 	}
 	defer release()
 	rec, err := m.loadRun(ctx, tenant, runRef)
-	if err != nil || rec.String(colState) != stateStopped || rec.String(colRunResumeApprovalRef) != waitingRef {
+	if err != nil || !resumeApprovalWaitableState(rec.String(colState), engineOnly) || rec.String(colRunResumeApprovalRef) != waitingRef {
 		return
 	}
 	detail := reason
 	if endedByTheEngine(detail) || detail == "" {
 		detail = "engine stopped before restart; resume approval was not granted"
 	}
+	preserveHibernated := !engineOnly && isHibernatedReason(rec.String(colReason))
 	_, _ = m.transition(context.WithoutCancel(ctx), tenant, runRef, transitionInput{
-		event:     "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
-		actor:     actor,
-		actorKind: actorKind,
-		detail:    detail,
+		event:      "resume_cancelled", //nolint:misspell // stored value, kept for compatibility
+		actor:      actor,
+		actorKind:  actorKind,
+		detail:     detail,
+		keepReason: preserveHibernated || rec.String(colState) == stateFailed,
 		mutate: func(record model.Record) {
 			record[colRunResumeApprovalRef] = nil
+			record[colRunPendingSwitch] = nil
 		},
 	})
+	m.forgetPendingResumeIntent(tenant, runRef)
 }

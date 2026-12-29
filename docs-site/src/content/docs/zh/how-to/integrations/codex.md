@@ -12,8 +12,8 @@ automation credential 读取 Analytics、Compliance、Audit Logs 和已结算成
 并不能获得企业 API 的访问权。
 
 本页是 **连接器与 PEP hook** 路径。要安装或验证官方 CLI、记录探测回执、启动或停止受治理会话，
-请使用 [安装 Codex CLI](/how-to/install-codex-cli/)。运行路径是
-[运行提供商会话](/how-to/operate-provider-sessions/)
+请使用 [安装 Codex CLI](/zh/how-to/install-codex-cli/)。运行路径是
+[运行提供商会话](/zh/how-to/operate-provider-sessions/)
 （用 `OLIVARES_SESSION_RUNTIME_CODEX_BIN` 显式选择可执行文件；未设置时，先使用最新的已验证托管安装，
 再查找引擎 `PATH` 中的 `codex`，并使用提供商配置文件）。
 
@@ -30,7 +30,7 @@ automation credential 读取 Analytics、Compliance、Audit Logs 和已结算成
 - 一个 Codex PEP 专用的 loopback socket。默认值为 `127.0.0.1:8448`；不要与 Claude 或 Grok
   共用，因为各 agent 期望不同的 response format。
 
-1. 打开 **Administration**（`/console`），选择 **Connectors**。
+1. 打开 **管理**（`/console`），选择 **连接器**。
 2. 添加一个类型为 `codex` 的 source，指定稳定名称、tenant 和 batch interval。`300` 秒是 pilot
    的合理起点；请按 API budget 与 freshness objective 调整频率。
 3. 对企业 source，在 secret `api_key` field 中输入 credential，选择 `auth_mode`（`api_key` 或
@@ -40,8 +40,8 @@ automation credential 读取 Analytics、Compliance、Audit Logs 和已结算成
 也可以不带 credential 添加 `codex`，用于本地 catalog inventory。该 mode 不查询 Analytics、
 Compliance、Audit Logs 或 Costs，且 `Gather` 不发出 remote observation。
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="配置谁可以进入以及他们可以管理什么：为用户办理入驻、连接 SSO，并构建工作区与智能体组。">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="配置谁可以进入以及他们可以管理什么：为用户办理入驻、连接 SSO，并构建工作区与智能体组。">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="“连接器”选项卡：Claude Code、Codex 和 Grok Build 的连接器，各自显示模式和状态，下方是支持的连接器列表。">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="“连接器”选项卡：Claude Code、Codex 和 Grok Build 的连接器，各自显示模式和状态，下方是支持的连接器列表。">
 
 ## 配置 Codex
 
@@ -183,8 +183,8 @@ Olivares AI 启动时，如果 `OLIVARES_CODEX_HOOK_PEP_CONFIG` 指向有效 JSO
 在把 hook 作为 fleet control 之前，必须设置 `allow_managed_hooks_only=true`。如果没有强制执行
 trust，Codex 可以省略 hook 而不产生 event 或 warning；静默的安装不能作为 enforcement evidence。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="编辑连接器的对话框：更改连接器需要通行密钥或安全密钥。">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="编辑连接器的对话框：更改连接器需要通行密钥或安全密钥。">
 
 ## CLI 用法
 
@@ -217,7 +217,7 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 
 ### 连接测试及其限制
 
-2026 年 8 月 30 日在截图主机上完成的可复现测量得到以下结果：
+以下命令及其结果于 2026 年 8 月 30 日在测试服务器上测得：
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -269,21 +269,21 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 
 | 位置 | 显示内容 | 显示条件 |
 |---|---|---|
-| **Administration > Connectors**（`/console`） | source、mode、频率、非 secret 配置，以及 Test/Save/Reload action。 | 已持久化的 source 立即显示，但数据不会。 |
-| **Health > Connectors**（`/health`） | 连接器状态、消息、趋势和最近 activity。 | roster 重新加载后。 |
-| **Observability > Ingestion**（`/observability`） | `olivares.codex` 的 counter、observation type，以及首次/末次接收。 | `Gather` 发出数据后。这些 process 全局 counter 从 boot 开始，并在重启时归零。 |
-| **Budgets**（`/stored-budgets`） | 各已保存预算限额的消耗情况，由估算的 Analytics usage 以及启用时的日结成本计算得出。 | 需要有效 credential、`workspace_id` 和已授权 API；`costs` 要求明确 opt-in。 |
-| **Security**（`/security`） | adoption finding、不可用的企业 surface，以及对 Compliance data 的 opt-in 结构化分析。 | collection 后；企业 surface 的 403/404 response 会成为 posture evidence，而不是成功。 |
-| **Sessions**（`/sessions`） | 包含 action、model、identity、cost 和 posture 的 session 与 timeline。 | 来自受治理的 hook。仅有 batch source 不会创建 live session。 |
-| **Audit**（`/audit`） | 已导入的 activity evidence 和锚定在 ledger 中的 PEP 决策。 | 收到可归属的 log 或 decision 后。 |
+| **管理 > 连接器**（`/console`） | source、mode、频率、非 secret 配置，以及 Test/Save/Reload action。 | 已持久化的 source 立即显示，但数据不会。 |
+| **健康 > 连接器**（`/health`） | 连接器状态、消息、趋势和最近 activity。 | roster 重新加载后。 |
+| **可观测性 > 摄取健康度**（`/observability`） | `olivares.codex` 的 counter、observation type，以及首次/末次接收。 | `Gather` 发出数据后。这些 process 全局 counter 从 boot 开始，并在重启时归零。 |
+| **预算**（`/stored-budgets`） | 各已保存预算限额的消耗情况，由估算的 Analytics usage 以及启用时的日结成本计算得出。 | 需要有效 credential、`workspace_id` 和已授权 API；`costs` 要求明确 opt-in。 |
+| **安全**（`/security`） | adoption finding、不可用的企业 surface，以及对 Compliance data 的 opt-in 结构化分析。 | collection 后；企业 surface 的 403/404 response 会成为 posture evidence，而不是成功。 |
+| **会话**（`/sessions`） | 包含 action、model、identity、cost 和 posture 的 session 与 timeline。 | 来自受治理的 hook。仅有 batch source 不会创建 live session。 |
+| **审计账本**（`/audit`） | 已导入的 activity evidence 和锚定在 ledger 中的 PEP 决策。 | 收到可归属的 log 或 decision 后。 |
 
 不要把 offline catalog 当作 models panel 含有 remote inventory 的证据。连接器向 runtime 提供 catalog，
-但此 tree 中没有 module consumer 把它发布到该屏幕。
+但没有 module 在该屏幕上显示它。
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系，基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系，基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="运行状况：正常、降级或停机的代理数量，以及每个代理的状态。">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="运行状况：正常、降级或停机的代理数量，以及每个代理的状态。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。">
 
 ## 生产环境使用
 

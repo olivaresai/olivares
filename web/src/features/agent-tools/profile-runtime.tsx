@@ -4,8 +4,9 @@
 //
 // The runtime of a profile. Every tool's profile has what the engine applies to any tool:
 // for a superadmin, the executable it runs (one of the executables the engine detected for
-// the tool, which it version-probes before each launch), and its configuration directory
-// for the profile's owner and superadmins.
+// the tool, which it version-probes before each launch), the GPUs its sessions get
+// (profile-devices.tsx), and its configuration directory for the profile's owner and
+// superadmins.
 //
 // A Claude Code profile also has the token count its sessions compact at (the engine sets
 // Claude Code's own CLAUDE_CODE_AUTO_COMPACT_WINDOW from it on every launch; a session
@@ -40,6 +41,8 @@ import { formatInt } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { agentToolsApi } from './api'
 import { choosableExecutables } from './inventory'
+import { ProfileDevices, ProfileDevicesRow } from './profile-devices'
+import { sessionDevices } from './profile-devices-api'
 import {
   SessionDefaults,
   SessionDefaultsSummary,
@@ -52,6 +55,9 @@ import './i18n'
 function takesSessionDefaults(driver: string): boolean {
   return driver === 'claude' || driver === 'codex'
 }
+
+/** Who declares the devices a profile gives its sessions: they are the server's hardware. */
+const DECLARES_DEVICES = 'tenant:admin'
 
 /** Claude Code's own range for the window, in tokens (the engine refuses the rest). */
 const MIN_WINDOW = 100_000
@@ -68,17 +74,32 @@ function windowOf(text: string): number | undefined {
 }
 
 export function ProfileRuntime({ account }: { account: ProviderAccountDTO }) {
-  const { isSuperadmin } = useAuth()
+  const { isSuperadmin, can } = useAuth()
   if (account.driver === 'claude') return <ClaudeRuntime account={account} />
   const defaults = takesSessionDefaults(account.driver)
+  const devices = can(DECLARES_DEVICES) || sessionDevices(account).length > 0
   // Nothing of the runtime is this person's to see: no empty section.
-  if (!defaults && !isSuperadmin && !account.config_dir) return null
+  if (!defaults && !isSuperadmin && !account.config_dir && !devices) return null
   return (
     <RuntimeSection>
       {defaults ? <SessionDefaults account={account} /> : null}
       {isSuperadmin ? <Executable account={account} /> : null}
+      <Devices account={account} />
       <ConfigDir account={account} />
     </RuntimeSection>
+  )
+}
+
+/** The GPUs its sessions get: an administrator of the organization lists them, and whoever
+ * else changes the profile reads them. */
+function Devices({ account }: { account: ProviderAccountDTO }) {
+  const { can } = useAuth()
+  if (can(DECLARES_DEVICES)) return <ProfileDevices account={account} />
+  if (sessionDevices(account).length === 0) return null
+  return (
+    <KvList>
+      <ProfileDevicesRow account={account} />
+    </KvList>
   )
 }
 
@@ -93,7 +114,8 @@ export function ProfileRuntimeSummary({
   const claude = account.driver === 'claude'
   const defaults = takesSessionDefaults(account.driver)
   // Nothing of the runtime is this person's to read: no empty section.
-  if (!defaults && !account.config_dir) return null
+  if (!defaults && !account.config_dir && !sessionDevices(account).length)
+    return null
   const args = (account.launch_args ?? []).join(' ')
   const env = Object.entries(account.launch_env ?? {})
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -125,6 +147,7 @@ export function ProfileRuntimeSummary({
             </KvRow>
           </>
         ) : null}
+        <ProfileDevicesRow account={account} />
         {account.config_dir ? (
           <KvRow label={t('runtime.configDir')}>
             <PathText value={account.config_dir} tone="muted" size="small" />
@@ -213,6 +236,7 @@ function ClaudeRuntime({ account }: { account: ProviderAccountDTO }) {
       <LaunchEnv account={account} />
       {isSuperadmin ? <Executable account={account} /> : null}
       <IdleCompaction account={account} />
+      <Devices account={account} />
       <ConfigDir account={account} />
     </RuntimeSection>
   )

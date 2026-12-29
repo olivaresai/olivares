@@ -78,7 +78,7 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request, mc Mod
 // licensed build uses (auth.ClearGroupRole), because removing a stored mapping
 // only narrows access (docs/editions.md). The group's role is its members' role,
 // so changing it asks a signed-in administrator what changing a person's role
-// asks (requireAdminChangeStepUp); an API token keeps the role it was issued with.
+// asks (requireAdminChangeStepUp); an API token is not asked.
 func (s *Server) handleSetGroupRole(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	tenant := mc.Tenant
@@ -286,7 +286,7 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, mc Mo
 // Adding a person gives them the group's role and every grant made to the group, or
 // to one it sits under, so it asks a signed-in administrator what changing the
 // person's role asks (requireAdminChangeStepUp). Taking a person out gives none of
-// that and asks nothing; an API token keeps the role it was issued with.
+// that and asks nothing, and an API token is not asked.
 func (s *Server) handleSetGroupMember(member bool) func(http.ResponseWriter, *http.Request, ModuleContext) {
 	return func(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 		admin, ok := s.departments.(GroupAdministrator)

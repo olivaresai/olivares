@@ -1,5 +1,5 @@
 ---
-title: Scanned documents (OCR)
+title: Documentos escaneados (OCR)
 description: "Motor local y opcional Unlimited-OCR 2 para el módulo Documentos: lee documentos escaneados en tu propio servidor."
 ---
 

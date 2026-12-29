@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,108 @@ func TestFollowRotation(t *testing.T) {
 	cancel()
 	if err := <-errc; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Tail returned %v, want context.Canceled", err)
+	}
+}
+
+// followUntil follows p and returns what was delivered up to and including the line last.
+// onLine runs inside the reader, between two of its looks at the file. What it starts for
+// later ignores its errors: the line that is then missing fails the test.
+func followUntil(t *testing.T, p string, poll time.Duration, last string, onLine func(line string)) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var got []string
+	err := logtail.Tail(ctx, p, logtail.Options{Follow: true, PollInterval: poll}, func(b []byte) error {
+		got = append(got, string(b))
+		onLine(string(b))
+		if string(b) == last {
+			cancel()
+		}
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Tail returned %v with %.200q, want context.Canceled", err, got)
+	}
+	return got
+}
+
+// A writer goes on in the renamed file until it takes the new one: logrotate renames,
+// creates, and only then signals it.
+func TestFollowReadsTheRenamedFileToItsEnd(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "a.log")
+	writeFile(t, p, "one\n")
+	w, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	got := followUntil(t, p, time.Second, "new", func(line string) {
+		if line != "one" {
+			return
+		}
+		if err := os.Rename(p, p+".1"); err != nil {
+			t.Errorf("rename: %v", err)
+		}
+		writeFile(t, p, "new\n")
+		time.AfterFunc(50*time.Millisecond, func() { _, _ = w.WriteString("late\n") })
+	})
+	if want := []string{"one", "late", "new"}; !equalSlices(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// Until the new file can be opened, the held line of the old one stays held.
+func TestFollowDeliversTheHeldLineOnceWhenTheNewFileCannotBeOpened(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a file of mode 0")
+	}
+	p := filepath.Join(t.TempDir(), "a.log")
+	writeFile(t, p, "one\nhalf")
+	got := followUntil(t, p, 5*time.Millisecond, "new", func(line string) {
+		if line != "one" {
+			return
+		}
+		if err := os.Rename(p, p+".1"); err != nil {
+			t.Errorf("rename: %v", err)
+		}
+		writeFile(t, p, "new\n")
+		if err := os.Chmod(p, 0); err != nil {
+			t.Errorf("chmod: %v", err)
+		}
+		time.AfterFunc(200*time.Millisecond, func() { _ = os.Chmod(p, 0o600) })
+	})
+	if want := []string{"one", "half", "new"}; !equalSlices(got, want) {
+		t.Fatalf("got %d lines, want %q", len(got), want)
+	}
+}
+
+// A writer that keeps its own position leaves NUL bytes at the start of a file that was
+// truncated under it. The hole here is longer than one read.
+func TestFollowSkipsTheHoleOfATruncatedFile(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "a.log")
+	w, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	if _, err := w.WriteString(strings.Repeat("x", 3<<19) + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	truncated := false
+	got := followUntil(t, p, 5*time.Millisecond, "next", func(string) {
+		if truncated {
+			return
+		}
+		truncated = true
+		if err := os.Truncate(p, 0); err != nil {
+			t.Errorf("truncate: %v", err)
+		}
+		time.AfterFunc(200*time.Millisecond, func() { _, _ = w.WriteString("next\n") })
+	})
+	if len(got) != 2 || got[1] != "next" {
+		t.Fatalf("got %d lines, the last %.40q, want the first and \"next\"", len(got), got[len(got)-1])
 	}
 }

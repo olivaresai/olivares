@@ -19,7 +19,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk/event"
@@ -42,7 +41,7 @@ func openProfiledRuntime(t *testing.T, be profileBackend, opts ...Option) (*Modu
 	clk := &testClock{now: baseTime}
 	m := New(append([]Option{WithClock(clk), WithSessionWorkspaceRoot(t.TempDir())}, opts...)...)
 	m.UseExecutionEnvironmentRef(testEnvRef)
-	st, err := engine.Open(context.Background(), store.Config{Engine: be.engine, DSN: be.dsn, Debug: true}, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(context.Background(), t, store.Config{Engine: be.engine, DSN: be.dsn, Debug: true}, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open %s: %v", be.name, err)
 	}

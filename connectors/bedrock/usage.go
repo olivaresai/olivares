@@ -28,6 +28,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,6 +38,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/bedrockid"
+	"github.com/olivaresai/olivares/connectors/internal/logtail"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
@@ -82,7 +84,7 @@ func parseInvocationLogs(data []byte) []invocationLog {
 
 	var recs []invocationLog
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024) // tolerate long lines (bodies up to 100 KB)
+	sc.Buffer(make([]byte, 0, 64*1024), len(data)+1) // a line of any length: a scan that stops early loses the rest
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {
@@ -142,8 +144,9 @@ func usageSample(rec invocationLog, fallback time.Time) (model.CostSample, bool)
 
 // gatherUsageFiles reads S3-delivered model-invocation-log files from the configured
 // local path (a file, or every *.json/*.json.gz in a directory, in name order) and
-// emits a usage CostSample per record. It is local I/O — no AWS credentials. ctx is
-// honored between files and records.
+// emits a usage CostSample per record. A file over the size limit gives a finding that names
+// it, and the others are read. It is local I/O — no AWS credentials. ctx is honored between
+// files and records.
 func (s *Source) gatherUsageFiles(ctx context.Context, sink sdk.Sink, at time.Time) error {
 	files, err := listLogFiles(s.cfg.usageLogPath)
 	if err != nil {
@@ -153,7 +156,13 @@ func (s *Source) gatherUsageFiles(ctx context.Context, sink sdk.Sink, at time.Ti
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.gatherUsageFile(ctx, sink, f, at); err != nil {
+		err := s.gatherUsageFile(ctx, sink, f, at)
+		if errors.Is(err, logtail.ErrTooLarge) {
+			// A finding for the file: the error of the pass keeps no name (healthFinding).
+			err = emit(ctx, sink, healthFinding(subjectUsage, f,
+				"Bedrock model-invocation-log file is over the size limit and was not read", err, at))
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -168,16 +177,16 @@ func (s *Source) gatherUsageFile(ctx context.Context, sink sdk.Sink, path string
 	}
 	defer func() { _ = f.Close() }()
 
-	var r io.Reader = f
+	r := logtail.Bounded(f)
 	if strings.HasSuffix(path, ".gz") {
 		gz, err := gzip.NewReader(f)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = gz.Close() }()
-		r = gz
+		r = logtail.Decompressed(gz)
 	}
-	data, err := io.ReadAll(io.LimitReader(r, maxResponseBytes))
+	data, err := io.ReadAll(r)
 	if err != nil {
 		return err
 	}

@@ -173,17 +173,20 @@ cmp -s "$scratch/edited10-before" "$image10edit/etc/systemd/system/olivares.serv
 printf 'ok - edited 1.0 base unit refused and untouched\n'
 
 # The units of 1.0.1 (pre-1.0.2 TUN route) and 1.0.2-1.0.5 (NotifyAccess + pre-start
-# license owner repair) predate SystemCallFilter=seccomp; unedited, each upgrades cleanly
-# while any local edit is refused and preserved byte for byte.
-for rel in 1.0.1 1.0.5; do
+# license owner repair) predate SystemCallFilter=seccomp, and that of 1.0.6 reloads with
+# /bin/kill, which not every system has; unedited, each upgrades cleanly while any local
+# edit is refused and preserved byte for byte.
+for rel in 1.0.1 1.0.5 1.0.6; do
+  gains='SystemCallFilter=seccomp'
+  [ "$rel" != 1.0.6 ] || gains="ExecReload=/usr/bin/env sh -c 'kill -HUP \"\$MAINPID\"'"
   img="$scratch/native-$rel"
   render_unit "$img" "$rel"
-  if grep -qx 'SystemCallFilter=seccomp' "$img/etc/systemd/system/olivares.service"; then
-    printf 'not ok - the frozen %s unit already admits seccomp\n' "$rel" >&2; exit 1
+  if grep -Fqx "$gains" "$img/etc/systemd/system/olivares.service"; then
+    printf 'not ok - the frozen %s unit already has: %s\n' "$rel" "$gains" >&2; exit 1
   fi
   out="$(/bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$img" --binary /usr/local/bin/olivares)"
   grep -Fq "upgrading the unedited $rel service unit:" <<<"$out"
-  grep -qx 'SystemCallFilter=seccomp' "$img/etc/systemd/system/olivares.service"
+  grep -Fqx "$gains" "$img/etc/systemd/system/olivares.service"
   printf 'ok - native %s base unit upgraded\n' "$rel"
 
   imgedit="$scratch/native-$rel-edited"

@@ -276,7 +276,7 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		changes = append(changes, workspaceSettingChange{colWsDefaultPermission, named.Name, raw})
 	}
 	var out workspaceDTO
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	err := m.Data.Mutate(folderWriteContext(ctx), tenant, func(sc store.Scope) error {
 		if retentionDays != nil {
 			// As a legal hold is placed: once every destruction already checked is over, and
 			// before the next one asks (underLegalHolds).
@@ -288,11 +288,7 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 				return err
 			}
 		}
-		repo, err := sc.Ext(workspaceKind)
-		if err != nil {
-			return err
-		}
-		rec, err := lockWorkspaceRec(ctx, repo, ref)
+		repo, rec, err := lockAdmittedFolder(ctx, sc, ref)
 		if err != nil {
 			return err
 		}

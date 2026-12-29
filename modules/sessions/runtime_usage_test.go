@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // resultFrame is a real-shaped Claude Code result line: the flat `usage` object is
@@ -443,4 +444,113 @@ func TestARunningTurnShowsItsUsageSoFar(t *testing.T) {
 	if *done.InputTokens != 2505 || *done.OutputTokens != 80 {
 		t.Fatalf("after the result: %d in, %d out; want 2505 in, 80 out", *done.InputTokens, *done.OutputTokens)
 	}
+}
+
+// A session in a new folder of its own works in no registered folder. Its spend is its
+// department's: the ledger names the department, so the department's budget counts it. One in a
+// folder keeps naming the folder, and one that no department placed names nothing.
+func TestTheCostOfASessionInNoFolderIsItsDepartments(t *testing.T) {
+	bothStores(t, func(t *testing.T) {
+		ctx := context.Background()
+		sink := &recordingCostSink{}
+		m, st, tenant, _ := newRuntimeHarness(t, WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()), WithSessionCostSink(sink))
+		runs := map[string]string{} // the run in each place
+		if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+			finance, err := sc.Workspaces().Create(ctx, model.Workspace{Name: "Finance", Slug: "finance", Status: model.StatusActive})
+			if err != nil {
+				return err
+			}
+			byDefault, _, err := sc.Workspaces().List(ctx, model.Query{Filters: []model.Filter{eq("slug", model.DefaultWorkspaceSlug)}, Limit: 1})
+			if err != nil {
+				return err
+			}
+			places := map[string]any{"a department": finance.ID.String(), "none": nil}
+			if len(byDefault) == 1 {
+				places["the organization"] = byDefault[0].ID.String()
+			}
+			repo, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			for place, workspace := range places {
+				runs[place] = model.NewID().String()
+				if _, err := repo.Create(ctx, model.Record{
+					colRunRef: runs[place], colRunName: place, colTransport: string(TransportStreamJSON), colPermissionMode: "default",
+					colIsolation: string(IsolationNative), colState: stateRunning, colLastEventSeq: int64(0), colRunAuthzWorkspaceID: workspace,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cost := func(runRef, folder string) string {
+			t.Helper()
+			before := len(sink.all())
+			lr := &liveRun{tenant: tenant, runRef: runRef, workspaceRef: folder}
+			m.postSpendRows(ctx, lr, []creditedDelta{{Usage: modelUsage{CostMicroUSD: 5}}}, true, baseTime)
+			rows := sink.all()
+			if len(rows) != before+1 {
+				t.Fatalf("%d spend rows, want one more than %d", len(rows), before)
+			}
+			return rows[before].WorkspaceRef
+		}
+		for place, runRef := range runs {
+			want := ""
+			if place == "a department" {
+				want = "finance"
+			}
+			if got := cost(runRef, ""); got != want {
+				t.Errorf("a session of %s in no folder costs %q, want %q", place, got, want)
+			}
+			if got := cost(runRef, "reports"); got != "reports" {
+				t.Errorf("a session of %s in the folder reports costs %q, want the folder", place, got)
+			}
+		}
+		// The row of a cost is never lost for want of its department.
+		if got := cost("no-such-run", ""); got != "" {
+			t.Errorf("a session that cannot be read costs %q, want no department", got)
+		}
+	})
+}
+
+// The budgets of a session in no folder are asked before the session has a run, so its department
+// is read from its identity: the same one its spend is recorded under.
+func TestTheDepartmentOfASessionIsTheOneItsSpendNames(t *testing.T) {
+	bothStores(t, func(t *testing.T) {
+		ctx := context.Background()
+		m, st, tenant, _ := newRuntimeHarness(t, WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
+		var finance model.Workspace
+		if err := st.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
+			finance, err = sc.Workspaces().Create(ctx, model.Workspace{Name: "Finance", Slug: "finance", Status: model.StatusActive})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		department := func(sid string) string {
+			t.Helper()
+			got, err := m.DepartmentOfSession(ctx, tenant, sid)
+			if err != nil {
+				t.Fatalf("the department of %q: %v", sid, err)
+			}
+			return got
+		}
+		for workspace, want := range map[model.ID]string{finance.ID: "finance", "": ""} {
+			sid, err := m.ResolveSession(ctx, tenant, SessionBinding{
+				Provider: ProviderOperated, ExternalID: model.NewID().String(), Origin: OriginOperated, WorkspaceID: workspace,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := department(sid); got != want {
+				t.Errorf("the department of a session started in workspace %q = %q, want %q", workspace, got, want)
+			}
+		}
+		for _, sid := range []string{"", newSID()} {
+			if got := department(sid); got != "" {
+				t.Errorf("the department of a session with no identity (%q) = %q, want none", sid, got)
+			}
+		}
+	})
 }

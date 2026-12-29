@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Settings › General › Appearance: More contrast and Font size. Both are tokens of the
+// Settings › General › Appearance: More contrast, Font size and Font. All are tokens of the
 // generated stylesheet, switched by an attribute on <html> (stores/preferences.ts). This
 // file pins the half the stylesheet owns:
 //   - each theme (light, dark, black) has a MORE CONTRAST block, on the page and on the
 //     trust chrome, and the light block never reaches a dark theme;
 //   - in each, every text ink is at least 7:1 (WCAG AAA, above the 4.5:1 of AA) on every
 //     surface a row sits on, under the hover and selection fills, on every soft fill, on
-//     the well and the pane; control boundaries, the focus ring and the orange edge are
+//     the tile, the well and the pane; control boundaries, the focus ring and the orange edge are
 //     at least 4.5:1 (above the 3:1 of AA); a switch knob keeps 3:1 on its track; the
-//     stronger hairline is at least 3:1; and no ink loses contrast against its theme;
+//     stronger hairline is at least 3:1 and a panel's line is that hairline; and no ink
+//     loses contrast against its theme;
 //   - every role equals the palette token it aliases, as in the theme blocks;
-//   - the font size is a factor of the root size, the browser's by default.
+//   - the font size is a factor of the root size, the browser's by default;
+//   - the font is the face of text and of titles, each a stack the console ships or the
+//     device has, and code keeps its own.
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -76,6 +79,13 @@ function over(fg: RGBA, bg: RGBA): RGBA {
   const a = fg[3]
   return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)).concat(1) as RGBA
 }
+/** `color-mix(in srgb, a, b <share>)`: the browser mixes the colors premultiplied. */
+function mix(a: RGBA, b: RGBA, share: number): RGBA {
+  const alpha = a[3] * (1 - share) + b[3] * share
+  return [0, 1, 2]
+    .map((i) => (a[i] * a[3] * (1 - share) + b[i] * b[3] * share) / alpha)
+    .concat(alpha) as RGBA
+}
 function luminance([r, g, b]: RGBA): number {
   const f = (c: number) => {
     const s = c / 255
@@ -121,6 +131,7 @@ function backgrounds(t: Record<string, string>): Record<string, RGBA> {
   }
   for (const s of SOFT)
     for (const b of ['canvas', 'surface']) out[`${b}+${s}`] = over(c(s), c(b))
+  out.tile = c('tile')
   out.well = c('well')
   out.pane = c('pane')
   return out
@@ -188,6 +199,42 @@ describe('Settings › Appearance › More contrast', () => {
     },
   )
 
+  // The parts mix their own hover and press fills (button.tsx, card.tsx), so no token holds
+  // those colors: they are computed here, in the six sets.
+  it.each(['light', 'dark', 'black'] as const)(
+    'the %s sets keep a button readable at rest, under the pointer and held down',
+    (theme) => {
+      for (const [t, bar] of [
+        [BASE[theme], 4.5],
+        [MORE[theme], 7],
+      ] as const)
+        for (const share of [0, 0.09, 0.16]) {
+          const fill = mix(parse(t.tile), parse(t.text), share)
+          expect(
+            ratio(parse(t.text), fill),
+            `label, ${share} of the text over the tile`,
+          ).toBeGreaterThanOrEqual(bar)
+          // What is quiet inside a button (a count, a hint) takes the second ink there.
+          expect(
+            ratio(parse(t['text-2']), fill),
+            `second ink, ${share} of the text over the tile`,
+          ).toBeGreaterThanOrEqual(4.5)
+        }
+    },
+  )
+
+  it.each(['light', 'dark', 'black'] as const)(
+    'the %s sets darken the line of a card under the pointer, never lighten it',
+    (theme) => {
+      for (const t of [BASE[theme], MORE[theme]]) {
+        const page = parse(t.canvas)
+        const seen = (line: RGBA) => ratio(over(line, page), page)
+        const line = parse(t['line-strong'])
+        expect(seen(mix(line, parse(t.text), 0.12))).toBeGreaterThan(seen(line))
+      }
+    },
+  )
+
   it('declares the plan of its theme, each role equal to its palette token', () => {
     const ALIASES: Record<string, string> = {
       background: 'canvas',
@@ -210,6 +257,9 @@ describe('Settings › Appearance › More contrast', () => {
       )
       for (const [role, token] of Object.entries(ALIASES))
         expect(MORE[theme][role], `${theme} --${role}`).toBe(MORE[theme][token])
+      expect(MORE[theme]['shadow-card'], `${theme} --shadow-card`).toBe(
+        `0 0 0 1px ${MORE[theme]['line-strong']}`,
+      )
     }
   })
 
@@ -228,6 +278,38 @@ describe('Settings › Appearance › Font size', () => {
     expect(block("[data-font-size='larger']")['font-scale']).toBe('1.25')
     expect(indexCss).toMatch(
       /html\s*\{[^}]*font-size:\s*calc\(var\(--font-scale\) \* 100%\);/,
+    )
+  })
+})
+
+describe('Settings › Appearance › Font', () => {
+  const theme = block('@theme inline')
+  const fonts = {
+    default: block(':root', "[data-font='default']"),
+    system: block("[data-font='system']"),
+    mono: block("[data-font='mono']"),
+  }
+
+  it('changes the face of text and of titles, in the utilities as in the page', () => {
+    // `@theme inline` writes a value into each utility: a stack there would keep `font-sans`
+    // and `font-display` in the first font whatever the person chose.
+    expect(theme['font-sans']).toBe('var(--face-text)')
+    expect(theme['font-display']).toBe('var(--face-title)')
+    for (const [name, faces] of Object.entries(fonts))
+      expect(Object.keys(faces), name).toEqual(['face-text', 'face-title'])
+    expect(fonts.default['face-text']).toMatch(/^'Inter', /)
+    expect(fonts.default['face-title']).toMatch(/^'Space Grotesk', 'Inter', /)
+    expect(fonts.system['face-text']).toMatch(/^system-ui, .*, sans-serif$/)
+    expect(fonts.system['face-title']).toBe(fonts.system['face-text'])
+  })
+
+  it('sets Monospace in the face of code, which no choice changes', () => {
+    expect(theme['font-mono']).toMatch(/^'JetBrains Mono', .*, monospace$/)
+    expect(fonts.mono['face-text']).toBe(theme['font-mono'])
+    expect(fonts.mono['face-title']).toBe(theme['font-mono'])
+    // As in code, no ligature joins two characters into one sign.
+    expect(indexCss).toMatch(
+      /\[data-font='mono'\]\s*\{\s*font-variant-ligatures:\s*none;/,
     )
   })
 })

@@ -114,7 +114,7 @@ export async function generate(root) {
     }
     if (tool.bound) row(tool.key, 'organization-key', 'Server', 'Other sign-in, refresh and catalog destinations', 'not known', 'not known')
     for (const method of ['vendor-login', ...tool.methods]) {
-      row(tool.key, method, 'Browser', 'Recognized sign-in link hosts (tool-wide); redirects and identity-provider hosts are not known', hosts(tool.hosts), source('core/driverfacts.rows.LoginHosts and LoginMethods', namedVersion(tool, tool.loginVersion) + (tool.key === 'claude' ? ' (claude.com); older claude.ai version not known' : tool.key === 'opencode' ? ' (key methods); headless host version not known' : '')))
+      row(tool.key, method, 'Browser', 'Recognized sign-in link hosts (tool-wide); redirects and identity-provider hosts are not known', hosts(tool.hosts), source('core/driverfacts.rows.LoginHosts and LoginMethods', namedVersion(tool, tool.loginVersion) + (tool.key === 'claude' ? ' (claude.com), 2.1.353 (claude.ai, platform.claude.com)' : tool.key === 'opencode' ? ' (key methods); headless host version not known' : '')))
       let destinations = []
       let evidence = 'not known'
       if (tool.key === 'opencode') {
@@ -125,13 +125,13 @@ export async function generate(root) {
       } else if (tool.key === 'cursor') {
         destinations = cursorHosts
         evidence = source('modules/sessions/own_login_hosts.go: cursorOwnLoginHosts', `${namedVersion(tool, cursorVersion)}; vendor package, no signed-in proxy measurement`)
-      } else if (method === 'vendor-login' && tool.sessionHosts.length) {
+      } else if (tool.sessionHosts.length) {
         destinations = tool.sessionHosts
         evidence = source('core/driverfacts.rows.SessionHosts', "not known; the vendor's documented destinations, no signed-in proxy measurement")
       }
       const purpose = tool.key === 'opencode' ? 'Session API and model catalog, by model provider; ChatGPT also uses token refresh'
         : tool.key === 'cursor' ? 'Production API, metrics and website; token refresh and model catalog not known'
-        : method === 'vendor-login' && tool.sessionHosts.length ? 'API, account sign-in and token refresh: the hosts a session on this login calls'
+        : tool.sessionHosts.length ? 'API, account sign-in and token refresh: the hosts a session on this login calls'
         : 'API, token refresh and model catalog'
       row(tool.key, method, 'Server', purpose, destinations.length ? hosts(destinations) : 'not known', evidence)
     }
@@ -156,7 +156,7 @@ A terminal opened from a session has that session's network. A terminal opened i
 
 ${tools.map((t) => `${quote(t.key)} means ${t.name}`).join('; ')}.
 
-An organization key is the key in a provider record. Vendor login is the tool's own account login. OpenCode also lists each login method separately. A generated browser row is the set of link hosts the engine recognizes, not a complete inventory of browser redirects. A version marked not known has no measurement version recorded for that destination in the source.
+An organization key is the key in a provider record. Vendor login is the tool's own account login. A tool with more than one login method also lists each method separately. A generated browser row is the set of link hosts the engine recognizes, not a complete inventory of browser redirects. A version marked not known has no measurement version recorded for that destination in the source.
 
 Provider endpoints and profile registries depend on your installation. For a provider record with no base_url, use the vendor default in the table. For a custom or local record, read its base_url; recordEndpoint appends /v1 for Ollama. Read the profile's session_registries for registry URLs. The code supplies no default profile registry list. A tool or package can need additional destinations: not known means this page has no sourced list for that purpose. It does not mean that no destination is needed.
 

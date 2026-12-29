@@ -1,0 +1,83 @@
+{
+  "open": "Restaurar a partir de uma cópia",
+  "title": "Restaurar {{name}} a partir de uma cópia",
+  "description": "Os ficheiros voltam numa subpasta nova. Nada do que está agora na pasta muda.",
+  "backups": "Cópias que contêm esta pasta",
+  "files": "Ficheiros: {{n}}",
+  "loading": "A ler as cópias desta pasta",
+  "loadFailed": "Não foi possível ler as cópias desta pasta.",
+  "empty": {
+    "title": "Ainda nenhuma cópia contém esta pasta",
+    "description": "As cópias que a contenham aparecem aqui quando forem feitas."
+  },
+  "to": {
+    "label": "Subpasta nova (opcional)",
+    "hint": "Se ficar vazio, o servidor chama-lhe {{name}}, ou o próximo nome livre do dia."
+  },
+  "passphrase": {
+    "label": "Frase-passe (opcional)",
+    "hint": "Só para uma cópia feita com a sua própria frase-passe. O servidor abre sozinho as suas cópias agendadas."
+  },
+  "submit": "Restaurar",
+  "working": {
+    "label": "A restaurar os ficheiros",
+    "text": "A restaurar. O servidor extrai e verifica primeiro toda a cópia, por isso uma grande pode demorar minutos. Mantenha esta página aberta."
+  },
+  "done": {
+    "toast": "Ficheiros restaurados numa subpasta nova",
+    "title": "Os ficheiros estão de volta",
+    "description": "Estão numa subpasta nova desta pasta, ao lado do que já lá estava.",
+    "path": "Subpasta",
+    "files": "Ficheiros",
+    "size": "Tamanho",
+    "links": "Ligações simbólicas deixadas de fora: {{n}}.",
+    "linksWhy": "Um restauro nunca escreve ligações. Volte a criar as que precisar.",
+    "linksNamed": "Indicadas aqui: {{n}}.",
+    "linksUnnamed": "Não se mostra para onde levam: a pasta é de outra pessoa.",
+    "linksList": "Ligações deixadas de fora e para onde levam",
+    "entries": "Deixados de fora porque esta pasta não os expõe: {{n}}",
+    "open": "Abrir a subpasta"
+  },
+  "failed": {
+    "to": {
+      "what": "Isso não é uma subpasta nova desta pasta.",
+      "fix": "Nada foi escrito. Indique uma dentro desta pasta, fora de qualquer diretório do Git."
+    },
+    "exists": {
+      "what": "Essa subpasta já existe, ou outra pasta está a ser restaurada neste momento.",
+      "fix": "Nada foi escrito. Escolha outro nome ou tente de novo dentro de momentos."
+    },
+    "busy": {
+      "what": "Outra pasta está a ser restaurada neste momento.",
+      "fix": "Nada foi escrito. Tente de novo quando terminar."
+    },
+    "gone": {
+      "what": "Essa cópia já não existe, ou não contém esta pasta.",
+      "fix": "Nada foi escrito. Escolha outra cópia."
+    },
+    "passphrase": {
+      "what": "A cópia não abriu: a sua frase-passe é outra, ou a cópia está danificada.",
+      "fix": "Nada foi escrito. Escreva a frase-passe com que foi feita ou escolha outra cópia."
+    },
+    "copy": {
+      "what": "O servidor não conseguiu ler a cópia de segurança ou escrever os ficheiros.",
+      "fix": "Nada foi escrito. Tente de novo ou escolha outra cópia."
+    },
+    "none": {
+      "what": "Este servidor não guarda cópias a partir das quais restaurar.",
+      "fix": "Pergunte a um administrador deste servidor."
+    },
+    "unrecorded": {
+      "what": "O servidor não conseguiu registar o restauro ou ler a pasta.",
+      "fix": "Nada foi escrito. Tente de novo dentro de momentos."
+    },
+    "room": {
+      "what": "O servidor não tem espaço para os ficheiros ou para extrair a cópia.",
+      "fix": "Nada foi escrito. Liberte espaço no servidor e tente de novo."
+    },
+    "unknown": {
+      "what": "A resposta do servidor não chegou, por isso não se sabe se a cópia foi feita.",
+      "fix": "Procure a subpasta nova antes de tentar de novo."
+    }
+  }
+}

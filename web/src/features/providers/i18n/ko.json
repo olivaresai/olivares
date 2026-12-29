@@ -69,7 +69,8 @@
       "noModel": "아직 모델 없음",
       "noModelHint": "Ollama가 응답했지만 아직 모델이 없습니다. Ollama가 실행 중인 컴퓨터에서 ‘ollama pull’ 뒤에 모델 이름을 붙여 다운로드한 다음 연결을 테스트하세요.",
       "refusedHint": "엔드포인트가 메타데이터 요청을 거부했습니다. 접근 설정을 확인하십시오.",
-      "unreachableHint": "로컬 엔드포인트가 응답하지 않았습니다. 주소와 가용성을 확인하십시오."
+      "unreachableHint": "로컬 엔드포인트가 응답하지 않았습니다. 주소와 가용성을 확인하십시오.",
+      "unreachableLoopbackHint": "이 서버 자체의 주소에서 응답이 없었습니다. 이 서버가 Docker에서 실행 중이면 그 주소는 컨테이너 자신입니다. Ollama가 실행 중인 컴퓨터의 사설 네트워크 주소(예: http://192.168.1.20:11434)로 프로바이더를 다시 추가하고, Ollama가 그 주소에서 수신 대기하는지 확인하세요(OLLAMA_HOST 설정)."
     },
     "models_other": "모델 {{count}}개"
   },
@@ -108,6 +109,7 @@
     "advanced": "고급: 사용자 지정 엔드포인트",
     "missingFields": "누락된 필드를 입력하십시오: {{fields}}.",
     "requiredEndpointHint": "서비스 엔드포인트를 입력하십시오: https 또는 루프백이나 사설 네트워크 주소의 일반 http.",
+    "localEndpointHint": "127.0.0.1은 Ollama가 이 서버에서 직접 실행될 때만 사용할 수 있습니다. 이 서버가 Docker에서 실행되거나 Ollama가 다른 컴퓨터에 있으면 Ollama가 실행 중인 컴퓨터의 사설 네트워크 주소를 입력하세요(예: http://192.168.1.20:11434).",
     "worksWith": "{{tools}}에서 사용 가능",
     "otherKinds": "기타 (사용자 지정 엔드포인트)",
     "keyLink": "{{vendor}}에서 API 키 받기",
@@ -251,5 +253,36 @@
   "signInElsewhere": {
     "text": "API 키 대신 Claude, Antigravity, ChatGPT 또는 Grok 구독으로 로그인하시겠습니까?",
     "link": "AI 도구에서 로그인"
+  },
+  "mine": {
+    "title": "내 키",
+    "description": "내 세션만 사용하는 API 키입니다. 서버가 각 키를 봉인하며 다시 표시하지 않습니다.",
+    "none": "아직 내 키가 없습니다. 아래에서 공급업체를 골라 추가하세요.",
+    "noneBlocked": "내 키가 없습니다.",
+    "forbidden": "조직의 규칙에 따라 내 API 키를 사용할 수 없습니다. 이미 있는 키는 끄거나 제거할 수 있습니다.",
+    "rule": "규칙: {{rule}}",
+    "vendors": "키를 추가할 수 있는 공급업체",
+    "add": "키 추가",
+    "addFor": "{{vendor}} 키 추가",
+    "moreVendors_other": "공급업체 {{count}}곳 더 보기",
+    "fewerVendors": "공급업체 간단히 보기",
+    "endpoint": "내 엔드포인트",
+    "endpointHint": "입력한 주소에 있는 OpenAI API 호환 서비스 또는 Ollama 서버입니다.",
+    "addEndpoint": "엔드포인트 추가",
+    "added": "키를 추가했습니다.",
+    "use": "{{name}} 사용",
+    "turnedOn": "키를 켰습니다.",
+    "turnedOff": "키를 껐습니다. 다시 켤 때까지 이 키로 세션이 시작되지 않습니다.",
+    "replace": "키 교체",
+    "replaceTitle": "{{name}} 키 교체",
+    "replaceDescription": "이 키를 쓰는 항목은 새 키로 계속 작동합니다. 이미 실행 중인 세션은 시작할 때의 키를 그대로 씁니다.",
+    "replaced": "키를 교체했습니다.",
+    "remove": "제거",
+    "removeTitle": "{{name}} 제거",
+    "removeDescription": "서버가 보관한 키 사본을 파기하며, 이 키를 쓰는 프로필은 더 이상 세션을 시작하지 않습니다. 되돌릴 수 없습니다.",
+    "removeAtVendor": "키 자체는 {{vendor}}에서 여전히 작동합니다. 그곳에서도 폐기하세요.",
+    "removed": "이 서버에서 키를 제거했습니다.",
+    "showRemoved_other": "폐기된 키 {{count}}개 보기",
+    "hideRemoved": "폐기된 키 숨기기"
   }
 }

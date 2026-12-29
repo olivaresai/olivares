@@ -162,5 +162,9 @@
     "doneBody": "Pacote de incidente com deteção de adulteração {{file}}: cronologia, prova das duas aprovações, deteções e plano de reversão.",
     "truncated": "Pacote de evidências transferido — mas é LIMITADO",
     "truncatedBody": "{{file}} foi guardado, e o motor limitou a sua cronologia ou as suas deteções. Não é o incidente completo: leia os indicadores de truncagem no início do ficheiro antes de tirar conclusões."
+  },
+  "box": {
+    "more": "Um só agente, o histórico e o que faz uma paragem",
+    "startAgain": "Pedir para recomeçar"
   }
 }

@@ -18,6 +18,9 @@ OIDC または SAML プロバイダーによる SSO、SCIM、ディレクトリ�
 **human-in-the-loop** の承認ゲート、ポリシー/アイデンティティの**オーサリング
 バックエンド**です。これは製品におけるあらゆる*統治された*アクションの根源です。
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Olivares AI Business の「権限」：各ロールでできること、そのロールを持つ人数、承認を求めるルール。">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Olivares AI Business の「権限」：各ロールでできること、そのロールを持つ人数、承認を求めるルール。">
+
 ## これが何であるか
 
 このモジュールは Management レイヤーに位置し、サーバーの**決定**権限です。

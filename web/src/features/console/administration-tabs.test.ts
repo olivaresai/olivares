@@ -7,7 +7,7 @@ import { ADMINISTRATION_TABS } from './administration-tabs'
 // Area 4954, row 2 «tabs a small team needs first»: Administration holds New agent, secrets and
 // connectors, and a small team finds those three before the access plumbing.
 describe('Administration tabs (row 2)', () => {
-  it('opens on Console access (#4954 V5), then agents, secrets and connectors: New agent, secrets and connectors', () => {
+  it('opens on Console access, then agents, secrets and connectors: New agent, secrets and connectors', () => {
     expect(ADMINISTRATION_TABS.slice(0, 4)).toEqual([
       'access',
       'agents',

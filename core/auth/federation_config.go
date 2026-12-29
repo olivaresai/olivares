@@ -7,7 +7,9 @@ package auth
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Managed SSO/IdP configuration (FASE X, carved open-core): the
@@ -790,6 +793,10 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 	if err != nil {
 		return FederationConfigView{}, err
 	}
+	kept, err := checkProviderEncrypted(in, existing)
+	if err != nil {
+		return FederationConfigView{}, err
+	}
 	// Carry forward existing sealed secrets; seal newly supplied ones.
 	next := existing
 	next.TargetTenantID = scope
@@ -1041,6 +1048,10 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 		return FederationConfigView{}, err
 	}
 	s.invalidateAll()
+	if kept != "" {
+		slog.WarnContext(ctx, "sso: this identity provider is reached without encryption; anyone on the network path can read or change what decides who signs in. Give the provider TLS, then save its https:// address",
+			"scope", scope, "alias", alias, "setting", kept)
+	}
 	if authority != nil {
 		signIns, err := s.signIns(ctx)
 		if err != nil {
@@ -1187,6 +1198,9 @@ func (s *FederationService) TestConfigIdP(ctx context.Context, scope model.Tenan
 	}
 	existing, _, err := s.loadConfigByAlias(ctx, scope, alias)
 	if err != nil {
+		return err
+	}
+	if _, err := checkProviderEncrypted(in, existing); err != nil {
 		return err
 	}
 	params := FederationParams{
@@ -1785,6 +1799,60 @@ func validateFederationInput(in FederationConfigInput) error {
 		return ClientErrorf(ErrBadFederationConfig, "protocol must be oidc, saml or external")
 	}
 	return nil
+}
+
+// checkProviderEncrypted refuses an identity provider that EncryptedProviderURL does not admit.
+// The provider's discovery document, keys and metadata decide who signs in, and the browser
+// carries the sign-in there: without TLS, anyone on the path reads them and answers in the
+// provider's place.
+//
+// An http:// address that this same IdP already holds is admitted as well: it was accepted
+// before the refusal existed, its sign-ins work, and its other settings must stay editable. Its
+// setting comes back as kept, for the caller to warn about. An address that changes, or that
+// comes back after the IdP was deleted, is a new one.
+//
+// The SAML entity ID is a name, not an address (many are spelled http://), and the ACS URL is
+// this server's own, so neither is judged here.
+func checkProviderEncrypted(in FederationConfigInput, existing model.FederationConfig) (kept string, err error) {
+	type address struct{ setting, asked, stored string }
+	var addresses []address
+	switch in.Protocol {
+	case ProtocolOIDC:
+		addresses = []address{{"the issuer", in.OIDCIssuer, existing.OIDCIssuer}}
+	case ProtocolSAML:
+		addresses = []address{
+			{"metadata_url", in.SAMLMetadataURL, existing.SAMLMetadataURL},
+			{"idp_sso_url", in.SAMLIDPSSOURL, existing.SAMLIDPSSOURL},
+		}
+	}
+	for _, a := range addresses {
+		if EncryptedProviderURL(a.asked) {
+			continue
+		}
+		u, perr := url.Parse(strings.TrimSpace(a.asked))
+		if perr != nil || u.Scheme != "http" || u.Hostname() == "" {
+			return "", ClientErrorf(ErrBadFederationConfig, "%s must be an https:// address of the identity provider, such as https://idp.example.com", a.setting)
+		}
+		if existing.Protocol != in.Protocol || a.asked != a.stored {
+			return "", ClientErrorf(ErrBadFederationConfig, "%s must be an https:// address: over http:// the sign-in crosses the network without encryption. Give the identity provider a TLS certificate that this server trusts, then save its https:// address", a.setting)
+		}
+		if kept == "" {
+			kept = a.setting
+		}
+	}
+	return kept, nil
+}
+
+// EncryptedProviderURL reports whether raw is where an identity provider may be reached: an
+// https:// address, or an http:// one of this machine (a loopback address, as a test provider
+// has), since what is sent there never reaches the network. Anything else, an address that
+// names no host or does not parse included, is not.
+func EncryptedProviderURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && netbind.IsLoopback(u.Hostname())
 }
 
 // normalizeCIDRs trims each entry and drops blanks, preserving order, so the stored

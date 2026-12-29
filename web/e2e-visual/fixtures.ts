@@ -6,7 +6,10 @@
 // presentation, so a fixed node/edge/row set produces a stable, screenshot-able
 // render of every view (including the access-map R/RW graph — the marketing asset)
 // without depending on a populated engine. Served via Playwright route mocks.
-import type { ToolReadinessDTO } from '../src/lib/api/sessions/types'
+import type {
+  RunActivityDTO,
+  ToolReadinessDTO,
+} from '../src/lib/api/sessions/types'
 import type { ModelServerStatus } from '../src/features/agent-tools/api'
 import type { HostStatus } from '../src/features/operations/api'
 import type {
@@ -184,6 +187,27 @@ export const auditVerify = {
 /** GET /v1/console/edition/summary under a Business license: no module on this node needs an
  * edition above it (EditionSummary in the OpenAPI document; `needs` is always a list). */
 export const editionSummary = { edition: 'business', needs: [] }
+
+/** GET /v1/console/config/effective: no setting is given (EffectiveConfigDTO: both are always
+ * lists). Settings › Edition reads the settings that name a NATS configuration in it. */
+export const effectiveConfig = { entries: [], strict_violations: [] }
+
+/** GET /v1/m/sessions/runs/{ref}/activity of a session whose tool has written nothing yet
+ * (RunActivityDTO: every list is always sent, session_activity_test.go). */
+export const runActivity = {
+  driver: 'claude',
+  transcript: 'pending',
+  context_tokens: 0,
+  context_window: null,
+  context_percent: null,
+  compactions: [],
+  agents: [],
+  tasks: [],
+  files: [],
+  todos: [],
+  skills: [],
+  mcp_servers: [],
+} satisfies RunActivityDTO
 
 /** GET /v1/m/sessions/runs/{ref}/changes of a session that changed nothing yet (RunChangesDTO:
  * `files` is always a list). */
@@ -2915,11 +2939,14 @@ export function fixtureFor(pathname: string): unknown | null {
   if (pathname === '/v1/server-info') return serverInfo
   if (pathname === '/v1/console/edition/summary') return editionSummary
   if (pathname === '/v1/console/activation') return activationStatus
+  if (pathname === '/v1/console/config/effective') return effectiveConfig
   if (pathname === '/v1/console/modules') return moduleSelection
   if (pathname === '/v1/audit' || pathname === '/v1/audit/system')
     return auditList
   if (pathname === '/v1/audit/recent') return auditRecent
   if (pathname === '/v1/console/license') return licenseStatus
+  if (/^\/v1\/m\/sessions\/runs\/[^/]+\/activity$/.test(pathname))
+    return runActivity
   if (/^\/v1\/m\/sessions\/runs\/[^/]+\/changes$/.test(pathname))
     return runChanges
   if (pathname.endsWith('/v1/auth/whoami')) return whoami

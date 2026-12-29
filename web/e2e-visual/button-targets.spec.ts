@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test } from '@playwright/test'
 
-for (const theme of ['light', 'dark']) {
+for (const theme of ['light', 'dark', 'black']) {
   for (const size of ['icon-sm', 'icon']) {
     test(`adjacent ${size} actions keep their own 40 px targets (${theme})`, async ({
       page,

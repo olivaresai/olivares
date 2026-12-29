@@ -18,6 +18,9 @@ func publishedForBuild(doc map[string]any) map[string]any { return api.Community
 // above Community, so the Community document has no entry for them (web/openapi/openapi.json
 // has none). Named, not counted: a count cannot see one path swapped for another.
 var withheldStablePaths = []string{
+	"/v1/branding/assets/{slot}",
+	"/v1/console/branding",
+	"/v1/console/branding/assets/{slot}",
 	"/v1/console/mcp-gateway/servers",
 	"/v1/console/mcp-gateway/servers/{id}/test",
 	"/v1/console/mcp-gateway/session-tools",
@@ -33,6 +36,7 @@ var withheldStablePaths = []string{
 	"/v1/console/sso/tenants/{tenant}/idps/{alias}/test",
 	"/v1/console/sso/tenants/{tenant}/test",
 	"/v1/console/sso/test",
+	"/v1/console/styling",
 	"/v1/members/sso-claims",
 }
 

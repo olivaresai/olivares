@@ -10,7 +10,8 @@
 // the same refusal, and the passkey was never asked.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const authState = vi.hoisted(() => ({
   principal: null as Record<string, unknown> | null,
@@ -36,7 +37,7 @@ vi.mock('./api', async (orig) => {
 
 import { AAL, StepUpPanel } from './assurance'
 
-function panel() {
+function panel(factor?: 'totp' | 'passkey') {
   return render(
     <QueryClientProvider
       client={
@@ -47,6 +48,7 @@ function panel() {
         minAal={AAL.HARDWARE}
         currentAal={AAL.PASSWORD}
         action="stepUpPolicy"
+        factor={factor}
       />
     </QueryClientProvider>,
   )
@@ -94,5 +96,61 @@ describe('the step-up remedy under the authenticator-code policy', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', signIn)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', passkey)).not.toBeInTheDocument()
+  })
+})
+
+// An act can ask for the code itself (the admin shell of Olivares AI Business), whatever the
+// extra check is and again in a session that used one hours ago. The person who opened the
+// console at the IP address of the install guide has no passkey that could work there.
+describe('the step-up of an act whose refusal names the factor', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.pivStatus.mockResolvedValue({ presented: false })
+    totp.status.mockResolvedValue({ enrolled: true })
+    authState.principal = {
+      kind: 'user',
+      user_id: 'u1',
+      aal: 1,
+      amr: ['pwd', 'totp'],
+      admin_step_up: 'none',
+      step_up_satisfied: true,
+    }
+  })
+  afterEach(() => vi.restoreAllMocks())
+  const code = 'Code from your app, or a recovery code'
+
+  it('takes the code at an IP address, and offers no passkey there', async () => {
+    vi.spyOn(window, 'location', 'get').mockReturnValue({
+      ...window.location,
+      href: 'https://192.0.2.10:8443/app/admin-shell',
+    } as Location)
+    panel('totp')
+    expect(await screen.findByLabelText(code)).toBeInTheDocument()
+    expect(screen.queryByRole('button', passkey)).not.toBeInTheDocument()
+  })
+
+  it('offers a passkey beside the code at a name, and the way back', async () => {
+    const user = userEvent.setup()
+    panel('totp')
+    expect(await screen.findByLabelText(code)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', passkey))
+    expect(screen.queryByLabelText(code)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', passkey)).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Enter your authenticator code' }),
+    )
+    expect(await screen.findByLabelText(code)).toBeInTheDocument()
+  })
+
+  it('goes straight to the passkey when the refusal names it, under the code policy too', async () => {
+    authState.principal = {
+      ...authState.principal,
+      amr: ['pwd'],
+      admin_step_up: 'totp',
+      step_up_satisfied: false,
+    }
+    panel('passkey')
+    expect(await screen.findByRole('button', passkey)).toBeInTheDocument()
+    expect(screen.queryByLabelText(code)).not.toBeInTheDocument()
   })
 })

@@ -92,9 +92,9 @@ import (
 //     sandboxrt.go, sandboxrt_load.go, wire_redteam_enterprise.go.
 //
 // Always wired (in-process, no operator config):
-//   - knowledge.RetrievalGuard -> the governanceRetrievalGuard: resolves an
-//     agent's groups/clearance/region from so retrieval governs by real grants,
-//     not just "public". Fail-closed to public on any unresolvable subject/error. Its
+//   - knowledge.RetrievalGuard -> the governanceRetrievalGuard: resolves what the
+//     caller may read, a person by their account and an agent by the identity it is bound
+//     to. Fail-closed to public on an unresolvable subject, to a denial on an error. Its
 //     store handle is late-bound by boot() (knowledgeGuard.useData). See knowledgeguard.go.
 //   - the claude-policy TRUTH LOOP: the distribution seam -> the signed-
 //     artifact PolicyArtifactDistributor (the plane's policy signing key, minted/shared

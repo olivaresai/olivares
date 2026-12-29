@@ -8,6 +8,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import { renderIntel } from '@/test/intel'
 
@@ -64,14 +65,15 @@ function drawnGroups() {
   ])
 }
 
+import { NAV_ROW } from './nav-row'
 import { SettingsSectionNavigation } from './settings-section-navigation'
 
 describe('the Settings list', () => {
-  it('marks the current section in bold as well as its fill', () => {
+  it('marks the current section as the navigation marks a place', () => {
     renderIntel(<SettingsSectionNavigation />)
     const current = screen.getByRole('button', { current: 'page' })
     expect(current).toHaveTextContent('Keyboard')
-    expect(current).toHaveClass('bg-active', 'font-bold', 'text-text')
+    expect(current).toHaveClass(...NAV_ROW.split(' '))
   })
 
   it('keeps the settings search one press away when the column is folded', async () => {
@@ -90,6 +92,7 @@ describe('the Settings list', () => {
         'You',
         [
           'General',
+          'My accounts',
           'New sessions',
           'Notifications',
           'Keyboard',
@@ -106,12 +109,13 @@ describe('the Settings list', () => {
       [
         'System administration',
         // Report signing is Reporting's (Business), withheld from the Community
-        // export with its folder.
+        // export with its folder; the console's appearance is the licensed overlay's.
         [
           'Server address',
           'Session memory',
           'Tracing',
           ...(HOLDS_EDITION_FOLDERS ? ['Report signing'] : []),
+          ...(EDITION_SLOTS.consoleAppearance ? ['Console appearance'] : []),
         ],
       ],
     ])

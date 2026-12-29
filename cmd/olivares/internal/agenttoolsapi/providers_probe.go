@@ -278,7 +278,7 @@ func (p *prober) output(timeout time.Duration, args ...string) (string, error) {
 		return "", &probeError{command, err}
 	}
 	defer release()
-	cmd.WaitDelay = 200 * time.Millisecond
+	cmd.WaitDelay = toolOutputWait
 	// A version or model listing past the bound is cut and used as far as it goes: the
 	// first models of a long list are still models.
 	bounded := &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
@@ -462,7 +462,7 @@ func (p *prober) claudeUsage(command string, raw []byte) {
 		p.snap.Plan = u.Plan
 	}
 	if !u.Available {
-		p.note("Claude Code reports no plan limits for this login (an API key, Bedrock or Vertex).")
+		p.note("Claude Code reports no plan limits for this login (an Anthropic Console account, an API key, Bedrock or Vertex).")
 		return
 	}
 	hasSpend := false

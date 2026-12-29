@@ -102,7 +102,7 @@ olivares doctor
 ```
 
 2. Bestätigen Sie die aktive Netzwerk- und seccomp-Grenze:
-   - Jede native Sitzung und jedes Ordner-Terminal läuft hinter einem Sitzungs-Proxy, der Host-Loopback (`127.0.0.0/8`, `::1`), Link-Local (`169.254.0.0/16`, `fe80::/10`), Cloud-Metadaten (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`), Server-Schnittstellenadressen und Container-Bridges blockiert.
+   - Jede native Sitzung und jedes Ordner-Terminal läuft hinter einem Sitzungs-Proxy, der Host-Loopback (`127.0.0.0/8`, `::1`), Link-Local (`169.254.0.0/16`, `fe80::/10`), Cloud-Metadaten (`169.254.169.254`, `fd00:ec2::254`, `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), Server-Schnittstellenadressen und Container-Bridges blockiert.
    - Der seccomp-Filter der Sitzung verweigert `AF_UNIX`-`socket`, `setns`, `unshare`, Namespace-`clone`/`clone3`, `ptrace`, `process_vm_readv`/`process_vm_writev`, `pidfd_getfd` und `io_uring`.
 
 ### SELinux (RHEL, Fedora, Rocky, AlmaLinux, openSUSE Leap)

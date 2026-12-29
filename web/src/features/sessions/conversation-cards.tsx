@@ -21,9 +21,12 @@ import {
   MessageCircleQuestion,
   ScrollText,
 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
+import { useDeclareDecision } from '@/components/ui/page-actions'
+import { Tile } from '@/components/ui/tile'
 import { toast } from '@/components/ui/toaster'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { launchFailureMessage } from '@/lib/api/sessions/launch-readiness'
@@ -68,10 +71,10 @@ function CardFrame({
       <section
         data-testid={testid}
         aria-label={title}
-        className="my-1 flex flex-col gap-2 rounded-card border border-border bg-surface p-3"
+        className="my-1 flex flex-col gap-3 rounded-card border border-line bg-surface p-3"
       >
-        <h3 className="flex items-center gap-2 text-caption font-medium text-text-2">
-          {icon}
+        <h3 className="flex items-center gap-2.5 text-body font-semibold text-text">
+          <Tile size="row">{icon}</Tile>
           {title}
         </h3>
         {children}
@@ -153,6 +156,8 @@ function QuestionBody({
     )
   const ready = picked.every((own) => own.length > 0)
   const open = answerable && sent === null && sendsInQueue === 0
+  // What the session waits for is the page's one orange button while it waits.
+  useDeclareDecision(answerable && sent === null)
   return (
     <>
       {questions.map((q, qi) => (
@@ -180,9 +185,7 @@ function QuestionBody({
         >
           <legend className="mb-1 text-body text-text">
             {q.header ? (
-              <span className="me-2 rounded-ctl bg-well px-1.5 py-0.5 text-overline text-text-3">
-                {q.header}
-              </span>
+              <span className="me-2 text-overline text-text-3">{q.header}</span>
             ) : null}
             {q.question}
           </legend>
@@ -192,9 +195,10 @@ function QuestionBody({
               <label
                 key={oi}
                 className={cn(
-                  'flex w-full items-start gap-2 rounded-ctl border px-2 py-1.5 text-left',
+                  'flex w-full items-start gap-2 rounded-ctl border px-2.5 py-2 text-left',
                   'focus-within-ring',
-                  on ? 'border-line-strong bg-active' : 'border-border',
+                  on ? 'border-line-strong bg-active' : 'border-line',
+                  open && !on && 'hover:bg-hover',
                 )}
               >
                 <input
@@ -213,11 +217,7 @@ function QuestionBody({
                     </span>
                   ) : null}
                 </span>
-                {oi < 9 ? (
-                  <kbd aria-hidden className="text-caption text-text-3">
-                    {oi + 1}
-                  </kbd>
-                ) : null}
+                {oi < 9 ? <Kbd aria-hidden>{oi + 1}</Kbd> : null}
               </label>
             )
           })}
@@ -266,6 +266,11 @@ function ImplementPlan({
   const sendsInQueue = useIsMutating({ mutationKey: turnQueue })
   const qc = useQueryClient()
   const report = useFailedActionReporter('sessions')
+  const offered = answerable && run.permission_mode === PLAN_MODE
+  const stillOffered = useRef(offered)
+  useEffect(() => {
+    stillOffered.current = offered
+  }, [offered])
   const implement = useMutation({
     mutationKey: turnQueue,
     // `from` is the tenant Implement was pressed in: the resume and the turn go
@@ -290,17 +295,23 @@ function ImplementPlan({
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
     },
     // A session that holds secrets can ask the person for the administrative step-up:
-    // offer the ceremony, and implement after it.
+    // offer the ceremony, and implement after it. "The plan" is the last one the session
+    // proposed: when another came meanwhile, that is not the one the person approved, and
+    // its own card offers it.
     onError: (error: unknown, from) => {
       if (error instanceof ApiError && error.isStepUpRequired)
-        report(error, () => implement.mutate(from))
+        report(error, () => {
+          if (stillOffered.current) implement.mutate(from)
+          else toast.error(t('conversation.card.sendFailed'))
+        })
       else
         toast.error(
           launchFailureMessage(error, t('conversation.card.sendFailed')),
         )
     },
   })
-  if (!answerable || run.permission_mode !== PLAN_MODE) return null
+  useDeclareDecision(offered && !implement.isSuccess)
+  if (!offered) return null
   return (
     <div>
       <Button

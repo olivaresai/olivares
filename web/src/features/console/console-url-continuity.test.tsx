@@ -34,11 +34,21 @@ vi.mock('./scopes-tab', () => ({
   ScopesTab: () => <div>ScopesTab mounted</div>,
 }))
 vi.mock('./roles-tab', () => ({ RolesTab: () => <div>RolesTab mounted</div> }))
+// An installation under Olivares AI Business: every tab opens here (connections-route.test.tsx
+// holds the strip below it).
+vi.mock('@/lib/hooks/use-server-info', () => ({
+  useServerInfo: () => ({
+    isSuccess: true,
+    isError: false,
+    data: { edition: 'business', licensed_edition: 'business' },
+  }),
+}))
 // The sourcescope tabs are its edition's (features/edition-slots.ts): stubbed where they mount.
 vi.mock('@/features/edition-slots', async (importOriginal) => ({
   EDITION_SLOTS: {
     ...(await importOriginal<typeof import('@/features/edition-slots')>())
       .EDITION_SLOTS,
+    Connections: () => <div>BusinessConnections mounted</div>,
     SourceScopeTabs: {
       Bindings: () => <div>BindingsTab mounted</div>,
       WorkspaceConnectors: () => <div>WorkspaceConnectorsTab mounted</div>,
@@ -279,7 +289,7 @@ describe('ConsoleView — mounted URL continuity (real router)', () => {
     expect(loc.hash === '#panel-x' || loc.hash === 'panel-x').toBe(true)
   })
 
-  it('invalid ?tab= falls back to the first tab (Access, #4954 V5), clears only tab, keeps unrelated search/hash, does not loop', async () => {
+  it('invalid ?tab= falls back to the first tab (Access), clears only tab, keeps unrelated search/hash, does not loop', async () => {
     const router = await mount([
       '/console?tab=not-a-tab&focus=svc_pool#panel-x',
     ])

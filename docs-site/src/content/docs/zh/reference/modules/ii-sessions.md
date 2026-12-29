@@ -13,9 +13,12 @@ description: >-
 estate，而模块 II 则在同一条观测流之上为每个会话维护一个**实时运行叠加层**——并且只展示
 该流如实承载的内容。
 
-Olivares AI <!-- release -->1.0.6<!-- /release --> 还会在 [提供商配置文件](/how-to/operate-provider-sessions/) 下把官方提供商
+Olivares AI <!-- release -->1.0.7<!-- /release --> 还会在 [提供商配置文件](/zh/how-to/operate-provider-sessions/) 下把官方提供商
 CLI **作为自有子进程启动**。该受管路径是同一模块。它不替代叠加层，也不合并两个
 宣布同一提供商会话 id 的主目录。
+
+<img class="light:sl-hidden" src="/overview/14-agents-lineage-dark.webp" alt="会话中的代理：主代理、它启动的子代理，以及所选代理的对话。">
+<img class="dark:sl-hidden" src="/overview/14-agents-lineage-light.webp" alt="会话中的代理：主代理、它启动的子代理，以及所选代理的对话。">
 
 ## 它是什么
 
@@ -82,7 +85,7 @@ home 是两行、两条时间线。用 `GET /v1/m/sessions/live/by-id/{live_ref}
 
 驱动程序在每个节点启动时注册。启动会话时，引擎先使用最新的已验证托管安装，
 再查找自身 `PATH` 中的 CLI。`OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`、`_CODEX_BIN`、
-`_GROK_BIN` 和 `_OPENCODE_BIN` 显式覆盖此查找过程（见 [配置](/reference/configuration/)）。
+`_GROK_BIN` 和 `_OPENCODE_BIN` 显式覆盖此查找过程（见 [配置](/zh/reference/configuration/)）。
 找不到可执行文件时，引擎会拒绝启动。配置文件认证、启动策略等其他就绪检查仍然适用。
 操作步骤：[运行提供商会话](/zh/how-to/operate-provider-sessions/)。
 

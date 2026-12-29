@@ -61,3 +61,32 @@ it('starts off and saves one instance-wide idle window with privileged mutation'
   )
   expect(input).toHaveValue(6)
 })
+
+it('says on the row that a value was not saved', async () => {
+  vi.spyOn(sessionIdleApi, 'get').mockResolvedValue({ idle_stop_minutes: 0 })
+  vi.spyOn(sessionIdleApi, 'save').mockRejectedValue(new Error('disk full'))
+  renderIntel(<SessionIdleSettings />)
+  const input = await screen.findByLabelText('Stop after minutes in idle')
+  expect(screen.queryByRole('alert')).toBeNull()
+  await userEvent.clear(input)
+  await userEvent.type(input, '30')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(await screen.findByText('Not saved. Try again.')).toHaveAttribute(
+    'role',
+    'alert',
+  )
+  expect(input).toHaveValue(30)
+})
+
+// Nothing here promises a wake the engine does not do: the row follows the engine's contract.
+it.each([true, false])(
+  'says a message wakes a session only where the engine does it: %s',
+  async (messageWakes) => {
+    vi.spyOn(sessionIdleApi, 'get').mockResolvedValue({ idle_stop_minutes: 30 })
+    renderIntel(<SessionIdleSettings messageWakes={messageWakes} />)
+    await screen.findByRole('switch', { name: 'Stop idle sessions' })
+    const row = screen.queryByText('Wake when someone writes')
+    if (messageWakes) expect(row).toBeVisible()
+    else expect(row).toBeNull()
+  },
+)

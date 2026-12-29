@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
 import type { RunActivityDTO, RunDTO } from '@/lib/api/sessions/types'
 import { gitpublishApi } from '@/features/gitpublish/api'
+import { http } from '@/lib/api/client'
 import { mergeSessions } from './provenance'
 import { agentPanel, decodeSessionAddress } from './session-address'
 import type { LiveDTO, TimelineDTO } from './types'
@@ -45,6 +46,7 @@ const ops = vi.hoisted(() => ({
   activityAgent: vi.fn(),
   changes: vi.fn(),
   gitStatus: vi.fn(),
+  resume: vi.fn(),
 }))
 vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/api/sessions/api')>()
@@ -304,6 +306,23 @@ describe('SessionNarrative — work told as work', () => {
     expect(status).toHaveTextContent(/resume/i)
   })
 
+  it('tells the person when the server could not continue the session after a restart', async () => {
+    renderNarrative({
+      runs: [
+        run({
+          state: 'failed',
+          reason:
+            'exit 1; the server restarted and could not continue this session by itself',
+        }),
+      ],
+    })
+    expect(
+      await screen.findByText(
+        /The server restarted and could not continue this session by itself\. Check its last step, then resume it\./,
+      ),
+    ).toBeVisible()
+  })
+
   const CUT =
     'a tool call was waiting for human approval: the request was cut and closed, not approved'
   const turn = (source: string) => ({
@@ -347,6 +366,125 @@ describe('SessionNarrative — work told as work', () => {
     expect(
       screen.queryByText(/A restart closed the approval request/),
     ).toBeNull()
+  })
+})
+
+describe('SessionNarrative — a session that sleeps, and one a restart cut', () => {
+  const cut = (over: Partial<RunDTO> = {}) =>
+    ({
+      ...run({
+        state: 'stopped',
+        reason: 'the engine stopped; resume the session to continue',
+        ...over,
+      }),
+      restart_cut_approval: true,
+    }) as RunDTO
+
+  it('says it sleeps in plain words, with Wake beside it', async () => {
+    const user = userEvent.setup()
+    ops.resume.mockResolvedValue({})
+    renderNarrative({
+      runs: [
+        {
+          ...run({ state: 'stopped', reason: 'hibernated_on_boot' }),
+          hibernated: true,
+        } as RunDTO,
+      ],
+    })
+    expect(
+      await screen.findByText(
+        'This session is asleep to free memory. The conversation is kept.',
+      ),
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/hibernat/i)
+    await user.click(screen.getByRole('button', { name: 'Wake' }))
+    expect(ops.resume).toHaveBeenCalledWith('run-1', undefined, {
+      tenant: 'tnt-demo',
+    })
+  })
+
+  it('says a wake that waits for an approval waits, and offers no second one', async () => {
+    renderNarrative({
+      runs: [
+        {
+          ...run({ state: 'stopped', resume_approval_ref: 'apr_wake' }),
+          hibernated: true,
+        } as RunDTO,
+      ],
+    })
+    expect(
+      await screen.findByText(/needs an approval to wake/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Wake' })).toBeNull()
+  })
+
+  it.each([
+    ['stopped', cut()],
+    ['running again', cut({ state: 'running', reason: 'resumed' })],
+  ])(
+    'goes on and asks again with one button for a session %s after a restart closed its request',
+    async (_what, session) => {
+      const user = userEvent.setup()
+      const post = vi.spyOn(http, 'post').mockResolvedValue({})
+      renderNarrative({ runs: [session] })
+      expect(
+        await screen.findByText(/A restart closed the approval request/),
+      ).toBeInTheDocument()
+      // One step for one stop: nothing beside it says Resume.
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+      await user.click(
+        screen.getByRole('button', { name: 'Continue and ask again' }),
+      )
+      expect(post).toHaveBeenCalledWith(
+        '/v1/m/sessions/runs/run-1/resume',
+        { continue_cut_approval: true },
+        { tenant: 'tnt-demo' },
+      )
+      post.mockRestore()
+    },
+  )
+
+  it('offers it to nobody who may not go on with the session', async () => {
+    renderNarrative({
+      runs: [cut()],
+      grants: {
+        liveRead: true,
+        runRead: true,
+        runWrite: false,
+        runAdmin: false,
+      },
+    })
+    expect(
+      await screen.findByText(/A restart closed the approval request/),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Continue and ask again' }),
+    ).toBeNull()
+  })
+})
+
+describe('SessionNarrative — a session another one started', () => {
+  it('says the way back to the session that asked for it, over its conversation', async () => {
+    const asked = run({
+      run_ref: 'run-asked',
+      parent_run_ref: 'run-parent',
+      provider_driver: 'codex',
+    } as Partial<RunDTO>)
+    renderNarrative({ runs: [asked] })
+    const path = await screen.findByTestId('conversation-path')
+    // The list does not hold the parent here, so the end of its reference names it.
+    expect(within(path).getByRole('link', { name: /parent$/ })).toHaveAttribute(
+      'href',
+      '/sessions?session=run%3Arun-parent',
+    )
+    expect(path.querySelector('[aria-current="page"]')).toHaveTextContent(/\S/)
+    expect(within(path).queryByTestId('agent-back')).toBeNull()
+  })
+
+  it('draws no path over a session a person started', async () => {
+    renderNarrative()
+    await screen.findByTestId('narrative-menu')
+    expect(screen.queryByTestId('conversation-path')).toBeNull()
   })
 })
 
@@ -854,7 +992,7 @@ describe('SessionContextPane — the session and its agents come first', () => {
     ).toBeInTheDocument()
   })
 
-  it('reads its tabs in the order a person reviews the work, Changes beside the agents', async () => {
+  it('opens on what the session changed, its tabs in the order a person reviews the work', async () => {
     const user = userEvent.setup()
     ops.activity.mockResolvedValue(realActivity)
     ops.changes.mockResolvedValue({
@@ -871,8 +1009,10 @@ describe('SessionContextPane — the session and its agents come first', () => {
       />,
     )
     const changes = await screen.findByRole('radio', { name: 'Changes 2' })
-    const agents = screen.getByRole('radio', { name: 'Agents 3, 1 working' })
-    await waitFor(() => expect(agents).toBeChecked())
+    const agents = await screen.findByRole('radio', {
+      name: 'Agents 3, 1 working',
+    })
+    await waitFor(() => expect(changes).toBeChecked())
     expect(
       within(screen.getByRole('radiogroup', { name: 'Panels' }))
         .getAllByRole('radio')
@@ -886,7 +1026,9 @@ describe('SessionContextPane — the session and its agents come first', () => {
       'Details',
     ])
     // And the arrow keys follow that order.
-    agents.focus()
+    changes.focus()
+    await user.keyboard('{ArrowLeft}')
+    expect(agents).toBeChecked()
     await user.keyboard('{ArrowRight}')
     expect(changes).toBeChecked()
     expect(await screen.findByText('a.txt')).toBeInTheDocument()
@@ -1002,6 +1144,42 @@ describe('SessionContextPane — the session and its agents come first', () => {
     expect(
       await screen.findByRole('treeitem', { name: /^Write beta to b\.txt/ }),
     ).toHaveAttribute('aria-selected', 'true')
+  })
+
+  // The thread shows an agent's page while the pane shows another tab: the Agents tab comes
+  // back to that agent, and Back to the session leaves its page.
+  it('comes back to the agent whose page is open from another tab', async () => {
+    const user = userEvent.setup()
+    ops.activity.mockResolvedValue(realActivity)
+    ops.activityAgent.mockResolvedValue({
+      agent_id: 'adcb61667065d3496',
+      turns: [],
+    })
+    const beta = 'toolu_01JZpXJf9zTAJfcn6KepRbGH'
+    const onPanel = vi.fn()
+    const onAgent = vi.fn()
+    const pane = (panel: string) => (
+      <SessionContextPane
+        resolution={resolution({ runs: [run({ provider_driver: 'claude' })] })}
+        panel={panel}
+        onPanel={onPanel}
+        agent={beta}
+        onAgent={onAgent}
+      />
+    )
+    const view = renderIntel(pane('activity'))
+    await user.click(
+      await screen.findByRole('radio', { name: 'Agents 3, 1 working' }),
+    )
+    expect(onPanel).toHaveBeenLastCalledWith(agentPanel(beta))
+    view.rerender(pane(agentPanel(beta)))
+    await user.click(
+      within(await screen.findByTestId('lineage-card')).getByRole('button', {
+        name: 'Back to the session',
+      }),
+    )
+    expect(onAgent).toHaveBeenLastCalledWith(undefined)
+    expect(onPanel).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the tab a person chose, Context included', async () => {

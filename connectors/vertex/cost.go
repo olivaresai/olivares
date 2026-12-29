@@ -54,7 +54,7 @@ type costExportRow struct {
 // non-zero row. It is a batch read: one GET, then drain.
 func (s *Source) gatherCost(ctx context.Context, sink sdk.Sink, at time.Time) error {
 	var resp costExportResponse
-	if err := s.getURL(ctx, s.cfg.costExportURL, &resp); err != nil {
+	if err := s.getExport(ctx, &resp); err != nil {
 		return err
 	}
 	for _, r := range resp.Rows {

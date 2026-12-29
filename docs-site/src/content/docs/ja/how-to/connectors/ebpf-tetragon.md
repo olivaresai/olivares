@@ -18,7 +18,7 @@ sidebar:
 - **これ自体は eBPF プログラムをロードしない。** [Tetragon](https://tetragon.io) が
   カーネルのキャプチャを行い、`CAP_BPF` + `CAP_PERFMON` を保持する独立したハードンされた
   サービスとしてデプロイされる。コネクタは Tetragon の JSON イベントエクスポート
-  （共有ファイル/FIFO、モード `0600`、または stdin）の **ケイパビリティを持たない read-only の
+  （共有ファイル、FIFO、または stdin）の **ケイパビリティを持たない read-only の
   コンシューマー** である。
 - **TLS のボディやペイロードに対しては盲目である。** アクセスの関係性を観測する —
   決して内容ではない。
@@ -59,7 +59,52 @@ Tetragon はその JSON エクスポートを共有ボリューム
 同じ分割である。完全なアーキテクチャとハードニングのノートは
 `connectors/ebpf/deploy/README.md` にある。
 
+Tetragon はログをモード `0600` で作成し、2 つの例はどちらもコネクタを別のユーザーで実行する。
+Tetragon のオプションに `--export-file-perm=640` を追加する。Kubernetes では、Pod の
+`securityContext` に `fsGroup: 65532` を設定する。Compose では、ボリュームのフォルダのグループを
+65532、モードを `2750` にする。これでログも同じグループになる。
+
+### Olivares AI のパッケージを入れたホストの場合
+
+この場合は、サーバー自身がユーザー `olivares` としてログを読む。ログ専用のフォルダを用意する。
+`/run/olivares`（`/var/run/olivares` と同じフォルダ）は使わない。サーバーが停止するたびに systemd が
+削除するためである。`/var/lib/olivares` も使わない。そこでファイルを開くのはサーバーだけにする。
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+`connectors/ebpf/deploy/` にある 2 つの TracingPolicy を `/etc/tetragon/tetragon.tp.d/` にコピーする。
+
+SELinux が enforcing の場合は、サーバーが読めるラベルをフォルダに付ける。`semanage` は
+パッケージ `policycoreutils-python-utils` に含まれる。
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+コマンドがラベルを表示した場合、そのフォルダは別のサービスまたはシステムのもので、何も変更されない。
+その場合は別のフォルダを使う。
+
+Tetragon を再起動し、ログができるのを待つ。Tetragon は起動時ではなく、最初のイベントで
+ログを作成する。ユーザー `olivares` が読めることを確認してから、サーバーを再起動する。
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+これで確認できるのはファイルの権限であり、SELinux ではない。`head` はサーバーのドメインでは
+実行されない。
+
 ## 2. ソースを宣言する
+
+これはパッケージを入れたホストでのパスである。Kubernetes と Compose の例では、代わりに
+`/var/run/olivares/tetragon.log` と書く。
 
 ```json
 {
@@ -68,7 +113,7 @@ Tetragon はその JSON エクスポートを共有ボリューム
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -91,11 +136,11 @@ Tetragon はその JSON エクスポートを共有ボリューム
 ## 3. コンソールで見えるもの
 
 カーネルのエッジはランタイム identity に帰属して access map (Olivares AI Engineer) に加わり、常に `approximate` と
-マークされる。検出器の出力は finding として **Security** に着地する — カーネルが依然として
+マークされる。検出器の出力は finding として **セキュリティ** に着地する — カーネルが依然として
 活動を見ている一方で発信を止めるセッションこそ、このソースが存在する理由である：
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="estate の探索的ソースからの finding を一覧表示する Security ビュー。" />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="estate の探索的ソースからの finding を一覧表示する Security ビュー。" />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。" />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。" />
 
 ## 限界
 

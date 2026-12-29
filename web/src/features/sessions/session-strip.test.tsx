@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE STRIP AT THE TOP OF THE LIST: "2 need you · 5 working · $14 today", each part a link.
+// THE STRIP AT THE TOP OF THE LIST: "2 need you", "5 working", "$14 today", each part a link.
 import {
   createMemoryHistory,
   createRootRoute,
@@ -53,19 +53,27 @@ async function renderStrip(over: Partial<Props> = {}, at = '/sessions') {
 }
 
 describe('SessionStrip', () => {
-  it('reads "2 need you · 5 working · $14.00 today" as a named, polite nav of links', async () => {
+  it('says who needs you, what works and what today cost, as a named, polite nav of links', async () => {
     await renderStrip()
     const nav = await screen.findByRole('navigation', {
       name: 'Sessions at a glance',
     })
     expect(nav).toHaveAttribute('aria-live', 'polite')
-    expect(nav).toHaveTextContent('2 need you · 5 working · $14.00 today')
     const links = screen.getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual([
       '2 need you',
       '5 working',
       '$14.00 today',
     ])
+    // Side by side as filters, with no separators between them.
+    expect(nav).not.toHaveTextContent('·')
+  })
+
+  it('reads as one line of links on another page, with its separators', async () => {
+    await renderStrip({ listPath: '/sessions' })
+    expect(await screen.findByRole('navigation')).toHaveTextContent(
+      '2 need you · 5 working · $14.00 today',
+    )
   })
 
   it('filters the list by need you and running, and a second press clears it', async () => {
@@ -117,7 +125,6 @@ describe('SessionStrip', () => {
   it('tells a person who may not open Usage no cost, and keeps the other parts', async () => {
     await renderStrip({ usagePath: null })
     const nav = await screen.findByRole('navigation')
-    expect(nav).toHaveTextContent(/^2 need you · 5 working$/)
     expect(nav).not.toHaveTextContent('$')
     const links = screen.getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual(['2 need you', '5 working'])

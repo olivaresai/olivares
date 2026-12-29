@@ -12,6 +12,7 @@ import {
   KeyRound,
   Mic,
   Package,
+  Palette,
   Play,
   Server,
   Shield,
@@ -20,23 +21,35 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { EDITION_SLOTS, type EditionSlots } from '@/features/edition-slots'
+import { CONSOLE_ENTRIES } from '@/features/module-spec.gen'
 import {
   fold,
   viewById,
+  type GatedSection,
   type NavSearchEntry,
   type ViewGate,
 } from '@/features/navigation/model'
+import { KEYBINDINGS } from '@/lib/keybindings/table'
+
+/** The groups of the Settings list (CONCEPT §4.11): what is the person's own and changes every
+ * day, what this installation is, and the plumbing only a system administrator runs. */
+export const SETTINGS_GROUPS = ['you', 'installation', 'admin'] as const
 
 export interface SettingsSection {
   id: string
   icon: LucideIcon
   adminOnly: boolean
+  group: (typeof SETTINGS_GROUPS)[number]
+  /** The names of the settings it holds, as i18n keys: a search finds the section by them. Only
+   * names every person offered the section can read there. */
+  names?: readonly string[]
   /** The console page this section hosts (a registry id): Settings shows that page's own
    * element inside itself, and offers the section only where the page opens. */
   view?: string
-  /** The one permission the section needs, asked as a part of the Overview (the page every
-   * person opens) so the production gate answers it, a switched-off module included. */
-  requires?: string
+  /** What opens the section, any one of them, each asked as a part of the Overview (the page
+   * every person opens) so the production gate answers it, a switched-off module included.
+   * Each is written whole: scripts/check-console-perms.mjs reads the permission there. */
+  requires?: readonly GatedSection[]
   /** A console page (a registry id) whose sessions this section shows: offered only where
    * that page opens, without hosting it. */
   gate?: string
@@ -47,37 +60,193 @@ export interface SettingsSection {
 
 /** Sections actually offered by Settings; the palette uses the same labels and gate. */
 export const SETTINGS_SECTIONS = [
-  // In the order of the three groups of the concept (§4.11), which the Settings list
-  // draws (components/layout/settings-section-navigation.tsx) and the palette follows.
-  // The person's own:
-  { id: 'general', icon: SlidersHorizontal, adminOnly: false },
-  // A person's own provider accounts: whoever may make one, a member
-  // included, and nobody else.
+  // The person's own, first: what is changed every day.
+  { id: 'general', icon: SlidersHorizontal, adminOnly: false, group: 'you' },
+  // A person's own provider accounts and vendor keys: whoever may keep either, a member
+  // included, and nobody else. One confined to a department keeps keys and no account.
   {
     id: 'accounts',
     icon: UserRound,
     adminOnly: false,
-    requires: 'sessions:own-account:write',
+    group: 'you',
+    requires: [
+      { requires: 'sessions:own-account:write' },
+      { requires: 'sessions:own-vendor-key:write' },
+    ],
   },
-  { id: 'newSessions', icon: Play, adminOnly: false },
-  { id: 'notifications', icon: Bell, adminOnly: false },
-  { id: 'keyboard', icon: Keyboard, adminOnly: false },
-  { id: 'dictation', icon: Mic, adminOnly: false, slot: 'dictation' },
-  { id: 'permissions', icon: Shield, adminOnly: false },
+  {
+    id: 'newSessions',
+    icon: Play,
+    adminOnly: false,
+    group: 'you',
+    names: [
+      'settings:newSessions.tool',
+      'settings:newSessions.account',
+      'settings:newSessions.model',
+      'settings:newSessions.effort',
+      'settings:newSessions.folder',
+      'settings:newSessions.permission',
+      'settings:newSessions.worktree',
+    ],
+  },
+  {
+    id: 'notifications',
+    icon: Bell,
+    adminOnly: false,
+    group: 'you',
+    names: [
+      'settings:notificationEvents.needsYou',
+      'settings:notificationEvents.finished',
+      'settings:notificationEvents.failed',
+      'settings:notificationEvents.email',
+      'settings:quietHours.title',
+      'settings:quietHours.timeZone',
+    ],
+  },
+  {
+    id: 'keyboard',
+    icon: Keyboard,
+    adminOnly: false,
+    group: 'you',
+    names: [
+      ...new Set(KEYBINDINGS.map((r) => `common:keys.command.${r.command}`)),
+    ],
+  },
+  {
+    id: 'dictation',
+    icon: Mic,
+    adminOnly: false,
+    group: 'you',
+    slot: 'dictation',
+  },
+  {
+    id: 'permissions',
+    icon: Shield,
+    adminOnly: false,
+    group: 'you',
+    names: ['settings:permissions.chooseLabel', 'settings:permissions.caption'],
+  },
   // Archived sessions: list, restore, delete (T3 Settings › Archive).
-  { id: 'archive', icon: Archive, adminOnly: false, gate: 'sessions' },
+  {
+    id: 'archive',
+    icon: Archive,
+    adminOnly: false,
+    group: 'you',
+    gate: 'sessions',
+  },
   // This installation. Edition and the license (the License place until 0.7):
-  { id: 'edition', icon: Package, adminOnly: false },
-  { id: 'setup', icon: Play, adminOnly: false, view: 'onboarding' },
+  {
+    id: 'edition',
+    icon: Package,
+    adminOnly: false,
+    group: 'installation',
+    names: ['console:license.title'],
+  },
+  {
+    id: 'setup',
+    icon: Play,
+    adminOnly: false,
+    group: 'installation',
+    view: 'onboarding',
+  },
   // The module switches: a system administrator turns modules on and off here (ARCH C1).
-  { id: 'modules', icon: Blocks, adminOnly: true },
-  { id: 'signIn', icon: Shield, adminOnly: false },
-  { id: 'about', icon: Info, adminOnly: false },
+  {
+    id: 'modules',
+    icon: Blocks,
+    adminOnly: true,
+    group: 'installation',
+    names: Object.keys(CONSOLE_ENTRIES).map(
+      (id) => `settings:modules.names.${id}`,
+    ),
+  },
+  {
+    id: 'signIn',
+    icon: Shield,
+    adminOnly: false,
+    group: 'installation',
+    names: [
+      'settings:signIn.password',
+      'settings:signIn.ssoName',
+      'settings:signIn.passkeys',
+      'settings:signIn.oneTimeCodes',
+      'settings:signIn.session',
+      'identity:stepUpPolicy.title',
+    ],
+  },
+  {
+    id: 'about',
+    icon: Info,
+    adminOnly: false,
+    group: 'installation',
+    names: [
+      'settings:about.version',
+      'settings:about.engine',
+      'settings:about.displayName',
+      'settings:about.email',
+      'settings:about.role',
+      'settings:about.memberships',
+      'settings:about.actor',
+      'settings:about.thirdParty',
+    ],
+  },
   // The plumbing only a system administrator runs:
-  { id: 'serverAddress', icon: Globe, adminOnly: true },
-  { id: 'sessionIdle', icon: Server, adminOnly: true },
-  { id: 'tracing', icon: Server, adminOnly: true },
-  { id: 'signing', icon: KeyRound, adminOnly: true, slot: 'ReportSigning' },
+  {
+    id: 'serverAddress',
+    icon: Globe,
+    adminOnly: true,
+    group: 'admin',
+    names: [
+      'serverTrust:address.label',
+      'serverTrust:port.title',
+      'serverTrust:certificate.title',
+      'serverTrust:acme.title',
+    ],
+  },
+  {
+    id: 'sessionIdle',
+    icon: Server,
+    adminOnly: true,
+    group: 'admin',
+    names: ['settings:sessionIdle.stop', 'settings:sessionIdle.minutes'],
+  },
+  {
+    id: 'tracing',
+    icon: Server,
+    adminOnly: true,
+    group: 'admin',
+    names: [
+      'settings:tracing.enabled',
+      'settings:tracing.endpoint',
+      'settings:tracing.protocol',
+      'settings:tracing.sampleRatio',
+      'settings:tracing.serviceName',
+      'settings:tracing.insecure',
+      'settings:tracing.compat',
+    ],
+  },
+  {
+    id: 'signing',
+    icon: KeyRound,
+    adminOnly: true,
+    group: 'admin',
+    slot: 'ReportSigning',
+    names: [
+      'settings:signing.source.label',
+      'settings:signing.keyId',
+      'settings:signing.publicKey',
+    ],
+  },
+  {
+    id: 'consoleAppearance',
+    icon: Palette,
+    adminOnly: true,
+    group: 'admin',
+    slot: 'consoleAppearance',
+    // The words of its settings come with the section itself.
+    get names() {
+      return EDITION_SLOTS.consoleAppearance?.names
+    },
+  },
 ] as const satisfies readonly SettingsSection[]
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
 
@@ -103,10 +272,36 @@ export function settingsSections(
     if (s.slot && !EDITION_SLOTS[s.slot]) return false
     if (s.requires) {
       const overview = viewById('home')
-      return !!overview && navigable(overview, { requires: s.requires })
+      return !!overview && s.requires.some((part) => navigable(overview, part))
     }
     const view = s.view ? viewById(s.view) : undefined
     return !s.view || (view !== undefined && navigable(view))
+  })
+}
+
+/**
+ * The offered sections a search finds, each with the settings in it whose name matched. A section
+ * answers to its own name, to the ones it had before (settings:aliases.<id>) and to the names of
+ * its settings, in this language and in English, without accents.
+ */
+export function findSections(
+  t: TFunction,
+  offered: readonly SettingsSection[],
+  query: string,
+): { section: SettingsSection; settings: string[] }[] {
+  const q = fold(query.trim())
+  if (!q) return []
+  const says = (key: string) =>
+    [t(key, { defaultValue: '' }), t(key, { defaultValue: '', lng: 'en' })]
+      .map(fold)
+      .some((name) => name.includes(q))
+  return offered.flatMap((section) => {
+    const settings = (section.names ?? []).filter(says).map((key) => t(key))
+    return settings.length > 0 ||
+      says(`settings:nav.${section.id}`) ||
+      says(`settings:aliases.${section.id}`)
+      ? [{ section, settings }]
+      : []
   })
 }
 

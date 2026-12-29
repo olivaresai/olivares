@@ -510,8 +510,8 @@ test('first use: setup, choose model and folder, work, change model, stop', asyn
     })
     .click()
   await page.getByRole('option', { name: /^Claude Opus 5\.5/ }).click()
-  // A running session keeps its model; a changed choice offers a new session.
-  await expect(page.getByText(/This session keeps/)).toBeVisible()
+  // The panel says what the change does to the running session, and still offers a new one.
+  await expect(page.getByTestId('composer-switch-says')).toBeVisible()
   await expect(page.getByTestId('composer-new-with-choice')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.locator('[data-slot="sidebar"] a[data-place="sessions"]').click()
@@ -521,17 +521,23 @@ test('first use: setup, choose model and folder, work, change model, stop', asyn
     .filter({ hasText: 'Read hello.txt' })
   await expect(listed).toBeVisible()
   await listed.click()
-  await page.getByRole('button', { name: 'End session', exact: true }).click()
-  await page
-    .getByRole('dialog', { name: 'End this session?', exact: true })
+  await page.getByTestId('narrative-menu').click()
+  await page.getByRole('menuitem', { name: 'End session', exact: true }).click()
+  const ending = page.getByRole('dialog', {
+    name: 'End this session?',
+    exact: true,
+  })
+  await ending
     .getByRole('button', { name: 'End the session', exact: true })
     .click()
   // The engine answers End session only once the tool has exited, and it waits up to
   // 2 x 5 s (waitDelay) for that: 10 s at most on an idle host. On a loaded runner every
   // request takes 1 to 2 s and the answer was still missing after 20 s (run 43294621284, jobs
   // 1 and 3: the stop request never answered), so this wait is 60 s, six times those 10 s.
+  await expect(ending).toBeHidden({ timeout: 60_000 })
+  await page.getByTestId('narrative-menu').click()
   await expect(
-    page.getByRole('button', { name: 'Resume', exact: true }),
+    page.getByRole('menuitem', { name: 'Resume', exact: true }),
   ).toBeVisible({ timeout: 60_000 })
   console.log('First-use journey reached Stop/Resume.')
 })

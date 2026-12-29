@@ -374,7 +374,8 @@ describe('NotificationBell', () => {
       const title = screen.getByText(labelOf(event))
       const row = title.closest('.border-b') as HTMLElement
       // The dot, then the title and its time on one line, then one line under it.
-      expect(row.querySelector('.rounded-full')).toHaveClass('bg-accent-strong')
+      // Unread is not a call to act: its dot is the text's ink, never orange nor amber.
+      expect(row.querySelector('.rounded-full')).toHaveClass('text-text')
       const line = within(row).getByText(places[event.action]!)
       expect(line).not.toBe(title)
       expect(title.contains(line)).toBe(false)
@@ -741,8 +742,13 @@ describe('NotificationBell', () => {
     const bell = await screen.findByRole('button', {
       name: 'Recent activity, Needs you',
     })
-    // Direction A2 draws the dot in the accent tone, not the warning tone.
-    expect(bell.querySelector('.rounded-full')).toHaveClass('bg-accent-strong')
+    // Amber says a person is waited for; orange is the one button of the page.
+    const dot = bell.querySelector('.rounded-full')!
+    expect(dot).toHaveClass('text-warn')
+    // It is placed on the bell itself, whatever the size of the button around it.
+    expect(dot.parentElement).toHaveClass('relative')
+    expect(dot.parentElement!.querySelector('svg')).not.toBeNull()
+    expect(dot.parentElement).not.toBe(bell)
   })
 
   it('links "view all" to the audit ledger', async () => {

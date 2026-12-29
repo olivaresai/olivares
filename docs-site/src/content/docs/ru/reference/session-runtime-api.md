@@ -38,7 +38,7 @@ Codex или Grok Build. Сессии и терминалы — один мод�
 
 | Право | Маршруты |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -69,6 +69,7 @@ Viewer может перечислять сессии и закреплять и
 | `GET` | `/push/key` | Ключ сервера приложения, с которым браузер подписывается (`PushManager.subscribe`); отвечает 200 `{public_key}`. 503, когда у этого движка нет Web Push |
 | `POST` | `/push/subscriptions` | Регистрирует браузер вызывающего для Web Push: `{endpoint, keys: {p256dh, auth}}`, форма `PushSubscription` браузера. Отвечает 200 `{id}`, шестнадцатеричный SHA-256 от endpoint; тот же браузер, регистрирующийся снова, обновляет свои ключи. Endpoint должен быть `https` на порту 443 и именем, а не адресом (иначе 400). Он принадлежит самому вызывающему, как закрепление: сессия этого человека, которая запрашивает одобрение или завершается не по его собственной остановке, отправляется ему как push, зашифрованный для браузера (RFC 8291) и подписанный VAPID-ключом движка (RFC 8292). Человек хранит не более 10 браузеров: самый старый уходит, когда регистрируется 11-й. Push-сервис, который больше не знает браузер (404 или 410), удаляет его |
 | `DELETE` | `/push/subscriptions/{id}` | Удаляет один из собственных браузеров вызывающего по `id`, который вернула регистрация. Идемпотентно: отвечает 204, был ли браузер зарегистрирован, уже исчез или принадлежит кому-то другому |
+| `GET` | `/email` | Куда уходят письма о сессиях вызывающего: 200 `{address}` — адрес его собственной учётной записи (пусто, если у неё нет адреса). О его сессии, которая просит одобрения или завершается, письмо приходит туда по каждому событию, включённому им в столбце «Почта» в Настройки › Уведомления (по умолчанию выключено), но никогда в его тихие часы, через почтовый канал, которым развёртывание рассылает приглашения (`OLIVARES_INVITE_MAIL_DESTINATION`, без привязки к арендатору, вместе с `--public-url`). 503, если у этого сервера нет почтовых настроек. О самом канале ничего не сообщается |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Откладывает сессию для вызывающего до момента или снимает отложение. `POST` принимает `{until}`, время RFC 3339 в будущем (иначе 400); второй `POST` переносит его. Отложение принадлежит вызывающему, как и закрепление: консоль убирает сессию из списка этого человека до `until`, списки других людей не меняются. Оба запроса отвечают 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` и `GET /runs/{ref}` несут `snoozed_until` вызывающего только пока действует отложение. Освобождение или удаление сессии снимает все отложения на ней. Освобождённая сессия отвечает 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Отмечает сессию как готовую для вызывающего или снимает отметку. Консоль помещает готовую сессию в «Ранее» в списке этого человека. Оба вызова идемпотентны и отвечают 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` и `GET /runs/{ref}` несут `done` вызывающего. Освобождение или удаление сессии снимает все отметки на ней. Освобождённая сессия отвечает 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Отмечает сессию как непрочитанную для вызывающего (`POST`) или прочитанную (`DELETE`). Состояние прочтения принадлежит самому вызывающему, как закрепление: сессия непрочитана, если после момента, когда вызывающий видел её в последний раз, она что-то сделала. Консоль отправляет `DELETE` при открытии сессии; `POST` показывает сессию непрочитанной независимо от того, что она делала. Оба вызова идемпотентны и отвечают 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` и `GET /runs/{ref}` несут `unread` вызывающего. Сессия, которую никто не открывал и не отмечал, не имеет точки отсчёта и считается прочитанной. Освобождение или удаление сессии снимает все отметки на ней. Освобождённая сессия отвечает 409 |
@@ -266,7 +267,7 @@ worktree на месте. Событие журнала `cleaned` сообщае
 
 В CLI это `olivares agent workspace add`, `ls`, `rename` и `rm-workspace`. В gRPC —
 `ListFolders`, `RegisterFolder`, `RenameFolder` и `RemoveFolder` из
-`olivares.api.v1.ControlPlane` ([справочник gRPC](/reference/grpc/)): каждый вызов
+`olivares.api.v1.ControlPlane` ([справочник gRPC](/ru/reference/grpc/)): каждый вызов
 обслуживается в движке своим REST-двойником, с теми же отказами, статусом и записью.
 
 ### Перенос папок, которыми уже пользовались ваши инструменты
@@ -506,9 +507,9 @@ container или sandbox. Хост с podman или Docker добавляет к
 
 ## Связанное
 
-- [Эксплуатация сессии поставщика](/how-to/operate-provider-sessions/)
-- [Модуль II — живая эксплуатация](/reference/modules/ii-sessions/)
-- [Подключить Claude Code](/how-to/connect-claude-code/)
+- [Эксплуатация сессии поставщика](/ru/how-to/operate-provider-sessions/)
+- [Модуль II — живая эксплуатация](/ru/reference/modules/ii-sessions/)
+- [Подключить Claude Code](/ru/how-to/connect-claude-code/)
 - [Бета OpenAPI](/reference/api-beta/)
 
 ## Помощь ИИ в коммитах Git

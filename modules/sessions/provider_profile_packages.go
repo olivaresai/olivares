@@ -329,9 +329,9 @@ func decodeProfilePackages(rec model.Record) (programs []string, registries []Se
 }
 
 // errUnreadablePackages refuses a launch whose profile's stored programs,
-// registries or egress hosts cannot be read.
+// registries, egress hosts or devices cannot be read.
 var errUnreadablePackages = &runErr{http.StatusConflict,
-	"the provider profile's programs, package registries or egress hosts cannot be read; declare them again with agent profile update"}
+	"the provider profile's programs, package registries, egress hosts or devices cannot be read; declare them again with agent profile update"}
 
 // validateRegistryEnvAllow refuses a launch that forwards npm's own settings
 // beside the profile's registries.

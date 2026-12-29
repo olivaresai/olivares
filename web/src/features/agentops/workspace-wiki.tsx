@@ -96,6 +96,9 @@ function WikiContents({
   const headingId = useId()
   const articleRef = useRef<HTMLElement>(null)
   const uploadInput = useRef<HTMLInputElement>(null)
+  // Where each confirmed upload was written: the same request sent again after its step-up
+  // names that file instead of writing a second copy.
+  const uploaded = useRef(new WeakMap<File, string>())
   const [page, setPage] = useState('index.md')
   const [mode, setMode] = useState<'ingest' | 'query' | null>(null)
   const [question, setQuestion] = useState('')
@@ -192,7 +195,8 @@ function WikiContents({
     WikiAction & { tenant: string | null },
     string | null
   >({
-    stepUpAction: 'folders',
+    // The step-up comes from the session: one that is given secrets asks for it.
+    stepUpAction: 'sessions',
     mutationKey: scope,
     mutationFn: async (input, authority) => {
       const guard = () => {
@@ -227,8 +231,9 @@ function WikiContents({
         await agentOpsApi.initWiki(ref, options)
         return null
       }
-      let argument = input.argument
-      if (input.upload) {
+      const written = input.upload && uploaded.current.get(input.upload)
+      let argument = written ?? input.argument
+      if (input.upload && !written) {
         if (
           input.upload.size >
           Math.min(
@@ -243,6 +248,7 @@ function WikiContents({
           'source'
         argument = `raw/${crypto.randomUUID()}-${name}`
         await agentOpsApi.writeFile(ref, argument, input.upload, options)
+        uploaded.current.set(input.upload, argument)
         guard()
         setSource(argument)
         setRawDir('raw')

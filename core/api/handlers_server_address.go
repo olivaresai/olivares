@@ -393,10 +393,30 @@ func (s *Server) serverCA(w http.ResponseWriter, r *http.Request, mc ModuleConte
 // own (--tls-cert and --tls-key): there is no local CA to replace.
 var ErrCAReplaceUnavailable = errors.New("api: the served certificate is not the engine's own")
 
+// caReplaceRequest is what a caller may ask of POST /v1/server/ca/replace.
+type caReplaceRequest struct {
+	// NewAuthority asks for a new authority with a new key, and a new key of the server, also when
+	// the one in use is limited to this server's names: an administrator thinks that a key was read.
+	NewAuthority bool   `json:"new_authority"`
+	Reason       string `json:"reason"`
+}
+
+// readCAReplaceRequest reads the body. The route had none and ignored what it was sent, so a body
+// that does not ask for a new authority explicitly, or that cannot be read, asks for nothing more.
+func readCAReplaceRequest(w http.ResponseWriter, r *http.Request) caReplaceRequest {
+	var ask caReplaceRequest
+	if r.Body == nil || DecodeRequestBody(w, r, &ask, RequestBodySpec{MaxBytes: 8 << 10, AllowUnknownFields: true}) != nil {
+		return caReplaceRequest{}
+	}
+	ask.Reason = strings.TrimSpace(ask.Reason)
+	return ask
+}
+
 // handleServerCAReplace retires the server's own authority when it is one from before the limit
 // to this server's names, so the next start (this route asks for it) makes a limited one. Every
 // device must trust the server again, so it never happens on its own: only an administrator past
-// the step-up asks. It is audited.
+// the step-up asks. It is audited. An authority that is limited already is replaced only for a body
+// that asks for a new one (caReplaceRequest).
 func (s *Server) handleServerCAReplace(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if !s.requireStepUp(w, r, mc.Principal) {
 		return
@@ -405,10 +425,15 @@ func (s *Server) handleServerCAReplace(w http.ResponseWriter, r *http.Request, m
 		writeAPIError(w, http.StatusNotFound, "no_local_ca", "This server does not serve a certificate from its own authority: there is nothing to replace.")
 		return
 	}
+	ask := readCAReplaceRequest(w, r)
+	if ask.NewAuthority && ask.Reason == "" {
+		writeAPIError(w, http.StatusBadRequest, "bad_request", "new_authority needs a reason: the audit record keeps it.")
+		return
+	}
 	if names, limited, ok := s.caScope(); !ok {
 		writeAPIError(w, http.StatusNotFound, "no_local_ca", "This server does not serve a certificate from its own authority: there is nothing to replace.")
 		return
-	} else if limited && s.caCoversDeclaredHost(names) && len(s.caUncoveredNames()) == 0 {
+	} else if !ask.NewAuthority && limited && s.caCoversDeclaredHost(names) && len(s.caUncoveredNames()) == 0 {
 		writeAPIError(w, http.StatusConflict, "ca_already_limited", "This server's authority is already limited to this server's name: there is nothing to replace.")
 		return
 	}
@@ -420,11 +445,15 @@ func (s *Server) handleServerCAReplace(w http.ResponseWriter, r *http.Request, m
 	if s.localCA != nil {
 		_, oldFingerprint, _ = s.localCA()
 	}
-	if err := s.auditServerCA(r, mc, "server.ca.replace.requested", map[string]any{"old_ca_sha256": oldFingerprint}); err != nil {
+	meta := map[string]any{"old_ca_sha256": oldFingerprint}
+	if ask.NewAuthority {
+		meta["new_server_key"], meta["reason"] = true, ask.Reason
+	}
+	if err := s.auditServerCA(r, mc, "server.ca.replace.requested", meta); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	if err := s.replaceCA(); errors.Is(err, secure.ErrNoLocalTLSPair) {
+	if err := s.replaceCA(ask.NewAuthority); errors.Is(err, secure.ErrNoLocalTLSPair) {
 		// A company certificate was put in place after the check above: nothing was retired.
 		writeAPIError(w, http.StatusNotFound, "no_local_ca", "This server does not serve a certificate from its own authority: there is nothing to replace.")
 		return
@@ -435,7 +464,7 @@ func (s *Server) handleServerCAReplace(w http.ResponseWriter, r *http.Request, m
 		s.writeError(w, r, err)
 		return
 	}
-	if err := s.auditServerCA(r, mc, "server.ca.replaced", map[string]any{"old_ca_sha256": oldFingerprint}); err != nil {
+	if err := s.auditServerCA(r, mc, "server.ca.replaced", meta); err != nil {
 		// The authority is retired already: say so in the log, and let the restart finish the work.
 		s.log.Error("server.ca.replaced could not be recorded after the authority was retired", "err", err)
 	}
@@ -537,8 +566,9 @@ func (s *Server) SetLocalCAScope(scope func() (names []string, limited bool, ok 
 // authority after an address change (serve sets it with SetLocalCA).
 func (s *Server) SetLocalCARotation(rotation func() (time.Time, bool)) { s.caRotation = rotation }
 
-// SetLocalCAReplacer sets the action behind POST /v1/server/ca/replace.
-func (s *Server) SetLocalCAReplacer(replace func() error) { s.replaceCA = replace }
+// SetLocalCAReplacer sets the action behind POST /v1/server/ca/replace. withServerKey asks for a
+// new key of the server too.
+func (s *Server) SetLocalCAReplacer(replace func(withServerKey bool) error) { s.replaceCA = replace }
 
 // SetLocalCAAddressCover sets the action that makes a new authority for a saved server address the
 // server's own authority does not cover (core/secure CoverHostWithNewLocalCA): replaced is false when

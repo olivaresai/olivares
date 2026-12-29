@@ -33,9 +33,17 @@ Olivares AI では 12 種類の AI ツールが動きます。どれも開発元
 
 Claude Code と Codex は、それぞれ独自のプロトコルで接続します。Claude Code は、さらにフックを通じて Olivares AI に確認します。ほかのツールは Agent Client Protocol（ACP）を使います。
 
+Olivares AI Engineer では、セッションが使用する MCP サーバーを管理できます。
+
+<img class="light:sl-hidden" src="/overview/11-integrations-dark.webp" alt="Olivares AI Engineer の「拡張機能」：セッションが使用する MCP サーバーと、承認なしで実行されるツール、事前に確認するツール。">
+<img class="dark:sl-hidden" src="/overview/11-integrations-light.webp" alt="Olivares AI Engineer の「拡張機能」：セッションが使用する MCP サーバーと、承認なしで実行されるツール、事前に確認するツール。">
+
 ## アカウントとキー
 
-セッションは、そのツールの自分のアカウント、または **ツール > APIキー** に保存したキーかローカルモデルで動きます。ツールには、**ツール > AI ツール** で、または `olivares tool login <ツール>` でサインインします。
+セッションは、そのツールの自分のアカウント、または **ツール > プロバイダー** に保存したキーかローカルモデルで動きます。ツールには、**ツール > AI ツール** で、または `olivares tool login <ツール>` でサインインします。
+
+<img class="light:sl-hidden" src="/overview/04-ai-tools-dark.webp" alt="AI ツール：インストール済みの各ツールとそのバージョン、使用しているアカウントとキー。">
+<img class="dark:sl-hidden" src="/overview/04-ai-tools-light.webp" alt="AI ツール：インストール済みの各ツールとそのバージョン、使用しているアカウントとキー。">
 
 | ツール | 自分のアカウント | キー、またはローカルモデル |
 | --- | --- | --- |

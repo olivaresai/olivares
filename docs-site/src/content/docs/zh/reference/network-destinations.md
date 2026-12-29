@@ -11,7 +11,7 @@ description: 会话工具的服务器端与浏览器端目标地址、来源以�
 
 `claude` 表示 Claude Code；`codex` 表示 Codex；`grok` 表示 Grok Build；`opencode` 表示 OpenCode；`gemini-cli` 表示 Gemini CLI；`cursor` 表示 Cursor CLI；`antigravity` 表示 Antigravity；`muse-code` 表示 Muse Code；`qwen-code` 表示 Qwen Code；`mistral-vibe` 表示 Mistral Vibe；`kimi-code` 表示 Kimi Code；`glm-agent` 表示 GLM Agent；`github-copilot` 表示 GitHub Copilot。
 
-组织密钥指提供商记录中的密钥。厂商登录（vendor login）指工具自身的账号登录。OpenCode 还会单独列出每种登录方式。生成的浏览器行代表引擎识别的链接主机集合，而非浏览器重定向的完整清单。标注为“未知”的版本表示源码中未记录该目标地址的测量版本。
+组织密钥指提供商记录中的密钥。厂商登录（vendor login）指工具自身的账号登录。有多种登录方式的工具还会单独列出每种方式。生成的浏览器行代表引擎识别的链接主机集合，而非浏览器重定向的完整清单。标注为“未知”的版本表示源码中未记录该目标地址的测量版本。
 
 提供商端点与配置档案注册表取决于你的安装环境。对于没有 `base_url` 的提供商记录，请使用表中的厂商默认值。对于自定义或本地记录，请读取其 `base_url`（`recordEndpoint` 会为 Ollama 追加 `/v1`）。注册表 URL 请查看配置档案的 `session_registries`。代码不提供默认的配置档案注册表列表。工具或软件包可能还需要其他目标地址：“未知”表示本页对该用途没有有来源依据的列表，并不意味着不需要任何目标地址。
 
@@ -22,8 +22,12 @@ description: 会话工具的服务器端与浏览器端目标地址、来源以�
 | `claude` | `organization-key` | 服务器 | 提供商 API | 所选提供商记录的 `bound.Endpoint`；因安装环境而异 | 生成： `core/driverfacts.rows.Bindings; modules/sessions/child_launch.go: sessionNetworkPolicy`；工具版本：未知 |
 | `claude` | `organization-key` | 服务器 | base_url 为空时 `anthropic` 的默认 API | `https://api.anthropic.com` | 生成： `modules/sessions/provider_record.go: providerVendorEndpoints and recordEndpoint`；工具版本：未知 |
 | `claude` | `organization-key` | 服务器 | 其他登录、刷新与目录目标地址 | 未知 | 未知 |
-| `claude` | `vendor-login` | 浏览器 | 已识别的登录链接主机（工具全局）；重定向和身份提供商主机未知 | `claude.com`, `claude.ai` | 生成： `core/driverfacts.rows.LoginHosts and LoginMethods`；工具版本： `claude` 2.1.316 (claude.com)；更早的 claude.ai 版本未知 |
+| `claude` | `vendor-login` | 浏览器 | 已识别的登录链接主机（工具全局）；重定向和身份提供商主机未知 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成： `core/driverfacts.rows.LoginHosts and LoginMethods`；工具版本： `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
 | `claude` | `vendor-login` | 服务器 | API、账号登录与令牌刷新：使用此登录方式的会话调用的主机 | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成： `core/driverfacts.rows.SessionHosts`；工具版本：未知; 厂商文档所述目标地址，未在已登录代理下实测 |
+| `claude` | `claudeai` | 浏览器 | 已识别的登录链接主机（工具全局）；重定向和身份提供商主机未知 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成： `core/driverfacts.rows.LoginHosts and LoginMethods`；工具版本： `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
+| `claude` | `claudeai` | 服务器 | API、账号登录与令牌刷新：使用此登录方式的会话调用的主机 | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成： `core/driverfacts.rows.SessionHosts`；工具版本：未知; 厂商文档所述目标地址，未在已登录代理下实测 |
+| `claude` | `console` | 浏览器 | 已识别的登录链接主机（工具全局）；重定向和身份提供商主机未知 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成： `core/driverfacts.rows.LoginHosts and LoginMethods`；工具版本： `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
+| `claude` | `console` | 服务器 | API、账号登录与令牌刷新：使用此登录方式的会话调用的主机 | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成： `core/driverfacts.rows.SessionHosts`；工具版本：未知; 厂商文档所述目标地址，未在已登录代理下实测 |
 | `claude` | `all methods` | 服务器 | 软件包注册表 | 此配置档案 `session_registries` 中的 URL（`r.URL`）；无默认列表。软件包重定向及传递下载主机：未知 | 生成： `modules/sessions/provider_profile_packages.go: decodeProfilePackages and applyProfileRegistries`；工具版本：未知 |
 | `codex` | `organization-key` | 服务器 | 提供商 API | 所选提供商记录的 `bound.Endpoint`；因安装环境而异 | 生成： `core/driverfacts.rows.Bindings; modules/sessions/child_launch.go: sessionNetworkPolicy`；工具版本：未知 |
 | `codex` | `organization-key` | 服务器 | base_url 为空时 `openai` 的默认 API | `https://api.openai.com/v1` | 生成： `modules/sessions/provider_record.go: providerVendorEndpoints and recordEndpoint`；工具版本：未知 |

@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -154,5 +155,21 @@ func TestNewCanceledContextAbortsBeforeDoer(t *testing.T) {
 
 	if _, err := c.Send(ctx, Request{URL: "https://sink.example.invalid/events"}); err == nil {
 		t.Fatal("expected cancellation error")
+	}
+}
+
+func TestRefusePrivateKeyLooksAtTheHeaders(t *testing.T) {
+	for credential, want := range map[string]error{
+		"Bearer fixture-token-123456":        nil,
+		"Bearer the end of a PRIVATE KEY---": ErrPrivateKey,
+	} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://upstream.example.invalid/mcp", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", credential)
+		if err := RefusePrivateKey(req); !errors.Is(err, want) {
+			t.Errorf("RefusePrivateKey(%q) = %v, want %v", credential, err, want)
+		}
 	}
 }

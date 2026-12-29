@@ -31,9 +31,26 @@ describe('ToolMark', () => {
     const mark = screen.getByRole('img', { name: 'Gemini CLI' })
     expect(mark).toHaveAttribute('data-vendor', 'gemini')
     expect(mark).not.toHaveTextContent('GC')
-    expect(mark.querySelector('svg path')).toHaveAttribute(
-      'd',
-      expect.stringMatching(/^M20\.616 10\.835/),
+    expect(mark.querySelector('img')!.getAttribute('src')).toContain('gemini')
+  })
+
+  // Beside words in a line the mark is bare; at the head of a row or a card it has its tile. A
+  // tool that is not known holds the same place, so the names under one another still line up.
+  it('is bare by default, and takes the tile of a row or of a card', () => {
+    const { container } = render(
+      <>
+        <ToolMark driver="gemini-cli" />
+        <ToolMark driver="gemini-cli" size="base" />
+        <ToolMark driver="gemini-cli" size="lg" />
+        <ToolMark driver={null} size="base" />
+      </>,
     )
+    const [line, row, card] = screen.getAllByTestId('tool-mark')
+    expect(line).toHaveClass('size-6')
+    expect(line).not.toHaveClass('bg-tile')
+    expect(row).toHaveClass('size-7', 'bg-tile')
+    expect(card).toHaveClass('size-9.5', 'bg-tile')
+    expect(container.lastElementChild).toHaveClass('size-7')
+    expect(container.lastElementChild).not.toHaveClass('bg-tile')
   })
 })

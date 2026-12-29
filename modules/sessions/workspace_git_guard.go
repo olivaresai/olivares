@@ -58,14 +58,15 @@ func hasGitComponent(rel string) bool {
 }
 
 // isGitDirectory reports whether dir is a Git directory by what it holds, as Git judges one: a HEAD
-// file (or link) beside the objects and refs directories.
+// file beside the objects and refs directories. A link counts for any of the three, wherever it
+// leads: a repository may keep its objects elsewhere, and this rule follows no link to look.
 func isGitDirectory(dir string) bool {
 	head, err := os.Lstat(filepath.Join(dir, "HEAD"))
 	if err != nil || !head.Mode().IsRegular() && head.Mode()&os.ModeSymlink == 0 {
 		return false
 	}
 	for _, sub := range []string{"objects", "refs"} {
-		if info, err := os.Stat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
+		if info, err := os.Lstat(filepath.Join(dir, sub)); err != nil || !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 			return false
 		}
 	}

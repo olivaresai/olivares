@@ -137,6 +137,14 @@ func (a *Authenticator) ConfirmPassword(ctx context.Context, actor Principal, pa
 	return nil
 }
 
+// PasswordProven reports whether the calling session proved the account's password
+// (ConfirmPassword) within PasswordProofTTL. A session keeps "totp" among its methods until
+// it ends; a gate that needs the person there now, whatever the deployment's step-up policy,
+// asks this beside StepUpSatisfied. It is false for an API token.
+func (a *Authenticator) PasswordProven(actor Principal) bool {
+	return actor.Kind == KindUser && !actor.CredID.IsZero() && a.proofs().fresh(actor.CredID)
+}
+
 // usedAFactor reports whether a session's methods hold a second factor it used itself.
 func usedAFactor(amr []string) bool {
 	return slices.Contains(amr, "totp") || slices.Contains(amr, "webauthn") || slices.Contains(amr, "piv") ||

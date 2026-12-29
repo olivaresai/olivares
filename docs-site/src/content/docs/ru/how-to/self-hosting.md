@@ -11,7 +11,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Опубликованные артефакты Olivares AI <!-- release -->`1.0.6`<!-- /release --> подписаны с помощью cosign / Sigstore и снабжены аттестациями SBOM и SLSA. Проверяйте каждый загруженный артефакт перед запуском.
+Опубликованные артефакты Olivares AI <!-- release -->`1.0.7`<!-- /release --> подписаны с помощью cosign / Sigstore и снабжены аттестациями SBOM и SLSA. Проверяйте каждый загруженный артефакт перед запуском.
 
 Olivares AI рассчитан **прежде всего на самостоятельное размещение**. Весь продукт — один
 статический бинарный файл со встроенным веб-интерфейсом, поэтому самое простое развёртывание —
@@ -24,12 +24,12 @@ Olivares AI рассчитан **прежде всего на самостоят
 Это руководство представляет собой **страницу принятия решения** о развёртывании —
 варианты и их безопасные настройки по умолчанию с первого взгляда. Пошаговую установку
 для каждого сценария руководства по началу работы описывают от и до:
-[один узел (systemd)](/tutorials/getting-started/single-node/) ·
-[Docker Compose](/tutorials/getting-started/docker-compose/) ·
-[Kubernetes/Helm](/tutorials/getting-started/kubernetes/) ·
-[изолированная среда (air-gapped)](/tutorials/getting-started/air-gapped/). Чтобы
+[один узел (systemd)](/ru/tutorials/getting-started/single-node/) ·
+[Docker Compose](/ru/tutorials/getting-started/docker-compose/) ·
+[Kubernetes/Helm](/ru/tutorials/getting-started/kubernetes/) ·
+[изолированная среда (air-gapped)](/ru/tutorials/getting-started/air-gapped/). Чтобы
 сначала криптографически проверить артефакты, см.
-[Проверка того, что вы скачали](/how-to/verify-a-release/); для отключённых от сети
+[Проверка того, что вы скачали](/ru/how-to/verify-a-release/); для отключённых от сети
 площадок см. [Установка в изолированной среде (air-gapped)](/how-to/air-gap-install/).
 
 **Доставка событий NATS:** Мост Core NATS и NATS JetStream требуют Olivares AI Business Identity & Scale. Olivares AI Community доставляет события внутри процесса.
@@ -167,11 +167,11 @@ SDD 04 §6: каждое настраиваемое поле объявляет 
 по индексированному пути запускает движок с ним, или когда preserve уже оставил
 свидетель удаления рядом с конфигурацией службы. Диагностируйте записанную
 раскладку AgentOps командой `olivares doctor` — см.
-[Устранение неполадок](/how-to/troubleshooting/#agentops-layout-check).
+[Устранение неполадок](/ru/how-to/troubleshooting/#agentops-layout-check).
 
 Для пакетных установок значение по умолчанию остаётся `/var/lib/olivares`. См.
-[Установка из пакета](/how-to/install-from-packages/). На macOS см.
-[Установка через Homebrew](/how-to/install-from-homebrew/).
+[Установка из пакета](/ru/how-to/install-from-packages/). На macOS см.
+[Установка через Homebrew](/ru/how-to/install-from-homebrew/).
 
 ## Вариант 2 — Docker Compose (один узел, SQLite)
 
@@ -203,7 +203,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 достигает, решает отображение портов на хосте. Стек Compose по умолчанию публикует порты
 8443 и 8444 на всех интерфейсах хоста: задайте `OLIVARES_BIND=127.0.0.1` в
 `deploy/compose/.env`, чтобы оставить их только на самом хосте. Для одного контейнера без
-Compose используйте усиленный рецепт `docker run` из [Развёртывание с Docker](/how-to/docker-deployment/).
+Compose используйте усиленный рецепт `docker run` из [Развёртывание с Docker](/ru/how-to/docker-deployment/).
 Если TLS терминирует обратный прокси в контейнере, используйте `docker-compose.proxy.yml`, который не
 публикует ни одного порта: [Прокси работает в контейнере](/ru/how-to/docker-deployment/#прокси-работает-в-контейнере).
 :::
@@ -229,12 +229,12 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 
 **Плоскость данных (коллекторы) всегда работает на вашей инфраструктуре** — сервер
 — это единственное, для чего вы выбираете, где его размещать.
-[Обзор архитектуры](/explanation/architecture/overview/) объясняет компромиссы.
+[Обзор архитектуры](/ru/explanation/architecture/overview/) объясняет компромиссы.
 
 ## Подключение реальных источников
 
 Свежая установка имеет пустой estate. Подключите реальные источники (Postgres pgAudit,
 CloudTrail, OpenTelemetry от агентов, eBPF), чтобы access map заполнялась — см.
-[подключение источника](/how-to/connect-a-source/) и
-[подключение Claude Code](/how-to/connect-claude-code/). Для поверхности конфигурации
-см. [справочник по конфигурации](/reference/configuration/).
+[подключение источника](/ru/how-to/connect-a-source/) и
+[подключение Claude Code](/ru/how-to/connect-claude-code/). Для поверхности конфигурации
+см. [справочник по конфигурации](/ru/reference/configuration/).

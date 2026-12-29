@@ -25,6 +25,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // Handing a conversation off to another tool.
@@ -491,17 +492,47 @@ func (m *Module) stopForHandoff(ctx context.Context, mc api.ModuleContext, runRe
 	return stopped, nil
 }
 
+// refuseHandoffTerms asks what the launch of the new session will ask of its caller for the
+// secrets its template or its department gives it, while the source still runs: a refusal after
+// the stop ends a session for nothing. createRun settles the same terms again and answers.
+func (m *Module) refuseHandoffTerms(ctx context.Context, tenant model.TenantID, p CreateRunParams, runRef string) error {
+	if _, _, err := m.prepareLaunchTerms(ctx, tenant, &p, sessionPolicy{}); err != nil {
+		return err
+	}
+	if err := p.bindGrantedSecrets(ctx); err != nil {
+		return err
+	}
+	p.askCallerQuestions()
+	if err := m.refuseSecretEnv(ctx, tenant, &p, runRef); err != nil {
+		return err
+	}
+	if err := refuseEnvAllowFor(&p); err != nil {
+		return err
+	}
+	return m.refuseCredentialsFor(p)
+}
+
 // afterStop says, on a refusal that came after the source was stopped, that it was.
 func afterStop(err error) error {
+	const was = "; the session was stopped and can be resumed"
+	if errors.Is(err, store.ErrNotLeader) {
+		// Asked again, it reaches the server that leads now: 503 with Retry-After.
+		return takingOver("another server leads now, so the new session was not started" + was)
+	}
 	var re *runErr
 	if errors.As(err, &re) {
-		stopped := &runErr{re.status, re.msg + "; the session was stopped and can be resumed"}
+		stopped := &runErr{re.status, re.msg + was}
 		switch {
 		case IsToolHomeBusy(err):
 			// Still the busy home's refusal: 503 with Retry-After.
 			return &toolHomeBusyErr{stopped}
 		case errors.As(err, new(*takingOverErr)):
 			return &takingOverErr{stopped}
+		}
+		var coded *codedRunErr
+		if errors.As(err, &coded) {
+			// Still the refusal its caller acts on: the console asks for the step-up on this code.
+			return &codedRunErr{runErr: stopped, code: coded.code}
 		}
 		return stopped
 	}
@@ -606,6 +637,26 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 	if err := m.refuseHeldRunName(ctx, tenant, nameOwnerOfCaller(mc.Principal), name); err != nil {
 		return handoffResultDTO{}, err
 	}
+	credential, _ := auth.QueuedCredentialFrom(mc.Principal)
+	params := CreateRunParams{
+		queuedCredential: credential,
+		Name:             name,
+		// The workspace and template are the original's, so the new tool works on
+		// the same folder under the same terms. A session that had a worktree of
+		// its own continues from that branch in a worktree of its own.
+		WorkspaceRef:       rec.String(colWorkspaceRef),
+		TemplateID:         rec.String(colTemplateID),
+		Isolation:          Isolation(rec.String(colIsolation)),
+		ProviderProfileRef: targetRef,
+		HandoffOf:          runRef,
+		Actor:              mc.Principal.Actor(),
+		ActorKind:          mc.Principal.ActorKind(),
+		AgentRef:           mc.Principal.AgentIdentity,
+		asks:               m.callerQuestions(ctx, mc),
+	}
+	if branch := rec.String(colRunWorktreeBranch); branch != "" && params.WorkspaceRef != "" {
+		params.Worktree, params.WorktreeFrom = true, branch
+	}
 	if live {
 		// A read that would be refused (no file, two files, too large, a record too
 		// large) is refused now, while the session still runs. OpenCode's is a
@@ -615,7 +666,15 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 				return handoffResultDTO{}, err
 			}
 		}
+		if err := m.refuseHandoffTerms(ctx, tenant, params, runRef); err != nil {
+			return handoffResultDTO{}, err
+		}
 	} else if err := m.refuseUncollectedProcess(tenant, runRef, rec.String(colState), "handoff"); err != nil {
+		return handoffResultDTO{}, err
+	}
+	// A server that may not start the new session does not stop the source for it. The start asks
+	// again, because its turn may end in between.
+	if err := m.rt.leads.pass(ctx); err != nil {
 		return handoffResultDTO{}, err
 	}
 	// From here the source is stopped, if it was running, and a refusal says so.
@@ -641,26 +700,6 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 	attachment, attachmentFile, err := writeHandoffAttachment(dst.ConfigHome, runRef, conv.transcript())
 	if err != nil {
 		return refused(err)
-	}
-	credential, _ := auth.QueuedCredentialFrom(mc.Principal)
-	params := CreateRunParams{
-		queuedCredential: credential,
-		Name:             name,
-		// The workspace and template are the original's, so the new tool works on
-		// the same folder under the same terms. A session that had a worktree of
-		// its own continues from that branch in a worktree of its own.
-		WorkspaceRef:       rec.String(colWorkspaceRef),
-		TemplateID:         rec.String(colTemplateID),
-		Isolation:          Isolation(rec.String(colIsolation)),
-		ProviderProfileRef: targetRef,
-		HandoffOf:          runRef,
-		Actor:              mc.Principal.Actor(),
-		ActorKind:          mc.Principal.ActorKind(),
-		AgentRef:           mc.Principal.AgentIdentity,
-		asks:               m.callerQuestions(ctx, mc),
-	}
-	if branch := rec.String(colRunWorktreeBranch); branch != "" && params.WorkspaceRef != "" {
-		params.Worktree, params.WorktreeFrom = true, branch
 	}
 	dto, err := m.createRun(ctx, tenant, params)
 	if err != nil {

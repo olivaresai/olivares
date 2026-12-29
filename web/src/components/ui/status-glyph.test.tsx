@@ -6,7 +6,7 @@
 // as the shape's accessible name, and it fails when it has no word to render.
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RunningRing, StatusGlyph, type Status } from './status-glyph'
+import { StatusGlyph, type Status } from './status-glyph'
 
 const WORDS: Array<[Status, string]> = [
   ['working', 'Working'],
@@ -74,13 +74,22 @@ describe('StatusGlyph renders its word', () => {
     expect(screen.getByText('Handoff to you')).toBeInTheDocument()
   })
 
-  it.each(WORDS)('%s uses the shared 8 px dot without a box', (status) => {
-    const { container } = render(<StatusGlyph status={status} />)
-    const dot = container.querySelector('[data-slot="status-dot"]')!
-    expect(dot).not.toBeNull()
-    expect(dot).toHaveClass('size-2', 'rounded-full')
-    expect(container.firstChild).not.toHaveClass('border', 'bg-surface')
-  })
+  it.each(WORDS)(
+    '%s is the one shape of its state, the same with its word and without it, and no box',
+    (status) => {
+      const { container, rerender } = render(<StatusGlyph status={status} />)
+      const shape = () =>
+        container
+          .querySelector('[data-slot="status-shape"]')!
+          .getAttribute('data-shape')
+      const beside = shape()
+      expect(beside).toBeTruthy()
+      expect(container.firstChild).not.toHaveClass('border', 'bg-surface')
+      rerender(<StatusGlyph status={status} showLabel={false} />)
+      expect(shape()).toBe(beside)
+      expect(container.querySelector('[data-slot="status-dot"]')).toBeNull()
+    },
+  )
 
   it('says «needs you» in bold warm ink and a failure in its own ink; the rest stay calm', () => {
     const { container, rerender } = render(<StatusGlyph status="needs-you" />)
@@ -92,59 +101,22 @@ describe('StatusGlyph renders its word', () => {
     expect(container.firstChild).not.toHaveClass('font-bold')
   })
 
-  it('working is a solid green dot: the word carries the state, nothing pulses', () => {
-    const { container } = render(<StatusGlyph status="working" />)
-    const dot = container.querySelector('[data-slot="status-dot"]')!
-    expect(dot).toHaveClass('bg-ok')
-    expect(dot).not.toHaveClass(
-      'animate-pulse-live',
-      '[animation-duration:2s]',
-      'motion-reduce:animate-none',
-      '[[data-motion=reduce]_&]:animate-none',
-    )
-  })
-
-  // V10: live work is the green dot with a static ring, in every drawing of it.
-  it('working draws its dot with the static ring, with the word and without it', () => {
-    const { container, rerender } = render(<StatusGlyph status="working" />)
-    const dot = () => container.querySelector('[data-slot="status-dot"]')!
-    expect(dot()).toHaveAttribute('data-ring', 'static')
-    expect(dot().className).toMatch(/shadow-\[0_0_0_3px/)
-    rerender(<StatusGlyph status="working" showLabel={false} />)
-    expect(dot()).toHaveAttribute('data-ring', 'static')
-  })
-
-  it('done has no ring: it shares the green but is a check, and the others are plain dots', () => {
-    const { container } = render(<StatusGlyph status="done" />)
-    expect(container.querySelector('[data-ring]')).toBeNull()
-  })
-
-  // WCAG 1.4.1: without its word, a failure is told by its shape, not by its red alone.
-  it('failed without its word is a cross, never a dot another state shares', () => {
+  // WCAG 1.4.1: without its word, a state is told by its shape, not by its color alone.
+  it('draws six shapes that differ, none of them moving', () => {
     const { container } = render(
       <>
-        <StatusGlyph status="failed" showLabel={false} />
-        <StatusGlyph status="paused" showLabel={false} />
-        <StatusGlyph status="idle" showLabel={false} />
+        {WORDS.map(([status]) => (
+          <StatusGlyph key={status} status={status} showLabel={false} />
+        ))}
       </>,
     )
-    const failed = screen.getByRole('img', { name: 'Failed' })
-    expect(failed.querySelector('[data-slot="status-dot"]')).toBeNull()
-    expect(failed.querySelector('svg')).toHaveClass('text-bad')
-    expect(failed.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
-    // The calm states keep their dot.
+    const shapes = [...container.querySelectorAll('[data-shape]')]
     expect(
-      container.querySelectorAll(
-        '[data-status="paused"] [data-slot="status-dot"], [data-status="idle"] [data-slot="status-dot"]',
-      ),
-    ).toHaveLength(2)
-  })
-
-  it('keeps the legacy working indicator on the shared green dot, solid', () => {
-    const { container } = render(<RunningRing />)
-    const dot = container.querySelector('[data-slot="status-dot"]')!
-    expect(dot).toHaveClass('bg-ok')
-    expect(dot).not.toHaveClass('animate-pulse-live')
-    expect(container.querySelector('svg')).toBeNull()
+      new Set(shapes.map((shape) => shape.getAttribute('data-shape'))).size,
+    ).toBe(6)
+    for (const shape of shapes)
+      expect(shape.getAttribute('class')).not.toMatch(
+        /animate-|transition|pulse|ping|spin/,
+      )
   })
 })

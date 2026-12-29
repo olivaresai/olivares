@@ -53,7 +53,8 @@
     "failed": "Failed",
     "paused": "Paused",
     "cleaned": "Cleaned",
-    "queued": "Queued"
+    "queued": "Queued",
+    "asleep": "Asleep"
   },
   "transport": {
     "stream-json": "Governed by Olivares",

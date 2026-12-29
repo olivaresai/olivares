@@ -4,7 +4,7 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # The README and docs-home gallery images, as scripts/docs-captures-publications.txt declares them: one source of the
-# paths, sourced by docs-captures-release.sh (to check a run) and by scripts/test-docs-captures-publications.sh.
+# paths, sourced by docs-captures.sh and docs-captures-release.sh.
 #
 # publication_targets <repo root>: `id edition stem` per line, without comments. Returns 2 when the list is unreadable.
 publication_targets() {

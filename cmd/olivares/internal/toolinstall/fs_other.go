@@ -11,3 +11,6 @@ import "os"
 // ownedByCaller has no uid to compare on this platform; installs are refused
 // earlier by the platform adapter, so this only keeps the package compiling.
 func ownedByCaller(os.FileInfo) error { return nil }
+
+// writableDir answers no: this platform updates no tool in place.
+func writableDir(string) bool { return false }

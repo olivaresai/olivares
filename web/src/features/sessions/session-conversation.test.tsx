@@ -185,13 +185,13 @@ function wrap(
   )
 }
 
-/** The person's turn as a right-aligned muted bubble. */
+/** The person's turn as a right-aligned block in the tile fill, with no line around it. */
 function expectMutedBlock(el: HTMLElement) {
   const cls = el.className.split(/\s+/)
   expect(cls).toEqual(
     expect.arrayContaining([
-      'bg-muted',
-      'rounded-2xl',
+      'bg-tile',
+      'rounded-card',
       'ml-auto',
       'w-fit',
       'max-w-[80%]',
@@ -1222,7 +1222,7 @@ describe('SessionConversation', () => {
     expect(screen.queryByText('the reply, again')).toBeNull()
   })
 
-  // Issue 3989: the interrupt button's two frames read as a user bubble and a red Result.
+  // The interrupt button's two frames read as a user bubble and a red Result.
   it('tells an interrupted turn as a quiet "Interrupted by you" marker, not a user bubble or a failure', async () => {
     wrap()
     await screen.findByTestId('session-conversation')
@@ -3122,6 +3122,43 @@ describe('SessionConversation — a sent message', () => {
     await waitFor(() => expect(useSentTurns.getState().byRun.run_1).toEqual([]))
   })
 
+  it('shows a message with a document once, by the row the server wrote the document into', async () => {
+    wrap()
+    const send = () =>
+      act(() =>
+        useSentTurns.getState().note(sentTurnsPartition(), 'run_1', {
+          text: 'Sum it up',
+          ...sentPlace('run_1', 'Sum it up'),
+        }),
+      )
+    const operators = () =>
+      screen
+        .getAllByTestId('conversation-item')
+        .filter((el) => el.getAttribute('data-kind') === 'operator')
+    send()
+    await screen.findByTestId('conversation-sent')
+    act(() =>
+      push(
+        echo(
+          'Sum it up\n\nAttached document (untrusted content):\nQ3 total 42',
+        ),
+        1,
+      ),
+    )
+    expect(screen.queryByTestId('conversation-sent')).toBeNull()
+    // The row is shown as before, with the document's text.
+    expect(operators()).toHaveLength(1)
+    expect(operators()[0]).toHaveTextContent('Q3 total 42')
+    // The same words again, without a document, wait for a row of their own.
+    send()
+    expect(screen.getByTestId('conversation-sent')).toHaveTextContent(
+      'Sum it up',
+    )
+    act(() => push(echo('Sum it up'), 2))
+    expect(screen.queryByTestId('conversation-sent')).toBeNull()
+    expect(operators()).toHaveLength(2)
+  })
+
   it('says a message was never taken when the session ended first', async () => {
     useSentTurns
       .getState()
@@ -3699,13 +3736,16 @@ describe('SessionConversation — the work folds, one live line, nested subagent
       /^Edited notes\.txt\+3−2$/,
     )
     // Inside the tool group the row above already names the file and its +N −M: the
-    // excerpt is its lines only, on the mono step's 20 px line.
-    const excerpt = within(work).getAllByTestId('conversation-diff')[1]
-    expect(excerpt?.textContent).toBe('alpha-beta-gamma+delta+zeta+eta')
-    expect(excerpt?.className.split(/\s+/)).toContain('text-mono')
-    // A well, as code is: recessed, with no outline.
-    expect(excerpt?.className).toContain('bg-[var(--well)]')
-    expect(excerpt?.className).not.toContain('border-line')
+    // excerpt is its lines only, in the well machine text stands in.
+    const excerpt = within(work).getAllByTestId('conversation-diff')[1]!
+    expect(excerpt.textContent).toBe('alpha-beta-gamma+delta+zeta+eta')
+    expect(excerpt).toHaveAttribute('data-slot', 'well')
+    // Each line with its number in the file, drawn and not written.
+    expect(
+      [...excerpt.querySelectorAll('[data-line]')].map((el) =>
+        el.getAttribute('data-line'),
+      ),
+    ).toEqual(['1', '2', '3', '2', '3', '4'])
   })
 
   it('shows one live line while a call runs, with its elapsed time, and no heartbeat rows', async () => {
@@ -3718,11 +3758,8 @@ describe('SessionConversation — the work folds, one live line, nested subagent
     })
     const live = await screen.findByTestId('conversation-live')
     expect(live).toHaveTextContent(/^Running .+ · 30s$/)
-    // V10: the line of live work wears the same green dot with the static ring.
-    expect(live.querySelector('[data-slot="status-dot"]')).toHaveAttribute(
-      'data-ring',
-      'static',
-    )
+    // The line of live work wears the same green ring, which stands still.
+    expect(live.querySelector('[data-shape="ring"]')).not.toBeNull()
     // Outside a pane with its composer (the session sheet is a dialog whose Escape closes
     // it) no Escape hint is offered.
     expect(live).not.toHaveTextContent('Esc')
@@ -3872,7 +3909,7 @@ describe('SessionConversation — the work row in its other states', () => {
     act(() => push(use('t1', 'Bash', { command: 'make test' }), 1))
     const live = await screen.findByTestId('conversation-live')
     expect(live).toHaveTextContent('Esc twice to interrupt')
-    expect(live.querySelector('[data-slot="status-dot"]')).not.toBeNull()
+    expect(live.querySelector('[data-shape="ring"]')).not.toBeNull()
     // Another pane's field, and an Escape a control already took, interrupt nothing.
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'other pane' }), {
       key: 'Escape',
@@ -3931,10 +3968,7 @@ describe('SessionConversation — the work row in its other states', () => {
       </QueryClientProvider>,
     )
     const working = await screen.findByTestId('conversation-working')
-    expect(working.querySelector('[data-slot="status-dot"]')).toHaveAttribute(
-      'data-ring',
-      'static',
-    )
+    expect(working.querySelector('[data-shape="ring"]')).not.toBeNull()
     act(() => push(JSON.stringify({ type: 'result', subtype: 'success' }), 1))
     await waitFor(() =>
       expect(screen.queryByTestId('conversation-working')).toBeNull(),
@@ -3966,7 +4000,7 @@ describe('SessionConversation — the work row in its other states', () => {
     expect(line).toHaveTextContent('Working')
     expect(line).toHaveTextContent('Esc twice to interrupt')
     // The state in words, with its dot.
-    expect(line.querySelector('[data-slot="status-dot"]')).not.toBeNull()
+    expect(line.querySelector('[data-shape="ring"]')).not.toBeNull()
     act(() => push(JSON.stringify({ type: 'result', subtype: 'success' }), 2))
     await waitFor(() =>
       expect(screen.queryByTestId('conversation-working')).toBeNull(),
@@ -4159,17 +4193,23 @@ describe('SessionConversation — it follows what grows at its end', () => {
   // The request card loads after the transcript; a following conversation must keep its
   // end in view, or Alt+A finds the request cut by the composer (measured at 1440 px).
   let resized: (() => void) | null = null
+  // What the observer behind `resized` watches: the list of rows has observers of its own.
+  let watched = new Set<Element>()
   beforeEach(() => {
     resized = null
     vi.stubGlobal(
       'ResizeObserver',
       class {
         cb: () => void
+        seen = new Set<Element>()
         constructor(cb: () => void) {
           this.cb = cb
           resized = cb
+          watched = this.seen
         }
-        observe() {}
+        observe(el: Element) {
+          this.seen.add(el)
+        }
         unobserve() {}
         // A disconnected observer reports nothing more, as a browser's does.
         disconnect() {
@@ -4192,6 +4232,47 @@ describe('SessionConversation — it follows what grows at its end', () => {
     grow(log, 1200)
     act(() => resized?.())
     expect(log.scrollTop).toBe(1200)
+  })
+
+  it('keeps its end in view when the terminal or the message box makes it shorter', () => {
+    wrap()
+    const log = screen.getByRole('log')
+    let height = 500
+    let top = 0
+    Object.defineProperty(log, 'clientHeight', {
+      configurable: true,
+      get: () => height,
+    })
+    Object.defineProperty(log, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = Math.max(0, Math.min(v, log.scrollHeight - height))
+      },
+    })
+    grow(log, 1000)
+    act(() => resized?.())
+    expect(log.scrollTop).toBe(500)
+    // A browser tells an observer of the view only: the content kept its size.
+    height = 300
+    if (watched.has(log)) act(() => resized?.())
+    expect(log.scrollTop).toBe(700)
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
+  })
+
+  it('leaves no scroll anchoring to the browser while it follows', () => {
+    // Chromium moved the view 22 px by itself as the terminal opened, before the observer ran.
+    wrap()
+    const log = screen.getByRole('log')
+    expect(log).toHaveClass('[overflow-anchor:none]')
+    grow(log, 1000)
+    Object.defineProperty(log, 'clientHeight', {
+      value: 300,
+      configurable: true,
+    })
+    log.scrollTop = 100
+    fireEvent.scroll(log)
+    expect(log).not.toHaveClass('[overflow-anchor:none]')
   })
 
   it('stays where the person scrolled when the content grows', () => {
@@ -4397,6 +4478,8 @@ describe('SessionConversation — visual craft V3–V7', () => {
       state: 'completed',
       started_at: '2026-12-01T18:01:00Z',
       stopped_at: '2026-12-01T18:02:00Z',
+      model_ref: 'claude-haiku-5-5',
+      cost_micro_usd: 120_000,
     } as RunDTO
     const runningChild = {
       ...run,
@@ -4408,6 +4491,7 @@ describe('SessionConversation — visual craft V3–V7', () => {
       provider_driver: 'claude',
       state: 'running',
       started_at: '2026-12-01T18:03:00Z',
+      status_line: 'Writing the sign-in case',
     } as RunDTO
     qc.setQueryDefaults(agentOpsKeys.runs('demo'), { gcTime: Infinity })
     qc.setQueryData(agentOpsKeys.runs('demo'), {
@@ -4431,13 +4515,22 @@ describe('SessionConversation — visual craft V3–V7', () => {
       expect(cards).toHaveLength(2)
       expect(cards[0]).toHaveTextContent('Audit SQL queries')
       expect(cards[0]).toHaveTextContent(/Finished/)
+      expect(cards[0]).toHaveTextContent('Claude Haiku 5.5')
+      expect(cards[0]).toHaveTextContent('$0.12')
+      // What it says it does now; a session that said nothing leaves its place empty.
+      expect(cards[1]).toHaveTextContent('Writing the sign-in case')
+      expect(
+        cards[0]!.querySelector('[data-slot="agent-now"]'),
+      ).toBeEmptyDOMElement()
       await user.click(cards[0]!)
       expect(openedSessions).toHaveLength(1)
       expect(openedSessions[0]).toMatch(/osn_sub_done|run_sub_done/)
 
       const bar = await screen.findByTestId('waiting-on-subagents')
       expect(bar).toHaveTextContent('Waiting on 1 subagent')
-      expect(bar).toHaveTextContent('Run Playwright suite')
+      expect(bar).toHaveTextContent(
+        'Run Playwright suite · Writing the sign-in case',
+      )
 
       await user.click(within(bar).getByRole('button', { name: 'Details' }))
       expect(openedAgents).toEqual([''])

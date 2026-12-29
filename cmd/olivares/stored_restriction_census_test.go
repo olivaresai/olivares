@@ -129,6 +129,7 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"cmd/olivares/sessionmcp_autonomy.go:autonomySurface":                          {readerAddsRestriction, "the session tools are withheld below their edition"},
 	"cmd/olivares/sessionmcp_autonomy.go:capabilities":                             {readerView, "reports which session tools the edition holds"},
 	"cmd/olivares/sessionmcp_autonomy.go:channelToolsOn":                           {readerAddsRestriction, "the channel tools are withheld below their edition"},
+	"cmd/olivares/sessionmcp_autonomy.go:mayMessage":                               {readerAddsRestriction, "cross-user peer fresh_context asks a person only under Business; below Business the delivery answers 404"},
 	"cmd/olivares/sessionmcp_autonomy.go:sendInbox":                                {readerAddsRestriction, "sending to a session's inbox is refused below its edition"},
 	"cmd/olivares/sessionmcp_autonomy.go:start":                                    {readerAddsRestriction, "starting a session for another person is refused below its edition"},
 	"cmd/olivares/sessionmcp_proposals.go:callProposal":                            {readerAddsRestriction, "the proposal tools are refused below their edition"},

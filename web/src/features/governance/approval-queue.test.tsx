@@ -96,13 +96,24 @@ const own: ApprovalDTO = {
   reason: 'Open a pull request',
 }
 
+/** The item of the list that holds a request: its row and, while it is open, the request. */
+const itemOf = (text: string) =>
+  within(screen.getByRole('list', { name: 'Approval queue' }))
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.includes(text))!
 const rowOf = (text: string) =>
-  screen
-    .getAllByRole('button')
-    .find(
-      (b) =>
-        b.hasAttribute('data-approval-row') && b.textContent?.includes(text),
-    )!
+  itemOf(text).querySelector<HTMLElement>('[data-approval-row]')!
+/** The request that leads, and its Approve once: the page's one orange button. */
+const leading = () => screen.findByRole('complementary', { name: 'Request' })
+const approveOnce = async () =>
+  within(await leading()).findByRole('button', { name: 'Approve once' })
+/** Requests enough to fold the queue: past the fifth, a request is a row that opens. */
+const others: ApprovalDTO[] = Array.from({ length: 4 }, (_, i) => ({
+  ...registry,
+  id: `apr-other-${i}`,
+  subject_ref: `host-${i}.example`,
+  reason: `Reach host ${i}`,
+}))
 
 beforeEach(() => {
   auth.can = () => true
@@ -125,7 +136,9 @@ beforeEach(() => {
   )
   api.listDecisions.mockResolvedValue({ items: [], has_more: false })
   api.getApproval.mockImplementation((id: string) =>
-    Promise.resolve([migration, registry, own].find((a) => a.id === id)),
+    Promise.resolve(
+      [migration, registry, own, ...others].find((a) => a.id === id),
+    ),
   )
   vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
     items: [
@@ -262,7 +275,7 @@ describe('Approvals: the flag stays on the request that needs you', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     const flagged = () =>
       screen
         .getAllByRole('button')
@@ -290,20 +303,20 @@ describe('Approvals: the flag stays on the request that needs you', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
 
     expect(rowOf('pnpm db:migrate')).toHaveAttribute('data-flagged', 'true')
     expect(rowOf('pnpm db:migrate')).not.toHaveClass('border-l-accent')
     expect(rowOf('pnpm db:migrate')).toHaveClass('bg-active')
   })
 
-  it('is the shared boxed list, the request that needs you on its tint (#4951 V1)', async () => {
+  it('is the shared boxed list, the request that needs you on its tint', async () => {
     api.listApprovals.mockResolvedValue({
       items: [own, migration, registry],
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     const list = screen.getByRole('list', { name: 'Approval queue' })
     expect(list).toHaveAttribute('data-slot', 'boxed-list')
     const rows = within(list).getAllByRole('listitem')
@@ -322,7 +335,7 @@ describe('Approvals: the flag stays on the request that needs you', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     expect(
       screen
         .getAllByRole('button')
@@ -482,12 +495,12 @@ describe('Approvals: who may decide is what the engine says', () => {
     renderWithProviders(<GovernanceView />)
     await screen.findAllByText('Approved, not used')
     expect(
-      within(rowOf('Terraform needs the provider registry')).getByText(
+      within(itemOf('Terraform needs the provider registry')).getByText(
         'Approved, not used',
       ),
     ).toBeInTheDocument()
     expect(
-      within(rowOf('pnpm db:migrate')).getByText('Approved, used'),
+      within(itemOf('pnpm db:migrate')).getByText('Approved, used'),
     ).toBeInTheDocument()
   })
 })
@@ -505,7 +518,7 @@ describe('Approvals: each row says its risk and how long it has waited', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     expect(
       within(rowOf('pnpm db:migrate')).getByText('High'),
     ).toBeInTheDocument()
@@ -525,24 +538,44 @@ describe('Approvals: each row says its risk and how long it has waited', () => {
     renderWithProviders(<GovernanceView />)
     await screen.findByText('High')
     const row = rowOf('pnpm db:migrate')
-    const group = within(row).getByText('0 of 1').parentElement
-    expect(group).toHaveClass('ml-auto')
+    const group = within(row).getByText('High').closest('.ml-auto')
+    expect(group).not.toBeNull()
     expect(group?.parentElement).toHaveClass('flex-wrap')
   })
 })
 
 describe('Approvals: each request says what runs, what it reaches and the rule that asked', () => {
-  it('shows the command, the rule and the reach in the row and in the open request', async () => {
+  it('shows the command, the rule and the reach in a folded row and in the open request', async () => {
+    const user = userEvent.setup()
     api.listApprovals.mockResolvedValue({
-      items: [migration, registry],
+      items: [migration, registry, ...others],
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    const row = await waitFor(() => {
-      const r = rowOf('pnpm db:migrate')
-      expect(r).toBeDefined()
-      return r
-    })
+
+    const panel = await leading()
+    const command = await within(panel).findByText(
+      'pnpm db:migrate --env payments-staging',
+    )
+    expect(command.tagName).toBe('PRE')
+    const fact = (label: string) =>
+      within(panel).getByText(label, { selector: 'dt' }).parentElement
+    await waitFor(() =>
+      expect(fact('Rule')).toHaveTextContent(
+        'Database migrations need a second person',
+      ),
+    )
+    await waitFor(() =>
+      expect(fact('Reaches')).toHaveTextContent(
+        '/srv/payments-api (write), api.openai.com',
+      ),
+    )
+    expect(fact('Approved by')).toHaveTextContent('0 of 1')
+
+    // Another request picked, this one folds to its row, which still says all three.
+    await user.click(rowOf('Terraform needs the provider registry'))
+    const row = rowOf('pnpm db:migrate')
+    expect(row).toHaveAttribute('aria-expanded', 'false')
     expect(
       await within(row).findByText(
         'Matched: Database migrations need a second person',
@@ -559,29 +592,11 @@ describe('Approvals: each request says what runs, what it reaches and the rule t
       ),
     ).not.toBeNull()
     // A new network destination reaches the host it names; no rule matched it.
-    const other = rowOf('Terraform needs the provider registry')
-    await waitFor(() =>
-      expect(other).toHaveTextContent('Reaches: registry.terraform.io'),
-    )
+    const other = rowOf('Reach host 0')
+    expect(other).toHaveTextContent('Reaches: host-0.example')
     expect(
       within(other).getByText('Matched: no rule, so the default applies'),
     ).toBeInTheDocument()
-
-    const panel = screen.getByRole('complementary', { name: 'Request' })
-    const command = await within(panel).findByText(
-      'pnpm db:migrate --env payments-staging',
-    )
-    expect(command.tagName).toBe('PRE')
-    expect(
-      await within(panel).findByText(
-        'Matched: Database migrations need a second person',
-      ),
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(panel).toHaveTextContent(
-        'Reaches: /srv/payments-api (write), api.openai.com',
-      ),
-    )
   })
 
   it('keeps dollar replacement characters literal in the full reach tooltip', async () => {
@@ -602,7 +617,7 @@ describe('Approvals: each request says what runs, what it reaches and the rule t
       has_more: false,
     })
     api.listApprovals.mockResolvedValue({
-      items: [migration],
+      items: [registry, ...others, migration],
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
@@ -635,7 +650,7 @@ describe('Approvals: each request says what runs, what it reaches and the rule t
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     await user.click(rowOf('Terraform needs the provider registry'))
     const panel = screen.getByRole('complementary', { name: 'Request' })
     await within(panel).findByRole('button', { name: 'Approve once' })
@@ -654,11 +669,9 @@ describe('Approvals: approving the flagged request is one action', () => {
     })
     api.decide.mockResolvedValue({ ...migration, status: 'approved' })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Approve once' }),
-    )
+    await user.click(await approveOnce())
 
     await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(1))
     expect(api.decide).toHaveBeenCalledWith(
@@ -686,7 +699,7 @@ describe('Approvals: approving the flagged request is one action', () => {
     })
     api.decide.mockResolvedValue({ ...migration, status: 'approved' })
     renderWithProviders(<GovernanceView />)
-    await screen.findByRole('button', { name: 'Approve once' })
+    await approveOnce()
 
     await user.keyboard('d')
     const dialog = await screen.findByRole('dialog')
@@ -719,7 +732,7 @@ describe('Approvals: approving the flagged request is one action', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByRole('button', { name: 'Approve once' })
+    await approveOnce()
     await user.type(screen.getByRole('searchbox'), 'a')
     expect(api.decide).not.toHaveBeenCalled()
   })
@@ -739,7 +752,7 @@ describe('Approvals: a bare key never decides what the person is not reading', (
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByRole('button', { name: 'Approve once' })
+    await approveOnce()
     // `d` names no status, so the filter stays as it is and only the guard decides.
     screen.getByRole('combobox', { name: 'Status' }).focus()
     await user.keyboard('d')
@@ -754,7 +767,7 @@ describe('Approvals: a bare key never decides what the person is not reading', (
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByRole('button', { name: 'Approve once' })
+    await approveOnce()
     navLeader.arm(Date.now() + 60_000)
     try {
       await user.keyboard('a')
@@ -776,7 +789,7 @@ describe('Approvals: a bare key never decides what the person is not reading', (
       .mockResolvedValue({ items: [registry], has_more: false })
     api.decide.mockResolvedValue(approved)
     renderWithProviders(<GovernanceView />)
-    await screen.findByRole('button', { name: 'Approve once' })
+    await approveOnce()
     api.getApproval.mockImplementation((id: string) =>
       Promise.resolve(id === migration.id ? approved : registry),
     )
@@ -790,6 +803,12 @@ describe('Approvals: a bare key never decides what the person is not reading', (
           selector: '[data-approval-row] *',
         }),
       ).toBeNull(),
+    )
+    await waitFor(() =>
+      expect(rowOf('Terraform needs the provider registry')).toHaveAttribute(
+        'data-flagged',
+        'true',
+      ),
     )
     const panel = screen.getByRole('complementary', { name: 'Request' })
     expect(
@@ -869,8 +888,8 @@ describe('Approvals: what cannot be read is said, never guessed', () => {
     renderWithProviders(<GovernanceView />)
     await waitFor(() => expect(rowOf('pnpm db:migrate')).toBeDefined())
     expect(
-      await within(rowOf('pnpm db:migrate')).findByText(
-        'Matched: a rule that could not be read',
+      await within(itemOf('pnpm db:migrate')).findByText(
+        'A rule that could not be read',
       ),
     ).toBeInTheDocument()
   })
@@ -896,8 +915,8 @@ describe('Approvals: what cannot be read is said, never guessed', () => {
     renderWithProviders(<GovernanceView />)
     await waitFor(() => expect(rowOf('pnpm db:migrate')).toBeDefined())
     await waitFor(() =>
-      expect(rowOf('pnpm db:migrate')).toHaveTextContent(
-        'Reaches: /srv/payments-api (write), more that could not be read',
+      expect(itemOf('pnpm db:migrate')).toHaveTextContent(
+        '/srv/payments-api (write), more that could not be read',
       ),
     )
   })
@@ -911,7 +930,7 @@ describe('Approvals: the queue around the decision', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     await user.type(screen.getByRole('searchbox'), 'terraform')
     expect(
       screen
@@ -966,7 +985,7 @@ describe('Approvals: the queue from the keyboard', () => {
       has_more: false,
     })
     renderWithProviders(<GovernanceView />)
-    await screen.findByText('Terraform needs the provider registry')
+    await screen.findAllByText('Terraform needs the provider registry')
     rowOf('pnpm db:migrate').focus()
 
     await user.keyboard('j')
@@ -1016,5 +1035,164 @@ describe('a request cancel paused across a tenant switch', () => {
         expect.objectContaining({ tenant: 't1' }),
       ),
     )
+  })
+})
+
+// Up to five waiting requests are read and answered whole; one of them leads, and it alone
+// has the orange button and the keys.
+describe('Approvals: every request is whole, and one leads', () => {
+  const approvals = () =>
+    screen.getAllByRole('button', { name: 'Approve once' })
+
+  it('opens up to five requests, with one orange Approve among them', async () => {
+    api.listApprovals.mockResolvedValue({
+      items: [migration, registry, ...others.slice(0, 3)],
+      has_more: false,
+    })
+    renderWithProviders(<GovernanceView />)
+    await approveOnce()
+    expect(approvals()).toHaveLength(5)
+    const orange = approvals().filter((b) => /bg-accent/.test(b.className))
+    expect(orange).toEqual([await approveOnce()])
+    expect(orange[0]).toHaveAttribute('aria-keyshortcuts', 'A')
+    expect(
+      approvals().filter((b) => b.hasAttribute('aria-keyshortcuts')),
+    ).toHaveLength(1)
+  })
+
+  it('folds them to rows from the sixth, and opens the one picked in place', async () => {
+    const user = userEvent.setup()
+    api.listApprovals.mockResolvedValue({
+      items: [migration, registry, ...others],
+      has_more: false,
+    })
+    renderWithProviders(<GovernanceView />)
+    await approveOnce()
+    expect(approvals()).toHaveLength(1)
+    await user.click(rowOf('Reach host 1'))
+    expect(approvals()).toHaveLength(1)
+    expect(itemOf('Reach host 1')).toContainElement(await approveOnce())
+  })
+
+  it('moves the lead to the request the person moves into, so A decides that one', async () => {
+    const user = userEvent.setup()
+    api.listApprovals.mockResolvedValue({
+      items: [migration, registry],
+      has_more: false,
+    })
+    api.decide.mockResolvedValue({ ...registry, status: 'approved' })
+    renderWithProviders(<GovernanceView />)
+    await approveOnce()
+    within(itemOf('Terraform needs the provider registry'))
+      .getByRole('button', { name: 'Deny' })
+      .focus()
+    await waitFor(async () =>
+      expect(itemOf('Terraform needs the provider registry')).toContainElement(
+        await leading(),
+      ),
+    )
+    await user.keyboard('a')
+    await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(1))
+    expect(api.decide.mock.calls[0][0]).toBe('apr-registry')
+  })
+
+  it('A does nothing from the row of another request than the one that leads', async () => {
+    const user = userEvent.setup()
+    api.listApprovals.mockResolvedValue({
+      items: [migration, registry],
+      has_more: false,
+    })
+    renderWithProviders(<GovernanceView />)
+    await approveOnce()
+    rowOf('Terraform needs the provider registry').focus()
+    await user.keyboard('a')
+    expect(api.decide).not.toHaveBeenCalled()
+  })
+})
+
+describe('Approvals: waiting and decided', () => {
+  const decided: ApprovalDTO = {
+    ...registry,
+    id: 'apr-old',
+    reason: 'Read the billing export',
+    status: 'approved',
+    approve_count: 1,
+    decided_at: '2026-11-02T10:30:00Z',
+    decided_by: [
+      { user_id: 'u-ana', display_name: 'Ana Ruiz', decision: 'approve' },
+    ],
+  }
+
+  it('says how many wait and how many were decided, and shows each list', async () => {
+    const user = userEvent.setup()
+    api.listApprovals.mockResolvedValue({
+      items: [migration, registry],
+      has_more: false,
+    })
+    // Decided before today: the day's list is empty and the whole one is not.
+    api.listDecidedApprovals.mockImplementation((since: string) =>
+      Promise.resolve(
+        since.startsWith('1970')
+          ? { items: [decided], has_more: true }
+          : { items: [], has_more: false },
+      ),
+    )
+    api.getApproval.mockImplementation((id: string) =>
+      Promise.resolve([migration, registry, decided].find((a) => a.id === id)),
+    )
+    renderWithProviders(<GovernanceView />)
+    await approveOnce()
+    expect(screen.getByRole('radio', { name: 'Waiting 2' })).toBeChecked()
+    await user.click(await screen.findByRole('radio', { name: 'Decided 1+' }))
+
+    const list = await screen.findByRole('list', { name: 'Decided' })
+    expect(within(list).getByRole('complementary')).toHaveTextContent(
+      'Ana Ruiz, 1 of 1',
+    )
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(
+      screen.getByText('Showing 1. More were decided.'),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('Approvals: the rules that ask', () => {
+  const rule = (over: object) => ({
+    id: 'p-1',
+    name: 'Database migrations need a second person',
+    kind: 'approval',
+    enabled: true,
+    spec: { required_approvals: 2, match: { action: 'claude.tool.use' } },
+    ...over,
+  })
+
+  it('names each approval rule in force with what it asks for', async () => {
+    api.listApprovals.mockResolvedValue({ items: [], has_more: false })
+    api.listPolicies.mockResolvedValue({
+      items: [
+        rule({}),
+        rule({ id: 'p-2', name: 'Switched off', enabled: false }),
+        rule({ id: 'p-3', name: 'A deny rule', kind: 'abac', spec: {} }),
+      ],
+      has_more: false,
+    })
+    renderWithProviders(<GovernanceView />)
+    const list = await screen.findByRole('list', { name: 'Rules that ask' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('Claude tool use')
+    expect(rows[0]).toHaveTextContent('2 approvals')
+    expect(
+      screen.getByRole('link', { name: 'See and change the rules' }),
+    ).toHaveAttribute('href', '/permissions?tab=policies')
+  })
+
+  it('draws nothing for a person who may not read the rules', async () => {
+    auth.can = (p) => p !== 'governance:policy:read'
+    api.listApprovals.mockResolvedValue({ items: [], has_more: false })
+    renderWithProviders(<GovernanceView />)
+    await screen.findByText('No pending approvals')
+    expect(screen.queryByText('Rules that ask')).toBeNull()
+    expect(api.listPolicies).not.toHaveBeenCalled()
   })
 })

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -107,6 +108,12 @@ func generateUpgradeTimer(cmd *cobra.Command, o *upgradeOptions) error {
 			return err
 		}
 		crlDir = resolved
+	}
+	// systemd reads a unit line by line, so a line break in a value would write directives of its own.
+	for _, v := range []string{bin, crlDir, o.channel, o.endpoint, o.license, o.pubkey, o.timerSchedule} {
+		if strings.ContainsFunc(v, unicode.IsControl) {
+			return exitcode.New(exitcode.Usage, fmt.Errorf("%q holds a line break or another control character, which a systemd unit cannot hold; --install-timer writes no unit", v))
+		}
 	}
 	args = append(args, "--data-dir", shellQuote(crlDir))
 	envFileHint := ""

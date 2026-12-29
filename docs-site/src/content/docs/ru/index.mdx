@@ -5,54 +5,42 @@ description: >-
 template: splash
 hero:
   tagline: "Olivares AI — один ИИ-сервер для нескольких человек: семьи, небольшой команды или компании. Установите его один раз на машину с Linux, и каждый работает с Claude Code, Antigravity, OpenCode, Codex или локальной моделью из браузера."
+  actions:
+    - text: "Быстрый старт"
+      link: /ru/start/quickstart/
+    - text: "Что такое Olivares AI?"
+      link: /ru/start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "Установка"
+  description: "Две команды на сервере с Linux."
+  note: "Первая команда ставит подписанный пакет и запускает службу. Вторая выводит одноразовый токен настройки."
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../../components/DocsMap.astro'
+import Shot from '../../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="Установка" href="/ru/start/quickstart/" description="Две команды на сервере с Linux." />
   <LinkCard title="Первая сессия" href="/ru/start/quickstart/#3-войдите-в-инструмент" description="Войдите в инструмент, выберите папку и начните." />
   <LinkCard title="Для команды" href="/ru/how-to/install-on-your-network/" description="Имя, сертификат и первые люди." />
+  <LinkCard title="Что умеет каждый инструмент" href="/ru/reference/supported-tools/" description="Какие аккаунты и ключи принимает каждый." />
 </div>
-
-## Найти нужное
-
-- [Что такое Olivares AI](/ru/start/what-is-olivares-ai/)
-- [Что умеет каждый инструмент](/ru/reference/supported-tools/)
-- [Командная строка, API и настройки](/ru/reference/)
-- [Как это устроено и безопасность](/ru/explanation/)
-- [Редакции и лицензии](/ru/explanation/open-core-and-licensing/)
-- [Ограничения](/ru/start/honesty-and-limits/)
-- [Все руководства](/ru/how-to/)
 
 ## Как выглядит консоль
 
 Это настоящая консоль с демонстрационными данными. Люди, цифры и ответы инструментов вымышлены.
 
-{/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="Сессия: разговор, каждая команда и каждое изменение, а также изменённые файлы."><strong>Сессия</strong>: разговор, каждая команда и каждое изменение, а также изменённые файлы.</Shot>
+<Shot name="01-hero-now" alt="Обзор: что ждёт вашего ответа, что сейчас работает и ваши учётные записи."><strong>Обзор</strong>: что ждёт вашего ответа, что сейчас работает и ваши учётные записи.</Shot>
+<Shot name="04-ai-tools" alt="Инструменты ИИ: каждый входит под своей учётной записью. Подписка никогда не делится между людьми."><strong>Инструменты ИИ</strong>: каждый входит под своей учётной записью. Подписка никогда не делится между людьми.</Shot>
+<Shot name="13-cockpit-parallel" alt="Кокпит (Olivares AI Engineer): несколько сессий рядом, у каждой свой разговор."><strong>Кокпит (Olivares AI Engineer)</strong>: несколько сессий рядом, у каждой свой разговор.</Shot>
+<Shot name="08-access-map" alt="Карта доступа (Olivares AI Engineer): кто работает с папкой и что читает или записывает каждая сессия."><strong>Карта доступа (Olivares AI Engineer)</strong>: кто работает с папкой и что читает или записывает каждая сессия.</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="Сессия: разговор, каждая команда и каждое изменение, а также изменённые файлы." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Сессия</strong>: разговор, каждая команда и каждое изменение, а также изменённые файлы.</figcaption>
-</figure>
+## Найти нужное
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="Обзор: что ждёт вашего ответа, что сейчас работает и ваши учётные записи." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Обзор</strong>: что ждёт вашего ответа, что сейчас работает и ваши учётные записи.</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="Инструменты ИИ: каждый входит под своей учётной записью. Подписка никогда не делится между людьми." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Инструменты ИИ</strong>: каждый входит под своей учётной записью. Подписка никогда не делится между людьми.</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[Все руководства](/ru/how-to/)

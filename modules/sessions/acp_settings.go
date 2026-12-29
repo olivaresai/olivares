@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -107,6 +108,7 @@ type acpSetConfigOptionParams struct {
 // applyModeAndModel sets the mode, then the model when the launch names one. tool names the
 // CLI in a refusal.
 func (s *acpSession) applyModeAndModel(ctx context.Context, tool, mode string, offered acpSessionResult) error {
+	s.setOfferedModels(offered)
 	var modes []string
 	for _, m := range offered.Modes.AvailableModes {
 		modes = append(modes, m.ID)
@@ -196,6 +198,7 @@ func resolveACPEffortValue(want string, offered []string) (string, bool) {
 // carries them, over unified ACP configOptions or legacy set_mode / set_model methods,
 // re-reading updated configOptions after a model switch so per-model effort ceilings take effect.
 func (s *acpSession) applyACPSettings(ctx context.Context, tool, mode string, carryModel, carryEffort bool, offered acpSessionResult) error {
+	s.setOfferedModels(offered)
 	s.setConfigOptions(offered.ConfigOptions)
 	s.publishSessionCatalog(offered)
 	opts := s.currentConfigOptions()
@@ -293,6 +296,27 @@ func (s *acpSession) setConfigOption(ctx context.Context, configID, value, what 
 		return resp.ConfigOptions, nil
 	}
 	return nil, nil
+}
+
+func (s *acpSession) setOfferedModels(offered acpSessionResult) {
+	var models []string
+	for _, m := range offered.Models.AvailableModels {
+		if m.ModelID != "" {
+			models = append(models, m.ModelID)
+		}
+	}
+	if len(models) == 0 {
+		return
+	}
+	s.mu.Lock()
+	s.offeredModels = models
+	s.mu.Unlock()
+}
+
+func (s *acpSession) currentOfferedModels() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.offeredModels)
 }
 
 func (s *acpSession) setConfigOptions(opts []acpConfigOption) {
@@ -428,11 +452,33 @@ func (s *acpSession) setting(ctx context.Context, method string, params any, wha
 	return err
 }
 
+// providerSettingTimeoutErr preserves a post-send RPC timeout (504 gateway timeout or
+// context.DeadlineExceeded) as an uncertain live switch error so callers never mistake an
+// unanswered setting command for a clean provider refusal (422).
+func providerSettingTimeoutErr(method string, err error) error {
+	var re *runErr
+	if errors.As(err, &re) && re.status == http.StatusGatewayTimeout {
+		return &uncertainLiveSwitchErr{cause: err}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &uncertainLiveSwitchErr{cause: &runErr{
+			http.StatusGatewayTimeout,
+			"the provider did not answer " + method + " before the deadline; live tool state is unknown",
+		}}
+	}
+	return nil
+}
+
 func (s *acpSession) settingRaw(ctx context.Context, method string, params any, what string) (json.RawMessage, error) {
 	raw, err := s.conn.call(ctx, method, params, s.cfg.CallTimeout)
 	if err != nil {
 		if auth := s.recognizeAuthRequired(err); auth != nil {
 			return nil, auth
+		}
+		if timeoutErr := providerSettingTimeoutErr(method, err); timeoutErr != nil {
+			s.warn("sessions: the provider did not answer a setting request in time", "run_ref", s.cfg.RunRef, "method", method,
+				"cause", errorCause(err, "timeout"))
+			return nil, timeoutErr
 		}
 		s.warn("sessions: the provider rejected a setting", "run_ref", s.cfg.RunRef, "method", method,
 			"cause", errorCause(err, "unavailable"))
@@ -555,4 +601,115 @@ func (s *acpSession) completeResume(ctx context.Context, method, resume string, 
 		return DriverHandshake{}, err
 	}
 	return DriverHandshake{ConversationID: resume, AuthState: s.AuthState()}, nil
+}
+
+// applyLiveACPSettings hot-switches model and/or reasoning effort on an already-bound ACP
+// session using unified configOptions (session/set_config_option) or legacy session/set_model,
+// re-reading updated configOptions after a model change so per-model effort ceilings apply.
+// If effort fails after model already applied on the wire, it attempts to roll back the model;
+// if rollback also fails, it returns *partialLiveSwitchErr so callers keep row/audit honest.
+func (s *acpSession) applyLiveACPSettings(ctx context.Context, tool string, carryModel, carryEffort bool, req LiveSettingsRequest) error {
+	sid := s.ConversationID()
+	if sid == "" {
+		return conflictErr("the provider conversation is not bound yet")
+	}
+	model := strings.TrimSpace(req.Model)
+	effort := strings.TrimSpace(req.Effort)
+	if model != "" && !carryModel {
+		return &runErr{http.StatusUnprocessableEntity, tool + " does not support live model switching"}
+	}
+	if effort != "" && !carryEffort {
+		return &runErr{http.StatusUnprocessableEntity, tool + " does not support live effort switching"}
+	}
+	opts := s.currentConfigOptions()
+	offeredModels := s.currentOfferedModels()
+
+	s.mu.Lock()
+	prevCfgModel := s.cfg.Model
+	s.mu.Unlock()
+	var (
+		modelApplied     bool
+		prevWireModel    string
+		prevUsedConfigID string
+	)
+
+	if model != "" {
+		if modelOpt, hasModelOpt := findACPConfigOption(opts, isACPModelOption); hasModelOpt {
+			resolved, ok := resolveACPModelOptionValue(model, modelOpt)
+			if !ok {
+				return acpRequireOffered(tool, "model", model, modelOpt.values())
+			}
+			prevWireModel = strings.TrimSpace(modelOpt.CurrentValue)
+			prevUsedConfigID = modelOpt.ID
+			updated, err := s.setConfigOption(ctx, modelOpt.ID, resolved, "model")
+			if err != nil {
+				return err
+			}
+			modelApplied = true
+			if len(updated) > 0 {
+				opts = updated
+			} else if latest := s.currentConfigOptions(); len(latest) > 0 {
+				opts = latest
+			}
+		} else {
+			if len(offeredModels) > 0 {
+				if err := acpRequireOffered(tool, "model", model, offeredModels); err != nil {
+					return err
+				}
+			}
+			prevWireModel = strings.TrimSpace(prevCfgModel)
+			if err := s.setting(ctx, acpMethodSetModel, acpSetModelParams{SessionID: sid, ModelID: model}, "model"); err != nil {
+				return err
+			}
+			modelApplied = true
+			if latest := s.currentConfigOptions(); len(latest) > 0 {
+				opts = latest
+			}
+		}
+		s.mu.Lock()
+		s.cfg.Model = model
+		s.mu.Unlock()
+	}
+
+	if effort != "" {
+		var effortErr error
+		effortOpt, hasEffortOpt := findACPConfigOption(opts, isACPEffortOption)
+		if !hasEffortOpt {
+			effortErr = acpRequireOffered(tool, "effort", effort, nil)
+		} else {
+			values := effortOpt.values()
+			resolved, ok := resolveACPEffortValue(effort, values)
+			if !ok {
+				effortErr = acpRequireOffered(tool, "effort", effort, values)
+			} else if _, err := s.setConfigOption(ctx, effortOpt.ID, resolved, "effort"); err != nil {
+				effortErr = err
+			}
+		}
+		if effortErr != nil {
+			if modelApplied {
+				rolledBack := false
+				if prevWireModel != "" {
+					if prevUsedConfigID != "" {
+						if _, rerr := s.setConfigOption(ctx, prevUsedConfigID, prevWireModel, "model"); rerr == nil {
+							rolledBack = true
+						}
+					} else if rerr := s.setting(ctx, acpMethodSetModel, acpSetModelParams{SessionID: sid, ModelID: prevWireModel}, "model"); rerr == nil {
+						rolledBack = true
+					}
+				}
+				if rolledBack {
+					s.mu.Lock()
+					s.cfg.Model = prevCfgModel
+					s.mu.Unlock()
+					return effortErr
+				}
+				return &partialLiveSwitchErr{appliedModel: model, cause: effortErr}
+			}
+			return effortErr
+		}
+		s.mu.Lock()
+		s.cfg.Effort = effort
+		s.mu.Unlock()
+	}
+	return nil
 }

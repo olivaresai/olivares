@@ -356,5 +356,53 @@
   "acpRegistry": "ACP Registry",
   "compatibility": {
     "unsupported": "{{name}} {{version}} is outside what this release supports ({{from}} up to, not including, {{below}}). Sessions still start on it but may fail. Install a supported version."
+  },
+  "update": {
+    "title": "Update {{name}}",
+    "byOwner": "The installer that put {{name}} on this server updates it. No new session of {{name}} starts until it ends.",
+    "notFromHere": "{{name}} is not updated from here.",
+    "vendor": "Its vendor’s installer",
+    "unknown": "Not known",
+    "installedBy": "Installed by",
+    "version": "Version on this server",
+    "program": "Program",
+    "runs": "The command the server runs",
+    "runYourself": "Run this on the server",
+    "inUse_one": "{{count}} running session uses {{name}}. The update waits until it ends.",
+    "inUse_other": "{{count}} running sessions use {{name}}. The update waits until they end.",
+    "checking": "Checking how it was installed…",
+    "checkAgain": "Check again",
+    "started": "The update of {{name}} started",
+    "state": {
+      "running": "Updating…",
+      "succeeded": "Update complete",
+      "failed": "Update failed",
+      "interrupted": "Update interrupted"
+    },
+    "job": "Latest update",
+    "output": "What the installer writes",
+    "keepsRunning": "The update goes on if you close this. No session of {{name}} starts until it ends."
+  },
+  "devices": {
+    "title": "GPUs and accelerators",
+    "hint": "Each new session of this profile gets these and opens no other. It does not start if one is missing.",
+    "name": "GPU name",
+    "nameInvalid": "Use lowercase letters, digits, - and _, up to 64 characters.",
+    "nameTwice": "Another GPU here has this name.",
+    "nodes": "Device paths",
+    "nodesHint": "For sessions on this server, one per line, such as /dev/nvidia0.",
+    "nodeInvalid": "{{value}} is not the path of a GPU or accelerator.",
+    "cdi": "Container device names",
+    "cdiHint": "For sessions in a container, one per line, such as nvidia.com/gpu=0.",
+    "cdiInvalid": "{{value}} is not written as vendor/class=device.",
+    "many": "List up to {{max}}.",
+    "empty": "Add a device path, a container device name or both.",
+    "remove": "Remove",
+    "removeName": "Remove {{name}}",
+    "add": "Add a GPU",
+    "save": "Save GPUs",
+    "saved": "GPUs saved. New sessions use them.",
+    "full": "A profile takes up to {{max}}.",
+    "fix": "Correct the list to save it."
   }
 }

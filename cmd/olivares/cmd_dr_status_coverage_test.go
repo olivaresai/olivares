@@ -125,6 +125,19 @@ func TestWriteDRStatusCoverage(t *testing.T) {
 			},
 		},
 		{
+			name: "a new server says why no restore test has run",
+			status: drStatus{
+				Enabled:    true,
+				Cron:       "0 2 * * *",
+				RetainDays: 30,
+				VerifyCron: "0 3 * * 0",
+			},
+			wantContain: []string{
+				"Last backup: none yet",
+				"Restore test: 0 3 * * 0 (UTC); last none yet: there is nothing to test until the first scheduled backup has run\n",
+			},
+		},
+		{
 			name: "backups disabled and no prior runs",
 			status: drStatus{
 				Enabled:  false,

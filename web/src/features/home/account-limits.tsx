@@ -7,9 +7,8 @@
 // for the default login of each tool). A login that reported no window shows nothing, and
 // with none the section is left out: unknown is never 0%. This is the last answer the
 // engine holds; reading it asks no tool.
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
+import { BoxedListRow } from '@/components/ui/boxed-list'
 import { Meter } from '@/components/ui/meter'
 import { toolName } from '@/lib/api/sessions/engine-tools'
 import { ToolMark } from '@/features/agentops/tool-mark'
@@ -19,11 +18,11 @@ import {
   windowTone,
 } from '@/features/agent-tools/use-background-providers'
 import { cn } from '@/lib/utils'
+import { HomeBox, HomeRows } from './home-box'
 import './i18n'
 
 export function AccountLimits({ className }: { className?: string }) {
   const { t } = useTranslation(['home', 'nav'])
-  const headingId = useId()
   const providers = useBackgroundProviders()
   const logins = (providers.data?.providers ?? []).flatMap((p) => {
     const windows = p.limits.flatMap((limit) => {
@@ -36,18 +35,12 @@ export function AccountLimits({ className }: { className?: string }) {
   })
   if (logins.length === 0) return null
   return (
-    <section aria-labelledby={headingId} className={className}>
-      <h2
-        id={headingId}
-        className="mb-1.5 text-heading font-semibold text-text"
-      >
-        {t('limits.title')}
-      </h2>
-      <BoxedList>
+    <HomeBox title={t('limits.title')} className={className}>
+      <HomeRows>
         {logins.map((login) => {
           const who = login.email || login.instance
           return (
-            // Two lines in Overview's 20rem column: the tool by its mark and name with the
+            // Two lines in Overview's narrow column: the tool by its mark and name with the
             // login it is, then its windows. On one line the windows took the row and left
             // the name no width, so two logins read as one bare mark twice.
             <BoxedListRow
@@ -95,7 +88,7 @@ export function AccountLimits({ className }: { className?: string }) {
             </BoxedListRow>
           )
         })}
-      </BoxedList>
-    </section>
+      </HomeRows>
+    </HomeBox>
   )
 }

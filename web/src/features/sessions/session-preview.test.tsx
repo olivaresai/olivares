@@ -45,6 +45,7 @@ function show(shown: RunDTO = run) {
       <SessionPreview run={shown} />
     </QueryClientProvider>,
   )
+  return qc
 }
 
 beforeEach(() => {
@@ -124,6 +125,61 @@ describe('SessionPreview', () => {
     expect(
       (await screen.findByTestId('session-preview-frame')).getAttribute('src'),
     ).toBe('/session/preview/tok2/app')
+  })
+
+  it('shows no page of a port that is no longer the one chosen when its answer arrives', async () => {
+    const user = userEvent.setup()
+    let answer: (v: {
+      url: string
+      port: number
+      expires_at: string
+    }) => void = () => {}
+    vi.mocked(agentOpsApi.openPreview).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    show()
+    const box = await screen.findByLabelText('Port')
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.selectOptions(box, '5173')
+    await act(async () =>
+      answer({
+        url: '/session/preview/of-3000/',
+        port: 3000,
+        expires_at: '2026-10-09T20:00:00Z',
+      }),
+    )
+    expect(screen.queryByTestId('session-preview-frame')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(agentOpsApi.openPreview).toHaveBeenLastCalledWith('run_1', 5173, {
+      tenant: 't1',
+    })
+  })
+
+  it('keeps naming the port of the open page when another server starts first in the list', async () => {
+    const user = userEvent.setup()
+    vi.mocked(agentOpsApi.previewPorts).mockResolvedValue({ ports: [5173] })
+    const client = show()
+    await screen.findByLabelText('Port')
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await screen.findByTestId('session-preview-frame')
+
+    vi.mocked(agentOpsApi.previewPorts).mockResolvedValue({
+      ports: [3000, 5173],
+    })
+    await act(() => client.refetchQueries())
+    expect(await screen.findByRole('option', { name: '3000' })).toBeTruthy()
+    expect(screen.getByLabelText('Port')).toHaveValue('5173')
+
+    // The server of the open page stops for a moment, as on a restart of its own.
+    vi.mocked(agentOpsApi.previewPorts).mockResolvedValue({ ports: [3000] })
+    await act(() => client.refetchQueries())
+    expect(screen.getByLabelText('Port')).toHaveValue('5173')
+    await user.click(screen.getByRole('button', { name: 'Reload' }))
+    expect(agentOpsApi.openPreview).toHaveBeenLastCalledWith('run_1', 5173, {
+      tenant: 't1',
+    })
   })
 
   it('accepts only an asked opaque-frame pick and sends to the chosen live session', async () => {

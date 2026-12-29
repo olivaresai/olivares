@@ -42,7 +42,7 @@ La descarga principal del contenedor es **Docker Hub**:
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 El mismo contenido también se publica en `ghcr.io/olivaresai/olivares` — idéntico por
@@ -50,9 +50,10 @@ digest, usado como copia de respaldo y como registry de build. Docker Hub limita
 descargas **anónimas**; ghcr.io no limita las descargas anónimas de imágenes públicas, así que
 `docker login` o la coordenada de ghcr.io es la salida si un nodo de CI o una flota grande topa
 con el límite. Las tags no llevan **ningún `v` inicial**:
-`:<version>` fija una release, `:latest` flota, y `:<version>-fips` / `:<version>-stig` son
-las variantes endurecidas. Las tags base y `:latest` son multi-arch
-(`linux/amd64`, `linux/arm64`); `fips`/`stig` son solo `amd64`.
+`:<version>` fija una release y `:latest` flota en ambos registros públicos
+(`linux/amd64`, `linux/arm64`). Las imágenes endurecidas FIPS 140-3 y STIG se distribuyen
+a través de `licenses.olivares.ai` como archivos firmados para `docker load` (solo `linux/amd64`)
+en lugar de etiquetas en registros públicos.
 
 Olivares AI corre en tus hosts, así que verifica antes de ejecutar. La firma es
 **sin claves (keyless)** (Sigstore) contra la identidad de GitHub Actions del proyecto, y funciona
@@ -62,7 +63,9 @@ Docker Hub mediante `cosign copy`, de modo que el digest es el mismo:
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -87,10 +90,11 @@ las interfaces del host — usa `-p 127.0.0.1:8443:8443` para dejar la consola s
 non-root, de solo lectura, con todas las capabilities eliminadas:
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -318,6 +322,23 @@ la identidad de firma del ledger y rompe la continuidad de auditoría, así que 
 volumen — usa el perfil de DR de [§4](#4-copias-de-seguridad-de-recuperación-ante-desastres), no una copia ad-hoc
 de un store en vivo.
 
+### Servir la consola en el puerto 443
+
+La consola escucha en el 8443 dentro del contenedor; la asignación del host decide el puerto al que llegan
+las personas. Publica el 443 hacia ella y declara la dirección sin puerto, para que el mensaje de arranque,
+el certificado y el nombre de la relying party de las passkeys usen el 443:
+
+- `docker run`: añade `-p 443:8443` (o sustituye con ello `-p 8443:8443`) y `-e OLIVARES_PUBLIC_URL=https://olivares.example.com`.
+- Compose: añade `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"` bajo `ports:` en un archivo override
+  y define `OLIVARES_PUBLIC_URL` en `.env` (`deploy/compose/README.md`, «Serve the console on port 443»).
+
+El daemon de Docker abre el puerto del host, así que `--cap-drop ALL` se queda. El ajuste del puerto de la
+consola (Ajustes › Dirección del servidor, `olivares port set`) no se aplica en un contenedor: responde
+`port_set_by_deployment` con la indicación de cambiar la asignación, porque mover el puerto por dentro
+dejaría la asignación apuntando a la nada. Un puerto guardado antes (un volumen de datos que viene de una
+instalación por paquete) se conserva y no se sirve. Los paquetes abren el 443 ellos mismos
+([Instalar desde un paquete](/es/how-to/install-from-packages/)).
+
 ## 6. Reverse proxy / terminación TLS
 
 De serie el motor sirve su propio certificado **autofirmado**, que está bien
@@ -427,7 +448,7 @@ Recrear el contenedor no toca el volumen con nombre, así que el store, la clave
 y el material TLS se conservan. **Haz siempre copia de seguridad antes de actualizar**, y re-verifica la nueva
 imagen antes de recrear.
 
-Un contenedor activado para Olivares AI Engineer u Olivares AI Business no necesita otro paso: en el primer arranque de la imagen nueva, el servidor descarga el build con licencia de la nueva versión en el volumen de datos antes de atender peticiones. Mientras ese build no está disponible, ejecuta el build con licencia que ya tiene ([Instalar una licencia](/how-to/install-a-license/#docker-and-compose)).
+Un contenedor activado para Olivares AI Engineer u Olivares AI Business no necesita otro paso: en el primer arranque de la imagen nueva, el servidor descarga el build con licencia de la nueva versión en el volumen de datos antes de atender peticiones. Mientras ese build no está disponible, ejecuta el build con licencia que ya tiene ([Instalar una licencia](/es/how-to/install-a-license/#docker-y-compose)).
 
 ## 8. Fija por digest para producción
 

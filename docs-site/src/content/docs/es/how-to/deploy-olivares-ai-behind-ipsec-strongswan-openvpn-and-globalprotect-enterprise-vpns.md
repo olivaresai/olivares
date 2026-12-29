@@ -42,7 +42,7 @@ OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
 Tras activar la verificación adicional administrativa (código autenticador o
-passkey) en **Configuración → Inicio de sesión y seguridad**, cambie el puerto
+passkey) en **Ajustes → Inicio de sesión**, cambie el puerto
 si lo desea y cargue la cadena de certificados corporativa cuyo Subject
 Alternative Name (SAN) incluya `DNS:ai.corp.example`:
 

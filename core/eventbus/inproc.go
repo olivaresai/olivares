@@ -66,6 +66,11 @@ type inProcBus struct {
 	// its handler starts, not as it ends.
 	enqueued atomic.Uint64
 	handled  atomic.Uint64
+	// waiting counts the deliveries of the lanes that must not lose an event, from before the
+	// send until the handler has returned or the event is dropped. One number for the whole bus:
+	// a handler that publishes adds its event before it gives back its own, so the number does not
+	// pass through zero between the two (Drain).
+	waiting atomic.Int64
 
 	// ctx is canceled on Close and handed to every handler so handlers can
 	// observe engine shutdown.
@@ -100,7 +105,7 @@ type subscription struct {
 	class    DeliveryClass           // QoS lane (default ClassEnforcement = durable/block)
 	typeList []event.Type            // the filter as registered (for Stats)
 	types    map[event.Type]struct{} // nil/empty = all
-	ch       chan event.Event
+	ch       chan delivery
 	quit     chan struct{}
 	done     chan struct{} // closed when the goroutine has exited
 	once     sync.Once
@@ -157,7 +162,7 @@ func (b *inProcBus) SubscribeClass(class DeliveryClass, name string, types []eve
 		class:    class,
 		typeList: append([]event.Type(nil), types...),
 		types:    set,
-		ch:       make(chan event.Event, b.buffer),
+		ch:       make(chan delivery, b.buffer),
 		quit:     make(chan struct{}),
 		done:     make(chan struct{}),
 		handler:  h,
@@ -200,6 +205,12 @@ func (b *inProcBus) BusStats() Stats {
 }
 
 func (b *inProcBus) Publish(ctx context.Context, e event.Event) error {
+	return b.publish(ctx, e, nil)
+}
+
+// publish delivers e to its subscribers. t, when not nil, follows the event through the lanes
+// that must not lose it.
+func (b *inProcBus) publish(ctx context.Context, e event.Event, t *tracker) error {
 	b.mu.RLock()
 	if b.closed {
 		b.mu.RUnlock()
@@ -225,24 +236,34 @@ func (b *inProcBus) Publish(ctx context.Context, e event.Event) error {
 		if !sub.class.blocks() {
 			continue
 		}
+		t.hold()
+		b.waiting.Add(1)
 		// Fast path: a non-blocking send. When it fails the queue is full and the
 		// publisher is about to stall — THE backpressure event docs/17 §5 wants
 		// counted — so count it once, then fall through to the blocking send.
 		select {
-		case sub.ch <- e:
+		case sub.ch <- delivery{e, t}:
 			b.enqueued.Add(1)
+			sub.dropIfGone()
 			continue
 		default:
 			b.publishBlocked.Add(1)
 		}
 		select {
-		case sub.ch <- e:
+		case sub.ch <- delivery{e, t}:
 			b.enqueued.Add(1)
+			sub.dropIfGone()
 		case <-sub.quit: // unsubscribed mid-publish: drop for this subscriber
 			b.dropped.Add(1)
+			b.waiting.Add(-1)
+			t.release(false)
 		case <-ctx.Done():
+			b.waiting.Add(-1)
+			t.release(false)
 			return ctx.Err()
 		case <-b.ctx.Done(): // bus closing
+			b.waiting.Add(-1)
+			t.release(false)
 			return ErrBusClosed
 		}
 	}
@@ -251,7 +272,7 @@ func (b *inProcBus) Publish(ctx context.Context, e event.Event) error {
 			continue
 		}
 		select {
-		case sub.ch <- e:
+		case sub.ch <- delivery{e: e}:
 			b.enqueued.Add(1)
 		default:
 			b.countDrop(sub.class) // bounded optional lane full: drop, counted per class
@@ -298,6 +319,7 @@ func (b *inProcBus) Close() error {
 
 func (s *subscription) run() {
 	defer close(s.done)
+	defer s.dropQueued()
 	for {
 		// Prioritize quit so shutdown is prompt and deterministic; buffered
 		// events are dropped once unsubscribed/closed.
@@ -307,8 +329,8 @@ func (s *subscription) run() {
 		default:
 		}
 		select {
-		case e := <-s.ch:
-			s.invoke(e)
+		case d := <-s.ch:
+			s.invoke(d)
 		case <-s.quit:
 			return
 		}
@@ -320,13 +342,18 @@ func (s *subscription) run() {
 // Options.DemoteError logs at Debug instead of Warn — expected steady-state
 // errors (an HA standby's ErrNotLeader on every cluster-wide event) must
 // not drown real signals; both still count in Stats.HandlerErrors.
-func (s *subscription) invoke(e event.Event) {
-	// Registered FIRST so it runs LAST: the invocation is only "handled" once
+func (s *subscription) invoke(d delivery) {
+	e, acted := d.e, true
+	defer func() { d.t.release(acted) }()
+	// Registered before the recover so it runs after it: the invocation is only "handled" once
 	// the recover below has run and any error/panic has been accounted. A
 	// recovered panic still counts — the handler is over either way, and a
 	// barrier that stalls on a panicking subscriber would be a worse lie than
 	// no barrier at all.
-	defer s.bus.handled.Add(1)
+	defer func() {
+		s.bus.handled.Add(1)
+		s.notWaiting()
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			s.bus.handlerErrors.Add(1)
@@ -336,7 +363,12 @@ func (s *subscription) invoke(e event.Event) {
 	}()
 	if err := s.handler(s.bus.ctx, e); err != nil {
 		s.bus.handlerErrors.Add(1)
-		if s.bus.demote != nil && s.bus.demote(err) {
+		// An error that this node was bound to give, or that a stop of the module or of the bus
+		// caused, says that the event was not acted on here. Any other error is the handler's
+		// answer to it.
+		expected := s.bus.demote != nil && s.bus.demote(err)
+		acted = !expected && !errors.Is(err, context.Canceled) && s.bus.ctx.Err() == nil
+		if expected {
 			s.bus.log.Debug("eventbus: handler returned error (expected on this node)",
 				"event_type", string(e.Type), "subscriber", s.name, "error", err)
 			return

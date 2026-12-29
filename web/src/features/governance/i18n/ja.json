@@ -130,7 +130,7 @@
     "escalatedTo": "{{group}} にエスカレーション済み",
     "escalatedHint": "この要求はエスカレーションの期限を過ぎたため、エスカレーションされました。",
     "filterStatus": "ステータス",
-    "statusAll": "すべてのステータス",
+    "statusAll": "すべての決定",
     "runSweep": "期限切れのリクエストを処理",
     "newRequest": "新規要求",
     "empty": "承認要求はありません",
@@ -151,7 +151,12 @@
     "approving": "承認中…",
     "deny": "却下",
     "noMatch": "検索に一致するリクエストはありません",
-    "noMatchHint": "検索を消去すると、この一覧のすべてのリクエストが表示されます。"
+    "noMatchHint": "検索を消去すると、この一覧のすべてのリクエストが表示されます。",
+    "view": "リクエスト",
+    "waiting": "待機中",
+    "decided": "決定済み",
+    "moreWaiting": "{{shown}} 件を表示しています。ほかにも待機中のものがあります。",
+    "moreDecided": "{{shown}} 件を表示しています。ほかにも決定済みのものがあります。"
   },
   "status": {
     "pending": "保留中",
@@ -193,10 +198,10 @@
     "body": "承認キューに表示され、アクションを進める前に、設定された数の人による承認が必要になります。一致する承認ポリシーがある場合は、以下の値より優先されます。",
     "action": "アクション",
     "actionHint": "承認が必要なアクション（必須）。",
-    "subjectKind": "サブジェクトの種類",
-    "subjectKindHint": "アクションの対象となるものの種別（任意）。",
-    "subjectRef": "サブジェクト参照",
-    "subjectRefHint": "特定のサブジェクト（任意、不透明な参照）。",
+    "subjectKind": "操作の対象",
+    "subjectKindHint": "操作が変更するものの種類。例: deployment（任意）。",
+    "subjectRef": "具体的な対象",
+    "subjectRefHint": "名前または ID。決定する人がどれのことか分かるようにします（任意）。",
     "reason": "理由",
     "reasonHint": "レビュー担当者向けのコンテキスト（任意）。",
     "requiredApprovals": "必要な承認数",
@@ -211,8 +216,8 @@
     "title": "承認要求",
     "overview": "概要",
     "action": "アクション",
-    "subjectKind": "サブジェクトの種類",
-    "subjectRef": "サブジェクト",
+    "subjectKind": "操作の対象",
+    "subjectRef": "具体的な対象",
     "requestedBy": "要求者",
     "status": "ステータス",
     "threshold": "しきい値",
@@ -263,9 +268,10 @@
       "empty": "組み込みのロールと、それぞれにできることがここに表示されます。",
       "does": {
         "owner": "テナント内のすべての権限",
-        "admin": "上記に加え、テナント IAM ── ユーザー、メンバーシップ、トークン、設定",
+        "admin": "上記に加え、テナント IAM（ユーザー、メンバーシップ、トークン、設定）、監査証跡、ルール、セキュリティの検出事項、支出",
         "editor": "上記に加え、運用データの書き込み",
-        "viewer": "運用データと監査証跡を読む"
+        "member": "セッションを開始し、割り当てられたフォルダーのファイルで作業する",
+        "viewer": "運用データを読む"
       }
     },
     "empty": "ポリシーはありません",
@@ -277,8 +283,7 @@
     "enabledYes": "有効",
     "enabledNo": "無効",
     "customPolicies": "カスタムポリシー",
-    "newApproval": "新しい承認しきい値",
-    "foldNote": "拒否ルールは下のカスタムポリシーとして記述します。ここに保存済みのルールは引き続き適用され、ここで編集できます。"
+    "foldNote": "新しいルールは下の 1 つのエディターで記述します。許可すること、許可しないこと、承認が必要なことを指定します。ここに保存済みのルールは引き続き適用され、ここで編集できます。"
   },
   "policyEditor": {
     "createTitle": "新規ポリシー",
@@ -296,7 +301,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "動詞",
     "ruleResource": "リソース",
-    "rulePrincipalKind": "プリンシパルの種類",
+    "rulePrincipalKind": "止める相手",
     "ruleAny": "すべて",
     "ruleMinAal": "最低サインイン",
     "ruleMinAalNone": "なし",
@@ -310,8 +315,8 @@
     "countError": "0〜{{max}} の整数を入力してください。",
     "matchAction": "一致するアクション",
     "matchActionHint": "空欄 = 任意のアクションに一致。",
-    "matchSubjectKind": "一致するサブジェクトの種類",
-    "matchSubjectKindHint": "空欄 = 任意のサブジェクトの種類に一致。",
+    "matchSubjectKind": "次を対象とするリクエストのみ",
+    "matchSubjectKindHint": "ものの種類。例: deployment。空欄にするとすべてが対象です。",
     "create": "ポリシーを作成",
     "save": "変更を保存",
     "confirmCreateBody": "有効な ABAC ポリシーは直ちにアクセスをさらに制限します。有効な承認ポリシーは、一致するアクションに対して人による承認を要求し始めます。直ちに有効になります。",
@@ -321,6 +326,10 @@
     "credentialWarning": "これはクレデンシャルの値のように見えます。ポリシールールが保持するのは参照とセレクターのみであり、シークレットを含めることはできません。",
     "expiresIn": "有効期限",
     "escalateIn": "エスカレーションまで",
+    "callers": {
+      "user": "ユーザー",
+      "token": "API トークン"
+    },
     "fallbackGroup": "その後に依頼するグループ",
     "fallbackGroupHint": "この時間が過ぎると、このグループの人に通知され、判断できるようになります。",
     "fallbackGroupNone": "ほかには依頼しない"
@@ -649,7 +658,10 @@
       "unreadable": "閲覧できないルール",
       "unknown": "読み込めなかったルール"
     },
-    "securityWarning": "ツールからのセキュリティ警告"
+    "securityWarning": "ツールからのセキュリティ警告",
+    "ruleLabel": "ルール",
+    "reachLabel": "到達先",
+    "approvedBy": "承認者"
   },
   "list": {
     "loadedOnly": "検索は読み込み済みの行のみが対象です。続きを読み込んでください。"
@@ -672,5 +684,42 @@
     "empty": "今日はまだ何も決定されていません。",
     "by": "決定者: {{names}}",
     "more": "最新の{{shown}}件を表示しています。今日はほかにも決定されています。"
+  },
+  "rulesThatAsk": {
+    "title": "確認を求めるルール",
+    "none": "有効な承認ルールはありません。サーバーが既定で確認する場合にのみ、リクエストは待機します。",
+    "actionOn": "{{target}} に対する {{action}}",
+    "anythingOn": "{{target}} に対するすべての操作",
+    "everything": "すべてのリクエスト",
+    "all": "ルールを表示して変更",
+    "approvals": "承認 {{count}} 件",
+    "approvals_other": "承認 {{count}} 件"
+  },
+  "rulesElsewhere": {
+    "title": "ほかのページにあるルール"
+  },
+  "ruleCheck": {
+    "run": "このルールをテスト",
+    "title": "このルールの効果",
+    "matchesNothing": "ルール {{n}} はこのサーバーのどの権限にも一致しないため、何も止めません。",
+    "andMore": "ほか {{more}} 件",
+    "locksRules": "ルールを変更する権限も取り除くため、ここに戻って元に戻すことができなくなります。",
+    "requests": "読み込んだ {{total}} 件のリクエスト（待機中と最近決定されたもの）のうち {{matched}} 件に一致します。",
+    "noRequests": "テストに使えるリクエストはまだありません。",
+    "cannotReadQueue": "リクエストを読み取れないため、テストに使えるものがありません。",
+    "noteDeny": "このサーバーの権限から読み取っています。ルールを保存するまで何も保存されません。",
+    "noteApproval": "同じリクエストに別の承認ルールも一致する場合、どれを適用するかはサーバーが決めます。ルールを保存するまで何も保存されません。",
+    "who": {
+      "everyone": "ルール {{n}} は全員（ユーザーと API トークン）から {{count}} 件の権限を取り除きます:",
+      "everyone_other": "ルール {{n}} は全員（ユーザーと API トークン）から {{count}} 件の権限を取り除きます:",
+      "people": "ルール {{n}} はユーザーから {{count}} 件の権限を取り除きます（API トークンは対象外）:",
+      "people_other": "ルール {{n}} はユーザーから {{count}} 件の権限を取り除きます（API トークンは対象外）:",
+      "tokens": "ルール {{n}} は API トークンから {{count}} 件の権限を取り除きます（ユーザーは対象外）:",
+      "tokens_other": "ルール {{n}} は API トークンから {{count}} 件の権限を取り除きます（ユーザーは対象外）:",
+      "below": "ルール {{n}} は AAL{{level}} 未満でサインインした人とすべての API トークンから {{count}} 件の権限を取り除きます:",
+      "below_other": "ルール {{n}} は AAL{{level}} 未満でサインインした人とすべての API トークンから {{count}} 件の権限を取り除きます:",
+      "peopleBelow": "ルール {{n}} は AAL{{level}} 未満でサインインしたユーザーから {{count}} 件の権限を取り除きます:",
+      "peopleBelow_other": "ルール {{n}} は AAL{{level}} 未満でサインインしたユーザーから {{count}} 件の権限を取り除きます:"
+    }
   }
 }

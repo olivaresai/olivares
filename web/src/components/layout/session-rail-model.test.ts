@@ -6,6 +6,7 @@ import {
   RAIL_ROWS_PER_GROUP,
   aliveSessions,
   openSessions,
+  ownSources,
   railFolderRefs,
   railGroups,
 } from './session-rail-model'
@@ -374,6 +375,73 @@ describe('openSessions: the total the list shows', () => {
     expect(openSessions(sources)).toBe(2)
     // Stop all still counts every session it would end.
     expect(aliveSessions(sources)).toBe(4)
+  })
+})
+
+// Whoever holds oversight is sent everybody's sessions in the same read.
+describe('ownSources: the sessions the shell lists and counts', () => {
+  const run = (run_ref: string, by?: string, more: object = {}) =>
+    ({
+      run_ref,
+      name: run_ref,
+      state: 'running',
+      transport: 'stream-json',
+      provider_driver: 'claude',
+      ...(by ? { acts_for: { kind: 'user', user_id: by } } : {}),
+      ...more,
+    }) as never
+  const observed = (session_ref: string) =>
+    ({
+      session_ref,
+      attribution: 'legacy',
+      cc_state: 'active',
+      provider: 'claude',
+    }) as never
+  const names = (sources: Parameters<typeof railGroups>[0]) =>
+    railGroups(sources, 0).flatMap((g) => g.rows.map((r) => r.reference))
+
+  it('leaves out what another person launched, with what was observed of it', () => {
+    const everybody = {
+      live: [observed('claude-ana'), observed('claude-me'), observed('shell')],
+      handoffs: [],
+      runs: [
+        run('mine', 'me', { claude_session_id: 'claude-me' }),
+        run('hers', 'ana', { claude_session_id: 'claude-ana' }),
+      ],
+    }
+    expect(names(everybody)).toHaveLength(3)
+    const own = ownSources(everybody, 'me')
+    expect(own.runs).toEqual([everybody.runs[0]])
+    expect(own.live).toEqual([everybody.live[1], everybody.live[2]])
+    // Hers left whole: nothing of it stays behind as an observed session of nobody.
+    expect(names(own)).toHaveLength(2)
+    expect(openSessions(own)).toBe(2)
+  })
+
+  it('keeps a session no person launched, and one older than the launcher record', () => {
+    const sources = {
+      live: [],
+      handoffs: [],
+      runs: [
+        run('old'),
+        run('scheduled', undefined, { acts_for: { kind: 'service' } }),
+      ],
+    }
+    expect(ownSources(sources, 'me')).toBe(sources)
+  })
+
+  it('takes a session for whose run it is now, not for who had it before', () => {
+    const same = { claude_session_id: 'moved' }
+    const sources = {
+      live: [],
+      handoffs: [],
+      runs: [
+        run('before', 'ana', { ...same, state: 'stopped' }),
+        run('now', 'me', same),
+      ],
+    }
+    expect(ownSources(sources, 'me').runs).toHaveLength(2)
+    expect(ownSources(sources, 'ana').runs).toHaveLength(0)
   })
 })
 

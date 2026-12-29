@@ -217,7 +217,9 @@ describe('the profile in the New session dialog', () => {
     await user.click(tool)
     await user.click(await screen.findByRole('option', { name: 'Codex' }))
     expect(useClientSettings.getState().sessionDefaults.tool).toBe('codex')
-    await user.click(screen.getByRole('button', { name: 'Reset Default tool' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Changed · reset: Default tool' }),
+    )
     expect(useClientSettings.getState().sessionDefaults.tool).toBe('')
   })
   it('starts with the saved account instead of the recent account', async () => {
@@ -453,6 +455,52 @@ describe('the profile in the New session dialog', () => {
     await waitFor(() => expect(option).toHaveTextContent('Not signed in'))
     expect(option).toHaveAttribute('aria-disabled', 'true')
     expect(signedIn.operatorAsked).not.toContain('ppf_c')
+  })
+
+  // The engine lists other people's sign-ins for an administrator, as metadata, and refuses a
+  // session on them. The form offered one, and preselected it when it came first.
+  it('does not offer the sign-in of another person to an administrator', async () => {
+    signedIn.refs = new Set(['ppf_b'])
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [
+        { ...account('ppf_liam', 'liam-claude'), owner_id: 'u_liam' },
+        account('ppf_b', 'claude-b'),
+        account('ppf_c', 'claude-c'),
+      ],
+      has_more: false,
+    })
+    const user = userEvent.setup()
+    wrap(<StartSessionForm />)
+    const select = await profileSelect()
+    await user.click(select)
+    const names = (await screen.findAllByRole('option')).map(
+      (o) => o.textContent,
+    )
+    expect(names.some((n) => n?.includes('claude-b'))).toBe(true)
+    expect(names.some((n) => n?.includes('liam-claude'))).toBe(false)
+    expect(select).not.toHaveTextContent('liam-claude')
+  })
+
+  // An administrator's list of sessions holds other people's too. The newest one, on Liam's own
+  // sign-in, was read as one on the default login, which then came before the account the
+  // administrator used last.
+  it('does not take the default login for the sign-in of another person who ran last', async () => {
+    signedIn.refs = new Set(['ppf_b', 'ppf_c'])
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [
+        { ...account('ppf_liam', 'liam-claude'), owner_id: 'u_liam' },
+        account('ppf_b', 'claude-b'),
+        account('ppf_c', 'claude-c'),
+      ],
+      has_more: false,
+    })
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
+      items: [run('r2', 'ppf_liam'), run('r1', 'ppf_c')],
+      has_more: false,
+    })
+    wrap(<StartSessionForm />)
+    const select = await profileSelect()
+    await waitFor(() => expect(select).toHaveTextContent('claude-c'))
   })
 
   it('reads the profile names the engine gives: the unnamed profile is the default login', async () => {

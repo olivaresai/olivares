@@ -5,7 +5,7 @@ description: >-
 ---
 
 本页说明 Olivares AI 不做什么。
-当前发布版本为 **<!-- release -->1.0.6<!-- /release -->**。
+当前发布版本为 **<!-- release -->1.0.7<!-- /release -->**。
 
 ## AI
 

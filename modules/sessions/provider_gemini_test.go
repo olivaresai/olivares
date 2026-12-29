@@ -70,7 +70,7 @@ func TestGeminiBoundKeyRuntimeRefusesGateAndSecretOverrides(t *testing.T) {
 			} else {
 				vault.values[tenant.String()+"|env/alternate"] = "alternate-fixture-key"
 				params.SecretEnv = []SecretEnvRef{{Env: "GEMINI_API_KEY", Secret: "env/alternate"}}
-				params.MayUseSecretEnv = true
+				params.MayUseSecretEnv, params.asks = true, stepUpMet
 				want = "tool process launch failed; the session was not started"
 			}
 			_, err := m.createRun(t.Context(), tenant, params)

@@ -49,16 +49,18 @@ type toolDTO struct {
 	// offers no such profile.
 	AssignedSkillKinds []string `json:"assigned_skill_kinds"`
 	// Compatibility is supported or unsupported: whether the release a new session of the
-	// tool runs on this node (the installer inventory's newest verified install) is inside
-	// the range this release declares (driverfacts). CompatibilityNote is the inventory's one
-	// sentence naming that range, only when unsupported. Both are absent when no release is
-	// installed here or the range is undeclared. They inform only: no launch reads them.
+	// tool runs on this node (the newest verified managed install, else the tool on the
+	// engine's PATH) is inside the range this release declares (driverfacts).
+	// CompatibilityNote is the one sentence naming that range, only when unsupported. Both
+	// are absent when no release is installed here, nothing on disk names it or the range is
+	// undeclared. They inform only: no launch reads them.
 	Compatibility     string `json:"compatibility,omitempty"`
 	CompatibilityNote string `json:"compatibility_note,omitempty"`
 	// CompatibilityVersion is the release Compatibility judged, present with it. SupportedFrom
 	// and SupportedBelow are the range this release declares for the tool (driverfacts), from
 	// inclusive to below exclusive, present wherever it declares one: a console says the
 	// range in its own language from them, since CompatibilityNote is the engine's English.
+	// A tool that numbers its releases by date has a first supported release and no end.
 	CompatibilityVersion string `json:"compatibility_version,omitempty"`
 	SupportedFrom        string `json:"supported_from,omitempty"`
 	SupportedBelow       string `json:"supported_below,omitempty"`
@@ -77,10 +79,8 @@ func (m *Module) toolList(ctx context.Context) []toolDTO {
 		for _, b := range f.Bindings {
 			bindings = append(bindings, toolBindingDTO{Kind: b.Kind, Egress: b.Egress})
 		}
-		row := toolDTO{Key: f.Key, Name: f.Name, NameStem: f.NameStem(), Vendor: f.Vendor, Monogram: f.Monogram, Color: f.Color, Session: f.Session, NotOffered: f.NotOffered, SignIn: f.SignIn, Bindings: bindings, RefusedServices: refusedServices(f), AssignedSkillKinds: skillset.DeliveredKinds(f.Key)}
-		if f.SupportedFrom != "" && f.SupportedBelow != "" {
-			row.SupportedFrom, row.SupportedBelow = f.SupportedFrom, f.SupportedBelow
-		}
+		row := toolDTO{Key: f.Key, Name: f.Name, NameStem: f.NameStem(), Vendor: f.Vendor, Monogram: f.Monogram, Color: f.Color, Session: f.Session, NotOffered: f.NotOffered, SignIn: f.SignIn, Bindings: bindings, RefusedServices: refusedServices(f), AssignedSkillKinds: skillset.DeliveredKinds(f.Key),
+			SupportedFrom: f.SupportedFrom, SupportedBelow: f.SupportedBelow}
 		if m.rt.ToolCompatibility != nil {
 			row.Compatibility, row.CompatibilityNote, row.CompatibilityVersion = m.rt.ToolCompatibility(ctx, f.Key)
 			if row.Compatibility == "" {
@@ -99,7 +99,8 @@ func (m *Module) toolList(ctx context.Context) []toolDTO {
 // range of its releases this release supports, and whether the release installed here is
 // supported or unsupported by this release, naming that release, with one sentence naming the
 // supported range when it is not. That state only informs: a session still starts on such a release.
-// The only host state it reads is the installer inventory. A caller who does not administer
+// The only host state it reads is the installer inventory and, for a tool installed outside it,
+// the release its installation names on disk; it runs no tool. A caller who does not administer
 // provider profiles, a member among them, is listed only the tools assigned to them
 // (callerMayUse): a tool an assignment keeps from them is not theirs to see. A tool nobody was
 // assigned stays listed to everyone, as it stays open.

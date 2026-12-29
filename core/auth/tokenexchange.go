@@ -314,6 +314,10 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		}
 	}
 
+	// 5c. No other exchange asks for the step-up, so the child remembers that the person
+	// owed it (TokenStepUpRefusal), whichever credential theirs is.
+	owed := a.owesStepUp(ctx, subject) || a.owesStepUp(ctx, owner)
+
 	// 6. Mint inside one transaction with the audit event, clamping the expiry to
 	// the subject's own expiry so a child never outlives its subject.
 	cred, err := NewCredential(PrefixToken)
@@ -348,7 +352,7 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 			Name: name, UserID: owner.UserID, Selector: cred.Selector, SecretHash: cred.SecretHash,
 			BoundTenantID: tenant, Role: childRole, IsSuperadmin: false, ExpiresAt: &ce,
 			Audience: audience, ActAsUserID: actAs, ParentTokenID: parentTokenID,
-			Scope: strings.Join(grantedScope, " "), AgentRef: agentRef,
+			Scope: strings.Join(grantedScope, " "), AgentRef: agentRef, StepUpOwed: owed,
 		})
 		if e != nil {
 			return e

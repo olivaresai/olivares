@@ -283,6 +283,10 @@ type Options struct {
 	// reach, and a person's connections and shared vaults. nil (the Community build) =
 	// those subjects answer 403 edition_required and those lists are left out.
 	ReachBusiness ReachBusiness
+	// ConsoleAppearance is the console's styling and the organization's branding
+	// (console_appearance.go). nil (the Community build) = their routes answer 403
+	// edition_required.
+	ConsoleAppearance ConsoleAppearance
 	// ModuleSelection reads and changes which optional modules the engine runs
 	// (/v1/console/modules). nil = the endpoints answer 501.
 	ModuleSelection ModuleSelectionService
@@ -316,6 +320,9 @@ type Options struct {
 	// nil is the honest air-gapped/not-configured seam: the console check-now
 	// endpoint answers 501 and performs no outbound request.
 	UpdateRefresh func(context.Context) updatecheck.Status
+	// AutomaticUpdates says whether this server takes releases by itself, read from local files and
+	// timers only. nil leaves the health summary's `automatic_updates` field absent.
+	AutomaticUpdates func() AutomaticUpdates
 	// EffectiveConfig returns a fresh, already-redacted projection of the
 	// production config registry. It is evaluated per request so enterprise
 	// activation overlays remain live. nil yields an honest empty projection.
@@ -445,7 +452,7 @@ type Server struct {
 	// (SetLocalCAScope); replaceCA retires the local CA so the next start makes a limited one
 	// (SetLocalCAReplacer).
 	caScope    func() ([]string, bool, bool)
-	replaceCA  func() error
+	replaceCA  func(withServerKey bool) error
 	caRotation func() (time.Time, bool)
 	// coverAddress makes a new local CA for a saved server address the one served does not cover
 	// (SetLocalCAAddressCover).
@@ -470,8 +477,12 @@ type Server struct {
 	licenseBlob    string
 
 	ingest ObservationPublisher
-	fed    auth.Federation
-	sso    *ssoFlowStore
+	// ingestOver is closed by EndIngest: every Push ends then.
+	ingestOver chan struct{}
+	endIngest  sync.Once
+
+	fed auth.Federation
+	sso *ssoFlowStore
 	// ssoAdmission is the edition's last word on a sign-in CompleteSSO admitted, before
 	// its token leaves the server (the licensed build admits a Global sign-in into the
 	// sole organization). Its refusal withdraws the session it was given and says why;
@@ -593,6 +604,8 @@ type Server struct {
 	// updateRefresh performs a fresh OTA check for the explicit console check-now
 	// route; nil is the honest unconfigured/air-gap seam.
 	updateRefresh func(context.Context) updatecheck.Status
+	// automaticUpdates is whether this server takes releases by itself; nil leaves it out.
+	automaticUpdates func() AutomaticUpdates
 	// effectiveConfig/effectiveConfigViolations are live composition-root
 	// projections of the cmd-owned config registry and activation overlay.
 	effectiveConfig           func() []EffectiveConfigEntry
@@ -616,6 +629,9 @@ type Server struct {
 	// answer the edition refusal.
 	reach         ReachReader
 	reachBusiness ReachBusiness
+	// appearance is how the edition lets the console look (console_appearance.go); nil =
+	// its routes answer the edition refusal.
+	appearance ConsoleAppearance
 	// workspaceAdmin answers "administers this department" (a mounted module's
 	// WorkspaceAdministration); nil = only the owner creates under a parent.
 	workspaceAdmin   WorkspaceAdministration
@@ -760,7 +776,7 @@ func New(opts Options) (*Server, error) {
 		authorizationRecorder: opts.AuthorizationRecorder,
 		osAccounts:            auth.NewOSAccountBindings(opts.Authenticator, opts.Authorizer, opts.OSAccounts),
 		setupTok:              opts.SetupToken, hostAdmin: opts.HostAdmin, afterSetup: opts.AfterSetup, log: opts.Logger, clock: opts.Clock, version: opts.Version, build: opts.Build, edition: opts.Edition, liveModule: moduleAnswer(opts), communicationReady: opts.CommunicationReady,
-		licensePub: opts.LicensePublicKey, licenseBlob: opts.LicenseBlob, ingest: opts.Ingest,
+		licensePub: opts.LicensePublicKey, licenseBlob: opts.LicenseBlob, ingest: opts.Ingest, ingestOver: make(chan struct{}),
 		fed: opts.Federation, sso: newSSOFlowStore(), trace: opts.Tracing, residency: opts.Residency,
 		keyCustody:      KeyCustodyInfo{Keys: append([]KeyInfo(nil), opts.KeyCustody.Keys...)},
 		busStats:        opts.BusStats,
@@ -779,6 +795,7 @@ func New(opts Options) (*Server, error) {
 		statusComponents:               opts.StatusComponents,
 		updateStatus:                   opts.UpdateStatus,
 		updateRefresh:                  opts.UpdateRefresh,
+		automaticUpdates:               opts.AutomaticUpdates,
 		effectiveConfig:                opts.EffectiveConfig,
 		consoleExposure:                opts.ConsoleExposure,
 		serverAddress:                  opts.ServerAddress,
@@ -792,6 +809,7 @@ func New(opts Options) (*Server, error) {
 		placement:                     opts.DepartmentPlacement,
 		reach:                         opts.Reach,
 		reachBusiness:                 opts.ReachBusiness,
+		appearance:                    opts.ConsoleAppearance,
 		moduleSelection:               opts.ModuleSelection,
 		updates:                       opts.Updates,
 		tracingSettings:               opts.TracingSettings,
@@ -1024,6 +1042,9 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 
 	if s.mcpGatewayRuntime != nil {
 		registerPolicyRoute(r, "*", "/session/mcp", "mcp-session", http.HandlerFunc(s.mcpGatewayRuntime.ServeSessionHTTP))
+		if orch, ok := s.mcpGatewayRuntime.(SessionsOrchestrationRuntime); ok {
+			registerPolicyRoute(r, "*", "/mcp/sessions", "mcp-sessions-orchestration", http.HandlerFunc(orch.ServeSessionsOrchestrationHTTP))
+		}
 		registerPolicyRoute(r, "*", "/mcp/gateway/{tenant}/{id}", "mcp-gateway", http.HandlerFunc(s.mcpGatewayRuntime.ServeGatewayHTTP))
 		registerPolicyRoute(r, "*", "/.well-known/oauth-protected-resource/mcp/gateway/{tenant}/{id}", "mcp-gateway", http.HandlerFunc(s.mcpGatewayRuntime.ServeGatewayHTTP))
 	}
@@ -1197,11 +1218,11 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	s.coreCreationRoutes(v1, "/agent-groups", "agent:write", CollectionScopeRef{WorkspaceBodyField: "workspace_id", WorkspaceQueryParam: "workspace_id"}, s.handleCreateAgentGroup, func(r chi.Router) {
 		coreRoute(r, "GET", "/", s.tenantRoute("agent:read"), s.handleListAgentGroups)
 		coreRoute(r, "GET", "/{id}", s.entityRoute("agent:read", "agent_group", "id"), s.handleGetAgentGroup)
-		coreRoute(r, "PATCH", "/{id}", s.entityRoute("agent:write", "", "id"), s.handleUpdateAgentGroup)
-		coreRoute(r, "DELETE", "/{id}", s.entityRoute("agent:write", "", "id"), s.handleDeleteAgentGroup)
+		coreRoute(r, "PATCH", "/{id}", s.entityRoute("agent:write", "", "id"), s.groupsAgents(s.handleUpdateAgentGroup))
+		coreRoute(r, "DELETE", "/{id}", s.entityRoute("agent:write", "", "id"), s.groupsAgents(s.handleDeleteAgentGroup))
 		coreRoute(r, "GET", "/{id}/members", s.entityRoute("agent:read", "agent_group", "id"), s.handleListAgentGroupMembers)
-		coreRoute(r, "PUT", "/{id}/members/{agentID}", s.entityRoute("agent:write", "", "id"), s.handleAddAgentGroupMember)
-		coreRoute(r, "DELETE", "/{id}/members/{agentID}", s.entityRoute("agent:write", "", "id"), s.handleRemoveAgentGroupMember)
+		coreRoute(r, "PUT", "/{id}/members/{agentID}", s.entityRoute("agent:write", "", "id"), s.groupsAgents(s.handleAddAgentGroupMember))
+		coreRoute(r, "DELETE", "/{id}/members/{agentID}", s.entityRoute("agent:write", "", "id"), s.groupsAgents(s.handleRemoveAgentGroupMember))
 	})
 	// FASE X /: managed SSO/IdP configuration (moves SSO off env-only). V1
 	// governs the global config, so these are superadmin-gated; writes need AAL3.
@@ -1361,6 +1382,22 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	coreRoute(v1, "GET", "/console/bus", s.systemRoute("system:admin"), s.handleBusSnapshot)
 	coreRoute(v1, "GET", "/console/exposure", s.systemRoute("system:admin"), s.handleConsoleExposureGet)
 	coreRoute(v1, "PUT", "/console/exposure", s.systemRoute("system:admin"), s.handleConsoleExposurePut)
+	// How the console looks (console_appearance.go): the styling, from Engineer, and the
+	// organization's branding, from Business. Only the images are public: the sign-in page
+	// shows them.
+	styling := s.appearanceRoute(consoleStylingRefusal, ConsoleAppearance.Styling)
+	coreRoute(v1, "GET", "/console/styling", s.systemRoute("system:admin"), styling)
+	coreRoute(v1, "PUT", "/console/styling", s.systemRoute("system:admin"), styling)
+	coreRoute(v1, "DELETE", "/console/styling", s.systemRoute("system:admin"), styling)
+	branding := s.appearanceRoute(consoleBrandingRefusal, ConsoleAppearance.Branding)
+	coreRoute(v1, "GET", "/console/branding", s.systemRoute("system:admin"), branding)
+	coreRoute(v1, "PUT", "/console/branding", s.systemRoute("system:admin"), branding)
+	coreRoute(v1, "DELETE", "/console/branding", s.systemRoute("system:admin"), branding)
+	brandingAsset := s.appearanceRoute(consoleBrandingRefusal, ConsoleAppearance.BrandingAsset)
+	coreRoute(v1, "GET", "/console/branding/assets/{slot}", s.systemRoute("system:admin"), brandingAsset)
+	coreRoute(v1, "PUT", "/console/branding/assets/{slot}", s.systemRoute("system:admin"), brandingAsset)
+	coreRoute(v1, "DELETE", "/console/branding/assets/{slot}", s.systemRoute("system:admin"), brandingAsset)
+	coreRoute(v1, "GET", "/branding/assets/{slot}", publicRoute, s.appearanceRoute(consoleBrandingRefusal, ConsoleAppearance.PublicBrandingAsset))
 	coreRoute(v1, "GET", "/console/config/effective", s.systemRoute("system:admin"), s.handleEffectiveConfig)
 	coreRoute(v1, "POST", "/console/support-bundle", s.systemRoute("system:admin"), s.handleSupportBundle)
 	coreRoute(v1, "POST", "/console/update-check", s.systemRoute("system:admin"), s.handleUpdateCheck)
@@ -2164,6 +2201,40 @@ func (cr chiRegistrar) HandleSealed(method, pattern string, perm auth.Permission
 	cr.HandlePolicy(method, pattern, perm, s.Metadata(), h)
 }
 
+// HandleSealedEntity is HandleSealed for a route that acts on one stored row of its module:
+// the decision is asked about that row and the workspace it is stored with, as HandleEntity
+// asks it, instead of about the collection. Without it a person placed in a department was
+// refused at the door on their own department's rows, because the collection names no
+// workspace and the placement refuses a change that names none.
+//
+// The seal carries what the route requires and ref says where the row is. A seal that names a
+// row too would be a second answer to that question, so it is refused, as is a ref without a
+// module kind and without the column of its workspace: that one would decide about the
+// collection again and look like this door. HandleSealed serves the routes on core rows.
+func (cr chiRegistrar) HandleSealedEntity(method, pattern string, perm auth.Permission, s SealedRoute, ref EntityRef, h ModuleHandler) {
+	refuse := func(why any) {
+		// At mount and it panics, as its neighbors do.
+		panic(fmt.Sprintf("api: HandleSealedEntity: %v (namespace %q, %s %s)", why, cr.ns, method, pattern))
+	}
+	if !s.IsSealed() {
+		refuse("the metadata never went through SealRoute")
+	}
+	meta := s.Metadata()
+	if err := meta.Validate(); err != nil {
+		refuse(err)
+	}
+	if meta.CoreKind != CoreKindNone || meta.ResourceKind != "" || meta.ConcealDeniedAsNotFound {
+		refuse("the entity reference names the row, not the sealed metadata")
+	}
+	if ref.Kind == "" || ref.WorkspaceColumn == "" || ref.IDParam == "" {
+		refuse("the entity reference must name a module kind, its workspace column and its path parameter")
+	}
+	if err := validateCoreEntityRef(ref, cr.s.coreEntityResolver); err != nil {
+		refuse(err)
+	}
+	cr.handle(method, pattern, perm, &ref, meta.RouteMetadata, governedRoute, h)
+}
+
 // HandleEntity mounts an entity route: the row is read BEFORE authorization so the
 // scoped engine sees the entity's stored lineage rather than a collection-level
 // blank. See EntityRef.
@@ -2461,6 +2532,35 @@ func hideEntityRow(
 	return absent, nil, nil
 }
 
+// admittingQuestion is the question an entity route decides a request on: its own permission
+// on the row, or the module's other one (EntityRef.AlsoAdmits) when only that one is allowed
+// and the row is there. Neither is recorded here: the decision that follows is.
+func (cr chiRegistrar) admittingQuestion(
+	ctx context.Context,
+	tenant model.TenantID,
+	perm auth.Permission,
+	res auth.ResourceAttrs,
+	ref EntityRef,
+	row model.Record,
+) (auth.Permission, auth.ResourceAttrs) {
+	caller, authenticated := principalFrom(ctx)
+	if !authenticated {
+		return perm, res
+	}
+	other, on, offered := ref.AlsoAdmits(ctx, caller, tenant, row)
+	if !offered || row == nil {
+		return perm, res
+	}
+	probe := auth.WithAuthorizationRecording(ctx, nil)
+	allows := func(perm auth.Permission, res auth.ResourceAttrs) bool {
+		return cr.s.authz.Authorize(probe, auth.Request{Principal: caller, Permission: perm, Tenant: tenant, Resource: res}).Allow
+	}
+	if allows(perm, res) || !allows(other, on) {
+		return perm, res
+	}
+	return other, on
+}
+
 // authzEntityResource is the ordinary authorize-then-handle gate with one narrow
 // wire choice: an authenticated denial on an existence-concealing point route is
 // written as 404. Authentication and tenant resolution retain their shared
@@ -2488,10 +2588,10 @@ func (cr chiRegistrar) authzEntityResourcePolicy(
 	return cr.s.authzTenantResourcePolicy(w, r, perm, res, meta, denial, governed)
 }
 
-// handle serves the three ways to register a route, so the caller says whether the route is
+// handle serves every way to register a route, so the caller says whether the route is
 // governed: read from the metadata, a governed route with empty metadata would lose its
 // governance. Handle and HandleEntity pass ungovernedRoute; HandlePolicy, and so
-// HandleSealed, passes governedRoute.
+// HandleSealed, and HandleSealedEntity pass governedRoute.
 func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref *EntityRef, meta auth.RouteMetadata, governed routeGovernance, h ModuleHandler) {
 	if ref != nil && ref.HiddenFrom != nil && !strings.Contains(pattern, "{"+ref.IDParam+"}") {
 		// At mount, as validateCoreEntityRef: a hiding rule on a route whose pattern does not
@@ -2635,10 +2735,24 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 					concealDenied = held && auth.RoleGrants(role, perm)
 				}
 			}
+			disclosed := false
+			if ref.RefusalDisclosedTo != nil && lineageTenant != "" {
+				reader, authenticated := principalFrom(r.Context())
+				disclosed = authenticated && ref.RefusalDisclosedTo(reader, lineageTenant)
+				concealDenied = concealDenied && !disclosed
+			}
+			asked, on := perm, res
+			if ref.AlsoAdmits != nil && lineageTenant != "" {
+				asked, on = cr.admittingQuestion(r.Context(), lineageTenant, perm, res, *ref, row)
+			}
 			p, tenant, witness, ok = cr.authzEntityResourcePolicy(
-				w, r, perm, res, meta, concealDenied, governed,
+				w, r, asked, on, meta, concealDenied, governed,
 			)
 			if ok && ref.ConcealDeniedAsNotFound && !found {
+				if disclosed {
+					cr.s.writeError(w, r, forbiddenFor(perm, false))
+					return
+				}
 				cr.s.writeError(w, r, store.ErrNotFound)
 				return
 			}
@@ -2936,4 +3050,37 @@ func sortedCopy(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)
 	return out
+}
+
+// agentGroupingRefusal refuses a change of the groups an agent is in to a caller who may edit
+// the agent but not place it. Status and code are 403 forbidden.
+type agentGroupingRefusal struct{}
+
+func (agentGroupingRefusal) Error() string {
+	return `An administrator decides which groups an agent is in: adding an agent to a group, taking one out, changing or deleting a group, or deleting an agent that is in one or changing its external ID needs the "membership:write" permission in this organization (built-in roles: admin and above). You can still edit the rest of the agent, and delete one that is in no group.`
+}
+
+func (e agentGroupingRefusal) ClientMessage() string { return e.Error() }
+
+func (agentGroupingRefusal) Unwrap() error { return errForbidden }
+
+// mayGroupAgents reports whether the caller of mc decides which groups an agent is in. What is
+// denied to a group, and its budget, hold for the agents in it, so that is administered as an
+// agent's department is (agentPlacementPermission). They are found by their external id, so who
+// may not do it neither changes the external id of an agent in a group nor deletes that agent
+// (handleUpdateAgent, handleDeleteAgent): it could be created again outside the group.
+func (s *Server) mayGroupAgents(ctx context.Context, mc ModuleContext) bool {
+	return s.Admits(ctx, auth.Request{Principal: mc.Principal, Tenant: mc.Tenant,
+		Permission: agentPlacementPermission, Resource: auth.ResourceFor(agentPlacementPermission)})
+}
+
+// groupsAgents serves h, which changes a group or the agents in it, to who may do that.
+func (s *Server) groupsAgents(h ModuleHandler) ModuleHandler {
+	return func(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+		if !s.mayGroupAgents(r.Context(), mc) {
+			s.writeError(w, r, agentGroupingRefusal{})
+			return
+		}
+		h(w, r, mc)
+	}
 }

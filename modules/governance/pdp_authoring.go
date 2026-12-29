@@ -568,14 +568,24 @@ type pdpRollbackResult struct {
 
 // pdpActiveSurface is one contributing surface of the enforced policy. Content is
 // populated ONLY for the authored surface — see handlePdpActive for why the managed
-// and adopted projections disclose presence/revision/digest but not source.
+// and adopted projections disclose presence/revision/digest but not source. It is a
+// pointer because an empty policy is a legal revision, for example after the policies
+// were turned off: its content is sent as "", and a client takes a missing one for a
+// source that it may not see or that could not be read.
 type pdpActiveSurface struct {
-	Present   bool   `json:"present"`
-	Revision  int64  `json:"revision,omitempty"`
-	Content   string `json:"content,omitempty"`
-	Author    string `json:"author,omitempty"`
-	CreatedAt string `json:"created_at,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
+	Present   bool    `json:"present"`
+	Revision  int64   `json:"revision,omitempty"`
+	Content   *string `json:"content,omitempty"`
+	Author    string  `json:"author,omitempty"`
+	CreatedAt string  `json:"created_at,omitempty"`
+	SHA256    string  `json:"sha256,omitempty"`
+}
+
+// pdpRevision is one stored revision with its content, which is sent for an empty policy
+// too. The lists of revisions leave the content out (revisionDTO).
+type pdpRevision struct {
+	revisionDTO
+	Content *string `json:"content,omitempty"`
 }
 
 type pdpActivePolicy struct {
@@ -955,11 +965,11 @@ func (m *Module) handlePdpGetVersion(w http.ResponseWriter, r *http.Request, mc 
 		writeJSON(w, http.StatusBadRequest, errorBody("revision must be a positive integer"))
 		return
 	}
-	var out revisionDTO
+	var out pdpRevision
 	found := false
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		var readErr error
-		out, found, readErr = getRevision(r.Context(), sc, engine, num)
+		out.revisionDTO, found, readErr = getRevision(r.Context(), sc, engine, num)
 		if readErr != nil || !found {
 			return readErr
 		}
@@ -981,6 +991,7 @@ func (m *Module) handlePdpGetVersion(w http.ResponseWriter, r *http.Request, mc 
 		writeJSON(w, http.StatusNotFound, errorBody("policy revision not found"))
 		return
 	}
+	out.Content = &out.revisionDTO.Content
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -1039,8 +1050,8 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 			if !found {
 				return fmt.Errorf("selected OPA revision %d is absent", num)
 			}
-			out.Authored = pdpActiveSurface{Present: true, Revision: num, Content: rev.Content,
-				Author: rev.Author, CreatedAt: rev.CreatedAt, SHA256: contentDigest(rev.Content)}
+			out.Authored = pdpActiveSurface{Present: true, Revision: num, Content: &rev.Content,
+				Author: rev.Author, CreatedAt: rev.CreatedAt, SHA256: revisionDigest(rev.Content)}
 			return nil
 		}
 
@@ -1063,14 +1074,14 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 			if rev.Revision != selection.authored || contentDigest(rev.Content) != cedarSnapshot.state.authoredDigest {
 				return fmt.Errorf("selected Cedar revision %d is inconsistent with durable snapshot", selection.authored)
 			}
-			out.Authored = pdpActiveSurface{Present: true, Revision: selection.authored, Content: rev.Content,
-				Author: rev.Author, CreatedAt: rev.CreatedAt, SHA256: contentDigest(cedarSnapshot.authored)}
+			out.Authored = pdpActiveSurface{Present: true, Revision: selection.authored, Content: &rev.Content,
+				Author: rev.Author, CreatedAt: rev.CreatedAt, SHA256: revisionDigest(cedarSnapshot.authored)}
 		}
 		if selection.managed != 0 {
-			out.Managed = pdpActiveSurface{Present: true, Revision: selection.managed, SHA256: contentDigest(cedarSnapshot.managed)}
+			out.Managed = pdpActiveSurface{Present: true, Revision: selection.managed, SHA256: revisionDigest(cedarSnapshot.managed)}
 		}
 		if selection.adopted != 0 {
-			out.Adopted = pdpActiveSurface{Present: true, Revision: selection.adopted, SHA256: contentDigest(cedarSnapshot.adopted)}
+			out.Adopted = pdpActiveSurface{Present: true, Revision: selection.adopted, SHA256: revisionDigest(cedarSnapshot.adopted)}
 		}
 		out.UnionSHA256 = cedarSnapshot.state.unionDigest
 		if e = names.findPlaces(r.Context(), sc, cedarSnapshot.authored); e != nil {
@@ -1200,6 +1211,11 @@ func contentDigest(content string) string {
 	if content == "" {
 		return ""
 	}
+	return revisionDigest(content)
+}
+
+// revisionDigest is the digest of the content of a revision that is there, an empty one too.
+func revisionDigest(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }

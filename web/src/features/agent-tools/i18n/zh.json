@@ -356,5 +356,52 @@
   "acpRegistry": "ACP 注册表",
   "compatibility": {
     "unsupported": "{{name}} {{version}} 不在此版本支持的范围内（{{from}} 起，不含 {{below}}）。会话仍会以它启动，但可能失败。请安装受支持的版本。"
+  },
+  "update": {
+    "title": "更新 {{name}}",
+    "byOwner": "由当初在此服务器上安装 {{name}} 的安装程序来更新。更新结束前不会启动 {{name}} 的新会话。",
+    "notFromHere": "{{name}} 不能在此处更新。",
+    "vendor": "供应商的安装程序",
+    "unknown": "未知",
+    "installedBy": "安装来源",
+    "version": "此服务器上的版本",
+    "program": "程序",
+    "runs": "服务器执行的命令",
+    "runYourself": "请在服务器上运行",
+    "inUse_other": "有 {{count}} 个运行中的会话正在使用 {{name}}。更新会等到它们结束。",
+    "checking": "正在检查其安装方式…",
+    "checkAgain": "再次检查",
+    "started": "{{name}} 的更新已开始",
+    "state": {
+      "running": "正在更新…",
+      "succeeded": "更新完成",
+      "failed": "更新失败",
+      "interrupted": "更新中断"
+    },
+    "job": "最近的更新",
+    "output": "安装程序的输出",
+    "keepsRunning": "关闭此窗口后更新仍会继续。结束前不会启动 {{name}} 的会话。"
+  },
+  "devices": {
+    "title": "GPU 与加速器",
+    "hint": "此配置文件的每个新会话都会获得这些设备，且不会打开其他设备。缺少任何一个，会话都不会启动。",
+    "name": "GPU 名称",
+    "nameInvalid": "请使用小写字母、数字、- 和 _，最多 64 个字符。",
+    "nameTwice": "此处已有同名的 GPU。",
+    "nodes": "设备路径",
+    "nodesHint": "用于此服务器上的会话，每行一个，例如 /dev/nvidia0。",
+    "nodeInvalid": "{{value}} 不是 GPU 或加速器的路径。",
+    "cdi": "容器设备名称",
+    "cdiHint": "用于容器中的会话，每行一个，例如 nvidia.com/gpu=0。",
+    "cdiInvalid": "{{value}} 的格式不是 vendor/class=device。",
+    "many": "最多列出 {{max}} 个。",
+    "empty": "请填写设备路径、容器设备名称，或两者都填。",
+    "remove": "移除",
+    "removeName": "移除 {{name}}",
+    "add": "添加 GPU",
+    "save": "保存 GPU",
+    "saved": "GPU 已保存。新会话将使用它们。",
+    "full": "每个配置文件最多 {{max}} 个。",
+    "fix": "请更正列表后再保存。"
   }
 }

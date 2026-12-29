@@ -86,6 +86,15 @@ function mount(shown: RunDTO = run) {
   )
 }
 
+// A row opens its file under it; Maximize reads that file large, side by side.
+async function openLarge(
+  user: ReturnType<typeof userEvent.setup>,
+  name: RegExp,
+) {
+  await user.click(await screen.findByRole('button', { name }))
+  await user.click(await screen.findByRole('button', { name: 'Maximize' }))
+}
+
 // What the folder's own read says each file was last written: a reviewed mark holds
 // until the file is written again.
 const written = (at: string) => ({
@@ -165,9 +174,10 @@ describe('SessionBranchChanges', () => {
     const cut = screen.getByText('Showing the first 3 changed files.')
     expect(list).not.toContainElement(cut)
 
-    await user.click(within(rows[0]).getByRole('button'))
+    const feature = within(rows[0]).getByRole('button')
+    await user.click(feature)
     await user.click(await screen.findByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All branch changes' }))
+    await user.click(feature)
     const marked = within(
       await screen.findByRole('list', { name: 'Changed files, 3' }),
     ).getAllByRole('listitem')
@@ -175,7 +185,7 @@ describe('SessionBranchChanges', () => {
     expect(within(marked[1]).queryByText('Reviewed')).toBeNull()
   })
 
-  it('shows a path at the base beside the branch tip in the diff view', async () => {
+  it('shows a path under its row by its lines, and at the base beside the branch tip once large', async () => {
     vi.mocked(agentOpsApi.worktreeDiff).mockResolvedValue(listing())
     vi.mocked(agentOpsApi.worktreeDiffFile).mockResolvedValue({
       path: 'README',
@@ -188,7 +198,14 @@ describe('SessionBranchChanges', () => {
     const user = userEvent.setup()
     mount()
 
-    await user.click(await screen.findByRole('button', { name: /README/ }))
+    const row = await screen.findByRole('button', { name: /README/ })
+    await user.click(row)
+    expect(await screen.findByTestId('changes-file')).toHaveTextContent(
+      'base+more handed-over work',
+    )
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Maximize' }))
 
     expect(
       screen.getByRole('button', { name: 'Copy README' }),
@@ -226,7 +243,6 @@ describe('SessionBranchChanges', () => {
 
     await user.click(await row(/README/))
     await user.click(await screen.findByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All branch changes' }))
 
     expect(
       await within(await row(/README/)).findByText('Reviewed'),
@@ -269,7 +285,7 @@ describe('SessionBranchChanges', () => {
     const user = userEvent.setup()
     mount()
 
-    await user.click(await screen.findByRole('button', { name: /feature.txt/ }))
+    await openLarge(user, /feature.txt/)
 
     expect(
       (await screen.findByRole('textbox', { name: 'At the base' })).textContent,
@@ -453,7 +469,6 @@ describe('SessionBranchChanges for a session in its own Git folder', () => {
     const mark = async (name: RegExp) => {
       await user.click(await row(name))
       await user.click(await screen.findByLabelText('Reviewed'))
-      await user.click(screen.getByRole('button', { name: 'All changes' }))
     }
     let view = mount(inFolder)
     await mark(/README/)
@@ -513,7 +528,7 @@ describe('SessionBranchChanges for a session in its own Git folder', () => {
     const user = userEvent.setup()
     mount(inFolder)
 
-    await user.click(await screen.findByRole('button', { name: /README/ }))
+    await openLarge(user, /README/)
 
     const left = await screen.findByRole('textbox', {
       name: 'At the last commit',
@@ -685,7 +700,7 @@ describe('SessionBranchChanges line comments', () => {
     vi.mocked(agentOpsApi.worktreeDiffFile).mockResolvedValue(readme)
     const user = userEvent.setup()
     mount(shown)
-    await user.click(await screen.findByRole('button', { name: /README/ }))
+    await openLarge(user, /README/)
     await screen.findByRole('textbox', { name: 'At the branch tip' })
     return user
   }
@@ -706,7 +721,7 @@ describe('SessionBranchChanges line comments', () => {
       </QueryClientProvider>
     )
     const view = render(tree())
-    await user.click(await screen.findByRole('button', { name: /README/ }))
+    await openLarge(user, /README/)
     await screen.findByRole('textbox', { name: 'At the branch tip' })
     await user.type(screen.getByLabelText('Line'), '2')
     await user.type(screen.getByLabelText('Comment'), 'Why this?')

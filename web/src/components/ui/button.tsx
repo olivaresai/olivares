@@ -8,17 +8,18 @@ import { cn } from '@/lib/utils'
 import { useOfflineGate } from './offline-actions'
 
 /**
- * Button — the design-system action primitive, drawn as direction A2 draws it: bold labels and
- * one state layer. The orange `primary` is the ONE suggested verb a view exists for, in the
- * graphite ink (white on the orange is 2.7:1); every other labelled action is `secondary`, which
- * rests on the selection token (10 % of its ink in the drawing, shipped as the token under the
- * contrast ruling's 0.75 factor) and deepens to 15 % of its ink under the pointer and 24 % pressed
- * (`outline` is the same button, kept so no caller breaks); toolbars and pane headers use the flat
- * `ghost`, which `aria-pressed` turns into a selected toggle (the selection fill and a bold label);
- * icon buttons (`icon`, `icon-sm`) keep a 40 px hit area around their 32/28 px face, with that
- * space reserved in the layout, and are 44 px on a phone. The destructive answer is OUTLINED in
- * its colour and never filled at rest (a fill lowers its label under 4.5:1 on a warm row): 8 %
- * under the pointer, a 2 px edge pressed; the solid fill is for an irreversible confirm step only.
+ * Button — the design-system action primitive: labels at 500 and one state layer. The orange
+ * `primary` is the ONE suggested verb a view exists for, at 600 in the graphite ink (white on the
+ * orange is 2.7:1); every other labelled action is `secondary`, a tile with one line of the strong
+ * hairline that takes 9 % of the text under the pointer and 16 % pressed (`outline` is the same
+ * button, kept so no caller breaks); toolbars and pane headers use the flat `ghost`, which
+ * `aria-pressed` turns into a selected toggle (the selection fill and the full ink; the label
+ * keeps its weight, so nothing beside it moves); `solid`, filled with the text color, is Send with
+ * something to send, which stands beside whatever its page suggests and so takes no orange; icon
+ * buttons (`icon`, `icon-sm`) keep a 40 px hit area around their 32/28 px face, with that space
+ * reserved in the layout, and are 44 px on a phone. The destructive answer is OUTLINED in its colour, on the same edge as the button beside
+ * it, and never filled at rest (a fill lowers its label under 4.5:1 on a warm row): 8 % under the
+ * pointer, a 2 px edge pressed; the solid fill is for an irreversible confirm step only.
  * Heights ( V16, CONCEPT §3.2): small 28, regular the density token (32), large 40, and
  * 44 px high on a phone. A press scales the button to 0.97; reduced motion, a link and a
  * control that cannot act leave it still. Motion is the duration token. A link
@@ -40,9 +41,9 @@ import { useOfflineGate } from './offline-actions'
  * (`asChild`) and the triggers that only open something (`aria-expanded`, `aria-haspopup`) stay on.
  */
 const SECONDARY =
-  'bg-active text-text hover:bg-[color-mix(in_srgb,var(--text)_15%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_24%,transparent)] aria-disabled:hover:bg-active aria-disabled:active:bg-active'
+  'border-line-strong bg-tile text-text hover:bg-[color-mix(in_srgb,var(--tile),var(--text)_9%)] active:bg-[color-mix(in_srgb,var(--tile),var(--text)_16%)] aria-disabled:hover:bg-tile aria-disabled:active:bg-tile'
 const GHOST =
-  'bg-transparent font-medium text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)] aria-pressed:bg-active aria-pressed:font-bold aria-pressed:text-text aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-2 aria-disabled:active:bg-transparent'
+  'border-transparent bg-transparent text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)] aria-pressed:bg-active aria-pressed:text-text aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-2 aria-disabled:active:bg-transparent'
 // A link's look: the text colour with its underline at 45 %, full under the pointer.
 const LINK =
   'font-medium text-text underline underline-offset-[3px] decoration-1 decoration-text/45 hover:decoration-text'
@@ -52,12 +53,14 @@ const LINK =
  * size (a button's height and padding), which would make the link a box of its own. */
 export const textLink = `${LINK} whitespace-nowrap`
 const DANGER =
-  'bg-transparent text-bad shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_70%,transparent)] active:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] active:shadow-[inset_0_0_0_2px_var(--bad)] aria-disabled:hover:bg-transparent aria-disabled:hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)] aria-disabled:active:bg-transparent aria-disabled:active:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)]'
+  'border-bad/45 bg-transparent text-bad hover:border-bad/70 hover:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] active:border-bad active:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] active:shadow-[inset_0_0_0_1px_var(--bad)] aria-disabled:hover:border-bad/45 aria-disabled:hover:bg-transparent aria-disabled:active:border-bad/45 aria-disabled:active:bg-transparent aria-disabled:active:shadow-none'
 
 const buttonVariants = cva(
   cn(
-    'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-transparent',
-    'text-body font-bold transition-[color,background-color,border-color,box-shadow,filter,scale] ease-out select-none outline-none',
+    // The border is every button's edge, and each variant says what it paints: a line, or
+    // nothing (which forced-colors mode still draws).
+    'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-ctl border',
+    'text-body font-medium transition-[color,background-color,border-color,box-shadow,filter,scale] ease-out select-none outline-none',
     'active:scale-[0.97] motion-reduce:active:scale-100 aria-disabled:active:scale-100',
     'focus-ring',
     'disabled:pointer-events-none disabled:opacity-45',
@@ -70,7 +73,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active aria-disabled:hover:bg-accent aria-disabled:active:bg-accent',
+          'bg-accent text-on-accent border-transparent font-semibold hover:bg-accent-hover active:bg-accent-active aria-disabled:hover:bg-accent aria-disabled:active:bg-accent',
         secondary: SECONDARY,
         outline: SECONDARY,
         icon: GHOST,
@@ -78,11 +81,16 @@ const buttonVariants = cva(
         danger: DANGER,
         destructive: DANGER,
         'destructive-solid':
-          'bg-danger-solid text-danger-solid-foreground hover:brightness-110 active:brightness-95 aria-disabled:hover:brightness-100 aria-disabled:active:brightness-100',
+          'border-transparent bg-danger-solid text-danger-solid-foreground hover:brightness-110 active:brightness-95 aria-disabled:hover:brightness-100 aria-disabled:active:brightness-100',
+        solid:
+          'border-transparent bg-text text-canvas hover:bg-[color-mix(in_srgb,var(--text),var(--canvas)_12%)] active:bg-[color-mix(in_srgb,var(--text),var(--canvas)_22%)] aria-disabled:hover:bg-text aria-disabled:active:bg-text',
         link: `h-auto rounded-none border-0 p-0 active:scale-100 ${LINK} aria-disabled:hover:decoration-text/45`,
       },
       size: {
         sm: 'h-7 gap-1.5 px-[11px] text-caption max-md:min-h-11 [&_svg]:size-3.5',
+        // The small size without its side padding: a link that starts on the edge of the text
+        // above it, or follows the words of its row.
+        flush: 'h-7 gap-1.5 px-0 text-caption max-md:min-h-11 [&_svg]:size-3.5',
         md: 'h-[var(--density-control)] px-3.5 max-md:min-h-11',
         base: 'h-[var(--density-control)] px-3.5 max-md:min-h-11',
         lg: 'h-10 px-5 text-body-l max-md:min-h-11',

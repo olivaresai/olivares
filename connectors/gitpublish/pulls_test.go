@@ -17,6 +17,26 @@ import (
 
 const listToken = "ghs_list_token_never_echoed"
 
+func giteaForAt(t *testing.T, apiBase, host string, d Doer) *Gitea {
+	t.Helper()
+	g, err := NewGitea(GiteaConfig{
+		APIBase:      apiBase,
+		AllowedHosts: []string{host},
+		Owner:        "acme",
+		Repo:         "widgets",
+		Token:        NewSecret("gitea-pat-bot"),
+	}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func giteaFor(t *testing.T, d Doer) *Gitea {
+	t.Helper()
+	return giteaForAt(t, "https://forgejo.acme.example:3000", "forgejo.acme.example", d)
+}
+
 func TestGitHubListsOpenPullRequests(t *testing.T) {
 	_, key := testKey(t)
 	d := newFake(t, func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +113,7 @@ func TestPullRequestListHostErrors(t *testing.T) {
 	}
 	_, key := testKey(t)
 	for _, tc := range cases {
-		for _, kind := range []string{"github", "gitlab"} {
+		for _, kind := range []string{"github", "gitlab", "gitea"} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
 				d := newFake(t, func(w http.ResponseWriter, r *http.Request) {
 					for k, v := range tc.header {
@@ -103,8 +123,11 @@ func TestPullRequestListHostErrors(t *testing.T) {
 					_, _ = io.WriteString(w, `{"message":"`+listToken+`"`)
 				})
 				var host Host = githubFor(t, d, key)
-				if kind == "gitlab" {
+				switch kind {
+				case "gitlab":
 					host = gitlabFor(t, d)
+				case "gitea":
+					host = giteaFor(t, d)
 				}
 				list, _, err := ListOpenPullRequests(context.Background(), host, Token{secret: NewSecret(listToken)})
 				if !errors.Is(err, tc.want) || list != nil {
@@ -153,6 +176,76 @@ func TestGitLabListsOpenMergeRequests(t *testing.T) {
 	}
 }
 
+func TestGiteaListsOpenPullRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		apiBase  string
+		host     string
+		pathRoot string
+	}{
+		{"custom port", "https://forgejo.acme.example:3000", "forgejo.acme.example", ""},
+		{"subpath", "https://gitea.acme.example/git", "gitea.acme.example", "/git"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pages atomic.Int32
+			d := newFake(t, func(w http.ResponseWriter, r *http.Request) {
+				pages.Add(1)
+				wantPath := tc.pathRoot + "/api/v1/repos/acme/widgets/pulls"
+				if r.Method != http.MethodGet || r.URL.Path != wantPath || r.Header.Get("Authorization") != "token "+listToken {
+					t.Errorf("request = %s %s (want %s)", r.Method, r.URL.Path, wantPath)
+					http.NotFound(w, r)
+					return
+				}
+				q := r.URL.Query()
+				if q.Get("state") != "open" || q.Get("sort") != "recentupdate" || q.Get("limit") != "50" {
+					t.Errorf("query = %s; want state=open&sort=recentupdate&limit=50", r.URL.RawQuery)
+				}
+				switch q.Get("page") {
+				case "1":
+					_, _ = io.WriteString(w, `[
+						{"number":12,"title":"Opened on Forgejo","state":"open","draft":false,"html_url":"https://evil.example/x","updated_at":"2026-11-14T10:00:00Z","head":{"ref":"feature/a"},"base":{"ref":"main"}},
+						{"number":11,"title":"WIP: Title prefix draft","state":"open","draft":false,"updated_at":"2026-11-13T10:00:00Z","head":{"ref":"olivares/b"},"base":{"ref":"main"}}
+					]`)
+				case "2":
+					_, _ = io.WriteString(w, `[
+						{"number":10,"title":"Flagged draft","state":"open","draft":true,"html_url":"https://evil.example/y","head":{"ref":"olivares/c"},"base":{"ref":"main"}},
+						{"number":9,"title":"[WIP] Bracket draft","state":"open","wip":true,"head":{"ref":"olivares/d"},"base":{"ref":"main"}}
+					]`)
+				default:
+					_, _ = io.WriteString(w, `[]`)
+				}
+			})
+			g := giteaForAt(t, tc.apiBase, tc.host, d)
+			list, more, err := ListOpenPullRequests(context.Background(), g, Token{secret: NewSecret(listToken)})
+			if err != nil || more || pages.Load() != 3 {
+				t.Fatalf("list = %v, more %t, pages %d", err, more, pages.Load())
+			}
+			want := []PullRequest{
+				{Number: 12, Title: "Opened on Forgejo", URL: tc.apiBase + "/acme/widgets/pulls/12", HeadRef: "feature/a", BaseRef: "main", UpdatedAt: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)},
+				{Number: 11, Title: "WIP: Title prefix draft", Draft: true, URL: tc.apiBase + "/acme/widgets/pulls/11", HeadRef: "olivares/b", BaseRef: "main", UpdatedAt: time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)},
+				{Number: 10, Title: "Flagged draft", Draft: true, URL: tc.apiBase + "/acme/widgets/pulls/10", HeadRef: "olivares/c", BaseRef: "main"},
+				{Number: 9, Title: "[WIP] Bracket draft", Draft: true, URL: tc.apiBase + "/acme/widgets/pulls/9", HeadRef: "olivares/d", BaseRef: "main"},
+			}
+			if fmt.Sprint(list) != fmt.Sprint(want) {
+				t.Fatalf("list = %+v\nwant %+v", list, want)
+			}
+		})
+	}
+}
+
+func TestGiteaPullRequestListStopsAtItsPageBound(t *testing.T) {
+	var pages atomic.Int32
+	d := newFake(t, func(w http.ResponseWriter, r *http.Request) {
+		n := pages.Add(1)
+		w.Header().Set("X-HasMore", "true")
+		_, _ = fmt.Fprintf(w, `[{"number":%d,"title":"p","state":"open","head":{"ref":"h"},"base":{"ref":"main"}}]`, n)
+	})
+	list, more, err := ListOpenPullRequests(context.Background(), giteaFor(t, d), Token{secret: NewSecret(listToken)})
+	if err != nil || !more || len(list) != openListPages || pages.Load() != openListPages {
+		t.Fatalf("list %d, more %t, pages read %d, err %v; want %d and more", len(list), more, pages.Load(), err, openListPages)
+	}
+}
+
 // A plain Git remote has no pull requests: the read says so instead of answering none.
 func TestPlainGitHasNoPullRequestList(t *testing.T) {
 	var host Host = (*PlainGit)(nil)
@@ -191,6 +284,9 @@ func TestRateLimitedMintIsRateLimited(t *testing.T) {
 		{"github forbidden", "github", http.StatusForbidden, nil, ErrCredentialRefused},
 		{"gitlab too many requests", "gitlab", http.StatusTooManyRequests, nil, ErrRateLimited},
 		{"gitlab unauthorized", "gitlab", http.StatusUnauthorized, nil, ErrCredentialRefused},
+		{"gitea too many requests", "gitea", http.StatusTooManyRequests, nil, ErrRateLimited},
+		{"gitea secondary rate limit", "gitea", http.StatusForbidden, map[string]string{"Retry-After": "60"}, ErrRateLimited},
+		{"gitea unauthorized", "gitea", http.StatusUnauthorized, nil, ErrCredentialRefused},
 	}
 	_, key := testKey(t)
 	for _, tc := range cases {
@@ -200,11 +296,14 @@ func TestRateLimitedMintIsRateLimited(t *testing.T) {
 					w.Header().Set(k, v)
 				}
 				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, `{"message":"glpat-bot"}`)
+				_, _ = io.WriteString(w, `{"message":"glpat-bot gitea-pat-bot"}`)
 			})
 			var host Host = githubFor(t, d, key)
-			if tc.kind == "gitlab" {
+			switch tc.kind {
+			case "gitlab":
 				host = gitlabFor(t, d)
+			case "gitea":
+				host = giteaFor(t, d)
 			}
 			_, err := host.Mint(context.Background(), EffectObserve)
 			if !errors.Is(err, tc.want) {
@@ -213,7 +312,7 @@ func TestRateLimitedMintIsRateLimited(t *testing.T) {
 			if tc.want == ErrRateLimited && errors.Is(err, ErrCredentialRefused) {
 				t.Fatalf("a rate-limited mint is also a refused credential: %v", err)
 			}
-			if strings.Contains(err.Error(), "glpat-bot") {
+			if strings.Contains(err.Error(), "glpat-bot") || strings.Contains(err.Error(), "gitea-pat-bot") {
 				t.Fatalf("the error carries the host body: %v", err)
 			}
 		})
@@ -226,7 +325,7 @@ func TestPullRequestRefsAreBounded(t *testing.T) {
 	const bound = 255
 	long := strings.Repeat("ü", bound)
 	_, key := testKey(t)
-	for _, kind := range []string{"github", "gitlab"} {
+	for _, kind := range []string{"github", "gitlab", "gitea"} {
 		t.Run(kind, func(t *testing.T) {
 			d := newFake(t, func(w http.ResponseWriter, r *http.Request) {
 				if kind == "gitlab" {
@@ -236,8 +335,11 @@ func TestPullRequestRefsAreBounded(t *testing.T) {
 				_, _ = io.WriteString(w, `[{"number":1,"title":"t","state":"open","head":{"ref":"`+long+`"},"base":{"ref":"`+long+`"}}]`)
 			})
 			var host Host = githubFor(t, d, key)
-			if kind == "gitlab" {
+			switch kind {
+			case "gitlab":
 				host = gitlabFor(t, d)
+			case "gitea":
+				host = giteaFor(t, d)
 			}
 			list, _, err := ListOpenPullRequests(context.Background(), host, Token{secret: NewSecret(listToken)})
 			if err != nil || len(list) != 1 {

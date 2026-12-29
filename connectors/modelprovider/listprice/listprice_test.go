@@ -36,3 +36,23 @@ func TestCostMicroUSDPricesWhatTheDatasetCarries(t *testing.T) {
 		}
 	}
 }
+
+// A session's turn on a model the dataset lacks, or prices otherwise than the provider's own
+// page, is priced from the curated rows. Pages read on 2026-12-28.
+func TestCostMicroUSDPricesWhatTheDatasetLacks(t *testing.T) {
+	u := modelprovider.Usage{InputTokens: 1000, CacheReadTokens: 1000, OutputTokens: 100}
+	for _, tc := range []struct {
+		provider, model string
+		want            int64
+	}{
+		{modelprovider.ProviderAnthropic, "claude-opus-5-6", 1000*4 + 200 + 100*20},
+		{modelprovider.ProviderAnthropic, "claude-sonnet-5-6", 1000*2 + 100 + 100*10},
+		{modelprovider.ProviderAnthropic, "claude-mythos-5-1", 1000*10 + 250 + 100*50},
+		{modelprovider.ProviderAnthropic, "claude-opus-5-5", 1000*4 + 200 + 100*20},
+		{modelprovider.ProviderOpenAI, "gpt-5.6-sol", 1000*5 + 500 + 100*30},
+	} {
+		if cost, ok := CostMicroUSD(tc.provider, tc.model, u); !ok || cost != tc.want {
+			t.Errorf("%s = %d, %v; want %d", tc.model, cost, ok, tc.want)
+		}
+	}
+}

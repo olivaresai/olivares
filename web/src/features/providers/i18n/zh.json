@@ -69,7 +69,8 @@
       "noModel": "还没有模型",
       "noModelHint": "Ollama 已响应，但还没有模型。请在运行 Ollama 的计算机上使用“ollama pull”加模型名称下载一个，然后测试连接。",
       "refusedHint": "端点拒绝了元数据请求。请检查访问设置。",
-      "unreachableHint": "本地端点未响应。请检查地址和可用状态。"
+      "unreachableHint": "本地端点未响应。请检查地址和可用状态。",
+      "unreachableLoopbackHint": "此服务器自身的地址没有任何响应。如果此服务器在 Docker 中运行，该地址就是容器本身。请使用运行 Ollama 的计算机的私有网络地址（例如 http://192.168.1.20:11434）重新添加提供商，并确认 Ollama 在该地址上监听（OLLAMA_HOST 设置）。"
     },
     "models_other": "{{count}} 个模型"
   },
@@ -108,6 +109,7 @@
     "advanced": "高级：自定义端点",
     "missingFields": "请填写缺少的字段：{{fields}}。",
     "requiredEndpointHint": "请输入服务端点：https，或环回或私有网络地址上的普通 http。",
+    "localEndpointHint": "仅当 Ollama 直接在此服务器上运行时，127.0.0.1 才有效。如果此服务器在 Docker 中运行，或 Ollama 在另一台计算机上，请输入运行 Ollama 的计算机的私有网络地址，例如 http://192.168.1.20:11434。",
     "worksWith": "适用于 {{tools}}",
     "otherKinds": "其他（自定义端点）",
     "keyLink": "从 {{vendor}} 获取 API 密钥",
@@ -251,5 +253,36 @@
   "signInElsewhere": {
     "text": "想改用你的 Claude、Antigravity、ChatGPT 或 Grok 订阅登录？",
     "link": "在 AI 工具中登录"
+  },
+  "mine": {
+    "title": "您自己的密钥",
+    "description": "只有您自己的会话会使用的 API 密钥。服务器会封存每个密钥，之后不再显示。",
+    "none": "您还没有自己的密钥。请在下方选择供应商来添加。",
+    "noneBlocked": "您没有自己的密钥。",
+    "forbidden": "您所在组织的规则不允许使用自己的 API 密钥。您仍可停用或移除已有的密钥。",
+    "rule": "规则：{{rule}}",
+    "vendors": "可添加密钥的供应商",
+    "add": "添加密钥",
+    "addFor": "添加密钥：{{vendor}}",
+    "moreVendors_other": "再显示 {{count}} 家供应商",
+    "fewerVendors": "显示较少供应商",
+    "endpoint": "您自己的端点",
+    "endpointHint": "位于您所填地址的 OpenAI API 兼容服务或 Ollama 服务器。",
+    "addEndpoint": "添加端点",
+    "added": "密钥已添加。",
+    "use": "使用 {{name}}",
+    "turnedOn": "密钥已启用。",
+    "turnedOff": "密钥已停用。重新启用之前，不会有会话使用它启动。",
+    "replace": "更换密钥",
+    "replaceTitle": "更换 {{name}} 的密钥",
+    "replaceDescription": "使用它的项目会改用新密钥继续工作。已在运行的会话会保留启动时的密钥。",
+    "replaced": "密钥已更换。",
+    "remove": "移除",
+    "removeTitle": "移除 {{name}}",
+    "removeDescription": "服务器会销毁它保存的密钥副本，使用该密钥的配置将不再启动会话。此操作无法撤销。",
+    "removeAtVendor": "该密钥在 {{vendor}} 仍然有效：请同时在那里吊销。",
+    "removed": "密钥已从此服务器移除。",
+    "showRemoved_other": "显示 {{count}} 个已吊销的密钥",
+    "hideRemoved": "隐藏已吊销的密钥"
   }
 }

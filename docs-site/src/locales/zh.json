@@ -20,6 +20,9 @@
   "Back up and restore": {
     "zh-CN": "备份与恢复"
   },
+  "Replace the keys of a server": {
+    "zh-CN": "更换服务器的密钥"
+  },
   "Build and ship a connector": {
     "zh-CN": "构建并发布连接器"
   },
@@ -206,8 +209,8 @@
   "Overview": {
     "zh-CN": "概览"
   },
-  "Overview — the 37 selectable modules": {
-    "zh-CN": "概览 —— 37 个可选模块"
+  "Overview: the 37 selectable modules": {
+    "zh-CN": "概览：37 个可选模块"
   },
   "Skills catalog & assignments": {
     "zh-CN": "技能目录与分配"
@@ -313,5 +316,35 @@
   },
   "The server, for the sysadmin": {
     "zh-CN": "服务器：面向系统管理员"
+  },
+  "Install on Windows": {
+    "zh-CN": "在 Windows 上安装"
+  },
+  "Install a license": {
+    "zh-CN": "安装许可证"
+  },
+  "Integration guides": {
+    "zh-CN": "集成指南"
+  },
+  "API errors": {
+    "zh-CN": "API 错误"
+  },
+  "Supported tools": {
+    "zh-CN": "支持的工具"
+  },
+  "Session permissions": {
+    "zh-CN": "会话权限"
+  },
+  "Providers & tools": {
+    "zh-CN": "提供商与工具"
+  },
+  "Network destinations per tool": {
+    "zh-CN": "各工具的网络目标地址"
+  },
+  "Identity": {
+    "zh-CN": "身份"
+  },
+  "Claude agent confirmations": {
+    "zh-CN": "Claude 智能体确认"
   }
 }

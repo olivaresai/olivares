@@ -95,12 +95,14 @@ describe('a registered folder’s name', () => {
 
   it('names every listed folder by its ref', () => {
     const names = folderNamesOf([mine, anas, billing, unnamed], ME, WORDS)
-    expect([...names.entries()]).toEqual([
-      ['ws-mine', 'My files'],
-      ['ws-ana', 'Personal folder'],
-      ['ws-billing', 'Billing service'],
-      ['ws-shop', 'shop'],
-    ])
+    expect([...names.entries()]).toEqual(
+      expect.arrayContaining([
+        ['ws-mine', 'My files'],
+        ['ws-ana', 'Personal folder'],
+        ['ws-billing', 'Billing service'],
+        ['ws-shop', 'shop'],
+      ]),
+    )
   })
 })
 
@@ -118,6 +120,19 @@ describe('a run’s folder', () => {
         names,
       ),
     ).toBe('My files')
+  })
+
+  // A person with oversight sees the session and may not read the folder: the engine gives no
+  // name, and the directory is the other person's account id.
+  it('is a personal folder where the folder itself could not be read, never the account id', () => {
+    const run = (owner: string) => ({
+      run_ref: 'run-3',
+      workspace_ref: 'ws-unread',
+      workspace_path: `/var/lib/olivares/personal/tenant-1/${owner}`,
+      acts_for: { kind: 'user' as const, user_id: owner },
+    })
+    expect(namedRunFolder(run(ANA), names)).toBe('Personal folder')
+    expect(namedRunFolder(run(ME), names)).toBe('My files')
   })
 
   it('is its directory’s last name without them, and nothing for the run’s own folder', () => {
@@ -169,7 +184,9 @@ describe('useFolderNames', () => {
         useFolderNames(['ws-mine', 'ws-ana', 'ws-billing', 'ws-mine', null]),
       { wrapper: wrapper(() => true) },
     )
-    await waitFor(() => expect(result.current.size).toBe(3))
+    await waitFor(() =>
+      expect(result.current.get('ws-billing')).toBe('Billing service'),
+    )
     expect(one).toHaveBeenCalledTimes(3)
     expect(list).not.toHaveBeenCalled()
     expect(result.current.get('ws-mine')).toBe('My files')
@@ -187,7 +204,7 @@ describe('useFolderNames', () => {
     await waitFor(() =>
       expect(agentOpsApi.getWorkspace).toHaveBeenCalledTimes(1),
     )
-    expect(result.current.size).toBe(0)
+    expect(result.current.get('ws-gone')).toBeUndefined()
   })
 
   it('asks nothing of a person who may not read folders, and names nothing', () => {
@@ -196,7 +213,7 @@ describe('useFolderNames', () => {
       wrapper: wrapper((permission) => permission !== FOLDER_READ),
     })
     expect(one).not.toHaveBeenCalled()
-    expect(result.current.size).toBe(0)
+    expect(result.current.get('ws-mine')).toBeUndefined()
   })
 
   it('names the Sessions page’s rows from the page of the folder list it reads', async () => {
@@ -206,7 +223,9 @@ describe('useFolderNames', () => {
     const { result } = renderHook(() => useListedFolderNames(200), {
       wrapper: wrapper(() => true),
     })
-    await waitFor(() => expect(result.current.size).toBe(3))
+    await waitFor(() =>
+      expect(result.current.get('ws-billing')).toBe('Billing service'),
+    )
     expect(list).toHaveBeenCalledWith(
       { limit: 200 },
       expect.objectContaining({ tenant: 'demo' }),

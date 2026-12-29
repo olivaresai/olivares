@@ -94,11 +94,18 @@ const (
 	colTPPinCount    = "pin_count"
 	colTPDriftFp     = "drift_fingerprint"
 	colTPDriftAt     = "drift_at"
+	colTPApprovedDef = "approved_def_json"
+	colTPLiveDef     = "live_def_json"
 )
 
 // pdeclToolPinDigest is why no reader resolves a pinned or drifted tool
 // fingerprint to a principal: it is a SHA-256 of the tool definition.
 var pdeclToolPinDigest = model.None("a SHA-256 of the tool definition: connectors/mcp/toolpin.go:74")
+
+// pdeclToolPinDefinition is why no reader resolves a stored canonical tool
+// definition snapshot to a principal: every read decodes it through
+// ToolDefinitionSnapshot.UnmarshalJSON, which yields only the tool's own metadata.
+var pdeclToolPinDefinition = model.None("a bounded MCP tool definition for operator drift diffs, decoded only into the tool it describes: connectors/mcp/toolpin_diff.go:78-110")
 
 // registerToolPinSchema declares the tool-pin entity. Called from the boot's
 // composite schema registrar alongside the module fan-out.
@@ -117,6 +124,11 @@ func registerToolPinSchema(reg store.ExtensionRegistry) error {
 			{Name: colTPPinCount, Kind: model.KindInt},
 			{Name: colTPDriftFp, Kind: model.KindText, Nullable: true, Principal: pdeclToolPinDigest},
 			{Name: colTPDriftAt, Kind: model.KindTimestamp, Nullable: true},
+			// Additive nullable columns (1.0.5): bounded approved and live tool
+			// definitions for side-by-side operator diffs. NULL on 1.0.4 rows and
+			// ignored on downgrade to 1.0.4.
+			{Name: colTPApprovedDef, Kind: model.KindText, Nullable: true, Principal: pdeclToolPinDefinition},
+			{Name: colTPLiveDef, Kind: model.KindText, Nullable: true, Principal: pdeclToolPinDefinition},
 		},
 		Indexes: []model.IndexSpec{{
 			Name:    "mcp_tool_pin_uniq",

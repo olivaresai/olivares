@@ -429,8 +429,8 @@ Olivares AI Server 是一个在 AlmaLinux 10 上安装 Olivares AI Community 并
 **1. 下载并校验镜像。** 从 [downloads.olivares.ai/server](https://downloads.olivares.ai/server/)
 （最新版本标记为 «latest»）将某发布版本的 ISO 与 `SHA256SUMS-server` 下载到同一个目录，
 例如 `C:\iso`。GitHub 上的
-[Server 发布页](https://github.com/olivaresai/olivares-server/releases) 包含相同的校验和
-文件、发布说明以及每个镜像的链接。在该目录中打开 [WSL 2](#wsl-2-分步安装) shell
+[Server 发布页](https://github.com/olivaresai/olivares-server/releases) 包含
+发布说明以及每个镜像的链接。在该目录中打开 [WSL 2](#wsl-2-分步安装) shell
 （`cd /mnt/c/iso`），运行[验证发布版本](/zh/how-to/verify-a-release/#验证-server-镜像)中的
 校验和命令块。仅当 ISO 返回 `OK` 时才继续。
 

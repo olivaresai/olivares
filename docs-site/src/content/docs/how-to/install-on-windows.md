@@ -441,7 +441,7 @@ downloads its packages.
 
 **1. Download and check the image.** Download the ISO and `SHA256SUMS-server` of one release from [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (the newest is marked «latest») into one folder, for
 example `C:\iso`. The release's page in the [Server releases](https://github.com/olivaresai/olivares-server/releases) on GitHub carries the
-same checksum file, the release notes and a link to each image. Run the checksum block of
+release notes and a link to each image. Run the checksum block of
 [verify a release](/how-to/verify-a-release/#verifying-a-server-image) in a
 [WSL 2](#wsl-2-step-by-step) shell in that folder (`cd /mnt/c/iso`). Continue only if the ISO reports `OK`.
 

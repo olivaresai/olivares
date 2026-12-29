@@ -88,7 +88,8 @@ func (c runCommand) unseen(ctx context.Context, sc store.Scope, runRef string) e
 // commandSeen answers a retry before anything else runs: a send that waits for the
 // previous turn must not wait to learn it was already accepted. The insert checks it
 // again under the run's input lock. An id this person queued a message under
-// (run_queue.go) is that message's: on the input it is errCommandReused.
+// (run_queue.go) is that message's: on the input it is errCommandReused unless the
+// stored digest matches an input stashed while awaiting wake approval.
 func (m *Module) commandSeen(ctx context.Context, tenant model.TenantID, runRef string, c runCommand) error {
 	return m.Data.View(ctx, tenant, func(sc store.Scope) error {
 		if err := c.unseen(ctx, sc, runRef); err != nil {
@@ -100,6 +101,16 @@ func (m *Module) commandSeen(ctx context.Context, tenant model.TenantID, runRef 
 		}
 		rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colRunQueueRun, runRef), eq(colRunQueueCommand, c.key)}, Limit: 1})
 		if err == nil && len(rows) > 0 {
+			if rows[0].String(colRunQueueDigest) == c.digest {
+				if runRepo, rerr := sc.Ext(runKind); rerr == nil {
+					if run, ferr := findRunRec(ctx, runRepo, runRef); ferr == nil {
+						if ref := run.String(colRunResumeApprovalRef); ref != "" && run.String(colState) == stateStopped {
+							return &wakeApprovalRequiredErr{approvalRef: ref, stashed: true}
+						}
+					}
+				}
+				return errCommandDuplicate
+			}
 			return errCommandReused
 		}
 		return err

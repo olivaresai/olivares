@@ -40,7 +40,7 @@
 curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
 ```
 
-Testé sur AlmaLinux, Rocky Linux et RHEL 10, Fedora 44 et 45, Debian 12 et 13, Ubuntu 24.04 et 26.04, et openSUSE Leap 16 (avec [ses propres étapes](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)). Les commandes sont pour `bash`, `sh` et `zsh`. Dans `fish`, lancez d’abord `bash`.
+Les paquets sont testés sur AlmaLinux, Rocky Linux et RHEL 10, Fedora 44 et 45, Debian 12 et 13, Ubuntu 24.04 et 26.04, et openSUSE Leap 16. Les commandes sont pour `bash`, `sh` et `zsh`. Dans `fish`, lancez d’abord `bash`.
 
 Ouvrez ensuite `https://<serveur>:8443` depuis n’importe quel ordinateur et suivez [Première session](#première-session). Pour utiliser le gestionnaire de paquets de votre système, ou une autre plateforme, ouvrez son bloc :
 
@@ -93,7 +93,7 @@ Sur n’importe quel hôte avec Docker Engine. Le bloc prend la dernière versio
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || img=ghcr.io/olivaresai/olivares:$tag; } && apparmor= &&
 docker run --rm --entrypoint cat $img \
   /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
@@ -236,7 +236,7 @@ Le prix s’entend par serveur, sans limite de personnes. Chaque édition compre
 
 | | Pour | Ajoute |
 |---|---|---|
-| **Olivares&nbsp;AI&nbsp;Community**<br>Gratuit,&nbsp;AGPL-3.0 | Une personne, une famille, une première équipe | Tout ce qui précède |
+| **Olivares&nbsp;AI&nbsp;Community**<br>Gratuit,&nbsp;AGPL-3.0 | Une personne, une famille, une première équipe | Sessions, chat, vos propres fournisseurs, terminal, fichiers, Git, approbations et le journal signé |
 | **Olivares&nbsp;AI&nbsp;Engineer**<br>19&nbsp;$US&nbsp;par&nbsp;mois | Une personne expérimentée ou une petite équipe | De nombreuses sessions sur un écran, la carte des accès, les règles, les skills, les connaissances, la mémoire, les serveurs MCP, l’usage et les limites, les fournisseurs partagés, les dossiers accordés à des personnes, et des secrets que les agents utilisent et que personne ne lit |
 | **Olivares&nbsp;AI&nbsp;Business**<br>99&nbsp;$US&nbsp;par&nbsp;mois | Une entreprise | La connexion avec votre annuaire (LDAP, SAML, OIDC, SCIM), les groupes et les services, les connexions à vos serveurs, bases de données et API, un portail pour ceux qui ne codent pas, le coût par personne et par service, et des preuves pour les audits |
 | **Olivares&nbsp;AI&nbsp;Enterprise**<br>Sur&nbsp;contrat | Plusieurs organisations, ou un site sans internet | De nombreuses organisations sur un seul déploiement, et des installations isolées du réseau |

@@ -37,7 +37,7 @@ func (j *replayJourney) createGiven(conversation string, secrets []SecretEnvRef,
 		Actor: "user:u1", ActorKind: model.ActorUser,
 		ProviderProfileRef: j.prof.Ref,
 		EnvAllow:           []string{"FIXTURE_MARKER"},
-		SecretEnv:          secrets, GitRead: gitRead, MayUseSecretEnv: true,
+		SecretEnv:          secrets, GitRead: gitRead, MayUseSecretEnv: true, asks: stepUpMet,
 	})
 	if err != nil {
 		j.t.Fatalf("create: %v", err)

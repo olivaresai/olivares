@@ -33,6 +33,12 @@ const (
 	// engine runs, an MCP stdio server among them, enters the engine's command domain, which reaches neither. The engine
 	// enters it by naming it for its exec of the program (cmd/olivares runPgClient).
 	PgBackupDomain = "olivares_pgbackup_t"
+	// ModelServerDomain is the llama.cpp or vLLM an administrator installed, which the engine runs: it alone of the
+	// engine's programs listens, and it alone reaches its folder below model-servers/ in the data directory and the
+	// sockets its processes make there. The policy lets only the confine helper enter it, by naming it for its exec of the
+	// program (Policy.ExecDomain). Every other generic program the engine runs, an MCP stdio server among them, enters the
+	// engine's command domain, which does neither.
+	ModelServerDomain = "olivares_model_server_t"
 	// EngineDomain is the engine's own domain, which it names for its exec of systemd-run: the one generic program it
 	// runs in place instead of in its command domain. systemd-run asks the engine user's user manager for a session's
 	// scope, the one that carries its memory and task ceilings, and then runs the session guard, the engine's own program
@@ -51,7 +57,7 @@ var SELinuxPolicyPackages = []string{
 }
 
 // helperDomains are the domains the confine helper may name for its exec of the program.
-var helperDomains = []string{TerminalDomain}
+var helperDomains = []string{TerminalDomain, ModelServerDomain}
 
 // engineDomain is the engine's domain under the Olivares Server policy. Only there does a named domain exist.
 const engineDomain = "olivares_t"

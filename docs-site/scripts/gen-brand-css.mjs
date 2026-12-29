@@ -438,11 +438,11 @@ function theme(t, isDark, graph2, graph3, graph4, graph6) {
   check('body text on sidebar', bodyText, surface, 4.5)
   // The four surfaces an accent LINK actually lands on. brand.css shipped #b45500 here, a value
   // the token source retired on 2026-08-18 for measuring 4.38 on --muted and 4.36 on
-  // --accent-soft (theme.light.tokens.json:49) — and .sl-mt-banner puts accent ON accent-soft.
+  // --accent-soft (theme.light.tokens.json:49) — and the current page of the sidebar puts accent ON accent-soft.
   check('accent link on page', accentText, bg, 4.5)
   check('accent link on nav/sidebar', accentText, surface, 4.5)
   check('accent link on muted', accentText, muted, 4.5)
-  check('accent link on accent-soft (the MT banner)', accentText, accentSoft, 4.5)
+  check('accent link on accent-soft (the current page in the sidebar)', accentText, accentSoft, 4.5)
   // The accent as a LINE (search outline, mobile-TOC border, expressive-code active tab) is
   // non-text: 3:1. On light this is why the deepened value has to be the one that lands here —
   // the brand orange fill is a declared 2.58:1 against the canvas and cannot carry an edge.
@@ -466,7 +466,13 @@ function theme(t, isDark, graph2, graph3, graph4, graph6) {
   //
   // (`--sl-color-bg-accent` is not checked because nothing on this site paints text on it: its one
   // consumer is Starlight's own Banner, and src/components/Banner.astro overrides that component.)
-  check('inverted ink on the accent text fill (sidebar active item, skip link)', bg, accentText, 4.5)
+  // The sidebar's active item no longer inverts: layout.css marks it with accent text on the soft
+  // accent fill, the pair measured above. The skip link still inverts.
+  check('inverted ink on the accent text fill (skip link)', bg, accentText, 4.5)
+  // The primary button: the ink the tokens give to the accent fill, at rest and under the pointer.
+  const accentHover = tok(t, 'accent-hover', isDark ? 'dark' : 'light')
+  check('ink on the primary button', accentFg, accent, 4.5)
+  check('ink on the primary button under the pointer', accentFg, accentHover, 4.5)
   for (const [k, v] of Object.entries(fam)) check(`aside copy on ${k}-low`, fg, v.low, 4.5)
   // gray-3 is TEXT, not a line: the page sidebar, the edit link, the footer, a LinkCard's
   // description, Tabs and FileTree all colour copy with it. So it is measured like text.
@@ -483,7 +489,8 @@ function theme(t, isDark, graph2, graph3, graph4, graph6) {
 
   return {
     bg, surface, muted, fg, mutedFg, bodyText, border, borderStrong,
-    accent, accentText, accentFg, accentSoft, accentSoftFg, fam,
+    accent, accentText, accentFg, accentHover, accentSoft, accentSoftFg, fam,
+    elev: ['sm', 'md', 'lg', 'xl'].map((n) => [n, tok(t, `elev-${n}`, isDark ? 'dark' : 'light')]),
     accentLine: accentStrong,
     // The sidebar is the one surface where the two themes disagree, and the file being
     // replaced had already decided it: raised on dark (surface), recessed on light (muted).
@@ -539,10 +546,7 @@ const rows = (t, graph) => `
      TEXT role, so it takes --accent-text, not the fill. */
   --sl-color-text: ${t.bodyText};
   --sl-color-text-accent: ${t.accentText};
-  /* The ink on the two surfaces that invert: the sidebar's active item and the skip link. BOTH
-     pair it with --sl-color-text-accent as the fill (SidebarSublist.astro:133-134,
-     SkipLink.astro:21-22) — NOT with --sl-color-accent, and that distinction is the whole story
-     below. */
+  /* The ink of the skip link, which paints on --sl-color-text-accent (SkipLink.astro:21-22). */
   --sl-color-text-invert: ${t.bg};
 
   /* Lines */
@@ -557,6 +561,12 @@ const rows = (t, graph) => `
   --sl-color-accent: ${t.accentLine};
   --sl-color-accent-high: ${t.accentSoftFg};
   --sl-color-bg-accent: ${t.accent};
+  --olv-on-accent: ${t.accentFg};
+  --olv-accent-hover: ${t.accentHover};
+
+  /* Cards, code panels and framed screenshots: the console's raised surface and its shadows. */
+  --olv-surface: ${t.surface};
+${t.elev.map(([n, v]) => `  --olv-elev-${n}: ${v};`).join('\n')}
 
   /* Callouts and badges — the product's OWN semantic axis (success / warning / danger / info
      + the confidence teal), so a warning in the documentation is the same colour as a warning
@@ -621,40 +631,14 @@ const css = `/* SPDX-FileCopyrightText: 2026 Olivares AI */
   --sl-font: var(--olv-font-sans);
   --sl-font-mono: var(--olv-font-mono);
 
+  /* Corners, from primitives.tokens.json. */
+  --olv-radius-sm: ${tok(prim, 'radius-sm', 'primitives')};
+  --olv-radius-md: ${tok(prim, 'radius-md', 'primitives')};
+  --olv-radius-lg: ${tok(prim, 'radius-lg', 'primitives')};
+  --olv-radius-xl: ${tok(prim, 'radius-xl', 'primitives')};
+
   /* Motion, from primitives.tokens.json — the curve the console animates on. */
   --olv-ease-out: ${tok(prim, 'ease-out', 'primitives')};
-}
-
-/*
- * Machine-translation honesty banner. Rendered by src/components/Banner.astro on every
- * translated/fallback page: English is authoritative, native review pending. Uses the low-accent
- * surface so it reads as informational, not error.
- */
-.sl-mt-banner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 0 0 1.25rem;
-  padding: 0.55rem 0.85rem;
-  border: 1px solid var(--sl-color-hairline-shade);
-  border-inline-start: 3px solid var(--sl-color-accent);
-  border-radius: ${tok(prim, 'radius-md', 'primitives')};
-  background: var(--sl-color-accent-low);
-  color: var(--sl-color-text);
-  font-size: var(--sl-text-xs);
-  line-height: 1.4;
-}
-.sl-mt-banner a {
-  white-space: nowrap;
-  font-weight: 600;
-  /* ⛔ There was no colour here at all. This banner is an <aside> OUTSIDE .sl-markdown-content, so
-     Starlight's link rule (style/markdown.css:100-104) never reaches it and the link fell back to
-     the user agent's blue — and to its visited purple — on a brand-tinted surface, in every
-     translated page of six locales. The contrast routine was measuring the accent on this fill
-     while the CSS set no such colour: it was validating a pair the stylesheet did not create. */
-  color: var(--sl-color-text-accent);
 }
 `
 

@@ -96,11 +96,113 @@ abschließende `=`-Padding: die Engine gibt absichtlich base64 ohne Padding aus,
 damit der Wert im Log unquotiert erscheint und ein Copy-Paste übersteht — curl
 verlangt jedoch die gepaddete Form.
 
+### Nach einem Stromausfall ist eine Versiegelungsschlüssel-Datei leer
+
+Die Engine hält vier Versiegelungsschlüssel in ihrem Datenverzeichnis und erzeugt sie beim
+ersten Start:
+
+| Datei | Was darunter versiegelt ist |
+|---|---|
+| `secret-store.key` | die gespeicherten Secrets: Anbieterschlüssel, Zugangsdaten für Verbindungen und MCP, Einträge des Tresors |
+| `totp-seed.key` | die Registrierungen der Authenticator-Apps (Anmeldung in zwei Schritten) |
+| `sso-secret.key` | die Client-Secrets und Service-Provider-Schlüssel für Single Sign-on |
+| `eventing-secret.key` | die Signatur-Secrets und Zustell-Zugangsdaten der Ereignis-Abonnements; der Web-Push-Schlüssel wird daraus abgeleitet |
+
+Bis 1.0.5<!-- release-fixed --> schrieb die Engine sie, ohne sie sofort auf die Platte zu
+bringen. Ein Stromausfall oder eine hart gestoppte virtuelle Maschine in den ersten Sekunden
+nach dem ersten Start konnte alle vier mit 0 Byte zurücklassen: gemessen wurden bis zu 25 bis
+40 Sekunden auf ext4 und 3 bis 22 Sekunden auf XFS. Was in diesen Sekunden gespeichert wurde,
+war unter einem Schlüssel versiegelt, der die Platte nie erreichte, und lässt sich nicht mehr
+öffnen. Sonst geht nichts verloren: Benutzer, Sitzungen, das Audit-Ledger und die
+Signaturschlüssel sind vollständig. In den Releases nach 1.0.5<!-- release-fixed --> liegt
+jeder Schlüssel auf der Platte, bevor die Engine ihn verwendet.
+
+Bei einem Release bis 1.0.5<!-- release-fixed --> protokolliert dann jeder Start:
+
+```text
+level=ERROR msg="secret-store: sealer unavailable; secret writes and store: references are disabled until fixed" err="eventing: \"/var/lib/olivares/secret-store.key\" is not a valid sealer key file"
+```
+
+und jedes neue Secret wird mit `503 secret_store_unavailable` abgewiesen.
+
+**Was die Releases nach 1.0.5<!-- release-fixed --> beim Start tun.** Für jede
+Versiegelungsschlüssel-Datei, die leer, abgeschnitten oder nicht vorhanden ist, zählt die Engine,
+was der Store darunter versiegelt hält, ohne etwas zu öffnen:
+
+- **Nichts.** Ein neuer Schlüssel tritt an seine Stelle und liegt auf der Platte, bevor er
+  verwendet wird; das Log sagt `sealer keys: … nothing was sealed under it: a new key took its
+  place`. Eine Datei, die etwas enthielt, bleibt daneben als `<name>.unusable-<time>` erhalten;
+  eine leere wird entfernt. Ein Befehl, den Sie von Hand ausführen, etwa `olivares secrets put`,
+  ersetzt den Schlüssel des Secret-Stores nicht und nennt den Grund: Nur die Engine weiß, ob sie
+  diesen Schlüssel aus ihrer eigenen Umgebung hat. Starten Sie zuerst einmal die Engine.
+- **Etwas, oder es lässt sich nicht zählen** (der Store antwortet nicht, oder eine Organisation
+  ist gesperrt). Es wird kein neuer Schlüssel erzeugt, denn er würde verdecken, dass sich diese
+  Werte nie mehr öffnen lassen. Die Datei bleibt, wie sie ist, diese Funktion bleibt aus, und der
+  Rest des Servers startet. Das Log sagt, was verloren ist, und nennt den einen Befehl, der neu
+  beginnt (`level=ERROR msg="sealer keys: /var/lib/olivares/secret-store.key is empty, and
+  1 stored secret(s) sealed under it cannot be opened any more …"`). Die Prüfung `sealer-keys` von
+  `olivares doctor` schlägt mit demselben Satz fehl, die Seite „Geheimnisse“ der Konsole sagt, dass der
+  Schlüssel verloren ist und dass ein Administrator `olivares doctor` ausführt, die
+  Schlüsselliste (`GET /v1/console/keys`) kennzeichnet den Schlüssel als verloren, mit Anzahl und
+  Befehl, und ein abgewiesenes Schreiben eines Secrets trägt den Abhilfeschlüssel
+  `secret_store_key_lost`.
+
+Solange ein Schlüssel verloren ist, werden Backups weiterhin erstellt, und kein früheres Backup
+wird gelöscht, denn eines davon kann die einzige Kopie des Schlüssels enthalten. Wurde die
+Schlüsseldatei gelöscht, während der Server läuft, erkennt `olivares dr backup` das nur an einem
+früheren Backup im selben Ordner wie das neue, das den Schlüssel enthält. Wenn Sie
+`olivares dr prune --offsite` ausführen, setzen Sie es aus, bis der Schlüssel zurück ist.
+
+**Der Ausweg.** Enthält ein mit dem Schlüssel erstelltes Backup ihn, legen Sie ihn zurück:
+Stellen Sie das Backup wieder her (`olivares dr restore`), oder kopieren Sie die Datei mit Modus
+`0600` zurück, mit dem Konto der Engine als Eigentümer. Andernfalls beginnen Sie bei gestoppter
+Engine neu:
+
+```sh
+sudo systemctl stop olivares
+sudo olivares doctor
+sudo olivares keys reset-store --data-dir /var/lib/olivares --confirm-lost-key --actor <you> --reason "secret-store.key empty after a power cut"
+sudo systemctl start olivares
+```
+
+`reset-store` legt die unbrauchbare Datei beiseite, schreibt einen neuen Schlüssel, entfernt die
+gespeicherten Secrets, die nichts mehr öffnen kann, und hält `secret.store_key.reset` im
+Audit-Ledger fest. Geben Sie diese Secrets unter denselben Namen erneut ein und erstellen Sie dann
+ein neues Backup. Für die anderen drei Schlüssel nennt `olivares doctor`
+`olivares keys reset-sealer --key totp|sso|eventing` mit denselben Flags: Der Befehl schreibt einen
+neuen Schlüssel und hält `keys.sealer.reset` fest. Bei `totp` entfernt er auch die Registrierungen,
+die nichts mehr prüfen kann; diese Personen melden sich also mit ihrem Passwort an und registrieren
+ihre Authenticator-App neu. Bei `sso` geben Sie das Client-Secret oder den
+Service-Provider-Schlüssel jeder Konfiguration erneut ein; bei `eventing` geben Sie jedem
+Abonnement ein neues Signatur-Secret und erneut seine Zustell-Zugangsdaten.
+
+Wenn mehrere Server einen PostgreSQL-Store teilen, beginnen Sie nicht zuerst neu: Ein Server ohne
+den Schlüssel ist meistens einer, der ihn nicht bekommen hat. Geben Sie ihm den Schlüssel, den die
+anderen verwenden (dasselbe `OLIVARES_SECRET_STORE_KEY` oder die entsprechenden Variablen der
+anderen Schlüssel, oder eine Kopie der Schlüsseldatei). Ein Neubeginn entfernt, was die anderen
+Server noch öffnen. An einem solchen Store erzeugt ein Server, dessen `secret-store.key` leer,
+abgeschnitten oder nicht vorhanden ist, keinen eigenen Schlüssel, solange der Store den Schlüssel
+festhält, mit dem er arbeitet.
+
+Ein Backup vor der Wiederherstellung wird trotzdem erstellt: Es lässt die Schlüsseldateien aus, die
+keinen Schlüssel enthalten, nennt sie und trägt den Rest.
+
+**Bei einem Release bis 1.0.5<!-- release-fixed -->.** Aktualisieren Sie auf das Release danach und
+folgen Sie dem Ausweg oben. Wenn Sie noch nicht aktualisieren können: Die leeren Dateien zu
+entfernen genügt nicht, denn der nächste Start erzeugt neue Schlüssel und verweigert dann mit
+`secret store key does not match the key in effect for this store`. Stoppen Sie die Engine,
+entfernen Sie nur die leeren Schlüsseldateien
+(`sudo find /var/lib/olivares -maxdepth 1 -name '*.key' -size 0 -delete`), führen Sie den Befehl
+`olivares keys reset-store` von oben aus, und geben Sie den Schlüssel, den er geschrieben hat, dem
+Konto der Engine, denn diese Releases lassen ihn bei `root`
+(`sudo chown olivares:olivares /var/lib/olivares/secret-store.key`). Führen Sie dann
+`sudo systemctl reset-failed olivares` aus und starten Sie die Engine.
+
 ## Diagnose der Host-Installation
 
 Die generierte CLI-Referenz beschreibt `olivares doctor` so: diagnose this host
 installation without printing secrets
-([CLI](/reference/cli/#command-olivares-doctor)). Flags umfassen `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
+([CLI](/de/reference/cli/#command-olivares-doctor)). Flags umfassen `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
 Behandeln Sie diese Tabelle nicht als extra Hilfetext; sie ist dieser
 generierte Befehl. Führen Sie bei einer Paketinstallation `sudo olivares doctor`
 aus, damit die Systeminstallation statt Ihres persönlichen Benutzerverzeichnisses
@@ -159,6 +261,8 @@ enthält sie). Die Prüfung ist verpflichtend, sobald es einen Schlüssel zum Ve
 Für einen Store, den `olivares serve` nur über `--dsn` erhält, übergeben Sie doctor
 dieselben `--engine` und `--dsn` (auch als `file:`- oder `env:`-Verweis); ohne sie kann
 doctor diesen Store nicht benennen und meldet `unknown`.
+Bei einer Paketinstallation nimmt doctor den Schlüssel und den Store, die Sie nicht
+angeben, aus der Konfiguration des Dienstes, `/etc/olivares/olivares.env`.
 
 Ist der Schlüssel des Stores endgültig verloren (kein Node hat ihn, kein Backup enthält
 ihn), führen Sie bei gestoppter Engine
@@ -169,6 +273,36 @@ Eintrag ins Audit-Ledger (`secret.store_key.reset`) mit Akteur, Grund und dem En
 nach Name und Art, nie einem Wert. Starten Sie die Engine, die den aktiven Schlüssel
 festhält, und geben Sie die entfernten Secrets unter denselben Namen erneut ein. Das lässt
 sich nicht rückgängig machen.
+
+### Prüfung `sealer-keys`
+
+`olivares doctor` meldet eine Prüfung namens `sealer-keys`. Sie sieht sich die vier
+Versiegelungsschlüssel-Dateien im Datenverzeichnis an, liest den Store, ohne die Engine zu starten,
+und ändert nichts. Ein Schlüssel, den `OLIVARES_SECRET_STORE_KEY`, `OLIVARES_TOTP_SEED_KEY`,
+`OLIVARES_SSO_SECRET_KEY` oder `OLIVARES_EVENTING_SECRET_KEY` in der Konfigurationsdatei des
+Dienstes oder in der Umgebung des Befehls liefert, ist keine Datei und wird nicht angesehen. Nennt
+diese Konfigurationsdatei einen PostgreSQL-Store, liest die Prüfung diesen Store; für einen anderen
+übergeben Sie `--engine` und `--dsn`.
+
+| Status | Wann |
+|---|---|
+| `pass` | jede Schlüsseldatei enthält einen vollständigen Schlüssel, oder die Engine erzeugt ihn beim ersten Start |
+| `warn` | eine Schlüsseldatei ist leer oder abgeschnitten, und nichts ist darunter versiegelt: Der nächste Start setzt einen neuen Schlüssel an ihre Stelle |
+| `fail` | eine Schlüsseldatei ist leer oder abgeschnitten, oder ein Start der Engine hat sie als verloren festgehalten, und der Store hält darunter versiegelte Werte oder lässt sich dafür nicht lesen; oder eine Schlüsseldatei ist da und die Engine weist sie ab, weil andere Konten sie lesen können oder sie keine reguläre Datei ist |
+| `unknown` | eine Schlüsseldatei fehlt, der Store hält darunter versiegelte Werte, und kein Start der Engine hat den Schlüssel als verloren festgehalten; oder dieses Konto kann eine Schlüsseldatei nicht lesen; oder doctor kann die Konfigurationsdatei des Dienstes nicht verwenden, die den scheinbar verlorenen Schlüssel liefern kann |
+
+Die Engine kann einen Schlüssel haben, den doctor nicht sieht, zum Beispiel aus einem Drop-in ihrer
+Unit. Ein solcher Schlüssel ist nicht verloren, daher meldet doctor für eine fehlende Datei
+`unknown`, bis ein Start der Engine feststellt, dass auch sie keinen Schlüssel hat. Dieser Start hält
+den Verlust neben der Datei fest, als `<name>.lost`. `unknown` für eine fehlende Datei ändert allein
+den Exit-Code von doctor nicht.
+
+Eine fehlgeschlagene Prüfung nennt jede Datei und was aus ist. Bei einem verlorenen Schlüssel sagt
+sie, wie viele Werte darunter versiegelt sind und welcher Befehl neu beginnt
+([nach einem Stromausfall](#nach-einem-stromausfall-ist-eine-versiegelungsschlüssel-datei-leer));
+bei einer Datei, die die Engine abweist, das `chmod`, das sie korrigiert. Solange die Datei des
+Store-Schlüssels keinen vollständigen Schlüssel enthält, meldet die Prüfung `secret-store-key`
+`unknown`, und diese hier sagt, warum.
 
 ## Quellen und die access map
 

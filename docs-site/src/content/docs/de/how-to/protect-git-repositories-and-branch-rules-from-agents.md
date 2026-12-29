@@ -128,7 +128,7 @@ Vor jedem Remote-Schreibvorgang prüft `gitpublish` Aufruferberechtigung, Zielre
 | **Anti-Force-Push-Lease** | Erfordert `--expected-old` passend zur aktuellen Branch-SHA (leer reserviert nur einen noch nicht existierenden Branch) und verhindert blindes Überschreiben der Historie. | `409 stale_lease` |
 | **Schutz für CI-Workflow-Pfade** | Lehnt Pushes oder Pull Requests ab, die geschützte CI-Workflow-Pfade (wie `.github/workflows/` oder `.gitlab-ci.yml`) ändern. | `422 workflow_change_refused` |
 | **Commit-Secret-Scanning** | Prüft jeden Commit, den der Push senden würde, nicht nur den letzten, auf Zugangsdaten (`secret.credential`), bevor jemand um Genehmigung gebeten wird. Die Ablehnung nennt jede Datei und jeden Commit. Ändern oder schreiben Sie diesen Commit neu: Wird der Schlüssel erst in einem späteren entfernt, bleibt er im Verlauf. Einen Commit, den das Remote-Repository schon hat, lassen Sie unverändert und bringen den Branch auf den Stand des Remote-Repositorys. | `403 secret_detected` |
-| **Merge-SHA-Pinning und SoD** | `olivares gitpublish merge` erfordert `--expected-head` passend zur geprüften SHA, `gitpublish:merge:admin` mit AAL3 und verhindert das Mergen eines PR aus der eigenen Session des Aufrufers. | `409 head_mismatch` |
+| **Merge-SHA-Pinning und SoD** | `olivares gitpublish merge` erfordert `--expected-head` passend zur geprüften SHA, `gitpublish:merge:admin` mit AAL3 und verweigert das Mergen eines PR, den die eigene Session des Aufrufers nach einer Freigabe veröffentlicht hat. | `409 head_mismatch`, `403 separation_of_duty` |
 
 ### Über regulierte Intents pushen, Pull Requests öffnen und mergen
 

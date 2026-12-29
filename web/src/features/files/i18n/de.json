@@ -1,0 +1,83 @@
+{
+  "open": "Aus Backup wiederherstellen",
+  "title": "{{name}} aus einem Backup wiederherstellen",
+  "description": "Die Dateien kommen in einem neuen Unterordner zurück. An dem, was jetzt im Ordner liegt, ändert sich nichts.",
+  "backups": "Backups, die diesen Ordner enthalten",
+  "files": "Dateien: {{n}}",
+  "loading": "Die Backups dieses Ordners werden gelesen",
+  "loadFailed": "Die Backups dieses Ordners konnten nicht gelesen werden.",
+  "empty": {
+    "title": "Noch kein Backup enthält diesen Ordner",
+    "description": "Sobald Backups mit diesem Ordner erstellt sind, stehen sie hier."
+  },
+  "to": {
+    "label": "Neuer Unterordner (optional)",
+    "hint": "Ohne Angabe nennt der Server ihn {{name}} oder nimmt den nächsten freien Namen des Tages."
+  },
+  "passphrase": {
+    "label": "Passphrase (falls nötig)",
+    "hint": "Nur für ein Backup mit eigener Passphrase. Seine geplanten Backups öffnet der Server selbst."
+  },
+  "submit": "Wiederherstellen",
+  "working": {
+    "label": "Die Dateien werden wiederhergestellt",
+    "text": "Die Wiederherstellung läuft. Der Server entpackt und prüft zuerst das ganze Backup; bei einem großen kann das Minuten dauern. Lassen Sie diese Seite geöffnet."
+  },
+  "done": {
+    "toast": "Dateien in einem neuen Unterordner wiederhergestellt",
+    "title": "Die Dateien sind wieder da",
+    "description": "Sie liegen in einem neuen Unterordner dieses Ordners, neben dem, was schon da war.",
+    "path": "Unterordner",
+    "files": "Dateien",
+    "size": "Größe",
+    "links": "Ausgelassene symbolische Links: {{n}}.",
+    "linksWhy": "Eine Wiederherstellung schreibt nie Links. Legen Sie die benötigten neu an.",
+    "linksNamed": "Hier genannt: {{n}}.",
+    "linksUnnamed": "Wohin sie führen, wird nicht gezeigt: Der Ordner gehört einer anderen Person.",
+    "linksList": "Ausgelassene Links und ihre Ziele",
+    "entries": "Ausgelassen, weil dieser Ordner sie nicht freigibt: {{n}}",
+    "open": "Unterordner öffnen"
+  },
+  "failed": {
+    "to": {
+      "what": "Das ist kein neuer Unterordner dieses Ordners.",
+      "fix": "Es wurde nichts geschrieben. Nennen Sie einen in diesem Ordner, außerhalb jedes Git-Verzeichnisses."
+    },
+    "exists": {
+      "what": "Dieser Unterordner existiert bereits, oder gerade wird ein anderer Ordner wiederhergestellt.",
+      "fix": "Es wurde nichts geschrieben. Wählen Sie einen anderen Namen oder versuchen Sie es gleich noch einmal."
+    },
+    "busy": {
+      "what": "Gerade wird ein anderer Ordner wiederhergestellt.",
+      "fix": "Es wurde nichts geschrieben. Versuchen Sie es noch einmal, sobald das abgeschlossen ist."
+    },
+    "gone": {
+      "what": "Dieses Backup gibt es nicht mehr, oder es enthält diesen Ordner nicht.",
+      "fix": "Es wurde nichts geschrieben. Wählen Sie ein anderes Backup."
+    },
+    "passphrase": {
+      "what": "Das Backup ließ sich nicht öffnen: Es hat eine andere Passphrase oder ist beschädigt.",
+      "fix": "Es wurde nichts geschrieben. Geben Sie die Passphrase ein, mit der es erstellt wurde, oder wählen Sie ein anderes Backup."
+    },
+    "copy": {
+      "what": "Der Server konnte das Backup nicht lesen oder die Kopie nicht schreiben.",
+      "fix": "Es wurde nichts geschrieben. Versuchen Sie es noch einmal oder wählen Sie ein anderes Backup."
+    },
+    "none": {
+      "what": "Dieser Server bewahrt keine Backups auf, aus denen sich wiederherstellen ließe.",
+      "fix": "Fragen Sie einen Administrator dieses Servers."
+    },
+    "unrecorded": {
+      "what": "Der Server konnte die Wiederherstellung nicht protokollieren oder den Ordner nicht lesen.",
+      "fix": "Es wurde nichts geschrieben. Versuchen Sie es gleich noch einmal."
+    },
+    "room": {
+      "what": "Auf dem Server fehlt Platz für die Kopie oder zum Entpacken des Backups.",
+      "fix": "Es wurde nichts geschrieben. Schaffen Sie Platz auf dem Server und versuchen Sie es dann noch einmal."
+    },
+    "unknown": {
+      "what": "Die Antwort des Servers ist nicht angekommen. Ob die Kopie erstellt wurde, ist nicht bekannt.",
+      "fix": "Sehen Sie im Ordner nach dem neuen Unterordner, bevor Sie es noch einmal versuchen."
+    }
+  }
+}

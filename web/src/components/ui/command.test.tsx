@@ -56,7 +56,9 @@ describe('CommandDialog', () => {
       </CommandDialog>,
     )
     const palette = screen.getByRole('dialog')
-    expect(palette).toHaveClass('bg-raised', 'border-0', 'sm:rounded-panel')
+    expect(palette).toHaveClass('bg-raised', 'border-0', 'rounded-panel')
+    // One place and one width for every palette: its callers set neither.
+    expect(palette).toHaveClass('top-[88px]', 'w-[min(580px,92%)]')
     // The Enter key is drawn, never read: its generated content has an empty text
     // alternative, so the option's accessible name stays exactly its own words.
     expect(palette.className).toContain(

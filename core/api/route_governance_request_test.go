@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -239,4 +240,25 @@ func (p *decisionHorizonPolicy) EvaluateEvidence(ctx context.Context, req auth.R
 		return auth.PolicyEvidenceDecision{}, err
 	}
 	return auth.PolicyEvidenceDecision{ForbidAbsence: auth.CheckEvidence{Verdict: auth.CheckClean, Code: "fixture_epoch_read"}, Facts: []store.AuthorizationFactRef{fact}, ObservedAt: observedAt.Time(), FreshUntil: deadline}, nil
+}
+
+// A superadmin's API token is bound to no tenant, and the real producer answers that it never
+// reconstructs authority from one. It is an established refusal, 403 with its remedy, and not
+// the 503 that asks a client to retry a request that is always refused.
+func TestAGovernedRouteRefusesASuperadminTokenForGood(t *testing.T) {
+	m := &witnessCapturingModule{}
+	h := newHarnessOpts(t, func(o *api.Options) { o.PrincipalEvidenceProducer = o.Authenticator }, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "witnessroute")
+
+	got := h.do("GET", "/v1/m/witnessroute/thing", superadminToken(t, h, admin),
+		nil, map[string]string{"X-Olivares-Tenant": string(tenant)})
+	refusal, _ := got.body["error"].(map[string]any)
+	message, _ := refusal["message"].(string)
+	if got.code != http.StatusForbidden || refusal["code"] != "forbidden" || !strings.Contains(message, "use a token of the organization") {
+		t.Fatalf("a superadmin's token = %d %s, want 403 forbidden and what to use instead", got.code, got.raw)
+	}
+	if got.hdr.Get("Retry-After") != "" || m.reached.Load() != 0 {
+		t.Fatalf("Retry-After %q, handler ran %d time(s): want neither", got.hdr.Get("Retry-After"), m.reached.Load())
+	}
 }

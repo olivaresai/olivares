@@ -14,7 +14,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AuthShell } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, type CardTone } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import {
   isFault,
@@ -26,6 +26,16 @@ import {
 import './i18n'
 
 const REFETCH_INTERVAL = 30_000
+
+/**
+ * The line of the page's one card says the state that needs somebody. `not_configured` has none:
+ * an install that has optional capabilities left unprovisioned is incomplete, not broken, and
+ * painting it amber taught operators to ignore amber. An unanswered probe has none either.
+ */
+const TONE: Partial<Record<ComponentStatus, CardTone>> = {
+  degraded: 'warn',
+  outage: 'bad',
+}
 
 export function StatusPage() {
   const { t } = useTranslation('operations')
@@ -57,7 +67,10 @@ export function StatusPage() {
     // page needs no sign-in, so it never passes through the signed-in layout), the product
     // mark above, and the page's one card on the frame.
     <AuthShell>
-      <Card className="mx-auto w-full max-w-[25rem]">
+      <Card
+        tone={overallStatus ? TONE[overallStatus] : undefined}
+        className="mx-auto w-full max-w-[25rem]"
+      >
         <CardContent>
           <div className="flex flex-col gap-5">
             <header className="text-center">
@@ -69,24 +82,9 @@ export function StatusPage() {
               </p>
             </header>
 
-            {/* Overall status banner. `not_configured` is deliberately NEUTRAL, not a
-                warning tone: an install that simply has optional capabilities left
-                unprovisioned is incomplete, not broken, and painting it amber taught
-                operators to ignore amber. An unanswered probe gets the same neutral
-                tone and says so — never a green verdict with no evidence. */}
-            <div
-              className={cn(
-                'rounded-lg border p-4 text-center',
-                overallStatus === 'operational' &&
-                  'border-success/30 bg-success/5',
-                (overallStatus === 'not_configured' ||
-                  overallStatus === undefined) &&
-                  'border-border bg-muted/40',
-                overallStatus === 'degraded' &&
-                  'border-warning/30 bg-warning/5',
-                overallStatus === 'outage' && 'border-danger/30 bg-danger/5',
-              )}
-            >
+            {/* The verdict, in words beside its mark; the card's own line says it too. Never a
+                green one with no evidence. */}
+            <div className="p-4 text-center">
               <StatusIcon
                 status={overallStatus}
                 className="mx-auto mb-2 size-8"

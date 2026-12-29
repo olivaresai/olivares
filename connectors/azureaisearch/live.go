@@ -559,7 +559,7 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 		Title:       content.Truncate(stringField(raw, s.live.titleField), content.MaxTitleLen),
 		Body:        string(respBody),
 		ContentType: "application/json",
-		ACL:         content.CleanACL(extractACL(raw, s.live.securityField)),
+		ACL:         extractACL(raw, s.live.securityField),
 		SpaceRef:    "index:" + s.live.indexName,
 		ModifiedAt:  parseTimestampField(raw, s.live.timestampField),
 	}, nil
@@ -618,8 +618,7 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (_ contentsource.AC
 		return contentsource.ACLResult{}, fmt.Errorf("azureaisearch: parse acl response: %w", err)
 	}
 
-	acl := extractACL(raw, s.live.securityField)
 	return contentsource.ACLResult{
-		ACL: content.CleanACL(acl),
+		ACL: extractACL(raw, s.live.securityField),
 	}, nil
 }

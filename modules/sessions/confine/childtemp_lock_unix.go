@@ -11,6 +11,16 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
+)
+
+// noLockTries is how often a lock is asked for before ENOLCK means that the storage keeps none.
+const noLockTries = 5
+
+// Variables for tests.
+var (
+	flock       = syscall.Flock
+	noLockPause = 250 * time.Millisecond
 )
 
 // lockChildTemp opens path (never through a symbolic link) and takes an exclusive flock on it without waiting. The
@@ -22,7 +32,15 @@ func lockChildTemp(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the child temporary root's lock: %w", err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	// The kernel answers ENOLCK where no lock can ever be kept, and also when it is short of memory or
+	// an NFS 3 client does not reach the lock service, which passes: it is asked again before the
+	// engine goes on without a lock.
+	for try := 1; try < noLockTries && errors.Is(err, syscall.ENOLCK); try++ {
+		time.Sleep(noLockPause)
+		err = flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return f, ErrChildTempHeld
 		}

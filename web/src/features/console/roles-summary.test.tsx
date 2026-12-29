@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient } from '@/test/intel'
 import { RolesSummary } from './roles-summary'
@@ -32,26 +32,20 @@ afterEach(() => {
 describe('RolesSummary edition badge', () => {
   it('marks Member with an Olivares AI Business badge when the server does not give the role', () => {
     renderSummary()
-    const memberRow = screen
-      .getByRole('rowheader', { name: /Member/ })
-      .closest('tr')!
-    expect(within(memberRow).getByText('Olivares AI Business')).toBeVisible()
-    const editorRow = screen
-      .getByRole('rowheader', { name: 'Developer' })
-      .closest('tr')!
-    expect(
-      within(editorRow).queryByText('Olivares AI Business'),
-    ).not.toBeInTheDocument()
+    const terms = screen.getAllByRole('term').map((term) => term.textContent)
+    expect(terms).toEqual([
+      'Owner',
+      'Admin',
+      'Developer',
+      expect.stringMatching(/^Member.*Olivares AI Business/),
+      'Viewer',
+    ])
   })
 
   it('omits the Business badge when the server gives the Member role', () => {
     serverInfo.roles = ['viewer', 'member', 'editor', 'admin', 'owner']
     renderSummary()
-    const memberRow = screen
-      .getByRole('rowheader', { name: 'Member' })
-      .closest('tr')!
-    expect(
-      within(memberRow).queryByText('Olivares AI Business'),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText('Member')).toBeVisible()
+    expect(screen.queryByText('Olivares AI Business')).toBeNull()
   })
 })

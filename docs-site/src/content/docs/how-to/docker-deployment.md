@@ -40,7 +40,7 @@ The official container pull is **Docker Hub**:
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 The same content is also published to `ghcr.io/olivaresai/olivares`: identical by digest,
@@ -48,9 +48,10 @@ and used as the build registry and the fallback. Docker Hub rate-limits **anonym
 pulls; ghcr.io does not rate-limit anonymous pulls of public images, so `docker login`
 or the ghcr.io coordinate is the way out if a CI node or a large fleet hits the ceiling.
 Tags carry **no leading `v`**:
-`:<version>` pins a release, `:latest` floats, and `:<version>-fips` / `:<version>-stig` are
-the hardened variants. The base and `:latest` tags are multi-arch
-(`linux/amd64`, `linux/arm64`); `fips`/`stig` are `amd64`-only.
+`:<version>` pins a release and `:latest` floats on both public registries
+(`linux/amd64`, `linux/arm64`). The hardened FIPS 140-3 and STIG container images are distributed
+through `licenses.olivares.ai` as signed `docker load` archives (`linux/amd64`-only) rather than
+public registry tags.
 
 Olivares AI runs on your hosts, so verify before you run. Signing is
 **keyless** (Sigstore) against the project's GitHub Actions identity, and works
@@ -60,7 +61,9 @@ Docker Hub by `cosign copy`, so the digest is the same:
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -85,10 +88,11 @@ host interface below: use `-p 127.0.0.1:8443:8443` instead to keep the console o
 host itself. Run it non-root, read-only, with all capabilities dropped:
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&

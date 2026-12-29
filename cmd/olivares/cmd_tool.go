@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -132,8 +133,8 @@ type toolRow struct {
 	// Version is set only for a release Olivares installed.
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
-	// Compatibility and its sentence say whether this engine release supports Version
-	// (the inventory's own words); they inform only and never stop a session.
+	// Compatibility and its sentence say whether this engine release supports the release
+	// sessions run (the engine's own words); they inform only and never stop a session.
 	Compatibility     string `json:"compatibility,omitempty"`
 	CompatibilityNote string `json:"compatibility_note,omitempty"`
 	SignedIn          *bool  `json:"signed_in,omitempty"`
@@ -185,6 +186,7 @@ func newToolListCmd() *cobra.Command {
 				rows = []toolRow{{Driver: account.Driver, AccountName: account.Name, Installed: st.Installed, SignedIn: &st.SignedIn, Account: st.Account}}
 			} else {
 				rows, err = cfg.toolRows(cmd.Context())
+				cfg.hostToolCompatibility(cmd.Context(), rows)
 			}
 			if notSystemAdmin(err) {
 				return cfg.showAccountsAndKeys(cmd)
@@ -396,6 +398,37 @@ func (c *agentClientConfig) toolRows(ctx context.Context) ([]toolRow, error) {
 	return out, nil
 }
 
+// hostToolCompatibility adds, to each tool of rows installed outside Olivares AI, whether
+// this engine release supports the release sessions run: the inventory holds only what Olivares
+// AI installed. An engine that does not answer it leaves rows as they are.
+func (c *agentClientConfig) hostToolCompatibility(ctx context.Context, rows []toolRow) {
+	outside := func(r toolRow) bool { return r.Installed && r.Version == "" }
+	if !slices.ContainsFunc(rows, outside) {
+		return
+	}
+	_, b, err := c.do(ctx, "GET", sessionToolsPath, nil)
+	if err != nil {
+		return
+	}
+	var answer struct {
+		Tools []struct {
+			Key               string `json:"key"`
+			Compatibility     string `json:"compatibility"`
+			CompatibilityNote string `json:"compatibility_note"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(b, &answer) != nil {
+		return
+	}
+	for i := range rows {
+		for _, tool := range answer.Tools {
+			if tool.Key == rows[i].Driver && outside(rows[i]) {
+				rows[i].Compatibility, rows[i].CompatibilityNote = tool.Compatibility, tool.CompatibilityNote
+			}
+		}
+	}
+}
+
 type toolSignInState struct {
 	Installed bool   `json:"installed"`
 	SignedIn  bool   `json:"signed_in"`
@@ -463,7 +496,12 @@ func (c *agentClientConfig) readToolSignInStatusFor(ctx context.Context, driver 
 
 // --- install -------------------------------------------------------------------
 
-func newToolInstallCmd() *cobra.Command {
+func newToolInstallCmd() *cobra.Command { return toolInstallCmd(nil) }
+
+// toolInstallCmd is `tool install`, and `tool update` with owned, which first asks the
+// engine who installed the tool: it returns done when that installer updated it, and the
+// version the tool is at when the verified installer is the one to update it.
+func toolInstallCmd(owned func(cmd *cobra.Command, cfg *agentClientConfig, driver string) (from string, done bool, err error)) *cobra.Command {
 	var (
 		cfg     agentClientConfig
 		version string
@@ -497,6 +535,14 @@ func newToolInstallCmd() *cobra.Command {
 			if err := cfg.resolve(); err != nil {
 				return err
 			}
+			previous := ""
+			if owned != nil && from == "" {
+				at, done, err := owned(cmd, &cfg, driver)
+				if done || err != nil {
+					return err
+				}
+				previous = at
+			}
 			w := cmd.ErrOrStderr()
 			request := map[string]any{"driver": driver, "version": requestedVersion}
 			if from != "" {
@@ -516,6 +562,10 @@ func newToolInstallCmd() *cobra.Command {
 				return sentence(exitcode.Err, "%s was not installed: %s", toolName(driver), job.failure())
 			}
 			return renderOut(cmd, func(out io.Writer) error {
+				if previous != "" && previous == job.Version {
+					_, err := fmt.Fprintf(out, "%s is already at %s.\n", toolName(driver), job.Version)
+					return err
+				}
 				_, err := fmt.Fprintf(out, "Installed %s %s.\n", toolName(driver), job.Version)
 				switch {
 				case err != nil:
@@ -606,6 +656,11 @@ type toolJob struct {
 	Progress string          `json:"progress"`
 	Error    string          `json:"error,omitempty"`
 	Receipt  json.RawMessage `json:"receipt,omitempty"`
+	// Kind, Owner, FromVersion and Command describe an update the tool's own installer ran.
+	Kind        string `json:"kind,omitempty"`
+	Owner       string `json:"owner,omitempty"`
+	FromVersion string `json:"from_version,omitempty"`
+	Command     string `json:"command,omitempty"`
 }
 
 // waitToolJob polls an install job until it is no longer queued or running.
@@ -666,8 +721,9 @@ func newToolLoginCmd() *cobra.Command {
 			"it is not shown, and from a pipe it is read from standard input. The tool stores it; Olivares\n" +
 			"does not. The login is stored where the tool keeps it.\n\n" +
 			"Use --method <id> to choose among the official login methods a tool offers; without it\n" +
-			"the first one the engine lists runs (OpenCode: opencode, then opencode-go and\n" +
-			"chatgpt-headless). An unknown id is refused with the valid ones (exit 2).\n\n" +
+			"the first one the engine lists runs (Claude Code: claudeai, a Claude subscription, then\n" +
+			"console, an Anthropic Console account billed by use; OpenCode: opencode, then opencode-go\n" +
+			"and chatgpt-headless). An unknown id is refused with the valid ones (exit 2).\n\n" +
 			"Use --account <name> to sign in an existing provider account. Find account names with\n" +
 			"olivares provider account ls. You can also pass a profile reference to sign in that profile.",
 		Example: "  olivares tool login claude\n  olivares tool login codex\n  olivares tool login grok\n" +

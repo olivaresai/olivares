@@ -60,16 +60,17 @@ NOTICES FOR THIRD-PARTY COMPONENTS:
     signal peer names are fixed; user namespace creation and mount are permitted.
     Copyright The Moby Authors. Licensed under the Apache License, Version 2.0.
 
-  * Adwaita Sans font (variable, weights 100-900) and Adwaita Mono font (weights 400
-    and 700), Latin subsets (web/src/assets/fonts/adwaita-sans/,
-    web/src/assets/fonts/adwaita-mono/), made with fontTools from the unmodified files
-    of the GNOME release adwaita-fonts 49.0 (https://gitlab.gnome.org/GNOME/adwaita-fonts).
-    Copyright (c) 2016, The Inter Project Authors (https://github.com/rsms/inter).
-    Copyright (c) 2015-2025, Renzhi Li (aka. Belleve Invis, belleve@typeof.net).
-    Copyright (c) 2025, Jamie Gravendeel (https://jamie.garden).
-    Copyright (c) 2025, Florian Müllner.
+  * Inter, Space Grotesk and JetBrains Mono fonts, variable (web/src/assets/fonts/inter/,
+    web/src/assets/fonts/space-grotesk/, web/src/assets/fonts/jetbrains-mono/): the Latin
+    and extended Latin subsets of the three and the Cyrillic one of Inter and JetBrains
+    Mono, vendored verbatim from their Fontsource 5.3.0 packages.
+    Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
+    Copyright 2020 The Space Grotesk Project Authors
+    (https://github.com/floriankarsten/space-grotesk).
+    Copyright 2020 The JetBrains Mono Project Authors
+    (https://github.com/JetBrains/JetBrainsMono).
     Licensed under the SIL Open Font License, Version 1.1; the license text ships
-    with the console as web/public/licenses/fonts/AdwaitaFonts-OFL.txt.
+    with the console as web/public/licenses/fonts/OFL.txt.
 
   * OpenAI Whisper tiny speech model (multilingual), in the ONNX export
     onnx-community/whisper-tiny at revision ff4177021cc41f7db950912b73ea4fdf7d01d8e7
@@ -83,9 +84,11 @@ NOTICES FOR THIRD-PARTY COMPONENTS:
     web/public/licenses/whisper/Whisper-MIT.txt.
 
   * lobe-icons, @lobehub/icons-static-svg 1.102.0 (https://github.com/lobehub/lobe-icons):
-    the path data of thirteen AI tool and provider marks (Claude, OpenAI, Grok, Google
-    Gemini, Ollama, OpenCode, Cursor, Antigravity, Mistral, Muse, Qwen, Z.ai, GitHub
-    Copilot), unaltered, in web/src/components/ui/vendor-marks.ts.
+    the path data of eleven AI tool and provider marks (Claude, OpenAI, Grok, Ollama,
+    OpenCode, Cursor, Muse, Qwen, Z.ai, GitHub Copilot, LM Studio), in
+    web/src/components/ui/vendor-marks.ts, and the color drawings of five (Google
+    Gemini, Antigravity, Mistral, DeepSeek, vLLM), in web/src/assets/marks/, all
+    unaltered.
     Copyright (c) 2023 LobeHub. MIT License; the text ships with the console as
     web/public/licenses/lobe-icons/LICENSE.txt. The marks are trademarks of their
     owners and imply no endorsement.

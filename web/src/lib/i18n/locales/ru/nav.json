@@ -285,7 +285,6 @@
   "shell": {
     "more": "Ещё",
     "searchCommands": "Поиск и команды",
-    "search": "Поиск",
     "searchGo": "Поиск, переход…",
     "stopAll": "Остановить всё",
     "workspaceCount": "Рабочих областей: {{count}}",
@@ -294,6 +293,10 @@
       "seeAll_few": "Показать все {{count}} сессии",
       "seeAll_many": "Показать все {{count}} сессий",
       "seeAll_other": "Показать все {{count}} сессии",
+      "more_one": "ещё {{count}}",
+      "more_few": "ещё {{count}}",
+      "more_many": "ещё {{count}}",
+      "more_other": "ещё {{count}}",
       "groups": {
         "needsYou": "Нужны вы",
         "working": "Выполняется",

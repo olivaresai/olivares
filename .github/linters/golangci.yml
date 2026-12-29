@@ -11,7 +11,8 @@
 version: "2"
 
 run:
-  timeout: 15m
+  # For one module. On a full build host cmd/olivares took 16m44s and modules 19m04s.
+  timeout: 40m
   tests: true
   # Allow concurrent per-module runs to share the cache safely.
   allow-parallel-runners: true

@@ -330,6 +330,27 @@ for (const theme of THEMES) {
     await expect(preview).toContainText(/gpt[- ]5\.4/i)
     await page.mouse.move(0, 0)
 
+    // A chip in a sentence stands on the line of its words, not of the mark before them: an
+    // empty box put inside the words and one put after the chip end at the same height.
+    const offTheLine = await page
+      .locator('[data-slot="session-link-chip"], [data-slot="path-chip"]')
+      .evaluateAll((chips) => {
+        const lineAt = (at: Element, where: InsertPosition) => {
+          const probe = document.createElement('span')
+          probe.style.display = 'inline-block'
+          at.insertAdjacentElement(where, probe)
+          const { bottom } = probe.getBoundingClientRect()
+          probe.remove()
+          return bottom
+        }
+        return chips.flatMap((chip) => {
+          const words = chip.querySelector('.truncate')!
+          const gap = lineAt(words, 'afterbegin') - lineAt(chip, 'afterend')
+          return Math.abs(gap) > 0.5 ? [`${words.textContent}: ${gap}px`] : []
+        })
+      })
+    expect(offTheLine).toEqual([])
+
     // V4: Inline delegated child cards + live Waiting on subagents bar.
     await expect(page.getByTestId('delegated-child-card')).toHaveCount(2)
     const waitingBar = page.getByTestId('waiting-on-subagents')

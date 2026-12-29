@@ -163,6 +163,7 @@ func (s *sqlStore) mutateSelective(
 	defer relay.stop()
 	defer cancelOwned()
 
+	defer s.enterCall()()
 	tx, err := s.db.BeginTx(ownedCtx, directoryWriterTxOptions(s.dia))
 	if err != nil {
 		if canceled := selectiveRequestCanceled(ctx, "during transaction acquisition"); canceled != nil {

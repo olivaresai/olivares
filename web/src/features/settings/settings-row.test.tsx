@@ -10,10 +10,18 @@ import { ChangedReset } from './settings-row'
 
 describe('ChangedReset', () => {
   it('is a neutral underlined link-text, never orange', () => {
-    render(<ChangedReset show onReset={() => undefined} label="Reset size" />)
-    const reset = screen.getByRole('button', { name: 'Reset size' })
+    render(<ChangedReset show onReset={() => undefined} label="Size" />)
+    const reset = screen.getByRole('button')
     expect(reset).toHaveClass('text-text', 'underline')
     expect(reset.className).not.toMatch(/accent/)
+  })
+
+  // Whoever speaks to the page says what they see on the button (WCAG 2.5.3), and whoever
+  // hears it knows which of the buttons it is.
+  it('is named by the text it shows and by what it resets', () => {
+    render(<ChangedReset show onReset={() => undefined} label="Size" />)
+    const reset = screen.getByRole('button', { name: 'Changed · reset: Size' })
+    expect(reset).toHaveTextContent(/^Changed · reset$/)
   })
 
   it('draws nothing while the setting is unchanged', () => {

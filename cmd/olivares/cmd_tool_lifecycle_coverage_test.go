@@ -289,11 +289,12 @@ func TestDoctorToolVersionOverridesTable(t *testing.T) {
 
 func TestToolCompatibilityAndDoctorEmptyRoot(t *testing.T) {
 	dir := t.TempDir()
-	state, note, ver := toolCompatibility(context.Background(), dir, "codex")
+	notOnPath := func(string) (string, error) { return "", errNotFound{} }
+	state, note, ver := toolCompatibility(context.Background(), dir, "codex", notOnPath)
 	if state != "" || note != "" || ver != "" {
 		t.Fatalf("toolCompatibility on empty dir = (%q, %q, %q), want all empty", state, note, ver)
 	}
-	checks := doctorToolCompatibility(context.Background(), dir, func(string) string { return "" })
+	checks := doctorToolCompatibility(context.Background(), dir, func(string) string { return "" }, notOnPath)
 	if len(checks) != 0 {
 		t.Fatalf("doctorToolCompatibility on empty dataDir = %+v, want empty", checks)
 	}

@@ -102,7 +102,7 @@ olivares doctor
 ```
 
 2. Confirmez que la frontière seccomp et réseau de session est active :
-   - Chaque session native et terminal de dossier passe par un proxy par session qui bloque le loopback hôte (`127.0.0.0/8`, `::1`), les plages link-local (`169.254.0.0/16`, `fe80::/10`), les métadonnées cloud (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`), les adresses d'interface du serveur et les ponts de conteneurs.
+   - Chaque session native et terminal de dossier passe par un proxy par session qui bloque le loopback hôte (`127.0.0.0/8`, `::1`), les plages link-local (`169.254.0.0/16`, `fe80::/10`), les métadonnées cloud (`169.254.169.254`, `fd00:ec2::254`, `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), les adresses d'interface du serveur et les ponts de conteneurs.
    - Le filtre seccomp de session bloque la création de `socket` `AF_UNIX`, `setns`, `unshare`, `clone`/`clone3` d'espaces de noms, `ptrace`, `process_vm_readv`/`process_vm_writev`, `pidfd_getfd` et `io_uring`.
 
 ### SELinux (RHEL, Fedora, Rocky, AlmaLinux, openSUSE Leap)

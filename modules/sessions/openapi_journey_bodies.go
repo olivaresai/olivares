@@ -82,6 +82,12 @@ func sessionsListSchema(row map[string]any) map[string]any {
 	))
 }
 
+// sessionsItemsSchema is body, a derived object, with its items published as a list of row:
+// api.JSONArray writes its own JSON, so the derived schema says nothing of the rows.
+func sessionsItemsSchema(body, row map[string]any) map[string]any {
+	return sessionsWithProperties(body, oas.Obj("items", oas.Obj("type", "array", "items", row)))
+}
+
 // sessionsWithProperties is schema, a derived object, with the properties in over replacing
 // its own of the same name and added where it has none; a property added is not required.
 func sessionsWithProperties(schema, over map[string]any) map[string]any {

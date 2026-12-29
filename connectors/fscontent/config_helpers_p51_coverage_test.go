@@ -145,6 +145,8 @@ func TestAssembleDocumentP51(t *testing.T) {
 	sc := &sourceConfig{
 		root:            dir,
 		classifyDefault: "internal",
+		classXattr:      defaultClassXattr,
+		labelsXattr:     defaultLabelsXattr,
 		userPrefix:      defaultUserPrefix,
 		groupPrefix:     defaultGroupPrefix,
 	}
@@ -155,12 +157,12 @@ func TestAssembleDocumentP51(t *testing.T) {
 		modTime:     time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
 		size:        5,
 	}
-	doc := assembleDocument(f, sc, fe, "hello", "text/plain", true, map[string]string{
+	doc, err := assembleDocument(f, sc, fe, "hello", "text/plain", true, map[string]string{
 		"extracted":           "true",
 		"source_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	})
-	if doc.Source != SourceFilesystem || doc.DocID != "policy.md" || doc.ContentType != "text/plain" {
-		t.Fatalf("unexpected assembled doc header: %+v", doc)
+	if err != nil || doc.Source != SourceFilesystem || doc.DocID != "policy.md" || doc.ContentType != "text/plain" {
+		t.Fatalf("unexpected assembled doc header: %+v, %v", doc, err)
 	}
 	if doc.Classification != "internal" {
 		t.Fatalf("classification = %q, want internal", doc.Classification)

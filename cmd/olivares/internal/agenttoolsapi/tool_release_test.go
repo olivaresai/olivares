@@ -86,3 +86,26 @@ func TestToolReleaseIsReadOncePerFile(t *testing.T) {
 		t.Fatalf("a program that does not answer: release %q", got)
 	}
 }
+
+func TestToolReleasePreservesPathForEnvShebangTools(t *testing.T) {
+	m, err := New(t.Context(), toolinstall.NewEngine(toolinstall.NewCatalog(), toolinstall.EngineOptions{}), filepath.Join(t.TempDir(), "tools"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	binDir := t.TempDir()
+	interpName := "olivares-test-node-interp"
+	interpPath := filepath.Join(binDir, interpName)
+	if err := os.WriteFile(interpPath, []byte("#!/bin/sh\nexec /bin/sh \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	program := filepath.Join(t.TempDir(), "opencode")
+	script := "#!/usr/bin/env " + interpName + "\n[ \"$1\" = --version ] && echo 'opencode v2.5.0'\n"
+	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.release(t.Context(), "opencode", program); got != "opencode v2.5.0" {
+		t.Fatalf("env-shebang tool release = %q, want %q", got, "opencode v2.5.0")
+	}
+}

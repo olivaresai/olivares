@@ -132,6 +132,9 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_inpu
 
 署名付きの記録にはサーバーの応答がすべて残り、**セッション** には記録されたセッションが管理者向けに表示されます。Olivares AI Engineer では、**アクセスマップ**、**セキュリティ** の検出結果、**正常性** のコネクターの状態が加わります。Olivares AI Business では、**コストとFinOps** の予算とコストレポートが加わります。
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Olivares AI Business の「コストとFinOps」：当月の支出、その推移、支出の内訳。">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Olivares AI Business の「コストとFinOps」：当月の支出、その推移、支出の内訳。">
+
 ## 制限
 
 - フックが確認するのは Claude Code のツール呼び出しです。Claude Code が起動したプログラムのその後の動作は確認しません。エージェントをフォルダー内にとどめるには、Olivares AI でセッションを開始してください。[各ツールの隔離が何によって決まるか](/ja/reference/supported-tools/#隔離は接続によって決まる)を参照してください。

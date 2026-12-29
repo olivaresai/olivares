@@ -8,7 +8,6 @@
 // agent's own view (session-agent-tree.tsx).
 import { useTranslation } from 'react-i18next'
 import { QueryErrorState } from '@/components/layout/query-error-state'
-import { BoxedList } from '@/components/ui/boxed-list'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
@@ -62,16 +61,12 @@ export function SessionSubagents({
           })}
         </span>
       </h3>
-      <BoxedList className="mt-1">
-        <div className="px-2 py-1">
-          <AgentTree
-            agents={agents}
-            onOpen={onOpen}
-            label={t('context.subagents')}
-            itemTestId="context-subagent"
-          />
-        </div>
-      </BoxedList>
+      <AgentTree
+        agents={agents}
+        onOpen={onOpen}
+        label={t('context.subagents')}
+        itemTestId="context-subagent"
+      />
     </section>
   )
 }

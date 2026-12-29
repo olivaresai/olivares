@@ -29,6 +29,7 @@ description: >-
 |---|---|---|---|
 | **SELinux targeted 策略** | `olivares-selinux`（`olivares` CIL 模块，优先级 200） | 隔离 `/usr/bin/olivares`（`olivares_exec_t` → `olivares_t`）、代理工具（`olivares_tool_t`）、命令（`olivares_cmd_t`）、终端（`olivares_terminal_t`）及数据路径（`/var/lib/olivares`、`/etc/olivares`、`/run/olivares`） | RHEL 系列、Fedora、AlmaLinux、openSUSE Leap |
 | **AppArmor 配置文件** | `/etc/apparmor.d/usr.bin.olivares`（`packaging/apparmor/olivares-engine.conf`） | 在限制非特权用户命名空间的主机上仅向 `/usr/bin/olivares` 授予 `userns`，不赋予主机特权 | 启用 AppArmor `userns` 限制的 Ubuntu / Debian |
+| **文档转换器配置文件** | `/etc/apparmor.d/olivares-documents`（`olivares-documents` 软件包）；SELinux 策略中为 `olivares_documents_t` | 文档转换器只能读取自带的 Python、系统库和字体：不能写入、联网、启动其他程序，也不能访问主目录或服务器数据 | 启用 AppArmor 的 Ubuntu / Debian；SELinux 主机 |
 | **systemd 单元加固** | `/usr/lib/systemd/system/olivares.service` | 非 root `olivares:olivares`、`NoNewPrivileges=true`、仅保留 `CAP_NET_BIND_SERVICE`（子进程前清除）、`ProtectSystem=full`、`PrivateDevices=true` + `/dev/net/tun`、`RestrictNamespaces`、带 `SystemCallErrorNumber=EPERM` 的 `@system-service` 系统调用过滤、`UMask=0027` | 运行 systemd 的 `.deb` 与 `.rpm` 主机 |
 | **按会话 Landlock 与命名空间** | 在工具/MCP `exec` 前于进程内施加 | 将每个会话的写入限制在其工作区、工具主目录和临时目录；隔离 user、net、mnt、pid、ipc 命名空间；禁止访问 `/var/lib/olivares` 核心文件与 `/etc/olivares` | 所有支持 Landlock 内核的 Linux 主机 |
 | **非 root 文件系统归属** | 安装后脚本（`postinstall.sh`） | `/var/lib/olivares` 归属 `olivares:olivares`（`0750`），`/etc/olivares/olivares.env` 归属 `root:olivares`（`0640`），`/var/lib/olivares-package` 归属 `root` | `.deb`、`.rpm` 与 `.apk`（OpenRC）软件包 |
@@ -60,6 +61,7 @@ sudo olivares doctor
 | `selinux-tool-home-check` | 工具主目录是否具有预期的 `olivares_tool_home_t` / `olivares_tool_homes_t` 标签 |
 | `selinux-named-homes` | `/var/lib/olivares` 下的个人命名主目录是否已正确标记 SELinux 标签 |
 | `session-confinement` | 会话启动所需的 Landlock 与 Linux 命名空间是否可用 |
+| `document-converter-confinement` | 文档转换器是否在其 AppArmor 配置文件或 SELinux 域中运行；若没有，检查会发出警告，转换仍可正常使用 |
 | `service-unit` / `service-overrides` | `olivares.service` 是否处于活动状态，以及 drop-in 覆盖是否破坏隔离 |
 | `service-syscall-errno` | 是否保留了 `SystemCallErrorNumber=EPERM`，确保被过滤的系统调用返回 `EPERM` 而非终止 Shell |
 | `service-account` / `ownership` / `data-directory` | `olivares:olivares` 是否存在并安全持有 `/var/lib/olivares` |

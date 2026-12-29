@@ -67,7 +67,7 @@ d'actionnement.
 | Module | Actionner | Objet |
 |---|---|---|
 | [Identité, permissions et gouvernance](/fr/reference/modules/vi-governance/) | — | Qui et quoi peut faire quoi, de façon granulaire : Cedar RBAC + deny-overlay + grants à portée définie, réconciliation de roster, admin/rôles personnalisés à portée définie, break-glass, kill-switch. |
-| [Identity (`identity`)](/reference/modules/identity/) | — | Posture en lecture seule : fédération d’identité de workloads, SSO, clés externes et résidence des données. |
+| [Identity (`identity`)](/fr/reference/modules/identity/) | — | Posture en lecture seule : fédération d’identité de workloads, SSO, clés externes et résidence des données. |
 | Cadrage des sources et identifiants (Olivares AI Engineer) | — | Lier des sources à un workspace/groupe d'agents ; résolveur à portée définie fermé par défaut + identifiants à portée définie au moment de la résolution. |
 | Déploiement et intégration (Olivares AI Business) | Olivares AI Business, à la demande (503) | Fonction Olivares AI Business : Olivares AI Community répond `501`. Planifier et gouverner les déploiements vers l'infrastructure réelle ; l'exécuteur est à la demande — les `apply`/`retire` en production renvoient `503` jusqu'au provisionnement. |
 | [Publication Git gouvernée](/fr/reference/modules/gitpublish/) | on-demand | Envoyer des commits, ouvrir des pull requests et fusionner avec des liaisons Git approuvées, une autorisation actuelle et des résultats conservés. |
@@ -83,7 +83,7 @@ d'actionnement.
 | Module | Actionner | Objet |
 |---|---|---|
 | Politique gérée Claude Code (`claude-policy`) (Olivares AI Engineer) | — | Valider et prévisualiser une politique gérée ; Olivares AI Business la publie sur toute la flotte et inspecte sa distribution et le drift observé. |
-| [Confirmations d’agents Claude (`claude-agents`)](/reference/modules/claude-agents/) | — | Lire les événements des threads d’agents gérés et approuver ou refuser une confirmation d’outil en attente. |
+| [Confirmations d’agents Claude (`claude-agents`)](/fr/reference/modules/claude-agents/) | — | Lire les événements des threads d’agents gérés et approuver ou refuser une confirmation d’outil en attente. |
 | Catalogue et affectations de skills (Olivares AI Engineer) | — | Catalogue de skills immuable et affectations épinglées : packs validés par digest installés sous `/v1/m/skills/packs`, épinglés par cible, jamais modifiés en place. |
 | Gestion des modèles et fournisseurs (Olivares AI Engineer) | à la demande (503) | Gouverner l'ensemble de la pile modèles/fournisseurs : accès aux modèles, fenêtre de contexte par surface, contrôle par groupe de modèles ; l'*exécution* de modèle est à la demande — `503` jusqu'à ce qu'un identifiant d'inférence soit provisionné. |
 | Proxy d'inférence en ligne (Olivares AI Engineer) | PARTIAL | Configuration de sortie d'inférence par tenant + DLP pour le proxy PEP en ligne `/v1/messages` ; la configuration du module est live, l'écouteur est opt-in, par défaut en loopback, fermé en cas d'échec (fail-CLOSED). |

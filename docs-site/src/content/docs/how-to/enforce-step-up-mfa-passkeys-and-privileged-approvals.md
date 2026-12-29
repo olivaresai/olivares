@@ -27,7 +27,7 @@ Inspect your current session's step-up policy and satisfaction state at any time
 
 Browsers only run WebAuthn passkeys on a **host name** (never a raw IP address). Front your server with a trusted TLS hostname before requiring passkeys; see [self-hosting](/how-to/self-hosting/).
 
-1. Open **Settings → Sign-in and security** (or call `POST /v1/auth/webauthn/register/options` followed by `POST /v1/auth/webauthn/register`).
+1. Open **Settings → Sign-in** (or call `POST /v1/auth/webauthn/register/options` followed by `POST /v1/auth/webauthn/register`).
 2. Registering a **first** passkey requires a session that has used a second factor or confirmed the password (`POST /v1/auth/confirm-password`); otherwise the API answers `403 password_confirmation_required`. Registering **additional** passkeys requires step-up.
 3. List or remove registered passkeys via `GET /v1/auth/webauthn/credentials` and `DELETE /v1/auth/webauthn/credentials/{id}` (step-up required).
 
@@ -41,7 +41,7 @@ This removes the person's passkeys and ends their sessions so they can sign in a
 
 ### Enroll TOTP and enforce administrator TOTP policy
 
-1. Start enrollment from **Settings → Sign-in and security** or `POST /v1/auth/totp/enrol` (returns the secret and QR code once).
+1. Start enrollment from **Settings → Sign-in** or `POST /v1/auth/totp/enrol` (returns the secret and QR code once).
 2. Activate the factor with `POST /v1/auth/totp/activate`, which verifies the first code and reveals **10 single-use recovery codes** once.
 3. Require all administrators to enroll a TOTP factor before completing password login via `PUT /v1/auth/totp/policy` (requires system administration authority and an `AAL3` session). Read the current policy via `GET /v1/auth/totp/policy`.
 4. Removing a TOTP factor (`DELETE /v1/auth/totp`) also requires an `AAL3` session.
@@ -50,7 +50,7 @@ For host-local password recovery, use `olivares admin password` (and `olivares a
 
 ## 3. Enforce step-up for privileged console actions
 
-Administrative step-up is configured under **Settings → Sign-in and security** or via `GET /v1/auth/step-up-policy` and `PUT /v1/auth/step-up-policy`:
+Administrative step-up is configured under **Settings → Sign-in** or via `GET /v1/auth/step-up-policy` and `PUT /v1/auth/step-up-policy`:
 
 | Policy value | Meaning |
 |---|---|

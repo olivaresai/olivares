@@ -21,7 +21,7 @@ vi.mock('@/lib/auth/context', () => ({
 }))
 vi.mock('@/lib/api/sessions/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/sessions/api')>()),
-  agentOpsApi: { activity: vi.fn(), activityAgent: vi.fn() },
+  agentOpsApi: { activity: vi.fn() },
 }))
 
 import { agentOpsApi } from '@/lib/api/sessions/api'
@@ -113,19 +113,18 @@ const ACTIVITY: RunActivityDTO = {
 
 function show(onOpenChanges?: () => void, shown: RunDTO = run) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = render(
+  const opened: string[] = []
+  const activity = (of: RunDTO) => (
     <QueryClientProvider client={qc}>
-      <SessionActivity run={shown} onOpenChanges={onOpenChanges} />
-    </QueryClientProvider>,
+      <SessionActivity
+        run={of}
+        onOpenChanges={onOpenChanges}
+        onOpenAgent={(toolUseId) => opened.push(toolUseId)}
+      />
+    </QueryClientProvider>
   )
-  return {
-    rerender: (next: RunDTO) =>
-      view.rerender(
-        <QueryClientProvider client={qc}>
-          <SessionActivity run={next} onOpenChanges={onOpenChanges} />
-        </QueryClientProvider>,
-      ),
-  }
+  const view = render(activity(shown))
+  return { opened, rerender: (next: RunDTO) => view.rerender(activity(next)) }
 }
 
 beforeEach(async () => {
@@ -322,15 +321,17 @@ describe('SessionActivity', () => {
     expect(
       within(agents).getByRole('img', { name: 'Running' }),
     ).toBeInTheDocument()
-    // A finished item is a check, never the live dot a running one keeps.
+    // A finished item is a check, never the open ring a running one keeps.
     expect(
       within(agents)
         .getByRole('img', { name: 'Completed' })
-        .querySelector('svg'),
+        .querySelector('[data-shape="check"]'),
     ).not.toBeNull()
     expect(
-      within(agents).getByRole('img', { name: 'Running' }).querySelector('svg'),
-    ).toBeNull()
+      within(agents)
+        .getByRole('img', { name: 'Running' })
+        .querySelector('[data-shape="ring"]'),
+    ).not.toBeNull()
 
     const tasks = screen.getByTestId('activity-tasks')
     // One line: the title once, no "exit code 0" for a success, the command behind it.
@@ -366,94 +367,17 @@ describe('SessionActivity', () => {
     )
   })
 
-  it("opens a subagent's own view and goes back; one the tool has not named says so", async () => {
+  it('opens the page of any agent it lists, named by its tool or not yet', async () => {
     const user = userEvent.setup()
-    vi.mocked(agentOpsApi.activityAgent).mockResolvedValue({
-      agent_id: 'a442c29bf1c636f28',
-      turns: [
-        { role: 'user', text: 'Write agent-a.txt containing A' },
-        { role: 'tool', text: 'Write {"file_path":"agent-a.txt"}' },
-        { role: 'assistant', text: 'done' },
-      ],
-    })
-    show()
+    const { opened } = show()
     await user.click(
       await screen.findByRole('treeitem', { name: /Write agent-a\.txt/ }),
     )
-    const view = await screen.findByTestId('agent-view')
-    expect(
-      await within(view).findByText('Write agent-a.txt containing A'),
-    ).toBeInTheDocument()
-    expect(within(view).getByText('1 tool call')).toBeInTheDocument()
-    expect(
-      within(screen.getByTestId('agent-context')).getByText(
-        /Claude Haiku 5\.5 · 72,734 tokens/,
-      ),
-    ).toBeInTheDocument()
-    expect(agentOpsApi.activityAgent).toHaveBeenCalledWith(
-      'run_1',
-      'a442c29bf1c636f28',
-      expect.anything(),
-    )
     await user.click(
-      within(view).getByRole('button', { name: 'Back to the session' }),
+      screen.getByRole('treeitem', { name: /Write agent-b\.txt/ }),
     )
-    // A running agent the tool has not named yet opens too, and says why it has no
-    // conversation to show yet.
-    await user.click(
-      await screen.findByRole('treeitem', { name: /Write agent-b\.txt/ }),
-    )
-    expect(await screen.findByTestId('agent-not-named')).toBeInTheDocument()
-    expect(screen.queryByTestId('agent-conversation')).toBeNull()
+    expect(opened).toEqual(['toolu_a', 'toolu_b'])
   })
-
-  // Which session's subagents show a conversation is the engine's answer
-  // (reads_agent_transcripts), not a tool name: a driver the engine has learned to read shows
-  // it, one it does not read says so even when it is called claude, and an engine that does not
-  // say keeps Claude Code only.
-  it.each([
-    [
-      'a driver the engine says it reads',
-      { provider_driver: 'acme', reads_agent_transcripts: true },
-      true,
-    ],
-    [
-      'a driver the engine says it does not read',
-      { provider_driver: 'codex', reads_agent_transcripts: false },
-      false,
-    ],
-    [
-      'Claude Code that the engine says it does not read',
-      { provider_driver: 'claude', reads_agent_transcripts: false },
-      false,
-    ],
-    ['Claude Code on an older engine', { provider_driver: 'claude' }, true],
-    ['another tool on an older engine', { provider_driver: 'acme' }, false],
-  ] as const)(
-    '%s: its subagent shows a conversation: %s',
-    async (_what, over, reads) => {
-      const user = userEvent.setup()
-      vi.mocked(agentOpsApi.activityAgent).mockResolvedValue({
-        agent_id: 'a442c29bf1c636f28',
-        turns: [],
-      })
-      show(undefined, { ...run, ...over } as RunDTO)
-      await user.click(
-        await screen.findByRole('treeitem', { name: /Write agent-a\.txt/ }),
-      )
-      await screen.findByTestId('agent-view')
-      if (reads) {
-        expect(
-          await screen.findByTestId('agent-conversation'),
-        ).toBeInTheDocument()
-        expect(screen.queryByTestId('agent-no-transcript')).toBeNull()
-      } else {
-        expect(screen.getByTestId('agent-no-transcript')).toBeInTheDocument()
-        expect(screen.queryByTestId('agent-conversation')).toBeNull()
-        expect(agentOpsApi.activityAgent).not.toHaveBeenCalled()
-      }
-    },
-  )
 
   it('reads a new file as "new +N", a changed one as "+N −M", each by its name first', async () => {
     vi.mocked(agentOpsApi.activity).mockResolvedValue({

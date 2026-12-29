@@ -25,6 +25,7 @@ import { remedyText } from '@/lib/api/remedy'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { useResumeGuard } from '@/lib/hooks/use-resume-guard'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { cn } from '@/lib/utils'
 import {
   catalogueErrorDetail,
   licenseEditionName,
@@ -61,9 +62,24 @@ function statusVariant(
   }
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+// A row holds a label and a short value, two rows to a line. A row whose value is a sentence, or that has no other
+// beside it, is `wide`: it takes the whole line, so the values stay on one edge.
+function Row({
+  label,
+  wide = false,
+  children,
+}: {
+  label: string
+  wide?: boolean
+  children: ReactNode
+}) {
   return (
-    <div className="flex min-w-0 items-start justify-between gap-4 py-2.5">
+    <div
+      className={cn(
+        'flex min-w-0 items-start justify-between gap-4 py-2.5',
+        wide && 'sm:col-span-2',
+      )}
+    >
       <dt className="text-body text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right text-body break-words text-foreground">
         {children}
@@ -171,7 +187,7 @@ export function LicenseFacts({
         {/* A license is active on one server at a time, and nothing counts servers
            : the card says only that it is active here. */}
         {!historic && license.active_on_this_server === true && (
-          <Row label={t('console:license.activation.label')}>
+          <Row label={t('console:license.activation.label')} wide={!term}>
             {t('console:license.activation.activeHere')}
           </Row>
         )}
@@ -190,7 +206,7 @@ export function LicenseFacts({
           !leaseEnded &&
           license.renewal !== 'refused' &&
           license.renewed_by === 'service' && (
-            <Row label={t('console:license.renewal.label')}>
+            <Row label={t('console:license.renewal.label')} wide>
               {t('console:license.renewal.byService')}
             </Row>
           )}
@@ -198,7 +214,7 @@ export function LicenseFacts({
           !leaseEnded &&
           license.renewed_by === 'file' &&
           license.expires_at && (
-            <Row label={t('console:license.renewal.label')}>
+            <Row label={t('console:license.renewal.label')} wide>
               {t('console:license.renewal.byFile', {
                 date: date(license.expires_at),
               })}
@@ -550,7 +566,7 @@ export function InstallForm({ onClose }: { onClose: () => void }) {
         </label>
 
         {needsAck && (
-          <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+          <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {ackMessage || t('console:license.downgradeWarn')}
           </p>

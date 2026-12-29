@@ -5,12 +5,8 @@ description: "Wie Olivares AI aufgebaut ist: eine Engine, Module und Konnektoren
 
 Diese Seite erklärt, wie Olivares AI strukturiert ist und warum. Es handelt sich um eine *Erläuterung*, nicht um eine Anleitung: Sie vermittelt Ihnen das mentale Modell, das Sie brauchen, um über den Server nachzudenken, bevor Sie sie installieren, konfigurieren oder erweitern. Für Schritt-für-Schritt-Anweisungen folgen Sie den [How-to-Anleitungen](/de/how-to/self-hosting/); für die genauen Verträge siehe die [API-Referenz](/reference/api/) und die Events-Referenz (Olivares AI Engineer).
 
-:::note[Entwurfsphase]
-Vieles vom Folgenden beschreibt ein System, das sich **in der Beta** befindet und in Teilen in der Entwurfsphase ist. Das Plattformmodell, das Datenmodell, der kooperative Ingest-Pfad und das Access-Map-Differenzierungsmerkmal sind spezifiziert und werden inkrementell gebaut; einige Fähigkeiten auf Modulebene sind geplant statt ausgeliefert. Wo eine Fähigkeit noch nicht gebaut ist, sagt diese Seite das. Betrachten Sie dies als die beabsichtigte Architektur, nicht als Behauptung, dass jede Schicht heute produktionsreif ist.
-:::
-
-<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architektur: Agentenoberflächen, Audit-Quellen, MCP- und A2A-Gegenstellen sowie Inhaltsquellen werden auf drei Wegen in eine einzige selbst gehostete Go-Binärdatei mit eingebetteter Konsole erfasst, die die Produktmodule, die Richtlinien- und Durchsetzungsschicht und das signierte Nachweisjournal über einem mandantenbezogenen Speicher trägt; sie bedient die Konsole, die REST-API, eine fokussierte gRPC-Teilmenge, die CLI und den Terraform-Provider, wobei die Cloud-Dienst (gebaut, nicht bereitgestellt) und das Lizenzportal (bereitgestellt, Auslieferung aus) eigene Ebenen sind." />
-<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architektur: Agentenoberflächen, Audit-Quellen, MCP- und A2A-Gegenstellen sowie Inhaltsquellen werden auf drei Wegen in eine einzige selbst gehostete Go-Binärdatei mit eingebetteter Konsole erfasst, die die Produktmodule, die Richtlinien- und Durchsetzungsschicht und das signierte Nachweisjournal über einem mandantenbezogenen Speicher trägt; sie bedient die Konsole, die REST-API, eine fokussierte gRPC-Teilmenge, die CLI und den Terraform-Provider, wobei die Cloud-Dienst (gebaut, nicht bereitgestellt) und das Lizenzportal (bereitgestellt, Auslieferung aus) eigene Ebenen sind." />
+<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architektur: Die offiziellen KI-Tools, lokale Modelle, MCP-Server und Skills sowie die Identität sind mit einem selbst gehosteten Olivares AI Server verbunden. Der Server enthält die Webkonsole, die Module, die Durchsetzung der Richtlinien, das signierte Audit-Protokoll und die Datenbank. Der Zugriff erfolgt über Browser, API, Host-Terminals, CLI und Terraform. SIEM und Lizenzdienst sind optional." />
+<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architektur: Die offiziellen KI-Tools, lokale Modelle, MCP-Server und Skills sowie die Identität sind mit einem selbst gehosteten Olivares AI Server verbunden. Der Server enthält die Webkonsole, die Module, die Durchsetzung der Richtlinien, das signierte Audit-Protokoll und die Datenbank. Der Zugriff erfolgt über Browser, API, Host-Terminals, CLI und Terraform. SIEM und Lizenzdienst sind optional." />
 
 ## Das Plattformmodell: eine Engine, Module, Konnektoren
 
@@ -85,7 +81,7 @@ Drei weitere Eigenschaften machen die Map vertrauenswürdig statt naiv:
 - **Die Abdeckung ist gestuft, und das Produkt sagt das.** Manche Stores sind **sauber** passiv zu beobachten (SQL-Datenbanken, Object Stores, Warehouses); manche sind **verlustbehaftet** (Mongo, Vektordatenbanken); und manche sind **passiv unmöglich zu beobachten** (Redis, SQLite, D1). Die Map zeigt Konfidenzgrade (zugeordnet versus näherungsweise), statt eine Präzision vorzutäuschen, die sie nicht hat.
 
 :::caution[Eine harte Abhängigkeit: Identität pro Agent]
-Natives Audit ordnet Aktivität einer Credential oder Rolle zu, nicht einem Agent. Ein gemeinsam genutzter Service-Account plus ein Connection-Pool bricht die Zuordnung zusammen — Sie können nicht mehr sagen, welcher Agent was getan hat. Dies aufzulösen erfordert das Ausstellen oder Durchsetzen von **Identität pro Agent**, was die Brücke von der Access Map zum Governance-Modul ist. Dies ist in der Entwurfsphase, und ein Proof-of-Concept auf dem kooperativen Pfad (Claude Code OTEL + MCP in Postgres pgAudit) ist das Make-or-Break-Gate, bevor das Modul ausgebaut wird.
+Natives Audit ordnet Aktivität einer Credential oder Rolle zu, nicht einem Agent. Ein gemeinsam genutzter Service-Account plus ein Connection-Pool bricht die Zuordnung zusammen — Sie können nicht mehr sagen, welcher Agent was getan hat. Dies aufzulösen erfordert das Ausstellen oder Durchsetzen von **Identität pro Agent**, was die Brücke von der Access Map zum Governance-Modul ist. Solange Agenten sich ein Konto teilen, kennzeichnet die Map diese Kanten als `approximate`.
 :::
 
 ### Zugriff auf die Map
@@ -108,12 +104,12 @@ Für Multi-Host-, Skalierungs- und mandantenfähige Estates: Collectors am Rand 
 
 In dieser Topologie läuft alles lokal mit **null Egress**: Der Store ist lokal, und Olivares AI Community (ohne Lizenz) oder eine Air-Gapped-Vertragslizenz für Olivares AI Enterprise (**offline** validiert) stellt keine ausgehende Verbindung her (Self-Service-Lizenzen für Engineer und Business erfordern Online-Aktivierung und Lease-Erneuerung). `olivares upgrade` installiert hier aus einem mitgebrachten Bundle (`--bundle`) statt aus dem Update-Kanal. Siehe [Air-Gap-Installation](/de/how-to/air-gap-install/).
 
-### Managed (Zukunft)
+### Keine gehostete Version
 
-Ein gehosteter Server steht auf der Roadmap. Selbst dann gilt die Randbedingung: **Die Collectors laufen weiterhin auf der Infrastruktur des Kunden**, und nur der Server wird gehostet. Dies ist in der Entwurfsphase.
+Es gibt keine gehostete Version. Sie betreiben den Server und die Collectors auf Ihrer eigenen Infrastruktur.
 
 :::tip[Die Topologie in einer Zeile]
-Der Server (die Engine) kann als ein Binary selbst gehostet oder künftig managed betrieben werden; die Data Plane (die Collectors) ist immer auf der Kundeninfrastruktur. Das Web ist immer eine Sicht über die eigene API der Engine — nie ein separater Dienst mit eigener Logik.
+Der Server (die Engine) ist ein Binary, das Sie selbst hosten; die Data Plane (die Collectors) ist immer auf der Kundeninfrastruktur. Das Web ist immer eine Sicht über die eigene API der Engine — nie ein separater Dienst mit eigener Logik.
 :::
 
 ## Vertrauensgrenzen und Lizenzierung

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
@@ -138,6 +138,42 @@ describe('session display state has one classifier', () => {
       calls: projections,
       independent: [],
     })
+  })
+
+  // THE ENGINE CALLS A SESSION THAT SLEEPS STOPPED, and says it sleeps in a field no person
+  // should read. One predicate (`isAsleepRun`) reads it; every list, header and button asks that.
+  it('reads the engine’s `hibernated` in one place', () => {
+    const readers: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name)
+        if (entry.isDirectory()) walk(path)
+        else if (
+          /\.tsx?$/.test(entry.name) &&
+          !/\.test\.tsx?$/.test(entry.name)
+        ) {
+          const file = ts.createSourceFile(
+            path,
+            readFileSync(path, 'utf8'),
+            ts.ScriptTarget.Latest,
+            true,
+          )
+          const visit = (node: ts.Node) => {
+            if (
+              (ts.isPropertyAccessExpression(node) &&
+                node.name.text === 'hibernated') ||
+              (ts.isStringLiteralLike(node) && /hibernated/.test(node.text))
+            )
+              readers.push(relative(src, path))
+            ts.forEachChild(node, visit)
+          }
+          visit(file)
+        }
+      }
+    }
+    walk(resolve(src, 'features/sessions'))
+    walk(resolve(src, 'components/layout'))
+    expect(readers).toEqual(['features/sessions/provenance.ts'])
   })
 
   // The Business overlay is present when this test runs on the composed console.

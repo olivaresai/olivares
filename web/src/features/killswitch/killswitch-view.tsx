@@ -1,34 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListTruncationBadge } from '@/features/_intel'
-import {
-  Ban,
-  Download,
-  Inbox,
-  OctagonAlert,
-  OctagonX,
-  Power,
-  ScrollText,
-  Square,
-  Users,
-} from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { Ban, Download, Inbox, ScrollText, Square, Users } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  EditionRefusalNote,
-  QueryErrorState,
-} from '@/components/layout/query-error-state'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
 import { Badge } from '@/components/ui/badge'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Notice } from '@/components/ui/notice'
 import { PageHeader } from '@/components/ui/page-header'
@@ -46,9 +27,7 @@ import { useAuth } from '@/lib/auth/context'
 import { useOpensAtEdition } from '@/features/console/commercial-edition'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { useOfferedPanels } from '@/features/panels'
-import { cn } from '@/lib/utils'
 import { RelTime } from '@/features/shared/rel-time'
-import { useMemberNames } from '@/features/shared'
 import { killswitchApi, killswitchKeys } from './api'
 import { WRAP_HEADER } from './columns'
 import { StopScopeCell, StopSourceCell, StopStateBadge } from './components'
@@ -57,9 +36,10 @@ import { downloadEvidencePack, evidenceFilename } from './evidence'
 import { LiveRunsSection, runningAgents, useKillswitchRuns } from './live-runs'
 import { ReenableDialog } from './reenable-dialog'
 import { ReviewDialog } from './review-dialog'
+import { EngagedBy, StopState } from './stop-state'
 import './i18n'
 import { KILL_SWITCH_STATUSES } from './types'
-import type { KillSwitchDTO, KillSwitchStateDTO } from './types'
+import type { KillSwitchDTO } from './types'
 
 // The live posture + stop list poll (no SSE — the stop must read fresh during an
 // incident; same cadence as the governance approval queue).
@@ -177,118 +157,6 @@ export default function KillswitchView() {
   )
 }
 
-/** The state block: whether anything is stopped, in one title and one sentence, with the
- *  stops beside it. A stop is an alert, its colour on the icon and its words in the title;
- *  the calm state answers "is anything stopped?" at a glance. A read that failed, the
- *  first or a later poll, says so in place of the last answer: a stale "Nothing is
- *  stopped" is the one sentence this page must never show. The stops stay offered while
- *  the state cannot be read: an emergency stop never waits on a read. */
-function StopState({
-  query,
-  actions,
-}: {
-  query: UseQueryResult<KillSwitchStateDTO>
-  actions?: ReactNode
-}) {
-  const { t } = useTranslation(['killswitch', 'common'])
-  const state = query.isError ? undefined : query.data
-  const estateStop = state?.estate_stopped
-    ? state.active.find((s) => s.scope_kind === 'estate')
-    : undefined
-  const agentStops =
-    state?.active.filter((s) => s.scope_kind === 'agent').length ?? 0
-  const Icon = estateStop ? OctagonX : agentStops > 0 ? OctagonAlert : Power
-  const tone = !state
-    ? 'text-muted-foreground'
-    : estateStop
-      ? 'text-danger'
-      : agentStops > 0
-        ? 'text-warning'
-        : 'text-success'
-
-  return (
-    <Card role="region" aria-labelledby="ks-state-title">
-      <CardContent>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div
-            aria-hidden
-            className="flex size-12 shrink-0 items-center justify-center rounded-card bg-muted"
-          >
-            <Icon className={cn('size-6', tone)} />
-          </div>
-          <div
-            role={estateStop || agentStops > 0 ? 'alert' : undefined}
-            className="min-w-0 flex-1"
-          >
-            {state ? (
-              <>
-                <h2
-                  id="ks-state-title"
-                  className="font-display text-title text-foreground"
-                >
-                  {estateStop
-                    ? t('banner.estateTitle')
-                    : agentStops > 0
-                      ? t('banner.agentCount', { count: agentStops })
-                      : t('banner.noneTitle')}
-                </h2>
-                <p className="mt-1 text-body text-muted-foreground">
-                  {estateStop
-                    ? t('banner.estateBody')
-                    : agentStops > 0
-                      ? t('banner.agentBody')
-                      : t('banner.noneBody')}
-                </p>
-                {estateStop ? (
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    {t('banner.engagedBy')}{' '}
-                    <EngagedBy reference={estateStop.engaged_by} />
-                    {' · '}
-                    <RelTime ts={estateStop.engaged_at} />
-                    {estateStop.reason ? ` · ${estateStop.reason}` : ''}
-                    {' · '}
-                    {t('banner.revoked', {
-                      count: estateStop.revoked_approvals,
-                    })}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <h2 id="ks-state-title" className="sr-only">
-                  {t('title')}
-                </h2>
-                {query.isError ? (
-                  <QueryErrorState
-                    error={query.error}
-                    retry={() => void query.refetch()}
-                  />
-                ) : (
-                  <p role="status" className="text-body text-muted-foreground">
-                    {t('common:states.loading')}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-          {actions ? (
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-/** Who stopped: the person's name from the roster, else the engine's own reference
- *  (`user:<id>`, `system`), never a composed label. */
-function EngagedBy({ reference }: { reference?: string }) {
-  const names = useMemberNames()
-  const name = names.nameOf(reference)
-  if (name) return <>{name}</>
-  return <span className="font-mono">{reference || '—'}</span>
-}
-
 /** What stopping every agent does, in the engine's order: said before anyone stops. */
 const EFFECTS = [
   { key: 'sessions', icon: Square },
@@ -309,7 +177,7 @@ function StopEffects() {
           <BoxedListRow key={key} role="listitem">
             <span
               aria-hidden
-              className="flex size-8 shrink-0 items-center justify-center rounded-card bg-muted text-muted-foreground"
+              className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-muted text-muted-foreground"
             >
               <Icon className="size-4" />
             </span>

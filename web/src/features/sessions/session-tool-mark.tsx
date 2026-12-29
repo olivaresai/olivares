@@ -2,31 +2,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE SESSION BY ITS TOOL AND ITS STATUS IN ONE MARK: the tool's own mark (ToolMark: Claude
-// Code, Codex, Antigravity, OpenCode, Ollama, Cursor...) with the session's status as a badge on
-// its corner, in the shape and color the status has everywhere (session-status.tsx). Where a
-// list of sessions drew the same green dot on every row, each row now says which tool runs it
-// at a glance, and the badge still says whether it works, waits for the person or is over.
+// THE SESSION BY ITS TOOL'S MARK: the tool's own mark (ToolMark: Claude Code, Codex, Antigravity,
+// OpenCode, Ollama, Cursor...), whole. In a line of text it is bare; in a row and at the head of a
+// card it stands in its tile. The state has its own place, a shape beside its word.
 //
-// The badge is the status's own glyph: a caller that holds the status passes it (decoration,
-// or named by its word with `labelled`), and a view that draws its state through an adapter of
-// its own (the cockpit's RailGlyph of runRailState) passes that glyph as the children. With
-// neither, the mark is the tool's alone, for a place that says the status beside it.
+// ⛔ ONLY A RAIL WITH NO ROOM FOR A WORD puts the state on the mark's corner, where it covers part
+//    of it: a caller that holds the status passes it (decoration, or named by its word with
+//    `labelled`), and a view that draws its state through an adapter of its own (the cockpit's
+//    RailGlyph of runRailState) passes that glyph as the children.
 import type { ReactNode } from 'react'
+import { TILE_SIZE } from '@/components/ui/tile'
 import { cn } from '@/lib/utils'
 import { ToolMark } from '@/features/agentops/tool-mark'
 import { SessionStatusMark } from './session-status'
 import type { SessionStatus } from './session-display-state'
 
-const SIZE = {
-  sm: 'size-5 rounded-[5px]',
-  base: 'size-6 rounded-[6px]',
-  lg: 'size-8 rounded-[8px]',
-} as const
+const SIZE = { sm: 'size-5', base: TILE_SIZE.row, lg: TILE_SIZE.card } as const
 
 /** The shapes of session-status.tsx, drawn to the badge's size. */
-const BADGE_SHAPES =
-  '[&_[data-shape=disc]]:m-0 [&_[data-shape=disc]]:size-2 [&_[data-shape=diamond]]:m-0 [&_[data-shape=diamond]]:size-[7px] [&_svg]:size-3'
+const BADGE_SHAPES = '[&_svg]:size-3'
 
 export function SessionToolMark({
   driver,
@@ -36,7 +30,8 @@ export function SessionToolMark({
   className,
   children,
 }: {
-  /** The tool's driver ("claude", "codex", "opencode"); null draws the status alone. */
+  /** The tool's driver ("claude", "codex", "opencode"). With null the badge stands alone, and
+   * with no badge there is nothing to draw. */
   driver: string | null
   /** The session's status, drawn as the badge. */
   status?: SessionStatus
@@ -53,6 +48,7 @@ export function SessionToolMark({
       <SessionStatusMark status={status} decorative={!labelled} />
     ) : null)
   const named = labelled || children != null
+  if (!driver && !badge) return null
   if (!driver)
     return (
       <span
@@ -76,7 +72,7 @@ export function SessionToolMark({
       aria-hidden={!named || undefined}
       className={cn('relative inline-flex shrink-0', className)}
     >
-      <ToolMark driver={driver} className={SIZE[size]} />
+      <ToolMark driver={driver} size={size} className={SIZE[size]} />
       {badge ? (
         <span
           data-slot="session-tool-mark-status"

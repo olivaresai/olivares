@@ -23,7 +23,7 @@ func (a *authScope) RecordAPITokenUse(ctx context.Context, id model.ID, usedAt m
 	if id.IsZero() {
 		return store.ErrNotFound
 	}
-	repo := a.ts.repo(apiTokenDescriptorV29)
+	repo := a.ts.repo(apiTokenDescriptorV39)
 	if err := repo.noteWrite(id); err != nil {
 		return err
 	}

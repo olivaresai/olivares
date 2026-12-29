@@ -77,7 +77,7 @@ func (m *Module) stopForSecret(lr *liveRun, secret string) {
 func (m *Module) stopForReason(lr *liveRun, detail string, revoked SessionRevocationCause) {
 	lr.mu.Lock()
 	if !lr.stopRequested && !lr.finalized {
-		lr.stopReason = detail
+		lr.stopReason, lr.revoked = detail, revoked
 	}
 	lr.mu.Unlock()
 	go m.stopOwnedRun(lr, detail, revoked)

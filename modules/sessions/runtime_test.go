@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
@@ -337,7 +336,7 @@ func newRuntimeHarnessOn(t *testing.T, cfg store.Config, opts ...Option) (*Modul
 	base := []Option{WithClock(clk), WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t)}
 	m := New(append(base, opts...)...)
 	ctx := context.Background()
-	st, err := engine.Open(ctx, cfg, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(ctx, t, cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -414,6 +413,15 @@ func createProfiledTestRun(t *testing.T, m *Module, ctx context.Context, tenant 
 // still reads the store it replaces.
 func awaitRunFollowUps(m *Module) { m.rt.followWG.Wait() }
 
+// restoreRunStore gives m back the store a test replaced, once nothing reads the replacement:
+// not the runs' follow-up work, and not the worker that settles the ends the replacement
+// refused, which reads m.Data at its next tick. The worker does not start again.
+func restoreRunStore(m *Module, data api.ModuleData) {
+	m.stopDeferredSettlementWorker()
+	awaitRunFollowUps(m)
+	m.Data = data
+}
+
 // registerTestWorkspace registers a workspace rooted at root and returns its ref, so
 // a lifecycle test can launch against a GOVERNED workspace (formalized ref→path:
 // a launch's workspace_ref must be a registered workspace, no longer a literal dir).
@@ -426,6 +434,20 @@ func registerTestWorkspace(t *testing.T, m *Module, tenant model.TenantID, root 
 		t.Fatalf("registerTestWorkspace(%q): %v", root, err)
 	}
 	return dto.WorkspaceRef
+}
+
+// commitAnswersData runs the real mutation and commit, then answers err, as a store does whose COMMIT
+// acknowledgement was lost or whose commit was refused.
+type commitAnswersData struct {
+	api.ModuleData
+	err error
+}
+
+func (d commitAnswersData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	if err := d.ModuleData.Mutate(ctx, tenant, fn); err != nil {
+		return err
+	}
+	return d.err
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

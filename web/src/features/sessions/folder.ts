@@ -20,20 +20,44 @@ export function runFolder(
   return name && name !== run?.run_ref ? name : null
 }
 
-/** The registered folders' names by workspace ref, as `useFolderNames` reads them. */
+/** The registered folders' names by workspace ref, as `useFolderNames` reads them, and what a
+ * person's own folder is called: under `PERSONAL_FOLDER`, and under the reader's account id. */
 export type FolderNames = ReadonlyMap<string, string>
+
+/** The key of the word for a person's own folder; no workspace ref is empty. */
+export const PERSONAL_FOLDER = ''
+
+/** The account id a run's folder is named by, when it is its person's own folder. */
+export function personalFolderOwner(
+  run:
+    | { workspace_path?: string; acts_for?: { user_id?: string } | null }
+    | undefined,
+): string | null {
+  const owner = run?.acts_for?.user_id
+  return owner && folderName(run?.workspace_path) === owner ? owner : null
+}
 
 /** A run's folder by the name it was registered under, when the caller holds the names;
  * otherwise by its directory's last name (`runFolder`). A person's own folder lives in a
- * directory named by their account's id, and that id tells a person nothing. */
+ * directory named by their account's id, and that id tells a person nothing: it is called a
+ * personal folder also where the reader may see the session and not read the folder. */
 export function namedRunFolder(
   run:
-    | { workspace_path?: string; workspace_ref?: string; run_ref: string }
+    | {
+        workspace_path?: string
+        workspace_ref?: string
+        run_ref: string
+        acts_for?: { user_id?: string } | null
+      }
     | undefined,
   names?: FolderNames,
 ): string | null {
   const registered = run?.workspace_ref
     ? names?.get(run.workspace_ref)
     : undefined
-  return registered || runFolder(run)
+  const owner = personalFolderOwner(run)
+  const personal = owner
+    ? (names?.get(owner) ?? names?.get(PERSONAL_FOLDER))
+    : undefined
+  return registered || personal || runFolder(run)
 }

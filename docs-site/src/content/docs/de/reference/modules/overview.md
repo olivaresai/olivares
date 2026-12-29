@@ -67,7 +67,7 @@ hat.
 | Modul | Actuate | Zweck |
 |---|---|---|
 | [Identität, Berechtigungen & Governance](/de/reference/modules/vi-governance/) | — | Wer und was was tun darf, granular: Cedar RBAC + Deny-Overlay + scoped Grants, Roster-Abgleich, scoped Admin-/Custom-Rollen, Break-Glass, Kill-Switch. |
-| [Identität (`identity`)](/reference/modules/identity/) | — | Schreibgeschützte Workload-Identity-Federation, SSO-, External-Key- und Residency-Posture. |
+| [Identität (`identity`)](/de/reference/modules/identity/) | — | Schreibgeschützte Workload-Identity-Federation, SSO-, External-Key- und Residency-Posture. |
 | Source- & Credential-Scoping (Olivares AI Engineer) | — | Quellen an einen Workspace/eine Agent-Gruppe binden; deny-closed scoped Resolver + scoped Credentials zum Auflösungszeitpunkt. |
 | Deployment & Integration (Olivares AI Business) | Olivares AI Business, on-demand (503) | Olivares AI Business-Funktion: Olivares AI Community antwortet mit `501`. Deployments auf reale Infrastruktur planen und regeln; der Executor ist on-demand — live `apply`/`retire` liefern `503`, bis bereitgestellt. |
 | [Gesteuerte Git-Veröffentlichung](/de/reference/modules/gitpublish/) | on-demand | Commits übertragen, Pull Requests öffnen und zusammenführen: mit genehmigten Git-Host-Bindungen, aktueller Berechtigung und aufgezeichneten Ergebnissen. |
@@ -83,7 +83,7 @@ hat.
 | Modul | Actuate | Zweck |
 |---|---|---|
 | Claude-Code-Managed-Policy (`claude-policy`) (Olivares AI Engineer) | — | Managed-Policy validieren und in Vorschau prüfen; Olivares AI Business veröffentlicht sie flottenweit und prüft Verteilung und beobachteten Drift. |
-| [Claude-Agentenbestätigungen (`claude-agents`)](/reference/modules/claude-agents/) | — | Managed-Agent-Thread-Events lesen und ausstehende Tool-Bestätigungen genehmigen oder ablehnen. |
+| [Claude-Agentenbestätigungen (`claude-agents`)](/de/reference/modules/claude-agents/) | — | Managed-Agent-Thread-Events lesen und ausstehende Tool-Bestätigungen genehmigen oder ablehnen. |
 | Skills-Katalog & Zuweisungen (Olivares AI Engineer) | — | Immuanter Skills-Katalog und gepinnte Zuweisungen: anhand ihres Digests validierte Packs unter `/v1/m/skills/packs` installiert, pro Ziel gepinnt, nie an Ort und Stelle editiert. |
 | Modell- & Provider-Verwaltung (Olivares AI Engineer) | on-demand (503) | Über den gesamten Modell-/Provider-Stack regeln: Model-Access, Kontextfenster pro Oberfläche, Model-Group-Gate; die Modell-*Ausführung* ist on-demand — `503`, bis ein Inferenz-Credential bereitgestellt ist. |
 | Inline-Inferenz-Proxy (Olivares AI Engineer) | PARTIAL | Inferenz-Egress-Konfiguration pro Tenant + DLP für den Inline-`/v1/messages`-PEP-Proxy; die Modulkonfiguration ist live, der Listener ist opt-in, loopback-default, fail-CLOSED. |

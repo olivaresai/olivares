@@ -35,7 +35,7 @@ func readTargetRoute(t *testing.T, h *harness, pattern string, c Caller) *httpte
 }
 
 func TestTargetReadHost(t *testing.T) {
-	for _, host := range []string{"git", "github", "gitlab"} {
+	for _, host := range []string{"git", "github", "gitlab", "forgejo", "gitea"} {
 		t.Run(host, func(t *testing.T) {
 			h := newScopeHarnessOn(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"})
 			h.custody.hostKind = host

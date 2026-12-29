@@ -226,7 +226,10 @@ func TestWorkspaceUseNamesTheSELinuxLabelAndTheCommand(t *testing.T) {
 	h := newHarness(t, New())
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "selinux-use")
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "srv", "folder")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	created := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
 	ref, _ := created.body["workspace_ref"].(string)
 	if created.code != http.StatusCreated || ref == "" {
@@ -236,8 +239,33 @@ func TestWorkspaceUseNamesTheSELinuxLabelAndTheCommand(t *testing.T) {
 	list := func() resp {
 		return h.do(http.MethodGet, "/v1/m/sessions/workspaces/"+ref+"/files?path=", admin, tenantHdr(tenant))
 	}
-	if r := list(); r.code != http.StatusFailedDependency || strings.Contains(r.raw, "SELinux") {
-		t.Fatalf("list without SELinux = %d %s, want 424 as before", r.code, r.raw)
+	// The folder's own path carries this test's name, and SELinux with it.
+	if r := list(); r.code != http.StatusFailedDependency || strings.Contains(strings.ReplaceAll(r.raw, root, ""), "SELinux") ||
+		!strings.Contains(refusalMessage(r), "no permission to open the folder "+root) {
+		t.Fatalf("list without SELinux = %d %s, want 424 that names the permission", r.code, r.raw)
+	}
+	// A folder above it the engine may not pass through: the same cause, the same answer.
+	above := filepath.Dir(root)
+	chmodFor(t, above, 0o600)
+	if r := list(); r.code != http.StatusFailedDependency || !strings.Contains(refusalMessage(r), "no permission to open the folder "+root) {
+		t.Fatalf("list below a folder that keeps the engine out = %d %s, want 424 that names the permission", r.code, r.raw)
+	}
+	chmodFor(t, above, 0o700)
+	// A folder that became a file is told as before.
+	if err := os.Rename(root, root+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := list(); r.code != http.StatusFailedDependency || !strings.Contains(refusalMessage(r), "not a directory") {
+		t.Fatalf("list of a file = %d %s, want 424 that says it is not a directory", r.code, r.raw)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(root+".moved", root); err != nil {
+		t.Fatal(err)
 	}
 	labeledHost(t, "var_t", true)
 	r := list()
@@ -259,6 +287,16 @@ func TestWorkspaceUseNamesTheSELinuxLabelAndTheCommand(t *testing.T) {
 		if !strings.Contains(message, part) {
 			t.Errorf("refusal %q must contain %q", message, part)
 		}
+	}
+	// A label above the folder keeps the engine from looking at it at all: the same answer where the
+	// engine can read the folder's label, and one that names the labels where it cannot.
+	chmodFor(t, above, 0o600)
+	if r := list(); r.code != http.StatusFailedDependency || !strings.Contains(refusalMessage(r), FolderLabelCommand(root)) {
+		t.Errorf("list below a folder whose label keeps the engine out = %d %s, want 424 with the command", r.code, r.raw)
+	}
+	folderLabel = func(string) (string, error) { return "", os.ErrPermission }
+	if r := list(); r.code != http.StatusFailedDependency || !strings.Contains(refusalMessage(r), "their SELinux labels") {
+		t.Errorf("list of a folder whose label the engine cannot read = %d %s, want 424 that names the labels", r.code, r.raw)
 	}
 }
 

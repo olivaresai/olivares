@@ -1,28 +1,23 @@
 ---
-title: Установка лицензии и переход на Olivares AI Engineer или Olivares AI Business
+title: Активация Olivares AI Engineer или Olivares AI Business
 description: >-
-  Как активировать купленную лицензию Olivares AI Engineer или Olivares AI Business её ключом активации, что её
-  продлевает, как обновиться, перенести или освободить лицензию и вернуться к Olivares AI Community, а также путь с
-  файлом лицензии для договоров Olivares AI Enterprise и более ранних серверов без olivares activate.
-  Подписи проверяются локально с помощью Ed25519; self-serve-лицензии активируются на одном сервере одновременно и продлевают онлайн-аренду.
+  Как перевести сервер с Olivares AI Community на Olivares AI Engineer или Olivares AI Business ключом активации, из
+  консоли или из командной строки, и проверить, что всё получилось. Что меняется и что остаётся, что продлевает
+  лицензию, как обновиться, перенести или освободить лицензию и вернуться к Olivares AI Community. Затем описан путь с
+  файлом лицензии для договоров Olivares AI Enterprise.
 ---
 
-Вы приобрели тарифный план и получили ключ активации. На этой странице описано, что с ним делать: как активировать
-сервер, какую сборку он после этого запускает, что продлевает лицензию и чего ради неё никогда не нужно делать, как
-получать следующие версии, как перенести лицензию на другой сервер или освободить её и как вернуться к Olivares AI
-Community. Далее описан путь с файлом лицензии — для договора Olivares AI Enterprise или для сервера, установленного до
-1.0.2<!-- release-fixed -->.
+На вашем сервере работает Olivares AI Community, и вы хотите перейти на нём на Olivares AI Engineer или Olivares AI
+Business. Сервер и его данные остаются прежними. Вы вводите ключ активации; сервер устанавливает лицензированную сборку
+и перезапускается на ней.
 
-:::note[Коммерческие функции включает лицензия, а не бинарный файл]
-**Лицензированная сборка (Olivares AI Engineer и Olivares AI Business — одна сборка) выполняет коммерческую функцию, только пока установлена действующая
-лицензия, права которой её включают.** Она проверяет подпись лицензии локально на машине; серверы Olivares AI Engineer и Olivares AI Business, купленные онлайн, также продлевают 72-часовую онлайн-аренду активации через `licenses.olivares.ai` примерно каждые 12 часов и при запуске движка ([Что продлевает лицензию](#что-продлевает-лицензию)), а команды `olivares activate`, `olivares deactivate`, `olivares upgrade`, `apt-refresh` и `dnf-refresh` обращаются к службе при запуске. Чтобы использовать платные возможности без исходящих обращений к Olivares AI, используйте офлайн-лицензию по договору Olivares AI Enterprise. Без лицензии или с истёкшей либо отозванной лицензией новая работа этой функции
-получает ответ `403 edition_required`; чтение, проверка и экспорт ваших данных продолжают
-работать, и ни одна лицензия не ограничивает число учётных записей — при самостоятельном
-размещении количество пользователей не ограничено ни на одном уровне. Бинарный файл Olivares AI Community
-никогда не читает лицензию, чтобы что-либо включить или выключить.
+1. Купите план на [странице цен](https://olivares.ai/pricing). Ключ активации (`OAI-…`) придёт по электронной почте.
+2. В консоли откройте **Настройки › Редакция**, вставьте ключ и выберите **Активировать и переключить**. Или выполните
+   на сервере `sudo olivares activate`.
+3. Дождитесь, пока страница сообщит, что Olivares AI Engineer или Olivares AI Business активна на этом сервере.
 
-**Действующая лицензия предоставляет доступ к коммерческим артефактам.** Автономная установка (`olivares upgrade --bundle`) требует бинарного файла Olivares AI Enterprise. Olivares AI Enterprise устанавливает подписанный пакет Olivares AI Community без лицензии; коммерческий пакет требует действующей лицензии, проверенной офлайн. Olivares AI Community, Olivares AI Engineer и Olivares AI Business поддерживают `--bundle --check` без чтения лицензии и установки пакета.
-:::
+На этой странице показан каждый шаг, а затем — что меняется, что продлевает лицензию, как обновляться и как вернуться
+назад.
 
 ## Что вы получили
 
@@ -39,11 +34,55 @@ Community. Далее описан путь с файлом лицензии —
 
 ## Активировать ключом
 
-`olivares activate` появилась в Olivares AI Community 1.0.2<!-- release-fixed -->. Сервер с более старой версией, включая 1.0.0<!-- release-fixed -->, использует
-[путь с файлом лицензии](#путь-с-файлом-лицензии). Если ваш репозиторий пакетов уже предлагает 1.0.2<!-- release-fixed --> или новее, можно
-сначала обновить Olivares AI Community
-([Установка из пакета](/ru/how-to/install-from-packages/#6-обновление)) и активировать ключом. Серверу нужен исходящий HTTPS к `licenses.olivares.ai`, откуда также
-раздаётся лицензированный канал пакетов.
+### Прежде чем начать
+
+- На сервере работает версия 1.0.2<!-- release-fixed --> или новее. Её показывает `olivares version`.
+  [Более старый сервер сначала обновите](/ru/how-to/install-from-packages/#6-обновление) или используйте
+  [путь с файлом лицензии](#путь-с-файлом-лицензии).
+- Сервер может обращаться к `licenses.olivares.ai` по HTTPS. Лицензированные пакеты приходят с того же адреса.
+- Вы системный администратор в консоли или можете использовать `sudo` на сервере. Достаточно одного из двух.
+- Ни одна сессия не выполняет долгую задачу. Служба один раз перезапускается, и команда, которую в этот момент выполняет
+  сессия, останавливается.
+
+Эти шаги подходят для сервера, установленного из пакетов deb или rpm: Debian, Ubuntu, AlmaLinux, Rocky Linux, RHEL,
+Fedora и openSUSE Leap. Для Docker, Kubernetes, Olivares AI Server, Alpine, Arch Linux или бинарного файла, который вы
+установили сами, см. [Другие виды установки](#другие-виды-установки).
+
+### Из консоли
+
+1. Войдите как системный администратор и откройте **Настройки › Редакция**.
+2. Вставьте ключ в разделе **Активация с помощью ключа активации** и выберите **Активировать и переключить**. Если ваша
+   организация требует дополнительного подтверждения, консоль запросит его здесь.
+
+   <img class="light:sl-hidden" src="/console/activation-key-dark.png" alt="Страница «Редакция» сервера с Olivares AI Community: ключ активации вставлен в поле и скрыт точками, рядом кнопка Activate and switch.">
+   <img class="dark:sl-hidden" src="/console/activation-key-light.png" alt="Страница «Редакция» сервера с Olivares AI Community: ключ активации вставлен в поле и скрыт точками, рядом кнопка Activate and switch.">
+
+3. Не закрывайте страницу. Она показывает каждый шаг, пока сервер проверяет лицензию, устанавливает пакет и
+   перезапускает службу. Страница сама подключается снова. Первый запуск может занять несколько минут, пока сервер
+   готовит хранилище: дождитесь его и не перезапускайте службу.
+
+   <img class="light:sl-hidden" src="/console/activation-progress-dark.png" alt="Та же страница во время переключения: служба перезапускается, страница подключается снова и сообщает, что продолжит, когда сервер ответит.">
+   <img class="dark:sl-hidden" src="/console/activation-progress-light.png" alt="Та же страница во время переключения: служба перезапускается, страница подключается снова и сообщает, что продолжит, когда сервер ответит.">
+
+4. Страница сообщает, какая редакция активна на этом сервере и когда лицензия продлевается в следующий раз.
+
+   <img class="light:sl-hidden" src="/console/activation-done-dark.png" alt="Страница «Редакция» после переключения: Olivares AI Engineer активна на этом сервере, лицензия действительна и продлевается сама, ниже перечислено, что входит в план.">
+   <img class="dark:sl-hidden" src="/console/activation-done-light.png" alt="Страница «Редакция» после переключения: Olivares AI Engineer активна на этом сервере, лицензия действительна и продлевается сама, ниже перечислено, что входит в план.">
+
+5. Если страница также сообщает, что часть возможностей вашего плана на этом сервере выключена, выберите **Включить в
+   Настройки › Модули**, включите нужные и нажмите **Применить**.
+   [Какие модули включить](#какие-модули-включить-если-лицензия-добавлена-позже) объясняет, когда запускается каждый из них.
+6. С Olivares AI Business выберите на той же странице **Включить функции лицензии**, прочитайте список и нажмите
+   **Применить**. После этого страница отметит функции, которым перед запуском нужны ваши данные, например секрет.
+
+Если вместо хода переключения страница показывает команду, на этом сервере не включена служба
+`olivares-edition-switch`. Выполните команду на сервере. На этот раз ключ не нужен:
+
+```sh
+sudo olivares activate
+```
+
+### Из командной строки
 
 На сервере:
 
@@ -51,165 +90,78 @@ Community. Далее описан путь с файлом лицензии —
 sudo olivares activate
 ```
 
-Команда запрашивает ключ активации без отображения (`--key-file <path>` читает его из файла, `-` — из стандартного
-ввода), отправляет службе лицензирования имя хоста, версию и отпечаток машины, проверяет полученные подписанную
-лицензию и учётные данные канала пакетов, прежде чем что-либо записать, и затем переводит эту установку на
-лицензированную сборку:
+Вставьте ключ, когда команда его запросит. Ключ не отображается на экране. При успешном переключении выводятся эти строки:
 
-- **Пакеты deb и rpm** (Debian, Ubuntu, AlmaLinux, Rocky Linux, RHEL, Fedora и openSUSE Leap с `zypper`): записывает
-  лицензированный канал пакетов, устанавливает `olivares-business` той же версии, что и работающий движок, или новее,
-  но никогда не старее, и запускает на нём службу. В конце выводится `Olivares AI Business is active on this server.`
-  (или Engineer). Первый запуск после переключения может занять несколько минут, пока сервер готовит хранилище:
-  дождитесь его, а не перезапускайте службу. Если в канале ещё нет `olivares-business` вашей версии, ничего не
-  меняется и Olivares AI Community продолжает работать; когда этот выпуск опубликуют, выполните
-  `sudo olivares edition-switch` (ключ не нужен) или дождитесь, пока сервер повторит попытку при продлении лицензии.
-- **Пакеты Alpine (apk) и Arch Linux**: ни для одного из них нет лицензированного пакета. `sudo olivares activate`
-  сохраняет лицензию и останавливается с сообщением `No supported package manager (apt, dnf, zypper) detected.`, а
-  `olivares upgrade` отказывается выполняться с `--target` или без него (код выхода 2), пока файл `/usr/bin/olivares`
-  принадлежит пакету `olivares`. Лицензированный архив для Linux (`olivares_<version>_linux_<arch>.tar.gz`) содержит
-  только бинарный файл `olivares` и файлы лицензий и документации (в нём нет `scripts/install-service.sh`). Удалите
-  пакет и запускайте лицензированный бинарный файл по пути, не принадлежащему никакому пакету, через системную службу
-  от имени `olivares:olivares`, чтобы она могла открыть сохранённый каталог данных (`/var/lib/olivares`, права `0750`,
-  владелец `olivares:olivares`, со всеми данными, ключами и файлами лицензий внутри во владении `olivares:olivares`) и
-  конфигурацию (`/etc/olivares/olivares.env`, права `0640`, владелец `root:olivares`):
-  1. Подготовьте систему и удалите пакет:
-     - **Alpine** (от root или через `sudo`, если он установлен): `apk del olivares` также удаляет зависимости времени
-       выполнения, установленные только для `olivares`, поэтому сначала пометьте их как явно установленные, а затем
-       удалите пакет: `apk add git passt bubblewrap nodejs && apk del olivares`. Команда останавливает службу, убирает
-       её из уровня `default` и удаляет `/usr/bin/olivares`, `/etc/init.d/olivares` и
-       `/usr/lib/olivares/openrc-load-env.sh`.
-     - **Arch Linux**: сохраните адаптированную копию защищённого пакетного юнита systemd перед удалением `olivares`
-       (`pacman -R` сохраняет `git`, `passt` и `bubblewrap`):
-       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`.
-       Команда останавливает и отключает `olivares.service` и удаляет `/usr/bin/olivares` и
-       `/usr/lib/systemd/system/olivares.service`.
-     В обоих случаях сохраняются `/var/lib/olivares` (`0750`, `olivares:olivares`), `/etc/olivares/olivares.env`
-     (`0640`, `root:olivares`), `/var/lib/olivares/install-manifest.json` (`0640`, `root:olivares`), учётная запись
-     службы `olivares` и (в Alpine) `/var/log/olivares.log` (`0640`, `olivares:olivares`).
-  2. Скачайте лицензированный архив для Linux (`olivares_<version>_linux_<arch>.tar.gz`) со страницы **Downloads** в
-     клиентском портале, распакуйте его и установите бинарный файл `olivares` в `/usr/local/bin/olivares` (`0755`,
-     `root:root`): `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares` (от root в Alpine).
-  3. Воссоздайте системную службу от имени `olivares:olivares` и обновите `/var/lib/olivares/install-manifest.json`
-     (сохраняя права `0640` и владельца `root:olivares`, чтобы `olivares doctor` видел новые пути):
-     - **Alpine (OpenRC)**: создайте `/etc/init.d/olivares` (`0755`, `root:root`):
+```text
+Activation key:
+Contacting https://licenses.olivares.ai...
+License verified for Olivares AI Engineer (instance inst_…).
+Switching package to olivares-business...
+Olivares AI Engineer is active on this server.
+```
 
-       ```sh
-       #!/sbin/openrc-run
-       name="Olivares AI"
-       description="Olivares AI server"
-       olivares_config="/etc/olivares/olivares.env"
-       command="/usr/local/bin/olivares"
-       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
-       command_args="$command_args_base"
-       command_user="olivares:olivares"
-       command_background=true
-       pidfile="/run/olivares.pid"
-       output_log="/var/log/olivares.log"
-       error_log="/var/log/olivares.log"
+`olivares-business` — пакет обеих редакций; какая из них работает на сервере, определяет ваша лицензия. Команда
+устанавливает его в той же версии, что работает у вас, или новее, но никогда не старее.
 
-       depend() {
-         use net
-         after firewall
-       }
+Чтобы не вводить ключ вручную, используйте `--key-file <path>` (чтение из файла) или `-` (из стандартного ввода).
+Команда отправляет службе лицензирования имя хоста, версию и отпечаток машины и проверяет полученные подписанную
+лицензию и учётные данные канала пакетов, прежде чем что-либо записать.
 
-       start_pre() {
-         command_args="$command_args_base"
-         olivares_extra_args=
-         if [ -r "$olivares_config" ]; then
-           while IFS= read -r line || [ -n "$line" ]; do
-             case "$line" in
-               ""|"#"*) continue ;;
-               *=*)
-                 key=${line%%=*}
-                 val=${line#*=}
-                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
-                 case "$val" in
-                   \"*\") val=${val#\"}; val=${val%\"} ;;
-                   \'*\') val=${val#\'}; val=${val%\'} ;;
-                 esac
-                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
-                   olivares_extra_args=$val
-                 else
-                   export "${key}=${val}" || return 1
-                 fi
-                 ;;
-               *) return 1 ;;
-             esac
-           done <"$olivares_config"
-         fi
-         set -f
-         command_args="$command_args_base $olivares_extra_args"
-         set +f
-         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
-         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
-         export RUNTIME_DIRECTORY=/run/olivares
-         return 0
-       }
-       ```
-
-       Затем установите права и обновите манифест установки (от root):
-       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`.
-     - **Arch Linux (systemd)**: установите сохранённый юнит (он сохраняет `User=olivares`, `Group=olivares` и всю
-       защиту systemd), обновите манифест установки и перезагрузите systemd:
-
-       ```sh
-       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
-       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
-       sudo systemctl daemon-reload
-       ```
-
-       Если вы уже удалили `olivares` в Arch Linux до сохранения юнита, извлеките `scripts/install-service.sh` и
-       `packaging/service/` из проверенного архива Community для Linux (`olivares_<version>_linux_amd64.tar.gz` в
-       GitHub Releases, проверенного по `checksums.txt`) и выполните
-       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares`.
-  4. Если этот сервер ещё не активирован, выполните
-     `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares` (от root в Alpine без `sudo`). Флаг
-     `--data-dir /var/lib/olivares` использует сохранённый каталог и передаёт записанные файлы лицензии во владение
-     `olivares:olivares`.
-  5. Включите автозапуск и запустите службу: `rc-update add olivares default && rc-service olivares start` в Alpine
-     (от root или через `sudo`; `rc-update add` необходим, так как `apk del olivares` убрал `olivares` из уровня
-     `default`) или `sudo systemctl enable --now olivares` в Arch Linux. Служба запускает `/usr/local/bin/olivares` от
-     имени `olivares:olivares` и стартует автоматически после перезагрузки.
-- **Бинарный файл, установленный вами** (`install.sh`): загружает лицензированную сборку, проверяет её подпись и
-  заменяет файл на месте; затем перезапустите службу (`sudo systemctl restart olivares`).
-- **Docker и Compose**: выполните команду в контейнере
-  (`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate` или
-  `docker exec -it olivares olivares activate`). Перезапускать контейнер не нужно: команда автоматически перезапускает
-  сервер внутри контейнера на лицензированной сборке (если процесс сервера не запущен, он запустится на
-  лицензированной сборке при следующем старте). Выпуск хранится в томе данных, как описано в разделе
-  [Docker и Compose](#docker-и-compose).
-- **Kubernetes** с Helm-чартом Olivares AI Business: команду `olivares activate` выполнять не нужно. Поместите ключ в
-  Secret и укажите его в `license.activationKeySecret`. Сервер активируется при первом запуске, как показано в разделе
-  [Начало работы в Kubernetes](/ru/tutorials/getting-started/kubernetes/).
-- **Olivares AI Server**: обновляет лицензионный канал пакетов и запускает `olivares-edition.service`, который
-  устанавливает `olivares-business`. Команда завершается строкой
-  `Olivares AI Business is active on this Olivares AI Server.` (или Engineer). Если канал ещё не отдаёт пакет, она
-  сообщает, что сервер по-прежнему работает на Olivares AI Community, почему, и называет следующую команду; лицензия
-  уже установлена, и сервер повторяет попытку каждые шесть часов.
-
-Код завершения `0` означает, что лицензия на этом сервере установлена. Если переход на лицензированную сборку ещё
-впереди, вывод называет следующий шаг. Неудавшийся переход завершается с другим кодом и указывает причину; лицензия
-остаётся установленной, и в следующий раз `sudo olivares activate` не потребует ключ.
-
-Через консоль: войдите как системный администратор, откройте **Настройки › Редакция**, вставьте ключ в разделе
-**Активация с помощью лицензионного ключа** и выберите **Активировать и переключить** (с дополнительным подтверждением,
-если его требует ваша организация). При установке из deb или rpm пакет переключает служба `olivares-edition-switch`, а
-страница следит за переключением, пока сервер не вернётся; если эта служба не включена, страница показывает команду
-для запуска: `sudo olivares edition-switch`.
-
-Затем проверьте:
+### Проверить, что всё получилось
 
 ```sh
 sudo olivares license status --data-dir /var/lib/olivares
 ```
 
-Вывод называет лицензию и её редакцию, `renewed_by: service` и в `key_activation` — конец текущей аренды и следующее
-продление. **Настройки › Редакция** показывает то же самое с отметкой **Активна на этом сервере**. С лицензией
-Olivares AI Business включите модули (`starter`, `regulated` или `full`; см.
-[Включить модули Business](#включить-модули-business)).
+Найдите эти три строки:
+
+```text
+"licensed_edition": "engineer",
+"renewed_by": "service",
+"status": "valid",
+```
+
+В `key_activation` вывод также показывает конец текущей аренды и следующее продление. **Настройки › Редакция** тоже
+показывает редакцию и следующее продление.
+
+### Если переключение не завершилось
+
+Код завершения `0` означает, что лицензия на этом сервере установлена. Если переход на лицензированную сборку ещё
+впереди, вывод называет следующий шаг. Неудавшийся переход завершается с другим кодом и указывает причину; лицензия
+остаётся установленной, и в следующий раз `sudo olivares activate` не потребует ключ.
+
+После этих двух ответов сервер остаётся прежним:
+
+| Команда сообщает | Код выхода | Что делать |
+|---|---|---|
+| `The license service refused the key (invalid_key)` | `2` | Скопируйте ключ из письма ещё раз целиком, вместе с `OAI-`. Если ключ сменили, возьмите новый в клиентском портале. |
+| `Could not reach https://licenses.olivares.ai` | `6` | Разрешите серверу обращаться к этому адресу по HTTPS и выполните команду ещё раз. |
 
 Если лицензия уже активна на другом сервере, `activate` ничего не меняет и сообщает об этом: освободите её там или
 перенесите сюда с `--transfer` ([Перенести лицензию на другой сервер](#перенести-лицензию-на-другой-сервер)).
+
+## Что меняется и что остаётся
+
+| | После переключения |
+|---|---|
+| Люди, роли и входы | Остаются. Никому не нужно входить заново. |
+| Сессии | Остаются в списке вместе с сообщениями. Сессия, которая работала, останавливает свою команду; отправьте ей сообщение, чтобы она продолжила. |
+| Папки, файлы, провайдеры и настройки | Остаются. Каталог данных — по-прежнему `/var/lib/olivares`, конфигурация — `/etc/olivares/olivares.env`. |
+| Возможности | Olivares AI Engineer добавляет, среди прочего, кокпит, карту доступа, ограничители, навыки, знания, управляемые серверы MCP, использование и лимиты, вебхуки. Olivares AI Business добавляет к этому каталоги и единый вход, отделы, соответствие требованиям и отчётность, развёртывание на парк. Полный список — на [странице цен](https://olivares.ai/pricing). |
+| Программа | Пакет `olivares-business` занимает место `olivares`. Команда и служба по-прежнему называются `olivares`. |
+| Обновления | Приходят из лицензированного канала пакетов через тот же менеджер пакетов. |
+| Перед переключением | Сервер сохраняет копию своей базы данных SQLite в `/var/lib/olivares/backups/pre-upgrade/`. |
+
+:::note[Коммерческие функции включает лицензия, а не бинарный файл]
+**Лицензированная сборка (Olivares AI Engineer и Olivares AI Business — одна сборка) выполняет коммерческую функцию, только пока установлена действующая
+лицензия, права которой её включают.** Она проверяет подпись лицензии локально на машине; серверы Olivares AI Engineer и Olivares AI Business, купленные онлайн, также продлевают 72-часовую онлайн-аренду активации через `licenses.olivares.ai` примерно каждые 12 часов и при запуске движка ([Что продлевает лицензию](#что-продлевает-лицензию)), а команды `olivares activate`, `olivares deactivate`, `olivares upgrade`, `apt-refresh` и `dnf-refresh` обращаются к службе при запуске. Чтобы использовать платные возможности без исходящих обращений к Olivares AI, используйте офлайн-лицензию по договору Olivares AI Enterprise. Без лицензии или с истёкшей либо отозванной лицензией новая работа этой функции
+получает ответ `403 edition_required`; чтение, проверка и экспорт ваших данных продолжают
+работать, и ни одна лицензия не ограничивает число учётных записей — при самостоятельном
+размещении количество пользователей не ограничено ни на одном уровне. Бинарный файл Olivares AI Community
+никогда не читает лицензию, чтобы что-либо включить или выключить.
+
+**Действующая лицензия предоставляет доступ к коммерческим артефактам.** Автономная установка (`olivares upgrade --bundle`) требует бинарного файла Olivares AI Enterprise. Olivares AI Enterprise устанавливает подписанный пакет Olivares AI Community без лицензии; коммерческий пакет требует действующей лицензии, проверенной офлайн. Olivares AI Community, Olivares AI Engineer и Olivares AI Business поддерживают `--bundle --check` без чтения лицензии и установки пакета.
+:::
 
 Если вы перенесли хранилище SQLite, изначально созданное в Olivares AI Community, см. раздел [Каналы, Входящие и Передачи после перехода с Community](#каналы-входящие-и-передачи-после-перехода-с-community), где описаны два локальных файла ключей.
 
@@ -350,6 +302,50 @@ sudo olivares activate --transfer
 
 ## Вернуться к Olivares AI Community
 
+На сервере, в этом порядке. Данные не удаляются.
+
+1. Освободите лицензию. Команда запрашивает ключ активации:
+
+   ```sh
+   sudo olivares deactivate
+   ```
+
+2. С Olivares AI Business выключите модули, которые вы включили сами, в том числе через **Включить функции лицензии**.
+   Olivares AI Community не запускается, пока включён хотя бы один из них. Лицензия для этой команды не нужна:
+
+   ```sh
+   sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes
+   ```
+
+3. Установите пакет Olivares AI Community той же версии из публичного репозитория пакетов, из которого был установлен
+   сервер. Менеджер пакетов сообщит, что удаляет `olivares-business` и устанавливает `olivares`: это и есть замена,
+   подтвердите её. После этого `olivares version` показывает `Community`.
+
+   В Debian и Ubuntu:
+
+   ```sh
+   sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+   В AlmaLinux, Rocky Linux, RHEL и Fedora:
+
+   ```sh
+   sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+   В openSUSE Leap:
+
+   ```sh
+   sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+На сервере с openSUSE Leap, который установлен из файлов выпуска и не имеет публичного репозитория, удалите платный пакет
+командой `sudo zypper remove olivares-business` и установите проверенный `.rpm` выпуска `olivares` той же версии
+([Установка из пакетов](/ru/how-to/install-from-packages/)). Каталог данных и конфигурация сохраняются. В openSUSE Leap
+`zypper` сначала сохраняет изменённый вами `/etc/olivares/olivares.env` как `/etc/olivares/olivares.env.rpmsave`, а пакет
+`olivares` возвращает его на место; если файл остался там и после этого, скопируйте из него свои настройки. Чтобы позже
+активировать снова, выполните `sudo olivares activate` — модули лицензии по умолчанию снова включатся.
+
 `sudo olivares deactivate` (выше) — или `sudo olivares license uninstall --data-dir /var/lib/olivares --yes` на пути с
 файлом лицензии — это путь назад: сервер продолжает работать с возможностями Olivares AI Community, платные маршруты
 отвечают `403 edition_required` на создание и изменение, а ваши данные остаются на месте. Обе команды автоматически
@@ -378,23 +374,6 @@ license uninstall` отказывает, пока вы не удалите эт�
 отказывает до замены `olivares-business`, если в `/etc/olivares/olivares.env` остаётся переменная лицензии, если активен
 хотя бы один включённый вручную модуль или если публичный репозиторий предлагает только более старый выпуск Community.
 
-При пакетной установке вернитесь к пакету Olivares AI Community той же версии из публичного репозитория пакетов, из
-которого был установлен сервер:
-
-```sh
-sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
-sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
-sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
-```
-
-Первая строка — для Debian и Ubuntu, вторая — для AlmaLinux, Rocky Linux, RHEL и Fedora, третья — для openSUSE Leap. На
-сервере с openSUSE Leap, который установлен из файлов выпуска и не имеет публичного репозитория, удалите платный пакет
-командой `sudo zypper remove olivares-business` и установите проверенный `.rpm` выпуска `olivares` той же версии
-([Установка из пакетов](/ru/how-to/install-from-packages/)). Каталог данных и конфигурация сохраняются. В openSUSE Leap
-`zypper` сначала сохраняет изменённый вами `/etc/olivares/olivares.env` как `/etc/olivares/olivares.env.rpmsave`, а пакет
-`olivares` возвращает его на место; если файл остался там и после этого, скопируйте из него свои настройки. Чтобы позже
-активировать снова, выполните `sudo olivares activate` — модули лицензии по умолчанию снова включатся.
-
 ## Удалить
 
 Сначала освободите лицензию (`sudo olivares deactivate` или
@@ -413,6 +392,134 @@ rpm (включая openSUSE Leap) изменённый вами файл кон
 службу на сохранённых данных, как при первой установке. В Debian и Ubuntu служба, которую вы отключили, остаётся
 отключённой, а если она не работала, то и остановленной, пока вы не удалите пакет командой purge; в системах rpm
 удаление отменяет этот выбор, как и для любого пакета.
+
+## Другие виды установки
+
+Ключ и лицензия везде одинаковы. Отличается только то, как лицензированная сборка попадает на сервер.
+
+- **Пакеты Alpine (apk) и Arch Linux**: ни для одного из них нет лицензированного пакета. `sudo olivares activate`
+  сохраняет лицензию и останавливается с сообщением `No supported package manager (apt, dnf, zypper) detected.`, а
+  `olivares upgrade` отказывается выполняться с `--target` или без него (код выхода 2), пока файл `/usr/bin/olivares`
+  принадлежит пакету `olivares`. Лицензированный архив для Linux (`olivares_<version>_linux_<arch>.tar.gz`) содержит
+  только бинарный файл `olivares` и файлы лицензий и документации (в нём нет `scripts/install-service.sh`). Удалите
+  пакет и запускайте лицензированный бинарный файл по пути, не принадлежащему никакому пакету, через системную службу
+  от имени `olivares:olivares`, чтобы она могла открыть сохранённый каталог данных (`/var/lib/olivares`, права `0750`,
+  владелец `olivares:olivares`, со всеми данными, ключами и файлами лицензий внутри во владении `olivares:olivares`) и
+  конфигурацию (`/etc/olivares/olivares.env`, права `0640`, владелец `root:olivares`):
+  1. Подготовьте систему и удалите пакет:
+     - **Alpine** (от root или через `sudo`, если он установлен): `apk del olivares` также удаляет зависимости времени
+       выполнения, установленные только для `olivares`, поэтому сначала пометьте их как явно установленные, а затем
+       удалите пакет: `apk add git passt bubblewrap nodejs && apk del olivares`. Команда останавливает службу, убирает
+       её из уровня `default` и удаляет `/usr/bin/olivares`, `/etc/init.d/olivares` и
+       `/usr/lib/olivares/openrc-load-env.sh`.
+     - **Arch Linux**: сохраните адаптированную копию защищённого пакетного юнита systemd перед удалением `olivares`
+       (`pacman -R` сохраняет `git`, `passt` и `bubblewrap`):
+       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`.
+       Команда останавливает и отключает `olivares.service` и удаляет `/usr/bin/olivares` и
+       `/usr/lib/systemd/system/olivares.service`.
+     В обоих случаях сохраняются `/var/lib/olivares` (`0750`, `olivares:olivares`), `/etc/olivares/olivares.env`
+     (`0640`, `root:olivares`), `/var/lib/olivares/install-manifest.json` (`0640`, `root:olivares`), учётная запись
+     службы `olivares` и (в Alpine) `/var/log/olivares.log` (`0640`, `olivares:olivares`).
+  2. Скачайте лицензированный архив для Linux (`olivares_<version>_linux_<arch>.tar.gz`) со страницы **Downloads** в
+     клиентском портале, распакуйте его и установите бинарный файл `olivares` в `/usr/local/bin/olivares` (`0755`,
+     `root:root`): `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares` (от root в Alpine).
+  3. Воссоздайте системную службу от имени `olivares:olivares` и обновите `/var/lib/olivares/install-manifest.json`
+     (сохраняя права `0640` и владельца `root:olivares`, чтобы `olivares doctor` видел новые пути):
+     - **Alpine (OpenRC)**: создайте `/etc/init.d/olivares` (`0755`, `root:root`):
+
+       ```sh
+       #!/sbin/openrc-run
+       name="Olivares AI"
+       description="Olivares AI server"
+       olivares_config="/etc/olivares/olivares.env"
+       command="/usr/local/bin/olivares"
+       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
+       command_args="$command_args_base"
+       command_user="olivares:olivares"
+       command_background=true
+       pidfile="/run/olivares.pid"
+       output_log="/var/log/olivares.log"
+       error_log="/var/log/olivares.log"
+
+       depend() {
+         use net
+         after firewall
+       }
+
+       start_pre() {
+         command_args="$command_args_base"
+         olivares_extra_args=
+         if [ -r "$olivares_config" ]; then
+           while IFS= read -r line || [ -n "$line" ]; do
+             case "$line" in
+               ""|"#"*) continue ;;
+               *=*)
+                 key=${line%%=*}
+                 val=${line#*=}
+                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
+                 case "$val" in
+                   \"*\") val=${val#\"}; val=${val%\"} ;;
+                   \'*\') val=${val#\'}; val=${val%\'} ;;
+                 esac
+                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
+                   olivares_extra_args=$val
+                 else
+                   export "${key}=${val}" || return 1
+                 fi
+                 ;;
+               *) return 1 ;;
+             esac
+           done <"$olivares_config"
+         fi
+         set -f
+         command_args="$command_args_base $olivares_extra_args"
+         set +f
+         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
+         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
+         export RUNTIME_DIRECTORY=/run/olivares
+         return 0
+       }
+       ```
+
+       Затем установите права и обновите манифест установки (от root):
+       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`.
+     - **Arch Linux (systemd)**: установите сохранённый юнит (он сохраняет `User=olivares`, `Group=olivares` и всю
+       защиту systemd), обновите манифест установки и перезагрузите systemd:
+
+       ```sh
+       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
+       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
+       sudo systemctl daemon-reload
+       ```
+
+       Если вы уже удалили `olivares` в Arch Linux до сохранения юнита, извлеките `scripts/install-service.sh` и
+       `packaging/service/` из проверенного архива Community для Linux (`olivares_<version>_linux_amd64.tar.gz` в
+       GitHub Releases, проверенного по `checksums.txt`) и выполните
+       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares`.
+  4. Если этот сервер ещё не активирован, выполните
+     `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares` (от root в Alpine без `sudo`). Флаг
+     `--data-dir /var/lib/olivares` использует сохранённый каталог и передаёт записанные файлы лицензии во владение
+     `olivares:olivares`.
+  5. Включите автозапуск и запустите службу: `rc-update add olivares default && rc-service olivares start` в Alpine
+     (от root или через `sudo`; `rc-update add` необходим, так как `apk del olivares` убрал `olivares` из уровня
+     `default`) или `sudo systemctl enable --now olivares` в Arch Linux. Служба запускает `/usr/local/bin/olivares` от
+     имени `olivares:olivares` и стартует автоматически после перезагрузки.
+- **Бинарный файл, установленный вами** (`install.sh`): загружает лицензированную сборку, проверяет её подпись и
+  заменяет файл на месте; затем перезапустите службу (`sudo systemctl restart olivares`).
+- **Docker и Compose**: выполните команду в контейнере
+  (`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate` или
+  `docker exec -it olivares olivares activate`). Перезапускать контейнер не нужно: команда автоматически перезапускает
+  сервер внутри контейнера на лицензированной сборке (если процесс сервера не запущен, он запустится на
+  лицензированной сборке при следующем старте). Выпуск хранится в томе данных, как описано в разделе
+  [Docker и Compose](#docker-и-compose).
+- **Kubernetes** с Helm-чартом Olivares AI Business: команду `olivares activate` выполнять не нужно. Поместите ключ в
+  Secret и укажите его в `license.activationKeySecret`. Сервер активируется при первом запуске, как показано в разделе
+  [Начало работы в Kubernetes](/ru/tutorials/getting-started/kubernetes/).
+- **Olivares AI Server**: обновляет лицензионный канал пакетов и запускает `olivares-edition.service`, который
+  устанавливает `olivares-business`. Команда завершается строкой
+  `Olivares AI Business is active on this Olivares AI Server.` (или Engineer). Если канал ещё не отдаёт пакет, она
+  сообщает, что сервер по-прежнему работает на Olivares AI Community, почему, и называет следующую команду; лицензия
+  уже установлена, и сервер повторяет попытку каждые шесть часов.
 
 ## Путь с файлом лицензии
 
@@ -539,10 +646,10 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 Когда активной аренды нет, платные страницы и маршруты отклоняют запросы. Они отвечают `license_renewal_refused`, если продление отклонила служба лицензирования, и `license_not_renewed` в остальных случаях. Отказ сохраняется до успешного продления.
 
-`status` также сообщает в поле `renewed_by` и в предложении `renewal_note`, как следующий оплаченный срок поступает на этот сервер. **Настройки › Редакция** показывает то же самое в поле **Renewal**.
+`status` также сообщает в поле `renewed_by` и в предложении `renewal_note`, как следующий оплаченный срок поступает на этот сервер. **Настройки › Редакция** показывает то же самое в поле **Продление**.
 
 - `service`: этот сервер сам продлевает лицензию через службу лицензирования. Продлённая подписка поступает на него без нового файла, без переустановки и без перезапуска. Делать ничего не нужно.
-- `file`: ничто на этом сервере не продлевает лицензию. Он не подключается к службе лицензирования, либо лицензия задана через override вне каталога данных. Установленный файл заканчивается в дату **Expires**. В письме о продлении лицензии, купленной онлайн, файла нет: до этой даты [активируйте этот сервер своим ключом](#активировать-ключом), и он будет продлевать лицензию сам. По договору каждый новый срок — это новый файл лицензии; установите его до этой даты. За 30 дней до неё все администраторы видят соответствующее уведомление.
+- `file`: ничто на этом сервере не продлевает лицензию. Он не подключается к службе лицензирования, либо лицензия задана через override вне каталога данных. Установленный файл заканчивается в дату **Истекает**. В письме о продлении лицензии, купленной онлайн, файла нет: до этой даты [активируйте этот сервер своим ключом](#активировать-ключом), и он будет продлевать лицензию сам. По договору каждый новый срок — это новый файл лицензии; установите его до этой даты. За 30 дней до неё все администраторы видят соответствующее уведомление.
 
 ## 3 · Community → Business, на месте
 
@@ -552,7 +659,7 @@ sudo olivares license status --data-dir /var/lib/olivares
 Установка действующей лицензии Olivares AI Engineer, Olivares AI Business или Olivares AI Enterprise на сборку Olivares AI Community не останавливает эту
 сборку. Кокпит сессий и остальные коммерческие страницы появляются только после того, как вы
 переключите эту установку на лицензированную сборку: кокпиту нужен Olivares AI Engineer, страницам Olivares AI Business нужен Olivares AI Business. Представление **Настройки › Редакция** в консоли показывает
-установленную лицензию отдельно от сборки. **Expires** — оплаченный срок; **Lease until**, если
+установленную лицензию отдельно от сборки. **Истекает** — оплаченный срок; **Временный период до**, если
 он показан, — отдельная временная аренда экземпляра. Работаете в Docker? Перейдите к разделу
 [Docker и Compose](#docker-и-compose) ниже.
 
@@ -756,14 +863,14 @@ docker exec -it olivares olivares activate
 3. Перезапускает сервер в контейнере на лицензированной сборке. Контейнер сохраняет свой ID, данные и
    конфигурацию.
 
-После этого **Settings › Edition** показывает вашу редакцию и **Active on this server**. Пока сервер
+После этого **Настройки › Редакция** показывает вашу редакцию и **Активна на этом сервере**. Пока сервер
 работает, он продлевает лицензию в службе лицензий каждые 12 часов (аренда действует 72 часа).
 
 Лицензированная сборка сохраняется после перезапуска, пересоздания и нового образа (`pull` и `up -d` в
 Compose или новый `docker run` на том же томе). При каждом запуске образ заново проверяет лицензированную
 сборку в томе и запускает её. Если образ новее, сервер сначала загружает лицензированную сборку новой
 версии. Если это невозможно (нет сети или эта лицензированная сборка ещё не опубликована), он запускает уже
-имеющуюся лицензированную сборку более старой версии, и журнал и **Settings › Edition** сообщают об этом.
+имеющуюся лицензированную сборку более старой версии, и журнал и **Настройки › Редакция** сообщают об этом.
 Новую версию он берёт сам, когда она становится доступна. Пока в `ota/` есть лицензированная сборка,
 которая может запуститься, контейнер с активной лицензией не запускается как Olivares AI Community.
 
@@ -772,11 +879,11 @@ Compose или новый `docker run` на том же томе). При каж
 группы каталога и у остальных право записи в `ota/`. Если том этого не позволяет или `ota/` принадлежит другой
 учётной записи, контейнер запускает программу публичного образа, то есть Olivares AI Community, даже при
 активной лицензии. Тогда в журнале есть строка, которая начинается с
-`olivares: ignoring the applied release in` и заканчивается причиной:
+`olivares: ignoring the applied release in` и называет причину:
 
-- `it belongs to user id` или `permission denied`: `ota/` принадлежит другой учётной записи. Передайте `ota/`
-  со всем содержимым учётной записи, от имени которой работает движок, или удалите `ota/` и запустите контейнер
-  снова. Если вы удалили каталог, сервер загрузит лицензированную сборку заново. Если том показывает одного
+- `it belongs to user id` или `permission denied`: `ota/` принадлежит другой учётной записи, или
+  движок не может прочитать содержимое каталога. Сделайте учётную запись, от имени которой работает движок,
+  владельцем `ota/` и всего содержимого, с полным доступом, или удалите `ota/` и запустите контейнер снова. Если вы удалили каталог, сервер загрузит лицензированную сборку заново. Если том показывает одного
   и того же владельца для всех файлов, используйте вместо него том данных, который сохраняет владельцев.
 - `it is writable by its group or by others`: том не сохраняет права доступа к файлам. Используйте том
   данных, который их сохраняет, или запускайте лицензированный образ из собственного реестра.
