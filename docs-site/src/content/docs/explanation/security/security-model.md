@@ -157,8 +157,7 @@ The verifiable ledger reaches a SIEM two ways. The **pull** export (`GET
 /v1/audit/export`) requires Olivares AI Business and is the artifact an operator archives. A
 **push** requires Olivares AI Business too, and works when configured: an `audit.recorded` eventing subscription starts a
 per-tenant ledger pump that walks each sealed record and delivers it **at-least-once**
-through the durable, SSRF-guarded, retrying/dead-lettering transport
-(`modules/siemforward/forwarder.go`, wired in `cmd/olivares/boot.go`). `NopForwarder`
+through the durable, SSRF-guarded, retrying/dead-lettering transport. `NopForwarder`
 is what applies when no forwarding is configured, not the only implementation that
 exists. The Splunk how-to (Olivares AI Business) documents both paths;
 signature verification happens off-box, against the public key.

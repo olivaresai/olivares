@@ -5,7 +5,7 @@ description: >-
   before you run it. Never pipe an installer straight into a shell.
 ---
 
-> Olivares AI Business deployment packages are supplied through the Olivares AI Business channel; their publication is unverified here. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses an Olivares AI Business-supplied file named `business-install.yaml`. Air-gapped installation requires Olivares AI Enterprise.
+> Olivares AI Business deployment packages are supplied through the Olivares AI Business channel. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses an Olivares AI Business-supplied file named `business-install.yaml`. Air-gapped installation requires Olivares AI Enterprise.
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.

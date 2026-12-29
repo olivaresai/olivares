@@ -5,7 +5,7 @@ description: >-
   shell。
 ---
 
-> 部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
+> 部署包通过 Olivares AI Business 渠道提供。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.

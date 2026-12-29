@@ -19,7 +19,7 @@ Olivares AI поддерживает пять путей обновления, �
 
 | Тип развёртывания | Поддерживаемый путь обновления | Поведение предварительного снимка |
 |---|---|---|
-| Нативный пакет `deb`, `rpm`, `apk` или AUR | Менеджер пакетов хоста (`olivares upgrade` завершается с кодом `2` на пакетных установках) | На systemd-хостах `deb` и `rpm` обновления создают локальный снимок в `/var/lib/olivares/backups/pre-upgrade/` (хранятся последние 3; для PostgreSQL требуются `--admin-dsn` в `/etc/olivares/olivares.env` и `pg_dump`) |
+| Нативный пакет `deb`, `rpm`, `apk` или Arch | Менеджер пакетов хоста (`olivares upgrade` завершается с кодом `2` на пакетных установках) | На systemd-хостах `deb` и `rpm` обновления создают локальный снимок в `/var/lib/olivares/backups/pre-upgrade/` (хранятся последние 3; для PostgreSQL требуются `--admin-dsn` в `/etc/olivares/olivares.env` и `pg_dump`) |
 | Отдельный бинарник под systemd | `olivares upgrade`, затем `systemctl restart olivares` | Сохраняет резервную копию исполняемого файла с меткой времени; **не** делает бэкап базы данных - сначала выполните `olivares dr backup` |
 | Лицензированный Olivares AI Engineer или Business | Лицензионный пакетный канал для `deb`/`rpm`; `olivares upgrade --edition engineer` или `--edition business` для отдельных бинарников | Обычный `olivares upgrade` отклоняется на лицензионных сборках, чтобы публичный канал Community не понизил редакцию |
 | Docker или Docker Compose | Загрузить проверенный образ с закреплённым digest и пересоздать контейнер на том же томе `olivares-data` | Лицензированные контейнеры загружают соответствующую лицензионную сборку в `ota/` внутри тома данных до начала обслуживания |
@@ -140,7 +140,7 @@ sudo systemctl restart olivares
 
 Используйте `--channel security` для внеочередных обновлений безопасности или `--if-eligible --yes` для поэтапных когорт выката.
 
-### Путь B. Нативный пакет (`deb`, `rpm`, `apk`, AUR)
+### Путь B. Нативный пакет (`deb`, `rpm`, `apk`, Arch)
 
 Установите новый пакет через менеджер пакетов хоста (`apt-get install --only-upgrade olivares`, `dnf upgrade` или `apk upgrade`). На systemd-хостах `deb` и `rpm` пакетный скрипт сохраняет снимок в `/var/lib/olivares/backups/pre-upgrade/` и корректно перезапускает службу в пределах `TimeoutStopSec=90s`.
 
@@ -230,7 +230,7 @@ olivares doctor
 
 | Симптом | Причина | Решение |
 |---|---|---|
-| `olivares upgrade` завершается с кодом `2` на Linux-сервере | Бинарник управляется пакетом `deb`, `rpm`, `apk` или AUR (`/usr/bin/olivares`) | Используйте менеджер пакетов хоста; `olivares upgrade --check` по-прежнему показывает план |
+| `olivares upgrade` завершается с кодом `2` на Linux-сервере | Бинарник управляется пакетом `deb`, `rpm`, `apk` или Arch (`/usr/bin/olivares`) | Используйте менеджер пакетов хоста; `olivares upgrade --check` по-прежнему показывает план |
 | `olivares upgrade` завершается с кодом `5` («another olivares upgrade is already installing») | Эксклюзивная блокировка обновления удерживается другим процессом | Дождитесь завершения и повторите; при аварийном завершении ядро освобождает блокировку автоматически |
 | `olivares upgrade --check` выводит `UNKNOWN` | Не удалось измерить установленную версию (`noexec`-монтирование или сборка из исходников) | Повторите с `--current-version <installed-version>`, чтобы сохранить защиту от отката и проверку `min_ver` |
 | Предыдущий бинарник не запускается после отката с ошибкой `core schema version newer than this binary supports` | Новый релиз повысил версию основной схемы; замена одного бинарника не отменяет миграции | Восстановите DR-пакет до обновления предыдущим бинарником; никогда не редактируйте историю миграций |

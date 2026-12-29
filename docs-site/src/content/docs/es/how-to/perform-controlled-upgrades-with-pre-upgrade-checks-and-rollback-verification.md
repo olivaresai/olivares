@@ -19,7 +19,7 @@ Olivares AI ofrece cinco rutas de actualización que preservan el directorio de 
 
 | Tipo de despliegue | Ruta de actualización soportada | Comportamiento de instantánea previa |
 |---|---|---|
-| Paquete nativo `deb`, `rpm`, `apk` o AUR | Gestor de paquetes del host (`olivares upgrade` devuelve código `2` en instalaciones por paquete) | En hosts systemd `deb` y `rpm`, las actualizaciones capturan una instantánea local previa en `/var/lib/olivares/backups/pre-upgrade/` (conservando las últimas 3; PostgreSQL requiere `--admin-dsn` en `/etc/olivares/olivares.env` y `pg_dump`) |
+| Paquete nativo `deb`, `rpm`, `apk` o Arch | Gestor de paquetes del host (`olivares upgrade` devuelve código `2` en instalaciones por paquete) | En hosts systemd `deb` y `rpm`, las actualizaciones capturan una instantánea local previa en `/var/lib/olivares/backups/pre-upgrade/` (conservando las últimas 3; PostgreSQL requiere `--admin-dsn` en `/etc/olivares/olivares.env` y `pg_dump`) |
 | Binario independiente bajo systemd | `olivares upgrade` seguido de `systemctl restart olivares` | Conserva una copia del ejecutable con marca temporal junto al binario; **no** respalda la base de datos - ejecuta primero `olivares dr backup` |
 | Olivares AI Engineer o Business con licencia | Canal de paquetes con licencia en `deb`/`rpm`; `olivares upgrade --edition engineer` o `--edition business` en binarios independientes | `olivares upgrade` sin opciones se rechaza en compilaciones con licencia para evitar que el canal público Community reduzca la edición |
 | Docker o Docker Compose | Descargar la imagen verificada fijada por digest y recrear el contenedor sobre el mismo volumen `olivares-data` | Los contenedores con licencia descargan la compilación licenciada correspondiente en `ota/` dentro del volumen de datos antes de servir |
@@ -140,7 +140,7 @@ sudo systemctl restart olivares
 
 Usa `--channel security` para recibir solo correcciones de seguridad fuera de banda, o `--if-eligible --yes` para cohortes de despliegue gradual.
 
-### Ruta B: Paquete nativo (`deb`, `rpm`, `apk`, AUR)
+### Ruta B: Paquete nativo (`deb`, `rpm`, `apk`, Arch)
 
 Utiliza el gestor de paquetes del host para instalar la nueva versión (por ejemplo `apt-get install --only-upgrade olivares`, `dnf upgrade` o `apk upgrade`). En hosts systemd `deb` y `rpm`, el script del paquete guarda una instantánea previa en `/var/lib/olivares/backups/pre-upgrade/` y reinicia el servicio limpiamente dentro de `TimeoutStopSec=90s`.
 
@@ -230,7 +230,7 @@ Si la nueva versión falla las comprobaciones posteriores:
 
 | Síntoma | Causa raíz | Solución |
 |---|---|---|
-| `olivares upgrade` sale con código `2` en un servidor Linux | El binario pertenece a `deb`, `rpm`, `apk` o AUR (`/usr/bin/olivares`) | Usa el gestor de paquetes del host; `olivares upgrade --check` sigue mostrando el plan |
+| `olivares upgrade` sale con código `2` en un servidor Linux | El binario pertenece a `deb`, `rpm`, `apk` o Arch (`/usr/bin/olivares`) | Usa el gestor de paquetes del host; `olivares upgrade --check` sigue mostrando el plan |
 | `olivares upgrade` sale con código `5` («another olivares upgrade is already installing») | Otro proceso mantiene el bloqueo exclusivo de actualización | Espera a que termine y reintenta; si el proceso anterior cayó, el kernel ya liberó el bloqueo |
 | `olivares upgrade --check` imprime `UNKNOWN` | No se pudo medir la versión instalada (montaje `noexec` o compilación propia) | Reejecuta con `--current-version <installed-version>` para mantener activas las protecciones anti-reversión y `min_ver` |
 | El binario anterior rechaza arrancar tras revertir con `core schema version newer than this binary supports` | La versión candidata avanzó el esquema principal; cambiar solo el binario no revierte migraciones | Restaura el paquete DR previo usando el binario anterior; nunca edites el historial de migraciones |

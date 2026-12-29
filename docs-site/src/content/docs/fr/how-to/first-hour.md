@@ -36,7 +36,7 @@ copiée dans le conteneur.
 
 ## 2. Choisir un outil et sa connexion
 
-Utilisez les cartes de Sessions ou ouvrez **Outils** (`/agent-tools`). Chaque outil indique
+Utilisez les cartes de Sessions ou ouvrez **Outils d’IA** (`/agent-tools`). Chaque outil indique
 s’il est installé et connecté. S’il manque, examinez son installation et
 approuvez-la. Utilisez la commande de connexion de l’outil et suivez son propre
 parcours de connexion. Pour Claude Code ou Codex, approuvez la connexion avec
@@ -53,7 +53,7 @@ Chaque compte enregistré affiche sa part de la semaine avant que vous ne démar
 une session, et sa part de la fenêtre de 5 heures lorsque l’outil en signale une,
 par exemple « 29 % de la semaine · 17 % de 5 heures ». Une utilisation de 80 % ou
 plus est mise en évidence. Pour voir toutes les fenêtres que l’outil signale et le
-moment où chacune se réinitialise, ouvrez le compte dans **Usage**. Cette liste
+moment où chacune se réinitialise, ouvrez le compte dans **Outils d’IA**. Cette liste
 affiche aussi le plafond hebdomadaire d’un modèle, les plafonds de dépenses
 mensuels lorsque Claude Code les signale et les soldes de crédit Codex. Un solde de
 crédit est distinct d’une limite en pourcentage : un solde inconnu n’est jamais

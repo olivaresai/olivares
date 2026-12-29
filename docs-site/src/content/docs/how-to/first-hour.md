@@ -45,7 +45,7 @@ Each saved account shows its share of the week before you start a session,
 and its share of the 5-hour window when the tool reports one, for example
 "29% of the week · 17% of 5 hours". Usage at 80% or above is highlighted. To
 see every window the tool reports and when each one resets, open the account
-on **Usage**. That list also shows the weekly cap of one model, monthly
+on **AI tools**. That list also shows the weekly cap of one model, monthly
 spend caps when Claude Code reports them and Codex credit balances. A credit
 balance is separate from a percentage limit: an unknown balance is never
 displayed as zero. Account selection keeps these readings with the selected

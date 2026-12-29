@@ -51,7 +51,7 @@ write access to `ota/` away from its group and from others; where the volume doe
 or `ota/` belongs to another account, each start logs the reason and runs the image's binary,
 and `olivares upgrade` refuses the directory. Run commands as the engine's account, not as another one
 ([Docker and Compose](https://docs.olivares.ai/how-to/install-a-license/#docker-and-compose)).
-On a package install (deb, rpm, apk, AUR) the package manager owns `/usr/bin/olivares`, so
+On a package install (deb, rpm, apk, Arch) the package manager owns `/usr/bin/olivares`, so
 there `olivares upgrade` refuses to replace it in place (exit 2, before any download) and names
 the package route (the package manager, as in §4; on the Olivares AI appliance its update
 service); `--check` still shows the plan, and `--target` still replaces a path you name.
@@ -813,7 +813,7 @@ from this change on does; an Olivares AI Business build cut before it does not, 
 that names it with `--target` until a newer build replaces it). `edition_current` and `edition_available` are empty
 off the licensed route (public channel, `--bundle`). Installing from `--bundle` requires the Olivares AI Enterprise binary (§10); Olivares AI Community refuses before reading a license or bundle.
 `--bundle --check` is never gated because it installs nothing.
-On a package install (deb, rpm, openSUSE, apk, AUR) every run in this section except `--check` exits 2 before any
+On a package install (deb, rpm, openSUSE, apk, Arch) every run in this section except `--check` exits 2 before any
 download, because the package manager owns `/usr/bin/olivares`, `--enterprise` (the Olivares AI Community → Olivares AI Business
 switch) included. The licensed package comes from the entitled package channel: a license file alone does not move the
 installation to it. `olivares license connect start` binds the server to the purchase, the purchase owner approves it in
@@ -929,7 +929,7 @@ olivares upgrade --install-timer --channel security --timer-dir /etc/systemd/sys
 sudo systemctl daemon-reload && sudo systemctl enable --now olivares-upgrade.timer
 ```
 
-On a package install (deb, rpm, apk, AUR) `--install-timer` refuses: `/usr/bin/olivares` belongs to the
+On a package install (deb, rpm, apk, Arch) `--install-timer` refuses: `/usr/bin/olivares` belongs to the
 package manager, so the command exits 2, writes no unit and names the route (the host's package manager,
 and on the Olivares AI appliance `systemctl start olivares-appliance-update.service`). With
 `--enterprise --connect` it also says that no timer refreshes the connected credential here: run

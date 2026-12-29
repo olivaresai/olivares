@@ -136,7 +136,7 @@ To roll back after a schema advance:
 
 Per the edition model:
 
-- **Community** (free, AGPL-3.0) provides single-user and small-server essentials: sessions, chat, personal providers, terminal, files, Git, local users, backup, update, OS confinement, and the signed audit record.
+- **Community** (free, AGPL-3.0) includes sessions, chat, personal providers, terminal, files, Git, local users, backup, update, OS confinement, and the signed audit record.
 - **Engineer** (US$19/month or US$190/year, 1 active server) includes everything in Community plus the multi-session cockpit, access map, rules, skills, knowledge, MCP servers, usage and limits, folder grants to people, shared providers, and agent-used secrets.
 - **Business** (US$99/month or US$990/year, 1 active server) includes everything in Engineer plus organization identity (SSO/LDAP), groups and departments, admin-assigned providers and limits, member portal, cross-person oversight, connections, record export/retention, compliance, and fleet management. All four Business families are included with no per-user limit.
 

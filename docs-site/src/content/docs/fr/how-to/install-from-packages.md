@@ -558,7 +558,7 @@ heures après.
 ### `olivares upgrade` sur une installation par paquet
 
 Le gestionnaire de paquets possède `/usr/bin/olivares` sur toute installation par paquet (deb,
-rpm, apk, AUR). Remplacer ce fichier sur place laisserait la base de données des paquets décrire
+rpm, apk, Arch). Remplacer ce fichier sur place laisserait la base de données des paquets décrire
 un fichier qui n'existe plus tel quel ; `olivares upgrade` refuse donc : il sort avec le code 2
 avant de télécharger quoi que ce soit et nomme la voie du paquet. Mettez à jour avec le
 gestionnaire de paquets. `olivares upgrade --check` fonctionne toujours ; il montre le plan et ne

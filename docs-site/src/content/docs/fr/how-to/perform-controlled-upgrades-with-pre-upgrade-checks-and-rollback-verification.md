@@ -20,7 +20,7 @@ Olivares AI propose cinq chemins de mise à niveau qui préservent tous le répe
 
 | Type de déploiement | Voie de mise à niveau prise en charge | Comportement d'instantané préalable |
 |---|---|---|
-| Paquet natif `deb`, `rpm`, `apk` ou AUR | Gestionnaire de paquets de l'hôte (`olivares upgrade` quitte avec le code `2` sur les installations par paquet) | Sur les hôtes systemd `deb` et `rpm`, les mises à niveau capturent un instantané local dans `/var/lib/olivares/backups/pre-upgrade/` (3 derniers conservés ; PostgreSQL nécessite `--admin-dsn` dans `/etc/olivares/olivares.env` et `pg_dump`) |
+| Paquet natif `deb`, `rpm`, `apk` ou Arch | Gestionnaire de paquets de l'hôte (`olivares upgrade` quitte avec le code `2` sur les installations par paquet) | Sur les hôtes systemd `deb` et `rpm`, les mises à niveau capturent un instantané local dans `/var/lib/olivares/backups/pre-upgrade/` (3 derniers conservés ; PostgreSQL nécessite `--admin-dsn` dans `/etc/olivares/olivares.env` et `pg_dump`) |
 | Binaire autonome sous systemd | `olivares upgrade` suivi de `systemctl restart olivares` | Conserve une copie horodatée de l'exécutable à côté du binaire ; ne réalise **pas** de sauvegarde de base de données - exécutez d'abord `olivares dr backup` |
 | Olivares AI Engineer ou Business sous licence | Canal de paquets sous licence sur `deb`/`rpm` ; `olivares upgrade --edition engineer` ou `--edition business` sur binaire autonome | Un simple `olivares upgrade` est refusé sur une édition sous licence afin d'empêcher le canal public Community de rétrograder l'édition |
 | Docker ou Docker Compose | Télécharger l'image vérifiée épinglée par digest et recréer le conteneur sur le même volume `olivares-data` | Les conteneurs sous licence téléchargent la version licenciée correspondante dans `ota/` au sein du volume de données avant de servir |
@@ -141,7 +141,7 @@ sudo systemctl restart olivares
 
 Utilisez `--channel security` pour suivre les correctifs de sécurité hors cycle, ou `--if-eligible --yes` pour les cohortes de déploiement progressif.
 
-### Voie B : Paquet natif (`deb`, `rpm`, `apk`, AUR)
+### Voie B : Paquet natif (`deb`, `rpm`, `apk`, Arch)
 
 Utilisez le gestionnaire de paquets de l'hôte pour installer le nouveau paquet (`apt-get install --only-upgrade olivares`, `dnf upgrade` ou `apk upgrade`). Sur les hôtes systemd `deb` et `rpm`, le script du paquet enregistre un instantané préalable dans `/var/lib/olivares/backups/pre-upgrade/` et redémarre proprement le service dans la limite `TimeoutStopSec=90s`.
 
@@ -231,7 +231,7 @@ Si la nouvelle version échoue aux contrôles post-mise à niveau :
 
 | Symptôme | Cause racine | Résolution |
 |---|---|---|
-| `olivares upgrade` quitte avec le code `2` sur un serveur Linux | Le binaire est géré par `deb`, `rpm`, `apk` ou AUR (`/usr/bin/olivares`) | Utilisez le gestionnaire de paquets de l'hôte ; `olivares upgrade --check` affiche toujours le plan |
+| `olivares upgrade` quitte avec le code `2` sur un serveur Linux | Le binaire est géré par `deb`, `rpm`, `apk` ou Arch (`/usr/bin/olivares`) | Utilisez le gestionnaire de paquets de l'hôte ; `olivares upgrade --check` affiche toujours le plan |
 | `olivares upgrade` quitte avec le code `5` (« another olivares upgrade is already installing ») | Un autre processus détient le verrou exclusif de mise à niveau | Patientez et relancez ; si l'ancien processus a planté, le noyau a déjà libéré le verrou |
 | `olivares upgrade --check` affiche `UNKNOWN` | Version installée non mesurable (montage `noexec` ou build depuis les sources) | Relancez avec `--current-version <installed-version>` pour conserver les gardes anti-retour arrière et `min_ver` |
 | L'ancien binaire refuse de démarrer après retour arrière (`core schema version newer than this binary supports`) | La nouvelle version a avancé le schéma principal ; changer seul le binaire n'annule pas les migrations | Restaurez l'archive DR préalable avec l'ancien binaire ; ne modifiez jamais l'historique des migrations |

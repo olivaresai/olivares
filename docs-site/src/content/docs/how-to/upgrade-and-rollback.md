@@ -26,7 +26,7 @@ There are five ways to move the binary forward, and they land in the same place.
 
 | Your install | Path |
 |---|---|
-| A deb, rpm, apk or AUR package | The package manager. On systemd deb and rpm hosts, upgrades and edition switches capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3; PostgreSQL hosts need `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`; same-version reinstalls need no snapshot). [Install from a package](/how-to/install-from-packages/) |
+| A deb, rpm, apk or Arch package | The package manager. On systemd deb and rpm hosts, upgrades and edition switches capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3; PostgreSQL hosts need `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`; same-version reinstalls need no snapshot). [Install from a package](/how-to/install-from-packages/) |
 | A binary on a host, systemd (not from a package) | `olivares upgrade`: this page |
 | An Olivares AI Engineer or Olivares AI Business build | On a deb or rpm install, the package manager, from the licensed package channel the activation keeps renewed ([Update to a later version](/how-to/install-a-license/#update-to-a-later-version)); `olivares upgrade` refuses there. On a binary or container install, `olivares upgrade --edition engineer` or `--edition business`, with a live license. Engineer and Business are one licensed build. A licensed build reads plain `olivares upgrade` the same way: it never installs from the public channel, which carries Community only, so the swap would drop the edition. [Install a license](/how-to/install-a-license/) |
 | A Docker or Podman container | Pull the image of the new version and recreate the container on the same data volume. A container activated for Olivares AI Engineer or Olivares AI Business downloads the licensed build of the new version into its data volume (`ota/` under the data directory) before it serves; while that build is not available, it runs the licensed build it already has. `olivares upgrade` in the container also installs a newer release into `ota/`, and every start of the image binary starts it while it is newer than the image or the same version built differently. Removing `ota/` returns the container to its image's binary. What `ota/` holds runs only when `ota/` belongs to the engine's account. The engine takes write access to `ota/` away from its group and from others; where the volume does not let it, or `ota/` belongs to another account, each start logs the reason and runs the image's binary, and `olivares upgrade` refuses the directory. Run commands in the container as the engine's account, not as another one. [Docker and Compose](/how-to/install-a-license/#docker-and-compose) |
@@ -119,7 +119,7 @@ separate security manifest, the command exits 1 with HTTP 404. Use `--channel st
 olivares upgrade
 ```
 
-On a package install (deb, rpm, apk, AUR) this is refused with exit 2 before anything downloads: use
+On a package install (deb, rpm, apk, Arch) this is refused with exit 2 before anything downloads: use
 the package manager, as the table above says. `--check` still shows the plan.
 
 What the command does, in order, and why each step is there:

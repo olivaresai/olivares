@@ -175,8 +175,7 @@ Le journal vérifiable atteint un SIEM par deux voies. L'export **pull**
 exploitant archive. Un **push** nécessite aussi Olivares AI Business et est réel dès qu'il est configuré : un abonnement
 d'eventing `audit.recorded` démarre une pompe de journal par locataire qui livre chaque
 enregistrement scellé **au moins une fois** via le transport durable, protégé contre le
-SSRF, avec reprise et file de rebut (`modules/siemforward/forwarder.go`, câblé dans
-`cmd/olivares/boot.go`). `NopForwarder` s'applique lorsqu'aucun forwarding n'est
+SSRF, avec reprise et file de rebut. `NopForwarder` s'applique lorsqu'aucun forwarding n'est
 configuré — ce n'est pas la seule implémentation existante. Le
 guide Splunk (Olivares AI Business) documente les deux chemins ; la
 vérification de signature se fait hors machine, contre la clé publique.

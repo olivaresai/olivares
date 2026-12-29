@@ -20,7 +20,7 @@ Olivares AI unterstützt fünf Upgrade-Pfade, die jeweils das Datenverzeichnis (
 
 | Bereitstellungsart | Unterstützter Upgrade-Pfad | Verhalten bei Vorab-Snapshots |
 |---|---|---|
-| Natives `deb`-, `rpm`-, `apk`- oder AUR-Paket | Host-Paketmanager (`olivares upgrade` bricht bei Paketinstallationen mit Exit `2` ab) | Auf systemd-`deb`- und `rpm`-Hosts erstellen Upgrades einen lokalen Vorab-Snapshot unter `/var/lib/olivares/backups/pre-upgrade/` (behält die letzten 3; PostgreSQL-Hosts benötigen `--admin-dsn` in `/etc/olivares/olivares.env` und `pg_dump`) |
+| Natives `deb`-, `rpm`-, `apk`- oder Arch-Paket | Host-Paketmanager (`olivares upgrade` bricht bei Paketinstallationen mit Exit `2` ab) | Auf systemd-`deb`- und `rpm`-Hosts erstellen Upgrades einen lokalen Vorab-Snapshot unter `/var/lib/olivares/backups/pre-upgrade/` (behält die letzten 3; PostgreSQL-Hosts benötigen `--admin-dsn` in `/etc/olivares/olivares.env` und `pg_dump`) |
 | Eigenständiges Host-Binary unter systemd | `olivares upgrade`, gefolgt von `systemctl restart olivares` | Behält eine mit Zeitstempel versehene Sicherung der ausführbaren Datei; erstellt **kein** Datenbank-Backup - führen Sie zuerst `olivares dr backup` aus |
 | Lizenziertes Olivares AI Engineer oder Business | Lizenzierter Paketkanal bei `deb`/`rpm`; `olivares upgrade --edition engineer` oder `--edition business` bei eigenständigen Binaries | Ein einfaches `olivares upgrade` wird bei lizenzierten Builds abgelehnt, damit der öffentliche Community-Kanal die Edition nicht herabstuft |
 | Docker oder Docker Compose | Verifiziertes Digest-gepinntes Image laden und Container auf demselben Volume `olivares-data` neu erstellen | Lizenzierte Container laden vor dem Bedienen den passenden lizenzierten Build in `ota/` im Datenvolume |
@@ -141,7 +141,7 @@ sudo systemctl restart olivares
 
 Verwenden Sie `--channel security` für außerplanmäßige Sicherheitsreleases oder `--if-eligible --yes` für gestaffelte Rollout-Kohorten.
 
-### Pfad B: Natives Paket (`deb`, `rpm`, `apk`, AUR)
+### Pfad B: Natives Paket (`deb`, `rpm`, `apk`, Arch)
 
 Installieren Sie das neue Release-Paket über den Paketmanager Ihres Hosts (z. B. `apt-get install --only-upgrade olivares`, `dnf upgrade` oder `apk upgrade`). Auf systemd-`deb`- und `rpm`-Hosts erstellt das Paketskript einen Vorab-Snapshot unter `/var/lib/olivares/backups/pre-upgrade/` und startet den Dienst sauber innerhalb von `TimeoutStopSec=90s` neu.
 
@@ -231,7 +231,7 @@ Falls das aktualisierte Release die Nachprüfung nicht besteht:
 
 | Symptom | Ursache | Lösung |
 |---|---|---|
-| `olivares upgrade` endet mit Exit `2` auf einem Linux-Server | Das Binary wird über `deb`, `rpm`, `apk` oder AUR verwaltet (`/usr/bin/olivares`) | Host-Paketmanager verwenden; `olivares upgrade --check` zeigt weiterhin den Plan |
+| `olivares upgrade` endet mit Exit `2` auf einem Linux-Server | Das Binary wird über `deb`, `rpm`, `apk` oder Arch verwaltet (`/usr/bin/olivares`) | Host-Paketmanager verwenden; `olivares upgrade --check` zeigt weiterhin den Plan |
 | `olivares upgrade` endet mit Exit `5` („another olivares upgrade is already installing“) | Exklusive Upgrade-Sperre durch anderen Upgrade-Prozess aktiv | Auf Abschluss warten und erneut starten; nach einem Absturz gibt der Kernel die Sperre automatisch frei |
 | `olivares upgrade --check` meldet `UNKNOWN` | Installierte Version nicht messbar (`noexec`-Mount oder Eigenbau) | Mit `--current-version <installed-version>` ausführen, damit Anti-Rollback- und `min_ver`-Schutz aktiv bleiben |
 | Vorheriges Binary startet nach Rollback nicht (`core schema version newer than this binary supports`) | Das neue Release hat das Core-Schema erhöht; ein Binary-Downgrade macht Migrationen nicht rückgängig | Vorab-DR-Bundle mit dem vorherigen Binary wiederherstellen; niemals die Migrationshistorie manuell bearbeiten |

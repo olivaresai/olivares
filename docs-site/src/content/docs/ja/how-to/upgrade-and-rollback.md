@@ -26,7 +26,7 @@ description: >-
 
 | インストール形態 | 経路 |
 |---|---|
-| deb・rpm・apk・AUR パッケージ | パッケージマネージャ。 systemd を使う deb と rpm のホストでは、アップグレードとエディション切り替えが `/var/lib/olivares/backups/pre-upgrade/` に移行前のローカルスナップショットを取得します（直近 3 つを保持。PostgreSQL のホストには `/etc/olivares/olivares.env` の `--admin-dsn` と `pg_dump` が必要。同じバージョンの再インストールには不要）。 [パッケージからインストール](/ja/how-to/install-from-packages/) |
+| deb・rpm・apk・Arch パッケージ | パッケージマネージャ。 systemd を使う deb と rpm のホストでは、アップグレードとエディション切り替えが `/var/lib/olivares/backups/pre-upgrade/` に移行前のローカルスナップショットを取得します（直近 3 つを保持。PostgreSQL のホストには `/etc/olivares/olivares.env` の `--admin-dsn` と `pg_dump` が必要。同じバージョンの再インストールには不要）。 [パッケージからインストール](/ja/how-to/install-from-packages/) |
 | ホスト上のバイナリ、systemd（パッケージ由来ではない） | `olivares upgrade` — このページ |
 | Olivares AI Engineer または Olivares AI Business のビルド | deb または rpm のインストールでは、アクティベーションが更新し続けるライセンス版パッケージチャネルからパッケージマネージャーで更新します（[新しいバージョンへアップデートする](/ja/how-to/install-a-license/#新しいバージョンへアップデートする)）。そこでは `olivares upgrade` は拒否されます。バイナリまたはコンテナのインストールでは、有効なライセンスのもとで `olivares upgrade --edition engineer` または `--edition business` を使います。Engineer と Business は 1 つのライセンス付きビルドです。ライセンス付きビルドは、単なる `olivares upgrade` も同じように解釈します。Community だけを配信する公開チャネルからは決してインストールしません。入れ替えるとエディションが失われるためです。[ライセンスのインストール](/ja/how-to/install-a-license/) |
 | Docker または Podman コンテナ | 新しいバージョンのイメージを取得し、同じデータボリュームでコンテナを再作成します。Olivares AI Engineer または Olivares AI Business として有効化されたコンテナは、処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリューム（データディレクトリ配下の `ota/`）にダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します。コンテナ内の `olivares upgrade` も新しいリリースを `ota/` にインストールし、イメージのバイナリは起動のたびに、そのリリースがイメージより新しいか同じバージョンの別ビルドである限りそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。`ota/` の内容が実行されるのは、`ota/` がエンジンのアカウントの所有である場合だけです。エンジンは `ota/` への書き込み権限をグループとその他のユーザーから取り除きます。ボリュームがそれを許さない場合、または `ota/` が別のアカウントの所有である場合は、起動のたびに理由がログに記録されてイメージのバイナリが実行され、`olivares upgrade` はそのディレクトリを拒否します。コンテナ内のコマンドは、別のアカウントではなくエンジンのアカウントで実行してください。[Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) |
@@ -123,7 +123,7 @@ olivares upgrade --channel security
 olivares upgrade
 ```
 
-パッケージインストール（deb、rpm、apk、AUR）では、何かをダウンロードする前に終了コード 2 で拒否されます。
+パッケージインストール（deb、rpm、apk、Arch）では、何かをダウンロードする前に終了コード 2 で拒否されます。
 上の表のとおり、パッケージマネージャを使ってください。`--check` は引き続き計画を表示します。
 
 コマンドが行う処理と、その順序の理由は次のとおりです。

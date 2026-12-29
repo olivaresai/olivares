@@ -461,7 +461,7 @@ RandomizedDelaySec=0
 
 ### 软件包安装上的 `olivares upgrade`
 
-在任何软件包安装中，`/usr/bin/olivares` 都归包管理器所有（deb、rpm、apk、AUR）。就地替换该文件
+在任何软件包安装中，`/usr/bin/olivares` 都归包管理器所有（deb、rpm、apk、Arch）。就地替换该文件
 会使软件包数据库描述一个已不再如此的文件，因此 `olivares upgrade` 会拒绝：它在下载任何内容之前
 以退出码 2 结束，并指出软件包路径。请用包管理器升级。`olivares upgrade --check` 仍可使用；它只显示
 计划，不改变任何东西：
