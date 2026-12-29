@@ -58,8 +58,8 @@ Existing enforcement on the module routes:
 | Permission | Routes |
 |---|---|
 | `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
+| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/activity/agents/{agent}/stream`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `POST /runs/{ref}/switch`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`, `DELETE /runs/{ref}` |
 
@@ -95,7 +95,7 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `GET` | `/runs/{ref}` | One run. `state` is derived. `exit_code` is observed. No fabricated success field. `archived_at` (RFC 3339, UTC) is present while the session is archived |
 | `GET` | `/runs/{ref}/events` | Lifecycle evidence rows |
 | `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output` frames, `lag` if the ring evicted below the cursor, `end` or a not-live `notice`. A Grok, OpenCode or Antigravity session resumed after a launch of a run given vault secrets, a repository credential, a managed credential or a package registry token does not stream the conversation its tool replays on resume, and says so in one `olivares_notice` frame (`history_withheld`). With `history=1`, a stored conversation the engine cannot read because a session's start keeps the tool's home busy is read again, up to six times; each wait is announced by a `history_wait` event (`retry_after` in seconds and `try`) before the history |
-| `POST` | `/runs/{ref}/input` | stdin. Stream-json uses `line`/`message`. Codex/Grok use `text`. 202 `{accepted:true}` |
+| `POST` | `/runs/{ref}/input` | stdin. Stream-json uses `line`/`message`. Codex/Grok use `text`. 202 `{accepted:true}`. A `stopped` session starts again first (`woke:true`), or keeps the message in its queue until an approval lets it start. See A message to a stopped session |
 | `POST` | `/runs/{ref}/stop` | SIGTERM then SIGKILL of the process group. Observed exit status on the row |
 | `POST` | `/runs/{ref}/resume` | New process generation. Exact stored conversation. No silent new-conversation fallback |
 | `POST` | `/runs/{ref}/interrupt` | Cancel the active turn. The process stays |
@@ -117,8 +117,10 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `POST` | `/runs/{ref}/move` | Body `{provider_profile_ref}`. Rebinds a stopped or failed Claude Code session to another profile of the same tool and carries its conversation. Starts nothing. 200 run |
 | `GET` | `/runs/{ref}/handoff` | The summary a handoff would start from: `summary`, `source_driver`, `turns`, `transcript_bytes`. Read-only, recorded in the audit ledger. A running session is read as it is; one that has not started answers 409 |
 | `POST` | `/runs/{ref}/handoff` | Body `{provider_profile_ref, summary?, name?}`. Starts a new session in that profile, linked to this one. 201 run plus `summary_state` (and `first_turn` when it is not `delivered`); 202 while the launch waits for approval |
+| `POST` | `/runs/{ref}/switch` | Body `{model?, effort?, provider_profile_ref?, summary?, name?, work_lease_fence?, dry_run?}`, with at least one of the first three. Changes the model, the effort or the account of a session. 200 `{mode_applied, allowed}` with `run` or `handoff`; 202 while the change waits for an approval. See Changing the model, the effort or the account |
 | `GET` | `/runs/{ref}/activity` | What a Claude Code or Codex session's tool is doing, read from its own native record on each request: `agents`, `tasks` (commands and background work), `files` (path, `added`, `removed`, `created`), `todos`, `skills`, `mcp_servers`, `model`, `context_tokens`, nullable `context_window` when the tool reports it and `context_percent` (percentage for Claude Code, null when unknown), `compactions`, and `transcript` (`read`, `pending` before the tool wrote it, `missing` when it should be there). Agents and tasks are `running`, `completed`, `failed`, `stopped` or `scheduled`. Codex uses its rollout file without launching another app-server; context tokens describe the latest request, not cumulative usage. Read-only; recorded in the audit ledger once per reader and session every 15 minutes. An unsupported tool answers 422; a session given vault secrets, a repository credential or a managed credential answers 409, and so does a session that used a package registry token when it is stopped or runs after a resume that follows a launch that used one |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | One Claude Code subagent's transcript in plain turns (`role`, `text`). Read-only, recorded in the audit ledger. 404 for an unknown agent. Codex reports child state in the root Activity answer; child transcript reads are not offered |
+| `GET` | `/runs/{ref}/activity/agents/{agent}/stream?after={n}` | SSE: the transcript of one subagent while its tool writes it, for Claude Code and Antigravity. `meta` comes first (`run_ref`, `agent_id`, `driver`, `transcript_supported`). Then come `line` events (`index`, `next`, `line`), and `context` when the model, context, skills or MCP servers of the agent change. `end` (`next`, `state`, and `reason` when there is no transcript) comes when the agent or its session ends. `after` is the first record to send, 0 by default: after a dropped connection, send the last `next`. For another tool, `transcript_supported` is `false` and the stream ends. Only the person who started the session can read it (404 for anyone else). Recorded in the audit ledger. The 409 answers are those of `GET /runs/{ref}/activity` |
 | `GET` | `/runs/{ref}/messages` | The messages of a Claude Code or Codex session, read on each request from the tool's own transcript, in pages: `items` (`id`, `role` `user` or `assistant`, `at`, `first_line`), `total`, `next`, `transcript` (`read`, `pending`, `missing`). By default only what the person sent; `role=all` adds the tool's answers. `q` keeps messages with that phrase anywhere in them (case-insensitive, at most 256 bytes); `at` (RFC 3339) keeps messages at or after that time, so the first item is the anchor; `order` is `asc` (default) or `desc`, `limit` at most 200 and `cursor` the id a page continues from (`next`); items are always oldest first. `id` reads one message whole (`text`, and `later_same`, how many later messages of the same sender repeat its first line; no filter applies and `total` is the session's message count). `text=1` adds `text` to every item of the page, bounded at 64 KiB per message as a read by `id` is, and no `later_same`; a text cut at that bound ends in ` [...]` and its item carries `clipped: true`, in a read by `id` too; such a page holds at most 50 messages; follow `next` to copy a whole conversation. A message's `id` is its position among the session's messages and does not change as the transcript grows. Read-only; recorded in the audit ledger once per reader, session and window of 15 minutes, as `sessions.run.messages`, and a read with `text=1` as `sessions.run.messages.text`. An unsupported tool answers 422; a session given vault secrets, a repository credential or a managed credential answers 409; an unknown `id` 404; an invalid parameter 400 |
 | `DELETE` | `/runs/{ref}` | Needs `sessions:run:admin`. Deletes a released session's record. A session that is not released answers 409 `session must be cleaned before delete (state=…)`. Recorded in the audit ledger as `sessions.run.deleted`, in the transaction of the delete. When the home of its own the session's tool kept its files in cannot be removed, or lies under no folder the server can prove holds it, the session is deleted all the same: the home is left as it is, the answer carries `home_left` `{path, reason}`, and the audit record names it (`home_left`, `home_left_reason`) |
 | `POST` | `/forwarded-variables/mask` | Body `{names, dry_run}`. Needs tenant administration. Masks the present values of the named variables of the server's environment in the tool files of the homes where another person's session can run. 200 `{masked, files, touched, unproven}`; a name not in the environment, a value shorter than 8 characters or an absolute path answers 400 |
@@ -137,10 +139,73 @@ Workflow tasks may include `workflow`: `run_id`, `name`, `duration_ms`, `agents_
 
 Live workflow snapshots come from Claude Code's `system/task_progress` output, shared with the attach stream. The tool's completed `workflows/<runId>.json` fills the final summary under the transcript's home, link and size rules. Summary reads are bounded at 8 MiB per file and 64 MiB per request; larger native logs or results make the summary unreadable while preserving available live progress. Unreadable summaries and gaps in the bounded live buffer contribute to `unreadable`.
 
+### A message to a stopped session
+
+`POST /runs/{ref}/input` starts a `stopped` session again and then gives it the message.
+It is the start of `POST /runs/{ref}/resume`: the same session, conversation, profile and
+folder, with the same checks. The answer is 202 `{accepted:true, woke:true}`.
+
+When the start needs an approval, the message waits in the session's queue. The answer is
+202 `{accepted:false, waking:true, stashed:true, resume_approval_ref, approval_url}`, and
+`Location` names the approval. Once it is approved, the session starts and gets the
+message. If it is refused, the session stays stopped and the message stays in the queue.
+A queue that holds 50 messages takes no more: the answer is 409.
+
+A message does not start a `failed` session (use `POST /runs/{ref}/resume`), a
+remote-control session, or a session that stopped at its cost cap. The answer is 409. A
+message with `work_lease_fence` does not start a session either.
+
+`hibernated` is `true` on a session that the server stopped to free memory. If the tool
+of such a session cannot resume its conversation, the server starts the tool without it.
+The earlier history stays visible, and an `olivares_notice` frame
+(`resume_fallback_fresh`) says so.
+
+### Changing the model, the effort or the account
+
+`POST /runs/{ref}/switch` changes a session that is running, `stopped` or `failed`. Any
+other state answers 409. Send only what changes: `model`, `effort`,
+`provider_profile_ref`, or several of them. The rest stays as it is, except that an
+account with a default model brings that model. Only the person who started the session
+can change it. `mode_applied` in the answer says how the change is made:
+
+| `mode_applied` | When | What happens |
+|---|---|---|
+| `live_hot` | The session runs and its tool takes the change: the model in Claude Code, Cursor CLI and Qwen Code, the model and the effort in Antigravity, Codex, OpenCode and GLM Agent | The change applies from the next message. Nothing restarts |
+| `in_place_relaunch` | Another Claude Code account; a change that the running tool does not take, such as the effort in Claude Code; another model or effort in a session that does not run | The tool starts again on the same conversation, in the same session and folder. While the session works on a turn or waits for an approval, the answer is 409 and nothing changes |
+| `handoff_created` | Another tool, or another account of a tool other than Claude Code once the session has a conversation | A new session starts from `summary`, as with `POST /runs/{ref}/handoff`, and `handoff` in the answer describes it. A running session is stopped first. Only from a Claude Code, Codex or OpenCode session: for another tool the answer is 422 |
+
+With `dry_run: true` nothing changes. The answer is 200 with `mode_applied` and
+`allowed`; when `allowed` is `false`, `refusal_code` and `refusal_reason` say why.
+
+When a relaunch needs an approval, the answer is 202 and `Location` names the approval.
+The session is stopped while it waits. Once it is approved, the session starts with the
+change; if it is refused, the session keeps its earlier settings and stays stopped. A
+`live_hot` change that needs an approval answers 409 `approval_required` and changes
+nothing: send it again once it is approved.
+
+When the running tool does not confirm a new model or effort in time, the answer is 504. What
+the tool uses is then unknown, and the audit ledger records the outcome as unknown.
+
+The checks of a resume apply, and the engine makes them before it stops the tool. These
+changes are also refused:
+
+- 409 for another account or tool, when the session was given vault secrets, a repository
+  credential, a managed credential or a package registry token.
+- 409 `template_pins_model` or `template_pins_effort`, when the session's template sets
+  that value.
+- 409 `work_bound_relaunch_unsupported`, when the session belongs to a work item and its
+  tool would have to start again.
+- 403 `data_class_exceeded`, when the account does not allow the data class of the folder.
+
+Each change is recorded in the audit ledger as `sessions.run.switched`, with the old and
+the new account, model and effort.
+
 ### Moving a session and handing it off
 
-A session continues in another account in one of two ways, and the console and
-`olivares session move` / `olivares session handoff` offer both. A move carries the
+A session continues in another account in one of three ways. The change described above
+(`POST /runs/{ref}/switch`) does it in one call, and the console has it in the message
+box. The console and `olivares session move` / `olivares session handoff` offer the
+other two. A move carries the
 stored conversation of a Claude Code session to another profile of the same tool, so only
 Claude Code sessions can be moved. A handoff starts a new session from the conversation
 of a Claude Code, Codex or OpenCode session.

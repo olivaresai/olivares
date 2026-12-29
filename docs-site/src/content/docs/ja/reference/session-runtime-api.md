@@ -38,8 +38,8 @@ Claude Code の hook 経路は `olivares claude-hook`（PreToolUse PEP）のま�
 | 権限 | 経路 |
 |---|---|
 | `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}`、`GET /email` |
-| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
+| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/activity/agents/{agent}/stream`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`POST /runs/{ref}/switch`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`、`DELETE /runs/{ref}` |
 
@@ -59,7 +59,7 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `GET` | `/runs/{ref}` | 一件。`state` は導出される。`exit_code` は観測値。成功を示す捏造されたフィールドはない。セッションがアーカイブされている間は `archived_at`（RFC 3339、UTC）が含まれる |
 | `GET` | `/runs/{ref}/events` | ライフサイクルの証拠行 |
 | `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` フレーム、リングがカーソルより下を追い出したときの `lag`、`end`、またはライブでないときの `notice`。vault シークレット、リポジトリ認証情報、管理された認証情報、またはパッケージレジストリトークンを与えられた実行の起動の後に resume された Grok、OpenCode、または Antigravity のセッションは、resume 時にそのツールが再生する会話をストリームせず、1 つの `olivares_notice` フレーム（`history_withheld`）でそのことを示す。`history=1` のとき、セッションの起動がツールのホームを使用中にしているためにエンジンが読めない保存済みの会話は、最大 6 回まで読み直され、各待機は履歴の前に `history_wait` イベント（秒単位の `retry_after` と `try`）で知らされる |
-| `POST` | `/runs/{ref}/input` | stdin。stream-json は `line`/`message` を使い、Codex/Grok は `text` を使う。202 `{accepted:true}` |
+| `POST` | `/runs/{ref}/input` | stdin。stream-json は `line`/`message` を使い、Codex/Grok は `text` を使う。202 `{accepted:true}`。`stopped` のセッションは先に再び起動する（`woke:true`）。起動に承認が必要な場合は、承認されるまでメッセージをキューに保持する。「停止したセッションへのメッセージ」を参照 |
 | `POST` | `/runs/{ref}/stop` | プロセスグループへ SIGTERM、続いて SIGKILL。観測した終了ステータスを行に記録する |
 | `POST` | `/runs/{ref}/resume` | 新しいプロセス世代。保存された正確な会話。黙って新しい会話にフォールバックすることはない |
 | `POST` | `/runs/{ref}/interrupt` | 活動中のターンを取り消す。プロセスは残る |
@@ -81,8 +81,10 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `POST` | `/runs/{ref}/move` | 本文 `{provider_profile_ref}`。停止または失敗した Claude Code セッションを、同じツールの別のプロファイルに付け替え、その会話を引き継ぐ。何も開始しない。200 で run を返す |
 | `GET` | `/runs/{ref}/handoff` | ハンドオフが開始点とする要約：`summary`、`source_driver`、`turns`、`transcript_bytes`。読み取り専用で、監査台帳に記録される。実行中のセッションはそのままの状態で読み取られ、まだ開始していないセッションは 409 で応答する |
 | `POST` | `/runs/{ref}/handoff` | 本文 `{provider_profile_ref, summary?, name?}`。そのプロファイルで、このセッションに関連付けた新しいセッションを開始する。201 で run と `summary_state`（`delivered` 以外のときは `first_turn` も）を返す。起動が承認を待っている間は 202 |
+| `POST` | `/runs/{ref}/switch` | 本文 `{model?, effort?, provider_profile_ref?, summary?, name?, work_lease_fence?, dry_run?}`。最初の 3 つのうち少なくとも 1 つが必要。セッションのモデル、推論レベル、アカウントを変更する。200 で `{mode_applied, allowed}` と、`run` または `handoff` を返す。変更が承認を待っている間は 202。「モデル、推論レベル、アカウントの変更」を参照 |
 | `GET` | `/runs/{ref}/activity` | Claude Code または Codex セッションのツールが何をしているか。リクエストのたびにそのツール自身のネイティブな記録から読み取る：`agents`、`tasks`（コマンドとバックグラウンド作業）、`files`（path、`added`、`removed`、`created`）、`todos`、`skills`、`mcp_servers`、`model`、`context_tokens`、ツールが報告したときの null 許容の `context_window`、`context_percent`（Claude Code ではパーセンテージ、不明なときは null）、`compactions`、`transcript`（`read`、ツールがまだ書き込む前の `pending`、あるはずなのにない場合の `missing`）。agents と tasks の状態は `running`、`completed`、`failed`、`stopped`、`scheduled` のいずれか。Codex は、別の app-server を起動せずに rollout ファイルを使う。context tokens は累積使用量ではなく、最新のリクエストを表す。読み取り専用で、読み手とセッションごとに 15 分に 1 回、監査台帳に記録される。未対応のツールは 422 で応答する。vault シークレット、リポジトリ認証情報、または管理された認証情報を与えられたセッションは 409 で応答し、パッケージレジストリトークンを使ったセッションも、停止しているとき、またはそのトークンを使った起動の後の resume を経て実行されているときは 409 で応答する |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | Claude Code のサブエージェント 1 つのトランスクリプトを、平文のターン（`role`、`text`）で返す。読み取り専用で、監査台帳に記録される。未知のエージェントは 404。Codex は子の状態をルートの Activity の応答で報告し、子のトランスクリプトの読み取りは提供しない |
+| `GET` | `/runs/{ref}/activity/agents/{agent}/stream?after={n}` | SSE：サブエージェント 1 つのトランスクリプトを、そのツールが書き込むのに合わせて送る。Claude Code と Antigravity が対象。最初に `meta`（`run_ref`、`agent_id`、`driver`、`transcript_supported`）が届く。続いて `line` イベント（`index`、`next`、`line`）が届き、エージェントのモデル、コンテキスト、スキル、MCP サーバーが変わると `context` が届く。エージェントまたはそのセッションが終わると `end`（`next`、`state`、トランスクリプトがない場合は `reason`）が届く。`after` は最初に送るレコードで、既定値は 0。接続が切れた後は、最後の `next` を送る。ほかのツールでは `transcript_supported` が `false` になり、ストリームは終わる。読めるのはセッションを開始した本人だけである（それ以外は 404）。監査台帳に記録される。409 の応答は `GET /runs/{ref}/activity` と同じ |
 | `GET` | `/runs/{ref}/messages` | Claude Code または Codex セッションのメッセージを、リクエストのたびにツール自身のトランスクリプトから読み取り、ページ単位で返す：`items`（`id`、`role` は `user` または `assistant`、`at`、`first_line`）、`total`、`next`、`transcript`（`read`、`pending`、`missing`）。既定では人が送信したものだけで、`role=all` でツールの回答も加わる。`q` は、そのフレーズをどこかに含むメッセージに絞り込む（大文字小文字を区別しない、最大 256 バイト）。`at`（RFC 3339）は、その時刻以降のメッセージに絞り込むため、最初の項目が基点になる。`order` は `asc`（既定）または `desc`、`limit` は最大 200、`cursor` はページの続きの起点となる id（`next`）。項目は常に古い順。`id` は 1 件のメッセージ全体を読む（`text`、および `later_same`：同じ送信者の後続メッセージのうち、その最初の行を繰り返すものの数。フィルターは適用されず、`total` はセッションのメッセージ数）。`text=1` はページの各項目に `text` を加え（`id` での読み取りと同じくメッセージごとに 64 KiB まで）、`later_same` は付けない。その上限で切られたテキストは ` [...]` で終わり、その項目は `clipped: true` を持つ（`id` での読み取りでも同じ）。このようなページは最大 50 件のメッセージを含む。会話全体をコピーするには `next` をたどる。メッセージの `id` はセッションのメッセージ内での位置で、トランスクリプトが伸びても変わらない。読み取り専用で、読み手、セッション、15 分の窓ごとに 1 回、監査台帳に `sessions.run.messages` として記録され、`text=1` での読み取りは `sessions.run.messages.text` として記録される。未対応のツールは 422、vault シークレット、リポジトリ認証情報、または管理された認証情報を与えられたセッションは 409、未知の `id` は 404、無効なパラメーターは 400 で応答する |
 | `DELETE` | `/runs/{ref}` | `sessions:run:admin` が必要。解放されたセッションの記録を削除する。解放されていないセッションは 409 `session must be cleaned before delete (state=…)` を返す。削除と同じトランザクションで、監査台帳に `sessions.run.deleted` として記録される。セッションのツールがファイルを置いた専用のホームを削除できないとき、またはサーバーがそれを含むと証明できるどのフォルダーの下にもないときでも、セッションは削除される。ホームはそのまま残され、応答は `home_left` `{path, reason}` を含み、監査記録がそれを示す（`home_left`、`home_left_reason`） |
 | `POST` | `/forwarded-variables/mask` | 本文 `{names, dry_run}`。テナント管理権限が必要。指定したサーバー環境変数の現在の値を、他の人のセッションが実行されうるホームのツールファイルでマスクする。200 `{masked, files, touched, unproven}`。環境にない名前、8 文字未満の値、絶対パスは 400 を返す |
@@ -120,10 +122,63 @@ Claude Code では、ウィンドウはネイティブの result フレームの
 `GET …/attach?from={last+1}` である。プロセスが失われた後、attach はセッションがライブでないと伝える。
 Resume は新しい世代を始める。Reconnect は代替プロセスを捏造しない（SDD R04）。
 
+### 停止したセッションへのメッセージ
+
+`POST /runs/{ref}/input` は、`stopped` のセッションを再び起動してからメッセージを渡す。
+この起動は `POST /runs/{ref}/resume` の起動と同じで、セッション、会話、プロファイル、フォルダーは変わらず、
+同じ確認が行われる。応答は 202 `{accepted:true, woke:true}`。
+
+起動に承認が必要な場合、メッセージはセッションのキューで待つ。応答は 202
+`{accepted:false, waking:true, stashed:true, resume_approval_ref, approval_url}` で、`Location` がその承認を示す。
+承認されると、セッションが起動してメッセージを受け取る。却下された場合、セッションは停止したままで、
+メッセージはキューに残る。50 件のメッセージがあるキューはそれ以上受け付けず、応答は 409 になる。
+
+メッセージでは、`failed` のセッション（`POST /runs/{ref}/resume` を使う）、リモートコントロールのセッション、
+費用の上限に達して停止したセッションは起動しない。応答は 409。`work_lease_fence` を付けたメッセージも
+セッションを起動しない。
+
+`hibernated` は、サーバーがメモリを解放するために停止したセッションで `true` になる。
+そのセッションのツールが会話を再開できない場合、サーバーは会話なしでツールを起動する。
+それまでの履歴は表示されたままで、`olivares_notice` フレーム（`resume_fallback_fresh`）がそのことを知らせる。
+
+### モデル、推論レベル、アカウントの変更
+
+`POST /runs/{ref}/switch` は、実行中、`stopped`、`failed` のいずれかのセッションを変更する。
+それ以外の状態は 409 で応答する。変更するものだけを送る：`model`、`effort`、`provider_profile_ref`、
+またはそのうちのいくつか。残りはそのままだが、既定のモデルを持つアカウントに変えると、そのモデルになる。
+変更できるのは、セッションを開始した本人だけである。応答の `mode_applied` は、変更の方法を示す：
+
+| `mode_applied` | どのようなとき | 何が起こるか |
+|---|---|---|
+| `live_hot` | セッションが実行中で、ツールがその変更を受け付けるとき。Claude Code、Cursor CLI、Qwen Code ではモデル、Antigravity、Codex、OpenCode、GLM Agent ではモデルと推論レベル | 次のメッセージから適用される。何も再起動しない |
+| `in_place_relaunch` | 別の Claude Code アカウント。実行中のツールが受け付けない変更（Claude Code の推論レベルなど）。実行中でないセッションのモデルまたは推論レベルの変更 | 同じセッションとフォルダーで、ツールが同じ会話のまま再び起動する。セッションがターンを実行している間、または承認を待っている間は、応答は 409 で、何も変わらない |
+| `handoff_created` | 別のツール。または、セッションに会話がある場合の、Claude Code 以外のツールの別のアカウント | `POST /runs/{ref}/handoff` と同じように、`summary` から新しいセッションが始まり、応答の `handoff` がそれを示す。実行中のセッションは先に停止される。対象は Claude Code、Codex、OpenCode のセッションだけで、ほかのツールのセッションでは応答は 422 |
+
+`dry_run: true` では何も変わらない。応答は 200 で、`mode_applied` と `allowed` を含む。`allowed` が `false` のときは、
+`refusal_code` と `refusal_reason` が理由を示す。
+
+再起動に承認が必要な場合、応答は 202 で、`Location` がその承認を示す。待っている間、セッションは停止している。
+承認されると、セッションは変更後の設定で起動する。却下された場合、セッションは以前の設定を保ち、停止したままになる。
+承認が必要な `live_hot` の変更は 409 `approval_required` で応答し、何も変えない。承認された後にもう一度送る。
+
+実行中のツールが新しいモデルまたは推論レベルを時間内に確認しない場合、応答は 504 になる。このとき、
+ツールがどちらを使っているかは不明で、監査台帳には結果が不明として記録される。
+
+再開のときと同じ確認が行われ、エンジンはツールを停止する前にそれを済ませる。次の変更も拒否される：
+
+- 409：別のアカウントまたはツールへの変更で、セッションに vault シークレット、リポジトリ認証情報、
+  管理された認証情報、またはパッケージレジストリトークンが与えられていた場合。
+- 409 `template_pins_model` または `template_pins_effort`：セッションのテンプレートがその値を決めている場合。
+- 409 `work_bound_relaunch_unsupported`：セッションが作業項目に属し、ツールの再起動が必要になる場合。
+- 403 `data_class_exceeded`：アカウントがフォルダーのデータクラスを許可していない場合。
+
+変更は毎回、監査台帳に `sessions.run.switched` として、変更前と変更後のアカウント、モデル、推論レベルとともに記録される。
+
 ### セッションの移動とハンドオフ
 
-セッションは 2 つの方法のいずれかで別のアカウントに続行でき、コンソールと
-`olivares session move` / `olivares session handoff` の両方がそれらを提供する。
+セッションは 3 つの方法のいずれかで別のアカウントに続行できる。上で説明した変更
+（`POST /runs/{ref}/switch`）は 1 回の呼び出しでこれを行い、コンソールではメッセージ欄から使える。
+残りの 2 つは、コンソールと `olivares session move` / `olivares session handoff` が提供する。
 `move` は Claude Code セッションの保存済みの会話を同じツールの別のプロファイルへ運ぶため、
 `move` できるのは Claude Code のセッションだけである。`handoff` は、Claude Code、Codex、OpenCode のいずれかのセッションの会話から、新しいセッションを開始する。
 

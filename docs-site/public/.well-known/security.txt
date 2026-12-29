@@ -1,12 +1,9 @@
-# Olivares AI — security contact (RFC 9116: https://www.rfc-editor.org/rfc/rfc9116).
-# Olivares AI is self-hosted software; report privately, never in a public
-# issue or pull request. The full coordinated-disclosure policy, response timelines,
-# remediation targets and supply-chain / build-integrity details live in SECURITY.md
-# (linked as Policy below).
+# Olivares AI security contact (RFC 9116)
+# The disclosure policy, the response times and the times for a security fix are
+# on the security page (Policy below) and in SECURITY.md in the public repository.
+# They are targets, not an SLA.
 Contact: mailto:security@olivares.ai
-Expires: 2027-06-01T00:00:00.000Z
-Policy: https://github.com/olivaresai/olivares/blob/main/SECURITY.md
+Expires: 2027-12-15T00:00:00.000Z
+Policy: https://olivares.ai/security
 Preferred-Languages: es, en
 Canonical: https://olivares.ai/.well-known/security.txt
-# No Encryption field: a PGP key is available on request (see SECURITY.md), but none is
-# published, so we do not advertise a key URI that does not exist.

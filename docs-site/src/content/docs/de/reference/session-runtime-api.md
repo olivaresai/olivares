@@ -40,8 +40,8 @@ Bestehende Durchsetzung auf den Modulrouten:
 | Berechtigung | Routen |
 |---|---|
 | `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
+| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/activity/agents/{agent}/stream`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `POST /runs/{ref}/switch`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`, `DELETE /runs/{ref}` |
 
@@ -61,7 +61,7 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `GET` | `/runs/{ref}` | Ein Lauf. `state` ist abgeleitet. `exit_code` ist beobachtet. Kein erfundenes Success-Feld. `archived_at` (RFC 3339, UTC) ist vorhanden, solange die Sitzung archiviert ist |
 | `GET` | `/runs/{ref}/events` | Lebenszyklus-Evidenzzeilen |
 | `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output`-Rahmen, `lag`, wenn der Ring unter dem Cursor verdrängt hat, `end` oder eine not-live-`notice`. Eine Grok-, OpenCode- oder Antigravity-Sitzung, die nach einem Start eines Laufs mit Vault-Secrets, einem Repository-Credential, einem verwalteten Credential oder einem Package-Registry-Token fortgesetzt wird, streamt nicht die Konversation, die ihr Tool beim Resume wiedergibt, und meldet dies in einem einzigen `olivares_notice`-Rahmen (`history_withheld`). Mit `history=1` liest die Engine eine gespeicherte Konversation, die sie nicht lesen kann, weil der Start einer Sitzung das Home des Tools belegt, bis zu sechsmal erneut; jedes Warten meldet ein `history_wait`-Ereignis (`retry_after` in Sekunden und `try`) vor dem Verlauf |
-| `POST` | `/runs/{ref}/input` | stdin. Stream-json nutzt `line`/`message`. Codex/Grok nutzen `text`. 202 `{accepted:true}` |
+| `POST` | `/runs/{ref}/input` | stdin. Stream-json nutzt `line`/`message`. Codex/Grok nutzen `text`. 202 `{accepted:true}`. Eine Sitzung im Zustand `stopped` startet zuerst wieder (`woke:true`) oder behält die Nachricht in ihrer Warteschlange, bis eine Genehmigung den Start erlaubt. Siehe Eine Nachricht an eine gestoppte Sitzung |
 | `POST` | `/runs/{ref}/stop` | SIGTERM, dann SIGKILL der Prozessgruppe. Beobachteter Exit-Status auf der Zeile |
 | `POST` | `/runs/{ref}/resume` | Neue Prozessgeneration. Exakte gespeicherte Konversation. Kein stiller Fallback auf eine neue Konversation |
 | `POST` | `/runs/{ref}/interrupt` | Aktiven Turn abbrechen. Der Prozess bleibt |
@@ -83,8 +83,10 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `POST` | `/runs/{ref}/move` | Body `{provider_profile_ref}`. Bindet eine gestoppte oder fehlgeschlagene Claude-Code-Sitzung an ein anderes Profil desselben Tools um und überträgt ihre Konversation. Startet nichts. 200 Lauf |
 | `GET` | `/runs/{ref}/handoff` | Die Zusammenfassung, mit der ein Handoff beginnen würde: `summary`, `source_driver`, `turns`, `transcript_bytes`. Schreibgeschützt, im Audit-Ledger aufgezeichnet. Eine laufende Sitzung wird so gelesen, wie sie ist; eine, die noch nicht gestartet ist, antwortet 409 |
 | `POST` | `/runs/{ref}/handoff` | Body `{provider_profile_ref, summary?, name?}`. Startet in diesem Profil eine neue Sitzung, die mit dieser verknüpft ist. 201 Lauf plus `summary_state` (und `first_turn`, wenn dieser nicht `delivered` ist); 202, solange der Start auf Genehmigung wartet |
+| `POST` | `/runs/{ref}/switch` | Body `{model?, effort?, provider_profile_ref?, summary?, name?, work_lease_fence?, dry_run?}`, mit mindestens einem der ersten drei. Ändert das Modell, den Aufwand oder das Konto einer Sitzung. 200 `{mode_applied, allowed}` mit `run` oder `handoff`; 202, solange die Änderung auf eine Genehmigung wartet. Siehe Modell, Aufwand oder Konto ändern |
 | `GET` | `/runs/{ref}/activity` | Was das Tool einer Claude-Code- oder Codex-Sitzung gerade tut, bei jeder Anfrage aus seiner eigenen nativen Aufzeichnung gelesen: `agents`, `tasks` (Befehle und Hintergrundarbeit), `files` (Pfad, `added`, `removed`, `created`), `todos`, `skills`, `mcp_servers`, `model`, `context_tokens`, das nullbare `context_window`, wenn das Tool es meldet, und `context_percent` (Prozentwert für Claude Code, null, wenn unbekannt), `compactions` und `transcript` (`read`, `pending`, bevor das Tool es geschrieben hat, `missing`, wenn es vorhanden sein sollte). Agents und Tasks sind `running`, `completed`, `failed`, `stopped` oder `scheduled`. Codex verwendet seine Rollout-Datei, ohne eine weitere App-Server-Instanz zu starten; Kontext-Tokens beschreiben die letzte Anfrage, nicht die kumulierte Nutzung. Schreibgeschützt; einmal je Leser und Sitzung alle 15 Minuten im Audit-Ledger aufgezeichnet. Ein nicht unterstütztes Tool antwortet 422; eine Sitzung, der Vault-Secrets, ein Repository-Credential oder ein verwaltetes Credential gegeben wurden, antwortet 409, ebenso eine Sitzung, die ein Package-Registry-Token verwendet hat, wenn sie gestoppt ist oder nach einem Resume läuft, das auf einen Start folgt, der eines verwendet hat |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | Das Transkript eines Claude-Code-Subagents in einfachen Turns (`role`, `text`). Schreibgeschützt, im Audit-Ledger aufgezeichnet. 404 für einen unbekannten Agent. Codex meldet den Zustand von Kindern in der Activity-Antwort der Wurzel; Lesen von Kind-Transkripten wird nicht angeboten |
+| `GET` | `/runs/{ref}/activity/agents/{agent}/stream?after={n}` | SSE: das Transkript eines Subagents, während sein Tool es schreibt, für Claude Code und Antigravity. Zuerst kommt `meta` (`run_ref`, `agent_id`, `driver`, `transcript_supported`). Danach kommen `line`-Events (`index`, `next`, `line`) und `context`, wenn sich Modell, Kontext, Skills oder MCP-Server des Agents ändern. `end` (`next`, `state` und `reason`, wenn es kein Transkript gibt) kommt, wenn der Agent oder seine Sitzung endet. `after` ist der erste zu sendende Eintrag, standardmäßig 0: Senden Sie nach einer getrennten Verbindung das letzte `next`. Bei einem anderen Tool ist `transcript_supported` `false`, und der Stream endet. Nur die Person, die die Sitzung gestartet hat, kann ihn lesen (404 für alle anderen). Im Audit-Ledger aufgezeichnet. Die 409-Antworten sind die von `GET /runs/{ref}/activity` |
 | `GET` | `/runs/{ref}/messages` | Die Nachrichten einer Claude-Code- oder Codex-Sitzung, bei jeder Anfrage aus dem eigenen Transkript des Tools gelesen, seitenweise: `items` (`id`, `role` `user` oder `assistant`, `at`, `first_line`), `total`, `next`, `transcript` (`read`, `pending`, `missing`). Standardmäßig nur, was die Person gesendet hat; `role=all` fügt die Antworten des Tools hinzu. `q` behält Nachrichten, die diese Phrase irgendwo enthalten (ohne Beachtung der Groß-/Kleinschreibung, höchstens 256 Bytes); `at` (RFC 3339) behält Nachrichten zu oder nach diesem Zeitpunkt, daher ist das erste Element der Anker; `order` ist `asc` (Standard) oder `desc`, `limit` höchstens 200 und `cursor` die ID, ab der eine Seite fortsetzt (`next`); die Elemente sind immer vom ältesten zum neuesten sortiert. `id` liest eine Nachricht vollständig (`text` und `later_same`, wie viele spätere Nachrichten desselben Absenders ihre erste Zeile wiederholen; kein Filter gilt, und `total` ist die Nachrichtenzahl der Sitzung). `text=1` fügt jedem Eintrag der Seite `text` hinzu, auf 64 KiB je Nachricht begrenzt wie ein Lesen per `id`, und kein `later_same`; ein an dieser Grenze gekürzter Text endet auf ` [...]`, und sein Eintrag trägt `clipped: true`, auch beim Lesen per `id`; eine solche Seite enthält höchstens 50 Nachrichten; folgen Sie `next`, um eine ganze Konversation zu kopieren. Die `id` einer Nachricht ist ihre Position unter den Nachrichten der Sitzung und ändert sich nicht, wenn das Transkript wächst. Schreibgeschützt; einmal je Leser, Sitzung und 15-Minuten-Fenster im Audit-Ledger aufgezeichnet, als `sessions.run.messages`, ein Lesen mit `text=1` als `sessions.run.messages.text`. Ein nicht unterstütztes Tool antwortet 422; eine Sitzung, der Vault-Secrets, ein Repository-Credential oder ein verwaltetes Credential gegeben wurden, antwortet 409; eine unbekannte `id` 404; ein ungültiger Parameter 400 |
 | `DELETE` | `/runs/{ref}` | Benötigt `sessions:run:admin`. Löscht den Datensatz einer freigegebenen Sitzung. Eine nicht freigegebene Sitzung antwortet 409 `session must be cleaned before delete (state=…)`. Im Audit-Ledger als `sessions.run.deleted` in der Transaktion des Löschens aufgezeichnet. Lässt sich das eigene Zuhause, in dem das Werkzeug der Sitzung seine Dateien ablegte, nicht entfernen oder liegt es unter keinem Ordner, von dem der Server belegen kann, dass er es enthält, wird die Sitzung trotzdem gelöscht: Das Zuhause bleibt, wie es ist, die Antwort enthält `home_left` `{path, reason}`, und der Audit-Eintrag nennt es (`home_left`, `home_left_reason`) |
 | `POST` | `/forwarded-variables/mask` | Body `{names, dry_run}`. Benötigt Mandantenverwaltung. Maskiert die aktuellen Werte der genannten Variablen der Serverumgebung in den Werkzeugdateien der Zuhause, in denen die Sitzung einer anderen Person laufen kann. 200 `{masked, files, touched, unproven}`; ein Name, der nicht in der Umgebung steht, ein Wert unter 8 Zeichen oder ein absoluter Pfad antwortet 400 |
@@ -103,10 +105,75 @@ Workflow-Tasks können `workflow` enthalten: `run_id`, `name`, `duration_ms`, `a
 
 Live-Workflow-Snapshots stammen aus der Ausgabe `system/task_progress` von Claude Code, die sich den Attach-Stream teilt. Die abgeschlossene `workflows/<runId>.json` des Tools füllt die abschließende Zusammenfassung unter den Home-, Link- und Größenregeln des Transkripts. Lesevorgänge der Zusammenfassung sind auf 8 MiB je Datei und 64 MiB je Anfrage begrenzt; größere native Logs oder Ergebnisse machen die Zusammenfassung unlesbar, bewahren aber den verfügbaren Live-Fortschritt. Unlesbare Zusammenfassungen und Lücken im begrenzten Live-Puffer tragen zu `unreadable` bei.
 
+### Eine Nachricht an eine gestoppte Sitzung
+
+`POST /runs/{ref}/input` startet eine Sitzung im Zustand `stopped` wieder und gibt ihr dann die
+Nachricht. Es ist der Start von `POST /runs/{ref}/resume`: dieselbe Sitzung, dieselbe Konversation,
+dasselbe Profil und derselbe Ordner, mit denselben Prüfungen. Die Antwort ist 202
+`{accepted:true, woke:true}`.
+
+Wenn der Start eine Genehmigung braucht, wartet die Nachricht in der Warteschlange der Sitzung. Die
+Antwort ist 202 `{accepted:false, waking:true, stashed:true, resume_approval_ref, approval_url}`, und
+`Location` nennt die Genehmigung. Sobald sie erteilt ist, startet die Sitzung und erhält die Nachricht.
+Wird sie abgelehnt, bleibt die Sitzung gestoppt und die Nachricht in der Warteschlange. Eine
+Warteschlange mit 50 Nachrichten nimmt keine weitere an: Die Antwort ist 409.
+
+Eine Nachricht startet keine Sitzung im Zustand `failed` (verwenden Sie `POST /runs/{ref}/resume`),
+keine Remote-Control-Sitzung und keine Sitzung, die an ihrer Kostenobergrenze gestoppt hat. Die Antwort
+ist 409. Auch eine Nachricht mit `work_lease_fence` startet keine Sitzung.
+
+`hibernated` ist `true` bei einer Sitzung, die der Server gestoppt hat, um Speicher freizugeben. Kann
+das Tool einer solchen Sitzung seine Konversation nicht fortsetzen, startet der Server das Tool ohne
+sie. Der frühere Verlauf bleibt sichtbar, und ein `olivares_notice`-Frame (`resume_fallback_fresh`)
+weist darauf hin.
+
+### Modell, Aufwand oder Konto ändern
+
+`POST /runs/{ref}/switch` ändert eine Sitzung, die läuft oder im Zustand `stopped` oder `failed` ist.
+Jeder andere Zustand antwortet 409. Senden Sie nur, was sich ändert: `model`, `effort`,
+`provider_profile_ref` oder mehrere davon. Der Rest bleibt, wie er ist; nur ein Konto mit einem
+Standardmodell bringt dieses Modell mit. Nur die Person, die die Sitzung gestartet hat, kann sie
+ändern. `mode_applied` in der Antwort sagt, wie die Änderung erfolgt:
+
+| `mode_applied` | Wann | Was geschieht |
+|---|---|---|
+| `live_hot` | Die Sitzung läuft, und ihr Tool übernimmt die Änderung: das Modell bei Claude Code, Cursor CLI und Qwen Code, das Modell und den Aufwand bei Antigravity, Codex, OpenCode und GLM Agent | Die Änderung gilt ab der nächsten Nachricht. Nichts wird neu gestartet |
+| `in_place_relaunch` | Ein anderes Claude-Code-Konto; eine Änderung, die das laufende Tool nicht übernimmt, etwa der Aufwand bei Claude Code; ein anderes Modell oder ein anderer Aufwand bei einer Sitzung, die nicht läuft | Das Tool startet mit derselben Konversation neu, in derselben Sitzung und im selben Ordner. Solange die Sitzung an einem Turn arbeitet oder auf eine Genehmigung wartet, ist die Antwort 409, und nichts ändert sich |
+| `handoff_created` | Ein anderes Tool oder ein anderes Konto eines anderen Tools als Claude Code, sobald die Sitzung eine Konversation hat | Eine neue Sitzung startet aus `summary`, wie bei `POST /runs/{ref}/handoff`, und `handoff` in der Antwort beschreibt sie. Eine laufende Sitzung wird zuerst gestoppt. Nur aus einer Claude-Code-, Codex- oder OpenCode-Sitzung: Bei einem anderen Tool ist die Antwort 422 |
+
+Mit `dry_run: true` ändert sich nichts. Die Antwort ist 200 mit `mode_applied` und `allowed`; ist
+`allowed` `false`, nennen `refusal_code` und `refusal_reason` den Grund.
+
+Wenn ein Neustart eine Genehmigung braucht, ist die Antwort 202, und `Location` nennt die Genehmigung.
+Die Sitzung ist gestoppt, solange sie wartet. Sobald die Genehmigung erteilt ist, startet die Sitzung
+mit der Änderung; wird sie abgelehnt, behält die Sitzung ihre früheren Einstellungen und bleibt
+gestoppt. Eine `live_hot`-Änderung, die eine Genehmigung braucht, antwortet 409 `approval_required` und
+ändert nichts: Senden Sie sie nach der Genehmigung erneut.
+
+Bestätigt das laufende Tool ein neues Modell oder einen neuen Aufwand nicht rechtzeitig, ist die Antwort
+504. Was das Tool dann verwendet, ist unbekannt, und das Audit-Ledger zeichnet das Ergebnis als unbekannt
+auf.
+
+Es gelten die Prüfungen eines Resume, und die Engine führt sie aus, bevor sie das Tool stoppt. Auch
+diese Änderungen werden abgelehnt:
+
+- 409 bei einem anderen Konto oder Tool, wenn der Sitzung Vault-Secrets, ein Repository-Credential, ein
+  verwaltetes Credential oder ein Package-Registry-Token gegeben wurden.
+- 409 `template_pins_model` oder `template_pins_effort`, wenn die Vorlage der Sitzung diesen Wert
+  festlegt.
+- 409 `work_bound_relaunch_unsupported`, wenn die Sitzung zu einer Arbeitsaufgabe gehört und ihr Tool
+  neu starten müsste.
+- 403 `data_class_exceeded`, wenn das Konto die Datenklasse des Ordners nicht zulässt.
+
+Jede Änderung wird im Audit-Ledger als `sessions.run.switched` aufgezeichnet, mit altem und neuem
+Konto, Modell und Aufwand.
+
 ### Eine Sitzung verschieben und per Handoff übergeben
 
-Eine Sitzung läuft auf zwei Wegen in einem anderen Konto weiter, und die Konsole sowie
-`olivares session move` / `olivares session handoff` bieten beide an. Ein Move trägt die gespeicherte
+Eine Sitzung läuft auf drei Wegen in einem anderen Konto weiter. Die oben beschriebene Änderung
+(`POST /runs/{ref}/switch`) erledigt es in einem Aufruf; die Konsole bietet sie im Nachrichtenfeld
+an. Die beiden anderen Wege bieten die Konsole sowie `olivares session move` /
+`olivares session handoff` an. Ein Move trägt die gespeicherte
 Konversation einer Claude-Code-Sitzung in ein anderes Profil desselben Tools; nur Claude-Code-Sitzungen können
 daher verschoben werden. Ein Handoff startet eine neue Sitzung aus der Konversation einer Claude-Code-,
 Codex- oder OpenCode-Sitzung.

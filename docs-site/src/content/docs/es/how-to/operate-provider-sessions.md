@@ -124,6 +124,79 @@ cambiar a otro inicio de sesión. Un turno de Grok interrumpido usa cancelación
 sin acuse de recibo; espera al resultado correlacionado del turno antes de
 considerarlo terminado.
 
+## Cambia el modelo, el esfuerzo o la cuenta
+
+Puedes cambiarlos en una sesión abierta. En el cuadro de mensaje, abre el botón que
+muestra el modelo. Elige otra **Cuenta**, otro modelo u otro **Esfuerzo**. La consola
+dice entonces qué hace el cambio:
+
+- **Desde el próximo mensaje. No se reinicia nada.**
+- **La herramienta se reinicia y sigue con la misma conversación.** Espera a que
+  termine el turno en curso: durante un turno, la consola rechaza este cambio.
+- **Una sesión nueva sigue a partir de un resumen que lees antes.** Es el caso de otra
+  herramienta, y de otra cuenta de una herramienta distinta de Claude Code.
+
+Elige **Cambiar esta sesión**, o **Leer el resumen…** cuando el cambio necesita una
+sesión nueva. En los dos primeros casos la sesión conserva su nombre, su carpeta y su
+historial. En el tercero, la sesión nueva queda vinculada a esta.
+
+Cuando alguien tiene que aprobar antes el cambio, el botón es **Pedir aprobación**. Una
+vez aprobado, una sesión cuya herramienta tiene que reiniciarse sigue sola con el cambio.
+Si el cambio no necesita reinicio, elígelo otra vez.
+
+Solo la persona que inició la sesión puede cambiarla. La consola rechaza un cambio en
+estos casos:
+
+- La sesión recibió secretos. Se queda en su cuenta.
+- La plantilla de la sesión fija el modelo o el esfuerzo.
+- La sesión pertenece a una tarea y el cambio reiniciaría su herramienta.
+- La otra cuenta ha llegado a su límite.
+- El cambio necesita una sesión nueva y esta no es de Claude Code, Codex ni OpenCode.
+
+Desde la línea de comandos, `move` continúa una sesión detenida de Claude Code en otra
+cuenta con la misma conversación. `olivares provider account ls` muestra los nombres de
+las cuentas.
+
+```sh
+docker compose exec olivares olivares session stop first-hour
+docker compose exec olivares olivares session move first-hour --account work-2 --resume
+```
+
+`handoff` inicia una sesión nueva a partir de un resumen, también en otra herramienta:
+
+```sh
+docker compose exec olivares olivares session handoff first-hour --account codex-main
+```
+
+Ningún comando cambia el modelo ni el esfuerzo de una sesión que ya existe. Usa la
+consola, o la [API de runtime de sesión](/es/reference/session-runtime-api/).
+
+## Escribe a una sesión dormida
+
+El servidor puede detener una sesión terminada para liberar memoria. La consola la
+muestra como **Dormida**. Escribe tu mensaje y envíalo: la sesión vuelve a arrancar con
+la misma conversación y carpeta, y recibe el mensaje. **Despertar** la arranca sin
+mensaje. Si el arranque necesita una aprobación, tu mensaje espera en la cola y se envía
+cuando se aprueba la solicitud.
+
+Una sesión que detuviste tú no arranca desde el cuadro de mensaje: elige antes
+**Reanudar**. Desde la línea de comandos, ejecuta `olivares session resume` antes de
+`olivares session send` en los dos casos. Un administrador configura la parada automática
+en **Ajustes → Memoria de sesiones**.
+
+## Sigue a un agente de una sesión
+
+Una herramienta puede lanzar sus propios agentes. El panel lateral de la sesión los
+muestra en **Agentes**. Elige uno para abrir su página: muestra lo que hace el agente en
+cada momento, con su estado y su tiempo. **Volver a la sesión** regresa a la
+conversación. La página de un agente no tiene cuadro de mensaje.
+
+Claude Code y Antigravity guardan una conversación por cada agente. Con Codex, la página
+muestra solo el estado y el resultado del agente. Solo la persona que inició la sesión
+puede leer la conversación de un agente. Desde la línea de comandos,
+`olivares session show first-hour --activity` muestra los agentes y su estado, sin su
+conversación.
+
 ## Recibe un aviso cuando una sesión te necesite, con la pestaña cerrada
 
 En **Ajustes**, **Notificaciones de sesiones**, elige **Avisarme**. Mientras una

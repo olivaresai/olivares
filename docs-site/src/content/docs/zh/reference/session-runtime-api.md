@@ -36,8 +36,8 @@ Claude Code hook 路径仍为 `olivares claude-hook`（PreToolUse PEP）。那�
 | 权限 | 路由 |
 |---|---|
 | `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}`、`GET /email` |
-| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
+| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/activity/agents/{agent}/stream`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`POST /runs/{ref}/switch`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`、`DELETE /runs/{ref}` |
 
@@ -57,7 +57,7 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `GET` | `/runs/{ref}` | 一次运行。`state` 为派生值。`exit_code` 为观察值。没有捏造的成功字段。会话归档期间包含 `archived_at`（RFC 3339，UTC） |
 | `GET` | `/runs/{ref}/events` | 生命周期证据行 |
 | `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` 帧；环形缓冲区因游标以下内容被驱逐时返回 `lag`；`end` 或非活动的 `notice`。对于在启动时被赋予保险库机密、仓库凭证、托管凭证或包注册表令牌的运行，其后恢复的 Grok、OpenCode 或 Antigravity 会话不会流式返回其工具在 resume 时重放的对话，并会通过一个 `olivares_notice` 帧（`history_withheld`）说明此情况。使用 `history=1` 时，若会话的启动占用了工具的主目录，引擎无法读取已存储的对话，会重新读取，最多六次；每次等待都会在历史记录之前通过一个 `history_wait` 事件（以秒为单位的 `retry_after` 和 `try`）告知 |
-| `POST` | `/runs/{ref}/input` | stdin。stream-json 使用 `line`/`message`。Codex/Grok 使用 `text`。返回 202 `{accepted:true}` |
+| `POST` | `/runs/{ref}/input` | stdin。stream-json 使用 `line`/`message`。Codex/Grok 使用 `text`。返回 202 `{accepted:true}`。处于 `stopped` 的会话会先重新启动（`woke:true`）；如果启动需要批准，消息会留在其队列中，直到获得批准。参见“发给已停止会话的消息” |
 | `POST` | `/runs/{ref}/stop` | 对进程组先发 SIGTERM，再发 SIGKILL。行上记录观察到的退出状态 |
 | `POST` | `/runs/{ref}/resume` | 新的进程世代。确切的已存储对话。不会静默回退为新对话 |
 | `POST` | `/runs/{ref}/interrupt` | 取消活动回合。进程保留 |
@@ -79,8 +79,10 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `POST` | `/runs/{ref}/move` | 请求体 `{provider_profile_ref}`。将已停止或失败的 Claude Code 会话重新绑定到同一工具的另一个配置文件，并携带其对话。不启动任何内容。返回 200 及运行对象 |
 | `GET` | `/runs/{ref}/handoff` | 交接将从其开始的摘要：`summary`、`source_driver`、`turns`、`transcript_bytes`。只读，记录在审计账本中。运行中的会话按其当前状态读取；尚未启动的会话回答 409 |
 | `POST` | `/runs/{ref}/handoff` | 请求体 `{provider_profile_ref, summary?, name?}`。在该配置文件中启动一个与本会话相关联的新会话。返回 201 及运行对象，外加 `summary_state`（当其不为 `delivered` 时还包括 `first_turn`）；启动等待批准时返回 202 |
+| `POST` | `/runs/{ref}/switch` | 请求体 `{model?, effort?, provider_profile_ref?, summary?, name?, work_lease_fence?, dry_run?}`，前三项至少要有一项。更改会话的模型、推理强度或账户。返回 200 `{mode_applied, allowed}`，并带有 `run` 或 `handoff`；更改等待批准时返回 202。参见“更改模型、推理强度或账户” |
 | `GET` | `/runs/{ref}/activity` | Claude Code 或 Codex 会话的工具正在做什么，每次请求时从其自身的原生记录中读取：`agents`、`tasks`（命令与后台工作）、`files`（路径、`added`、`removed`、`created`）、`todos`、`skills`、`mcp_servers`、`model`、`context_tokens`、工具报告时才有的可空 `context_window`，以及 `context_percent`（Claude Code 的百分比，未知时为 null）、`compactions`，以及 `transcript`（`read`；工具写入之前为 `pending`；本应存在却缺失时为 `missing`）。智能体与任务的状态为 `running`、`completed`、`failed`、`stopped` 或 `scheduled`。Codex 使用其 rollout 文件，而不会启动另一个 app-server；context tokens 描述的是最近一次请求，而非累计用量。只读；对每个读取者与会话，每 15 分钟在审计账本中记录一次。不受支持的工具回答 422；被赋予保险库机密、仓库凭证或托管凭证的会话回答 409；使用过包注册表令牌的会话在停止时，或在某次使用了此类令牌的启动之后的 resume 之后运行时，同样回答 409 |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | 一个 Claude Code 子智能体的对话记录，以纯文本轮次形式呈现（`role`、`text`）。只读，记录在审计账本中。未知智能体回答 404。Codex 在根 Activity 回答中报告子级状态；不提供子级对话记录的读取 |
+| `GET` | `/runs/{ref}/activity/agents/{agent}/stream?after={n}` | SSE：在工具写入的同时发送一个子智能体的对话记录，适用于 Claude Code 与 Antigravity。首先是 `meta`（`run_ref`、`agent_id`、`driver`、`transcript_supported`）。随后是 `line` 事件（`index`、`next`、`line`）；当智能体的模型、上下文、技能或 MCP 服务器变化时发送 `context`。智能体或其会话结束时发送 `end`（`next`、`state`，没有对话记录时还有 `reason`）。`after` 是要发送的第一条记录，默认为 0：连接中断后，请发送最后一个 `next`。对于其他工具，`transcript_supported` 为 `false`，流随即结束。只有启动该会话的人可以读取（其他人得到 404）。记录在审计账本中。409 回答与 `GET /runs/{ref}/activity` 相同 |
 | `GET` | `/runs/{ref}/messages` | Claude Code 或 Codex 会话的消息，每次请求时从工具自身的转录记录中读取，分页返回：`items`（`id`、`role`（`user` 或 `assistant`）、`at`、`first_line`）、`total`、`next`、`transcript`（`read`、`pending`、`missing`）。默认仅包括人员发送的内容；`role=all` 会加入工具的回答。`q` 保留任一位置包含该短语的消息（不区分大小写，最多 256 字节）；`at`（RFC 3339）保留该时间或之后的消息，因此第一项即为锚点；`order` 为 `asc`（默认）或 `desc`，`limit` 最多 200，`cursor` 为分页续接所用的 id（即 `next`）；items 始终按从旧到新排列。`id` 读取一条完整消息（`text`，以及 `later_same`，即之后有多少条同一发送者的消息与其首行重复；此时不应用任何过滤器，`total` 为会话的消息总数）。`text=1` 为页面的每个条目加上 `text`（与按 `id` 读取一样，每条消息上限 64 KiB），且不含 `later_same`；在该上限处被截断的文本以 ` [...]` 结尾，其条目带有 `clipped: true`（按 `id` 读取时同样如此）；这样的页面最多包含 50 条消息；要复制整段对话，请沿 `next` 继续读取。消息的 `id` 是其在会话消息中的位置，不会随转录记录增长而改变。只读；对每个读取者、会话与 15 分钟窗口，在审计账本中记录一次，记为 `sessions.run.messages`；带 `text=1` 的读取记为 `sessions.run.messages.text`。不受支持的工具回答 422；被赋予保险库机密、仓库凭证或托管凭证的会话回答 409；未知的 `id` 回答 404；无效参数回答 400 |
 | `DELETE` | `/runs/{ref}` | 需要 `sessions:run:admin`。删除已释放会话的记录。未释放的会话回答 409 `session must be cleaned before delete (state=…)`。在删除所在的事务中，于审计账本记录为 `sessions.run.deleted`。当会话工具存放文件的专属主目录无法删除，或不在服务器能证明包含它的任何文件夹之下时，会话照样被删除：主目录保持原样，回答带有 `home_left` `{path, reason}`，审计记录会写明（`home_left`、`home_left_reason`） |
 | `POST` | `/forwarded-variables/mask` | 请求体 `{names, dry_run}`。需要租户管理权限。在他人会话可以运行的主目录的工具文件中，屏蔽服务器环境中所列变量的当前值。200 `{masked, files, touched, unproven}`；环境中没有的名称、短于 8 个字符的值或绝对路径回答 400 |
@@ -112,10 +114,57 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 断开 attach 后的重连，是对**同一**活动进程的 `GET …/attach?from={last+1}`。进程丢失后，attach 会告知会话不活动。
 Resume 启动新的世代。Reconnect 不会凭空产生替代进程（SDD R04）。
 
+### 发给已停止会话的消息
+
+`POST /runs/{ref}/input` 会先重新启动处于 `stopped` 的会话，再把消息交给它。这与 `POST /runs/{ref}/resume` 的启动相同：
+同一会话、同一对话、同一配置文件和同一文件夹，检查也相同。回答为 202 `{accepted:true, woke:true}`。
+
+如果启动需要批准，消息会在会话的队列中等待。回答为 202
+`{accepted:false, waking:true, stashed:true, resume_approval_ref, approval_url}`，`Location` 指明该批准。
+获得批准后，会话启动并收到消息。如果被拒绝，会话保持停止，消息留在队列中。已有 50 条消息的队列不再接受新消息：回答为 409。
+
+消息不会启动处于 `failed` 的会话（请使用 `POST /runs/{ref}/resume`）、远程控制会话，也不会启动因达到费用上限而停止的会话。
+回答为 409。带有 `work_lease_fence` 的消息同样不会启动会话。
+
+对于服务器为释放内存而停止的会话，`hibernated` 为 `true`。如果此类会话的工具无法恢复其对话，服务器会在没有该对话的情况下启动工具。
+之前的历史仍然可见，并由一个 `olivares_notice` 帧（`resume_fallback_fresh`）加以说明。
+
+### 更改模型、推理强度或账户
+
+`POST /runs/{ref}/switch` 可更改运行中、`stopped` 或 `failed` 的会话。其他状态回答 409。只发送要更改的内容：`model`、`effort`、
+`provider_profile_ref`，或其中几项。其余保持不变；但如果新账户设有默认模型，则会使用该模型。只有启动该会话的人可以更改它。
+回答中的 `mode_applied` 说明更改方式：
+
+| `mode_applied` | 何时 | 会发生什么 |
+|---|---|---|
+| `live_hot` | 会话正在运行，且其工具接受该更改：Claude Code、Cursor CLI 和 Qwen Code 的模型；Antigravity、Codex、OpenCode 和 GLM Agent 的模型与推理强度 | 更改从下一条消息起生效，无需重启 |
+| `in_place_relaunch` | 另一个 Claude Code 账户；运行中的工具不接受的更改，例如 Claude Code 的推理强度；未在运行的会话更改模型或推理强度 | 工具在同一会话和同一文件夹中，以同一对话重新启动。会话正在执行回合或等待批准时，回答为 409，且不更改任何内容 |
+| `handoff_created` | 另一个工具；或者会话已有对话时，Claude Code 以外的工具的另一个账户 | 与 `POST /runs/{ref}/handoff` 一样，新会话从 `summary` 开始，回答中的 `handoff` 描述该会话。运行中的会话会先被停止。仅适用于 Claude Code、Codex 或 OpenCode 的会话：其他工具的会话，回答为 422 |
+
+使用 `dry_run: true` 时不会更改任何内容。回答为 200，带有 `mode_applied` 和 `allowed`；当 `allowed` 为 `false` 时，
+`refusal_code` 和 `refusal_reason` 说明原因。
+
+如果重新启动需要批准，回答为 202，`Location` 指明该批准。等待期间会话处于停止状态。获得批准后，会话以更改后的设置启动；
+如果被拒绝，会话保留之前的设置并保持停止。需要批准的 `live_hot` 更改回答 409 `approval_required`，且不更改任何内容：
+获得批准后请再次发送。
+
+如果运行中的工具未及时确认新模型或新的推理强度，回答为 504。此时无法得知该工具正在使用哪一个，
+审计账本会将结果记录为未知。
+
+恢复会话时的检查同样适用，引擎会在停止工具之前完成这些检查。以下更改也会被拒绝：
+
+- 409：更换为另一个账户或工具，而该会话被赋予过保险库机密、仓库凭证、托管凭证或包注册表令牌。
+- 409 `template_pins_model` 或 `template_pins_effort`：会话的模板规定了该值。
+- 409 `work_bound_relaunch_unsupported`：会话属于某个工作项，而更改需要重新启动其工具。
+- 403 `data_class_exceeded`：该账户不允许该文件夹的数据类别。
+
+每次更改都会以 `sessions.run.switched` 记录在审计账本中，包含更改前后的账户、模型和推理强度。
+
 ### 移动会话与交接
 
-会话可以通过两种方式在另一个账户中继续，控制台以及 `olivares session move` / `olivares session handoff`
-两种方式都提供。「移动」会把 Claude Code 会话的已存储对话带到同一工具的另一个配置文件，因此只有 Claude Code
+会话可以通过三种方式在另一个账户中继续。上文所述的更改（`POST /runs/{ref}/switch`）只需一次调用，
+控制台在消息框中提供。另外两种方式由控制台以及 `olivares session move` / `olivares session handoff` 提供。
+「移动」会把 Claude Code 会话的已存储对话带到同一工具的另一个配置文件，因此只有 Claude Code
 会话可以被移动。「交接」则基于 Claude Code、Codex 或 OpenCode 会话的对话，启动一个新会话。
 
 当工具以限额结束最后一个回合时，运行会携带 `limit`：`{kind, resets_at, account_ref}`。`kind` 为 `usage`
