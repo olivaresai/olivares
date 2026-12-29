@@ -140,8 +140,28 @@ restorecon -RF /srv/w-plain /srv/w-git /srv/w-skills""")
         st["folders"][name] = A("POST", "/v1/m/sessions/workspaces", {"root_path": "/srv/" + name, "name": name})[1]
 
 
+# A plan asks the tool's publisher for its current release, so this step depends on the network outside the guest. A
+# hosted runner's resolver sometimes answers api.github.com with a loopback address, and a resolver keeps an answer for
+# about a minute: longer than the engine's own retries. So a `transport` refusal is asked again after that time. Any
+# other refusal, and the last one, fails the walk as it came.
+PUBLISHER_TRIES, PUBLISHER_PAUSE = 4, 75
+
+
+def tool_plan(driver):
+    for tries_left in reversed(range(PUBLISHER_TRIES)):
+        code, plan = A("POST", "/v1/m/agenttools/plans", {"driver": driver, "version": "stable"}, ok=None)
+        if code in (200, 201, 202):
+            return plan
+        said = f"POST /v1/m/agenttools/plans -> {code} {str(plan)[:600]}"
+        error = plan.get("error") if isinstance(plan, dict) else None
+        if not tries_left or code != 502 or not isinstance(error, dict) or error.get("code") != "transport":
+            raise Failed(said)
+        print(f"{said}; asked again in {PUBLISHER_PAUSE} s", flush=True)
+        time.sleep(PUBLISHER_PAUSE)
+
+
 def install_tool(driver):
-    _, plan = A("POST", "/v1/m/agenttools/plans", {"driver": driver, "version": "stable"})
+    plan = tool_plan(driver)
     _, job = A("POST", "/v1/m/agenttools/installs", {"plan_digest": plan["digest"], "request_id": str(uuid.uuid4())})
     jid = job.get("id") or job.get("job_id")
     j = {}
@@ -447,20 +467,43 @@ def step_documents():
         ])
 
     def build_pptx():
-        return base64.b64decode(
-            subprocess.check_output(
-                [
-                    "/usr/lib/olivares/markitdown/bin/python3",
-                    "-B", "-I",
-                    "-c",
-                    "import base64, io; from pptx import Presentation; "
-                    "p = Presentation(); s = p.slides.add_slide(p.slide_layouts[0]); "
-                    "s.shapes.title.text = 'Gate Slide 42'; b = io.BytesIO(); p.save(b); "
-                    "print(base64.b64encode(b.getvalue()).decode('ascii'))",
-                ],
-                text=True,
-            ).strip()
-        )
+        return build_zip([
+            ("[Content_Types].xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+             '<Default Extension="xml" ContentType="application/xml"/>'
+             '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+             '<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+             '</Types>'),
+            ("_rels/.rels",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'
+             '</Relationships>'),
+            ("ppt/presentation.xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+             '<p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>'
+             '<p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>'
+             '</p:presentation>'),
+            ("ppt/_rels/presentation.xml.rels",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>'
+             '</Relationships>'),
+            ("ppt/slides/slide1.xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+             'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+             '<p:cSld><p:spTree>'
+             '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'
+             '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>'
+             '<p:spPr><a:xfrm><a:off x="457200" y="274638"/><a:ext cx="8229600" cy="1143000"/></a:xfrm></p:spPr>'
+             '<p:txBody><a:bodyPr/><a:p><a:r><a:t>Gate Slide 42</a:t></a:r></a:p></p:txBody></p:sp>'
+             '</p:spTree></p:cSld></p:sld>'),
+        ])
 
     def build_epub():
         buf = io.BytesIO()
@@ -497,19 +540,13 @@ def step_documents():
     )
     gif_bytes = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
     webp_bytes = base64.b64decode("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
-    # Generate a valid 1x1 JPEG via Pillow in the packaged converter so every image codec is exercised cleanly.
+    # A 2x2 JPEG that Pillow wrote once. This walk never starts the packaged Python itself: outside the engine's limits
+    # the converter asks for more, its own AppArmor profile refuses that, and the gate would count those denials.
     jpg_bytes = base64.b64decode(
-        subprocess.check_output(
-            [
-                "/usr/lib/olivares/markitdown/bin/python3",
-                "-B", "-I",
-                "-c",
-                "import base64, io; from PIL import Image; b=io.BytesIO(); "
-                "Image.new('RGB', (2, 2), (10, 20, 30)).save(b, format='JPEG'); "
-                "print(base64.b64encode(b.getvalue()).decode('ascii'))",
-            ],
-            text=True,
-        ).strip()
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5"
+        "PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAC"
+        "AAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAA//EABQR"
+        "AQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AIiAYT//2Q=="
     )
 
     # Every format accepted by core/runtime/documents.Supports (16 extensions).

@@ -6,6 +6,15 @@
 # Hermetic DIST-24-05 battery.  It exercises the six decisions with fixtures;
 # Docker userlands, the public release network path and hosted macOS stay CI-only.
 set -euo pipefail
+# This script runs git beside a temporary directory: it isolates from the ambient git environment first
+# (scripts/lib/git-env.sh; lint:git-env).
+_olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
+# shellcheck source=/dev/null
+. "$_olivares_git_env" || {
+	echo "FATAL: cannot source $_olivares_git_env (git-env isolation)" >&2
+	exit 2
+}
+unset _olivares_git_env
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 lib="$root/scripts/installer-matrix-lib.sh"

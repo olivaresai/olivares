@@ -384,20 +384,9 @@ func (a *Authenticator) principalFromTokenRow(ctx context.Context, as store.Auth
 		t.SessionFence != 0 {
 		return Principal{}, false, nil
 	}
-	grants := map[model.TenantID]string{}
-	if !t.IsSuperadmin {
-		role, ok, err := currentTokenRole(ctx, as, t)
-		if err != nil {
-			return Principal{}, false, err
-		}
-		if !ok {
-			return Principal{}, false, nil
-		}
-		grants[t.BoundTenantID] = role
-	}
-	p, err := withTokenStanding(ctx, as, newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, grants, nil), t)
+	p, err := withTokenStanding(ctx, as, newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, nil, nil), t)
 	if errors.Is(err, ErrUnauthenticated) {
-		return Principal{}, false, nil // suspended where it is bound: it authenticates to nothing
+		return Principal{}, false, nil // its person has nothing where it is bound: it authenticates to nothing
 	}
 	if err != nil {
 		return Principal{}, false, err
@@ -409,6 +398,7 @@ func (a *Authenticator) principalFromTokenRow(ctx context.Context, as store.Auth
 		p.audiences = strings.Split(t.Audience, "\n")
 	}
 	p.actAs = t.ActAsUserID
+	p.stepUpOwed = t.StepUpOwed
 	// Agent-OBO parity: the live path binds the token to its agent identity, and
 	// agent-scoped policy only matches through Principal.AgentIdentity — a simulated
 	// principal without it answers reverse queries differently than enforcement acts.

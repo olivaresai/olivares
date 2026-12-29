@@ -4,9 +4,74 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The body of a generated API operation weighs little in Pagefind, so a search shows the guides first.
+// The script lets a reader open a screenshot at its full size and scroll a wide table from the keyboard.
 import Default from '@astrojs/starlight/components/MarkdownContent.astro'
 import { isApiOperation } from '../site-locales.mjs'
 const low = isApiOperation(Astro.url.pathname)
 ---
 
 {low ? <div data-pagefind-weight="0.1"><Default><slot /></Default></div> : <Default><slot /></Default>}
+
+<script>
+	// language-data-begin: the words of the two controls and of a wide table, in each locale
+	const WORDS: Record<string, { enlarge: string; close: string; table: string }> = {
+		en: { enlarge: 'Enlarge', close: 'Close', table: 'Table' },
+		es: { enlarge: 'Ampliar', close: 'Cerrar', table: 'Tabla' },
+		zh: { enlarge: '放大', close: '关闭', table: '表格' },
+		ru: { enlarge: 'Увеличить', close: 'Закрыть', table: 'Таблица' },
+		ja: { enlarge: '拡大', close: '閉じる', table: '表' },
+		de: { enlarge: 'Vergrößern', close: 'Schließen', table: 'Tabelle' },
+		fr: { enlarge: 'Agrandir', close: 'Fermer', table: 'Tableau' },
+	}
+	// language-data-end
+	const words = WORDS[document.documentElement.lang.slice(0, 2)] ?? WORDS.en!
+
+	let dialog: HTMLDialogElement | undefined
+	function open(image: HTMLImageElement) {
+		if (!dialog) {
+			dialog = document.createElement('dialog')
+			dialog.className = 'olv-lightbox'
+			const close = document.createElement('button')
+			close.type = 'button'
+			close.textContent = words.close
+			dialog.append(close)
+			// A click anywhere closes it, as Escape does.
+			dialog.addEventListener('click', () => dialog!.close())
+			document.body.append(dialog)
+		}
+		const full = document.createElement('img')
+		full.src = image.currentSrc || image.src
+		full.alt = image.alt
+		full.width = image.width
+		full.height = image.height
+		dialog.querySelector('img')?.remove()
+		dialog.append(full)
+		dialog.setAttribute('aria-label', image.alt)
+		dialog.showModal()
+	}
+	for (const image of document.querySelectorAll<HTMLImageElement>('.olv-shot > img')) {
+		const button = document.createElement('button')
+		button.type = 'button'
+		// The button hides with the image of the other theme.
+		button.className = `olv-zoom ${image.className}`
+		button.setAttribute('aria-label', `${words.enlarge}: ${image.alt}`)
+		image.replaceWith(button)
+		image.className = ''
+		button.append(image)
+		button.addEventListener('click', () => open(image))
+	}
+
+	// A table that is wider than its frame takes the focus, so the arrow keys scroll it.
+	const frames = new ResizeObserver((entries) => {
+		for (const { target } of entries) {
+			if (target.scrollWidth > target.clientWidth) {
+				target.setAttribute('tabindex', '0')
+				target.setAttribute('role', 'region')
+				target.setAttribute('aria-label', words.table)
+			} else {
+				for (const name of ['tabindex', 'role', 'aria-label']) target.removeAttribute(name)
+			}
+		}
+	})
+	for (const frame of document.querySelectorAll('.olv-table')) frames.observe(frame)
+</script>

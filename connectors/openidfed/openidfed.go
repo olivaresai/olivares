@@ -28,18 +28,23 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Name is the connector's globally unique identifier.
@@ -307,17 +312,59 @@ func copySet(in map[string]bool) map[string]bool {
 // verbatim (no base-joining that could append a stray trailing slash).
 type httpFetcher struct{ doer httpx.Doer }
 
+// client uses h.doer, or statementClient without one.
+func (h httpFetcher) client() *httpx.Client {
+	if h.doer == nil {
+		return httpx.New("", statementClient, nil, nil)
+	}
+	return httpx.New("", h.doer, nil, nil)
+}
+
 // FetchConfig GETs {entity}/.well-known/openid-federation.
 func (h httpFetcher) FetchConfig(ctx context.Context, entityID string) (string, error) {
-	client := httpx.New("", h.doer, nil, nil)
-	return getBody(ctx, client, strings.TrimRight(entityID, "/")+wellKnownPath, nil)
+	return getBody(ctx, h.client(), strings.TrimRight(entityID, "/")+wellKnownPath, nil)
 }
 
 // FetchStatement GETs the superior's federation_fetch_endpoint with sub (and iss).
 func (h httpFetcher) FetchStatement(ctx context.Context, fetchEndpoint, iss, sub string) (string, error) {
-	client := httpx.New("", h.doer, nil, nil)
 	q := map[string][]string{"sub": {sub}, "iss": {iss}}
-	return getBody(ctx, client, fetchEndpoint, q)
+	return getBody(ctx, h.client(), fetchEndpoint, q)
+}
+
+// statementClient asks refusedPeer as it connects: an entity names its superiors, and a
+// superior its own endpoint, so these addresses come from other organizations. httpx adds
+// its rule for redirects and its limit for a stalled call.
+var statementClient = &http.Client{Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{
+	Proxy: http.ProxyFromEnvironment,
+	DialContext: (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		if refusedPeer(net.ParseIP(host)) {
+			return errPeerRefused
+		}
+		return nil
+	}}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+}))}
+
+var errPeerRefused = errors.New("openidfed: refusing to fetch a statement from this address")
+
+// refusedPeer reports whether no statement is fetched from ip: no address, link-local,
+// unspecified, multicast or a cloud's metadata service, also as the IPv4 address inside an
+// IPv6 one. Loopback and a private address are allowed: a federation can run inside one network.
+func refusedPeer(ip net.IP) bool {
+	if ip.IsLoopback() {
+		return false
+	}
+	ip = netbind.InnerIPv4(ip)
+	return ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() ||
+		netbind.MetadataAddress(ip)
 }
 
 // ---------------------------------------------------------------------------

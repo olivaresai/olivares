@@ -166,7 +166,7 @@ olivares provider bind prv_01J8ABCDEF --profile ppf_01J8ZZZZZZ
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -203,8 +203,7 @@ olivares agent session attach run-123
 これには `sessions:profile:write` 権限が必要です。この権限がなければプロファイルを
 明示的に選択してください。プロファイルの解決時と起動時の拒否は引き続き適用されます。
 
-コンソールでは同じ道筋が **オンボーディング → エージェントと最初のセッション**、または
-**セッション → 新しいセッション** です。
+コンソールでは **セッション → 新規セッション** から開始します。
 
 ## 交換と失効
 
@@ -257,7 +256,7 @@ sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephem
 
 ## 関連
 
-- [プロバイダーとツール](/reference/providers-and-tools/)
+- [プロバイダーとツール](/ja/reference/providers-and-tools/)
 - [プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)
 - [最初の 1 時間](/ja/how-to/first-hour/)
 - [CLI リファレンス](/ja/reference/cli/)

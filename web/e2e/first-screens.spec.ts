@@ -317,8 +317,8 @@ test.describe('the first screens', () => {
         // English fallback, so name the left navigation's places the catalogs supply.
         const bar = page.locator('[data-slot="sidebar"]')
         await expect(bar).toBeVisible()
-        // The place's name is its label, then its live count and "needs you" when the
-        // estate has sessions to show ("Sessions , 2 , needs you"), so it is matched from its start.
+        // The place's name is its label, then how many of the person's sessions need them
+        // ("Sessions , 2 need you"), so it is matched from its start.
         await expect(
           bar.locator('a[data-place="sessions"]'),
         ).toHaveAccessibleName(probe.sessions)

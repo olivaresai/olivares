@@ -210,7 +210,9 @@ func findGRPCFiles(root string) ([]string, error) {
 			return fmt.Errorf("could not read %s: %w", p, err)
 		}
 		if d.IsDir() {
-			if skip[d.Name()] {
+			// The paid tree at the root is never exported, and its services are no part of the
+			// Community guide this gate holds to the code.
+			if skip[d.Name()] || p == filepath.Join(root, "ee") {
 				return fs.SkipDir
 			}
 			return nil

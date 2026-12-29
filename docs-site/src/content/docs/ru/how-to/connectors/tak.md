@@ -64,8 +64,8 @@ deny-closed: если включить `posture` и указать `server_url`,
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }
@@ -113,7 +113,8 @@ TAK feed или клиентов CoT на адрес listener коннектор
 | `feed_ref` | string | `tak` | no | Стабильная ссылка этого feed CoT — `source_ref`, область которого задаёт привязка sourcescope (`source_type=data`) |
 | `cot_udp_listen` | string | — | no | Адрес UDP-listener для CoT (например, `127.0.0.1:6969`). Пустое значение отключает ingest UDP |
 | `cot_tcp_listen` | string | — | no | Адрес TCP-listener для CoT open-squirt-close (например, `127.0.0.1:8087`). Пустое значение отключает ingest TCP |
-| `cot_multicast_group` | string | — | no | Необязательная multicast-группа для входа на UDP-listener (значение SA по умолчанию для TAK — `239.2.3.1`) |
+| `cot_multicast_group` | string | — | no | Необязательная multicast-группа для входа на UDP-listener (значение SA по умолчанию для TAK — `239.2.3.1`). После входа в группу принимаются данные с ДРУГИХ ХОСТОВ, поэтому нужен `allow_public_bind` |
+| `allow_public_bind` | bool | `false` | no | **ОПАСНО.** Разрешает привязать listener CoT к адресу вне loopback и войти в multicast-группу. CoT передаётся ОТКРЫТЫМ ТЕКСТОМ, а событие CoT — это сообщение о местоположении с uid устройства: любой, кто может достучаться до хоста, прочитает, где находятся носители, и сможет подставить ложные координаты в управляемый поток. Оставьте выключенным, а listener — на loopback, если развёртыванию действительно не нужен приём из локальной сети |
 | `cot_max_event_bytes` | int | `65536` | no | Максимальный размер одного события CoT в байтах |
 | `cot_max_detail_bytes` | int | `32768` | no | Максимальный размер непрозрачного диапазона `<detail>` одного события CoT в байтах |
 | `cot_rate_limit_eps` | int | `500` | no | Максимум принятых событий CoT в секунду по всем listener; превышение отбрасывается и подсчитывается |

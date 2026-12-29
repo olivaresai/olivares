@@ -140,7 +140,7 @@ it('offers a reset inside the event row only while that event differs from its d
     .getByRole('rowheader', { name: /Finished/ })
     .closest('tr') as HTMLElement
   await userEvent.click(
-    within(row).getByRole('button', { name: 'Reset Finished' }),
+    within(row).getByRole('button', { name: 'Changed · reset: Finished' }),
   )
   expect(useClientSettings.getState().inAppEvents.finished).toBe(true)
   expect(screen.queryByRole('button', { name: /^Reset / })).toBeNull()
@@ -215,7 +215,7 @@ it('says where email goes and saves the Email column as its own choice', async (
     .getByRole('rowheader', { name: /Needs you/ })
     .closest('tr') as HTMLElement
   await userEvent.click(
-    within(row).getByRole('button', { name: 'Reset Needs you' }),
+    within(row).getByRole('button', { name: 'Changed · reset: Needs you' }),
   )
   expect(useClientSettings.getState().emailEvents.needsYou).toBe(false)
 })

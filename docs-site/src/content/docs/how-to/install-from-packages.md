@@ -493,6 +493,10 @@ install`) runs no migration, needs no snapshot, and is not refused.
 package turns nothing on: the service restarts by itself only where an administrator asked for it.
 Until then, run the upgrade command above after each release.
 
+`sudo olivares doctor` says whether this server takes releases by itself: yes, no or unknown, with the reason,
+the next run, and the command that changes a no on this system. A no is not a fault, so the exit code stays
+the same.
+
 These steps need the Olivares AI package repository on the host. If you installed from a downloaded file,
 add it first: [apt, dnf, zypper and apk](#from-the-package-repository-apt-dnf-and-apk). With an Olivares AI Engineer or
 Business license, `olivares activate` adds the [licensed channel](/how-to/install-a-license/) instead.

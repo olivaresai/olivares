@@ -41,7 +41,7 @@ Secure-Defaults-Haltung und die kryptografischen Garantien des Audit-Ledgers ste
 
 ### Anmeldung und Sicherheitseinstellungen
 
-Öffnen Sie **Einstellungen → Anmeldung und Sicherheit**, um Anmeldemethoden,
+Öffnen Sie **Einstellungen → Anmeldung**, um Anmeldemethoden,
 Sitzungsdauer der Engine, administrative Step-up-Policy und registrierte Passkeys
 anzusehen. Die Sitzungsdauer ist schreibgeschützt; eine Sitzungsaktualisierung
 verlängert den Ablaufzeitpunkt. Registrieren oder benennen Sie hier Ihre Passkeys
@@ -82,6 +82,8 @@ reines Push-Modell), sodass sie keine offenen Ports zu Ihren Produktionshosts hi
 Schützen und sichern Sie das Datenverzeichnis (restriktive Berechtigungen) — es hält den
 Audit-Signing-Key und das TLS-Material — und halten Sie eine Off-Box-Kopie des
 Audit-Public-Keys.
+Konnte jemand dieses Verzeichnis lesen,
+[ersetzen Sie seine Schlüssel](/de/how-to/replace-the-keys-of-a-server/).
 
 ## 2. Destruktive Aktionen mit Human-in-the-Loop-Genehmigungen governen
 

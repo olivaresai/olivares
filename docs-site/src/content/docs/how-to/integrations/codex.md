@@ -43,8 +43,8 @@ install, then `codex` on the engine's `PATH`, plus a provider profile).
 You can also add `codex` without a credential for a local catalog inventory. That mode does not
 query Analytics, Compliance, Audit Logs, or Costs, and `Gather` emits no remote observations.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configure who gets in and what they can administer: onboard users, connect SSO, and shape workspaces and agent-groups.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configure who gets in and what they can administer: onboard users, connect SSO, and shape workspaces and agent-groups.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="The Connectors tab: the connectors of Claude Code, Codex and Grok Build, each with its mode and its status, above the list of supported connectors.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="The Connectors tab: the connectors of Claude Code, Codex and Grok Build, each with its mode and its status, above the list of supported connectors.">
 
 ## Configure Codex
 
@@ -191,8 +191,8 @@ not embed them in `hooks.json`.
 Without trust enforcement, Codex can omit a hook without producing an event or warning; a silent
 installation is not evidence of enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="The Edit connector dialog: a change to a connector needs a passkey or a security key.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="The Edit connector dialog: a change to a connector needs a passkey or a security key.">
 
 ## CLI usage
 
@@ -226,7 +226,7 @@ the recommended path for live changes.
 
 ### Connectivity test and its limits
 
-The reproducible measurement taken on the screenshot host on August 30, 2026 produced this result:
+The command and its result, measured on a test server on August 30, 2026:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -282,20 +282,19 @@ be tested on a host where the hook is marked as trusted.
 |---|---|---|
 | **Administration > Connectors** (`/console`) | Source, mode, frequency, non-secret configuration, and Test/Save/Reload actions. | The persisted source appears immediately; its data does not. |
 | **Health > Connectors** (`/health`) | Connector status, message, trend, and latest activity. | After the roster is reloaded. |
-| **Observability > Ingestion** (`/observability`) | Counters for `olivares.codex`, observation types, and first/last receipt. | After `Gather` emits data. These process-wide counters start at boot and reset on restart. |
+| **Observability > Ingestion health** (`/observability`) | Counters for `olivares.codex`, observation types, and first/last receipt. | After `Gather` emits data. These process-wide counters start at boot and reset on restart. |
 | **Budgets** (`/stored-budgets`) | Consumption against each stored budget limit, counted from estimated Analytics usage and, when enabled, daily billed cost. | A valid credential, `workspace_id`, and authorized APIs; `costs` requires explicit opt-in. |
 | **Security** (`/security`) | Adoption findings, unavailable enterprise surfaces, and opt-in structured analysis of Compliance data. | After collection; 403/404 responses from enterprise surfaces become posture evidence, not success. |
 | **Sessions** (`/sessions`) | Sessions and timeline with action, model, identity, cost, and posture. | Comes from the governed hook. The batch source alone does not create a live session. |
 | **Audit** (`/audit`) | Imported activity evidence and PEP decisions anchored in the ledger. | After attributable logs or decisions have been received. |
 
 Do not treat the offline catalog as proof that the models panel contains remote inventory. The
-connector provides a catalog to the runtime, but no module consumer in this tree publishes it on
-that screen.
+connector provides a catalog to the runtime, but no module shows it on that screen.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, reliability and dependencies across your estate, derived from observed activity and the staleness sweep, never by probing infrastructure.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, reliability and dependencies across your estate, derived from observed activity and the staleness sweep, never by probing infrastructure.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Health: how many agents are healthy, degraded or down, and the state of each one.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Health: how many agents are healthy, degraded or down, and the state of each one.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Security: what holds every session, the active stops, and the checks while agents work.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Security: what holds every session, the active stops, and the checks while agents work.">
 
 ## Production use
 

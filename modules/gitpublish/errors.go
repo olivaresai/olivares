@@ -97,6 +97,14 @@ func secretDetected(found []FoundSecret) *Error {
 		message: "What would be sent contains what looks like a credential in " + namedSecrets(found) + ", so nothing was sent. To publish, " + wayOut(found) + "."}
 }
 
+// mismatched is a content_mismatch that says what does not match and how to go on: the code
+// alone says neither, so every content_mismatch is made here or by notInFolder.
+func mismatched(format string, args ...any) *Error {
+	e := refuse("content_mismatch", http.StatusUnprocessableEntity)
+	e.message = fmt.Sprintf(format, args...)
+	return e
+}
+
 // The causes of a content_mismatch a person can act on: the host's branch holds commits
 // the session's folder does not have.
 const (
@@ -145,6 +153,8 @@ func withIntent(e *Error, id model.ID) *Error {
 // answers; anything else is "nothing could be decided".
 func authError(err error) *Error {
 	switch {
+	case errors.Is(err, auth.ErrRightsDataUnavailable):
+		return &Error{Code: "rights_data_unavailable", Status: http.StatusServiceUnavailable, message: auth.RightsDataUnavailableSentence}
 	case errors.Is(err, auth.ErrStepUpPolicyUnavailable):
 		return refuse("policy_unavailable", http.StatusServiceUnavailable)
 	case errors.Is(err, auth.ErrStepUpRequired):

@@ -45,6 +45,7 @@
     "about": "关于",
     "sections": "设置分区",
     "signing": "报告签名",
+    "consoleAppearance": "控制台外观",
     "tracing": "跟踪",
     "sessionIdle": "会话内存",
     "updates": "更新",
@@ -65,7 +66,14 @@
       "editor": "代码编辑器"
     },
     "theme": "主题",
-    "themeHint": "除非你选择浅色、深色或纯黑，否则跟随系统。",
+    "themeHint": "“跟随系统”随你的设备变化；浅色、深色和纯黑保持不变。",
+    "font": "字体",
+    "fontHint": "更改整个控制台的字体。代码和终端的字体不变。",
+    "fonts": {
+      "default": "默认",
+      "system": "系统",
+      "mono": "等宽"
+    },
     "fontSize": "字号",
     "fontSizeHint": "放大整个控制台中的文字和界面元素。",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "工具工作时",
     "sendWhileRunningHint": "一轮运行期间发送键的作用。若 Enter 发送，则 Ctrl+Enter 执行另一种。",
     "sendQueue": "排队",
-    "sendSteer": "插入当前轮"
+    "sendSteer": "插入当前轮",
+    "cockpitFirst": "首先打开驾驶舱",
+    "cockpitFirstHint": "登录后打开驾驶舱，而不是你的起始页。",
+    "sessionShape": "会话显示方式",
+    "sessionShapeHint": "驾驶舱如何呈现你的会话。",
+    "sessionShapes": {
+      "cards": "卡片",
+      "rows": "行",
+      "terminals": "终端",
+      "conversations": "对话"
+    }
   },
   "sessionNotifications": {
     "title": "会话通知",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}：{{keys}}。",
     "cancelled": "{{command}}：按键未更改。",
     "browserKeeps": "浏览器保留 {{keys}}，控制台永远收不到它。请按其他按键。",
-    "resetLabel": "重置“{{command}}”的按键",
     "resetAll": "重置所有按键",
     "resetDone": "{{command}}：已恢复默认按键。",
     "allReset": "所有行已恢复默认按键。"
@@ -217,7 +234,7 @@
         "license": "软件包声明"
       },
       "fonts": {
-        "name": "Adwaita Sans 和 Adwaita Mono",
+        "name": "Inter、Space Grotesk 和 JetBrains Mono",
         "what": "控制台的字体。",
         "license": "SIL OFL 1.1"
       },
@@ -256,6 +273,7 @@
     "apply_other": "应用 {{count}} 项更改",
     "applied": "模块选择已保存。",
     "appliedNow": "已应用。没有会话被停止。",
+    "appliedInPart": "已应用。标记为“需要重启”的项目将在引擎下次启动时生效；没有正在运行的会话被停止。",
     "appliesNow": "立即生效",
     "appliesAtNextStart": "下次启动时生效",
     "savedForNextStart": "已保存。将在引擎下次启动时生效；没有正在运行的会话被停止。",
@@ -485,7 +503,10 @@
     "hint": "0 表示关闭，否则为 6–10080 分钟。五分钟没有输出后开始空闲计时。有待审批事项、运行中的子进程或关联会话，或新消息的会话会继续运行。",
     "saved": "会话内存设置已保存。",
     "group": "空闲时停止",
-    "stop": "停止空闲会话"
+    "stop": "停止空闲会话",
+    "wake": "有人发消息时唤醒",
+    "wakeHint": "向已停止的会话发消息，会在同一文件夹中重新启动它并继续对话。如果启动需要批准，消息会等待批准。",
+    "wakeAlways": "始终"
   },
   "updates": {
     "releaseVersion": "{{version}} 可用",
@@ -587,7 +608,6 @@
     "worktreeHint": "每个会话在已注册的文件夹中拥有自己的 worktree，两个会话不会编辑相同的文件。",
     "automatic": "自动",
     "unavailable": "已不可用",
-    "reset": "重置{{name}}",
     "readFailed": "无法读取选项。请重新打开此页面重试。",
     "fallback": "保存的默认值已不可用。将使用第一个可用选项。",
     "scope": "新建会话的默认值。保存在此服务器上的账户中。"
@@ -636,5 +656,6 @@
     "delete": "删除…",
     "deleteNamed": "删除 {{name}}",
     "more": "显示更多"
-  }
+  },
+  "notSaved": "未能保存。请重试。"
 }

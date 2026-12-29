@@ -128,12 +128,13 @@ describe('outcomeOf', () => {
   })
 
   it('reads which branch the folder is behind when a change cannot be compared', () => {
-    const outcome = (reason?: string) =>
+    const words = 'Branch main on the Git host has commits'
+    const outcome = (reason?: string, message = words) =>
       outcomeOf({
         error: new ApiError(
           422,
           'content_mismatch',
-          'Branch main on the Git host has commits',
+          message,
           undefined,
           {},
           { error: { code: 'content_mismatch' }, reason },
@@ -144,7 +145,10 @@ describe('outcomeOf', () => {
       expect(outcome(reason)).toEqual({ ...refused, reason })
       expect(en.refusalReasons).toHaveProperty(reason)
     }
-    expect(outcome()).toEqual(refused)
+    // Any other cause keeps the engine's words; an older engine sent only the code.
+    expect(outcome()).toEqual({ ...refused, detail: words })
+    expect(outcome('newer')).toEqual({ ...refused, detail: words })
+    expect(outcome(undefined, 'content_mismatch')).toEqual(refused)
   })
 
   it('falls back to the envelope code when the body is the core envelope', () => {

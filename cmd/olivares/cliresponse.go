@@ -58,6 +58,26 @@ func readCLIHTTPResponse(resp *http.Response, req *http.Request, limit int64, ac
 	return raw, guardCLIRefusalError(refusal(resp.StatusCode, raw), resp.StatusCode, cliRequestSecrets(req))
 }
 
+// readCLIAnswer is readCLIHTTPResponse for a caller that keeps no check of its own on
+// the size: an accepted answer over limit is an error, never its first part.
+func readCLIAnswer(resp *http.Response, req *http.Request, limit int64, accepted bool, refusal func(int, []byte) error) ([]byte, error) {
+	raw, err := readCLIHTTPResponse(resp, req, limit+1, accepted, refusal)
+	if err == nil && accepted && int64(len(raw)) > limit {
+		return nil, exitcode.New(exitcode.Server, fmt.Errorf("the server's answer is larger than %d MiB, the most this command reads: ask for less at a time", limit>>20))
+	}
+	return raw, err
+}
+
+// readTextInput reads what a person pipes in. More than limit bytes is an error: a policy
+// or a credential without its end is another one.
+func readTextInput(r io.Reader, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err == nil && int64(len(raw)) > limit {
+		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("the input is larger than %d KiB, the most this command reads", limit>>10))
+	}
+	return raw, err
+}
+
 func wrapCLIResponseReadError(err error, message string) error {
 	var refusal *cliRefusalError
 	if errors.As(err, &refusal) {

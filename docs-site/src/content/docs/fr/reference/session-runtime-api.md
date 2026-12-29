@@ -39,7 +39,7 @@ Application existante sur les routes du module :
 
 | Permission | Routes |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -70,6 +70,7 @@ Base : `/v1/m/sessions`. Authentifier. Envoyer `X-Olivares-Tenant`.
 | `GET` | `/push/key` | La clé du serveur d’application avec laquelle un navigateur s’abonne (`PushManager.subscribe`) ; répond 200 `{public_key}`. 503 quand ce moteur n’a pas de Web Push |
 | `POST` | `/push/subscriptions` | Enregistre le navigateur de l’appelant pour Web Push : `{endpoint, keys: {p256dh, auth}}`, la forme d’une `PushSubscription` de navigateur. Répond 200 `{id}`, le SHA-256 hexadécimal du endpoint ; le même navigateur qui s’enregistre de nouveau met à jour ses clés. Le endpoint doit être en `https` sur le port 443 et un nom, jamais une adresse (sinon 400). Il appartient à l’appelant, comme un pin : une session de lui qui demande une approbation ou se termine, autrement que par son propre arrêt, lui est poussée, chiffrée pour le navigateur (RFC 8291) et signée avec la clé VAPID du moteur (RFC 8292). Une personne garde au plus 10 navigateurs : le plus ancien part quand un 11e s’enregistre. Un service push qui ne connaît plus un navigateur (404 ou 410) le retire |
 | `DELETE` | `/push/subscriptions/{id}` | Retire l’un des propres navigateurs de l’appelant, par l’`id` que l’enregistrement a répondu. Idempotent : répond 204 que le navigateur ait été enregistré, déjà parti ou appartienne à quelqu’un d’autre |
+| `GET` | `/email` | Où va le courrier de session de l’appelant : 200 `{address}`, l’adresse de son propre compte (vide quand le compte n’en a pas). Une de ses sessions qui demande une approbation ou se termine y est signalée pour chaque événement qu’il a activé dans la colonne E-mail de Paramètres › Notifications (désactivé par défaut), jamais pendant ses heures calmes, par la destination de courrier que le déploiement utilise pour les invitations (`OLIVARES_INVITE_MAIL_DESTINATION`, sans tenant, avec `--public-url`). 503 quand ce serveur n’a pas de réglages de courrier. Rien n’est répondu sur la destination |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Reporte la session pour l’appelant jusqu’à un moment, ou met fin au report. `POST` prend `{until}`, un instant RFC 3339 dans le futur (400 sinon) ; un second `POST` le déplace. Le report appartient à l’appelant, comme l’épingle : la console retire la session de la liste de cette personne jusqu’à `until`, et la liste des autres personnes ne change pas. Les deux répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `snoozed_until` de l’appelant seulement tant que le report dure. Libérer ou supprimer une session supprime tous les reports qui la concernent. Une session libérée répond 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Marque la session comme terminée pour l’appelant, ou retire la marque. La console classe une session terminée sous Plus tôt dans la liste de cette personne. Les deux sont idempotents et répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `done` de l’appelant. Libérer ou supprimer une session supprime toutes les marques qui la concernent. Une session libérée répond 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Marque la session comme non lue pour l’appelant (`POST`) ou comme lue (`DELETE`). L’état de lecture est propre à l’appelant, comme l’épingle : une session est non lue quand elle a fait quelque chose après le moment où l’appelant l’a vue pour la dernière fois. La console envoie `DELETE` à l’ouverture d’une session ; `POST` fait apparaître la session comme non lue quoi qu’elle ait fait. Les deux sont idempotents et répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `unread` de l’appelant. Une session que personne n’a ouverte ni marquée n’a pas de repère et apparaît comme lue. Libérer ou supprimer une session supprime toutes les marques qui la concernent. Une session libérée répond 409 |
@@ -244,7 +245,7 @@ Business, les personnes à qui il a été accordé).
 
 En CLI, ce sont `olivares agent workspace add`, `ls`, `rename` et `rm-workspace`. En gRPC,
 ce sont `ListFolders`, `RegisterFolder`, `RenameFolder` et `RemoveFolder` de
-`olivares.api.v1.ControlPlane` ([référence gRPC](/reference/grpc/)) : chacune est
+`olivares.api.v1.ControlPlane` ([référence gRPC](/fr/reference/grpc/)) : chacune est
 servie dans le moteur par son équivalent REST, avec les mêmes refus, le même statut et le
 même enregistrement.
 
@@ -491,9 +492,9 @@ configuration neufs.
 
 ## Pages connexes
 
-- [Exploiter une session fournisseur](/how-to/operate-provider-sessions/)
-- [Module II — opération en direct](/reference/modules/ii-sessions/)
-- [Connecter Claude Code](/how-to/connect-claude-code/)
+- [Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/)
+- [Module II — opération en direct](/fr/reference/modules/ii-sessions/)
+- [Connecter Claude Code](/fr/how-to/connect-claude-code/)
 - [OpenAPI bêta](/reference/api-beta/)
 
 ## Assistance de l’IA dans les commits Git

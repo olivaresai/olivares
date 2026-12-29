@@ -74,3 +74,29 @@ export function useScrollEdges(
   }, [ref, ...deps])
   return edges
 }
+
+/**
+ * Whether a box holds more than it shows, down or sideways, so it scrolls and the keyboard has to
+ * reach it. Measured before the browser paints, for the reason above. `content` is what the box
+ * holds: a box at its full height keeps its size when more arrives, and only this says so.
+ */
+export function useOverflows(
+  ref: { current: HTMLElement | null },
+  content: unknown,
+): boolean {
+  const [overflows, setOverflows] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () =>
+      setOverflows(
+        el.scrollHeight - el.clientHeight > 1 ||
+          el.scrollWidth - el.clientWidth > 1,
+      )
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref, content])
+  return overflows
+}

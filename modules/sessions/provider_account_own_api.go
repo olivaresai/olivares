@@ -111,6 +111,8 @@ type providerAccountDTO struct {
 	// SessionEgressHosts are the hosts an administrator declared this account's
 	// confined sessions may reach beside their provider.
 	SessionEgressHosts []string `json:"session_egress_hosts,omitempty"`
+	// SessionDevices are the named device allowances declared on the account's profile.
+	SessionDevices []SessionDevice `json:"session_devices,omitempty"`
 	// AutoCompactWindow is the Claude Code auto-compact window declared on the account's
 	// profile, in tokens; absent when none is declared.
 	AutoCompactWindow int `json:"auto_compact_window,omitempty"`
@@ -183,7 +185,7 @@ func toProviderAccountDTO(a ProviderAccount) providerAccountDTO {
 		HomeRelative:   accountHomeRelative(a),
 		IsolationLevel: a.IsolationLevel, OwnerID: a.OwnerRef, OSUser: a.OSUser,
 		ReleaseRef: a.ReleaseRef, PendingRelease: a.PendingRelease,
-		AuthSource: a.AuthSource, ProviderRecordRef: a.ProviderRecordRef, SessionEgressHosts: a.SessionEgressHosts, AutoCompactWindow: a.AutoCompactWindow,
+		AuthSource: a.AuthSource, ProviderRecordRef: a.ProviderRecordRef, SessionEgressHosts: a.SessionEgressHosts, SessionDevices: a.SessionDevices, AutoCompactWindow: a.AutoCompactWindow,
 		LaunchArgs:         a.LaunchArgs,
 		LaunchEnv:          a.LaunchEnv,
 		IdleCompactMinutes: a.IdleCompactMinutes,

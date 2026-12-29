@@ -65,6 +65,9 @@ func TestEditionRuntimePortsReadLiveAuthority(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		if _, err := as.Memberships().Create(ctx, model.Membership{UserID: user.ID, TargetTenantID: tenants[0], Role: auth.RoleViewer}); err != nil {
+			return err
+		}
 		expires := model.NewTimestamp(time.Now().Add(time.Hour))
 		row, err = as.Tokens().Create(ctx, model.APIToken{Name: "edition-runtime", UserID: user.ID,
 			Selector: credential.Selector, SecretHash: credential.SecretHash,

@@ -18,9 +18,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// maxCLIUpload bounds a client-side upload before the server's per-workspace limit
-// applies (the server is the authority; this just guards the local read).
+// maxCLIUpload is the largest upload, the server's own ceiling (maxUploadBytes in
+// modules/sessions).
 const maxCLIUpload = 64 << 20
+
+// readUpload reads the content of an upload. More than maxCLIUpload is an error: its
+// first part would replace the file as if it were the whole.
+func readUpload(r io.Reader) ([]byte, error) {
+	content, err := io.ReadAll(io.LimitReader(r, maxCLIUpload+1))
+	if err == nil && len(content) > maxCLIUpload {
+		return nil, fmt.Errorf("the content is larger than 64 MiB, the most one upload takes; nothing was sent")
+	}
+	return content, err
+}
 
 // readLocalFile reads a local file for upload, bounded by maxCLIUpload.
 func readLocalFile(path string) ([]byte, error) {
@@ -29,7 +39,7 @@ func readLocalFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, maxCLIUpload))
+	return readUpload(f)
 }
 
 // cmd_agent_workspace.go is the operator CLI for the governed workspace plane:
@@ -466,7 +476,7 @@ func newWorkspaceArchiveCmd() *cobra.Command {
 				return err
 			}
 			defer func() { _ = resp.Body.Close() }()
-			zipped, err := readCLIHTTPResponse(resp, req, maxCLIArchive, resp.StatusCode == http.StatusOK, httpErr)
+			zipped, err := readCLIAnswer(resp, req, maxCLIArchive, resp.StatusCode == http.StatusOK, httpErr)
 			if err != nil {
 				return err
 			}
@@ -625,14 +635,14 @@ func (c *agentClientConfig) putRaw(ctx context.Context, path string, raw []byte,
 		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, err := readCLIHTTPResponse(resp, req, 1<<20, resp.StatusCode == http.StatusOK, httpErr)
+	b, err := readCLIAnswer(resp, req, 1<<20, resp.StatusCode == http.StatusOK, httpErr)
 	return resp.StatusCode, b, err
 }
 
 // readPutSource reads the upload content from a local file or stdin ('-').
 func readPutSource(cmd *cobra.Command, from string) ([]byte, error) {
 	if from == "" || from == "-" {
-		return io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxCLIUpload))
+		return readUpload(cmd.InOrStdin())
 	}
 	return readLocalFile(from)
 }

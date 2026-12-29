@@ -55,12 +55,20 @@ Claude Code und Codex verbinden sich über ihre eigenen Protokolle, und Claude C
 Olivares AI zusätzlich über seine Hooks. Die anderen Werkzeuge verwenden das Agent Client
 Protocol (ACP).
 
+Olivares AI Engineer verwaltet die MCP-Server, die Sitzungen verwenden:
+
+<img class="light:sl-hidden" src="/overview/11-integrations-dark.webp" alt="Erweiterungen in Olivares AI Engineer: die MCP-Server der Sitzungen, mit den Werkzeugen, die ohne Genehmigung laufen, und denen, die vorher fragen.">
+<img class="dark:sl-hidden" src="/overview/11-integrations-light.webp" alt="Erweiterungen in Olivares AI Engineer: die MCP-Server der Sitzungen, mit den Werkzeugen, die ohne Genehmigung laufen, und denen, die vorher fragen.">
+
 ## Konten und Schlüssel
 
 Eine Sitzung läuft mit Ihrem eigenen Konto des Werkzeugs oder mit einem Schlüssel oder einem
-lokalen Modell, die unter **Werkzeuge > API-Schlüssel** gespeichert sind. Melden Sie sich
+lokalen Modell, die unter **Werkzeuge > Anbieter** gespeichert sind. Melden Sie sich
 bei einem Werkzeug unter **Werkzeuge > KI-Werkzeuge** oder mit `olivares tool login <Werkzeug>`
 an.
+
+<img class="light:sl-hidden" src="/overview/04-ai-tools-dark.webp" alt="KI-Werkzeuge: jedes installierte Werkzeug mit seiner Version und den Konten und Schlüsseln, mit denen es läuft.">
+<img class="dark:sl-hidden" src="/overview/04-ai-tools-light.webp" alt="KI-Werkzeuge: jedes installierte Werkzeug mit seiner Version und den Konten und Schlüsseln, mit denen es läuft.">
 
 | Werkzeug | Ihr eigenes Konto | Ein Schlüssel oder ein lokales Modell |
 | --- | --- | --- |

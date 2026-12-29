@@ -29,6 +29,38 @@ func (s *Server) mayPlaceAgent(ctx context.Context, p auth.Principal, tenant mod
 		Permission: agentPlacementPermission, Resource: auth.ResourceFor(agentPlacementPermission)})
 }
 
+// mayFillDepartment reports whether p, admitted to write agents in the whole organization, may
+// create one in department and delete one placed there. That is who may place an agent, and who a
+// grant made an administrator of department or of what it is in: they could always do both, and give
+// others the same access to it. They still move no agent (mayPlaceAgent). An answer nobody could
+// give is a no.
+func (s *Server) mayFillDepartment(ctx context.Context, p auth.Principal, tenant model.TenantID, department model.ID) bool {
+	if s.mayPlaceAgent(ctx, p, tenant) {
+		return true
+	}
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined || s.workspaceAdmin == nil {
+		return false
+	}
+	// Whoever administers one department holds PermRBACAdmin in every one, to reach the grants: it says
+	// that this credential may administer, and AdministersWorkspace where.
+	where := auth.ResourceFor(auth.PermRBACAdmin)
+	where.WorkspaceID = department
+	if !s.Admits(ctx, auth.Request{Principal: p, Tenant: tenant, Permission: auth.PermRBACAdmin, Resource: where}) {
+		return false
+	}
+	administers, err := s.workspaceAdmin.AdministersWorkspace(ctx, p, tenant, department)
+	return err == nil && administers
+}
+
+// mayWriteEveryAgent reports whether p holds agent:write for the whole organization, and not only
+// for the departments or the agents a grant names. It answers true when nobody could say: its
+// caller refuses who holds it.
+func (s *Server) mayWriteEveryAgent(ctx context.Context, p auth.Principal, tenant model.TenantID) bool {
+	var dec auth.Decision
+	return s.Admits(context.WithValue(ctx, admitDecisionKey{}, &dec), auth.Request{Principal: p, Tenant: tenant,
+		Permission: "agent:write", Resource: auth.ResourceFor("agent:write")}) || dec.Undecided()
+}
+
 // agentPlacementRefusal refuses a change of an agent's department to a caller who may edit
 // the agent but not place it. Status and code are 403 forbidden.
 type agentPlacementRefusal struct{}

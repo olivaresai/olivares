@@ -19,6 +19,7 @@ import (
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 type mounted struct {
@@ -47,6 +48,18 @@ func (r sealedRecorder) HandleSealed(method, pattern string, perm auth.Permissio
 		panic("unsealed")
 	}
 	*r.routes = append(*r.routes, mounted{method: method, pattern: pattern, perm: perm, sealed: true, meta: s.Metadata(), h: h})
+}
+
+func (r sealedRecorder) HandleSealedEntity(method, pattern string, perm auth.Permission, s api.SealedRoute, ref api.EntityRef, h api.ModuleHandler) {
+	r.HandleSealed(method, pattern, perm, s, h)
+	(*r.routes)[len(*r.routes)-1].entity = &ref
+}
+
+// collectionRecorder has the governed door of the collection and not the one of a row.
+type collectionRecorder struct{ plainRecorder }
+
+func (r collectionRecorder) HandleSealed(method, pattern string, perm auth.Permission, _ api.SealedRoute, h api.ModuleHandler) {
+	r.Handle(method, pattern, perm, h)
 }
 
 // plainRecorder has no governed door.
@@ -107,15 +120,29 @@ func TestMutationRoutesMountOnlyThroughTheSealedDoor(t *testing.T) {
 		if !r.sealed || r.perm != w.perm || r.meta.CedarAction != string(w.action) || r.meta.MinimumAAL != w.aal || !actions[w.action] {
 			t.Fatalf("%s mounted as %+v", key, r)
 		}
+		// A mutation of a stored row is decided on that row and its workspace; only the
+		// creation has none yet.
+		row := map[string]model.Kind{"targets": kindTarget, "intents": kindIntent}[strings.Split(r.pattern, "/")[1]]
+		if r.pattern == "/targets" {
+			row = ""
+		}
+		switch {
+		case row == "" && r.entity != nil:
+			t.Fatalf("%s names a row: %+v", key, r.entity)
+		case row != "" && (r.entity == nil || r.entity.Kind != row || r.entity.IDParam != "id" || r.entity.WorkspaceColumn != "workspace_id" ||
+			!r.entity.ConcealDeniedAsNotFound || r.entity.DeniedReadPermission != permTargetRead || !r.entity.DeniedRoleDisclosed):
+			t.Fatalf("%s is decided on %+v, want its stored %s", key, r.entity, row)
+		}
 		seen[key] = true
 	}
 	if len(seen) != len(want) {
 		t.Fatalf("mounted %d of %d mutation routes", len(seen), len(want))
 	}
-	// A registrar without the governed door gets no mutation route at all:
-	// never a fallback to Handle.
+	// A registrar without both governed doors gets no mutation route at all:
+	// never a fallback to Handle, nor to the door of the collection.
 	var plain []mounted
 	m.APIRoutes(plainRecorder{routes: &plain})
+	m.APIRoutes(collectionRecorder{plainRecorder{routes: &plain}})
 	for _, r := range plain {
 		if r.method != http.MethodGet {
 			t.Fatalf("mutation route %s %s mounted without the sealed door", r.method, r.pattern)

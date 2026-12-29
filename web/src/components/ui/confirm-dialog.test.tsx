@@ -80,7 +80,10 @@ describe('ConfirmDialog (privileged-action gate)', () => {
     )
     const cancel = screen.getByRole('button', { name: /^cancel$/i })
     expect(cancel).toHaveClass('bg-transparent')
-    expect(cancel.parentElement).toHaveClass('border-t', 'bg-frame/30')
+    expect(cancel.parentElement).toHaveClass(
+      'border-t',
+      'bg-[color-mix(in_srgb,var(--frame)_30%,var(--raised))]',
+    )
   })
 
   it('blocks confirm and cancel while pending', () => {

@@ -69,7 +69,8 @@
       "noModel": "Noch kein Modell",
       "noModelHint": "Ollama hat geantwortet, hat aber noch kein Modell. Laden Sie auf dem Rechner, auf dem es läuft, eines mit „ollama pull“ und dem Modellnamen herunter und testen Sie dann die Verbindung.",
       "refusedHint": "Der Endpunkt hat die Metadatenanfrage abgelehnt. Prüfen Sie seine Zugriffseinstellungen.",
-      "unreachableHint": "Der lokale Endpunkt hat nicht geantwortet. Prüfen Sie Adresse und Verfügbarkeit."
+      "unreachableHint": "Der lokale Endpunkt hat nicht geantwortet. Prüfen Sie Adresse und Verfügbarkeit.",
+      "unreachableLoopbackHint": "Unter der eigenen Adresse dieses Servers hat nichts geantwortet. Läuft dieser Server in Docker, ist diese Adresse der Container selbst. Fügen Sie den Anbieter erneut hinzu, mit der privaten Netzwerkadresse des Rechners, auf dem Ollama läuft, zum Beispiel http://192.168.1.20:11434, und stellen Sie sicher, dass Ollama dort lauscht (Einstellung OLLAMA_HOST)."
     },
     "models_one": "{{count}} Modell",
     "models_other": "{{count}} Modelle"
@@ -109,6 +110,7 @@
     "advanced": "Erweitert: eigener Endpunkt",
     "missingFields": "Füllen Sie die fehlenden Felder aus: {{fields}}.",
     "requiredEndpointHint": "Geben Sie den Endpunkt des Dienstes ein: https oder unverschlüsseltes http an einer Loopback- oder privaten Netzwerkadresse.",
+    "localEndpointHint": "127.0.0.1 funktioniert nur, wenn Ollama direkt auf diesem Server läuft. Läuft dieser Server in Docker oder Ollama auf einem anderen Rechner, geben Sie die private Netzwerkadresse des Rechners ein, auf dem Ollama läuft, zum Beispiel http://192.168.1.20:11434.",
     "worksWith": "Funktioniert mit {{tools}}",
     "otherKinds": "Andere (eigener Endpunkt)",
     "keyLink": "API-Schlüssel bei {{vendor}} holen",
@@ -253,5 +255,38 @@
   "signInElsewhere": {
     "text": "Möchten Sie sich stattdessen mit Ihrem Claude-, Antigravity-, ChatGPT- oder Grok-Abonnement anmelden?",
     "link": "Unter KI-Werkzeuge anmelden"
+  },
+  "mine": {
+    "title": "Ihre eigenen Schlüssel",
+    "description": "API-Schlüssel, die nur Ihre eigenen Sitzungen verwenden. Der Server versiegelt jeden und zeigt ihn nie wieder an.",
+    "none": "Sie haben noch keinen eigenen Schlüssel. Wählen Sie unten einen Anbieter, um einen hinzuzufügen.",
+    "noneBlocked": "Sie haben keinen eigenen Schlüssel.",
+    "forbidden": "Eine Regel Ihrer Organisation lässt keine eigenen API-Schlüssel zu. Vorhandene können Sie weiterhin ausschalten oder entfernen.",
+    "rule": "Die Regel: {{rule}}",
+    "vendors": "Anbieter, für die Sie einen Schlüssel hinzufügen können",
+    "add": "Schlüssel hinzufügen",
+    "addFor": "Schlüssel hinzufügen für {{vendor}}",
+    "moreVendors_one": "{{count}} weiteren Anbieter anzeigen",
+    "moreVendors_other": "{{count}} weitere Anbieter anzeigen",
+    "fewerVendors": "Weniger Anbieter anzeigen",
+    "endpoint": "Ein eigener Endpunkt",
+    "endpointHint": "Ein Dienst mit OpenAI-kompatibler API oder ein Ollama-Server unter der Adresse, die Sie angeben.",
+    "addEndpoint": "Endpunkt hinzufügen",
+    "added": "Schlüssel hinzugefügt.",
+    "use": "{{name}} verwenden",
+    "turnedOn": "Schlüssel eingeschaltet.",
+    "turnedOff": "Schlüssel ausgeschaltet. Bis Sie ihn wieder einschalten, startet keine Sitzung damit.",
+    "replace": "Schlüssel ersetzen",
+    "replaceTitle": "Schlüssel von {{name}} ersetzen",
+    "replaceDescription": "Was darauf läuft, arbeitet mit dem neuen Schlüssel weiter. Eine laufende Sitzung behält den Schlüssel, mit dem sie gestartet ist.",
+    "replaced": "Schlüssel ersetzt.",
+    "remove": "Entfernen",
+    "removeTitle": "{{name}} entfernen",
+    "removeDescription": "Der Server vernichtet seine Kopie des Schlüssels, und die Profile, die ihn verwenden, starten keine Sitzungen mehr. Das lässt sich nicht rückgängig machen.",
+    "removeAtVendor": "Bei {{vendor}} funktioniert der Schlüssel weiterhin: Widerrufen Sie ihn auch dort.",
+    "removed": "Schlüssel von diesem Server entfernt.",
+    "showRemoved_one": "{{count}} widerrufenen Schlüssel anzeigen",
+    "showRemoved_other": "{{count}} widerrufene Schlüssel anzeigen",
+    "hideRemoved": "Widerrufene Schlüssel ausblenden"
   }
 }

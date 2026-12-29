@@ -232,7 +232,9 @@ func testProductionSealersImplementSecretFingerprinter(t *testing.T) {
 
 	// AST census over non-test cmd/olivares/*.go files: any struct type returned by a
 	// function whose return signature is auth.SecretSealer, auth.FederationSealer or
-	// auth.TOTPSeedSealer must declare a Fingerprint method.
+	// auth.TOTPSeedSealer must declare a Fingerprint method. Such a function may leave the
+	// building to a function of this package (totpSealerFromKey); the struct type is then the
+	// one that function returns a pointer to.
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read cmd/olivares: %v", err)
@@ -240,6 +242,8 @@ func testProductionSealersImplementSecretFingerprinter(t *testing.T) {
 	fset := token.NewFileSet()
 	sealerTypes := map[string]string{}
 	fingerprintMethods := map[string]bool{}
+	pointerResults := map[string]string{} // function of this package -> the type it returns a pointer to
+	builders := map[string]string{}       // function whose answer a sealer's constructor returns -> its file
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -266,6 +270,13 @@ func testProductionSealersImplementSecretFingerprinter(t *testing.T) {
 			if fn.Type.Results == nil || fn.Body == nil {
 				continue
 			}
+			if fn.Recv == nil && len(fn.Type.Results.List) > 0 {
+				if star, ok := fn.Type.Results.List[0].Type.(*ast.StarExpr); ok {
+					if id, ok := star.X.(*ast.Ident); ok {
+						pointerResults[fn.Name.Name] = id.Name
+					}
+				}
+			}
 			returnsAuthSealer := false
 			for _, res := range fn.Type.Results.List {
 				sel, ok := res.Type.(*ast.SelectorExpr)
@@ -285,6 +296,12 @@ func testProductionSealersImplementSecretFingerprinter(t *testing.T) {
 				if !ok || len(ret.Results) == 0 {
 					return true
 				}
+				if call, ok := ret.Results[0].(*ast.CallExpr); ok {
+					if id, ok := call.Fun.(*ast.Ident); ok {
+						builders[id.Name] = name
+					}
+					return true
+				}
 				unary, ok := ret.Results[0].(*ast.UnaryExpr)
 				if !ok || unary.Op != token.AND {
 					return true
@@ -298,6 +315,11 @@ func testProductionSealersImplementSecretFingerprinter(t *testing.T) {
 				}
 				return true
 			})
+		}
+	}
+	for fn, file := range builders {
+		if typ, ok := pointerResults[fn]; ok {
+			sealerTypes[typ] = file
 		}
 	}
 	if len(sealerTypes) < 3 {

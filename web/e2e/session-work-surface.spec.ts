@@ -566,9 +566,10 @@ test.describe('the work surface', () => {
     const field = page.getByTestId('launcher-input')
     await expect(field).toBeVisible()
     // The list is a page of its own (c4fb84d2): beside an open session there is the work
-    // surface, no rail. `/` comes from anywhere, so from no field: the pane in front may
-    // have put focus in its own, and leaving it is what a person does first.
+    // surface, no rail. `/` comes from anywhere, so from no field: the composer takes the
+    // focus once when the session opens, and leaving it is what a person does first.
     await page.getByTestId('work-surface').waitFor()
+    await expect(field).toBeFocused()
     await page.evaluate(() =>
       (document.activeElement as HTMLElement | null)?.blur(),
     )

@@ -11,11 +11,11 @@ import { usePortalContainer } from './portal-container'
 /**
  * DropdownMenu — the contextual action menu over Radix DropdownMenu, as direction A2 draws
  * a popover menu: the highest surface (`bg-raised`) with the pop shadow and a hairline inside
- * it, no outline; 220 px wide, 32 px items (44 px on a phone) whose quiet icons light under
- * the pointer, the hover layer and a press layer; the key hint at the right of its row, a
- * separator between kinds of item; headings at 12/700. The `destructive` item variant
- * shifts to danger text + a danger-soft highlight. Radix handles roving focus,
- * typeahead and full keyboard nav — never reimplement those.
+ * it, no outline; 220 px wide, items at least 32 px high (44 px on a phone) that grow to a second
+ * line, whose quiet icons light under the pointer, the hover layer and a press layer; the key
+ * hint at the right of its row, a separator between kinds of item; quiet group names at 12/500.
+ * The `destructive` item variant shifts to danger text + a danger-soft highlight. Radix handles
+ * roving focus, typeahead and full keyboard nav — never reimplement those.
  */
 
 export const DropdownMenu = DropdownMenuPrimitive.Root
@@ -38,7 +38,7 @@ export function DropdownMenuContent({
         className={cn(
           // No taller than the room Radix measured on the side it chose: a long menu scrolls
           // inside the window instead of running past its edge.
-          'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[220px] overflow-y-auto overflow-x-hidden rounded-card border-0 bg-raised p-1.5 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
+          'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[220px] overflow-y-auto overflow-x-hidden rounded-tile border-0 bg-raised p-1.5 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
           'transition-opacity duration-[var(--duration-panel)] ease-out',
           'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',
           className,
@@ -77,7 +77,7 @@ export function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       data-variant={variant}
       className={cn(
-        'flex h-8 cursor-default select-none items-center gap-[11px] rounded-sm px-2.5 text-body outline-none max-md:min-h-11',
+        'flex min-h-8 cursor-default select-none items-center gap-[11px] rounded-sm px-2.5 py-1 text-body outline-none max-md:min-h-11',
         'transition-colors ease-out',
         'data-[highlighted]:bg-hover data-[highlighted]:active:bg-[var(--pressed)]',
         ITEM_FOCUS,
@@ -108,7 +108,7 @@ export function DropdownMenuCheckboxItem({
     <DropdownMenuPrimitive.CheckboxItem
       checked={checked}
       className={cn(
-        'relative flex h-8 cursor-default select-none items-center gap-[11px] rounded-sm py-0 pl-8 pr-2.5 text-body outline-none max-md:min-h-11',
+        'relative flex min-h-8 cursor-default select-none items-center gap-[11px] rounded-sm py-1 pl-8 pr-2.5 text-body outline-none max-md:min-h-11',
         'transition-colors ease-out',
         'data-[highlighted]:bg-hover data-[highlighted]:active:bg-[var(--pressed)]',
         ITEM_FOCUS,
@@ -145,7 +145,7 @@ export function DropdownMenuRadioItem({
   return (
     <DropdownMenuPrimitive.RadioItem
       className={cn(
-        'relative flex h-8 cursor-default select-none items-center gap-[11px] rounded-sm py-0 pl-8 pr-2.5 text-body outline-none max-md:min-h-11',
+        'relative flex min-h-8 cursor-default select-none items-center gap-[11px] rounded-sm py-1 pl-8 pr-2.5 text-body outline-none max-md:min-h-11',
         'transition-colors ease-out',
         'data-[highlighted]:bg-hover data-[highlighted]:active:bg-[var(--pressed)]',
         ITEM_FOCUS,
@@ -183,7 +183,7 @@ export function DropdownMenuLabel({
   return (
     <DropdownMenuPrimitive.Label
       className={cn(
-        'px-2.5 pt-2 pb-1 text-overline font-bold text-muted-foreground',
+        'px-2.5 pt-2 pb-1 text-overline font-medium text-text-3',
         inset && 'pl-8',
         className,
       )}
@@ -230,7 +230,7 @@ export function DropdownMenuSubTrigger({
   return (
     <DropdownMenuPrimitive.SubTrigger
       className={cn(
-        'flex h-8 cursor-default select-none items-center gap-[11px] rounded-sm px-2.5 text-body outline-none max-md:min-h-11',
+        'flex min-h-8 cursor-default select-none items-center gap-[11px] rounded-sm px-2.5 py-1 text-body outline-none max-md:min-h-11',
         'transition-colors ease-out',
         'data-[highlighted]:bg-hover data-[state=open]:bg-hover',
         ITEM_FOCUS,
@@ -255,7 +255,7 @@ export function DropdownMenuSubContent({
     <DropdownMenuPrimitive.SubContent
       sideOffset={sideOffset}
       className={cn(
-        'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[220px] overflow-y-auto overflow-x-hidden rounded-card border-0 bg-raised p-1.5 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
+        'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[220px] overflow-y-auto overflow-x-hidden rounded-tile border-0 bg-raised p-1.5 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
         'transition-opacity duration-[var(--duration-panel)] ease-out',
         'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',
         className,

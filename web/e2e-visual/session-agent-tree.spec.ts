@@ -3,9 +3,10 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // In a real browser: the session and its agents as one lineage in the Agents tab, an
-// agent's card opened from the tree, from its child and from Details, followed live while it
-// runs, at 1280 px and at 390 px, by keyboard alone and with no axe violation. The engine's answers are the ones
-// modules/sessions/session_activity_tree_test.go proves.
+// agent's card opened from the tree, from its child and from Details, and its conversation on
+// its own page where the session's was, followed live while it runs, at 1280 px and at 390 px,
+// by keyboard alone and with no axe violation. The engine's answers are the ones
+// modules/sessions/session_activity_tree_test.go and session_activity_stream_test.go prove.
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { fixtureFor } from './fixtures'
@@ -35,6 +36,9 @@ const context = (model: string, tokens: number, updated: string) => ({
   mcp_servers: [],
   updated_at: updated,
 })
+
+const sse = (event: string, data: unknown) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
 async function serve(page: Page, driver: 'claude' | 'codex') {
   const state = { wrote: false }
@@ -81,8 +85,53 @@ async function serve(page: Page, driver: 'claude' | 'codex') {
             ),
           },
         ]
+  /** One agent's transcript as its tool writes it, from the record the reader asks for. The
+   * answer ends there, as a cut connection does, so the page asks again after its last. */
+  const transcript = (id: string, after: number) => {
+    const said = (text: string) => ({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'text', text }] },
+    })
+    const records = [
+      {
+        type: 'user',
+        message: { role: 'user', content: `What ${id} was asked` },
+      },
+      said('counting'),
+      ...(id === 'aC' && state.wrote ? [said('found 12 files')] : []),
+    ]
+    return [
+      sse('meta', {
+        run_ref: r.run_ref,
+        agent_id: id,
+        driver,
+        transcript_supported: driver === 'claude',
+      }),
+      ...records.slice(after).map((record, i) =>
+        sse('line', {
+          index: after + i,
+          next: after + i + 1,
+          line: JSON.stringify({
+            uuid: `${id}-${after + i}`,
+            timestamp: `2026-12-01T10:00:0${after + i}.000Z`,
+            ...record,
+          }),
+        }),
+      ),
+    ].join('')
+  }
   await page.route('**/v1/**', async (route) => {
-    const path = new URL(route.request().url()).pathname
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    const followed = /\/activity\/agents\/([^/]+)\/stream$/.exec(path)?.[1]
+    if (followed)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: transcript(
+          decodeURIComponent(followed),
+          Number(url.searchParams.get('after') ?? 0),
+        ),
+      })
     if (path.endsWith('/stream') || path.endsWith('/attach'))
       return route.fulfill({
         contentType: 'text/event-stream',
@@ -222,24 +271,23 @@ for (const width of [1280, 390]) {
     await expect(card.getByTestId('lineage-task')).toContainText(
       'What aC was asked',
     )
-    await card.getByTestId('lineage-context').locator('summary').click()
     await expect(card.getByTestId('lineage-context')).toContainText(
       '3,000 tokens · 1.5% of 200,000',
-    )
-    await card.getByTestId('lineage-conversation').locator('summary').click()
-    await expect(card.getByTestId('agent-conversation')).toContainText(
-      'counting',
     )
     await staysInside(page)
     await axeClean(page)
     await page.screenshot({ path: info.outputPath(`agent-${width}.png`) })
 
-    // It writes; the card follows without a reload.
+    // Its conversation is where the session's was: beside the card, or under the sheet.
+    const conversation = page.getByTestId('agent-conversation')
+    await expect(conversation).toContainText('counting')
+
+    // It writes; the page and the card follow without a reload, and no line is said twice.
     state.wrote = true
-    await expect(card.getByTestId('agent-conversation')).toContainText(
-      'found 12 files',
-      { timeout: 15_000 },
-    )
+    await expect(conversation).toContainText('found 12 files', {
+      timeout: 15_000,
+    })
+    await expect(conversation.getByText('counting')).toHaveCount(1)
     await expect(card.getByTestId('lineage-context')).toContainText(
       '3,500 tokens',
     )
@@ -263,8 +311,48 @@ for (const width of [1280, 390]) {
       'aria-selected',
       'true',
     )
+    await expect(page.getByTestId('agent-view')).toHaveCount(0)
   })
 }
+
+test('an agent’s page: the way back over it, no message box, and Back returns to the session', async ({
+  page,
+}, info) => {
+  const { ref } = await serve(page, 'claude')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/sessions?session=run:${ref}&panel=agents`)
+  await expect(page.getByTestId('launcher-input')).toBeVisible()
+  await page.goto(`/sessions?session=run:${ref}&panel=agent:toolu_C`)
+  const view = page.getByTestId('agent-view')
+  await expect(
+    view.getByRole('heading', { name: /Count the files/ }),
+  ).toBeVisible()
+  await expect(page.getByTestId('launcher-input')).toBeHidden()
+  await expect(
+    view
+      .getByRole('navigation', { name: 'Where this agent is' })
+      .getByRole('listitem'),
+  ).toHaveCount(4)
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('[data-testid="agent-view"]')
+        .analyze()
+    ).violations,
+  ).toEqual([])
+  await page.screenshot({ path: info.outputPath('agent-page.png') })
+  await view.getByTestId('agent-back').press('Enter')
+  await expect(
+    view.getByRole('heading', { name: /Read the code/ }),
+  ).toBeVisible()
+  await view.getByRole('button', { name: 'Session', exact: true }).click()
+  await expect(view).toHaveCount(0)
+  await expect(page.getByTestId('launcher-input')).toBeVisible()
+  await page.goBack()
+  await expect(
+    view.getByRole('heading', { name: /Read the code/ }),
+  ).toBeVisible()
+})
 
 test('Details opens an agent in the Agents tab, and a Codex agent says why it has no conversation', async ({
   page,
@@ -307,7 +395,7 @@ test('Details opens an agent in the Agents tab, and a Codex agent says why it ha
     'The logs show two restarts.',
   )
   await expect(card.getByRole('alert')).toHaveCount(0)
-  await expect(card.getByTestId('agent-conversation')).toHaveCount(0)
+  await expect(page.getByTestId('agent-conversation')).toHaveCount(0)
   await staysInside(page)
   await axeClean(page)
 })

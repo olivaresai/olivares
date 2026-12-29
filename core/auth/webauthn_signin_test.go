@@ -21,6 +21,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // The passkey sign-in at the authenticator: a login like the password's, under
@@ -97,8 +98,14 @@ func optionsOf(t *testing.T, options any) (challenge, userID string) {
 // registers a passkey for it.
 func passkeyAccount(t *testing.T) (*auth.Authenticator, *signInKey) {
 	t.Helper()
+	return passkeyAccountOn(t, testStore(t))
+}
+
+// passkeyAccountOn is passkeyAccount on st.
+func passkeyAccountOn(t *testing.T, st store.Store) (*auth.Authenticator, *signInKey) {
+	t.Helper()
 	ctx := context.Background()
-	a := auth.NewAuthenticator(testStore(t), nil)
+	a := auth.NewAuthenticator(st, nil)
 	if _, err := a.BootstrapSuperadmin(ctx, "root@x.io", "bootstrap-pass-123"); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}

@@ -35,9 +35,9 @@ own words. It is written from the code that builds the launch, so it is the
 launch.
 
 <!-- permission-table:start -->
-| Permission | What it does | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| Permission | What it does | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **Read only**<br>`read-only` | Reads and plans. Every change is refused. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **Read only**<br>`read-only` | Reads and plans. Every change is refused. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **Supervised**<br>`supervised` | Asks before every action that is not a read. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Auto-accept edits**<br>`auto-accept-edits` | Reads and edits files without asking. Everything else asks. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Edit files and run commands** (default)<br>`edits-and-commands` | Reads, edits files and runs commands without asking. Other tools are refused. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -67,3 +67,6 @@ launch.
 - **Codex's sandbox** is the one the table shows on a host where Codex can run
   it. On a host where it cannot, Olivares AI confines the session itself and
   starts Codex without its own sandbox; the table does not show that.
+- **Antigravity** has no read-only mode of its own, so its cell says
+  `mode default` under Read only too. Olivares AI refuses the changes it asks
+  for, and the session cannot write to its folder.

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '@/lib/i18n'
 import { ComponentsPage, type PageView } from './components-page'
 import { DEMO, type DemoLang } from './demo-text'
+import { VENDOR_MARKS } from '@/components/ui/vendor-marks'
 import { withEveryLanguage } from '@/test/languages'
 
 withEveryLanguage()
@@ -90,5 +91,26 @@ describe('the components page', () => {
     expect(tags.querySelectorAll('[data-slot="status-chip"]')).toHaveLength(5)
     expect(tags.querySelectorAll('[data-slot="tag"]')).toHaveLength(2)
     expect(container.querySelector('[data-slot="count-badge"]')).not.toBeNull()
+  })
+
+  it('shows each mark the console draws, the tile in its sizes, a command with what it wrote, and a toggle that is on', () => {
+    const { container } = render(
+      <ComponentsPage d={DEMO.en} view="primitives" onView={() => undefined} />,
+    )
+    const section = (id: string) =>
+      container.querySelector(`section[aria-labelledby="${id}"]`)!
+    const drawn = [...section('p7').querySelectorAll('[data-vendor]')].map(
+      (mark) => mark.getAttribute('data-vendor'),
+    )
+    expect([...new Set(drawn)].sort()).toEqual(
+      Object.values(VENDOR_MARKS)
+        .map((mark) => mark.slug)
+        .sort(),
+    )
+    expect(section('p9').querySelectorAll('[data-slot="tile"]')).toHaveLength(3)
+    expect(section('p8').querySelectorAll('[data-slot="well"]')).toHaveLength(3)
+    expect(
+      section('p1').querySelectorAll('button[aria-pressed="true"]'),
+    ).toHaveLength(1)
   })
 })

@@ -322,6 +322,9 @@ func (m *Module) resolveRunProgram(ctx context.Context, tenant model.TenantID, p
 // resolveRunProgramProbed is resolveRunProgram that also answers what the version probe
 // ran when the profile names its binary path: the launch holds the child to that file.
 func (m *Module) resolveRunProgramProbed(ctx context.Context, tenant model.TenantID, p CreateRunParams) (string, *ProbedProgram, error) {
+	if err := m.toolUpdateRefusal(p); err != nil {
+		return "", nil, err
+	}
 	driver := launchDriverKey(p)
 	// A superadmin's choice for this profile: refused where the deployment pins the tool,
 	// otherwise still detected and version-probed, or the launch is refused.
@@ -379,23 +382,32 @@ func (m *Module) resolveNodeProgram(ctx context.Context, tenant model.TenantID, 
 
 var ErrToolInUse = errors.New("tool_in_use")
 
-// LockUnusedTool holds launch admission until the caller finishes removing a release.
-// Retained attach tails are safe only after the runtime confirms collection.
-func (m *Module) LockUnusedTool(program string) (func(), error) {
-	if !m.rt.toolMu.TryLock() {
-		return nil, fmt.Errorf("%w: a tool operation is active or its child collection is unconfirmed", ErrToolInUse)
-	}
+// LiveToolSessions names the live sessions on this server whose process runs program.
+func (m *Module) LiveToolSessions(program string) []string {
 	m.rt.mu.Lock()
 	live := make([]*liveRun, 0, len(m.rt.live))
 	for _, lr := range m.rt.live {
 		live = append(live, lr)
 	}
 	m.rt.mu.Unlock()
+	var refs []string
 	for _, lr := range live {
 		if !lr.collectionConfirmed() && (sameToolProgram(lr.program, program) || sameToolIdentity(lr.programIdentity, program)) {
-			m.rt.toolMu.Unlock()
-			return nil, fmt.Errorf("%w: session %s uses this release", ErrToolInUse, lr.runRef)
+			refs = append(refs, lr.runRef)
 		}
+	}
+	return refs
+}
+
+// LockUnusedTool holds launch admission until the caller finishes removing a release.
+// Retained attach tails are safe only after the runtime confirms collection.
+func (m *Module) LockUnusedTool(program string) (func(), error) {
+	if !m.rt.toolMu.TryLock() {
+		return nil, fmt.Errorf("%w: a tool operation is active or its child collection is unconfirmed", ErrToolInUse)
+	}
+	if refs := m.LiveToolSessions(program); len(refs) > 0 {
+		m.rt.toolMu.Unlock()
+		return nil, fmt.Errorf("%w: session %s uses this release", ErrToolInUse, refs[0])
 	}
 	return m.rt.toolMu.Unlock, nil
 }

@@ -180,11 +180,16 @@ describe('the session lineage', () => {
       '2',
       '3',
     ])
-    // The session: its tool's mark with its status, Main, its tool, model and effort.
+    // The session: its tool's mark whole in a card's tile, Main, its tool, model and effort, and
+    // its state once, by its shape and its word.
     const root = screen.getByTestId('lineage-root')
     const mark = root.querySelector('[data-slot="session-tool-mark"]')
     expect(mark).toHaveAttribute('data-driver', 'claude')
-    expect(mark).toHaveAttribute('data-session-status', 'working')
+    expect(within(root).getByTestId('tool-mark')).toHaveClass('size-9.5')
+    expect(root.querySelectorAll('[data-shape]')).toHaveLength(1)
+    expect(within(root).getByTestId('rail-row-state')).toHaveTextContent(
+      /^Working/,
+    )
     expect(within(root).getByText('Main')).toBeInTheDocument()
     expect(screen.getByTestId('lineage-root-model')).toHaveTextContent(
       'Claude Code · Claude Sonnet 5.5 · Medium',
@@ -204,9 +209,16 @@ describe('the session lineage', () => {
   it('marks each agent with its tool and state, its type, its model by name and its figures', () => {
     show()
     const explore = node('toolu_explore')
-    expect(
-      explore.querySelector('[data-slot="session-tool-mark"]'),
-    ).toHaveAttribute('data-session-status', 'done')
+    expect(within(explore).getByTestId('tool-mark')).toHaveClass(
+      'size-7',
+      'bg-tile',
+    )
+    const states = explore.querySelectorAll('[data-shape]')
+    expect(states).toHaveLength(1)
+    expect(states[0]).toHaveAttribute('data-shape', 'check')
+    expect(within(explore).getByTestId('lineage-facts')).toContainElement(
+      states[0] as unknown as HTMLElement,
+    )
     expect(within(explore).getByTestId('lineage-role')).toHaveTextContent(
       'Explore',
     )

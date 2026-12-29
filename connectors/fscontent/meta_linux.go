@@ -7,6 +7,7 @@ package fscontent
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -46,12 +47,21 @@ var idNameCache sync.Map
 // platformMeta derives the POSIX governance metadata for a file from its confined fd:
 // owner/group/mode, the mapped ACL (owner + group-if-readable + POSIX.1e named
 // entries), and classification/labels from xattrs. All reads are on the already-opened,
-// confined descriptor — no path is reconstructed.
-func platformMeta(f *os.File, sc *sourceConfig) posixMeta {
+// confined descriptor — no path is reconstructed. An error says that the file's
+// permissions, classification or labels could not be read.
+func platformMeta(f *os.File, sc *sourceConfig) (posixMeta, error) {
 	fd := int(f.Fd())
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
-		return posixMeta{classification: readClass(fd, sc), labels: readLabels(fd, sc)}
+		return posixMeta{}, fmt.Errorf("the owner and permissions of the file could not be read: %w", err)
+	}
+	class, err := fgetxattr(fd, sc.classXattr)
+	if err != nil {
+		return posixMeta{}, fmt.Errorf("the classification of the file (%s) could not be read: %w", sc.classXattr, err)
+	}
+	labels, err := fgetxattr(fd, sc.labelsXattr)
+	if err != nil {
+		return posixMeta{}, fmt.Errorf("the labels of the file (%s) could not be read: %w", sc.labelsXattr, err)
 	}
 	perm := st.Mode & 0o777
 	owner := resolveUser(st.Uid)
@@ -78,19 +88,20 @@ func platformMeta(f *os.File, sc *sourceConfig) posixMeta {
 
 	return posixMeta{
 		acl:            acl,
-		classification: readClass(fd, sc),
-		labels:         readLabels(fd, sc),
+		classification: strings.TrimSpace(string(class)),
+		labels:         splitLabels(string(labels)),
 		attrs:          attrs,
-	}
+	}, nil
 }
 
 // posixACLRefs parses the file's POSIX.1e access ACL (what getfacl shows) from its
 // xattr and returns a principal reference for each NAMED user/group entry that carries
 // the read bit — the honest "GRANT-derived" ACL beyond owner/group. Any error (no ACL,
-// filesystem without ACL support) yields no extra refs, never a fabricated one.
+// filesystem without ACL support) yields no extra refs, never a fabricated one: fewer
+// people read the file, never more.
 func posixACLRefs(fd int, sc *sourceConfig) []string {
-	raw, ok := fgetxattr(fd, "system.posix_acl_access")
-	if !ok || len(raw) < 4 {
+	raw, err := fgetxattr(fd, "system.posix_acl_access")
+	if err != nil || len(raw) < 4 {
 		return nil
 	}
 	if binary.LittleEndian.Uint32(raw[:4]) != aclVersion {
@@ -114,22 +125,10 @@ func posixACLRefs(fd int, sc *sourceConfig) []string {
 	return refs
 }
 
-// readClass reads the classification xattr (trimmed), or "" when absent.
-func readClass(fd int, sc *sourceConfig) string {
-	if raw, ok := fgetxattr(fd, sc.classXattr); ok {
-		return strings.TrimSpace(string(raw))
-	}
-	return ""
-}
-
-// readLabels reads the external-labels xattr (comma-separated), or nil when absent.
-func readLabels(fd int, sc *sourceConfig) []string {
-	raw, ok := fgetxattr(fd, sc.labelsXattr)
-	if !ok {
-		return nil
-	}
+// splitLabels reads the comma-separated external labels.
+func splitLabels(raw string) []string {
 	var out []string
-	for _, p := range strings.Split(string(raw), ",") {
+	for _, p := range strings.Split(raw, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
@@ -137,18 +136,20 @@ func readLabels(fd int, sc *sourceConfig) []string {
 	return out
 }
 
-// fgetxattr reads an extended attribute from a confined descriptor.
-func fgetxattr(fd int, name string) ([]byte, bool) {
+// fgetxattr reads an extended attribute from a confined descriptor: nil when the file does
+// not have it or its filesystem has none. Any other failure is an error, never an absence.
+func fgetxattr(fd int, name string) ([]byte, error) {
 	sz, err := unix.Fgetxattr(fd, name, nil)
-	if err != nil || sz <= 0 {
-		return nil, false
+	if err == nil && sz > 0 {
+		buf := make([]byte, sz)
+		if sz, err = unix.Fgetxattr(fd, name, buf); err == nil {
+			return buf[:sz], nil
+		}
 	}
-	buf := make([]byte, sz)
-	n, err := unix.Fgetxattr(fd, name, buf)
-	if err != nil || n <= 0 {
-		return nil, false
+	if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
+		err = nil
 	}
-	return buf[:n], true
+	return nil, err
 }
 
 // resolveUser maps a uid to a username through the host name service (LDAP included),

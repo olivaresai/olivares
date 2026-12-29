@@ -5,12 +5,15 @@
 package agenttoolsapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +25,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 const antigravitySignInInitialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"olivares","version":"1"},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}` + "\n"
@@ -475,7 +479,6 @@ func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, i
 		fail(w, 409, "not_waiting", "This sign-in is not waiting for a redirect URL.")
 		return
 	}
-	pinnedHost := s.agyCallbackHost
 	pinnedPort := s.agyCallbackPort
 	pinnedPath := s.agyCallbackPath
 	expectedState := s.agyExpectedState
@@ -486,26 +489,40 @@ func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, i
 		fail(w, 400, "bad_request", err.Error())
 		return
 	}
+	if refused := m.deliverAntigravityCode(r.Context(), id, owner, authCode); refused != nil {
+		fail(w, refused.status, refused.code, refused.message)
+		return
+	}
+	write(w, 202, m.waitForOutcome(r.Context(), id, 20*time.Second))
+}
 
+// callbackRefusal is why a sign-in did not take a callback.
+type callbackRefusal struct {
+	status        int
+	code, message string
+}
+
+// deliverAntigravityCode hands the authorization code of a callback whose state was checked to the
+// listener of the sign-in id, once: a second callback finds the sign-in no longer waiting.
+func (m *Module) deliverAntigravityCode(ctx context.Context, id model.ID, owner, authCode string) *callbackRefusal {
 	m.mu.Lock()
-	s, ok = m.signIns[id]
+	s, ok := m.signIns[id]
 	ok = ok && s.owner == owner && s.Driver == "antigravity"
 	if !ok {
 		m.mu.Unlock()
-		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
-		return
+		return &callbackRefusal{404, "not_found", "This sign-in is no longer running. Start it again."}
 	}
 	if s.State != signInNeedCode || s.agyCallbackUsed || s.agyCallbackInFlight {
 		m.mu.Unlock()
-		fail(w, 409, "not_waiting", "This sign-in callback has already been submitted.")
-		return
+		return &callbackRefusal{409, "not_waiting", "This sign-in callback has already been submitted."}
 	}
 	s.agyCallbackInFlight = true
 	s.State, s.Message = signInChecking, ""
 	childOwner := s.childOwner
+	pinnedHost, pinnedPort, pinnedPath, expectedState := s.agyCallbackHost, s.agyCallbackPort, s.agyCallbackPath, s.agyExpectedState
 	m.mu.Unlock()
 
-	accepted, err := deliverOwnedLoopbackCallback(r.Context(), childOwner, pinnedHost, pinnedPort, pinnedPath, authCode, expectedState)
+	accepted, err := deliverOwnedLoopbackCallback(ctx, childOwner, pinnedHost, pinnedPort, pinnedPath, authCode, expectedState)
 
 	m.mu.Lock()
 	if cur, still := m.signIns[id]; still && cur == s {
@@ -523,14 +540,93 @@ func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, i
 
 	if !accepted {
 		if errors.Is(err, errSignInCallbackListenerMissing) || errors.Is(err, errSignInCallbackListenerMismatch) {
-			fail(w, 409, "callback_not_ready", "The sign-in process is not listening for the callback on this node. Wait a moment and try again, or start the sign-in again.")
-			return
+			return &callbackRefusal{409, "callback_not_ready", "The sign-in process is not listening for the callback on this node. Wait a moment and try again, or start the sign-in again."}
 		}
 		slog.Warn("antigravity sign-in callback delivery failed", "sign_in_id", id.String(), "err", err)
-		fail(w, 502, "callback_failed", "The sign-in process did not accept the callback on this node. Try again, or start the sign-in again.")
-		return
+		return &callbackRefusal{502, "callback_failed", "The sign-in process did not accept the callback on this node. Try again, or start the sign-in again."}
 	}
-	write(w, 202, m.waitForOutcome(r.Context(), id, 20*time.Second))
+	return nil
+}
+
+// callbackDrain bounds the answers under way when a sign-in ends. Its tool is killed at that moment,
+// so none of them waits for it.
+const callbackDrain = 5 * time.Second
+
+// serveCallbackHere answers the redirect of a browser that runs on this server itself. The tool's
+// own listener is in the sign-in's own network, out of that browser's reach, so the engine holds the
+// same loopback port on this server while the sign-in runs (ctx) and hands a callback on as it hands
+// a pasted one: only this sign-in's path with this sign-in's state, once. A port it cannot take is
+// no failure: the person pastes the address, as from any other machine. The caller holds m.mu.
+func (m *Module) serveCallbackHere(ctx context.Context, s *SignIn) {
+	if s.childOwner.network == nil {
+		return // the tool listens on this server's loopback itself
+	}
+	hosts := []string{s.agyCallbackHost}
+	if s.agyCallbackHost == "localhost" {
+		hosts = []string{"127.0.0.1", "::1"}
+	}
+	server := &http.Server{
+		Handler:           m.callbackHere(s.ID, s.owner, s.agyCallbackPort, s.agyCallbackPath, s.agyExpectedState),
+		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          log.New(io.Discard, "", 0), // its lines could name a request
+	}
+	port := strconv.Itoa(s.agyCallbackPort)
+	for _, host := range hosts {
+		l, err := netbind.Listen(ctx, "tcp", net.JoinHostPort(host, port), netbind.Policy{Component: "agent tools", Purpose: "sign-in callback"})
+		if err != nil {
+			slog.Info("antigravity sign-in: this server's own browser cannot return to the sign-in by itself; its address can be pasted", "sign_in_id", s.ID.String(), "err", err)
+			continue
+		}
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			_ = server.Serve(l)
+		}()
+	}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		<-ctx.Done()
+		// The sign-in ends as soon as the tool reports it, with the browser still waiting for its
+		// answer: the port goes at once, and an answer under way goes out first.
+		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), callbackDrain)
+		defer cancel()
+		if server.Shutdown(drain) != nil {
+			_ = server.Close()
+		}
+	}()
+}
+
+// callbackHere is serveCallbackHere's one route. A page of another site can make the browser ask
+// for it, by address or by a name that resolves to this loopback, but not with the state only this
+// sign-in's link holds.
+func (m *Module) callbackHere(id model.ID, owner string, port int, path, state string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := func(status int, message string) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, message+"\n")
+		}
+		if r.Method != http.MethodGet || r.URL.Path != path {
+			answer(http.StatusNotFound, "There is nothing here.")
+			return
+		}
+		// Whole, as a person pastes it: Google's query names scopes, which are addresses themselves.
+		callback := url.URL{Scheme: "http", Host: "localhost:" + strconv.Itoa(port), Path: path, RawQuery: r.URL.RawQuery}
+		code, err := parseAntigravityCallbackInput(callback.String(), port, path, state)
+		if err != nil {
+			answer(http.StatusBadRequest, err.Error())
+			return
+		}
+		if refused := m.deliverAntigravityCode(r.Context(), id, owner, code); refused != nil {
+			answer(refused.status, refused.message)
+			return
+		}
+		answer(http.StatusOK, "The sign-in was handed to Antigravity. You can close this window and return to Olivares AI.")
+	})
 }
 
 var antigravityProbeModels = []ProviderModel{

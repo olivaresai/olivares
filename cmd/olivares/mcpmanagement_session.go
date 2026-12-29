@@ -67,6 +67,11 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	if !snapshot.SessionTools {
+		m.mu.RUnlock()
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	var row *auth.MCPGatewayServer
 	for i := range snapshot.Servers {
 		if snapshot.Servers[i].ID == id && snapshot.Servers[i].Enabled {

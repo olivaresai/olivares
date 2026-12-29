@@ -144,7 +144,7 @@ function ModelServerRow({
       className="flex flex-col gap-3 overflow-hidden rounded-card border border-line bg-surface p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <MonoMark name={server.name} className="size-6" />
+        <MonoMark name={server.name} vendor={server.kind} />
         <h2 id={`${id}-name`} className="text-body-l font-semibold text-text">
           {server.name}
         </h2>

@@ -25,7 +25,8 @@ KNOWN_EDITIONS = frozenset({"community", "enterprise", "business"})
 # The demo dataset's steps (scripts/seed-demo-dataset.py STEPS) whose writes an edition may refuse: they seed
 # capabilities placed above Community. Every other step seeds Community's own surfaces, where an
 # edition refusal is a defect of the engine and stays an error.
-EDITION_STEPS = frozenset({"templates", "skills", "mcp", "communications", "dlp", "budgets", "evals"})
+EDITION_STEPS = frozenset({"core-workspaces", "templates", "skills", "mcp", "communications", "dlp", "budgets",
+                           "evals"})
 
 
 def edition_of(code, info):

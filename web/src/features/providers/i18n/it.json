@@ -69,7 +69,8 @@
       "noModel": "Ancora nessun modello",
       "noModelHint": "Ollama ha risposto, ma non ha ancora nessun modello. Sul computer dove è in esecuzione, scaricane uno con «ollama pull» e il nome del modello, poi testa la connessione.",
       "refusedHint": "L'endpoint ha rifiutato la richiesta dei metadati. Controlla le sue impostazioni di accesso.",
-      "unreachableHint": "L'endpoint locale non ha risposto. Controlla il suo indirizzo e la sua disponibilità."
+      "unreachableHint": "L'endpoint locale non ha risposto. Controlla il suo indirizzo e la sua disponibilità.",
+      "unreachableLoopbackHint": "Nessuna risposta all'indirizzo proprio di questo server. Se questo server è in Docker, quell'indirizzo è il container stesso. Aggiungi di nuovo il provider con l'indirizzo di rete privata del computer dove è in esecuzione Ollama, per esempio http://192.168.1.20:11434, e verifica che Ollama sia in ascolto lì (la sua impostazione OLLAMA_HOST)."
     },
     "models_one": "{{count}} modello",
     "models_many": "{{count}} modelli",
@@ -110,6 +111,7 @@
     "advanced": "Avanzate: endpoint personalizzato",
     "missingFields": "Compila i campi mancanti: {{fields}}.",
     "requiredEndpointHint": "Inserisci l'endpoint del servizio: https, oppure http semplice a un indirizzo di loopback o di rete privata.",
+    "localEndpointHint": "127.0.0.1 funziona solo se Ollama è in esecuzione direttamente su questo server. Se questo server è in Docker, o se Ollama è su un altro computer, inserisci l'indirizzo di rete privata del computer dove è in esecuzione Ollama, per esempio http://192.168.1.20:11434.",
     "worksWith": "Funziona con {{tools}}",
     "otherKinds": "Altro (endpoint personalizzato)",
     "keyLink": "Ottieni una chiave API da {{vendor}}",
@@ -255,5 +257,40 @@
   "signInElsewhere": {
     "text": "Preferisci accedere con il tuo abbonamento Claude, Antigravity, ChatGPT o Grok?",
     "link": "Accedi in Strumenti AI"
+  },
+  "mine": {
+    "title": "Le tue chiavi",
+    "description": "Chiavi API che solo le tue sessioni usano. Il server sigilla ciascuna e non la mostra mai più.",
+    "none": "Non hai ancora una chiave tua. Scegli un fornitore qui sotto per aggiungerne una.",
+    "noneBlocked": "Non hai una chiave tua.",
+    "forbidden": "Una regola della tua organizzazione non ti permette di usare chiavi API tue. Puoi comunque disattivare o rimuovere quelle che hai.",
+    "rule": "La regola: {{rule}}",
+    "vendors": "Fornitori per cui puoi aggiungere una chiave",
+    "add": "Aggiungi una chiave",
+    "addFor": "Aggiungi una chiave per {{vendor}}",
+    "moreVendors_one": "Mostra {{count}} altro fornitore",
+    "moreVendors_many": "Mostra altri {{count}} di fornitori",
+    "moreVendors_other": "Mostra altri {{count}} fornitori",
+    "fewerVendors": "Mostra meno fornitori",
+    "endpoint": "Un endpoint tuo",
+    "endpointHint": "Un servizio compatibile con l’API di OpenAI, o un server Ollama, all’indirizzo che indichi.",
+    "addEndpoint": "Aggiungi un endpoint",
+    "added": "Chiave aggiunta.",
+    "use": "Usa {{name}}",
+    "turnedOn": "Chiave attivata.",
+    "turnedOff": "Chiave disattivata. Nessuna sessione si avvia con questa chiave finché non la riattivi.",
+    "replace": "Sostituisci la chiave",
+    "replaceTitle": "Sostituisci la chiave di {{name}}",
+    "replaceDescription": "Ciò che la usa continua a funzionare con la nuova chiave. Una sessione già in corso mantiene la chiave con cui è partita.",
+    "replaced": "Chiave sostituita.",
+    "remove": "Rimuovi",
+    "removeTitle": "Rimuovi {{name}}",
+    "removeDescription": "Il server distrugge la sua copia della chiave e i profili che la usano non avviano più sessioni. Non si può annullare.",
+    "removeAtVendor": "La chiave in sé funziona ancora presso {{vendor}}: revocala anche lì.",
+    "removed": "Chiave rimossa da questo server.",
+    "showRemoved_one": "Mostra {{count}} chiave revocata",
+    "showRemoved_many": "Mostra {{count}} di chiavi revocate",
+    "showRemoved_other": "Mostra {{count}} chiavi revocate",
+    "hideRemoved": "Nascondi le chiavi revocate"
   }
 }

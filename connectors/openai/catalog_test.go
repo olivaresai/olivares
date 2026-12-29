@@ -15,11 +15,12 @@ func TestPricingForGPT56Family(t *testing.T) {
 		id                            string
 		wantInput, wantOutput         float64
 		wantCacheWrite, wantCacheRead float64
+		wantAsOf                      string
 	}{
-		{"gpt-5.6-sol", 5.00, 30.00, 6.25, 0.50},
-		{"gpt-5.6", 5.00, 30.00, 6.25, 0.50},
-		{"gpt-5.6-terra", 2.50, 15.00, 3.125, 0.25},
-		{"gpt-5.6-luna", 1.00, 6.00, 1.25, 0.10},
+		{"gpt-5.6-sol", 5.00, 30.00, 6.25, 0.50, "2026-07-15"},
+		{"gpt-5.6", 5.00, 30.00, 6.25, 0.50, "2026-07-15"},
+		{"gpt-5.6-terra", 2.00, 12.00, 2.50, 0.20, "2026-12-28"},
+		{"gpt-5.6-luna", 0.20, 1.20, 0.25, 0.02, "2026-12-28"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
@@ -32,8 +33,8 @@ func TestPricingForGPT56Family(t *testing.T) {
 				t.Fatalf("pricingFor(%q) = %+v, want input/output/cache-write/cache-read %v/%v/%v/%v",
 					tc.id, p, tc.wantInput, tc.wantOutput, tc.wantCacheWrite, tc.wantCacheRead)
 			}
-			if p.AsOf != "2026-07-15" {
-				t.Fatalf("pricingFor(%q) AsOf = %q, want 2026-07-15", tc.id, p.AsOf)
+			if p.AsOf != tc.wantAsOf {
+				t.Fatalf("pricingFor(%q) AsOf = %q, want %s", tc.id, p.AsOf, tc.wantAsOf)
 			}
 			if contextWindow != 1050000 || maxOutput != 128000 {
 				t.Fatalf("pricingFor(%q) context/max output = %d/%d, want 1050000/128000",

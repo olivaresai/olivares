@@ -38,6 +38,7 @@ import '@/features/agentops/i18n'
 const auth = vi.hoisted(() => ({
   activeTenant: 'tnt-demo' as string | null,
   can: (_: string): boolean => true,
+  principal: undefined as { user_id: string } | undefined,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 
@@ -51,6 +52,7 @@ vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
 const ops = vi.hoisted(() => ({
   rename: vi.fn(),
+  resume: vi.fn(),
   generateTitle: vi.fn(),
   archive: vi.fn(),
   unarchive: vi.fn(),
@@ -177,6 +179,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   auth.activeTenant = 'tnt-demo'
   auth.can = () => true
+  auth.principal = undefined
   usePreferencesStore.setState({ titleStyle: 'sentence' })
   useClientSettings.setState({ keyOverrides: {} })
 })
@@ -210,6 +213,42 @@ describe('the session menu — what a row can do', () => {
       'Export as Markdown',
       'Delete…',
     ])
+  })
+
+  it('wakes a session that sleeps, first in the menu, and only for whoever it is theirs', async () => {
+    const asleep = { hibernated: true, reason: 'idle_policy' }
+    auth.principal = { user_id: 'u-ana' }
+    const mine = launched({
+      ...asleep,
+      acts_for: { kind: 'user', user_id: 'u-ana' },
+    } as Partial<RunDTO>)
+    const own = await openMenu({ session: mine })
+    expect(within(own.menu).getAllByRole('menuitem')[0]).toHaveTextContent(
+      /^Wake$/,
+    )
+    await own.user.click(item(own.menu, 'Wake'))
+    expect(ops.resume).toHaveBeenCalledWith('run-a', undefined, {
+      tenant: 'tnt-demo',
+    })
+    own.unmount()
+
+    // Another person's, one a person stopped, and one this person may not write to.
+    for (const props of [
+      {
+        session: launched({
+          ...asleep,
+          acts_for: { kind: 'user', user_id: 'u-marc' },
+        } as Partial<RunDTO>),
+      },
+      { session: launched() },
+      { session: mine, grants: { ...ALL, runWrite: false } },
+    ]) {
+      const other = await openMenu(props)
+      expect(within(other.menu).queryByRole('menuitem', { name: 'Wake' })).toBe(
+        null,
+      )
+      other.unmount()
+    }
   })
 
   it('sends the person’s own marks from the row, the thread header’s way', async () => {

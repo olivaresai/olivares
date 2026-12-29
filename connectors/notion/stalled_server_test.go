@@ -20,7 +20,7 @@ func TestASilentServerEndsTheCall(t *testing.T) {
 		boundedhttptest.Serve(t, boundedhttptest.JSON(24*time.Hour, 1, 0))
 		s := New()
 		if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
-			"mode": "live", "base_url": "http://notion.example", "credential_ref": "test-token",
+			"mode": "live", "base_url": "http://127.0.0.1", "credential_ref": "test-token",
 		}}); err != nil {
 			t.Fatal(err)
 		}

@@ -15,7 +15,7 @@ const bundleFiles = import.meta.glob(
 // Technical terms retain their precise meaning: two-person (dual-control) approval,
 // Anthropic remote-control, and control characters (including Spanish translations).
 // prettier-ignore
-const technicalPattern = 'access control|dual[ -]control|remote[ -]control|control characters|control or hidden characters|control dual|doble control|control remoto|caracteres de control|puntos? de control|control de admisión|control de contenido' // language-data: technical terms exempt from the control/controls check
+const technicalPattern = 'access control|dual[ -]control|remote[ -]control|control characters?|control or hidden characters|control dual|doble control|control remoto|car[aá]cter(?:es)? de control|puntos? de control|control de admisión|control de contenido' // language-data: technical terms exempt from the control/controls check
 const technical = new RegExp(technicalPattern, 'gi')
 
 // Compliance framework controls retain their regulatory standard terminology.

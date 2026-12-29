@@ -369,6 +369,17 @@ func resolveSessionEvidenceMaterial(
 	if _, excluded := standing.excluded[tenant]; excluded {
 		return principalEvidenceMaterial{}, tenantAccessLost("session user is excluded from the tenant")
 	}
+	if user.AddressUnconfirmed || user.SsoLinkUnconfirmed {
+		// The grants above are this tenant's. A role above an administrator's in any other
+		// closes the account too, as at the sign-in (principalFromSession).
+		all, _, _, err := loadGrants(ctx, as, user.ID, user.IsSuperadmin)
+		if err != nil {
+			return principalEvidenceMaterial{}, principalEvidenceUnavailable("reconstruct account grants", err)
+		}
+		if signInAwaitsOwner(user, all, sessionBeganWith(session)) {
+			return principalEvidenceMaterial{}, ErrUnauthenticated
+		}
+	}
 	principal := newPrincipal(
 		KindUser,
 		user.ID,
@@ -432,32 +443,30 @@ func resolveTokenEvidenceMaterial(
 			token.BoundTenantID != tenant || !IsRole(token.Role) {
 			return principalEvidenceMaterial{}, principalEvidenceUnavailable("ordinary token binding is malformed or out of scope", nil)
 		}
-		role, ok, err := currentTokenRole(ctx, as, token)
-		if err != nil {
-			return principalEvidenceMaterial{}, principalEvidenceUnavailable("resolve token role", err)
-		}
-		if !ok {
-			return principalEvidenceMaterial{}, principalEvidenceUnavailable("token role is no longer admitted", nil)
-		}
-		principal = newPrincipal(
+		// The token has its role, is confined and is bound as on its own request, by the same
+		// function. One that also acts for somebody else is refused above.
+		principal, err = withTokenMembership(ctx, as, newPrincipal(
 			KindToken,
 			token.UserID,
 			token.ID,
 			false,
 			token.Name,
-			map[model.TenantID]string{token.BoundTenantID: role},
 			nil,
-		)
+			nil,
+		), token)
+		if errors.Is(err, ErrUnauthenticated) {
+			return principalEvidenceMaterial{}, tenantAccessLost("the token's person holds no role in the tenant")
+		}
+		if err != nil {
+			return principalEvidenceMaterial{}, principalEvidenceUnavailable("read the membership of the token's person", err)
+		}
 		if principalEvidenceAgentOBOToken(token) {
 			principal = principal.WithAgentIdentity(token.AgentRef)
 		}
+		// Like a session's freshness mark, the authority seal does not cover it: it only
+		// refuses, where a gate asks the step-up of people.
+		principal.stepUpOwed = token.StepUpOwed
 		if !token.UserID.IsZero() {
-			// The token is confined and bound as on its own request, by the same function.
-			// One that also acts for somebody else is refused above.
-			principal, err = withTokenMembership(ctx, as, principal, token)
-			if err != nil {
-				return principalEvidenceMaterial{}, principalEvidenceUnavailable("read the membership of the token's person", err)
-			}
 			standing, err := loadStanding(ctx, as, token.UserID, "")
 			if err != nil {
 				return principalEvidenceMaterial{}, principalEvidenceUnavailable("read tenant exclusions", err)

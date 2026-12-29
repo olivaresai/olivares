@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronsUpDown, Layers } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { MonoMark } from '@/components/ui/mono-mark'
 import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
@@ -21,18 +22,16 @@ import { useWorkspaceStore } from '@/stores/workspace'
 /** The maximum the generic repository accepts (`maxLimit`, sqlstore/generic.go:29). */
 const WORKSPACE_PAGE = 1000
 
-/** The workspace card of the sidebar (redesign §3.2): the initial on an accent tile, the
+/** The workspace card of the sidebar (redesign §3.2): the initial in a tile, the
  * name, and the slug beneath it. Every available workspace is selectable, including
  * the sole workspace. All workspaces remains an explicit scope choice. */
 function WorkspaceCardFace({ name, detail }: { name: string; detail: string }) {
   return (
     <>
-      <span
-        aria-hidden
-        className="grid size-7 shrink-0 place-items-center rounded-lg bg-active text-[13px] leading-none font-bold text-text"
-      >
-        {name.trim().charAt(0).toUpperCase() || '·'}
-      </span>
+      <MonoMark
+        name={name}
+        letters={name.trim().charAt(0).toUpperCase() || '·'}
+      />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span
           className="line-clamp-2 break-words text-body font-semibold text-text"

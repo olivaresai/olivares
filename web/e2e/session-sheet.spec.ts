@@ -177,9 +177,9 @@ test.describe('the Estate sheet and the session page show the real conversation'
     await expect(sheet(page)).toBeHidden()
 
     await page.goto(`/sessions?session=run:${runRef}&pane=narrative`)
-    const header = page.locator('[data-slot="thread-header"]')
-    await header
-      .getByRole('button', { name: 'End session', exact: true })
+    await page.getByTestId('narrative-menu').click()
+    await page
+      .getByRole('menuitem', { name: 'End session', exact: true })
       .click()
     await asks()
 

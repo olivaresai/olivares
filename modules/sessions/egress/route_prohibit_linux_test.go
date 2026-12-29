@@ -69,7 +69,7 @@ func TestTheRouteRefusesTheMetadataServicesButTheHostsResolver(t *testing.T) {
 		{"[fd00:c1::a9fe:a9fe]:80", unix.EACCES}, {"[fd00:c1::a9fe:a9fe]:53", unix.EACCES},
 		{"[fd00:a9fe:a9fe::1]:80", unix.EACCES}, {"[fd00:a9fe:a9fe::1]:53", unix.EACCES},
 		{"[fd00:42::42]:80", unix.EACCES}, {"[fd00:42::42]:53", unix.EACCES},
-		{"100.100.100.200:80", unix.EACCES}, {"100.100.100.200:53", unix.EACCES},
+		{"100.100.100.200:80", unix.EACCES}, {"100.100.100.200:53", unix.EACCES}, {"100.96.0.96:80", unix.EACCES},
 		{"168.63.129.16:80", unix.EACCES}, {"168.63.129.16:32526", unix.EACCES}, {"168.63.129.16:53", unix.EHOSTUNREACH},
 		{"192.0.0.192:80", unix.EACCES}, {"192.0.0.192:53", unix.EACCES},
 		// The stack's DNS is kept the same way; nobody's address is not refused.

@@ -5,9 +5,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useKeptOffer } from '@/components/ui/kept-offer'
 import { focusOnMount } from '@/lib/focus-on-mount'
 import { ArrowDown, ArrowUp, FileText, Pencil, X } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,7 @@ import type {
 import { useAuth } from '@/lib/auth/context'
 import { useKeptForm } from '@/lib/kept-text'
 import '@/features/agentops/i18n'
+import '@/features/sessions/i18n'
 
 type QueuedAttachment = NonNullable<QueuedMessageDTO['attachments']>[number]
 
@@ -164,15 +166,19 @@ function QueuedAttachmentThumb({
  * has not gone (the tool is answering, an approval waits, the session is starting, a limit
  * ended the last turn, the session stopped), and a send the engine could not make says so.
  * The list is the engine's, so it is the same after a reload and on another device. While
- * a turn runs, a tool with native mid-turn input offers Steer, and an ACP tool that ends
+ * a turn runs, a tool with native mid-turn input offers Steer now, and an ACP tool that ends
  * its active turn first offers Interrupt & send now; otherwise it is Send now.
  */
 export function WorkComposerQueue({
   run,
   queue,
+  held,
 }: {
   run: Pick<RunDTO, 'run_ref'>
   queue: RunQueueDTO | undefined
+  /** Why the first message has not gone, where the session says more than the engine's `hold`:
+   * one that sleeps, or waits for the approval that wakes it, is `stopped` there. */
+  held?: string
 }) {
   const { t } = useTranslation()
   const actions = useQueueActions(run)
@@ -255,7 +261,7 @@ export function WorkComposerQueue({
         data-testid="composer-queue-hold"
         className="text-caption text-text-2"
       >
-        {t(`nav:launcher.queue.hold.${queue.hold ?? 'ready'}`)}
+        {held ?? t(`nav:launcher.queue.hold.${queue.hold ?? 'ready'}`)}
       </p>
       {/* The engine could not hand the first message over the last time it tried: it
           stays first, and Send now sends it again. */}
@@ -386,7 +392,7 @@ export function WorkComposerQueue({
                         running
                           ? canInterruptAndSend
                             ? 'nav:launcher.queue.interruptAndSend'
-                            : 'nav:launcher.queue.steer'
+                            : 'sessions:queue.steerNow'
                           : 'nav:launcher.queue.sendNow',
                       )}
                     </Button>
@@ -450,5 +456,45 @@ export function WorkComposerQueue({
         ))}
       </ol>
     </section>
+  )
+}
+
+/** Under the field while the tool works: which key lines the message up behind the turn, and
+ * which one puts it into the turn now (none where the tool takes no message mid-turn). */
+export function QueueKeysHint({
+  id,
+  queueKey,
+  steerKey,
+}: {
+  id: string
+  queueKey: string | null
+  steerKey: string | null
+}) {
+  const { t } = useTranslation('sessions')
+  const keys = [
+    { key: queueKey, says: t('queue.afterTurn') },
+    { key: steerKey, says: t('queue.now') },
+  ].filter((k): k is { key: string; says: string } => k.key !== null)
+  if (keys.length === 0) return null
+  return (
+    <p
+      id={id}
+      data-testid="composer-keys"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-1 text-caption text-text-3"
+    >
+      {keys.map(({ key, says }) => (
+        <Fragment key={key}>
+          <span className="inline-flex items-center gap-1">
+            {key.split('+').map((part, i) => (
+              <Fragment key={part}>
+                {i > 0 ? '+' : null}
+                <Kbd>{part}</Kbd>
+              </Fragment>
+            ))}{' '}
+            {says}
+          </span>{' '}
+        </Fragment>
+      ))}
+    </p>
   )
 }

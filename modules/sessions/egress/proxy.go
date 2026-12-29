@@ -73,6 +73,12 @@ type Policy struct {
 	PublicProviders []string
 	Controls        []string
 	PublicOnly      bool
+	// ProviderOffServer is a bound provider (the first of Providers, or a tunnel) that a person
+	// added for themselves: one that resolves to this server itself (GrantRefused) refuses the
+	// launch. Such a record names its address freely, and the proxy, which runs in the engine,
+	// would open the server's own loopback to it. What the engine adds beside it, such as a
+	// package registry of the profile, may be on this server as before.
+	ProviderOffServer bool `json:",omitempty"`
 	// OwnNetwork keeps the container's own runtime network and relays only the
 	// engine's loopback Providers and Controls into it over the mounted Unix
 	// socket. It adds no proxy variable and no socket filter, and needs no
@@ -178,6 +184,11 @@ type Policy struct {
 	// what it reached without the proxy; the declared ones keep their handling (a granted
 	// secret is added at its declared host), and the Controls are refused through it.
 	PassThrough bool `json:"-"`
+	// Upstream is the proxy this server goes out through (coreegress.UpstreamFromEnv): what the
+	// policy does not list goes through it where it names one for the destination, and never to
+	// this server itself (proxy_upstream.go). Nil dials every such destination direct. The child is
+	// never told of it: it reaches the session's proxy only.
+	Upstream *coreegress.Upstream `json:"-"`
 	// FromRun answers, for a pass-through proxy, whether the client end of a connection to it
 	// (client; server is the proxy's own end) is held by one of the run's own processes: nil
 	// admits it. The launch sets it from the run's origin, which asks the kernel; it may wait
@@ -259,6 +270,7 @@ type destination struct {
 	listed     bool // an administrator-listed host (Policy.PublicProviders)
 	relayed    bool // reached through the server that started the session (Policy.Relayed)
 	keyed      bool // only the session's own key is forwarded here
+	offServer  bool // never this server itself (Policy.ProviderOffServer)
 	secret     bool // a secret's stand-in is replaced by its value here (Policy.Secrets)
 	secretOnly bool // a destination only because a secret declares it
 	paths      map[string]bool
@@ -311,8 +323,9 @@ func destinations(p Policy) ([]destination, error) {
 				return nil, errors.New("session egress endpoint port is invalid")
 			}
 			d := destination{host: host, port: strconv.Itoa(n), scheme: u.Scheme, control: group.control, provider: group.bound, public: group.public, listed: group.listed,
-				relayed: !group.control && slices.Contains(p.Relayed, raw),
-				keyed:   group.bound && i == 0 && p.CredentialSHA256 != ([sha256.Size]byte{})}
+				relayed:   !group.control && slices.Contains(p.Relayed, raw),
+				offServer: group.bound && i == 0 && p.ProviderOffServer,
+				keyed:     group.bound && i == 0 && p.CredentialSHA256 != ([sha256.Size]byte{})}
 			if group.control {
 				// The owned PEP listener is plaintext loopback; opening TLS CONNECT
 				// here would lose the HTTP path boundary.
@@ -343,6 +356,7 @@ func destinations(p Policy) ([]destination, error) {
 				out[i].keyed = out[i].keyed || d.keyed
 				out[i].provider = out[i].provider || d.provider
 				out[i].relayed = out[i].relayed || d.relayed
+				out[i].offServer = out[i].offServer || d.offServer
 				merged = true
 			}
 			if !merged {
@@ -367,7 +381,7 @@ func destinations(p Policy) ([]destination, error) {
 		if err != nil || n < 1 || n > 65535 {
 			return nil, errors.New("session egress tunnel port is invalid")
 		}
-		d := destination{host: host, port: strconv.Itoa(n), scheme: schemeTunnel}
+		d := destination{host: host, port: strconv.Itoa(n), scheme: schemeTunnel, offServer: p.ProviderOffServer}
 		if i := slices.IndexFunc(out, func(o destination) bool { return o.address() == d.address() }); i >= 0 {
 			if out[i].scheme != schemeTunnel {
 				return nil, errors.New("session tunnel and another endpoint overlap")
@@ -410,6 +424,11 @@ func withGrants(out []destination, grants []string, room int) []destination {
 	return out
 }
 
+// OffServerRule ends the refusal of a person's own provider that is on this server itself
+// (Policy.ProviderOffServer) with what the person can do.
+const OffServerRule = "a provider that you add for yourself never reaches this server itself. " +
+	"An administrator adds a model server that runs on this server"
+
 // GrantRefused says why a destination that resolves to ips is never granted, or
 // "" when it may be: loopback, link-local, an address that names no single host,
 // a cloud metadata service (metadataAddrs), or an address of this server itself (the
@@ -423,7 +442,6 @@ func grantRefused(ips []net.IP, inventory func() ([]net.Addr, error)) string {
 	var ownErr error
 	listed := false
 	for _, ip := range ips {
-		a, _ := netip.AddrFromSlice(ip)
 		switch {
 		case ip.IsLoopback():
 			return "it resolves to the loopback interface"
@@ -431,7 +449,7 @@ func grantRefused(ips []net.IP, inventory func() ([]net.Addr, error)) string {
 			return "it resolves to a link-local address"
 		case ip.IsUnspecified() || ip.IsMulticast():
 			return "it resolves to an address that names no single host"
-		case slices.Contains(metadataAddrs, a.Unmap()):
+		case coreegress.MetadataAddress(ip):
 			return "it resolves to a cloud metadata service"
 		}
 		if !listed {
@@ -474,6 +492,11 @@ type proxy struct {
 	openOnce sync.Once
 	openRT   http.RoundTripper
 	open     bool
+	// upstream is the server's own way out for those destinations, nil when it has none
+	// (proxy_upstream.go); upstreamRT is the transport of the plain requests sent to it.
+	upstream     *openUpstream
+	upstreamOnce sync.Once
+	upstreamRT   http.RoundTripper
 	// unlisted answers a destination the policy does not list when the network is not open.
 	unlisted string
 	// listeners are the engine's services for this session, by address (Policy.Listeners).
@@ -717,11 +740,18 @@ func startPolicyProxy(ctx context.Context, policy Policy, ds []destination, opts
 		return nil, errors.New("session egress has no connection to the server that relays its provider")
 	}
 	opts = append(opts, withListeners(policy.Listeners))
+	if policy.Upstream != nil {
+		opts = append(opts, withUpstream(policy.Upstream, hostGuardSource(), net.DefaultResolver))
+	}
 	if policy.Resolver != nil {
 		return startProxyWithResolver(ctx, ds, policy.Resolver, opts...)
 	}
 	return startProxy(ctx, ds, opts...)
 }
+
+// HostLookupTimeout bounds the lookup of one name when a session starts. A resolver waits 5 s for an
+// answer and then asks again, so the second answer fits: one lost packet does not refuse the session.
+const HostLookupTimeout = 12 * time.Second
 
 // Resolve in the engine namespace once. The proxy never follows later DNS
 // changes, and private addresses are granted only for the selected host/port.
@@ -781,7 +811,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 		ips, ok := pins[d.host]
 		if !ok {
-			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+			lookup, cancel := context.WithTimeout(ctx, HostLookupTimeout)
 			var err error
 			ips, err = resolver.LookupIP(lookup, "ip", d.host)
 			cancel()
@@ -802,6 +832,11 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 			// Another destination of the session that is also a secret's address: it stays
 			// what it was, and no secret is added there.
 			d.secret = false
+		}
+		if d.offServer {
+			if why := GrantRefused(ips); why != "" {
+				return nil, fmt.Errorf("the provider's address %s: %s, and %s", d.host, why, OffServerRule)
+			}
 		}
 		// Nothing the policy names opens a cloud metadata service, whatever its name resolves to. A
 		// tunnel is an endpoint of the engine, which may be on this server itself; it never opens the
@@ -992,9 +1027,13 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 	upstream.Logger = log.New(io.Discard, "", 0)
 	// goproxy copies an answer's body and drops the copy's error (it only logs it): an
 	// answer the endpoint's side broke off mid-stream would reach the session as a whole
-	// one. Each body records how its reading ended (upstreamRead), for serve to tell.
+	// one. Each body records how its reading ended (upstreamRead), for serve to tell. An answer
+	// the proxy reads is opened first (openAnswer).
 	upstream.OnResponse().DoFunc(func(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
 		if resp != nil && resp.Body != nil && ctx != nil && ctx.Req != nil {
+			if ctx.Req.Context().Value(readableAnswerKey{}) != nil {
+				openAnswer(resp)
+			}
 			if read, ok := ctx.Req.Context().Value(upstreamReadKey{}).(*upstreamRead); ok {
 				resp.Body = &recordedBody{ReadCloser: resp.Body, read: read}
 			}
@@ -1136,12 +1175,8 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				respWriter, respStream = p.wrapResponseStream(r, d, respMeta, respWriter)
 				// The answer is read for the key in every form the proxy knows it (keyAnswerWriter),
 				// so it must arrive whole and as text: a part of it could hold a part of the key,
-				// which no form matches, and the session's own Accept-Encoding would have it
-				// arrive compressed. The transport then asks for gzip itself and opens it, as it
-				// does for a secret's address (serveSecret).
-				r.Header.Del("Range")
-				r.Header.Del("If-Range")
-				r.Header.Del("Accept-Encoding")
+				// which no form matches.
+				r = askReadable(r)
 				answer := &keyAnswerWriter{streamingWriter: streamingWriter{respWriter}, scrub: newAnswerScrubber(answerForms(key, token))}
 				serveUpstream(upstream, answer, r)
 				answer.finish()
@@ -1164,7 +1199,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		var respStream ResponseStreamWriter
 		respWriter, respStream = p.wrapResponseStream(r, d, respMeta, respWriter)
 		if respStream != nil {
-			r.Header.Del("Accept-Encoding")
+			r = askReadable(r)
 		}
 		serveUpstream(upstream, streamingWriter{respWriter}, r)
 		if respStream != nil {
@@ -1310,9 +1345,10 @@ func (o *responseHeaderObserver) Write(b []byte) (int, error) {
 // network) gives the session back only the token, which is worth nothing outside this
 // proxy. It refuses, with 502 and none of the answer, what it cannot hand on that way: an
 // answer whose headers carry any form of the key (a redirect's Location, an echoed header,
-// a header's name), and a body in an encoding the proxy did not ask for (the transport asks
-// for gzip and opens it), which it cannot read for the key. The proxy's own 500, the
-// transport's error when it cannot read the endpoint's answer, is scrubbed the same way.
+// a header's name), and a body it cannot read for the key: one in an encoding the proxy did not
+// ask for, or in more than one (askReadable asks for gzip and openAnswer opens it), and a range
+// of bytes. The proxy's own 500, the transport's error when it cannot read the endpoint's
+// answer, is scrubbed the same way.
 type keyAnswerWriter struct {
 	streamingWriter
 	scrub                *answerScrubber
@@ -1343,9 +1379,12 @@ func (w *keyAnswerWriter) WriteHeader(status int) {
 			}
 		}
 	}
-	if encoding := header.Get("Content-Encoding"); message == "" && encoding != "" && !strings.EqualFold(encoding, "identity") {
-		// The encoding's name is the endpoint's text and is not repeated.
+	// The encoding's name and the range are the endpoint's text and are not repeated.
+	if message == "" && len(encodings(header)) > 0 {
 		message = "session answer denied: the provider's answer is encoded in a way the server did not ask for, so it cannot be read for its key\n"
+	}
+	if message == "" && byteRange(status, header) {
+		message = "session answer denied: the provider's answer is a range of bytes the server did not ask for, so it cannot be read for its key\n"
 	}
 	if message == "" {
 		// The token and the key differ in length.

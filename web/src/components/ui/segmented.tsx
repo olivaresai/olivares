@@ -20,9 +20,12 @@ import { cn } from '@/lib/utils'
  * a choice moves to is scrolled into view; the caller adds no wrapper and no width class.
  * It is a radio group: the group is one tab stop (the checked option), the arrow keys
  * move the choice and wrap, Home and End go to the ends, and a disabled option is skipped
- * and does not act. Every option says whether it is checked (`aria-checked`); the checked
- * one is raised on the group's track with the card shadow and a bold label. The group is
- * concentric: 9 px outside, 6 px inside, 3 px between; an option is 44 px high on a phone.
+ * and does not act. Every option says whether it is checked (`aria-checked`); the group is a
+ * well with one line, and the checked option is a raised plate in it with a line of its own and
+ * the full ink, at the same weight, so no label changes width when the choice moves. The group is
+ * concentric: 9 px outside, 7 px inside, 2 px between (its line and one more), 32 px high beside
+ * a button; an option is 44 px high on a phone. Forced colors remove both fills and the option's
+ * line: there the checked option takes the outline of a selection (index.css).
  *
  * ⛔ A DISABLED OPTION CARRIES ITS REASON. The type asks for `reason` beside `disabled`, the
  *    reason is visible text under the group, and the option points at it with
@@ -134,7 +137,7 @@ export function Segmented<V extends string = string>({
       role="radiogroup"
       data-slot="segmented"
       className={cn(
-        'inline-flex max-w-full gap-0.5 rounded-ctl bg-hover p-[3px]',
+        'inline-flex max-w-full gap-0.5 rounded-ctl border border-line bg-well p-px',
         scrolls && 'overflow-x-auto',
         className,
       )}
@@ -161,18 +164,16 @@ export function Segmented<V extends string = string>({
             }}
             onKeyDown={(event) => onKeyDown(event, i)}
             className={cn(
-              'inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded-sm text-caption font-medium whitespace-nowrap max-md:min-h-11',
+              'inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded-[7px] text-caption font-medium whitespace-nowrap max-md:min-h-11',
               scrolls && 'shrink-0',
               size === 'sm' ? 'px-2' : 'px-3',
-              'text-text-2 transition-[color,background-color,box-shadow] ease-out outline-none',
-              'hover:bg-hover hover:text-text active:bg-[var(--pressed)] active:text-text',
-              // A count in the option (CountBadge) takes the option's ink: its second tone is
-              // under 4.5:1 on its tint over the pressed or chosen tint in dark (3.74:1).
+              'text-text-3 transition-[color,background-color,box-shadow] ease-out outline-none',
+              'hover:text-text active:bg-[var(--pressed)] active:text-text',
+              // A count in the option (CountBadge) takes the option's ink on its own tint.
               '[&_[data-slot=count-badge]]:text-inherit',
               'focus-ring',
-              'data-[state=on]:bg-surface data-[state=on]:font-bold data-[state=on]:text-text data-[state=on]:shadow-[var(--shadow-card)]',
-              'dark:data-[state=on]:bg-[color-mix(in_srgb,var(--text)_15%,transparent)]',
-              'aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-2',
+              'data-[state=on]:bg-raised data-[state=on]:text-text data-[state=on]:shadow-[0_0_0_1px_var(--line)]',
+              'aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:text-text-3 aria-disabled:active:bg-transparent aria-disabled:active:text-text-3',
               '[&_svg]:size-3.5 [&_svg]:shrink-0',
             )}
           >

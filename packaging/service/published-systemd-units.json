@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "comment": "Committed manifest of published systemd.service templates and historical frozen templates. scripts/check-service-install.sh verifies every listed file exists with its exact sha256, verifies list_sha256 against its pinned manifest_list_pin, covers every published release from 1.0.0 through RELEASE-VERSION/CHANGELOG.md without reading git state, and matches scripts/install-service.sh.",
-  "list_sha256": "3409929b2aae7fc28dd653247ebd1206fbb012aaf8d117ba93b451a72ce9702e",
+  "list_sha256": "6ee21dae848484fb0e36bc013c6bbfb915ba615d953f120342733534731a2c97",
   "current_template": {
     "file": "packaging/service/systemd.service",
-    "sha256": "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
+    "sha256": "9bb8c70c0fc090c865f4c41dce440d6abb4016a7f1ff6f4921dd2093c256ad05"
   },
   "published": {
     "1.0.0": {
@@ -32,8 +32,12 @@
       "sha256": "b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4"
     },
     "1.0.6": {
-      "file": "packaging/service/systemd.service",
+      "file": "packaging/service/systemd-1.0.6.service",
       "sha256": "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
+    },
+    "1.0.7": {
+      "file": "packaging/service/systemd.service",
+      "sha256": "9bb8c70c0fc090c865f4c41dce440d6abb4016a7f1ff6f4921dd2093c256ad05"
     }
   },
   "extra_frozen": {

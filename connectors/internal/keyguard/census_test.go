@@ -82,13 +82,64 @@ func TestEveryHTTPClientIsGuarded(t *testing.T) {
 	}
 }
 
-func isHTTP(expr ast.Expr, name string) bool {
+// core/egress.GuardedClient is the engine's client for an address somebody typed: a webhook, a
+// notification destination, a chat bridge. core may not import this package, so each caller
+// puts the guard around it.
+func TestEveryEngineClientForATypedAddressIsGuarded(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	files, calls := 0, 0
+	for _, dir := range []string{"cmd/olivares", "modules"} {
+		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			files++
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			allowed := map[ast.Expr]bool{}
+			ast.Inspect(file, func(node ast.Node) bool {
+				switch n := node.(type) {
+				case *ast.SelectorExpr:
+					// Only its dialer is taken, for a connection that is not HTTP.
+					if n.Sel.Name == "Transport" {
+						allowed[n.X] = true
+					}
+				case *ast.CallExpr:
+					if isSelector(n.Fun, "delivery", "GuardClient") && len(n.Args) == 1 {
+						allowed[n.Args[0]] = true
+					}
+					if isSelector(n.Fun, "egress", "GuardedClient") {
+						calls++
+						if !allowed[n] {
+							t.Errorf("%s: egress.GuardedClient can send a private key: put delivery.GuardClient around it", fset.Position(n.Pos()))
+						}
+					}
+				}
+				return true
+			})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if files < 100 || calls == 0 {
+		t.Fatalf("%d files and %d calls read: the census does not see the engine", files, calls)
+	}
+}
+
+func isHTTP(expr ast.Expr, name string) bool { return isSelector(expr, "http", name) }
+
+func isSelector(expr ast.Expr, pkg, name string) bool {
 	selector, ok := expr.(*ast.SelectorExpr)
 	if !ok || selector.Sel.Name != name {
 		return false
 	}
-	pkg, ok := selector.X.(*ast.Ident)
-	return ok && pkg.Name == "http"
+	ident, ok := selector.X.(*ast.Ident)
+	return ok && ident.Name == pkg
 }
 
 func guarded(fset *token.FileSet, client *ast.CompositeLit) bool {

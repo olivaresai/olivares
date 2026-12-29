@@ -15,7 +15,7 @@ PDF、DOCX、PPTX、XLSX、HTML、CSV、JSON、XML、EPUB 和 ZIP 文档由 Micr
 
 在引擎主机上运行 `olivares files convert report.pdf` 会创建 `report.pdf.md` 并输出其路径；`--json` 输出 `{"path":"..."}`。已存在的配套文件绝不会被替换。退出码：0 表示成功，1 表示转换失败，2 表示参数无效。
 
-内置转换器无权访问网络、插件或提供商凭据。引擎仅通过 stdin 传入受限的文档字节流，而非用户目录。要求 Linux Landlock ABI 3 或更高版本以及离线系统调用过滤器。转换输入与输出上限均为 64 MiB。转换进程受 30 秒实际运行时间、25 秒 CPU 时间及 768 MiB 地址空间限制。配置 OCR 后，发往 OCR 端点的每一页最多 60 秒（其中连接上限 5 秒），含 OCR 在内的整次转换在 120 秒时截止。编辑器最多可附加 64 MiB 的文档；图片仍保持工具的 3.75 MiB 上限。缺少格式依赖、隔离受限失败以及非扫描格式返回空结果均会报错。
+内置转换器无权访问网络、插件或提供商凭据。引擎仅通过 stdin 传入受限的文档字节流，而非用户目录。要求 Linux Landlock ABI 3 或更高版本以及离线系统调用过滤器。在 SELinux 处于 enforcing 模式的系统上，以及在启用 AppArmor 的 Debian 和 Ubuntu 上，转换器还会在专属的域或配置文件（`olivares_documents_t`、`olivares-documents`）中运行；`olivares doctor` 在 `document-converter-confinement` 中报告其状态，自定义 AppArmor 规则请写入 `/etc/apparmor.d/local/olivares-documents`。转换输入与输出上限均为 64 MiB。转换进程受 30 秒实际运行时间、25 秒 CPU 时间及 768 MiB 地址空间限制。配置 OCR 后，发往 OCR 端点的每一页最多 60 秒（其中连接上限 5 秒），含 OCR 在内的整次转换在 120 秒时截止。编辑器最多可附加 64 MiB 的文档；图片仍保持工具的 3.75 MiB 上限。缺少格式依赖、隔离受限失败以及非扫描格式返回空结果均会报错。
 
 Server ISO 与容器镜像内置了来自 `modules/documents/requirements.txt` 的哈希锁定 Python 依赖闭包，转换期间不会安装任何 Python 包。MarkItDown 采用 MIT 许可证；各依赖项的许可证随已安装发行版元数据一同提供。
 

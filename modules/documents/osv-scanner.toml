@@ -7,4 +7,5 @@
 
 [[IgnoredVulns]]
 id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-04-01
 reason = "Not affected: only the integer divide and modulo of Pillow's ImageMath crash, and the converter never uses ImageMath. No package that requirements.txt installs names it outside PIL/ImageMath.py, and the converter's helper (core/runtime/documents/convert.go) only opens, shrinks, converts to RGB and saves images. The advisory has no fixed version."

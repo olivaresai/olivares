@@ -309,6 +309,29 @@ func TestHiddenFromRequiresAConcealedModuleRowByPath(t *testing.T) {
 	}
 }
 
+// Another permission that admits a caller to a row is mounted only on a route that reads a
+// module row by a path locator.
+func TestAlsoAdmitsRequiresAModuleRowByPath(t *testing.T) {
+	also := func(context.Context, auth.Principal, model.TenantID, model.Record) (auth.Permission, auth.ResourceAttrs, bool) {
+		return "", auth.ResourceAttrs{}, false
+	}
+	selected := EntityRef{Kind: "test.thing", BodyIDField: "target_id", AlsoAdmits: also}
+	for _, tc := range []struct {
+		name  string
+		ref   EntityRef
+		valid bool
+	}{
+		{"a module kind by path", EntityRef{Kind: "test.thing", IDParam: "id", AlsoAdmits: also}, true},
+		{"a body locator", selected, false},
+		{"a core kind", EntityRef{CoreKind: CoreKindSession, IDParam: "id", AlsoAdmits: also}, false},
+		{"inside a body kind selector", EntityRef{BodyKindField: "target_kind", BodyKinds: map[string]EntityRef{"thing": selected}}, false},
+	} {
+		if err := validateCoreEntityRef(tc.ref, &fakeCoreResolver{}); (err == nil) != tc.valid {
+			t.Errorf("%s: mount validation = %v, valid=%t", tc.name, err, tc.valid)
+		}
+	}
+}
+
 // A module read rule for denial disclosure narrows a read permission on a module Kind: it
 // is refused at mount without the permission, without a Kind and on a body kind selector.
 func TestDenialReadReachesRequiresAReadPermissionOnAModuleKind(t *testing.T) {

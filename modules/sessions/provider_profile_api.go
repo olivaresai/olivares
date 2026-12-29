@@ -5,6 +5,7 @@
 package sessions
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -160,6 +161,8 @@ type providerProfileDTO struct {
 	SessionPrograms    []string          `json:"session_programs,omitempty"`
 	SessionRegistries  []SessionRegistry `json:"session_registries,omitempty"`
 	SessionEgressHosts []string          `json:"session_egress_hosts,omitempty"`
+	// SessionDevices are the declared named device allowances (provider_profile_devices.go).
+	SessionDevices []SessionDevice `json:"session_devices,omitempty"`
 	// AutoCompactWindow is the declared Claude Code auto-compact window in tokens;
 	// absent when the profile declares none and the tool compacts at its own default.
 	AutoCompactWindow int `json:"auto_compact_window,omitempty"`
@@ -224,6 +227,8 @@ type createProfileRequest struct {
 	SessionPrograms    []string          `json:"session_programs"`
 	SessionRegistries  []SessionRegistry `json:"session_registries"`
 	SessionEgressHosts []string          `json:"session_egress_hosts"`
+	// SessionDevices declares the named device allowances sessions under this profile get.
+	SessionDevices []SessionDevice `json:"session_devices"`
 }
 
 // patchProfileRequest is the only post-creation mutation: a label and/or an
@@ -252,6 +257,9 @@ type patchProfileRequest struct {
 	SessionPrograms    *[]string          `json:"session_programs"`
 	SessionRegistries  *[]SessionRegistry `json:"session_registries"`
 	SessionEgressHosts *[]string          `json:"session_egress_hosts"`
+	// SessionDevices re-declares the device allowances; [] withdraws them and a missing or
+	// null field leaves them unchanged.
+	SessionDevices *[]SessionDevice `json:"session_devices"`
 	// AutoCompactWindow declares Claude Code's auto-compact window in tokens (100000 to
 	// 1000000); 0 withdraws it and a missing or null field leaves it unchanged.
 	AutoCompactWindow *int `json:"auto_compact_window"`
@@ -308,6 +316,7 @@ func (m *Module) toProfileDTO(p ProviderProfile) providerProfileDTO {
 		SessionPrograms:       p.SessionPrograms,
 		SessionRegistries:     p.SessionRegistries,
 		SessionEgressHosts:    p.SessionEgressHosts,
+		SessionDevices:        p.SessionDevices,
 		AutoCompactWindow:     p.AutoCompactWindow,
 		LaunchArgs:            p.LaunchArgs,
 		LaunchEnv:             p.LaunchEnv,
@@ -411,7 +420,7 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		writeRunErr(w, r, err)
 		return
 	}
-	mayUseSecretEnv := len(body.SessionPrograms)+len(body.SessionRegistries)+len(body.SessionEgressHosts) > 0 && m.mayUseSecretEnv(r.Context(), mc)
+	mayUseSecretEnv := len(body.SessionPrograms)+len(body.SessionRegistries)+len(body.SessionEgressHosts)+len(body.SessionDevices) > 0 && m.mayUseSecretEnv(r.Context(), mc)
 	if mayUseSecretEnv && bindsRegistryToken(nil, body.SessionRegistries) && !mc.RequireDispositionStepUp(w, r) {
 		return
 	}
@@ -427,6 +436,7 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		SessionPrograms:    body.SessionPrograms,
 		SessionRegistries:  body.SessionRegistries,
 		SessionEgressHosts: body.SessionEgressHosts,
+		SessionDevices:     body.SessionDevices,
 		MayUseSecretEnv:    mayUseSecretEnv,
 	})
 	if err != nil {
@@ -600,11 +610,11 @@ func (m *Module) handleGetProfile(w http.ResponseWriter, r *http.Request, mc api
 
 // changesWhereWorkGoes reports whether the request changes what a session on the profile
 // runs, what it reaches or where its key and work go: its key, sign-in, program, arguments,
-// environment, programs, registries, egress, tools, permission mode, work grant, or the
+// environment, programs, registries, egress, devices, tools, permission mode, work grant, or the
 // model and effort its new sessions start on (as a key's default model is its owner's).
 func (b patchProfileRequest) changesWhereWorkGoes() bool {
 	return b.ProviderRecordRef != nil || b.AuthSource != nil || b.BinaryPath != nil || b.LaunchArgs != nil ||
-		b.LaunchEnv != nil || b.SessionPrograms != nil || b.SessionRegistries != nil || b.SessionEgressHosts != nil ||
+		b.LaunchEnv != nil || b.SessionPrograms != nil || b.SessionRegistries != nil || b.SessionEgressHosts != nil || b.SessionDevices != nil ||
 		b.SessionTools != nil || b.SessionPermissionMode != nil || len(b.SessionWorkGrant) != 0 ||
 		b.DefaultModel != nil || b.DefaultEffort != nil
 }
@@ -627,11 +637,11 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 	}
 	if body.MaxDataClass == nil && body.DisplayName == nil && body.State == nil && body.AuthSource == nil &&
 		body.ProviderRecordRef == nil && body.SessionTools == nil && body.SessionPermissionMode == nil && len(body.SessionWorkGrant) == 0 &&
-		body.SessionPrograms == nil && body.SessionRegistries == nil && body.SessionEgressHosts == nil && body.AutoCompactWindow == nil &&
+		body.SessionPrograms == nil && body.SessionRegistries == nil && body.SessionEgressHosts == nil && body.SessionDevices == nil && body.AutoCompactWindow == nil &&
 		body.BinaryPath == nil && body.LaunchArgs == nil && body.LaunchEnv == nil && body.IdleCompactMinutes == nil &&
 		body.DefaultModel == nil && body.DefaultEffort == nil {
 		writeJSON(w, http.StatusBadRequest, errorBody(
-			"nothing to change: provide max_data_class, display_name, state, auth_source, provider_record_ref, session_tools, session_permission_mode, session_work_grant, session_programs, session_registries, session_egress_hosts, auto_compact_window, binary_path, launch_args, idle_compact_minutes, launch_env, default_model and/or default_effort"))
+			"nothing to change: provide max_data_class, display_name, state, auth_source, provider_record_ref, session_tools, session_permission_mode, session_work_grant, session_programs, session_registries, session_egress_hosts, session_devices, auto_compact_window, binary_path, launch_args, idle_compact_minutes, launch_env, default_model and/or default_effort"))
 		return
 	}
 	if body.State != nil {
@@ -659,7 +669,7 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		body.DisplayName == nil && body.AuthSource == nil &&
 		body.ProviderRecordRef == nil && body.SessionTools == nil && body.SessionPermissionMode == nil &&
 		body.SessionPrograms == nil && body.SessionRegistries == nil &&
-		body.SessionEgressHosts == nil && body.AutoCompactWindow == nil && body.BinaryPath == nil &&
+		body.SessionEgressHosts == nil && body.SessionDevices == nil && body.AutoCompactWindow == nil && body.BinaryPath == nil &&
 		body.LaunchArgs == nil && body.LaunchEnv == nil && body.IdleCompactMinutes == nil &&
 		body.DefaultModel == nil && body.DefaultEffort == nil
 	if found && (current.OwnerRef == "" || current.SharedProvider) && !pureTeardown {
@@ -716,6 +726,7 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		SessionPrograms:    body.SessionPrograms,
 		SessionRegistries:  body.SessionRegistries,
 		SessionEgressHosts: body.SessionEgressHosts,
+		SessionDevices:     body.SessionDevices,
 		AutoCompactWindow:  body.AutoCompactWindow,
 		BinaryPath:         body.BinaryPath,
 		LaunchArgs:         body.LaunchArgs,
@@ -723,7 +734,7 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		IdleCompactMinutes: body.IdleCompactMinutes,
 		DefaultModel:       body.DefaultModel,
 		DefaultEffort:      body.DefaultEffort,
-		MayUseSecretEnv: (body.SessionPrograms != nil || body.SessionRegistries != nil || body.SessionEgressHosts != nil) &&
+		MayUseSecretEnv: (body.SessionPrograms != nil || body.SessionRegistries != nil || body.SessionEgressHosts != nil || body.SessionDevices != nil) &&
 			m.mayUseSecretEnv(r.Context(), mc),
 		RegistryStepUp: registryStepUp,
 	})
@@ -761,27 +772,22 @@ func (m *Module) handleProfileConfiguration(w http.ResponseWriter, r *http.Reque
 		writeRunErr(w, r, err)
 		return
 	}
-	if prof.OwnerRef != "" {
+	if prof.OwnerRef != "" && auth.PersonRefOf(mc.Principal).User != prof.OwnerRef {
 		// A person's own profile (key-backed or own-login) is theirs alone:
 		// its owner reads its configuration under profile:read, and anyone else — a profile
 		// administrator or superadmin included — is told it does not exist.
-		if auth.PersonRefOf(mc.Principal).User != prof.OwnerRef {
-			writeRunErr(w, r, ErrProfileNotFound)
-			return
-		}
-		if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
-			writeRunErr(w, r, err)
-			return
-		}
-	} else {
-		if !mc.Admits(r.Context(), permProfileAdmin, auth.ResourceFor(permProfileAdmin)) {
-			writeRunErr(w, r, forbiddenErr("profile administration permission is required"))
-			return
-		}
-		if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
-			writeRunErr(w, r, err)
-			return
-		}
+		writeRunErr(w, r, ErrProfileNotFound)
+		return
+	}
+	// Asked before the administration permission: a profile the caller may not know of answers
+	// as a reference that names none, never with a refusal that says it exists.
+	if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	if prof.OwnerRef == "" && !mc.Admits(r.Context(), permProfileAdmin, auth.ResourceFor(permProfileAdmin)) {
+		writeRunErr(w, r, forbiddenErr("profile administration permission is required"))
+		return
 	}
 	dto := providerProfileConfigurationDTO{
 		ProfileRef: prof.Ref, Driver: prof.Driver, EnvironmentRef: prof.EnvironmentRef,
@@ -854,12 +860,25 @@ func (m *Module) handleCreateBinding(w http.ResponseWriter, r *http.Request, mc 
 	writeJSON(w, http.StatusCreated, toBindingDTO(b))
 }
 
+// bindingInReach is the binding ref names, when the caller may use its profile. A binding on a
+// profile the caller may not know of answers as a reference that names no binding.
+func (m *Module) bindingInReach(ctx context.Context, mc api.ModuleContext, ref string) (ProviderSourceBinding, error) {
+	b, err := m.GetBinding(ctx, mc.Tenant, ref)
+	if err != nil {
+		return ProviderSourceBinding{}, err
+	}
+	if err := m.requireProfileAccess(ctx, mc, b.ProfileRef); err != nil {
+		if errors.Is(err, ErrProfileNotFound) {
+			err = ErrBindingNotFound
+		}
+		return ProviderSourceBinding{}, err
+	}
+	return b, nil
+}
+
 // handleGetBinding returns one source-to-profile binding by its reference.
 func (m *Module) handleGetBinding(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	b, err := m.GetBinding(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
-	if err == nil {
-		err = m.requireProfileAccess(r.Context(), mc, b.ProfileRef)
-	}
+	b, err := m.bindingInReach(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -869,11 +888,7 @@ func (m *Module) handleGetBinding(w http.ResponseWriter, r *http.Request, mc api
 
 // handleRevokeBinding revokes a source-to-profile binding; events already attributed under it keep their provenance and later observations through that source are no longer attributed to the profile.
 func (m *Module) handleRevokeBinding(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	found, err := m.GetBinding(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
-	if err == nil {
-		err = m.requireProfileAccess(r.Context(), mc, found.ProfileRef)
-	}
-	if err != nil {
+	if _, err := m.bindingInReach(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
 		writeRunErr(w, r, err)
 		return
 	}

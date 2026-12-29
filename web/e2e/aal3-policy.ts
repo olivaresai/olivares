@@ -37,7 +37,7 @@ export class Aal3Policy {
   private page?: Page
   // True from the moment the policy may have changed; restore() lowers it only then.
   private raised = false
-  private readonly passkeyName = `Docs capture passkey ${randomBytes(3).toString('hex')}`
+  private readonly passkeyName = `Office laptop ${randomBytes(3).toString('hex')}`
   private readonly browser: Browser
   private readonly baseURL: string
   private readonly demo: DemoLogin
@@ -102,11 +102,14 @@ export class Aal3Policy {
 
     await page.goto(SETTINGS)
     // An estate that already asks for step-up is not this harness's to change, and restore()
-    // would lower it to Off.
+    // would lower it to Off. A fresh one has chosen nothing yet, which asks for nothing.
     await expect(
       page.getByRole('radio', { name: 'Off', exact: true }),
+    ).toBeVisible({ timeout: 15_000 })
+    await expect(
+      page.getByRole('radio', { name: 'Passkey', exact: true }),
       'docs-captures: the estate already asks for step-up; refusing to change a policy this harness did not set',
-    ).toHaveAttribute('aria-checked', 'true', { timeout: 15_000 })
+    ).toHaveAttribute('aria-checked', 'false')
 
     await page
       .getByRole('button', { name: 'Register passkey', exact: true })
@@ -114,6 +117,11 @@ export class Aal3Policy {
     await page
       .getByLabel('Passkey name', { exact: true })
       .fill(this.passkeyName)
+    // A person who signed in with a password proves it again before a passkey is added.
+    await page
+      .getByRole('dialog')
+      .getByLabel('Your password', { exact: true })
+      .fill(this.demo.password)
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Register passkey', exact: true })
@@ -164,15 +172,18 @@ export class Aal3Policy {
   // would refuse the write, the radio would never turn on and the wait below would fail loudly.
   private async lower(page: Page): Promise<void> {
     await page.goto(SETTINGS)
+    // The page reads who is signed in again after it draws, and a click that lands in that read is dropped with the
+    // identity it belonged to. Wait for the reads, and press again while the policy is still the one it was.
+    await page.waitForLoadState('networkidle')
     const off = page.getByRole('radio', { name: 'Off', exact: true })
-    if ((await off.getAttribute('aria-checked')) !== 'true') {
-      await off.click()
+    await expect(async () => {
+      if ((await off.getAttribute('aria-checked')) !== 'true') await off.click()
       // The radio follows the engine, not the click: it turns on once the write lands. Wait for
       // that before reloading, which would abandon a pending write.
-      await expect(
-        page.getByRole('radio', { name: 'Off', exact: true, checked: true }),
-      ).toBeVisible({ timeout: 15_000 })
-    }
+      await expect(off).toHaveAttribute('aria-checked', 'true', {
+        timeout: 5_000,
+      })
+    }).toPass({ timeout: 20_000 })
     await page.goto(SETTINGS)
     await expect(
       page.getByRole('radio', { name: 'Off', exact: true }),

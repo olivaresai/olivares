@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { useContext, type ReactNode } from 'react'
+
 import { cn } from '@/lib/utils'
 
+import { LookContext, type BrandPlace } from './console-look'
 import {
   OLIVARES_WORDMARK_PATH,
   OLIVARES_WORDMARK_VIEW_BOX,
@@ -14,12 +17,14 @@ import {
  * the flagged WRITE (the access-graph drift that is the product's reason to exist).
  * This is the final brand glyph (brandv4, 2026-06-10), not the prototype ring.
  * The ink strokes take the current text color; the single flagged row is the brand
- * accent. Geometry is the lockup's, optically centered for a square icon frame.
+ * accent, the product's own whatever accent the console has (`data-trust-chrome`).
+ * Geometry is the lockup's, optically centered for a square icon frame.
  */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg
       data-slot="brand-mark"
+      data-trust-chrome=""
       viewBox="3.5 2 28 28"
       className={cn('size-5', className)}
       aria-hidden="true"
@@ -73,4 +78,20 @@ export function Wordmark({
       )}
     </span>
   )
+}
+
+/**
+ * The brand at one of the console's places: the product's own (`children`), or what an
+ * administrator put there, where the edition lets them.
+ */
+export function ConsoleBrand({
+  children,
+  ...place
+}: {
+  place: BrandPlace
+  className?: string
+  children: ReactNode
+}) {
+  const look = useContext(LookContext)
+  return look ? <look.Brand {...place}>{children}</look.Brand> : children
 }

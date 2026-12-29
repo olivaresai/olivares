@@ -39,7 +39,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -562,10 +564,10 @@ func hostCovers(rule, host string) bool {
 // explicit CIDR rule permitting this port. Those are the only ones a caller may dial
 // past its floor.
 //
-// Loopback, link-local, multicast and unspecified are excluded unconditionally. An
-// operator running an internal collector runs it on a routable private network; the
-// metadata service and the loopback interface are not collectors, they are the reason
-// the floor exists.
+// Loopback, link-local, multicast, unspecified and the clouds' metadata services are
+// excluded unconditionally. An operator running an internal collector runs it on a
+// routable private network; the metadata service and the loopback interface are not
+// collectors, they are the reason the floor exists.
 func reservedAuthorizedBy(rules []Rule, ips []net.IP, port int) []net.IP {
 	var out []net.IP
 	for _, ip := range ips {
@@ -582,11 +584,70 @@ func reservedAuthorizedBy(rules []Rule, ips []net.IP, port int) []net.IP {
 // NeverLiftable names the addresses no policy may authorize: the host's own loopback, its link
 // (the cloud metadata service answers there), multicast and unspecified.
 func NeverLiftable(ip net.IP) bool {
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
+	ip = innerIPv4(ip)
 	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified()
+		ip.IsMulticast() || ip.IsUnspecified() || MetadataAddress(ip)
+}
+
+// nat64Prefix is NAT64's well-known prefix (RFC 6052).
+var nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+
+// InnerIPv4 returns the IPv4 address that a carries, or a itself. The forms are the IPv4-mapped one,
+// NAT64's well-known prefix, 6to4 (2002::/16) and the old IPv4-compatible one (::/96): a translator or
+// a tunnel delivers a packet for such an address to the IPv4 one, so it is judged as that one.
+func InnerIPv4(a netip.Addr) netip.Addr {
+	a = a.Unmap()
+	if !a.Is6() || a.IsLoopback() || a.IsUnspecified() {
+		return a
+	}
+	b := a.As16()
+	switch {
+	case nat64Prefix.Contains(a), [12]byte(b[:12]) == [12]byte{}:
+		return netip.AddrFrom4([4]byte(b[12:]))
+	case b[0] == 0x20 && b[1] == 0x02:
+		return netip.AddrFrom4([4]byte(b[2:6]))
+	}
+	return a
+}
+
+// innerIPv4 is InnerIPv4 for a net.IP, in its shortest form.
+func innerIPv4(ip net.IP) net.IP {
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return ip
+	}
+	return InnerIPv4(a).AsSlice()
+}
+
+// metadataAddrs are the fixed addresses of the clouds' metadata and host-control services,
+// which hand the server's own cloud credentials to whoever asks. It is the one list: the
+// engine's dial guards read it here, and a session's proxy, route and grants read it
+// through MetadataAddrs.
+//
+// Each is one exact address, never a range: the shared (CGNAT) and unique local ranges some
+// of them sit in also hold networks an operator may write an address rule for.
+var metadataAddrs = []netip.Addr{
+	netip.MustParseAddr("169.254.169.254"),    // AWS, Azure, Google Cloud, Oracle Cloud and others
+	netip.MustParseAddr("fd00:ec2::254"),      // AWS EC2 over IPv6, a unique local address
+	netip.MustParseAddr("fd00:ec2::23"),       // AWS EKS Pod Identity over IPv6, a unique local address
+	netip.MustParseAddr("fd20:ce::254"),       // Google Compute Engine over IPv6, a unique local address
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud over IPv6, a unique local address
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Akamai (Linode) over IPv6, a unique local address
+	netip.MustParseAddr("fd00:42::42"),        // Scaleway over IPv6, a unique local address
+	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud ECS, in the shared (CGNAT) range
+	netip.MustParseAddr("100.96.0.96"),        // BytePlus and Volcengine ECS, in the shared (CGNAT) range
+	netip.MustParseAddr("168.63.129.16"),      // Azure's wire server, a public address
+	netip.MustParseAddr("192.0.0.192"),        // Oracle Cloud's earlier address
+}
+
+// MetadataAddrs returns the clouds' metadata and host-control addresses, a copy.
+func MetadataAddrs() []netip.Addr { return slices.Clone(metadataAddrs) }
+
+// MetadataAddress reports whether ip is one of MetadataAddrs, or carries one (InnerIPv4). No
+// policy authorizes one.
+func MetadataAddress(ip net.IP) bool {
+	a, ok := netip.AddrFromSlice(ip)
+	return ok && slices.Contains(metadataAddrs, InnerIPv4(a))
 }
 
 // unauthorizedReserved returns the first resolved address that is reserved and NOT
@@ -631,7 +692,13 @@ func hasCIDR(rules []Rule) bool {
 	return false
 }
 
+// addressAllowed reports whether a CIDR rule permits ip on port. No rule, however wide, covers an
+// address that NeverLiftable names, except the host's loopback: that one is the caller's to decide
+// (unauthorizedReserved).
 func addressAllowed(rules []Rule, ip net.IP, port int) bool {
+	if NeverLiftable(ip) && !ip.IsLoopback() {
+		return false
+	}
 	for _, r := range rules {
 		if r.CIDR == "" {
 			continue
@@ -726,6 +793,7 @@ var specialUseCIDRs = func() []*net.IPNet {
 		"198.18.0.0/15",      // RFC 2544 benchmarking
 		"240.0.0.0/4",        // RFC 1112 class E, reserved
 		"255.255.255.255/32", // limited broadcast
+		"168.63.129.16/32",   // Azure's wire server: a public address only a machine in Azure reaches
 		// IPv6
 		"64:ff9b::/96",   // RFC 6052 NAT64 well-known prefix — maps IPv4 into "public" IPv6
 		"64:ff9b:1::/48", // RFC 8215 NAT64 local-use prefix
@@ -752,8 +820,12 @@ var specialUseCIDRs = func() []*net.IPNet {
 // package's policy validation had a narrower one, and the CLI had a third that was
 // narrower still — so an operator could write a rule this package accepted and the
 // dialer would refuse forever, with no error saying why. IPv4-mapped IPv6 is unmapped
-// first, so ::ffff:10.0.0.1 cannot mask a private IPv4 target.
+// first, so ::ffff:10.0.0.1 cannot mask a private IPv4 target, and an address that carries an
+// IPv4 one in another form (InnerIPv4) is reserved when that one is.
 func ReservedAddress(ip net.IP) bool {
+	if v4 := innerIPv4(ip); !v4.Equal(ip) && ReservedAddress(v4) {
+		return true
+	}
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4
 	}

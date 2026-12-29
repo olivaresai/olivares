@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -482,6 +483,111 @@ func TestPackageUpgradeSnapshotPrunesOldestKeepingNewest(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(parent, keys[4], "olivares.db")); err != nil {
 		t.Fatalf("current snapshot %s was deleted under clock skew: %v", keys[4], err)
+	}
+}
+
+// A start killed during its capture leaves its staging directory, up to a full copy of the store,
+// and nothing else ever removes it. The next capture does. Whatever is not certainly such a
+// leftover stays, and the log names it.
+func TestPackageUpgradeSnapshotRemovesAbandonedStage(t *testing.T) {
+	dir, request, cfg := packageSnapshotFixture(t)
+	parent := filepath.Join(dir, "backups", "pre-upgrade")
+	old, later := time.Now().Add(-24*time.Hour), time.Now().Add(time.Hour)
+	plant := func(name string, folder, file time.Time, files ...string) string {
+		t.Helper()
+		path := filepath.Join(parent, name)
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if err := os.WriteFile(filepath.Join(path, f), []byte("partial"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(filepath.Join(path, f), file, file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, folder, folder); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	abandoned := []string{
+		plant(".snapshot-1", old, old, "olivares.db", "olivares.db-journal"),
+		plant(".snapshot-2", old, old, "dump.pgcustom"),
+		plant(".snapshot-3", old, old), // killed before its first byte
+	}
+	live := plant(".snapshot-4", old, old, "olivares.db") // another start is capturing into it
+	unlock, locked := tryLockDir(live)
+	if !locked {
+		t.Skip("this filesystem locks no directory")
+	}
+	defer unlock()
+	doubted := []string{
+		live,
+		plant(".snapshot-5", later, old, "olivares.db"),              // made after this start
+		plant(".snapshot-6", old, later, "olivares.db"),              // still being written, without a lock
+		plant(".snapshot-7", old, old, "olivares.db", "report.json"), // holds what no capture writes
+		plant(".snapshot-daily", old, old, "olivares.db"),            // another program's name
+	}
+	silent := []string{plant("operator-copy", old, old, "olivares.db"), filepath.Join(parent, ".snapshot-8")}
+	if err := os.WriteFile(silent[1], []byte("a file, not a folder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	defer slog.SetDefault(previous)
+	key, err := snapshotPackageUpgrade(context.Background(), request, dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range abandoned {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("abandoned staging directory %s is still there (%v)", path, err)
+		}
+	}
+	for _, path := range doubted {
+		if _, err := os.Lstat(filepath.Join(path, "olivares.db")); err != nil {
+			t.Errorf("%s must stay: %v", path, err)
+		}
+		if !strings.Contains(logged.String(), "path="+path+" ") {
+			t.Errorf("the log does not name %s, which stays:\n%s", path, logged.String())
+		}
+	}
+	for _, path := range append(silent, filepath.Join(parent, key, "olivares.db")) {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("%s must stay: %v", path, err)
+		}
+	}
+}
+
+// The capture itself holds the lock that keeps its directory from another start's removal: here the
+// other start began later, so that nothing but the lock protects it.
+func TestPackageUpgradeSnapshotAtWorkIsNotRemoved(t *testing.T) {
+	dir, request, cfg := packageSnapshotFixture(t)
+	parent := filepath.Join(dir, "backups", "pre-upgrade")
+	if unlock, locked := tryLockDir(dir); !locked {
+		t.Skip("this filesystem locks no directory")
+	} else {
+		unlock()
+	}
+	capture := packageSnapshotSQLite
+	defer func() { packageSnapshotSQLite = capture }()
+	packageSnapshotSQLite = func(ctx context.Context, src, dst string) error {
+		if err := capture(ctx, src, dst); err != nil {
+			return err
+		}
+		removeAbandonedSnapshotStages(parent, time.Now().Add(time.Hour))
+		return nil
+	}
+	key, err := snapshotPackageUpgrade(context.Background(), request, dir, cfg)
+	if err != nil {
+		t.Fatalf("another start removed a capture at work: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(parent, key, "olivares.db")); err != nil {
+		t.Fatal(err)
 	}
 }
 

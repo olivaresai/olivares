@@ -490,8 +490,8 @@ CPU を割り当ててください）、2 vCPU、2 GiB メモリ、12 GiB ディ
 [downloads.olivares.ai/server](https://downloads.olivares.ai/server/)（最新には «latest» と
 記載）から 1 つのリリースの ISO と `SHA256SUMS-server` を同じフォルダー（たとえば
 `C:\iso`）にダウンロードします。GitHub の
-[Server リリース](https://github.com/olivaresai/olivares-server/releases) ページにも同じ
-チェックサムファイル、リリースノート、各イメージへのリンクがあります。そのフォルダー内で
+[Server リリース](https://github.com/olivaresai/olivares-server/releases) ページには
+リリースノートと各イメージへのリンクがあります。そのフォルダー内で
 [WSL 2](#wsl-2ステップバイステップ) シェルを開き（`cd /mnt/c/iso`）、
 [リリースの検証](/ja/how-to/verify-a-release/#server-イメージを検証する)のチェックサム
 ブロックを実行します。ISO が `OK` を返した場合のみ続行してください。

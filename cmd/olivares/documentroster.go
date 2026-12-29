@@ -105,6 +105,9 @@ func checkDocumentSettings(cfg map[string]string) error {
 			return auth.ClientErrorf(auth.ErrBadSourceDef, "max_delete_percent must be a whole number from 0 to 100")
 		}
 	}
+	if _, ok := sourceReaders(cfg); !ok {
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "readers must be source (the permissions the source reports) or base (the knowledge base's default_acl)")
+	}
 	if v := strings.TrimSpace(cfg["kb"]); v != "" && model.ID(v).IsZero() {
 		return auth.ClientErrorf(auth.ErrBadSourceDef, "kb must be a knowledge base id")
 	}
@@ -231,10 +234,8 @@ func (sr *sourceReconciler) removeAppliedLocked(ctx context.Context, app applied
 
 // scheduleDocumentSync syncs def into its knowledge base now and then every
 // poll_seconds (once when 0) until the returned stop is called. Each later run
-// first reopens the source, so it reads the source as it is then: the file server
-// indexes its tree when it is opened, and a rotated credential is read again. No
-// "kb" setting means no schedule: the source is pulled only by an explicit ingest
-// or sync.
+// first reopens the source, so a rotated credential is read again. No "kb" setting
+// means no schedule: the source is pulled only by an explicit ingest or sync.
 func (sr *sourceReconciler) scheduleDocumentSync(def model.SourceDef) context.CancelFunc {
 	kb := strings.TrimSpace(def.Config["kb"])
 	if kb == "" || sr.schedules == nil || sr.schedules.Err() != nil {
@@ -328,6 +329,8 @@ func previewDocuments(ctx context.Context, src contentsource.Source) ([]api.Prev
 		p := api.PreviewDocument{ID: ref.DocID, Title: ref.Title}
 		doc, denied, ferr := contentsource.FetchWithPermissions(ctx, src, ref.DocID)
 		switch {
+		case errors.As(ferr, new(contentsource.LabelsUnknown)): // before the skip that it also is
+			p.Note = "unreadable"
 		case errors.Is(ferr, contentsource.ErrSkipDocument), strings.IndexByte(doc.Body, 0) >= 0: // a sync skips what is not text
 			p.Note = "skipped"
 		case ferr != nil || denied != nil:

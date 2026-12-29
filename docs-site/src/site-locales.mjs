@@ -5,8 +5,8 @@
 // site-locales — the ONE machine-readable declaration of which locales the docs
 // site publishes and which version snapshots are archived.
 //
-// WHY THIS FILE EXISTS. The docs-parity gate and the ADR publisher both
-// need this list. The first version of the gate recovered it by text-scanning
+// WHY THIS FILE EXISTS. A page-parity gate, since removed, and the ADR publisher
+// both needed this list. The first version of the gate recovered it by text-scanning
 // `astro.config.mjs` (brace balancing over JavaScript source) and the ADR
 // publisher simply hardcoded six locale strings. An adversarial review broke
 // the scan with FIVE legal
@@ -17,14 +17,13 @@
 // checker reported zero findings while checking the wrong thing. A silent green
 // is the one outcome a parity gate must never produce.
 //
-// So there is no second parser. `astro.config.mjs` imports these values, and so
-// does `scripts/check-docs-parity.mjs`. Plain
-// ESM with no dependencies, so it imports inside the Go-toolchain push gate where
-// no `pnpm install` has run.
+// So there is no second parser. `astro.config.mjs` and the docs-site scripts import
+// these values. Plain ESM with no dependencies, so a check that has not installed the
+// packages of docs-site can import it too.
 //
-// Adding a locale: add it to LOCALES here. Nothing else needs to change — the
-// site, the parity gate and the ADR register all pick it up, and the parity gate
-// starts demanding its pages immediately.
+// Adding a locale: add it to LOCALES here. The site and the
+// scripts that import this file pick it up. No check demands its pages: add the
+// translations in the same change.
 
 /**
  * Starlight's `locales` map. `root` is English (defaultLocale: 'root'); it is not
@@ -56,7 +55,7 @@ export const PUBLISHED_LOCALES = Object.keys(LOCALES).filter((l) => l !== 'root'
  */
 export const VERSIONS = []
 
-/** Just the slugs — the directory names the parity gate must skip. */
+/** Just the slugs — the directory names of the archived snapshots. */
 export const ARCHIVED_SLUGS = VERSIONS.map((v) => v.slug)
 
 /**
@@ -72,6 +71,38 @@ export const OPENAPI_BASES = ['reference/api', 'reference/api-beta']
  * weight in the site's own search. @param {string} pathname
  */
 export const isApiOperation = (pathname) => OPENAPI_BASES.some((base) => pathname.startsWith(`/${base}/operations/`))
+
+/**
+ * True for any English-only OpenAPI reference route (/reference/api/*, /reference/api-beta/*),
+ * including both the overview pages and generated operation pages.
+ * @param {string} pathname
+ */
+export const isEnglishOnlyApi = (pathname) =>
+  OPENAPI_BASES.some((base) => pathname === `/${base}` || pathname === `/${base}/` || pathname.startsWith(`/${base}/`))
+
+/**
+ * Strip non-English hreflang alternates from Starlight's head entries on English-only OpenAPI
+ * pages so search engines are not pointed at 301-redirecting locale stubs. Keeps `en` and
+ * `x-default`. Returns the mutated head array.
+ * @param {Array<{ tag?: string, attrs?: Record<string, unknown> }>} head
+ * @param {string} pathname
+ */
+export function filterEnglishOnlyApiHead(head, pathname) {
+  if (!isEnglishOnlyApi(pathname) || !Array.isArray(head)) return head
+  for (let i = head.length - 1; i >= 0; i--) {
+    const tag = head[i]
+    if (
+      tag?.tag === 'link' &&
+      tag.attrs?.rel === 'alternate' &&
+      typeof tag.attrs?.hreflang === 'string' &&
+      tag.attrs.hreflang !== 'en' &&
+      tag.attrs.hreflang !== 'x-default'
+    ) {
+      head.splice(i, 1)
+    }
+  }
+  return head
+}
 
 /**
  * The Diataxis classes that HAVE their own social card at `public/og/<class>.png`.

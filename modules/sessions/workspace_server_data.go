@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
@@ -203,8 +204,18 @@ func (m *Module) folderUseRefusalCtx(ctx context.Context, tenant model.TenantID,
 	if t := folderOverlap(folders, tenant, id, owner, root); t.touches() {
 		return serverDataRefusalAtUse(root, t)
 	}
+	// The checks below read with the engine's own authority: a request's context would confine them
+	// to its tenant. ctx only ends them, and a check it ended decided nothing.
+	own, end := context.WithCancel(context.Background())
+	defer end()
+	defer context.AfterFunc(ctx, end)()
 	if !errors.Is(kerr, errRootNotResponding) {
-		if t, touches := m.peoplesHomesTouchedFor(context.Background(), tenant, owner, root); touches {
+		t, touches := m.peoplesHomesTouchedFor(own, tenant, owner, root)
+		if ctx.Err() != nil {
+			auth.DecisionNotMade(ctx)
+			return errFolderIndexUnread
+		}
+		if touches {
 			return errFolderUseOverPeoplesHomes(root, t)
 		}
 	}
@@ -218,7 +229,12 @@ func (m *Module) folderUseRefusalCtx(ctx context.Context, tenant model.TenantID,
 	}
 	personalRoot := rec.String(colWsPersonalRoot)
 	for _, ro := range roFolders {
-		if refusal := m.readOnlyFolderUseRefusal(context.Background(), tenant, id, owner, personalRoot, folders, ro); refusal != nil {
+		refusal := m.readOnlyFolderUseRefusal(own, tenant, id, owner, personalRoot, folders, ro)
+		if ctx.Err() != nil {
+			auth.DecisionNotMade(ctx)
+			return errFolderIndexUnread
+		}
+		if refusal != nil {
 			return refusal
 		}
 	}

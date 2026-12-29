@@ -293,8 +293,8 @@ func containerEndedAnswer(runtime string, p Process, env []string, stopErr error
 	said, remedy := "It gave no reason.", ""
 	if cause := containerCLISaid(p, env); cause != "" {
 		said = fmt.Sprintf("%s said: %s", runtime, cause)
-		if runtime == "podman" && strings.Contains(cause, "user namespace") {
-			remedy = ` On a server installed from a package, the service has NoNewPrivileges=true and rootless podman cannot work inside it: start the session without container isolation. The guide "Run Claude Code with Olivares AI", section "Topology 4", says more.`
+		if runtime == "podman" && (strings.Contains(cause, "user namespace") || (strings.Contains(cause, "/bus") && strings.Contains(cause, "permission denied"))) {
+			remedy = ` On a server installed from a package, the service has NoNewPrivileges=true and rootless podman cannot work inside it: turn on the podman service of the server's account, or start the session without container isolation. The guide "Run Claude Code with Olivares AI", section "Topology 4", says more.`
 		}
 	}
 	return &runErr{http.StatusBadGateway, fmt.Sprintf("The session was not started: %s %s before the container reported its folder check to the engine. %s%s", runtime, how, said, remedy)}

@@ -2054,6 +2054,19 @@ class OneCauseOneFailure(unittest.TestCase):
         self.assertEqual(upgrade.refusal({'error': {'message': self.VIEW}}), self.VIEW)
         self.assertEqual(upgrade.last_line('starting\n' + self.VIEW + '\n'), self.VIEW)
 
+    def test_a_failed_lookup_of_the_provider_is_asked_again_and_no_other_refusal_is(self):
+        lookup = (502, {'error': {'message': 'the session was not started: ' + upgrade.LOOKUP_REFUSAL + 'api.example.test'}})
+        view = (502, {'error': {'message': self.VIEW}})
+        started = (201, {'run_ref': 'run_1'})
+        for answers, want in (([lookup, lookup, started], started), ([lookup] * upgrade.LOOKUP_TRIES, lookup),
+                              ([view], view), ([lookup, view], view), ([started], started)):
+            with tempfile.TemporaryDirectory() as directory, patch.object(upgrade.time, 'sleep') as sleep:
+                fixture = self.fixture(directory)
+                with patch.object(fixture, 'call', side_effect=answers) as call:
+                    self.assertEqual(fixture.start_session('/v1/m/sessions/runs', {}), want)
+                self.assertEqual(call.call_count, len(answers))
+                self.assertEqual(sleep.call_count, len(answers) - 1)
+
     def test_a_refused_initial_session_is_one_failure_and_its_consequences_are_not_measured(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self.fixture(directory)

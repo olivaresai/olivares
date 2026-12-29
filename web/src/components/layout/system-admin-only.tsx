@@ -16,7 +16,7 @@ export function SystemAdminOnly() {
     <div
       role="status"
       data-slot="system-admin-only"
-      className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-muted-foreground"
+      className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-muted-foreground"
     >
       <ShieldAlert
         className="mt-0.5 size-4 shrink-0 text-warning"

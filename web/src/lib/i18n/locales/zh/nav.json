@@ -285,12 +285,12 @@
   "shell": {
     "more": "更多",
     "searchCommands": "搜索和命令",
-    "search": "搜索",
     "searchGo": "搜索或前往…",
     "stopAll": "全部停止",
     "workspaceCount": "工作区：{{count}}",
     "rail": {
       "seeAll_other": "查看全部 {{count}} 个会话",
+      "more_other": "另外 {{count}} 个",
       "groups": {
         "needsYou": "需要你处理",
         "working": "运行中",

@@ -622,6 +622,10 @@ func (c harnessRouteCounter) HandleSealed(string, string, auth.Permission, api.S
 	*c.n++
 }
 
+func (c harnessRouteCounter) HandleSealedEntity(string, string, auth.Permission, api.SealedRoute, api.EntityRef, api.ModuleHandler) {
+	*c.n++
+}
+
 // carriesWithheldModules says whether this binary carries the modules the Community export
 // withholds: capabilities, health, inventory, notify and Claude adoption. A
 // Community binary answers their namespaces with registry placeholders.

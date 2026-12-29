@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useTranslation } from 'react-i18next'
-import { LIVE_RING } from '@/components/ui/status-chip'
+import { StatusShape } from '@/components/ui/status-chip'
 import { cn } from '@/lib/utils'
 import { runStateWord, type RunWordFacts } from './run-state-word'
 import type { RunEventDTO } from '@/lib/api/sessions/types'
@@ -12,7 +12,8 @@ import './i18n'
  * RunStateBadge — the operated-session lifecycle chip. Unlike the observe overlay's
  * cc_state (a cooperative-stream projection), this is the runtime's OWNED state machine
  * (it owns the process): pending → running ⇄ idle → stopped/failed → cleaned. A status
- * is a solid dot plus a word (C2-DESIGN §3); `failed` is danger; terminal states are muted.
+ * is a dot and a word, and a run that works has the shared ring of live work in place of the
+ * dot; one that sleeps has the moon; `failed` is danger; terminal states are muted.
  */
 const WARNING = {
   box: 'border-warning-line bg-warning-soft text-warning',
@@ -41,6 +42,10 @@ const STYLE: Record<string, { box: string; dot: string }> = {
   failed: {
     box: 'border-danger-line bg-danger-soft text-danger',
     dot: 'bg-danger',
+  },
+  asleep: {
+    box: 'border-border bg-muted text-muted-foreground',
+    dot: 'bg-graphite-400',
   },
   cleaned: {
     box: 'border-border bg-transparent text-muted-foreground',
@@ -83,15 +88,13 @@ export function RunStateBadge({
         className,
       )}
     >
-      <span
-        className={cn(
-          'size-1.5 rounded-full',
-          style.dot,
-          key === 'running' && LIVE_RING,
-        )}
-        data-ring={key === 'running' ? 'static' : undefined}
-        aria-hidden
-      />
+      {key === 'running' ? (
+        <StatusShape status="working" />
+      ) : key === 'asleep' ? (
+        <StatusShape status="asleep" />
+      ) : (
+        <span className={cn('size-1.5 rounded-full', style.dot)} aria-hidden />
+      )}
       {t(`state.${key}`, { defaultValue: key })}
       {queueText ? (
         <span className="sr-only group-focus-visible:not-sr-only">

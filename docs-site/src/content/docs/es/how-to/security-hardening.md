@@ -39,7 +39,7 @@ garantías criptográficas del audit ledger están en el [modelo de seguridad](/
 
 ### Ajustes de inicio de sesión y seguridad
 
-Abre **Ajustes → Inicio de sesión y seguridad** para ver los métodos de inicio de
+Abre **Ajustes → Inicio de sesión** para ver los métodos de inicio de
 sesión, la duración de sesión del motor, la política de verificación adicional
 administrativa y tus passkeys registradas. La duración de sesión es de solo
 lectura; renovar una sesión renueva su caducidad. Registra o renombra tus passkeys
@@ -79,6 +79,8 @@ Los colectores se ejecutan en **tu** infraestructura **sin listener entrante** (
 puro), así que no añaden puertos abiertos a tus hosts de producción. Protege y respalda el
 directorio de datos (permisos restrictivos) —contiene la clave de firma de auditoría y el material
 TLS— y mantén una copia fuera de la máquina de la clave pública de auditoría.
+Si alguien pudo leer este
+directorio, [reemplaza sus claves](/es/how-to/replace-the-keys-of-a-server/).
 
 ## 2. Gobierna las acciones destructivas con aprobaciones human-in-the-loop
 

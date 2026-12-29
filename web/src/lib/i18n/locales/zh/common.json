@@ -94,6 +94,11 @@
     "restore": "恢复",
     "discard": "丢弃"
   },
+  "newerVersion": {
+    "saved": "在你编辑期间，有人保存了更新的版本。你的更改仍保留在此处。",
+    "load": "加载较新的版本",
+    "saveOver": "用我的版本覆盖"
+  },
   "states": {
     "loading": "加载中…",
     "empty": "此处暂无内容",

@@ -35,7 +35,12 @@ describe('StateBlock', () => {
     rows.forEach((row) => expect(row).toHaveAttribute('aria-hidden', 'true'))
     // The rows sit inside the box at the final row height; the label is for screen readers.
     const box = el.querySelector('[data-slot="state-block-rows"]')!
-    expect(box).toHaveClass('rounded-card', 'bg-surface', 'shadow-card')
+    // The line is the variable: a `shadow-card` class is none of Tailwind's and draws nothing.
+    expect(box).toHaveClass(
+      'rounded-card',
+      'bg-surface',
+      'shadow-[var(--shadow-card)]',
+    )
     rows.forEach((row) => expect(row).toHaveClass('h-11'))
     expect(within(el).getByText('Loading sessions…')).toHaveClass('sr-only')
   })
@@ -81,14 +86,14 @@ describe('StateBlock', () => {
     // Plain content, not a live region: filled when it mounts, it would not be announced.
     expect(el).not.toHaveAttribute('role')
     expect(within(el).getByText('No sessions in telescopes yet')).toBeVisible()
-    // An empty list shows a 48 px icon tile, and its action as a pill.
+    // An empty list shows a 56 px icon tile, and its action as any other button.
     expect(el.querySelector('[data-slot="state-tile"]')).toHaveClass(
-      'size-12',
-      'rounded-[14px]',
+      'size-14',
+      'rounded-card',
     )
-    expect(
-      within(el).getByRole('button', { name: 'New session' }).parentElement,
-    ).toHaveClass('*:rounded-full')
+    expect(within(el).getByRole('button', { name: 'New session' })).toHaveClass(
+      'rounded-ctl',
+    )
     const code = el.querySelector('code')!
     expect(code.textContent).toBe('olivares session start')
     await userEvent
@@ -185,12 +190,12 @@ describe('StateBlock', () => {
     const el = block(container, 'error')
     expect(el).toHaveAttribute('role', 'alert')
     expect(el).toHaveTextContent('Something went wrong')
-    // A state page: a red-tinted 48 px tile, the title at 22/800.
+    // A state page: a red-tinted 56 px tile, the title at 22/600.
     expect(el.querySelector('[data-slot="state-icon"]')).toHaveClass(
       'text-bad',
       'bg-bad-soft',
-      'size-12',
-      'rounded-[14px]',
+      'size-14',
+      'rounded-card',
     )
     expect(within(el).getByText('Something went wrong')).toHaveClass(
       'font-extrabold',
@@ -280,11 +285,13 @@ describe('StateBlock', () => {
     const el = block(container, 'no-access')
     expect(el).toHaveAttribute('role', 'status')
     expect(el).toHaveTextContent('Not authorized')
-    // Calm: a large quiet lock, never the failure color.
-    expect(el.querySelector('[data-slot="state-icon"]')).toHaveClass(
-      'text-text-3',
-      '[&_svg]:size-18',
+    // Calm: a lock in the quiet tile, never the failure color.
+    expect(el.querySelector('[data-slot="state-tile"]')).toHaveClass(
+      'size-14',
+      'bg-tile',
+      'text-text-2',
     )
+    expect(el.querySelector('[data-slot="state-icon"]')).toBeNull()
     expect(el.innerHTML).not.toMatch(/\b(bg|text|border)-(bad|danger)/)
     expect(el).toHaveTextContent(
       'You do not have permission to view this. Ask an administrator for access.',

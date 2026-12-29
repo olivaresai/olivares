@@ -12,7 +12,8 @@ import i18n from 'i18next'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import './i18n'
-const { api, auth, toast } = vi.hoisted(() => ({
+const { api, auth, toast, updates } = vi.hoisted(() => ({
+  updates: { owner: vi.fn(), start: vi.fn() },
   api: {
     inventory: vi.fn(),
     pins: vi.fn().mockResolvedValue({ pins: [] }),
@@ -39,6 +40,7 @@ vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   agentToolsApi: api,
 }))
+vi.mock('./tool-updates-api', () => ({ toolUpdatesApi: updates }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))
 // The profile rows read each tool's own sign-in status: Claude Code and Codex answer
 // "installed, signed in".
@@ -61,6 +63,7 @@ import { http } from '@/lib/api/client'
 import { http as apiHttp } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
+import { myVendorKeysApi } from '@/features/providers/my-vendor-keys-api'
 import { AgentToolsView } from './agent-tools-view'
 import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
@@ -230,6 +233,14 @@ beforeEach(() => {
   auth.isSuperadmin = true
   auth.can = () => false
   auth.activeTenant = null
+  // This server installed the tools itself, so an update is its reviewed install.
+  updates.owner.mockImplementation(async (driver: string) => ({
+    driver,
+    installed: true,
+    owner: 'olivares',
+    update_with: 'install',
+    live_sessions: 0,
+  }))
   api.pins.mockResolvedValue({ pins: [] })
   api.modelServers.mockResolvedValue({ servers: [] })
   vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({
@@ -313,6 +324,36 @@ it('offers a person their own account on AI tools, whoever may also add accounts
     expect.objectContaining({ tenant: 't1' }),
   )
   post.mockRestore()
+})
+
+// A person's own vendor keys have a tab on Providers. Who cannot open that page finds them here.
+it('holds a person’s own vendor keys only where Providers does not open', async () => {
+  auth.isSuperadmin = false
+  auth.activeTenant = 't1'
+  vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
+    items: [],
+    has_more: false,
+  })
+  const list = vi.spyOn(myVendorKeysApi, 'list').mockResolvedValue([])
+  vi.spyOn(myVendorKeysApi, 'vendors').mockResolvedValue({
+    items: [],
+    custom_endpoints_allowed: false,
+    policy: { allowed: true },
+  })
+  const holds = ['sessions:account:read', 'sessions:own-vendor-key:write']
+  auth.can = (p: string) => holds.includes(p)
+  const { unmount } = mount()
+  expect(
+    await screen.findByRole('region', { name: 'Your own keys' }),
+  ).toBeInTheDocument()
+  unmount()
+
+  list.mockClear()
+  auth.can = (p: string) => [...holds, 'sessions:provider:read'].includes(p)
+  mount()
+  await screen.findByRole('heading', { name: 'AI tools' })
+  expect(screen.queryByRole('region', { name: 'Your own keys' })).toBeNull()
+  expect(list).not.toHaveBeenCalled()
 })
 
 it('opens for a member who reads the accounts, and reads no host inventory', async () => {
@@ -1106,9 +1147,9 @@ it('lists the installed tools in the launch order, an ACP Registry tool saying s
   const { container } = mount()
   await screen.findByTestId('tool-kimi-code')
   expect(
-    [...container.querySelectorAll('section[data-testid^="tool-"]')].map(
-      (row) => row.getAttribute('data-testid'),
-    ),
+    [
+      ...container.querySelectorAll('[role="region"][data-testid^="tool-"]'),
+    ].map((row) => row.getAttribute('data-testid')),
   ).toEqual([
     'tool-claude',
     'tool-antigravity',
@@ -1387,6 +1428,80 @@ it('says «Update to x» when a newer release exists and reviews that exact rele
   await user.click(
     await within(box).findByRole('button', { name: 'Update to 2.1.300' }),
   )
+  await waitFor(() =>
+    expect(api.plan).toHaveBeenCalledWith('claude', '2.1.300'),
+  )
+})
+
+// A tool npm, Homebrew or its vendor put on the server is updated by that installer: nothing
+// is planned here, and the page follows the update's job as it follows an install's.
+it('updates a tool its own installer put here with that installer, and follows the job', async () => {
+  claudeInstalled({
+    claude: { version: '2.1.300', checked_at: '2026-11-15T10:00:00Z' },
+  })
+  updates.owner.mockResolvedValue({
+    driver: 'claude',
+    installed: true,
+    owner: 'npm',
+    update_with: 'owner',
+    package: '@anthropic-ai/claude-code',
+    version: '2.1.261',
+    command: 'npm install -g @anthropic-ai/claude-code@latest',
+    live_sessions: 0,
+  })
+  const job = (id: string, state: string, version: string) => ({
+    id,
+    kind: 'update',
+    driver: 'claude',
+    version,
+    from_version: '2.1.261',
+    state,
+    progress: 'changed 1 package',
+  })
+  updates.start.mockImplementation(async (body: { request_id: string }) =>
+    job(body.request_id, 'running', '2.1.261'),
+  )
+  api.job.mockImplementation(async (id: string) =>
+    job(id, 'succeeded', '2.1.300'),
+  )
+  mount()
+  const user = userEvent.setup()
+  const box = await screen.findByTestId('tool-claude')
+  await user.click(
+    await within(box).findByRole('button', { name: 'Update to 2.1.300' }),
+  )
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Update Claude Code',
+  })
+  expect(updates.owner).toHaveBeenCalledWith('claude')
+  await user.click(within(dialog).getByRole('button', { name: 'Update' }))
+  expect(await within(dialog).findByText(/Update complete/)).toHaveTextContent(
+    'Update complete · 2.1.261 → 2.1.300',
+  )
+  expect(within(dialog).getByText('changed 1 package')).toBeVisible()
+  expect(api.plan).not.toHaveBeenCalled()
+  // The footer's own Close; the dialog's X carries the same name.
+  await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0])
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(
+    screen.getByRole('region', { name: 'Latest update' }),
+  ).toHaveTextContent('Update complete · Claude Code · 2.1.261 → 2.1.300')
+})
+
+it('says why the owner of a tool could not be read, and asks again', async () => {
+  claudeInstalled({
+    claude: { version: '2.1.300', checked_at: '2026-11-15T10:00:00Z' },
+  })
+  updates.owner.mockRejectedValueOnce(new Error('The tool did not answer.'))
+  mount()
+  const user = userEvent.setup()
+  const box = await screen.findByTestId('tool-claude')
+  await user.click(
+    await within(box).findByRole('button', { name: 'Update to 2.1.300' }),
+  )
+  expect(await screen.findByText('The tool did not answer.')).toBeVisible()
+  expect(api.plan).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() =>
     expect(api.plan).toHaveBeenCalledWith('claude', '2.1.300'),
   )

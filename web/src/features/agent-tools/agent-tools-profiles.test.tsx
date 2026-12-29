@@ -61,6 +61,18 @@ vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   agentToolsApi: api,
 }))
+// This server installed the tools itself, so an update is its reviewed install.
+vi.mock('./tool-updates-api', () => ({
+  toolUpdatesApi: {
+    owner: async (driver: string) => ({
+      driver,
+      installed: true,
+      owner: 'olivares',
+      update_with: 'install',
+      live_sessions: 0,
+    }),
+  },
+}))
 vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))

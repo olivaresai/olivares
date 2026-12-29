@@ -55,7 +55,7 @@ func companionSpec(spec LaunchSpec) LaunchSpec {
 // It is an in-process seam, never a caller-supplied launch specification.
 func (m *Module) RuntimeCompanion(ctx context.Context, tenant model.TenantID, p auth.Principal) (RuntimeCompanion, error) {
 	deny := func() (RuntimeCompanion, error) {
-		return RuntimeCompanion{}, broken(http.StatusForbidden, "session runtime unavailable")
+		return RuntimeCompanion{}, forbiddenErr("session runtime unavailable")
 	}
 	legacyPurpose := p.IsWorkSessionCredential() || p.IsOrchestrationSessionCredential()
 	_, ordinary := p.Ref()

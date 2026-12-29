@@ -163,6 +163,14 @@ func (s *geminiSession) honorSettings(ctx context.Context, offered acpSessionRes
 	return s.applyModeAndModel(ctx, "Gemini CLI", geminiModeFor(s.cfg.Preset), offered)
 }
 
+func (s *geminiSession) LiveSettingsCapabilities() LiveSettingsCapabilities {
+	return LiveSettingsCapabilities{Model: true, Effort: false}
+}
+
+func (s *geminiSession) ApplyLiveSettings(ctx context.Context, req LiveSettingsRequest) error {
+	return s.applyLiveACPSettings(ctx, "Gemini CLI", true, false, req)
+}
+
 // geminiModeFor is the approval mode a launch preset runs. Only read-only
 // differs: every other preset asks for what the CLI does not consider safe.
 func geminiModeFor(preset string) string {

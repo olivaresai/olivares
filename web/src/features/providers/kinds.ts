@@ -28,6 +28,9 @@ export const CUSTOM_ENDPOINT_KINDS: readonly ProviderKind[] = [
   'ollama',
 ]
 
+/** The address a local Ollama listens on. */
+export const OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+
 /**
  * The kinds whose endpoint the engine also takes as plain http at a loopback or
  * private-network address, because a local model server is plain http: the kinds

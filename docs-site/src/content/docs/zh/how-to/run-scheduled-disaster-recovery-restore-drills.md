@@ -18,7 +18,7 @@ description: >-
 
 ## 配置自动备份与校验计划
 
-在控制台 **Backups** 页面（`/backups`）或使用系统管理员（`system:admin`）令牌
+在控制台 **备份** 页面（`/backups`）或使用系统管理员（`system:admin`）令牌
 调用 `PUT /v1/console/dr/schedule` 配置自动备份。引擎会运行受主节点门控的
 周期性调度泵（`dr-backup-schedule`，由 `OLIVARES_DR_SCHEDULE_INTERVAL` 控制，
 默认 `1m`，设为 `"0"` 可禁用），按 5 字段 cron 表达式评估任务并将结果记入审计
@@ -39,6 +39,17 @@ description: >-
 `last_verify`、`last_verify_status`、`last_verify_rto_ms`、`rpo_exceeded`、
 `rto_exceeded` 以及 `offsite_lock`（`compliance`、`governance`、`no_default`、
 `none` 或 `unknown`）。
+
+因服务器停止或重启而中断的计划备份或恢复测试会以 `failed` 结束，原因为 `interrupted`
+（`last_run_failure_reason`、`last_verify_failure_reason`），并在下次启动后的几分钟内
+再运行一次。意外终止的服务器（崩溃、断电）会在重新启动时记录这一结果。如果第二次尝试也被
+中断，则下一次在计划时间运行。多个节点使用同一个 PostgreSQL 数据库时，只有活动节点运行它。
+从计划备份恢复的服务器启动时，该备份也会标记为 `interrupted`，因为副本是在备份运行期间
+生成的；服务器随后会创建一个新备份。
+
+如果恢复测试的计划时间早于首次计划备份，则暂时没有可测试的内容。此时不会记录结果，
+`olivares dr status` 和备份页面会说明这一点，测试会在该备份之后运行。如果本应已有备份却
+没有，或者计划备份已关闭，测试会以 `failed` 结束。
 
 ## 运行非破坏性恢复演练
 

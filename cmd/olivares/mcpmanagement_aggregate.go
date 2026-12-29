@@ -39,6 +39,9 @@ func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Princi
 	if err != nil {
 		return nil, err
 	}
+	if !snapshot.SessionTools {
+		return tools, nil
+	}
 	assigned := m.visibleToSession(ctx, tenant, p)
 	for _, row := range snapshot.Servers {
 		if !row.Enabled {
@@ -107,6 +110,10 @@ func (m *mcpManagement) aggregateSessionCall(w http.ResponseWriter, r *http.Requ
 	snapshot, err := m.store.Get(r.Context(), tenant)
 	if err != nil {
 		sessionRPCError(w, in.ID, -32001, "Server configuration unavailable")
+		return true
+	}
+	if !snapshot.SessionTools {
+		sessionRPCError(w, in.ID, -32602, "Tool unavailable; inspect tools/list")
 		return true
 	}
 	assigned := m.assignedToSession(r.Context(), tenant, p)

@@ -20,6 +20,9 @@ deny-only, la barrière d'approbation **human-in-the-loop**, et des backends
 d'**édition** de politiques/identités. C'est la racine de toute action *gouvernée*
 dans le produit.
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Permissions dans Olivares AI Business : ce que chaque rôle peut faire, combien de personnes l’ont, et les règles qui demandent une approbation.">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Permissions dans Olivares AI Business : ce que chaque rôle peut faire, combien de personnes l’ont, et les règles qui demandent une approbation.">
+
 ## Ce que c'est
 
 Le module se situe sur la couche de gestion et est l'autorité de **décision** pour le serveur : qui et quoi peut faire quoi, et quelles actions requièrent

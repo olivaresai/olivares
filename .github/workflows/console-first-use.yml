@@ -249,8 +249,10 @@ jobs:
           OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
           E2E_LIVE_FIXTURE: '1'
           E2E_SPECS: e2e/session-view-steady.spec.ts
+        # Playwright empties its output folder when it starts: with one of its own, this proof leaves the trace of a
+        # failed proof before it where the upload below finds it.
         run: |
-          python3 -I scripts/with-loopback-netns.py -- bash scripts/e2e-session-conversation.sh
+          python3 -I scripts/with-loopback-netns.py -- bash scripts/e2e-session-conversation.sh --output test-results/session-view-steady
       # Typing stays light: on the engine built above, a session that restores the conversation fixture
       # driver's 600-turn transcript keeps the whole document under 3,000 elements, and a keystroke in its
       # composer costs the page's main thread less than one frame of CPU time. The thread spec's second test

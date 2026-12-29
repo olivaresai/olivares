@@ -11,7 +11,9 @@
     "container": "Sessions run as processes of this host by default, and in a container of their own when a session asks for one.",
     "mountsRefused": "This host refuses the read-only mounts of a session ({{reason}}), so Landlock alone keeps it from what it may not write. With two or more people on this server, no session starts.",
     "mountsUnanswered": "The engine could not try the read-only mounts of a session ({{reason}}): no session starts until it can.",
-    "processViewRefused": "This host gives a session no view of only its own processes ({{reason}}): with two or more people on this server, no session, terminal or SFTP session starts."
+    "processViewRefused": "This host gives a session no view of only its own processes ({{reason}}): with two or more people on this server, no session, terminal or SFTP session starts.",
+    "mountsGiven": "What a session may not write is mounted read-only for it.",
+    "processViewGiven": "With two or more people on this server, a session sees only its own processes."
   },
   "ceilings": {
     "name": "Session ceilings",
@@ -36,13 +38,15 @@
     }
   },
   "audit": {
-    "name": "Audit ledger",
+    "name": "Signed record",
     "unknown": "This node has not said whether its audit ledger holds.",
     "pending_one": "The chain holds over its {{count}} event; no signed checkpoint yet, which comes with time.",
     "pending_other": "The chain holds over its {{count}} events; no signed checkpoint yet, which comes with time.",
     "attested_one": "The chain holds over its {{count}} event, signed up to event {{seq}}.",
     "attested_other": "The chain holds over its {{count}} events, signed up to event {{seq}}.",
-    "broken": "The chain or a signed checkpoint does not verify. Open the audit page to see where."
+    "broken": "The chain or a signed checkpoint does not verify. Open the audit page to see where.",
+    "description": "Each entry carries the hash of the one before it.",
+    "open": "Open the audit page"
   },
   "state": {
     "unknown": "Not known",
@@ -62,7 +66,10 @@
       "shared": "Shared",
       "off": "Off",
       "unknown": "Not known"
-    }
+    },
+    "refusedByHost": "Refused by this host",
+    "onRequest": "When a session asks",
+    "notAvailable": "Not available here"
   },
   "pageDescription": "How this installation confines sessions, signs people in and keeps its evidence.",
   "figures": {
@@ -107,5 +114,28 @@
     "secondPersonTitle": "With two or more people, no session starts on this server",
     "secondPerson": "Its host refuses what keeps one person's programs apart from another's ({{reason}}), so no session, terminal or SFTP session starts.",
     "remedy": "To allow it: {{remedy}}."
+  },
+  "walls": {
+    "title": "What holds every session",
+    "description": "What this server puts around a session before its tool starts, as its engine found it.",
+    "folder": "Its own folder",
+    "readOnly": "Files it may not change",
+    "processes": "Its own processes",
+    "container": "A container of its own"
+  },
+  "checks": {
+    "title": "Checks while agents work"
+  },
+  "installed": {
+    "title": "What is installed",
+    "description": "The engine's verdict on the signed evidence of each part.",
+    "open": "See the evidence",
+    "verified": "{{n}} of {{total}} verified",
+    "tool_one": "{{count}} AI tool",
+    "tool_other": "{{count}} AI tools",
+    "connector_one": "{{count}} connector",
+    "connector_other": "{{count}} connectors",
+    "mcp_server_one": "{{count}} MCP server",
+    "mcp_server_other": "{{count}} MCP servers"
   }
 }

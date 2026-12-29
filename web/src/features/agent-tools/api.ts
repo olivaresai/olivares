@@ -27,6 +27,10 @@ export interface ToolJob {
   progress: string
   error?: string
   audit_error?: string
+  /** An update its own installer ran: absent, an install of this server. */
+  kind?: 'update'
+  /** The version an update started from; `version` is the one the tool reports since. */
+  from_version?: string
 }
 export interface ToolInventory {
   drivers: string[]

@@ -63,7 +63,7 @@ incluso cuando cambias el valor predeterminado para una sesión.
 Para usar una clave de API, abre **Herramientas**, añade el proveedor en
 **Claves de API** y prueba la conexión. Para un modelo local, añade un endpoint
 de Ollama accesible desde el motor; no hace falta clave de API. Consulta
-[Añadir un proveedor](/how-to/add-a-provider/). Para una herramienta que requiere
+[Añadir un proveedor](/es/how-to/add-a-provider/). Para una herramienta que requiere
 un modelo, como Codex, selecciona uno de los que devuelve la prueba de conexión
 si el proveedor no tiene un modelo predeterminado guardado. Claude Code puede
 usar su modelo predeterminado nativo.
@@ -108,7 +108,7 @@ sesión y envía otro mensaje. Reanudar mantiene el perfil, la cuenta y la
 carpeta seleccionados, y comprueba que todavía se pueden usar.
 
 Para la operación continua, la CLI y los ajustes opcionales de perfil, consulta
-[Operar una sesión de proveedor](/how-to/operate-provider-sessions/).
+[Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/).
 
 ## Mensajes de inicio nativo
 
@@ -134,4 +134,4 @@ session runtime: no inference credential source configured; stream-json launches
 Esto limita los perfiles de Claude que usan inyección gestionada sin un
 proveedor vinculado. Una clave de proveedor vinculada o el inicio de sesión
 autorizado de la herramienta es una fuente de credencial distinta; consulta
-[Operar una sesión de proveedor](/how-to/operate-provider-sessions/#choose-how-the-tool-connects).
+[Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/#elige-cómo-se-conecta-la-herramienta).

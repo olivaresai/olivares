@@ -162,11 +162,11 @@ type SourcePin struct {
 }
 
 // CapabilityEvidence names one plane capability and how it honestly bears on an
-// obligation, with a file:line entrypoint an auditor can re-verify.
+// obligation, with an entrypoint an auditor can re-verify.
 type CapabilityEvidence struct {
 	// Capability is the human-readable control name (e.g. "Claude Code hooks PEP").
 	Capability string `json:"capability"`
-	// Entrypoint is a file:line reference into the open source tree.
+	// Entrypoint is a file of the source tree and the function in it (file:function).
 	Entrypoint string `json:"entrypoint"`
 	// How states precisely what the capability evidences — and, where relevant,
 	// its honest limit (e.g. "verified-deployed at the proxy, not unbypassable").

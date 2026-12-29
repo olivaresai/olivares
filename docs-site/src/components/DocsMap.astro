@@ -1,0 +1,29 @@
+---
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// The map of the documentation on the home page. src/docs-map.mjs holds the pages.
+import { DOCS_MAP, sidebarLabel, sidebarLinks } from '../docs-map.mjs'
+
+const { sidebar, lang, locale } = Astro.locals.starlightRoute
+const linkOf = sidebarLinks(sidebar)
+const base = locale ? `/${locale}/` : '/'
+---
+
+<div class="olv-map not-content">
+	{
+		DOCS_MAP.map(({ label, index, pages }) => (
+			<section>
+				<h3>{index ? <a href={`${base}${index}/`}>{sidebarLabel(label, lang)}</a> : sidebarLabel(label, lang)}</h3>
+				<ul>
+					{pages.map(linkOf).map((page) => (
+						<li>
+							<a href={page.href}>{page.label}</a>
+						</li>
+					))}
+				</ul>
+			</section>
+		))
+	}
+</div>

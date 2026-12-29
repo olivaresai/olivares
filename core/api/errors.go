@@ -1093,6 +1093,8 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		// request_abandoned; normalizing here prevents writeError from logging a spurious
 		// 503 entity_authorization_unavailable refusal before the 408 leaves the wire.
 		status, code = http.StatusRequestTimeout, "request_abandoned"
+		w.Header().Del("Retry-After")
+		w.Header().Del("WWW-Authenticate")
 	}
 	if code == "policy_unavailable" || code == "rights_data_unavailable" {
 		// The read is bounded at a few seconds and the policy is cached for five, so a retry

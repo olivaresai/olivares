@@ -14,17 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
-
-func newToolUpdateCmd() *cobra.Command {
-	cmd := newToolInstallCmd()
-	cmd.Use = "update <" + strings.Join(installToolWords(), "|") + ">"
-	cmd.Short = "Update an agent tool from its verified official release"
-	cmd.Long = "Update installs the requested official release through the verified installer.\nExisting versions and workspace pins are retained."
-	cmd.Example = "  olivares tool update codex\n  olivares tool update claude --version 2.1.261"
-	return cmd
-}
 
 func toolDriver(raw string) string {
 	driver := strings.ToLower(strings.TrimSpace(raw))
@@ -139,23 +131,39 @@ func doctorToolVersionOverrides(getenv func(string) string) []doctorCheck {
 	return checks
 }
 
-// toolCompatibility is the installer inventory's compatibility state and sentence for the
-// release a new, unpinned session of driver runs: the newest verified install under root
-// (LatestInstalled, the launch resolver's choice), with that release's version. It reads the
-// inventory's own fields, never a second comparison; with nothing installed there is none.
-// It only informs.
-func toolCompatibility(ctx context.Context, root, driver string) (state, note, version string) {
+// toolCompatibility is the compatibility state and sentence of the release a new, unpinned
+// session of driver runs, with that release's version, in the launch resolver's order
+// (installedSessionProgram): the newest verified install under root, as the installer
+// inventory records it, else the tool its own installer left on the PATH, where that
+// installation names its release (ReleaseOnDisk). Neither runs the tool. With nothing
+// installed, or a release nothing names, there is none. It only informs.
+func toolCompatibility(ctx context.Context, root, driver string, lookPath func(string) (string, error)) (state, note, version string) {
 	in, ok, err := toolInstallEngine(ctx).LatestInstalled(ctx, root, driver)
-	if err != nil || !ok {
+	if err != nil {
 		return "", "", ""
 	}
-	return in.Compatibility, in.CompatibilityNote, in.Version
+	if ok {
+		return in.Compatibility, in.CompatibilityNote, in.Version
+	}
+	facts, known := driverfacts.Lookup(driver)
+	if !known || !facts.Session || facts.NoPATHFallback {
+		return "", "", ""
+	}
+	program, err := lookPath(facts.Program)
+	if err != nil {
+		return "", "", ""
+	}
+	version = toolinstall.ReleaseOnDisk(driver, program)
+	if state, note = facts.Compatibility(version); state == "" {
+		return "", "", ""
+	}
+	return state, note, version
 }
 
 // doctorToolCompatibility gives one warning per session tool whose installed release is
-// outside the range this release supports, carrying the inventory's sentence that names
-// the range; a supported or absent tool gets no line. A session still starts on it.
-func doctorToolCompatibility(ctx context.Context, dataDir string, getenv func(string) string) []doctorCheck {
+// outside the range this release supports, carrying the sentence that names the range; a
+// supported or absent tool gets no line. A session still starts on it.
+func doctorToolCompatibility(ctx context.Context, dataDir string, getenv func(string) string, lookPath func(string) (string, error)) []doctorCheck {
 	obs := newHostToolObserverForDataDir(dataDir, getenv)
 	if obs.rootErr != nil {
 		return nil
@@ -165,7 +173,7 @@ func doctorToolCompatibility(ctx context.Context, dataDir string, getenv func(st
 		if !facts.Session {
 			continue
 		}
-		if state, note, _ := toolCompatibility(ctx, obs.root, facts.Key); state == driverfacts.CompatUnsupported {
+		if state, note, _ := toolCompatibility(ctx, obs.root, facts.Key, lookPath); state == driverfacts.CompatUnsupported {
 			checks = append(checks, doctorCheck{Name: "tool-compatibility-" + facts.Key, Status: "warn", Detail: note})
 		}
 	}

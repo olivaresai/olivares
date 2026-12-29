@@ -45,6 +45,7 @@
     "about": "情報",
     "sections": "設定のセクション",
     "signing": "レポート署名",
+    "consoleAppearance": "コンソールの外観",
     "tracing": "トレース",
     "sessionIdle": "セッションのメモリ",
     "updates": "アップデート",
@@ -65,7 +66,14 @@
       "editor": "コードエディター"
     },
     "theme": "テーマ",
-    "themeHint": "ライト、ダーク、ブラックのいずれかを選ぶまで、システムに従います。",
+    "themeHint": "システムはお使いのデバイスに従い、ライト、ダーク、ブラックは変わりません。",
+    "font": "フォント",
+    "fontHint": "コンソール全体のフォントを変更します。コードとターミナルのフォントは変わりません。",
+    "fonts": {
+      "default": "標準",
+      "system": "システム",
+      "mono": "等幅"
+    },
     "fontSize": "文字サイズ",
     "fontSizeHint": "コンソール全体の文字と画面要素を大きくします。",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "ツールの作業中",
     "sendWhileRunningHint": "ターンの実行中に送信キーが行うことです。Enter で送信する場合、Ctrl+Enter がもう一方を行います。",
     "sendQueue": "待機させる",
-    "sendSteer": "ターンに割り込ませる"
+    "sendSteer": "ターンに割り込ませる",
+    "cockpitFirst": "最初にコックピットを開く",
+    "cockpitFirstHint": "サインインすると、開始ページの代わりにコックピットが開きます。",
+    "sessionShape": "セッションの表示形式",
+    "sessionShapeHint": "コックピットでのセッションの見せ方です。",
+    "sessionShapes": {
+      "cards": "カード",
+      "rows": "行",
+      "terminals": "ターミナル",
+      "conversations": "会話"
+    }
   },
   "sessionNotifications": {
     "title": "セッション通知",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}。",
     "cancelled": "{{command}}: キーは変更されていません。",
     "browserKeeps": "{{keys}} はブラウザーが使うため、コンソールには届きません。別のキーを押してください。",
-    "resetLabel": "{{command}} のキーをリセット",
     "resetAll": "すべてのキーをリセット",
     "resetDone": "{{command}}: 既定のキーに戻しました。",
     "allReset": "すべての行を既定のキーに戻しました。"
@@ -217,7 +234,7 @@
         "license": "パッケージのライセンス情報"
       },
       "fonts": {
-        "name": "Adwaita Sans と Adwaita Mono",
+        "name": "Inter、Space Grotesk、JetBrains Mono",
         "what": "コンソールの書体。",
         "license": "SIL OFL 1.1"
       },
@@ -256,6 +273,7 @@
     "apply_other": "{{count}} 件の変更を適用",
     "applied": "モジュールの選択を保存しました。",
     "appliedNow": "適用しました。停止したセッションはありません。",
+    "appliedInPart": "適用しました。「再起動が必要」と表示されているものは、次回エンジンの起動時に適用されます。実行中のセッションは停止していません。",
     "appliesNow": "すぐに反映",
     "appliesAtNextStart": "次回の起動時に反映",
     "savedForNextStart": "保存しました。次回エンジンの起動時に適用されます。実行中のセッションは停止していません。",
@@ -485,7 +503,10 @@
     "hint": "0で無効、それ以外は6～10080分です。出力がない状態が5分続くとアイドルになります。承認待ち、実行中の子プロセスや関連セッション、新しいメッセージがある場合は停止しません。",
     "saved": "セッションのメモリ設定を保存しました。",
     "group": "アイドル時の停止",
-    "stop": "アイドル状態のセッションを停止"
+    "stop": "アイドル状態のセッションを停止",
+    "wake": "誰かが書き込んだら再開",
+    "wakeHint": "停止したセッションにメッセージを送ると、同じフォルダで再び始まり、会話が続きます。開始に承認が必要な場合、メッセージは承認を待ちます。",
+    "wakeAlways": "常に"
   },
   "updates": {
     "releaseVersion": "{{version}} が利用可能です",
@@ -587,7 +608,6 @@
     "worktreeHint": "登録済みフォルダーでセッションごとに専用の worktree を作り、2 つのセッションが同じファイルを編集しないようにします。",
     "automatic": "自動",
     "unavailable": "利用できなくなりました",
-    "reset": "{{name}}をリセット",
     "readFailed": "選択肢を読み込めませんでした。このページを開き直してください。",
     "fallback": "保存された既定値が利用できません。最初の利用可能な選択肢を使用します。",
     "scope": "新しいセッションの既定値。このサーバー上のアカウントに保存されます。"
@@ -636,5 +656,6 @@
     "delete": "削除…",
     "deleteNamed": "{{name}} を削除",
     "more": "さらに表示"
-  }
+  },
+  "notSaved": "保存できませんでした。もう一度お試しください。"
 }

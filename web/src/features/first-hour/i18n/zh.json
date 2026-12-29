@@ -57,6 +57,8 @@
     "lostTouch": "与服务器失去联系。登录可能仍在进行。",
     "method": "登录方式",
     "methods": {
+      "claudeai": "Claude 订阅",
+      "console": "Anthropic Console（按用量计费）",
       "opencode": "OpenCode Zen 和免费模型（API 密钥）",
       "opencode-go": "OpenCode Go（API 密钥）",
       "chatgpt-headless": "ChatGPT Pro/Plus（无浏览器）",

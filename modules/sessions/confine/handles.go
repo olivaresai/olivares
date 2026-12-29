@@ -125,6 +125,10 @@ func CommandWithJudgedDirs(ctx context.Context, p Policy, required bool, folder 
 	if err := check.sealedConflict(defaultWritable()); err != nil {
 		return nil, state, err
 	}
+	devices := devicesOf(ctx)
+	if err := checkDevices(devices); err != nil {
+		return nil, state, err
+	}
 	cmd := exec.CommandContext(ctx, program, args...) // #nosec G204 -- the caller's original program/argv, no shell
 	if cmd.Err != nil {
 		return nil, state, cmd.Err
@@ -148,6 +152,7 @@ func CommandWithJudgedDirs(ctx context.Context, p Policy, required bool, folder 
 	}
 	q := sessionPolicy(p, beside)
 	q.OwnTempSource, q.OwnTemp = ownTempOf(ctx)
+	q.Devices = append(q.Devices, deviceRules(devices)...)
 	q.Folder = folder
 	q.SealedFiles = files
 	q.SealedByMounts = bound

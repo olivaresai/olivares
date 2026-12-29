@@ -297,6 +297,8 @@ const FEATURE_I18N_DIRECTORIES = new Map([
   ['agent-groups', 'console'],
   ['model-access', 'console'],
   ['sourcescope', 'console'],
+  // The rule editor paints the custom policies view of claude-policy and shares its strings.
+  ['custom-policy', 'claude-policy'],
   ['compliance-packs', 'compliance'],
   ['on-demand-reports', 'reporting'],
 ])

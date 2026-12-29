@@ -28,7 +28,7 @@ Las cargas de trabajo no interactivas, pipelines de CI, colectores de telemetrí
 
 El motor aplica cuatro reglas deny-closed en cada operación sobre tokens:
 
-1. **Techo de rol**: No puedes emitir un token con un rol superior al que tú mismo tienes en el tenant objetivo.
+1. **Techo de rol**: No puedes emitir un token con un rol superior al que tú mismo tienes en el tenant objetivo. El techo también rige después: en cada solicitud, el token actúa con el rol con el que se emitió o con el que tú tienes en ese momento, el que sea inferior.
 2. **Confinamiento de workspace**: Un principal confinado a un workspace no puede emitir un token de API vinculado a un tenant, ya que los tokens de API tienen alcance de todo el tenant y no transportan confinamiento de workspace.
 3. **Prevención de oráculos entre tenants**: Intentar rotar o revocar un token fuera de tu autoridad devuelve `404 Not Found` en lugar de `403 Forbidden`, impidiendo descubrir si un ID de token existe en otro tenant.
 4. **Identidad dedicada por carga de trabajo**: Emite un token por servicio o colector en lugar de compartir una misma credencial entre grupos de agentes; las credenciales compartidas degradan la atribución y amplían el impacto de una revocación.
@@ -130,6 +130,8 @@ Listar tokens (`GET /v1/tokens`) y consultar registros de auditoría (`GET /v1/a
 | Secreto del token de API perdido | El motor solo guarda selector y hash; los secretos nunca se pueden recuperar | Emite un nuevo token (`olivares tokens issue`), despliégalo y revoca el ID del token perdido |
 | `403 Forbidden` en `tokens issue` | El llamante carece de `token:write`, el rol solicitado supera su techo de rol o está confinado a un workspace | Solicita la emisión desde un `admin`/`owner` del tenant sin confinamiento con rol igual o superior al objetivo |
 | `403 step_up_required` en `tokens issue` o `tokens rotate` | El token puede administrar y tu sesión no ha completado el step-up administrativo | Completa el step-up en la consola y crea allí el token, o solicita un rol inferior |
+| `403 Forbidden` en llamadas que un token hacía antes | Se rebajó el rol de la persona que emitió el token, y el token no actúa con más que el rol de esa persona | Emite un token nuevo desde una cuenta que tenga el rol que la carga necesita, despliégalo y revoca el anterior |
+| `401 Unauthorized` en llamadas que un token hacía antes | La persona que emitió el token ya no tiene un rol en el tenant, o pasó de `viewer` a `member` (Olivares AI Business) o al revés: ninguno de estos dos roles incluye al otro | Emite un token nuevo desde una cuenta que tenga el rol que la carga necesita, despliégalo y revoca el anterior |
 | `404 Not Found` en `tokens rotate` o `tokens revoke` | El ID de token no existe o pertenece a un tenant fuera de la autoridad del llamante | Comprueba el ID de token y el contexto de tenant activo con `olivares tokens ls --include-revoked` |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Intento de rotar un ID de token ya revocado | Emite en su lugar un nuevo token con `olivares tokens issue` |
 | Error de uso al combinar `--superadmin` con `--tenant` o `--role` | Los tokens superadmin son entre tenants y no están vinculados | Omite `--tenant` y `--role` con `--superadmin`, u omite `--superadmin` para un token vinculado a tenant |

@@ -398,6 +398,8 @@ func TestHostChangesNeedATrustedConfiguration(t *testing.T) {
 			changes := append(hostWrites(tenant),
 				append([]string{"keys", "rotate-store"}, hostCommandsActor...),
 				append([]string{"keys", "reset-store", "--" + resetStoreConfirmFlag}, hostCommandsActor...),
+				append([]string{"keys", "rotate-totp"}, hostCommandsActor...),
+				append([]string{"keys", "rotate-erasure"}, hostCommandsActor...),
 				append([]string{"keys", "reset-sealer", "--key", "totp", "--" + resetStoreConfirmFlag}, hostCommandsActor...),
 			)
 			for _, args := range changes {

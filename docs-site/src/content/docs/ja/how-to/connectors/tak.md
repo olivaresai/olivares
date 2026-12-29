@@ -62,8 +62,8 @@ TAK Server は運用者を **mTLS** で認証するため、この probe はデ�
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }
@@ -111,7 +111,8 @@ client の送信先を connector の listen address に設定します。connect
 | `feed_ref` | string | `tak` | no | この CoT feed の安定した参照。sourcescope binding が `source_type=data` で scope を設定する `source_ref` |
 | `cot_udp_listen` | string | — | no | CoT の UDP listen address（例: `127.0.0.1:6969`）。空なら UDP ingest を無効にします |
 | `cot_tcp_listen` | string | — | no | CoT open-squirt-close の TCP listen address（例: `127.0.0.1:8087`）。空なら TCP ingest を無効にします |
-| `cot_multicast_group` | string | — | no | UDP listener で参加する任意の multicast group（TAK の SA default は `239.2.3.1`） |
+| `cot_multicast_group` | string | — | no | UDP listener で参加する任意の multicast group（TAK の SA default は `239.2.3.1`）。グループに参加するとほかのホストから受信するため、`allow_public_bind` が必要 |
+| `allow_public_bind` | bool | `false` | no | **危険。** CoT の listener を loopback 以外のアドレスに bind することと、multicast group への参加を許可する。CoT は平文で送られ、CoT イベントはデバイスの uid が付いた位置情報である。ホストに到達できる人は誰でも携帯者の位置を読み取れ、偽の位置を統制された feed に注入できる。デプロイで LAN からの受信が本当に必要な場合を除き、無効のままにして listener を loopback に置く |
 | `cot_max_event_bytes` | int | `65536` | no | 1 件の CoT event の最大 byte 数 |
 | `cot_max_detail_bytes` | int | `32768` | no | 1 件の CoT event に含まれる opaque な `<detail>` 範囲の最大 byte 数 |
 | `cot_rate_limit_eps` | int | `500` | no | すべての listener を通じて 1 秒あたりに受け入れる CoT event の最大数。超過分は drop して数を記録します |

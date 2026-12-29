@@ -4,12 +4,17 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readStoredThemeForTest, resolveDark, useThemeStore } from './theme'
 
 beforeEach(() => {
   localStorage.clear()
   document.documentElement.classList.remove('dark', 'black')
+})
+
+afterEach(() => {
+  delete document.documentElement.dataset.defaultTheme
+  useThemeStore.getState().setDefaultTheme(undefined)
 })
 
 describe('theme store', () => {
@@ -45,7 +50,7 @@ describe('theme store', () => {
     expect(resolveDark(readStoredThemeForTest())).toBe(false)
   })
 
-  it('the index.html bootstrap paints what the store resolves, for every stored value and OS', () => {
+  it('the index.html bootstrap paints what the store resolves, for every stored value, server default and OS', () => {
     const html = readFileSync(join(__dirname, '..', '..', 'index.html'), 'utf8')
     const script = /<script nonce="__CSP_NONCE__">([\s\S]*?)<\/script>/.exec(
       html,
@@ -60,41 +65,84 @@ describe('theme store', () => {
           addEventListener: () => {},
           removeEventListener: () => {},
         })) as unknown as typeof window.matchMedia
-        for (const stored of [
-          null,
-          'system',
-          'light',
-          'dark',
-          'black',
-          'garbage',
-        ]) {
-          localStorage.clear()
-          if (stored !== null) localStorage.setItem('olivares.theme', stored)
-          const root = document.documentElement
-          root.classList.remove('dark', 'black')
-          root.style.colorScheme = ''
-          new Function(script as string)()
-          const painted = {
-            dark: root.classList.contains('dark'),
-            black: root.classList.contains('black'),
-            scheme: root.style.colorScheme,
+        // null: nothing stored by the person, or no default of the server's own.
+        const values = [null, 'system', 'light', 'dark', 'black', 'garbage']
+        for (const stored of values)
+          for (const named of values) {
+            localStorage.clear()
+            if (stored !== null) localStorage.setItem('olivares.theme', stored)
+            const root = document.documentElement
+            if (named === null) delete root.dataset.defaultTheme
+            else root.dataset.defaultTheme = named
+            root.classList.remove('dark', 'black')
+            root.style.colorScheme = ''
+            new Function(script as string)()
+            const painted = {
+              dark: root.classList.contains('dark'),
+              black: root.classList.contains('black'),
+              scheme: root.style.colorScheme,
+            }
+            const theme = readStoredThemeForTest()
+            const dark = resolveDark(theme)
+            expect({ stored, named, osDark, painted }).toEqual({
+              stored,
+              named,
+              osDark,
+              painted: {
+                dark,
+                black: theme === 'black',
+                scheme: dark ? 'dark' : 'light',
+              },
+            })
           }
-          const theme = readStoredThemeForTest()
-          const dark = resolveDark(theme)
-          expect({ stored, osDark, painted }).toEqual({
-            stored,
-            osDark,
-            painted: {
-              dark,
-              black: theme === 'black',
-              scheme: dark ? 'dark' : 'light',
-            },
-          })
-        }
       }
     } finally {
       window.matchMedia = original
     }
+  })
+
+  it("takes the server's own default for a person who chose nothing, and only for them", () => {
+    document.documentElement.dataset.defaultTheme = 'black'
+    expect(readStoredThemeForTest()).toBe('black')
+    localStorage.setItem('olivares.theme', 'system')
+    expect(readStoredThemeForTest()).toBe('system')
+    localStorage.clear()
+    document.documentElement.dataset.defaultTheme = 'sepia'
+    expect(readStoredThemeForTest()).toBe('system')
+  })
+
+  it('follows a default that changes until the person chooses, and again after a reset', () => {
+    const html = document.documentElement
+    const { setDefaultTheme, setTheme, resetTheme } = useThemeStore.getState()
+    setDefaultTheme('black')
+    expect(useThemeStore.getState()).toMatchObject({
+      theme: 'black',
+      resolved: 'dark',
+      defaultTheme: 'black',
+    })
+    expect(html.classList.contains('black')).toBe(true)
+    // Following the default stores nothing of the person's own.
+    expect(localStorage.getItem('olivares.theme')).toBeNull()
+
+    setTheme('light')
+    setDefaultTheme('dark')
+    expect(useThemeStore.getState()).toMatchObject({
+      theme: 'light',
+      defaultTheme: 'dark',
+    })
+    expect(html.classList.contains('dark')).toBe(false)
+
+    resetTheme()
+    expect(localStorage.getItem('olivares.theme')).toBeNull()
+    expect(useThemeStore.getState().theme).toBe('dark')
+    expect(html.classList.contains('dark')).toBe(true)
+
+    // A server with no default of its own: the system's, as in Community.
+    setDefaultTheme(undefined)
+    expect(useThemeStore.getState()).toMatchObject({
+      theme: 'system',
+      defaultTheme: 'system',
+    })
   })
 
   it('an explicit light choice still wins, so parity is not a courtesy', () => {

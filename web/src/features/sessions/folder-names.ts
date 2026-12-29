@@ -22,7 +22,7 @@ import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
-import { folderName, type FolderNames } from './folder'
+import { folderName, PERSONAL_FOLDER, type FolderNames } from './folder'
 import type { UnifiedSession } from './provenance'
 import './i18n'
 
@@ -56,15 +56,20 @@ export function registeredFolderName(
   )
 }
 
-/** The names of the folders `items` lists, keyed by workspace ref. */
+/** The names of the folders `items` lists, keyed by workspace ref, and the words for a
+ * person's own folder, which name one that `items` does not hold. */
 export function folderNamesOf(
   items: readonly WorkspaceDTO[],
   owner: string | null | undefined,
   words: FolderWords,
 ): FolderNames {
-  return new Map(
-    items.map((w) => [w.workspace_ref, registeredFolderName(w, owner, words)]),
-  )
+  return new Map([
+    [PERSONAL_FOLDER, words.personal],
+    ...(owner ? [[owner, words.myFiles] as const] : []),
+    ...items.map(
+      (w) => [w.workspace_ref, registeredFolderName(w, owner, words)] as const,
+    ),
+  ])
 }
 
 /** The workspace refs the runs of `sessions` work in, each once. */

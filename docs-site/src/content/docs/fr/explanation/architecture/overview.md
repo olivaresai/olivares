@@ -5,12 +5,8 @@ description: "Comment Olivares AI est construit : un moteur, des modules et des 
 
 Cette page explique comment Olivares AI est structuré et pourquoi. C'est une *explication*, pas un guide pratique : elle vous donne le modèle mental nécessaire pour raisonner sur le serveur avant de l'installer, de le configurer ou de l'étendre. Pour des instructions pas à pas, suivez les [guides pratiques](/fr/how-to/self-hosting/) ; pour les contrats exacts, consultez la [référence de l'API](/reference/api/) et la référence des événements (Olivares AI Engineer).
 
-:::note[Stade de conception]
-Une grande partie de ce qui suit décrit un système qui est **en bêta** et, par endroits, au stade de la conception. Le modèle de plateforme, le modèle de données, le chemin d'ingestion coopératif et le différenciateur access map sont spécifiés et construits de manière incrémentale ; certaines capacités au niveau des modules sont planifiées plutôt que livrées. Là où une capacité n'est pas encore construite, cette page le dit. Considérez ceci comme l'architecture visée, et non comme une affirmation que chaque couche est aujourd'hui prête pour la production de bout en bout.
-:::
-
-<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architecture : les surfaces d'agent, les sources d'audit, les pairs MCP et A2A et les sources de contenu sont collectés de trois manières vers un unique binaire Go auto-hébergé avec la console intégrée, qui porte les modules du produit, la couche de politique et d'application et le journal de preuves signé au-dessus d'un stockage cloisonné par locataire ; il sert la console, l'API REST, un sous-ensemble gRPC ciblé, la CLI et le fournisseur Terraform, le service Cloud (construit, non déployé) et le portail de licences (déployé, livraison désactivée) formant des plans distincts." />
-<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architecture : les surfaces d'agent, les sources d'audit, les pairs MCP et A2A et les sources de contenu sont collectés de trois manières vers un unique binaire Go auto-hébergé avec la console intégrée, qui porte les modules du produit, la couche de politique et d'application et le journal de preuves signé au-dessus d'un stockage cloisonné par locataire ; il sert la console, l'API REST, un sous-ensemble gRPC ciblé, la CLI et le fournisseur Terraform, le service Cloud (construit, non déployé) et le portail de licences (déployé, livraison désactivée) formant des plans distincts." />
+<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architecture : les outils d'IA officiels, les modèles locaux, les serveurs MCP et les skills, ainsi que l'identité se connectent à un seul serveur Olivares AI auto-hébergé. Le serveur contient la console web, les modules, l'application des politiques, le registre d'audit signé et la base de données. On l'utilise depuis un navigateur, l'API, les terminaux de l'hôte, la CLI et Terraform. Le SIEM et le service de licences sont facultatifs." />
+<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architecture : les outils d'IA officiels, les modèles locaux, les serveurs MCP et les skills, ainsi que l'identité se connectent à un seul serveur Olivares AI auto-hébergé. Le serveur contient la console web, les modules, l'application des politiques, le registre d'audit signé et la base de données. On l'utilise depuis un navigateur, l'API, les terminaux de l'hôte, la CLI et Terraform. Le SIEM et le service de licences sont facultatifs." />
 
 ## Le modèle de plateforme : un moteur, des modules, des connecteurs
 
@@ -85,7 +81,7 @@ Trois propriétés supplémentaires rendent la map digne de confiance plutôt qu
 - **La couverture est par paliers, et le produit le dit.** Certains stores sont **clean** à observer passivement (bases de données SQL, object stores, entrepôts) ; certains sont **lossy** (Mongo, bases de données vectorielles) ; et certains sont **impossibles à observer passivement** (Redis, SQLite, D1). La map affiche des niveaux de confiance (attributed versus approximate) plutôt que de prétendre à une précision qu'elle n'a pas.
 
 :::caution[Une dépendance dure : une identité par agent]
-L'audit natif attribue l'activité à une credential ou à un rôle, pas à un agent. Un compte de service partagé plus un connection pool font s'effondrer l'attribution — vous ne pouvez plus dire quel agent a fait quoi. Résoudre cela exige d'émettre ou d'imposer une **identité par agent**, ce qui est le pont entre l'access map et le module de gouvernance. C'est au stade de la conception, et un proof-of-concept sur le chemin coopératif (Claude Code OTEL + MCP vers Postgres pgAudit) est le verrou décisif avant que le module ne soit développé.
+L'audit natif attribue l'activité à une credential ou à un rôle, pas à un agent. Un compte de service partagé plus un connection pool font s'effondrer l'attribution — vous ne pouvez plus dire quel agent a fait quoi. Résoudre cela exige d'émettre ou d'imposer une **identité par agent**, ce qui est le pont entre l'access map et le module de gouvernance. Tant que des agents partagent un compte, la carte marque ces arêtes comme `approximate`.
 :::
 
 ### Atteindre la map
@@ -108,12 +104,12 @@ Pour les estates multi-hôtes, à l'échelle et multi-tenant : les collecteurs e
 
 Dans cette topologie, tout s'exécute localement avec **zéro egress** : le store est local, et Olivares AI Community (sans licence) ou une licence contractuelle air-gapped Olivares AI Enterprise (validée **hors ligne**) n'effectue aucun appel sortant (les licences self-serve Engineer et Business nécessitent une activation en ligne et le renouvellement du bail). `olivares upgrade` installe ici depuis un bundle transporté (`--bundle`) plutôt que depuis le canal de mises à jour. Voir [installation air-gap](/fr/how-to/air-gap-install/).
 
-### Managée (à venir)
+### Pas de version hébergée
 
-Un serveur hébergé figure dans la roadmap. Même alors, la contrainte tient : **les collecteurs s'exécutent toujours sur l'infrastructure du client**, et seul le serveur est hébergé. C'est au stade de la conception.
+Il n'existe pas de version hébergée. Vous exécutez le serveur et les collecteurs sur votre propre infrastructure.
 
 :::tip[La topologie, en une ligne]
-Le serveur (le moteur) peut être auto-hébergé comme un binaire unique ou, à l'avenir, managé ; le data plane (les collecteurs) est toujours sur l'infrastructure du client. Le web est toujours une vue sur la propre API du moteur — jamais un service séparé avec sa propre logique.
+Le serveur (le moteur) est un binaire unique que vous hébergez ; le data plane (les collecteurs) est toujours sur l'infrastructure du client. Le web est toujours une vue sur la propre API du moteur — jamais un service séparé avec sa propre logique.
 :::
 
 ## Frontières de confiance et licences

@@ -220,6 +220,14 @@ kubectl -n olivares exec statefulset/olivares-core -- \
 restart keeps it. After `helm upgrade` to a new version, the server downloads the licensed build of that version
 before it serves. Until that build is available, it runs the licensed build it has.
 
+The licensed build is kept in `ota/` in the data volume and runs only when `ota/` belongs to the account
+that the server runs as (user id 65532 by default). At each start the server takes write access to `ota/`
+away from its group and from others, also on a volume with an `fsGroup`. If the volume does not let it, or
+if `ota/` belongs to another account, the pod logs the reason and runs the program of the image; the public
+image then runs Olivares AI Community. [Docker and Compose](/how-to/install-a-license/#docker-and-compose)
+lists the reasons and what to do. Use a persistent volume that keeps owners and file modes, or the licensed
+image from your own registry, as below.
+
 A license is active on one server at a time. All replicas of a release are that server: they share one identity, in
 the Secret `<release>-instance-id`, which the chart creates on install and keeps across upgrades. Another release with
 the same key is refused.

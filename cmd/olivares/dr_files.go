@@ -378,6 +378,8 @@ func commitRestoredTrees(cmd *cobra.Command, rep dr.TreeRestoreReport, ts string
 // drParentMadeHow says what a restore gave a folder it made above a restored folder.
 func drParentMadeHow(m dr.TreeParentMade) string {
 	switch {
+	case m.AsRecorded && m.OwnerMapped:
+		return fmt.Sprintf("mode %#o as the backup found it, and the service account's here as it was there", m.Mode)
 	case m.AsRecorded && m.OwnerGiven:
 		return fmt.Sprintf("mode %#o and owner as the backup found it", m.Mode)
 	case m.AsRecorded:

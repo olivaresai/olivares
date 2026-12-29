@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EditionTag } from '@/components/ui/edition-note'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
@@ -25,10 +26,12 @@ import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { governanceApi, governanceKeys } from './api'
 import { PolicyEditorDialog } from './policy-editor'
 import { PolicyExportSection } from './policy-export-section'
+import { RulesElsewhere } from './rules-that-ask'
 import './i18n'
 import type { AbacSpec, PolicyDTO } from './types'
 import { PagePrimaryAction } from '@/components/ui/page-actions'
 import { consoleApi, consoleKeys } from '@/features/console/api'
+import { useGivenRoles } from '@/features/console/roles-given'
 import { RolesTab } from '@/features/console/roles-tab'
 import '@/features/console/i18n'
 import { ApiError } from '@/lib/api/errors'
@@ -41,6 +44,8 @@ import { QueryErrorState } from '@/components/layout/query-error-state'
  * the engine's request authorizer always composes the governance evaluator
  * (cmd/olivares/boot.go, auth.NewAuthorizer(gov.RequestEvaluator(), ...)) and each write
  * invalidates the tenant's cached rule set after commit (modules/governance/policy.go).
+ * Where custom policies are licensed, a new rule is written in their editor and this one
+ * only edits the rules already stored.
  */
 export function PoliciesView() {
   const { t } = useTranslation(['governance', 'common'])
@@ -128,26 +133,12 @@ export function PoliciesView() {
       </p>
 
       <section aria-labelledby={rulesHeadingId} className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id={rulesHeadingId}
-            className="text-body font-medium text-foreground"
-          >
-            {t('policies.rules')}
-          </h2>
-          {CustomPolicies && canAdmin ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setEditing(null)
-                setEditorOpen(true)
-              }}
-            >
-              {t('policies.newApproval')}
-            </Button>
-          ) : null}
-        </div>
+        <h2
+          id={rulesHeadingId}
+          className="text-body font-medium text-foreground"
+        >
+          {t('policies.rules')}
+        </h2>
         {CustomPolicies ? (
           <p className="text-caption text-muted-foreground">
             {t('policies.foldNote')}
@@ -206,6 +197,8 @@ export function PoliciesView() {
         )}
       </section>
 
+      <RulesElsewhere />
+
       {ManagedFiles && (
         <Suspense fallback={<Skeleton className="h-32 w-full" />}>
           <ManagedFiles />
@@ -245,7 +238,6 @@ export function PoliciesView() {
         open={editorOpen}
         onOpenChange={setEditorOpen}
         policy={editing}
-        kinds={CustomPolicies ? ['approval'] : undefined}
       />
 
       {confirmDelete && (
@@ -318,6 +310,7 @@ function RolesTable() {
   const { activeTenant, can } = useAuth()
   const headingId = useId()
   const countPeople = can('user:read')
+  const gives = useGivenRoles()
   const catalog = useQuery({
     queryKey: consoleKeys.rbacCatalog(),
     queryFn: () => consoleApi.rbacCatalog(),
@@ -370,7 +363,12 @@ function RolesTable() {
       accessorKey: 'name',
       header: t('policies.roles.role'),
       cell: ({ row }) => (
-        <span className="font-medium text-foreground">{row.original.name}</span>
+        <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+          {row.original.name}
+          {row.original.id === 'member' && !gives('member') && (
+            <EditionTag edition="business" />
+          )}
+        </span>
       ),
     },
     { accessorKey: 'does', header: t('policies.roles.can') },

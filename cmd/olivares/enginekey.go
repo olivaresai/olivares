@@ -5,6 +5,7 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/secure"
 )
@@ -113,6 +115,33 @@ func createAEADKeyFile(path string, key []byte) error {
 	return err
 }
 
+// putAEADKeyFile writes key at path in the key file's form, in place of a file that is there, for a
+// command that rotates a key. The file is given to owner (dataowner.For), the account the engine
+// runs as, before it has its name: a run of root's that is cut at any instant leaves no key file
+// the engine cannot read.
+func putAEADKeyFile(path string, key []byte, owner *dataowner.Owner) error {
+	enc := []byte(base64.StdEncoding.EncodeToString(key) + "\n")
+	defer clear(enc)
+	return writeAtomicOwned(path, enc, 0o600, owner)
+}
+
+// removeNextAEADKeyFile removes the next key of a rotation at path once key, which it held, is the
+// key in effect. A file that is gone, or that holds another key, is not this rotation's.
+func removeNextAEADKeyFile(path string, key []byte) error {
+	there, err := readAEADKeyFile(path)
+	defer clear(there)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !hmac.Equal(there, key) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return secure.SyncDir(filepath.Dir(path))
+}
+
 // readAEADKeyFile reads the sealer key at path. A missing file is fs.ErrNotExist; a file
 // other accounts can read is refused; a file that holds no whole key (empty, cut short, not a
 // key) is errKeyFileNotWhole. The path is followed as it always was, so a key file an operator
@@ -149,11 +178,11 @@ func keyComponent(path string) string {
 		return "secret-store"
 	case federationSecretKeyFile:
 		return "federation"
-	case totpSeedKeyFile:
+	case totpSeedKeyFile, totpSeedNextKeyFile:
 		return "totp"
 	case eventingSecretKeyFile:
 		return "eventing"
-	case erasureTombstoneKeyFile:
+	case erasureTombstoneKeyFile, erasureTombstoneNextKeyFile:
 		return "erasure"
 	default:
 		return "sealer"

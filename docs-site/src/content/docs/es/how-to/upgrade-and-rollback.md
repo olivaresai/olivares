@@ -14,7 +14,7 @@ operador desde «¿debo instalar esta release?» hasta «necesito recuperar la a
 
 :::caution[Haz primero una copia de seguridad]
 Antes de cada actualización, crea una copia DR con `dr backup` de la versión instalada.
-La pantalla **Backups** (`/backups`) y [Copias de seguridad y restauración](/es/how-to/backup-and-restore/)
+La pantalla **Copias de seguridad** (`/backups`) y [Copias de seguridad y restauración](/es/how-to/backup-and-restore/)
 describen el procedimiento. **Tras avanzar el esquema, necesitas la copia anterior a la
 actualización y su frase de paso privada o KEK para volver a la versión anterior.**
 `olivares upgrade` conserva el ejecutable; no crea una copia de la base de datos.
@@ -30,7 +30,7 @@ Hay cinco formas de avanzar el binario y todas llegan al mismo punto.
 | Un binario en un host o systemd (que no viene de un paquete) | `olivares upgrade`: esta página |
 | Una compilación de Olivares AI Engineer u Olivares AI Business | En una instalación deb o rpm, el gestor de paquetes, desde el canal de paquetes con licencia que la activación mantiene renovado ([Actualizar a una versión posterior](/es/how-to/install-a-license/#actualizar-a-una-versión-posterior)); `olivares upgrade` se niega ahí. En una instalación de binario o de contenedor, `olivares upgrade --edition engineer` o `--edition business`, con una licencia vigente. Engineer y Business son una sola compilación con licencia. Una compilación con licencia lee un `olivares upgrade` simple de la misma forma: nunca instala desde el canal público, que solo lleva Community, porque el cambio perdería la edición. [Instalar una licencia](/es/how-to/install-a-license/) |
 | Un contenedor Docker o Podman | Descarga la imagen de la nueva versión y recrea el contenedor sobre el mismo volumen de datos. Un contenedor activado para Olivares AI Engineer u Olivares AI Business descarga el build con licencia de la nueva versión en su volumen de datos (`ota/` bajo el directorio de datos) antes de atender peticiones; mientras ese build no está disponible, ejecuta el build con licencia que ya tiene. `olivares upgrade` en el contenedor también instala una versión más reciente en `ota/`, y cada arranque del binario de la imagen la inicia mientras sea más reciente que la imagen o la misma versión construida de otra forma. Borrar `ota/` devuelve el contenedor al binario de su imagen. Lo que hay en `ota/` solo se ejecuta cuando `ota/` pertenece a la cuenta del motor. El motor retira al grupo de `ota/` y a los demás el acceso de escritura a ese directorio; si el volumen no lo permite, o si `ota/` pertenece a otra cuenta, cada arranque registra el motivo y ejecuta el binario de la imagen, y `olivares upgrade` rechaza el directorio. Ejecuta los comandos en el contenedor con la cuenta del motor, no con otra. [Docker y Compose](/es/how-to/install-a-license/#docker-y-compose) |
-| Kubernetes / Helm (Olivares AI Business) | Define la imagen y deja que el operador haga el rolling update. No ejecutes `olivares upgrade` dentro de un pod: el despliegue es declarativo y la siguiente reconciliación lo desharía. |
+| Kubernetes / Helm (Olivares AI Business) | Define la imagen de la nueva versión (`helm upgrade`, o `spec.image` de un `ControlPlane`) y deja que se despliegue. Un motor activado descarga el build con licencia de esa versión en su volumen de datos antes de atender peticiones ([Primeros pasos en Kubernetes](/es/tutorials/getting-started/kubernetes/), sección 6). Ese build solo se ejecuta cuando `ota/` en el volumen pertenece a la cuenta del motor y el volumen permite que el motor retire a su grupo y a los demás el acceso de escritura; en otro caso, cada arranque registra el motivo y ejecuta el binario de la imagen. No ejecutes `olivares upgrade` dentro de un pod: el despliegue es declarativo y el siguiente lo desharía. |
 
 ### Cuando el gestor de paquetes no ofrece la versión nueva
 
@@ -206,7 +206,7 @@ olivares upgrade --check
 ```
 
 `--check` debería indicar ahora `up to date`. Después, confirma que el propio servicio está
-sano: la pantalla **Health** de la consola (`/health`) o el endpoint de readiness del motor
+sano: la pantalla **Salud** de la consola (`/health`) o el endpoint de readiness del motor
 descrito en [Monitorizar con Prometheus](/es/how-to/monitor-with-prometheus/).
 
 ## Revertir
@@ -295,4 +295,4 @@ liberó su bloqueo con ella, y la siguiente ejecución lo dice en una línea y e
 que dejó junto al binario.
 
 Para cualquier otro problema, [Resolución de problemas](/es/how-to/troubleshooting/) es la vía
-general, y la pantalla **Logs** de la consola (`/logs`) transmite el log del propio motor.
+general, y la pantalla **Registros** de la consola (`/logs`) transmite el log del propio motor.

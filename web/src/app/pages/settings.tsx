@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Activity,
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { BrandMark } from '@/components/layout/brand'
@@ -25,6 +32,7 @@ import {
 import { Segmented } from '@/components/ui/segmented'
 import { EditionBadgeSetting } from '@/features/console/edition-badge-setting'
 import { Switch } from '@/components/ui/switch'
+import { Tile } from '@/components/ui/tile'
 import { useAuth } from '@/lib/auth/context'
 import { editionName } from '@/lib/edition'
 import { formatCalendarDate } from '@/lib/format'
@@ -62,6 +70,8 @@ import { LicenseTab } from '@/features/console/license-page'
 // way the console view does for its own tab.
 import '@/features/console/i18n'
 import {
+  findSections,
+  SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
   settingsSections,
   type SettingsSection,
@@ -89,11 +99,14 @@ import {
   type StartPageId,
 } from '@/features/settings/preferences'
 import {
+  SESSION_SHAPES,
   usePreferencesStore,
   type Density,
+  type Font,
   type FontSize,
+  type SessionShape,
 } from '@/stores/preferences'
-import { DEFAULT_THEME, useThemeStore, type Theme } from '@/stores/theme'
+import { useThemeStore, type Theme } from '@/stores/theme'
 
 import {
   ChangedReset,
@@ -102,33 +115,35 @@ import {
 import { SessionDefaultsSettings } from '@/features/settings/session-defaults-settings'
 import { NotificationEventSettings } from '@/features/settings/notification-event-settings'
 import { YourAccounts } from '@/features/home/your-accounts'
+import { MyVendorKeys } from '@/features/providers/my-vendor-keys'
 import { EDITION_SLOTS } from '@/features/edition-slots'
 import { QuietHoursSettings } from '@/features/settings/quiet-hours-settings'
 
 const THEMES = ['system', 'light', 'dark', 'black'] as const
 
 /**
- * Samples of the three frames. A child cannot escape `.dark` variable inheritance. A bar is
- * line-strong over the frame in every theme.
+ * Samples of the three themes, with the values of styles/tokens.css. A child cannot escape
+ * `.dark` variable inheritance. A bar, and the line around the card, is line-strong over the
+ * frame in every theme: on Black that line is all that parts the card from the page.
  */
 const PREVIEW = {
   light: {
-    frame: '#ecebe9',
+    frame: '#f2f2f1',
     canvas: '#fafaf9',
-    bar: '#cdcccb',
-    accent: '#f08000',
+    surface: '#ffffff',
+    bar: '#d2d2d1',
   },
   dark: {
     frame: '#1b1b1e',
     canvas: '#28282b',
+    surface: '#343437',
     bar: '#39393b',
-    accent: '#f08000',
   },
   black: {
     frame: '#000000',
     canvas: '#000000',
+    surface: '#0a0a0a',
     bar: '#262626',
-    accent: '#f08000',
   },
 } as const
 
@@ -172,18 +187,20 @@ function PreviewPane({ tone }: { tone: keyof typeof PREVIEW }) {
         className="flex flex-1 flex-col gap-1.5 p-2"
         style={{ background: paint.canvas }}
       >
+        <span className="h-1.5 w-2/5 rounded-sm bg-accent" />
         <span
-          className="h-1.5 w-2/5 rounded-sm"
-          style={{ background: paint.accent }}
-        />
-        <span
-          className="h-1.5 w-4/5 rounded-sm"
-          style={{ background: paint.bar }}
-        />
-        <span
-          className="h-1.5 w-3/5 rounded-sm"
-          style={{ background: paint.bar }}
-        />
+          className="flex flex-1 flex-col gap-1.5 rounded-sm border p-1.5"
+          style={{ background: paint.surface, borderColor: paint.bar }}
+        >
+          <span
+            className="h-1.5 w-4/5 rounded-sm"
+            style={{ background: paint.bar }}
+          />
+          <span
+            className="h-1.5 w-3/5 rounded-sm"
+            style={{ background: paint.bar }}
+          />
+        </span>
       </span>
     </span>
   )
@@ -194,7 +211,19 @@ function PreviewPane({ tone }: { tone: keyof typeof PREVIEW }) {
  * search result from another section) shows in an untitled list after them.
  */
 const GENERAL_GROUPS: [string, string[]][] = [
-  ['appearance', ['theme', 'fontSize', 'contrast', 'density', 'motion']],
+  [
+    'appearance',
+    [
+      'theme',
+      'font',
+      'fontSize',
+      'contrast',
+      'density',
+      'motion',
+      'cockpitFirst',
+      'sessionShape',
+    ],
+  ],
   ['language', ['language', 'time']],
   ['start', ['start']],
   ['sessions', ['sendKey', 'sendWhileRunning', 'confirm', 'usage-reset']],
@@ -202,23 +231,35 @@ const GENERAL_GROUPS: [string, string[]][] = [
 ]
 const GROUPED_KEYS = GENERAL_GROUPS.flatMap(([, keys]) => keys)
 
+/** The sections a search draws whole among its rows, so it does not list them as well, and
+ * the open one gives way to that copy. */
+const DRAWN_WHOLE = ['newSessions', 'notifications', 'dictation']
+/** The settings of a section named under it in the results; the section holds the rest. */
+const SETTINGS_NAMED = 4
+
 function RestoreAll() {
   const { t } = useTranslation('settings')
   const [asking, setAsking] = useState(false)
-  const setTheme = useThemeStore((s) => s.setTheme)
-  const setDensity = usePreferencesStore((s) => s.setDensity)
+  const resetTheme = useThemeStore((s) => s.resetTheme)
+  const resetDensity = usePreferencesStore((s) => s.resetDensity)
+  const setFont = usePreferencesStore((s) => s.setFont)
   const setFontSize = usePreferencesStore((s) => s.setFontSize)
   const setMoreContrast = usePreferencesStore((s) => s.setMoreContrast)
   const setReduceMotion = usePreferencesStore((s) => s.setReduceMotion)
+  const setCockpitFirst = usePreferencesStore((s) => s.setOpenCockpitFirst)
+  const setSessionShape = usePreferencesStore((s) => s.setShowSessionsAs)
   const restoreClient = useClientSettings((s) => s.restore)
   // The client settings' restore also resets the person's own keys: the
   // confirmation says so.
   const restore = () => {
-    setTheme(DEFAULT_THEME)
-    setDensity('comfortable')
+    resetTheme()
+    resetDensity()
+    setFont('default')
     setFontSize('default')
     setMoreContrast(false)
     setReduceMotion(false)
+    setCockpitFirst(false)
+    setSessionShape('cards')
     setLanguage('en')
     restoreClient()
     setAsking(false)
@@ -250,6 +291,8 @@ function RestoreAll() {
  * section for it (the section list asks the same slot). */
 const ReportSigning = EDITION_SLOTS.ReportSigning
 const DictationSettings = EDITION_SLOTS.dictation?.DictationSettings
+/** The look of the console for everyone (Engineer; the organization's brand, Business). */
+const ConsoleAppearance = EDITION_SLOTS.consoleAppearance?.Settings
 
 export function SettingsPage() {
   const { t } = useTranslation(['settings', 'common', 'auth', 'nav', 'console'])
@@ -258,14 +301,23 @@ export function SettingsPage() {
   const serverInfo = useServerInfo()
   const theme = useThemeStore((s) => s.theme)
   const setTheme = useThemeStore((s) => s.setTheme)
+  const defaultTheme = useThemeStore((s) => s.defaultTheme)
+  const resetTheme = useThemeStore((s) => s.resetTheme)
   const density = usePreferencesStore((s) => s.density)
   const setDensity = usePreferencesStore((s) => s.setDensity)
+  const defaultDensity = usePreferencesStore((s) => s.defaultDensity)
+  const resetDensity = usePreferencesStore((s) => s.resetDensity)
+  const font = usePreferencesStore((s) => s.font)
+  const setFont = usePreferencesStore((s) => s.setFont)
   const fontSize = usePreferencesStore((s) => s.fontSize)
   const setFontSize = usePreferencesStore((s) => s.setFontSize)
   const moreContrast = usePreferencesStore((s) => s.moreContrast)
   const setMoreContrast = usePreferencesStore((s) => s.setMoreContrast)
   const reduceMotion = usePreferencesStore((s) => s.reduceMotion)
   const setReduceMotion = usePreferencesStore((s) => s.setReduceMotion)
+  const setCockpitFirst = usePreferencesStore((s) => s.setOpenCockpitFirst)
+  const sessionShape = usePreferencesStore((s) => s.showSessionsAs)
+  const setSessionShape = usePreferencesStore((s) => s.setShowSessionsAs)
   const clock = useClientSettings((s) => s.clock)
   const setClock = useClientSettings((s) => s.setClock)
   const startPage = useClientSettings((s) => s.startPage)
@@ -311,6 +363,13 @@ export function SettingsPage() {
     return view && navigable(view) ? view : undefined
   }
   const lang = currentLanguage()
+  // The Cockpit's two choices, only where this installation has it and this person may open it.
+  const cockpit = linked('sessionsInWork')
+  /** «Open the Cockpit first» is the start page said as a switch, so the two always agree. */
+  const chooseStart = (page: StartPageId) => {
+    setStartPage(page)
+    setCockpitFirst(page === 'sessionsInWork')
+  }
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -332,15 +391,15 @@ export function SettingsPage() {
   // must find the accented label here too, or the two searches disagree.
   const q = fold(query.trim())
   // A hosted page is the page's own element, mounted here instead of at its route: the
-  // same room, never a second copy of it. A search query replaces it, as it
-  // does every section.
-  const hostedRoom =
-    q.length === 0 && hostedView ? viewById(hostedView)?.element() : null
+  // same room, never a second copy of it.
+  const hostedRoom = hostedView ? viewById(hostedView)?.element() : null
   const rowMatches = (name: string, description: string) =>
     q.length === 0 || fold(`${name} ${description}`).includes(q)
 
   const themeName = t('general.theme')
   const themeHint = t('general.themeHint')
+  const fontName = t('general.font')
+  const fontHint = t('general.fontHint')
   const fontSizeName = t('general.fontSize')
   const fontSizeHint = t('general.fontSizeHint')
   const contrastName = t('general.contrast')
@@ -365,6 +424,15 @@ export function SettingsPage() {
   const editorSshHint = t('general.editorSshHint')
   const motionName = t('general.reduceMotion')
   const motionHint = t('general.reduceMotionHint')
+  const cockpitName = t('general.cockpitFirst')
+  const cockpitHint = t('general.cockpitFirstHint')
+  const shapeName = t('general.sessionShape')
+  const shapeHint = t('general.sessionShapeHint')
+
+  // What a search finds outside General: the sections that answer to it by their own name or by
+  // the name of a setting they hold.
+  const found = findSections(t, offered, query)
+  const isFound = (id: string) => found.some((f) => f.section.id === id)
 
   const onThemeKey = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -393,8 +461,9 @@ export function SettingsPage() {
         <div className="flex flex-wrap items-center gap-2 text-body font-medium text-text">
           <span>{themeName}</span>
           <ChangedReset
-            show={theme !== DEFAULT_THEME}
-            onReset={() => setTheme(DEFAULT_THEME)}
+            show={theme !== defaultTheme}
+            onReset={resetTheme}
+            label={themeName}
           />
         </div>
         <p className="text-caption text-text-2">{themeHint}</p>
@@ -427,6 +496,28 @@ export function SettingsPage() {
           ))}
         </div>
       </div>
+    ) : null,
+    rowMatches(fontName, fontHint) ? (
+      <Row
+        key="font"
+        name={fontName}
+        description={fontHint}
+        changed={font !== 'default'}
+        onReset={() => setFont('default')}
+        control={
+          <Segmented<Font>
+            aria-label={fontName}
+            size="sm"
+            value={font}
+            onValueChange={setFont}
+            options={[
+              { value: 'default', label: t('general.fonts.default') },
+              { value: 'system', label: t('general.fonts.system') },
+              { value: 'mono', label: t('general.fonts.mono') },
+            ]}
+          />
+        }
+      />
     ) : null,
     rowMatches(fontSizeName, fontSizeHint) ? (
       <Row
@@ -471,8 +562,8 @@ export function SettingsPage() {
         key="density"
         name={densityName}
         description={densityHint}
-        changed={density !== 'comfortable'}
-        onReset={() => setDensity('comfortable')}
+        changed={density !== defaultDensity}
+        onReset={resetDensity}
         control={
           <Segmented<Density>
             aria-label={densityName}
@@ -544,11 +635,11 @@ export function SettingsPage() {
         name={startName}
         description={startHint}
         changed={startPage !== CLIENT_SETTING_DEFAULTS.startPage}
-        onReset={() => setStartPage(CLIENT_SETTING_DEFAULTS.startPage)}
+        onReset={() => chooseStart(CLIENT_SETTING_DEFAULTS.startPage)}
         control={
           <Select
             value={startPage}
-            onValueChange={(value) => setStartPage(value as StartPageId)}
+            onValueChange={(value) => chooseStart(value as StartPageId)}
           >
             <SelectTrigger aria-label={startName} className="w-56">
               <SelectValue />
@@ -689,6 +780,47 @@ export function SettingsPage() {
         }
       />
     ) : null,
+    cockpit && rowMatches(cockpitName, cockpitHint) ? (
+      <Row
+        key="cockpitFirst"
+        name={cockpitName}
+        description={cockpitHint}
+        changed={startPage === cockpit.id}
+        onReset={() => chooseStart(CLIENT_SETTING_DEFAULTS.startPage)}
+        control={
+          <Switch
+            checked={startPage === cockpit.id}
+            onCheckedChange={(on) =>
+              chooseStart(
+                on ? 'sessionsInWork' : CLIENT_SETTING_DEFAULTS.startPage,
+              )
+            }
+            aria-label={cockpitName}
+          />
+        }
+      />
+    ) : null,
+    cockpit && rowMatches(shapeName, shapeHint) ? (
+      <Row
+        key="sessionShape"
+        name={shapeName}
+        description={shapeHint}
+        changed={sessionShape !== 'cards'}
+        onReset={() => setSessionShape('cards')}
+        control={
+          <Segmented<SessionShape>
+            aria-label={shapeName}
+            size="sm"
+            value={sessionShape}
+            onValueChange={setSessionShape}
+            options={SESSION_SHAPES.map((shape) => ({
+              value: shape,
+              label: t(`general.sessionShapes.${shape}`),
+            }))}
+          />
+        }
+      />
+    ) : null,
     q.length > 0 &&
     rowMatches(
       t('sessionNotifications.title'),
@@ -701,13 +833,7 @@ export function SettingsPage() {
         owner={notificationOwner(principal?.user_id, activeTenant)}
       />
     ) : null,
-    q.length > 0 &&
-    rowMatches(
-      t('nav.newSessions'),
-      (['tool', 'account', 'model', 'folder'] as const)
-        .map((field) => t(`newSessions.${field}`))
-        .join(' '),
-    ) ? (
+    isFound('newSessions') ? (
       <section key="newSessions">
         <h2 className="text-body-l font-semibold text-text">
           {t('nav.newSessions')}
@@ -715,17 +841,7 @@ export function SettingsPage() {
         <SessionDefaultsSettings />
       </section>
     ) : null,
-    q.length > 0 &&
-    rowMatches(
-      t('nav.notifications'),
-      [
-        ...(['needsYou', 'finished', 'failed'] as const).map((event) =>
-          t(`notificationEvents.${event}`),
-        ),
-        t('notificationEvents.email'),
-        t('quietHours.title'),
-      ].join(' '),
-    ) ? (
+    isFound('notifications') ? (
       <section key="events">
         <h2 className="text-body-l font-semibold text-text">
           {t('nav.notifications')}
@@ -734,9 +850,7 @@ export function SettingsPage() {
         <QuietHoursSettings />
       </section>
     ) : null,
-    DictationSettings &&
-    q.length > 0 &&
-    rowMatches(t('nav.dictation'), t('nav.dictation', { lng: 'en' })) ? (
+    DictationSettings && isFound('dictation') ? (
       <section key="dictation" className="flex flex-col gap-2">
         <h2 className="text-body-l font-semibold text-text">
           {t('nav.dictation')}
@@ -770,223 +884,279 @@ export function SettingsPage() {
   ].filter(({ rows }) => rows.length > 0)
 
   const showGeneral = q.length > 0 || (section === 'general' && !withheld)
-  const editionLabel = t('nav.edition')
-  const showLicenseResult =
-    q.length > 0 &&
-    (rowMatches(editionLabel, t('nav.edition', { lng: 'en' })) ||
-      rowMatches(
-        t('console:license.title'),
-        t('console:license.title', { lng: 'en' }),
-      ))
+  // General answers with its own rows; it is listed by name only when none of them matched.
+  const results = found.filter(
+    ({ section: { id } }) =>
+      !DRAWN_WHOLE.includes(id) && (id !== 'general' || !generalRows.length),
+  )
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 flex-1 grid-cols-1">
-        <div className="min-w-0 overflow-auto">
-          <div className="mx-auto flex w-full max-w-[880px] flex-col gap-2 px-7 py-6">
-            {q.length === 0 && withheld ? (
-              <>
-                <PageHeader title={t(`nav.${withheld}`)} />
-                <SystemAdminOnly />
-              </>
-            ) : null}
-            {showGeneral ? (
-              <>
-                <PageHeader
-                  title={q.length > 0 ? t('title') : t('general.title')}
-                  description={q.length > 0 ? undefined : t('general.scope')}
-                  actions={<RestoreAll />}
-                />
-                {generalRows.length > 0 || showLicenseResult ? (
-                  groups.map(({ group, rows }) =>
-                    group ? (
-                      <section
-                        key={group}
-                        aria-labelledby={`general-${group}`}
-                        className="flex flex-col gap-2"
-                      >
-                        <h2
-                          id={`general-${group}`}
-                          className="text-body-l font-semibold text-text"
-                        >
-                          {t(`general.groups.${group}`)}
-                        </h2>
-                        <BoxedList>{rows}</BoxedList>
-                      </section>
-                    ) : (
-                      <BoxedList key="other">{rows}</BoxedList>
-                    ),
-                  )
-                ) : (
-                  <p className="text-body text-text-2">{t('noMatches')}</p>
-                )}
-                {showLicenseResult ? (
-                  <AppLink
-                    href="/settings?section=edition"
-                    className="text-body font-medium text-foreground underline underline-offset-2"
+    // One column of 760 px, where a sentence and a field stop. The page's own frame gives it
+    // the padding and the scroll.
+    <div className="mx-auto flex w-full max-w-form flex-col gap-2">
+      {q.length === 0 && withheld ? (
+        <>
+          <PageHeader title={t(`nav.${withheld}`)} />
+          <SystemAdminOnly />
+        </>
+      ) : null}
+      {showGeneral ? (
+        <>
+          <PageHeader
+            title={q.length > 0 ? t('title') : t('general.title')}
+            // While searching, the bar's Settings is the page's own name.
+            titleHidden={q.length > 0}
+            description={q.length > 0 ? undefined : t('general.scope')}
+            actions={<RestoreAll />}
+          />
+          {generalRows.length > 0 || results.length > 0 ? (
+            groups.map(({ group, rows }) =>
+              group ? (
+                <section
+                  key={group}
+                  aria-labelledby={`general-${group}`}
+                  className="flex flex-col gap-2"
+                >
+                  <h2
+                    id={`general-${group}`}
+                    className="text-body-l font-semibold text-text"
                   >
-                    {editionLabel}
-                  </AppLink>
-                ) : null}
-              </>
-            ) : null}
-            {q.length === 0 && section === 'signIn' ? (
-              <>
-                <PageHeader title={t('nav.signIn')} />
-                <SignInSettings key={principal?.user_id} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'serverAddress' ? (
-              <>
-                <PageHeader
-                  title={t('nav.serverAddress')}
-                  description={t('serverTrust:address.description')}
-                />
-                <ServerAddressSettings key={principal?.user_id} />
-                <div className="mt-8">
-                  <ServerPortSettings key={principal?.user_id} />
-                </div>
-                <div className="mt-8">
-                  <ServerCertificateSettings key={principal?.user_id} />
-                </div>
-                <div className="mt-8 max-w-xl">
-                  <ServerAcmeSettings key={principal?.user_id} />
-                </div>
-              </>
-            ) : null}
-            {q.length === 0 && section === 'accounts' ? <YourAccounts /> : null}
-            {q.length === 0 && section === 'keyboard' ? <KeyboardList /> : null}
-            {q.length === 0 && section === 'dictation' && DictationSettings ? (
-              <>
-                <PageHeader title={t('nav.dictation')} />
-                <DictationSettings heading={false} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'newSessions' ? (
-              <>
-                <PageHeader
-                  title={t('nav.newSessions')}
-                  description={t('newSessions.scope')}
-                />
-                <SessionDefaultsSettings />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'notifications' ? (
-              <>
-                <PageHeader title={t('nav.notifications')} />
-                <SessionNotificationSetting
-                  key={
-                    notificationOwner(principal?.user_id, activeTenant) ??
-                    'notifications'
-                  }
-                  owner={notificationOwner(principal?.user_id, activeTenant)}
-                />
-                <NotificationEventSettings />
-                <QuietHoursSettings />
-              </>
-            ) : null}
-            {hostedRoom}
-            {q.length === 0 && section === 'edition' ? (
-              <>
-                {/* The section's h1 precedes the license panel's h2: heading
-                    order must read h1 → h2, as it does under the console's h1. */}
-                <PageHeader
-                  title={t('nav.edition')}
-                  description={t('edition.scope')}
-                />
-                <LicenseTab />
-                <Edition
-                  edition={serverInfo.data?.edition}
-                  licensed={serverInfo.data?.licensed_edition}
-                  superadmin={isSuperadmin}
-                />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'modules' ? (
-              <>
-                <PageHeader
-                  title={t('nav.modules')}
-                  description={t('modules.description')}
-                />
-                <ModulesSettings />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'permissions' ? (
-              <>
-                <PageHeader
-                  title={t('nav.permissions')}
-                  description={t('permissions.description')}
-                />
-                <PermissionModesSettings />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'archive' ? (
-              <>
-                <PageHeader
-                  title={t('nav.archive')}
-                  description={t('archive.description')}
-                />
-                <ArchiveSettings key={activeTenant ?? 'archive'} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'sessionIdle' ? (
-              <>
-                <PageHeader
-                  title={t('nav.sessionIdle')}
-                  description={t('sessionIdle.description')}
-                />
-                <SessionIdleSettings key={principal?.user_id} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'tracing' ? (
-              <>
-                <PageHeader
-                  title={t('nav.tracing')}
-                  description={t('tracing.description')}
-                />
-                <TracingSettings key={principal?.user_id} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'signing' && ReportSigning ? (
-              <>
-                <PageHeader
-                  title={t('nav.signing')}
-                  description={t('signing.description')}
-                />
-                <ReportSigning heading={false} />
-              </>
-            ) : null}
-            {q.length === 0 && section === 'about' ? (
-              <About
-                version={serverInfo.data?.version}
-                edition={serverInfo.data?.edition}
-                licensed={serverInfo.data?.licensed_edition}
-                build={serverInfo.data?.build}
-                systemAdmin={isSuperadmin}
-                updatesPath={linked('updates')?.path}
-                originPath={linked('attestation')?.path}
-                engine={serverInfo.data?.engine}
-                license={serverInfo.data?.license.status}
-                licensee={serverInfo.data?.license.licensee}
-                displayName={principal?.display_name}
-                email={principal?.email}
-                actor={principal?.actor}
-                role={
-                  isSuperadmin
-                    ? t('auth:roles.superadmin')
-                    : activeRole
-                      ? t(`auth:roles.${activeRole}`, {
-                          defaultValue: activeRole,
-                        })
-                      : '—'
-                }
-                memberships={grants.length}
-              />
-            ) : null}
-          </div>
-        </div>
-      </div>
+                    {t(`general.groups.${group}`)}
+                  </h2>
+                  <BoxedList>{rows}</BoxedList>
+                </section>
+              ) : (
+                <BoxedList key="other">{rows}</BoxedList>
+              ),
+            )
+          ) : (
+            <p className="text-body text-text-2">{t('noMatches')}</p>
+          )}
+          <FoundSections results={results} />
+        </>
+      ) : null}
+      {/* A search is drawn over the open section, which stays mounted: what a person typed
+          in it is there again when the search is cleared. */}
+      <Activity mode={q.length > 0 ? 'hidden' : 'visible'}>
+        {section === 'signIn' ? (
+          <>
+            <PageHeader title={t('nav.signIn')} />
+            <SignInSettings key={principal?.user_id} />
+          </>
+        ) : null}
+        {section === 'serverAddress' ? (
+          <>
+            <PageHeader
+              title={t('nav.serverAddress')}
+              description={t('serverTrust:address.description')}
+            />
+            <ServerAddressSettings key={principal?.user_id} />
+            <div className="mt-8">
+              <ServerPortSettings key={principal?.user_id} />
+            </div>
+            <div className="mt-8">
+              <ServerCertificateSettings key={principal?.user_id} />
+            </div>
+            <div className="mt-8">
+              <ServerAcmeSettings key={principal?.user_id} />
+            </div>
+          </>
+        ) : null}
+        {section === 'accounts' ? (
+          <>
+            <PageHeader title={t('nav.accounts')} />
+            <div className="flex flex-col gap-8">
+              {can('sessions:own-account:write') ? <YourAccounts /> : null}
+              <MyVendorKeys />
+            </div>
+          </>
+        ) : null}
+        {section === 'keyboard' ? <KeyboardList /> : null}
+        {q.length === 0 && section === 'dictation' && DictationSettings ? (
+          <>
+            <PageHeader title={t('nav.dictation')} />
+            <DictationSettings heading={false} />
+          </>
+        ) : null}
+        {q.length === 0 && section === 'newSessions' ? (
+          <>
+            <PageHeader
+              title={t('nav.newSessions')}
+              description={t('newSessions.scope')}
+            />
+            <SessionDefaultsSettings />
+          </>
+        ) : null}
+        {q.length === 0 && section === 'notifications' ? (
+          <>
+            <PageHeader title={t('nav.notifications')} />
+            <SessionNotificationSetting
+              key={
+                notificationOwner(principal?.user_id, activeTenant) ??
+                'notifications'
+              }
+              owner={notificationOwner(principal?.user_id, activeTenant)}
+            />
+            <NotificationEventSettings />
+            <QuietHoursSettings />
+          </>
+        ) : null}
+        {hostedRoom}
+        {section === 'edition' ? (
+          <>
+            {/* The section's h1 precedes the license panel's h2: heading
+              order must read h1 → h2, as it does under the console's h1. */}
+            <PageHeader
+              title={t('nav.edition')}
+              description={t('edition.scope')}
+            />
+            <LicenseTab />
+            <Edition
+              edition={serverInfo.data?.edition}
+              licensed={serverInfo.data?.licensed_edition}
+              superadmin={isSuperadmin}
+            />
+          </>
+        ) : null}
+        {section === 'modules' ? (
+          <>
+            <PageHeader
+              title={t('nav.modules')}
+              description={t('modules.description')}
+            />
+            <ModulesSettings />
+          </>
+        ) : null}
+        {section === 'permissions' ? (
+          <>
+            <PageHeader
+              title={t('nav.permissions')}
+              description={t('permissions.description')}
+            />
+            <PermissionModesSettings />
+          </>
+        ) : null}
+        {section === 'archive' ? (
+          <>
+            <PageHeader
+              title={t('nav.archive')}
+              description={t('archive.description')}
+            />
+            <ArchiveSettings key={activeTenant ?? 'archive'} />
+          </>
+        ) : null}
+        {section === 'sessionIdle' ? (
+          <>
+            <PageHeader
+              title={t('nav.sessionIdle')}
+              description={t('sessionIdle.description')}
+            />
+            <SessionIdleSettings key={principal?.user_id} />
+          </>
+        ) : null}
+        {section === 'tracing' ? (
+          <>
+            <PageHeader
+              title={t('nav.tracing')}
+              description={t('tracing.description')}
+            />
+            <TracingSettings key={principal?.user_id} />
+          </>
+        ) : null}
+        {section === 'signing' && ReportSigning ? (
+          <>
+            <PageHeader
+              title={t('nav.signing')}
+              description={t('signing.description')}
+            />
+            <ReportSigning heading={false} />
+          </>
+        ) : null}
+        {section === 'consoleAppearance' && ConsoleAppearance ? (
+          <>
+            <PageHeader title={t('nav.consoleAppearance')} />
+            <ConsoleAppearance />
+          </>
+        ) : null}
+        {section === 'about' ? (
+          <About
+            version={serverInfo.data?.version}
+            edition={serverInfo.data?.edition}
+            licensed={serverInfo.data?.licensed_edition}
+            build={serverInfo.data?.build}
+            systemAdmin={isSuperadmin}
+            updatesPath={linked('updates')?.path}
+            originPath={linked('attestation')?.path}
+            engine={serverInfo.data?.engine}
+            license={serverInfo.data?.license.status}
+            licensee={serverInfo.data?.license.licensee}
+            displayName={principal?.display_name}
+            email={principal?.email}
+            actor={principal?.actor}
+            role={
+              isSuperadmin
+                ? t('auth:roles.superadmin')
+                : activeRole
+                  ? t(`auth:roles.${activeRole}`, {
+                      defaultValue: activeRole,
+                    })
+                  : '—'
+            }
+            memberships={grants.length}
+          />
+        ) : null}
+      </Activity>
     </div>
   )
+}
+
+/** The sections a search found, in the groups of the Settings list, each with the settings in it
+ * that carry the word: a person who knows what they want to change need not know where it is. */
+function FoundSections({
+  results,
+}: {
+  results: ReturnType<typeof findSections>
+}) {
+  const { t } = useTranslation('settings')
+  return SETTINGS_GROUPS.map((group) => {
+    const rows = results.filter(({ section }) => section.group === group)
+    if (rows.length === 0) return null
+    return (
+      <section
+        key={group}
+        aria-labelledby={`found-${group}`}
+        className="flex flex-col gap-2"
+      >
+        <h2
+          id={`found-${group}`}
+          className="text-body-l font-semibold text-text"
+        >
+          {t(`groups.${group}`)}
+        </h2>
+        <BoxedList>
+          {rows.map(({ section, settings }) => (
+            <BoxedListRow key={section.id} interactive>
+              <Tile size="row">
+                <section.icon />
+              </Tile>
+              <div className="min-w-0 flex-1">
+                <AppLink
+                  href={`/settings?section=${section.id}`}
+                  className="rounded-sm text-body font-medium text-text outline-none focus-ring after:absolute after:inset-0"
+                >
+                  {t(`nav.${section.id}`)}
+                </AppLink>
+                {settings.length > 0 ? (
+                  <p className="text-caption text-text-2">
+                    {settings.slice(0, SETTINGS_NAMED).join(' · ')}
+                  </p>
+                ) : null}
+              </div>
+            </BoxedListRow>
+          ))}
+        </BoxedList>
+      </section>
+    )
+  })
 }
 
 /** Chords the browser keeps (tabs, windows): a page never hears them. */
@@ -1191,7 +1361,7 @@ function KeyboardList() {
                       </span>
                       <ChangedReset
                         show={Object.hasOwn(overrides, id)}
-                        label={t('keyboard.resetLabel', { command })}
+                        label={command}
                         onReset={() => reset(id, command)}
                       />
                     </span>
@@ -1354,7 +1524,7 @@ function Edition({
  * are the files in web/public/licenses. */
 const THIRD_PARTY = [
   { id: 'console', href: '/licenses/console.json' },
-  { id: 'fonts', href: '/licenses/fonts/AdwaitaFonts-OFL.txt' },
+  { id: 'fonts', href: '/licenses/fonts/OFL.txt' },
   { id: 'acpRegistry', href: '/licenses/acp-registry/LICENSE.txt' },
   { id: 'lobeIcons', href: '/licenses/lobe-icons/LICENSE.txt' },
   { id: 'simpleIcons', href: '/licenses/simple-icons/LICENSE.txt' },

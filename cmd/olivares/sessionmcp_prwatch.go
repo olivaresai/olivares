@@ -619,9 +619,11 @@ func (e *engine) deliverOrWakeSessionRun(ctx context.Context, tenant model.Tenan
 		commandID = uuid.NewString()
 	}
 
-	// 1. Try direct input delivery when the run is currently idle and accepting input.
+	// 1. Try direct input delivery when the run is currently idle and accepting input. Input
+	// also resumes a stopped run, and the session asked for this wake: it resumes on the terms
+	// it ran under, never wider (sessions.WithOwnResume).
 	inputBody, _ := json.Marshal(map[string]any{"text": text, "command_id": commandID})
-	inReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/m/sessions/runs/"+escapedRun+"/input", bytes.NewReader(inputBody))
+	inReq, err := http.NewRequestWithContext(sessions.WithOwnResume(ctx), http.MethodPost, "/v1/m/sessions/runs/"+escapedRun+"/input", bytes.NewReader(inputBody))
 	if err != nil {
 		return err
 	}
@@ -665,8 +667,7 @@ func (e *engine) deliverOrWakeSessionRun(ctx context.Context, tenant model.Tenan
 			State string `json:"state"`
 		}
 		if json.Unmarshal(getResp.body.Bytes(), &dto) == nil && (dto.State == "stopped" || dto.State == "failed") {
-			// The session asked for this wake: it resumes on the terms it ran under, never wider
-			// (sessions.WithOwnResume).
+			// On the terms it ran under, as the input above.
 			resReq, rerr := http.NewRequestWithContext(sessions.WithOwnResume(ctx), http.MethodPost, "/v1/m/sessions/runs/"+escapedRun+"/resume", strings.NewReader(`{}`))
 			if rerr == nil {
 				resReq.Header.Set("Content-Type", "application/json")

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,7 @@ import (
 //     Present-and-equal => an EMPTY diff (idempotent noop), once it is pushed too.
 //     A teardown => delete.
 //   - Apply (forward): copy the rendered manifest into the path, `git add/commit/push`.
+//     It sends its own change only: see gitopsTakeBack.
 //   - Apply (destroy): remove the manifest from the path, `git add/commit/push`.
 //   - Rollback: `git revert` the apply commit and push. Reversible=true — a GitOps
 //     change is always reversible because git history IS the audit/undo log.
@@ -70,6 +72,8 @@ import (
 type GitOpsBackend struct {
 	cfg    GitOpsConfig
 	runner cmdRunner
+	// clone is held by whoever commits and pushes: a push sends what the clone's HEAD is then.
+	clone sync.Mutex
 	// httpClient is the read-only HTTPS client for the OPTIONAL controller status GET.
 	// It is built lazily from the config (a pinned TLS bearer client); a test injects
 	// an httptest.Server's client to avoid a real apiserver.
@@ -98,6 +102,8 @@ type GitOpsConfig struct {
 	PathPrefix string
 	// Namespace is the Kubernetes namespace the rendered Deployment targets.
 	Namespace string
+	// AllowRoot leaves runAsNonRoot out of the manifests, for images that run as root.
+	AllowRoot bool
 	// AuthorName / AuthorEmail stamp the commit (non-secret identity of the engine).
 	AuthorName  string
 	AuthorEmail string
@@ -259,9 +265,8 @@ func (g *GitOpsBackend) gitopsRenderManifest(d Desired) string {
 	w("    app.kubernetes.io/name: " + gitopsYAMLScalar(name) + "\n")
 	w("    app.kubernetes.io/managed-by: olivares-ai\n")
 	w("    olivares.ai/subject-kind: " + gitopsYAMLScalar(gitopsSanitizeLabel(d.SubjectKind)) + "\n")
-	if d.Tenant != "" {
-		w("    " + ownerMark + ": " + gitopsYAMLScalar(d.Tenant) + "\n")
-	}
+	w(gitopsOwnerLabel(d))
+	w(gitopsPolicyLabels(d))
 	w("spec:\n")
 	w(fmt.Sprintf("  replicas: %d\n", replicas))
 	w("  selector:\n")
@@ -272,6 +277,9 @@ func (g *GitOpsBackend) gitopsRenderManifest(d Desired) string {
 	w("      labels:\n")
 	w("        app.kubernetes.io/name: " + gitopsYAMLScalar(name) + "\n")
 	w("    spec:\n")
+	if !g.cfg.AllowRoot {
+		w(gitopsNonRoot)
+	}
 	w("      containers:\n")
 	w("        - name: " + gitopsYAMLScalar(name) + "\n")
 	w("          image: " + gitopsYAMLScalar(d.Image) + "\n")
@@ -281,11 +289,11 @@ func (g *GitOpsBackend) gitopsRenderManifest(d Desired) string {
 			w("            - " + gitopsYAMLScalar(part) + "\n")
 		}
 	}
-	if len(d.Resources) > 0 {
+	if requests := kubeRequests(d); len(requests) > 0 {
 		w("          resources:\n")
 		w("            requests:\n")
-		for _, k := range gitopsSortedKeys(d.Resources) {
-			w("              " + gitopsYAMLScalar(k) + ": " + gitopsYAMLScalar(d.Resources[k]) + "\n")
+		for _, k := range gitopsSortedKeys(requests) {
+			w("              " + gitopsYAMLScalar(k) + ": " + gitopsYAMLScalar(requests[k]) + "\n")
 		}
 	}
 	if len(d.EnvRefs) > 0 {
@@ -319,6 +327,63 @@ func gitopsOwner(manifest string) string {
 		}
 		value, _, _ = strings.Cut(value, " #")
 		return strings.Trim(strings.TrimSpace(value), `"'`)
+	}
+	return ""
+}
+
+// gitopsNonRoot is the pod's promise not to run as root.
+const gitopsNonRoot = "      securityContext:\n        runAsNonRoot: true\n"
+
+// gitopsOwnerLabel is the line that says whose the manifest is, empty for nobody's.
+func gitopsOwnerLabel(d Desired) string {
+	if d.Tenant == "" {
+		return ""
+	}
+	return "    " + ownerMark + ": " + gitopsYAMLScalar(d.Tenant) + "\n"
+}
+
+// gitopsPolicyLabels are the lines of the labels that deploy/policy asks for (kube.go).
+func gitopsPolicyLabels(d Desired) string {
+	var lines string
+	for _, l := range [][2]string{{kubeTenantLabel, kubeLabelValue(d.Tenant)}, {kubeIdentityLabel, kubeIdentity(d)}} {
+		if l[1] != "" {
+			lines += "    " + l[0] + ": \"" + l[1] + "\"\n"
+		}
+	}
+	return lines
+}
+
+// gitopsChanges answers the manifest that follows the committed one, and whether that one is as
+// wanted. A committed manifest without gitopsNonRoot goes on without it: its image may need root.
+// One from before 1.0.7 has no policy labels and one from before 1.0.6 names no owner either, which
+// alone is no change: the next one writes them, and it keeps the policy labels that somebody gave
+// the committed one.
+func gitopsChanges(committed, rendered string, d Desired) (next string, same bool) {
+	if !strings.Contains(committed, gitopsNonRoot) {
+		rendered = strings.Replace(rendered, gitopsNonRoot, "", 1)
+	}
+	unlabeled := strings.Replace(rendered, gitopsPolicyLabels(d), "", 1)
+	for _, label := range []string{kubeTenantLabel, kubeIdentityLabel} {
+		ours, theirs := gitopsLabelLine(rendered, label), gitopsLabelLine(committed, label)
+		if ours != "" && theirs != "" {
+			rendered = strings.Replace(rendered, ours, theirs, 1)
+		}
+	}
+	for _, wanted := range []string{rendered, unlabeled} {
+		if gitopsEqual(committed, wanted) || gitopsEqual(committed, strings.Replace(wanted, gitopsOwnerLabel(d), "", 1)) {
+			return rendered, true
+		}
+	}
+	return rendered, false
+}
+
+// gitopsLabelLine is the line that gives the manifest's Deployment the label, empty when none does.
+func gitopsLabelLine(manifest, label string) string {
+	metadata, _, _ := strings.Cut(manifest, "\nspec:")
+	for line := range strings.Lines(metadata + "\n") {
+		if value, ok := strings.CutPrefix(line, "    "+label+":"); ok && strings.Trim(value, " \"'\r\n") != "" {
+			return line
+		}
 	}
 	return ""
 }
@@ -418,13 +483,12 @@ func (g *GitOpsBackend) plan(ctx context.Context, d Desired, _ Credential, inten
 		return Plan{}, rerr
 	}
 
-	// A manifest from before 1.0.6 names no owner. That alone is no change: the owner is
-	// written with the next one.
-	unmarked := d
-	unmarked.Tenant = ""
 	// A run whose push failed leaves the clone as wanted. That is "no changes" only once
 	// the remote has it too; until then it is a change, and Apply finishes it.
-	settled := exists && (gitopsEqual(committed, rendered) || gitopsEqual(committed, g.gitopsRenderManifest(unmarked)))
+	settled := false
+	if exists {
+		rendered, settled = gitopsChanges(committed, rendered, d)
+	}
 	if intent == IntentDestroy {
 		settled = !exists
 	}
@@ -632,6 +696,11 @@ func (g *GitOpsBackend) Apply(ctx context.Context, p Plan, cred Credential) (Res
 	}
 	defer cleanup()
 	dir := g.cfg.WorkdirRoot
+	g.clone.Lock()
+	defer g.clone.Unlock()
+	if err := g.gitopsTakeBack(ctx, env); err != nil {
+		return Result{}, err
+	}
 
 	if destroy {
 		if rmErr := os.Remove(targetAbs); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
@@ -667,11 +736,12 @@ func (g *GitOpsBackend) Apply(ctx context.Context, p Plan, cred Credential) (Res
 	if destroy {
 		verb = "retire"
 	}
-	msg := fmt.Sprintf("chore(deploy): %s %s", verb, filepath.Base(rel))
+	msg := fmt.Sprintf(gitopsSubject+"%s %s", verb, filepath.Base(rel))
+	// The path leaves out what a run that stopped, of another deployment, had staged.
 	commitArgs := []string{
 		"-c", "user.name=" + g.cfg.AuthorName,
 		"-c", "user.email=" + g.cfg.AuthorEmail,
-		"commit", "-m", msg,
+		"commit", "-m", msg, "--", rel,
 	}
 	if staged == 1 {
 		if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, commitArgs...); e != nil || code != 0 {
@@ -682,6 +752,83 @@ func (g *GitOpsBackend) Apply(ctx context.Context, p Plan, cred Credential) (Res
 		return Result{}, commandFailed("gitops push", code, e)
 	}
 	return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
+}
+
+// gitopsSubject starts the subject of every commit that Apply makes.
+const gitopsSubject = "chore(deploy): "
+
+// gitopsTakeBack takes out of the clone the commits of runs that failed, or stopped, before their
+// push: the next push would send them too, and deploy what was answered as failed. The manifests
+// stay as they are in the working tree, so the plan of each goes on saying what it lacks.
+//
+// Only the remote knows what it has, because a push can arrive and fail afterwards. It is asked
+// when the clone has such a commit, and nothing is changed when it does not answer.
+func (g *GitOpsBackend) gitopsTakeBack(ctx context.Context, env []string) error {
+	git := func(args ...string) ([]byte, int, error) {
+		return g.runner.run(ctx, g.cfg.WorkdirRoot, env, g.cfg.Binary, args...)
+	}
+	if _, code, err := git("rev-parse", "--verify", "--quiet", "HEAD"); err != nil || code > 1 {
+		return commandFailed("gitops rev-parse", code, err)
+	} else if code == 1 {
+		return nil // no commit yet
+	}
+	// left counts the commits of failed runs at the tip of HEAD: those that are neither on a
+	// remote's branch, as the clone last saw it, nor under tip. base is the commit under them,
+	// empty when there is none.
+	left := func(tip ...string) (n int, base string, err error) {
+		args := append([]string{"log", "--no-show-signature", "--format=%ae%x09%P%x09%s", "HEAD", "--not", "--remotes"}, tip...)
+		out, code, err := git(append(args, "--")...)
+		if err != nil || code != 0 {
+			return 0, "", commandFailed("gitops log", code, err)
+		}
+		others := false
+		for line := range strings.Lines(string(out)) {
+			f := strings.SplitN(line, "\t", 3)
+			if len(f) != 3 || f[0] != g.cfg.AuthorEmail || !strings.HasPrefix(f[2], gitopsSubject) {
+				others = true
+				continue
+			}
+			if others {
+				return 0, "", errors.New("executor: the gitops clone has a deployment that was not pushed under a commit of somebody else; push the branch or drop that deployment's commit by hand")
+			}
+			n, base = n+1, f[1]
+		}
+		return n, base, nil
+	}
+	if n, _, err := left(); err == nil && n == 0 {
+		return nil
+	}
+	branch := "refs/heads/" + strings.TrimPrefix(g.cfg.Branch, "refs/heads/")
+	out, code, err := git("ls-remote", g.cfg.Remote, branch)
+	if err != nil || code != 0 {
+		return commandFailed("gitops ls-remote", code, err)
+	}
+	var tip []string // empty when the remote has no such branch yet
+	if sha, _, ok := strings.Cut(string(out), "\t"); ok {
+		tip = []string{sha}
+		if _, code, err = git("cat-file", "-e", sha+"^{commit}"); err == nil && code != 0 {
+			// Somebody else pushed: the clone needs their commits to tell which of its own are there.
+			_, code, err = git("fetch", "--quiet", g.cfg.Remote, branch)
+		}
+		if err != nil || code != 0 {
+			return commandFailed("gitops fetch", code, err)
+		}
+	}
+	n, base, err := left(tip...)
+	if err != nil || n == 0 {
+		return err
+	}
+	reset := []string{"reset", "--quiet", base, "--"}
+	if base == "" {
+		if _, code, err := git("update-ref", "-d", "HEAD"); err != nil || code != 0 {
+			return commandFailed("gitops update-ref", code, err)
+		}
+		reset = []string{"reset", "--quiet"}
+	}
+	if _, code, err := git(reset...); err != nil || code != 0 {
+		return commandFailed("gitops reset", code, err)
+	}
+	return nil
 }
 
 // Rollback reverses the apply commit with `git revert` and pushes. A GitOps change is
@@ -696,11 +843,18 @@ func (g *GitOpsBackend) Rollback(ctx context.Context, p Plan, cred Credential) (
 		return Result{}, err
 	}
 	defer cleanup()
+	g.clone.Lock()
+	defer g.clone.Unlock()
 	dir := g.cfg.WorkdirRoot
 	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "revert", "--no-edit", "HEAD"); e != nil || code != 0 {
 		return Result{}, commandFailed("gitops revert", code, e)
 	}
 	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "push", g.cfg.Remote, "HEAD:"+g.cfg.Branch); e != nil || code != 0 {
+		// Take back the revert that only the clone has: the next rollback would revert it, and
+		// answer that it is done with the change in place. --keep loses nothing of the clone.
+		if _, c, u := g.runner.run(context.WithoutCancel(ctx), dir, env, g.cfg.Binary, "reset", "--quiet", "--keep", "HEAD~1"); u != nil || c != 0 {
+			return Result{}, errors.Join(commandFailed("gitops push (rollback)", code, e), commandFailed("gitops reset", c, u))
+		}
 		return Result{}, commandFailed("gitops push (rollback)", code, e)
 	}
 	return Result{Applied: p.Diff.Items(), Detail: "rolled back via git revert"}, nil

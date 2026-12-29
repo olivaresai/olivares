@@ -40,7 +40,7 @@
 curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
 ```
 
-AlmaLinux、Rocky Linux、RHEL 10、Fedora 44 と 45、Debian 12 と 13、Ubuntu 24.04 と 26.04、openSUSE Leap 16（[専用の手順](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)）で動作を確認しています。 コマンドは `bash`、`sh`、`zsh` 用です。`fish` では、先に `bash` を実行してください。
+パッケージは AlmaLinux、Rocky Linux、RHEL 10、Fedora 44 と 45、Debian 12 と 13、Ubuntu 24.04 と 26.04、openSUSE Leap 16 で動作を確認しています。 コマンドは `bash`、`sh`、`zsh` 用です。`fish` では、先に `bash` を実行してください。
 
 次に、任意のコンピューターで `https://<server>:8443` を開き、[最初のセッション](#最初のセッション)に進みます。システム標準のパッケージマネージャーや別のプラットフォームを使う場合は、該当する項目を開いてください。
 
@@ -93,7 +93,7 @@ Docker Engine のある任意のホストで使えます。最新リリースを
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || img=ghcr.io/olivaresai/olivares:$tag; } && apparmor= &&
 docker run --rm --entrypoint cat $img \
   /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
@@ -236,7 +236,7 @@ Mac でセッションを実行するには [Docker Desktop](../../deploy/compos
 
 | | 対象 | 追加される機能 |
 |---|---|---|
-| **Olivares&nbsp;AI&nbsp;Community**<br>無料、AGPL-3.0 | 個人、家族、最初のチーム | 上記のすべて |
+| **Olivares&nbsp;AI&nbsp;Community**<br>無料、AGPL-3.0 | 個人、家族、最初のチーム | セッション、チャット、独自のプロバイダー、ターミナル、ファイル、Git、承認、署名付き記録 |
 | **Olivares&nbsp;AI&nbsp;Engineer**<br>月額&nbsp;19&nbsp;米ドル | 上級ユーザーや小さなチーム | 1 画面での多数のセッション、アクセスマップ、ルール、スキル、ナレッジ、メモリ、MCP サーバー、使用量と上限、共有プロバイダー、個人に許可するフォルダー、エージェントは使えて誰も読めないシークレット |
 | **Olivares&nbsp;AI&nbsp;Business**<br>月額&nbsp;99&nbsp;米ドル | 会社 | 社内ディレクトリでのサインイン（LDAP、SAML、OIDC、SCIM）、グループと部門、サーバー、データベース、API への接続、コードを書かない人のためのポータル、個人別と部門別のコスト、監査のための証跡 |
 | **Olivares&nbsp;AI&nbsp;Enterprise**<br>契約による | 複数の組織、またはインターネットのない拠点 | 1 つの環境で多数の組織を運用、ネットワークから切り離したインストール |

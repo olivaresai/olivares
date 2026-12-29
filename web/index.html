@@ -50,23 +50,30 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <!--
-      The two faces of the first paint (Adwaita Sans and Adwaita Mono 400, 128.9 KB
-      together), requested with the document so they are ready before the first render and
-      swapping them in moves no layout. Adwaita Mono 700 is not preloaded: it loads on
-      demand.
+      The three faces of the first paint (the Latin part of Inter, Space Grotesk and
+      JetBrains Mono, 110.9 KB together), requested with the document so they are ready
+      before the first render and swapping them in moves no layout. The other parts are not
+      preloaded: the browser asks for one when a page needs it.
     -->
     <link
       rel="preload"
       as="font"
       type="font/woff2"
-      href="/src/assets/fonts/adwaita-sans/adwaita-sans-latin-wght-normal.woff2"
+      href="/src/assets/fonts/inter/inter-latin-wght-normal.woff2"
       crossorigin
     />
     <link
       rel="preload"
       as="font"
       type="font/woff2"
-      href="/src/assets/fonts/adwaita-mono/adwaita-mono-latin-400-normal.woff2"
+      href="/src/assets/fonts/space-grotesk/space-grotesk-latin-wght-normal.woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/src/assets/fonts/jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2"
       crossorigin
     />
     <meta
@@ -88,9 +95,10 @@
     />
     <title>Olivares AI</title>
     <!--
-      No-FOUC theme bootstrap. Applies the persisted theme (the OS preference when
-      nothing is stored, acceptance) to <html> BEFORE first paint, so the operator never
-      sees a flash of the wrong theme. Under the CSP Level 3 policy (script-src 'nonce-…' 'strict-dynamic',
+      No-FOUC theme bootstrap. Applies the persisted theme (when nothing is stored, the
+      server's own default, data-default-theme on <html>, else the OS preference,
+      acceptance) to <html> BEFORE first paint, so the operator never sees a flash of the
+      wrong theme. Under the CSP Level 3 policy (script-src 'nonce-…' 'strict-dynamic',
       see cmd/olivares/webui.go), this inline script is authorized by the same
       per-response nonce the server injects into the __CSP_NONCE__ placeholder.
     -->
@@ -101,22 +109,38 @@
           var prefersDark = window.matchMedia(
             '(prefers-color-scheme: dark)',
           ).matches
-          /* The OS preference unless the operator chose Light or Dark. MUST
-             stay identical to readStored + resolveDark in src/stores/theme.ts: this
-             runs before any bundle, so a disagreement is a visible flash of the wrong
-             theme. */
-          var dark =
-            stored === 'dark' ||
-            stored === 'black' ||
-            (stored !== 'light' && prefersDark)
           var root = document.documentElement
+          /* The OS preference unless the operator, or the server for an operator who
+             chose nothing, asks for Light, Dark or Black. MUST stay identical to
+             readStored + resolveDark in src/stores/theme.ts: this runs before any
+             bundle, so a disagreement is a visible flash of the wrong theme. */
+          var theme = /^(light|dark|black|system)$/.test(stored)
+            ? stored
+            : root.dataset.defaultTheme
+          var dark =
+            theme === 'dark' ||
+            theme === 'black' ||
+            (theme !== 'light' && prefersDark)
           root.classList.toggle('dark', dark)
-          root.classList.toggle('black', stored === 'black')
+          root.classList.toggle('black', theme === 'black')
           root.style.colorScheme = dark ? 'dark' : 'light'
         } catch (e) {
           /* localStorage may be unavailable (private mode); default theme applies. */
         }
       })()
+    </script>
+    <!--
+      Zod decides whether it may compile its validators by calling `new Function` when the
+      first schema is built. The CSP refuses the call, and the browser reports the attempt as
+      a violation and a red console error on every page load. Zod reads this object when it
+      loads, and with `jitless` it does not try; the compiled path never ran here.
+      It is set by the document, not by a module: Zod's own config() would bring the whole
+      library into the startup bundle to set one flag, and a module runs after every chunk it
+      imports, some of which may already have built a schema.
+      src/security/zod-jitless.test.ts holds this against the installed Zod.
+    -->
+    <script nonce="__CSP_NONCE__" data-zod-jitless>
+      globalThis.__zod_globalConfig = { jitless: true }
     </script>
     <!--
       Load guard (Root, 2026-10-02: seen three times on 09b). Over the engine's self-signed TLS,

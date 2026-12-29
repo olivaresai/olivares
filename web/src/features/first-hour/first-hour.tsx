@@ -22,6 +22,7 @@ import { AppLink } from '@/components/ui/app-link'
 import { Check, ExternalLink, Loader2 } from 'lucide-react'
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -29,6 +30,7 @@ import {
   useState,
   Suspense,
   type ChangeEvent,
+  type ComponentProps,
   type Dispatch,
   type FormEvent,
   type KeyboardEvent,
@@ -59,6 +61,10 @@ import {
 } from '@/components/ui/dialog'
 import { DisabledReason } from '@/components/ui/disabled-reason'
 import { COMPOSER_CARD } from '@/components/layout/work-composer-controls'
+import {
+  useDraftWords,
+  useOfWords,
+} from '@/components/layout/work-composer-words'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Meter } from '@/components/ui/meter'
@@ -113,6 +119,7 @@ import {
   type StepUpOwner,
 } from '@/stores/step-up'
 import { useTenantStore } from '@/stores/tenant'
+import { sessionDraftKey } from '@/lib/session-drafts'
 import {
   STARTED_WINDOW,
   useSessionStarted,
@@ -377,8 +384,8 @@ export function ToolCard({
   /** Grok Build is installed from AI tools' own review, so it shows `part="signIn"`. */
   driver: SignInTool
   part?: 'all' | 'install' | 'signIn'
-  /** This card's action is the screen's one next step (WorkStart): the filled button,
-   * drawn as the empty state's pill. Cards listed side by side keep it secondary. */
+  /** This card's action is the screen's one next step (WorkStart): the filled button.
+   * Cards listed side by side keep it secondary. */
   primary?: boolean
 }) {
   const { t } = useTranslation('firstHour')
@@ -426,7 +433,7 @@ export function ToolCard({
     <Card data-testid={`tool-${driver}`}>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <ToolMark driver={driver} />
+          <ToolMark driver={driver} size="base" />
           <span className="text-body font-semibold text-text">
             {t(`tools.${driver}`)}
           </span>
@@ -485,7 +492,7 @@ export function ToolCard({
                 Only the first screen's one card fills its Install. */}
             <Button
               variant={primary ? 'primary' : 'secondary'}
-              className={cn('self-start', primary && 'rounded-full')}
+              className="self-start"
               onClick={() => install.mutate()}
               disabled={install.isPending}
             >
@@ -510,11 +517,7 @@ export function ToolCard({
           </div>
         ) : null}
         {installed && !ready && part !== 'install' ? (
-          <SignIn
-            driver={driver}
-            variant={primary ? 'primary' : 'secondary'}
-            pill={primary}
-          />
+          <SignIn driver={driver} variant={primary ? 'primary' : 'secondary'} />
         ) : null}
       </CardContent>
     </Card>
@@ -528,7 +531,7 @@ function DeviceCode({ code }: { code: string }) {
   return (
     <div className="flex items-center gap-2">
       <code
-        className="rounded-card border border-line bg-frame px-3 py-2 font-mono text-title font-semibold tracking-wider text-text select-all"
+        className="rounded-well border border-line bg-frame px-3 py-2 font-mono text-title font-semibold tracking-wider text-text select-all"
         data-testid="device-code"
       >
         {code}
@@ -566,7 +569,6 @@ export function SignIn({
   autoStart = false,
   offerKey = true,
   variant = 'primary',
-  pill = false,
   transport,
 }: {
   driver: SignInTool
@@ -585,8 +587,6 @@ export function SignIn({
   /** The one verb of a dialog is the filled primary; a list of cards, one per tool,
    * passes `secondary` so a screen shows a single filled control. */
   variant?: 'primary' | 'secondary'
-  /** The empty first screen's one next step: its start is the state page's pill. */
-  pill?: boolean
   /** The routes the login goes through; a person's own account passes ownSignInApi. */
   transport?: SignInTransport
 }) {
@@ -713,10 +713,9 @@ export function SignIn({
         const next = accountRef
           ? await api.get(flow.id, controller.signal, options)
           : await api.get(flow.id)
-        if (
-          !accountRef ||
-          (!controller.signal.aborted && !options?.signal?.aborted)
-        ) {
+        // An answer that arrives after the login was cancelled, or after a newer answer, is
+        // dropped: it would bring back a login that is gone.
+        if (!controller.signal.aborted && !options?.signal?.aborted) {
           setFlow(next)
           setLostTouch(false)
         }
@@ -838,7 +837,6 @@ export function SignIn({
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant={variant}
-            className={pill ? 'rounded-full' : undefined}
             onClick={() => start.mutate(captureRequest())}
             disabled={
               start.isPending || (requiresGcpProject && !gcpProject.trim())
@@ -999,7 +997,6 @@ export function SignIn({
             <Button
               type="submit"
               variant="primary"
-              className={pill ? 'rounded-full' : undefined}
               disabled={
                 !code.trim() || submit.isPending || flow.state === 'checking'
               }
@@ -1052,10 +1049,27 @@ const RECENT_FOLDERS = 8
 /** The one New session form: tool, folder, first message; the rest under More. */
 /** The composer, then the choices. The composer is on screen from the first paint and keeps
  * what is typed; the choices wait for the engine's answer on which tools can start, and
- * Enter does nothing until the form that sends it is there. With `composer` the choices are
- * four pills under the text (tool and account, model, effort, folder) and the rest is the
- * advanced launch, behind the folder pill's More options. */
-export function StartSessionForm({
+ * Enter does nothing until the form that sends it is there. With `composer` it is a session's
+ * own message box: one sentence, then the tool and account, the folder, the model and its
+ * effort, what the agent may do, and Start. The rest is the advanced launch, behind the
+ * folder pill's More options. */
+export function StartSessionForm(
+  props: Omit<ComponentProps<typeof StartForm>, 'draftKey'>,
+) {
+  const { principal } = useAuth()
+  const tenant = useTenantStore((s) => s.activeTenant)
+  // The sentence waiting to start a session is kept as a session's draft is, per person and
+  // organization, so a reload, a menu or a look at another session never loses it. A link's
+  // own words are the link's: they neither read what the person was writing nor replace it.
+  const draftKey =
+    props.initialDraft?.prompt === undefined
+      ? sessionDraftKey(tenant, principal, 'new')
+      : null
+  return <StartForm key={draftKey ?? ''} {...props} draftKey={draftKey} />
+}
+
+function StartForm({
+  draftKey,
   onStarted,
   onAdvanced,
   initialDraft,
@@ -1065,6 +1079,8 @@ export function StartSessionForm({
   toolStepId,
   startVariant = 'primary',
 }: {
+  /** Where the sentence is kept; null keeps it in this form only. */
+  draftKey: string | null
   initialDraft?: SessionDraft
   onStarted?: () => void
   /** The advanced launch dialog, offered inside More options: one expander (Root, 09b).
@@ -1086,7 +1102,25 @@ export function StartSessionForm({
   const formId = useId()
   // The keys start a session through requestSubmit(), which clicks no Button.
   const offlineGuard = useOfflineGuard()
-  const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '')
+  const words = useDraftWords(draftKey)
+  const waiting = useOfWords(words, (text) => text)
+  const [linked, setLinked] = useState(initialDraft?.prompt)
+  const prompt = linked ?? waiting
+  // The words that went to the advanced launch are its to send: once this form goes, they
+  // no longer wait here. While it stays, or once they are edited, they do.
+  const handedOver = useRef<string>(undefined)
+  const setPrompt = (text: string) => {
+    handedOver.current = undefined
+    if (linked === undefined) words.write(text)
+    else setLinked(text)
+  }
+  const sent = useCallback(
+    (text: string | undefined) => {
+      if (text && words.read() === text) words.write('')
+    },
+    [words],
+  )
+  useEffect(() => () => sent(handedOver.current), [sent])
   const field = useRef<HTMLTextAreaElement>(null)
   const keyboardRing = useKeyboardRing()
   const kept = useKeptForm(START_SESSION_TEXT)
@@ -1158,8 +1192,16 @@ export function StartSessionForm({
         initialDraft={initialDraft}
         formId={formId}
         prompt={prompt}
+        onSent={sent}
         onStarted={onStarted}
-        onAdvanced={onAdvanced}
+        onAdvanced={
+          onAdvanced
+            ? (...handover) => {
+                handedOver.current = handover[0]?.message
+                onAdvanced(...handover)
+              }
+            : undefined
+        }
         dialog={dialog}
         composer={composer}
         field={field}
@@ -1181,6 +1223,7 @@ function StartSessionChoices({
   initialDraft,
   formId,
   prompt,
+  onSent,
   onStarted,
   onAdvanced,
   dialog,
@@ -1193,6 +1236,8 @@ function StartSessionChoices({
   initialDraft?: SessionDraft
   formId: string
   prompt: string
+  /** The words a started session took: they no longer wait to be sent. */
+  onSent: (words: string) => void
   onStarted?: () => void
   onAdvanced?: (launch?: AdvancedLaunch, opener?: HTMLElement | null) => void
   dialog: boolean
@@ -1362,12 +1407,15 @@ function StartSessionChoices({
             }
           : { folder: '' }),
     })
-  const current = chosen?.scope === folderScope ? chosen : null
+  // A machine takes no folder of this server: the session gets a new one there. What was
+  // chosen here stays in `chosen`, for when this server is chosen again.
+  const [runOn, setRunOn] = useState('')
+  const here = chosen?.scope === folderScope ? chosen : null
+  const current: typeof chosen =
+    here && runOn ? { scope: folderScope, folder: '', selected: true } : here
   const folder = current?.folder ?? ''
   const needsFolder =
     !!current && !current.workspace_ref && !folder.trim() && !current.selected
-  // The folders sessions already use, to pick from; a path is typed only as the fallback.
-  const [runOn, setRunOn] = useState('')
   // The folder's current checkout, or a worktree of the session's own (needs a registered folder).
   // Until the person picks, the default they keep in Settings › New sessions.
   // Non-technical members (without sessions:git:write) never see or use Git worktrees, so
@@ -1668,9 +1716,12 @@ function StartSessionChoices({
     mutationFn: async ({
       tenant,
       attempt,
+      words,
     }: {
       tenant: string | null
       attempt: StepUpAttempt
+      /** The first message as it was when Start was pressed. */
+      words: string
       /** The authority this start was pressed under; retired once the start settles. */
       owner: StepUpOwner
       access: {
@@ -1745,15 +1796,16 @@ function StartSessionChoices({
             // what the engine's launch decision names for them, and never asks for a new one.
             ...(maySetUpAccount ? {} : { reusesProfile: true }),
           },
-          message: documentsMessage(prompt, paths),
+          message: documentsMessage(words, paths),
         },
         authority,
       )
     },
-    onSuccess: (run, { attempt, chosen, typed }, context) => {
+    onSuccess: (run, { attempt, chosen, typed, words }, context) => {
       if (!attempt.current()) return giveBackComposing(context?.before)
       keptPrompt.forget()
       holds.current = Math.max(0, holds.current - 1)
+      onSent(words)
       useClientSettings
         .getState()
         .setSessionDefaults(
@@ -1811,6 +1863,7 @@ function StartSessionChoices({
       tenant: owner.tenant,
       attempt: owner.begin(),
       owner,
+      words: prompt,
       access: {
         sourceType: profileRef ? 'profile' : 'tool',
         sourceRef: profileRef || tool,
@@ -1821,14 +1874,15 @@ function StartSessionChoices({
         account: profileRef,
         model,
         effort,
-        folder: current.workspace_ref ?? '',
+        // A machine's new folder is no choice of a folder here.
+        folder: runOn ? defaults.folder : (current.workspace_ref ?? ''),
       },
       // A typed path is registered by the engine and kept for the next start.
       typed: !!current.typing && !!folder.trim(),
     })
   }
   const pickFolder = (v: string) => {
-    if (!current) return
+    if (!current || runOn) return
     if (v === FOLDER_TYPED) {
       focusTyped.current = true
       return setChosen({
@@ -2190,13 +2244,12 @@ function StartSessionChoices({
             }
           >
             {/* START SAYS START: the word is its name. Filled while it is the screen's
-                next step; secondary while a tool's card above is. The composer is the
-                empty state's, so Start is its pill (CONCEPT 5). */}
+                next step; secondary while a tool's card above is. */}
             <Button
               type="submit"
               variant={toolStepId ? 'secondary' : 'primary'}
               size="base"
-              className="ms-auto rounded-full max-sm:min-h-11 max-sm:w-full"
+              className="ms-auto max-sm:min-h-11 max-sm:w-full"
               aria-describedby={
                 tool && !toolReady
                   ? (toolStepId ?? notReadyId)
@@ -2431,7 +2484,7 @@ function StartSessionChoices({
                 {/* The list holds every page the engine gave; when it still says there are more
                   (it offered no way to read on), the picker says so where the list is, and
                   "Another folder…" reaches the rest. */}
-                {listaRecortada(registered) ? (
+                {!runOn && listaRecortada(registered) ? (
                   <SelectGroup>
                     <SelectLabel>{t('lists.foldersHint')}</SelectLabel>
                   </SelectGroup>
@@ -2451,7 +2504,7 @@ function StartSessionChoices({
                     <PathText value={folder} copy={false} />
                   </SelectItem>
                 ) : null}
-                {pickable.map((w) => (
+                {(runOn ? [] : pickable).map((w) => (
                   <SelectItem
                     key={w.workspace_ref}
                     value={w.workspace_ref}
@@ -2465,9 +2518,11 @@ function StartSessionChoices({
                 <SelectItem value={FOLDER_NEW}>
                   {t('start.folderNew')}
                 </SelectItem>
-                <SelectItem value={FOLDER_TYPED}>
-                  {t('start.folderTyped')}
-                </SelectItem>
+                {runOn ? null : (
+                  <SelectItem value={FOLDER_TYPED}>
+                    {t('start.folderTyped')}
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
           </Field>

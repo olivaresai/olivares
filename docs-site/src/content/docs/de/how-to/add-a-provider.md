@@ -175,7 +175,7 @@ scheitert.
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -215,8 +215,7 @@ kompatiblen Anbieterdatensatz. Dafür ist `sessions:profile:write` erforderlich;
 diese Berechtigung wählen Sie ein Profil ausdrücklich aus. Ablehnungen bei der
 Profilermittlung und beim Start gelten weiterhin.
 
-In der Konsole ist derselbe Weg **Einstieg → Agenten und erste Sitzung** oder
-**Sitzungen → Neue Sitzung**.
+In der Konsole geht es über **Sitzungen → Neue Sitzung**.
 
 ## Wechsel und Widerruf
 
@@ -271,7 +270,7 @@ und benötigt keine der beiden Variablen.
 
 ## Verwandt
 
-- [Anbieter und Tools](/reference/providers-and-tools/)
+- [Anbieter und Tools](/de/reference/providers-and-tools/)
 - [Eine Anbieter-Session betreiben](/de/how-to/operate-provider-sessions/)
 - [Ihre erste Stunde](/de/how-to/first-hour/)
 - [CLI-Referenz](/de/reference/cli/)

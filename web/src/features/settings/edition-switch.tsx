@@ -10,6 +10,7 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { CodeLine } from '@/components/ui/code-line'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field } from '@/components/ui/field'
@@ -168,101 +169,103 @@ export function EditionSwitchView({
       </p>
       {/* The credentials of the license-file route; a server activated with a key finishes with its own command. */}
       {!step.console_action && step.command && step.route !== 'activate' ? (
-        <div
-          className="mt-1 flex flex-col gap-3 rounded-card border border-line bg-surface p-3"
-          data-slot="edition-switch-credentials"
-        >
-          <p className="text-body font-medium text-text">
-            {t('updates.connect.title')}
-          </p>
-          {supportsToken ? (
-            <div className="flex flex-col gap-2">
-              <Field
-                label={t('updates.connect.tokenLabel')}
-                htmlFor={tokenId}
-                description={t('updates.connect.tokenHelp')}
-              >
-                <Input
-                  id={tokenId}
-                  type="password"
-                  autoComplete="off"
-                  placeholder={t('updates.connect.tokenPlaceholder')}
-                  value={downloadToken}
-                  onChange={(e) => setDownloadToken(e.target.value)}
-                />
-              </Field>
-              {tokenCommand ? (
-                <CodeLine
-                  command={tokenCommand}
-                  label={t('updates.connect.tokenCommand')}
-                />
-              ) : null}
-            </div>
-          ) : null}
-          <details
-            open={!supportsToken}
-            className="flex flex-col gap-2 text-caption text-text-2"
+        <Card className="mt-1">
+          <div
+            className="flex flex-col gap-3 p-4"
+            data-slot="edition-switch-credentials"
           >
-            <summary className="cursor-pointer rounded-ctl font-medium text-text outline-none focus-ring">
-              {t('updates.connect.connectSummary')}
-            </summary>
-            <div className="mt-2 flex flex-col gap-2">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <p className="text-body font-medium text-text">
+              {t('updates.connect.title')}
+            </p>
+            {supportsToken ? (
+              <div className="flex flex-col gap-2">
                 <Field
-                  label={t('updates.connect.businessId')}
-                  htmlFor={businessFieldId}
+                  label={t('updates.connect.tokenLabel')}
+                  htmlFor={tokenId}
+                  description={t('updates.connect.tokenHelp')}
                 >
                   <Input
-                    id={businessFieldId}
-                    mono
+                    id={tokenId}
+                    type="password"
                     autoComplete="off"
-                    value={businessId}
-                    onChange={(e) => setBusinessId(e.target.value)}
+                    placeholder={t('updates.connect.tokenPlaceholder')}
+                    value={downloadToken}
+                    onChange={(e) => setDownloadToken(e.target.value)}
                   />
                 </Field>
-                <Field
-                  label={t('updates.connect.holderId')}
-                  htmlFor={holderFieldId}
-                >
-                  <Input
-                    id={holderFieldId}
-                    mono
-                    autoComplete="off"
-                    value={holderId}
-                    onChange={(e) => setHolderId(e.target.value)}
+                {tokenCommand ? (
+                  <CodeLine
+                    command={tokenCommand}
+                    label={t('updates.connect.tokenCommand')}
                   />
-                </Field>
-                <Field
-                  label={t('updates.connect.licenseId')}
-                  htmlFor={licenseFieldId}
-                >
-                  <Input
-                    id={licenseFieldId}
-                    mono
-                    autoComplete="off"
-                    value={licenseId}
-                    onChange={(e) => setLicenseId(e.target.value)}
-                  />
-                </Field>
+                ) : null}
               </div>
-              <CodeLine
-                command={connectCommand}
-                label={t('updates.connect.connectCommand')}
-              />
-            </div>
-          </details>
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={busy || query.isFetching}
-              onClick={() => void query.refetch()}
+            ) : null}
+            <details
+              open={!supportsToken}
+              className="flex flex-col gap-2 text-caption text-text-2"
             >
-              {t('updates.connect.recheck')}
-            </Button>
+              <summary className="cursor-pointer rounded-ctl font-medium text-text outline-none focus-ring">
+                {t('updates.connect.connectSummary')}
+              </summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Field
+                    label={t('updates.connect.businessId')}
+                    htmlFor={businessFieldId}
+                  >
+                    <Input
+                      id={businessFieldId}
+                      mono
+                      autoComplete="off"
+                      value={businessId}
+                      onChange={(e) => setBusinessId(e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label={t('updates.connect.holderId')}
+                    htmlFor={holderFieldId}
+                  >
+                    <Input
+                      id={holderFieldId}
+                      mono
+                      autoComplete="off"
+                      value={holderId}
+                      onChange={(e) => setHolderId(e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label={t('updates.connect.licenseId')}
+                    htmlFor={licenseFieldId}
+                  >
+                    <Input
+                      id={licenseFieldId}
+                      mono
+                      autoComplete="off"
+                      value={licenseId}
+                      onChange={(e) => setLicenseId(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <CodeLine
+                  command={connectCommand}
+                  label={t('updates.connect.connectCommand')}
+                />
+              </div>
+            </details>
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy || query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                {t('updates.connect.recheck')}
+              </Button>
+            </div>
           </div>
-        </div>
+        </Card>
       ) : null}
       {data.check_error ? (
         <p className="text-caption text-text-2">{data.check_error}</p>

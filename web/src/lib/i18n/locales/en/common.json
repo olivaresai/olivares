@@ -94,6 +94,11 @@
     "restore": "Bring it back",
     "discard": "Discard"
   },
+  "newerVersion": {
+    "saved": "A newer version was saved while you were editing, and your changes are still here.",
+    "load": "Load the newer version",
+    "saveOver": "Save mine over it"
+  },
   "states": {
     "loading": "Loading…",
     "empty": "Nothing here yet",

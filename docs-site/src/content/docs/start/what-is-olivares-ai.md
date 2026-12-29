@@ -12,6 +12,9 @@ OpenCode, Codex or a local model from the browser. The server and its web consol
 It sends no telemetry. You choose the model providers, and whether it sends logs,
 webhooks or text for embeddings to another service.
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="Overview: what waits for your answer, what is running, and your accounts.">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="Overview: what waits for your answer, what is running, and your accounts.">
+
 ## The three editions
 
 There is no limit on the number of people in any edition. A license is active
@@ -37,10 +40,28 @@ A license on the server turns on Engineer or Business
 which edition is written in one place, `docs/editions.md` in the repository.
 Each page of this site that describes a paid capability names its edition.
 
+The cockpit of Olivares AI Engineer shows several sessions at the same time:
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="The cockpit: several sessions side by side, each with its tool, its state and its cost.">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="The cockpit: several sessions side by side, each with its tool, its state and its cost.">
+
+Its **Conversations** view shows up to four conversations side by side, and one message box writes to the session you select:
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="Cockpit (Olivares AI Engineer): several sessions side by side, each with its own conversation.">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="Cockpit (Olivares AI Engineer): several sessions side by side, each with its own conversation.">
+
+The executive overview of Olivares AI Business shows cost, use, risk and compliance on one page:
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="The executive overview of Olivares AI Business: cost, use, risk and compliance on one page.">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="The executive overview of Olivares AI Business: cost, use, risk and compliance on one page.">
+
 ## The access map (Olivares AI Engineer)
 
 The access map is part of Olivares AI Engineer and Olivares AI Business.
 It is one capability among several, not the whole product.
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="The access map of one folder: the people, their sessions, and what each session reads or writes.">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="The access map of one folder: the people, their sessions, and what each session reads or writes.">
 
 The R/RW access map links each observed origin (agent, non-human identity or
 session) to a resource. An edge is read, write, read-write or unknown and carries:
@@ -74,7 +95,7 @@ and providers, costs, evals, sandboxing, red-teaming, compliance, catalogs,
 output integrations, voice and health. The API belongs to the
 engine in every edition. Manage-as-code and executive dashboards are part of
 Olivares AI Business, and several organizations in one deployment are part of
-Olivares AI Enterprise, a contract. There are 136
+Olivares AI Enterprise, a contract. There are 135
 integrations; that count does not establish the readiness of each one. Some
 capabilities are partial, planned or require configuration.
 

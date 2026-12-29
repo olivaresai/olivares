@@ -318,11 +318,12 @@ func TestAnEngineRequestWithoutASessionNamesOnlyItsVerifiedPerson(t *testing.T) 
 		stated    string
 		want      string
 	}{
-		"the verified person":             {verified, auth.Principal{}, "", "user:" + person.String()},
-		"not one the caller states":       {verified, auth.Principal{}, "user:" + other.String(), "user:" + person.String()},
-		"nobody when none is verified":    {context.Background(), auth.Principal{}, "user:" + other.String(), ""},
-		"nobody for an empty person":      {governance.WithRequestPerson(context.Background(), ""), auth.Principal{}, "", ""},
-		"a session's own launcher, still": {verified, session, "", "user:" + session.UserID.String()},
+		"the verified person":                   {verified, auth.Principal{}, "", "user:" + person.String()},
+		"not one the caller states":             {verified, auth.Principal{}, "user:" + other.String(), "user:" + person.String()},
+		"nobody when none is verified":          {context.Background(), auth.Principal{}, "user:" + other.String(), ""},
+		"nobody for an empty person":            {governance.WithRequestPerson(context.Background(), ""), auth.Principal{}, "", ""},
+		"a session's own launcher, still":       {verified, session, "", "user:" + session.UserID.String()},
+		"the one its launcher's token acts for": {context.Background(), session.WithActAs(other), "", "user:" + other.String()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := h.gov.EngineApprovals().Request(tc.ctx, tenant, tc.principal, governance.ApprovalRequest{

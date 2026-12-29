@@ -9,6 +9,8 @@ import {
   PageActionsProvider,
   PagePrimaryAction,
   PageSecondaryActions,
+  useDecisionOnPage,
+  useDeclareDecision,
 } from './page-actions'
 
 /** A page: the header, then content that declares the screen's verb from inside it. */
@@ -108,6 +110,46 @@ describe('a tab declares the verb, the page header renders it', () => {
       </PageActionsProvider>,
     )
     expect(controlRow().querySelectorAll('button')).toHaveLength(0)
+  })
+})
+
+describe('a request the person can approve is on the page', () => {
+  /** A card that holds a request, and a button elsewhere that asks whether one is there. */
+  const Card = ({ waits = true }: { waits?: boolean }) => {
+    useDeclareDecision(waits)
+    return null
+  }
+  const Asks = () => <output>{String(useDecisionOnPage())}</output>
+  const Screen = ({ cards }: { cards: (boolean | null)[] }) => (
+    <PageActionsProvider>
+      <Asks />
+      {cards.map((waits, i) =>
+        waits === null ? null : <Card key={i} waits={waits} />,
+      )}
+    </PageActionsProvider>
+  )
+
+  it('is said to the whole page while a card holds one, and no longer than that', () => {
+    const { rerender } = render(<Screen cards={[]} />)
+    const says = () => screen.getByRole('status').textContent
+    expect(says()).toBe('false')
+    rerender(<Screen cards={[true, true]} />)
+    expect(says()).toBe('true')
+    // One answered, the other still waiting; then a card that left with its request.
+    rerender(<Screen cards={[false, true]} />)
+    expect(says()).toBe('true')
+    rerender(<Screen cards={[false, null]} />)
+    expect(says()).toBe('false')
+  })
+
+  it('is false, and no error, outside the shell', () => {
+    render(
+      <>
+        <Asks />
+        <Card />
+      </>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('false')
   })
 })
 

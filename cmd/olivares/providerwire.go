@@ -248,11 +248,15 @@ const (
 	providerDialVendor = "this provider record may connect to public addresses only: an internal address is for an administrator's record of a model server on the organization's own network"
 	providerDialLocal  = "this record is priced as a model server on the organization's own network, at no cost, but its address is not on that network"
 	providerDialAirgap = "this server is in air-gap mode: it connects to a provider only on this server itself or at an address in " + airgap.EnvAirgapAllowCIDRs
+	providerDialCloud  = "a provider record never connects to the address where a cloud keeps a server's metadata and credentials"
 )
 
 // check decides one concrete address.
 func (r providerDialRule) check(ip netip.Addr) error {
 	ip = ip.Unmap()
+	if egress.MetadataAddress(net.IP(ip.AsSlice())) {
+		return &providerDialRefusal{providerDialCloud}
+	}
 	if r.local && !ip.IsLoopback() && !ip.IsPrivate() {
 		return &providerDialRefusal{providerDialLocal}
 	}

@@ -72,7 +72,7 @@ func TestWithContainerIsolation(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			got := withContainerIsolation(c.native, c.getenv, c.lookPath, slog.New(slog.NewTextHandler(&logs, nil)))
+			got := withContainerIsolation(c.native, c.getenv, c.lookPath, t.TempDir(), slog.New(slog.NewTextHandler(&logs, nil)))
 			if state := container(got); state != c.want {
 				t.Fatalf("container isolation = %q, want %q", state, c.want)
 			}
@@ -149,7 +149,7 @@ esac
 				return podman, nil
 			}
 			return "", errors.New("absent")
-		}, slog.New(slog.NewTextHandler(&logs, nil)))
+		}, dir, slog.New(slog.NewTextHandler(&logs, nil)))
 	proc, err := runner.Launch(context.Background(), sessions.LaunchSpec{
 		Program: program, Dir: "/workspace", Isolation: sessions.IsolationContainer, WaitDelay: time.Second,
 	})

@@ -945,6 +945,12 @@ door.HandleSystem("GET", "/things", m.handleListThings)`, 1)
 			}
 			return publishDeleteThing(root)
 		}},
+		{name: "sealed-entity-route-handler-has-no-doc", want: exitDrift, wantErr: "handleDeleteThing", mutate: func(root string) error {
+			if err := addGovernedRoute(root, "HandleSealedEntity", ""); err != nil {
+				return err
+			}
+			return publishDeleteThing(root)
+		}},
 		{name: "policy-route-handler-has-no-doc", want: exitDrift, wantErr: "handleDeleteThing", mutate: func(root string) error {
 			if err := addGovernedRoute(root, "HandlePolicy", ""); err != nil {
 				return err
@@ -1387,11 +1393,15 @@ func addRoute(root string) error {
 // module does: on a registrar found by type assertion on the RouteRegistrar, never
 // on the RouteRegistrar itself. doc is the handler's doc comment, "" for none.
 func addGovernedRoute(root, door, doc string) error {
+	policy := "demoSeal"
+	if door == "HandleSealedEntity" {
+		policy += ", demoRef"
+	}
 	return edit(root, "modules/demo/demo.go", func(s string) string {
 		last := "\treg.Handle(\"GET\", \"/things/{id}\", \"demo:thing:read\", m.handleGetThing)\n"
 		s = strings.Replace(s, last, last+
 			"\tgoverned, ok := reg.(governedDoor)\n\tif !ok {\n\t\treturn\n\t}\n"+
-			"\tgoverned."+door+"(\"DELETE\", \"/things/{id}\", \"demo:thing:admin\", demoSeal, m.handleDeleteThing)\n", 1)
+			"\tgoverned."+door+"(\"DELETE\", \"/things/{id}\", \"demo:thing:admin\", "+policy+", m.handleDeleteThing)\n", 1)
 		if doc != "" {
 			s += "\n// " + doc
 		}

@@ -29,6 +29,7 @@ import {
   useDistinctLabel,
 } from '@/features/shared/folder-access'
 import { cn } from '@/lib/utils'
+import { HomeBox } from './home-box'
 import './i18n'
 
 /** How many folders, newest first, show before Show all: the person's sessions
@@ -60,7 +61,7 @@ function FolderRow({
     if (focusOnMount.current) buttonRef.current?.focus()
   }, [])
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li className="border-t border-line first:border-t-0">
       {/* THE WHOLE ROW IS THE TARGET, 44 px high at phone width: it opens
           New session on this folder. The level is a word, never a colour
           alone. It says what a session may do there by the rule the New
@@ -81,7 +82,7 @@ function FolderRow({
             opener: event.currentTarget,
           })
         }
-        className="flex min-h-[var(--console-list-row-height)] w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted max-sm:min-h-11 focus-ring"
+        className="flex min-h-[var(--console-list-row-height)] w-full min-w-0 items-center gap-2 px-4 py-1.5 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted max-sm:min-h-11 focus-ring"
       >
         <Folder aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         {label !== folder.root_path ? (
@@ -120,7 +121,6 @@ function FolderRow({
 
 export function YourFolders() {
   const { t } = useTranslation('home')
-  const headingId = useId()
   const { tenant, epoch } = useAuthBoundary()
   const folders = useRegisteredFolders(tenant, epoch)
   const [all, setAll] = useState(false)
@@ -133,13 +133,7 @@ export function YourFolders() {
   const shown = all ? rows : rows.slice(0, FOLDER_ROWS)
 
   return (
-    <section aria-labelledby={headingId}>
-      <h2
-        id={headingId}
-        className="mb-1.5 text-heading font-semibold text-text"
-      >
-        {t('folders.title')}
-      </h2>
+    <HomeBox title={t('folders.title')}>
       {folders.isError ? (
         // A failed read is not an empty list, and the two never look alike. A
         // refusal is not a failure either: it says who can grant it, no Retry.
@@ -150,7 +144,7 @@ export function YourFolders() {
           retry={() => void folders.refetch()}
         />
       ) : folders.isPending ? (
-        <div role="status" className="flex flex-col gap-3">
+        <div role="status" className="flex flex-col gap-3 px-4 pb-4">
           <span className="sr-only">{t('folders.loading')}</span>
           {Array.from({ length: 2 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -176,12 +170,14 @@ export function YourFolders() {
             ))}
           </ul>
           {shown.length < rows.length ? (
-            <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
-              {t('folders.showAll', { total: rows.length })}
-            </Button>
+            <div className="border-t border-line px-2 py-1">
+              <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+                {t('folders.showAll', { total: rows.length })}
+              </Button>
+            </div>
           ) : null}
         </>
       )}
-    </section>
+    </HomeBox>
   )
 }

@@ -42,6 +42,7 @@ Die eingebauten Rollen bilden eine Leiter zunehmender Fähigkeit:
 | Rolle | Was sie kann |
 |---|---|
 | `viewer` | operative Daten lesen |
+| `member` | Sitzungen starten und mit den Dateien der zugewiesenen Ordner arbeiten (Olivares AI Business) |
 | `editor` | das Obige, plus operative Daten schreiben |
 | `admin` | das Obige, plus Tenant-IAM — Benutzer, Mitgliedschaften, Tokens, Einstellungen — sowie Audit-Trail, Regeln, Sicherheitsbefunde und Ausgaben |
 | `owner` | alle Berechtigungen innerhalb des Tenants |

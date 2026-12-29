@@ -61,15 +61,20 @@ lectura. Consulta [Permisos de sesión](/es/reference/permission-modes/).
 
 Una política de aprobación hace que una acción espere en todas las sesiones, sea cual sea su permiso:
 
-1. Abre **Reglas > Permisos > Políticas** y selecciona **Nuevo umbral de aprobación**.
-2. Escribe un nombre. Rellena **Acción coincidente** y **Tipo de sujeto coincidente** con esta tabla y
-   deja vacío **Aprobaciones requeridas**.
+1. Abre **Reglas > Permisos > Políticas** y selecciona **Nueva regla**. En **Tipo**, selecciona **Aprobación**.
+2. Escribe un nombre. Rellena **Acción coincidente** y **Solo para solicitudes que actúan sobre** con esta
+   tabla y deja vacío **Aprobaciones requeridas**.
 3. Selecciona **Crear política**. Se aplica al momento, también a las sesiones abiertas.
 
-| Qué espera | Acción coincidente | Tipo de sujeto coincidente |
+| Qué espera | Acción coincidente | Solo para solicitudes que actúan sobre |
 |---|---|---|
 | Cada llamada a una herramienta de Claude Code, también las lecturas | `claude.tool.use` | `claude.tool` |
 | Cada acción por la que otra herramienta de IA pregunta al servidor | `sessions.provider.approval` | `session_run` |
+
+En Olivares AI Business, **Nueva regla** abre el editor de todas las reglas. En **Qué**, selecciona **Usar
+una herramienta dentro de una sesión** y después la herramienta de IA. Selecciona **Solo con aprobación** y
+**Guardar la regla de aprobación**. Una regla para un departamento o un grupo se guarda desactivada: otro
+administrador aprueba para quién es y después la activas en la lista de reglas.
 
 Un administrador aprueba lo que cubre una política. Inicia en una carpeta compartida las sesiones que
 necesiten esta aprobación.

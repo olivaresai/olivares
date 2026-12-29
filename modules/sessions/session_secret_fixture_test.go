@@ -20,11 +20,14 @@ const secretCanary = "ghp_LEAKCANARY_session_secret_0123456789"
 
 var githubSecretEnv = []SecretEnvRef{{Env: "GITHUB_TOKEN", Secret: "env/github"}}
 
+// stepUpMet are the questions of a launch whose caller met the step-up of giving a secret.
+var stepUpMet = callerAsks{secretStepUp: func() error { return nil }}
+
 func secretEnvParams(refs []SecretEnvRef, mayUse bool) CreateRunParams {
 	return CreateRunParams{
 		Transport: TransportStreamJSON, Isolation: IsolationNative, PermissionMode: "default",
 		Actor: actorU, ActorKind: actorKindU,
-		SecretEnv: append([]SecretEnvRef(nil), refs...), MayUseSecretEnv: mayUse,
+		SecretEnv: append([]SecretEnvRef(nil), refs...), MayUseSecretEnv: mayUse, asks: stepUpMet,
 	}
 }
 

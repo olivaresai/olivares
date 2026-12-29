@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -37,7 +36,7 @@ func sessOn(t *testing.T, eng store.Engine, dsn string) (*Module, model.TenantID
 	clk := &testClock{now: baseTime}
 	m.clock = clk
 	ctx := context.Background()
-	st, err := engine.Open(ctx, store.Config{Engine: eng, DSN: dsn, Debug: true}, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(ctx, t, store.Config{Engine: eng, DSN: dsn, Debug: true}, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open %s: %v", eng, err)
 	}

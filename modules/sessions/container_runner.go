@@ -112,6 +112,12 @@ type ContainerRuntime struct {
 	// SELinux is true when the host enforces SELinux: mounts are then labeled (z) so
 	// the container may read them.
 	SELinux bool
+	// ClientDir is a private directory of the engine (mode 0700, with no user bus) used as
+	// XDG_RUNTIME_DIR when podman runs as a client of the account's podman.socket.
+	ClientDir string
+	// As is the account whose podman CheckImage asks, for a caller that is root and is not that account
+	// (olivares doctor): a rootless podman keeps its images by account. Nil asks as the caller.
+	As *user.User
 	// Warn reports what the runner cannot return to a caller: a container it could not
 	// remove after its session ended. Nil says nothing.
 	Warn func(msg string, kv ...any)
@@ -178,7 +184,10 @@ func (rt ContainerRuntime) CheckImage(ctx context.Context) (RunnerImageState, er
 	if rt.Path == "" || !strings.HasPrefix(rt.Image, localImagePrefix) {
 		return RunnerImageUnknown, nil
 	}
-	key := rt.Path + "\x00" + rt.Image
+	key := rt.Path + "\x00" + rt.Image + "\x00" + rt.ClientDir
+	if rt.As != nil {
+		key += "\x00" + rt.As.Uid
+	}
 	if state, ok, err := cachedImageAnswer(key); ok {
 		return state, err
 	}
@@ -213,7 +222,11 @@ func (rt ContainerRuntime) queryImage(ctx context.Context) (RunnerImageState, er
 	}
 	cmd := exec.CommandContext(runCtx, rt.Path, args...) // #nosec G204 -- the runtime path is operator-detected and the arguments are built here without a shell
 	cmd.Dir = "/"
-	cmd.Env = containerClientEnviron()
+	if rt.As == nil {
+		cmd.Env = rt.clientEnviron()
+	} else if err := asAccount(cmd, rt.As); err != nil {
+		return RunnerImageUnknown, err
+	}
 	// The timeout kills the CLI; WaitDelay stops a helper that inherited its pipes from
 	// holding this call past it.
 	cmd.WaitDelay = time.Second
@@ -299,8 +312,8 @@ func newContainerRunner(rt ContainerRuntime) *containerRunner {
 
 func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Process, err error) {
 	// A container session runs the engine's binary from its path (the runtime binds the file into
-	// the container): while an update has replaced that file and the engine has not restarted
-	// yet, a refusal says so, with its remedy.
+	// the container; container_program_linux.go says when it binds a copy): while an update has
+	// replaced that file and the engine has not restarted yet, a refusal says so, with its remedy.
 	defer func() {
 		if err != nil && confine.ImageReplaced() {
 			err = fmt.Errorf("%w; %s", err, confine.EngineReplacedRemedy)
@@ -353,14 +366,18 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 	releaseNetwork := func() {}
 	originalProgram := spec.Program
 	var waitReady func() error
-	engine, err := os.Executable()
+	program, releaseProgram, err := containerProgram()
 	if err != nil {
 		return nil, err
 	}
-	engine, err = filepath.EvalSymlinks(engine)
-	if err != nil {
-		return nil, err
-	}
+	launched := false
+	defer func() {
+		if !launched {
+			releaseProgram()
+		}
+	}()
+	engine := program.path
+	spec.engineProgram = program
 	if spec.NetworkPolicy != nil {
 		originalBinds, err := containerBinds(spec)
 		if err != nil {
@@ -389,7 +406,6 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 			spec.Binds = append(spec.Binds, ContainerBind{HostPath: keyFile, Target: keyFile, ReadOnly: true})
 		}
 	}
-	launched := false
 	defer func() {
 		if !launched {
 			releaseNetwork()
@@ -427,7 +443,8 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 	}
 	cmd := exec.CommandContext(ctx, cr.rt.Path, args...) // #nosec G204 -- the runtime path is operator-detected and the arguments are built here without a shell
 	cmd.Dir = "/"
-	cmd.Env = append(containerClientEnviron(), cliEnv...)
+	launchClientEnv := cr.rt.clientEnviron()
+	cmd.Env = append(slices.Clone(launchClientEnv), cliEnv...)
 	// The CLI forwards a TERM to the container; the default KILL would leave a
 	// container the daemon owns running after the engine stopped.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -437,13 +454,14 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 	var ended atomic.Bool // the CLI ended on its own: set before the folder check's socket closes
 	p, err := cr.native.launchPipes(cmd, spec.WaitDelay, spec.StripImageData, withGoBuildCacheBound(func() {
 		ended.Store(true)
-		cr.remove(name)
+		cr.removeWithEnv(name, launchClientEnv)
 		if spec.ContainerIDFile != "" {
 			_ = os.Remove(spec.ContainerIDFile)
 		}
 		forgetPasswd()
 		releaseNetwork()
 		releaseFolders()
+		releaseProgram()
 	}, spec.Env), false, nil)
 	if err != nil {
 		forgetPasswd()
@@ -454,8 +472,8 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 		spec.OnStart(p.PID())
 	}
 	if spec.OnContainer != nil {
-		cli, container := cr.rt.Path, name
-		spec.OnContainer(func() (string, error) { return containerGroupOf(cli, container) })
+		cli, container, inspectEnv := cr.rt.Path, name, slices.Clone(launchClientEnv)
+		spec.OnContainer(func() (string, error) { return containerGroupOf(cli, container, inspectEnv) })
 	}
 	if err := waitFolders(); err != nil {
 		stopCtx, cancel := context.WithTimeout(context.Background(), containerRemoveTimeout)
@@ -671,6 +689,13 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 	if useInit {
 		args = append(args, "--init")
 	}
+	for _, device := range spec.CDIDevices {
+		// Only a CDI name: a host path here would hand the container the node itself.
+		if !validCDIDevice(device) {
+			return nil, fmt.Errorf("sessions: %q is not a container device name", device)
+		}
+		args = append(args, "--device", device)
+	}
 	args = append(args, cr.rt.Image, spec.Program)
 	return append(args, spec.Args...), nil
 }
@@ -743,7 +768,11 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 		// The host's own program, read-only, at the path the launch already names. A
 		// program the host does not have is a configuration fact, not something to
 		// leave for the image to fail on.
-		resolved, err := filepath.EvalSymlinks(spec.Program)
+		host := spec.Program
+		if host == spec.engineProgram.path {
+			host = spec.engineProgram.source
+		}
+		resolved, err := filepath.EvalSymlinks(host)
 		if err != nil {
 			return nil, fmt.Errorf("sessions: the tool's program cannot be mounted in the container: %w", err)
 		}
@@ -751,8 +780,8 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 			return nil, fmt.Errorf("sessions: the tool's program %q is not a file", spec.Program)
 		}
 		all = append(all, ContainerBind{HostPath: resolved, Target: spec.Program, ReadOnly: true})
-		progDir, resolvedDir := filepath.Dir(spec.Program), filepath.Dir(resolved)
-		for _, dir := range confine.ProgramReadDirs(spec.Program) {
+		progDir, resolvedDir := filepath.Dir(host), filepath.Dir(resolved)
+		for _, dir := range confine.ProgramReadDirs(host) {
 			clean := filepath.Clean(dir)
 			if clean == progDir || clean == resolvedDir || isContainerSystemDir(clean) {
 				continue
@@ -764,6 +793,14 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 		all = append(all, ContainerBind{HostPath: ws.HostPath, Target: ws.ContainerTarget, ReadOnly: ws.ReadOnly})
 	}
 	all = append(all, spec.Binds...)
+	if engine := spec.engineProgram; engine.source != engine.path {
+		// The private copy, which SELinux may label for the container as it does a session's folder.
+		for i := range all {
+			if all[i].HostPath == engine.path {
+				all[i].HostPath, all[i].NoRelabel = engine.source, false
+			}
+		}
+	}
 	if len(spec.HeldFolders) > 0 {
 		for i := range all {
 			if slices.ContainsFunc(spec.HeldFolders, func(h string) bool { return pathsOverlap(all[i].HostPath, h) }) {
@@ -929,17 +966,78 @@ func containerClientEnviron() []string {
 	return out
 }
 
-// remove deletes the container by name once the session has ended. --rm already did
-// when the container exited cleanly, so "no such container" is the usual answer and
-// says nothing. Any other failure leaves a container running or stopped under the
-// session's name, which the runner cannot return to a caller (the session is over): it
-// is reported through Warn with the name, and SessionContainerLabel finds it.
-func (cr *containerRunner) remove(name string) {
+// clientEnviron is containerClientEnviron for this runtime. A podman that cannot make a container
+// itself is a client of the account's own podman service (podmanService) with a private runtime
+// directory that carries no user D-Bus socket.
+func (rt ContainerRuntime) clientEnviron() []string {
+	env := containerClientEnviron()
+	if !rt.isPodman() {
+		return env
+	}
+	service := podmanService()
+	if service == "" {
+		return env
+	}
+	if err := privateClientDir(rt.ClientDir); err != nil {
+		if rt.Warn != nil {
+			rt.Warn("sessions: the podman client's directory cannot be used", "dir", rt.ClientDir, "error", err.Error())
+		}
+		return env
+	}
+	env = slices.DeleteFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
+	})
+	return append(env, "CONTAINER_HOST="+service, "XDG_RUNTIME_DIR="+rt.ClientDir)
+}
+
+// userRuntimeRoot is where systemd keeps each account's runtime directory. Tests stand in for it.
+var userRuntimeRoot = "/run/user"
+
+// asAccount makes cmd, a podman query, run as the account u: its user and group and no other group, its home, and
+// its runtime directory while it has one. With the account's podman.socket on, the query goes to that service, which
+// is where the packaged engine's container sessions go (podmanService). Of the caller's environment it keeps the
+// program path and the language.
+func asAccount(cmd *exec.Cmd, u *user.User) error {
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return fmt.Errorf("account %s has the user number %q", u.Username, u.Uid)
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return fmt.Errorf("account %s has the group number %q", u.Username, u.Gid)
+	}
+	cmd.Env = []string{"HOME=" + u.HomeDir, "USER=" + u.Username}
+	for _, name := range []string{"PATH", "LANG", "LC_ALL"} {
+		if value, ok := os.LookupEnv(name); ok {
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
+	}
+	dir := filepath.Join(userRuntimeRoot, u.Uid)
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+dir)
+		socket := filepath.Join(dir, "podman", "podman.sock")
+		if info, err := os.Lstat(socket); err == nil && info.Mode()&os.ModeSocket != 0 {
+			cmd.Env = append(cmd.Env, "CONTAINER_HOST=unix://"+socket)
+		}
+	}
+	if int(uid) != os.Geteuid() {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{}}}
+	}
+	return nil
+}
+
+// removeWithEnv deletes the container by name once the session has ended, using the
+// client environment captured when the container was launched. --rm already did when the
+// container exited cleanly, so "no such container" is the usual answer and says nothing.
+// Any other failure leaves a container running or stopped under the session's name, which
+// the runner cannot return to a caller (the session is over): it is reported through Warn
+// with the name, and SessionContainerLabel finds it.
+func (cr *containerRunner) removeWithEnv(name string, clientEnv []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), containerRemoveTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cr.rt.Path, "rm", "-f", name) // #nosec G204 -- the name is generated here
 	cmd.Dir = "/"
-	cmd.Env = containerClientEnviron()
+	cmd.Env = clientEnv
 	out, err := cmd.CombinedOutput()
 	if err == nil || cr.rt.Warn == nil || strings.Contains(strings.ToLower(string(out)), "no such") {
 		return
@@ -1037,6 +1135,7 @@ var containerToolSELinuxTypes = []string{
 	"olivares_tool_exec_t",
 	"olivares_tool_claude_exec_t",
 	"olivares_tool_opencode_exec_t",
+	"olivares_tool_vibe_exec_t",
 }
 
 func isContainerToolSELinuxType(label string) bool {

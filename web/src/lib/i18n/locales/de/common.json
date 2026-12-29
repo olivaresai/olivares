@@ -94,6 +94,11 @@
     "restore": "Wiederherstellen",
     "discard": "Verwerfen"
   },
+  "newerVersion": {
+    "saved": "Während Ihrer Bearbeitung wurde eine neuere Version gespeichert. Ihre Änderungen sind noch hier.",
+    "load": "Neuere Version laden",
+    "saveOver": "Mit meiner überschreiben"
+  },
   "states": {
     "loading": "Wird geladen…",
     "empty": "Hier ist noch nichts",

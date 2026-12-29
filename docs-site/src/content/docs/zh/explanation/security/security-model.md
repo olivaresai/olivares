@@ -89,6 +89,9 @@ RBAC 本就不允许的权限。
 审计账本是 **仅追加（append-only）** 且 **hash-chained** 的：每条记录都携带前一条的哈希，因此任何静默篡改都会破坏该链
 并可被检测。在该链之上，引擎产出 **Ed25519 签名** 的检查点（checkpoint），使得若无签名密钥便无法重写其尾部。
 
+<img class="light:sl-hidden" src="/overview/10-audit-dark.webp" alt="按 Codex 会话筛选的账本：每条记录都有时间、执行者和操作。">
+<img class="dark:sl-hidden" src="/overview/10-audit-light.webp" alt="按 Codex 会话筛选的账本：每条记录都有时间、执行者和操作。">
+
 产品对一个在机（on-box）账本的局限保持诚实：一个完全控制了数据目录与在机密钥的攻击者，原则上能够重新签名一条伪造的链。
 逐事件签名所抵御的是 **仅数据库（database-only）** 的破防——注入、被窃的备份或副本、一次行级安全（RLS）绕过——
 以及对检查点的删除；它本身并不抵御主机的完全沦陷。

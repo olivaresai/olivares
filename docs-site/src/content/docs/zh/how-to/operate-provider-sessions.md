@@ -5,7 +5,7 @@ description: >-
   控制台或 CLI 停止与恢复。
 ---
 
-请先完成[Olivares AI 的第一个小时](/how-to/first-hour/)，再开始本页。
+请先完成[Olivares AI 的第一个小时](/zh/how-to/first-hour/)，再开始本页。
 工具运行在引擎所在的主机上；对于 Compose 安装，则运行在容器内部。你客户端终端中的
 登录信息和文件夹不会自动在那里可用。
 
@@ -19,14 +19,14 @@ description: >-
 **工具** 中的 **提供商**（`/providers`）保存 API 密钥和本地模型端点。请在那里添加
 并测试提供商，然后从 **新建会话** 中使用它。提供商密钥与工具订阅是两种不同的连接方式。
 Ollama 需要一个可访问的端点和一个模型，无需 API 密钥。参见
-[添加提供商](/how-to/add-a-provider/)。
+[添加提供商](/zh/how-to/add-a-provider/)。
 
 对于未指定提供商的 `managed_injection` Claude 配置文件，
 `OLIVARES_SESSION_RUNTIME_WIF` 或 `OLIVARES_SESSION_RUNTIME_TOKEN_FILE` 提供主机范围的
 推理凭据。绑定到提供商记录的配置文件则使用该记录；若其凭据无法打开，则拒绝启动，
 而不会回退到主机凭据。`provider_account_home` 配置文件使用其已授权的工具登录，两个
 变量都不需要。参见
-[环境变量及其适用范围](/how-to/add-a-provider/#the-environment-variables-and-where-they-still-apply)。
+[环境变量及其适用范围](/zh/how-to/add-a-provider/#环境变量以及它们仍然适用的地方)。
 
 ## 开始并对话
 
@@ -81,7 +81,7 @@ docker compose exec olivares olivares session follow first-hour
 `olivares session deny <session> <request> --note "why"`。每条命令只回应该请求，并会拒绝回应会话已不再
 等待的请求。如果在截止时间之前无人回应，引擎会拒绝该工具调用。
 
-使用 **中断** 结束当前回合，同时保持对话打开。使用 **停止** 结束进程，如有提示请确认。
+使用 **中断当前轮次** 结束当前回合，同时保持对话打开。使用 **停止** 结束进程，如有提示请确认。
 **恢复** 会在同一配置文件、账户和文件夹上重新启动该会话；它会重新检查凭据和策略。
 恢复后请发送新消息。
 
@@ -120,7 +120,7 @@ HTTPS。使用引擎内置的本地证书时，控制台只在打开的标签页
 位于 **AI 工具** 中该账户的详情里。主目录必须存在于执行主机上。在新建会话中使用
 **更多选项 → 高级启动选项** 来选择该配置文件。二进制覆盖项用于选择一个可执行文件；
 否则，引擎会先尝试最新的已验证托管安装，然后尝试 `PATH` 中的工具。参见
-[配置](/reference/configuration/)。
+[配置](/zh/reference/configuration/)。
 
 对于至少有一个提交的 git 仓库顶层文件夹，**在新的 git 工作树中工作** 会为会话创建一个
 分支和工作目录。恢复会复用这些内容。带有分支和提交的交接会提供 **在新的会话工作树中
@@ -131,12 +131,12 @@ HTTPS。使用引擎内置的本地证书时，控制台只在打开的标签页
 其精确文本；更改一个字符就需要重新批准。已批准的命令在新工作树中、会话首轮前
 执行一次；失败会阻止启动并显示输出。如果设置失败，resume 会再次执行命令；
 设置成功或记录了 `--no-setup` 的启动后，则不会。参见
-[批准文件夹的设置命令](/reference/session-runtime-api/#approving-a-folders-setup-command)。
+[批准文件夹的设置命令](/zh/reference/session-runtime-api/#批准文件夹的设置命令)。
 
 清理操作会拒绝丢弃未提交或未合并的工作。**同时删除工作树和分支** 会明确授权这种丢失；
 被忽略的文件会随工作树一并删除。工作树共享该仓库的 git 元数据。工作树选项参见
-[会话 CLI 参考](/reference/cli/#command-olivares-session-start)，配置文件权限、生命周期
-调用和隔离限制参见[会话运行时 API](/reference/session-runtime-api/)。
+[会话 CLI 参考](/zh/reference/cli/#command-olivares-session-start)，配置文件权限、生命周期
+调用和隔离限制参见[会话运行时 API](/zh/reference/session-runtime-api/)。
 
 ## 课程 AI 使用预设
 

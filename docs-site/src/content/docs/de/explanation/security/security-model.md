@@ -138,6 +138,9 @@ vorherigen, sodass jede stille Änderung die Kette bricht und erkennbar ist. Üb
 erzeugt die Engine **Ed25519-signierte** Checkpoints, sodass das Ende nicht ohne den
 Signierschlüssel umgeschrieben werden kann.
 
+<img class="light:sl-hidden" src="/overview/10-audit-dark.webp" alt="Das Hauptbuch, gefiltert nach den Sitzungen von Codex: jeder Eintrag mit Zeit, Urheber und Aktion.">
+<img class="dark:sl-hidden" src="/overview/10-audit-light.webp" alt="Das Hauptbuch, gefiltert nach den Sitzungen von Codex: jeder Eintrag mit Zeit, Urheber und Aktion.">
+
 Das Produkt ist ehrlich über die Grenze eines On-Box-Ledgers: Ein Angreifer mit voller Kontrolle
 über das Datenverzeichnis und den On-Box-Schlüssel könnte im Prinzip eine gefälschte Kette
 neu signieren. Die Signatur je Ereignis verteidigt gegen den **rein datenbankbezogenen**

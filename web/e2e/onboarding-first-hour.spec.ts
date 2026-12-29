@@ -103,7 +103,7 @@ test('first hour: the setup wizard asks only for what the first session needs', 
   ).toBeVisible()
   await expect(
     page.getByRole('link', { name: 'Add a person', exact: true }),
-  ).toHaveAttribute('href', '/identity')
+  ).toHaveAttribute('href', '/identity?action=invite')
   await page
     .getByRole('link', { name: "Skip — I'll add people later", exact: true })
     .click()
@@ -261,15 +261,24 @@ test('first hour: the setup wizard asks only for what the first session needs', 
     timeout: 30_000,
   })
   await expect(conversation).toContainText(ollama.toolDone)
-  await page.getByRole('button', { name: 'End session', exact: true }).click()
+  const menu = page.getByTestId('narrative-menu')
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'End session', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'End this session?', exact: true })
     .getByRole('button', { name: 'End the session', exact: true })
     .click()
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
   await expect(
-    page.getByRole('button', { name: 'End session', exact: true }),
+    page.getByRole('dialog', { name: 'End this session?', exact: true }),
+  ).toBeHidden({ timeout: 30_000 })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Resume', exact: true }).click()
+  await expect(menu).toHaveAttribute('aria-expanded', 'false')
+  await menu.click()
+  await expect(
+    page.getByRole('menuitem', { name: 'End session', exact: true }),
   ).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('Escape')
   await expect(conversation).toContainText(ollama.toolDone)
   expect(unwalked(JOURNEYS.sessions, visited)).toEqual([])
 

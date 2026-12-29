@@ -57,6 +57,9 @@ var editionRouteSurfaces = map[string]string{
 	"models GET /aibom/aggregate":                    "api-only",
 	// Mission template schedule instantiation is API/CLI-only until the console view lands.
 	"sessions POST /templates/{id}/instantiate-schedule": "api-only",
+	// The label clearances of an identity are set over the API until their console panel lands.
+	"knowledge GET /label-clearances": "api-only",
+	"knowledge PUT /label-clearances": "api-only",
 	// Governed skill and memory proposals are API, CLI and /session/mcp surfaces.
 	"knowledge DELETE /memory/proposals/{id}":       "api-only",
 	"knowledge GET /memory/proposals":               "api-only",

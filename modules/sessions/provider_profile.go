@@ -222,6 +222,9 @@ type ProviderProfile struct {
 	// SessionEgressHosts are the hosts an administrator declared a confined
 	// session may reach beside its bound provider; nil declares none.
 	SessionEgressHosts []string
+	// SessionDevices are the named device allowances an administrator declared
+	// (provider_profile_devices.go); nil declares none.
+	SessionDevices []SessionDevice
 	// AutoCompactWindow is the declared Claude Code auto-compact window in tokens;
 	// 0 declares none and the tool compacts at its own default.
 	AutoCompactWindow int
@@ -318,6 +321,8 @@ type CreateProfileInput struct {
 	SessionPrograms    []string
 	SessionRegistries  []SessionRegistry
 	SessionEgressHosts []string
+	// SessionDevices declares the named device allowances (provider_profile_devices.go).
+	SessionDevices []SessionDevice
 	// MayUseSecretEnv is set by the server from the AUTHENTICATED caller's tenant
 	// administration: declaring programs or registries needs it.
 	MayUseSecretEnv bool
@@ -370,6 +375,7 @@ func (m *Module) registerProviderProfileSchema(reg store.ExtensionRegistry) erro
 			{Name: colPPSessionPrograms, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionPrograms},
 			{Name: colPPSessionRegistries, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionRegistries},
 			{Name: colPPSessionEgressHosts, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionEgressHosts},
+			{Name: colPPSessionDevices, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionDevices},
 			// NULL reads as "none declared", so a profile that predates the column keeps the
 			// tool's own default.
 			{Name: colPPAutoCompactWindow, Kind: model.KindInt, Nullable: true},
@@ -896,6 +902,7 @@ func (m *Module) localEnvironment() (string, error) {
 func profileFromRecord(rec model.Record) ProviderProfile {
 	policy := decodeSessionPolicy(rec)
 	programs, registries, egressHosts, packagesOK := decodeProfilePackages(rec)
+	devices, devicesOK := decodeSessionDevices(rec)
 	return ProviderProfile{
 		ID:                    model.ID(rec.String(model.ColID)),
 		Tenant:                model.TenantID(rec.String(model.ColTenantID)),
@@ -919,6 +926,7 @@ func profileFromRecord(rec model.Record) ProviderProfile {
 		SessionPrograms:       programs,
 		SessionRegistries:     registries,
 		SessionEgressHosts:    egressHosts,
+		SessionDevices:        devices,
 		AutoCompactWindow:     int(rec.Int(colPPAutoCompactWindow)),
 		BinaryPath:            rec.String(colPPBinaryPath),
 		LaunchArgs:            decodeLaunchArgs(rec.String(colPPLaunchArgs)),
@@ -929,7 +937,7 @@ func profileFromRecord(rec model.Record) ProviderProfile {
 		OwnerRef:              rec.String(colPPOwnerRef),
 		SharedProvider:        rec.Bool(colPPSharedProvider),
 		SeatNeededBy:          seatNeededBy(rec),
-		packagesUnreadable:    !packagesOK,
+		packagesUnreadable:    !packagesOK || !devicesOK,
 		Version:               rec.Int(model.ColVersion),
 		CreatedAt:             rec.String(model.ColCreatedAt),
 		UpdatedAt:             rec.String(model.ColUpdatedAt),
@@ -1104,6 +1112,10 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	if err != nil {
 		return ProviderProfile{}, err
 	}
+	devices, err := validateSessionDevicesInput(in.SessionDevices, len(in.SessionDevices) > 0, in.MayUseSecretEnv)
+	if err != nil {
+		return ProviderProfile{}, err
+	}
 	if err := m.authorizeProfileWorkGrant(ctx, in.WorkGrantActor, tenant, in.SessionWorkGrant); err != nil {
 		return ProviderProfile{}, err
 	}
@@ -1216,6 +1228,7 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 		setIf(rec, colPPSessionPrograms, programs)
 		setIf(rec, colPPSessionRegistries, registries)
 		setIf(rec, colPPSessionEgressHosts, egressHosts)
+		setIf(rec, colPPSessionDevices, devices)
 		created, err := repo.Create(ctx, rec)
 		if err != nil {
 			return err
@@ -1228,6 +1241,11 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 		}
 		if egressHosts != "" {
 			if err := appendProfileEgressHostsAudit(ctx, sc, in.WorkGrantActor, out); err != nil {
+				return err
+			}
+		}
+		if devices != "" {
+			if err := appendProfileDevicesAudit(ctx, sc, in.WorkGrantActor, out); err != nil {
 				return err
 			}
 		}
@@ -1335,6 +1353,9 @@ type ProfilePatch struct {
 	SessionPrograms    *[]string
 	SessionRegistries  *[]SessionRegistry
 	SessionEgressHosts *[]string
+	// SessionDevices re-declares the named device allowances; an empty list withdraws them.
+	// Like the declarations above it does not reach a live child.
+	SessionDevices *[]SessionDevice
 	// AutoCompactWindow declares the Claude Code auto-compact window in tokens
 	// (100000 to 1000000); 0 withdraws it. Like the policy above it does not reach a
 	// live child.
@@ -1449,6 +1470,14 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 	}
 	programs, registries, egressHosts, err := validateProfilePackagesInput(inPrograms, inRegistries, inEgressHosts,
 		p.SessionPrograms != nil || p.SessionRegistries != nil || p.SessionEgressHosts != nil, p.MayUseSecretEnv)
+	if err != nil {
+		return ProviderProfile{}, err
+	}
+	var inDevices []SessionDevice
+	if p.SessionDevices != nil {
+		inDevices = *p.SessionDevices
+	}
+	devices, err := validateSessionDevicesInput(inDevices, p.SessionDevices != nil, p.MayUseSecretEnv)
 	if err != nil {
 		return ProviderProfile{}, err
 	}
@@ -1666,6 +1695,9 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		if p.SessionEgressHosts != nil {
 			setOrNull(rec, colPPSessionEgressHosts, egressHosts)
 		}
+		if p.SessionDevices != nil {
+			setOrNull(rec, colPPSessionDevices, devices)
+		}
 		if p.State != nil {
 			switch *p.State {
 			case ProfileRetired:
@@ -1686,6 +1718,11 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		}
 		if p.SessionEgressHosts != nil {
 			if err := appendProfileEgressHostsAudit(ctx, sc, p.WorkGrantActor, out); err != nil {
+				return err
+			}
+		}
+		if p.SessionDevices != nil {
+			if err := appendProfileDevicesAudit(ctx, sc, p.WorkGrantActor, out); err != nil {
 				return err
 			}
 		}
@@ -1993,6 +2030,11 @@ var (
 	)
 	pdeclProfileSessionEgressHosts = model.Nested([]string{}, model.ClassEvidence,
 		model.Leaf("[]", model.None("a DNS host name an administrator declared, granted to a confined session's network: provider_profile_packages.go:369")),
+	)
+	pdeclProfileSessionDevices = model.Nested([]SessionDevice{}, model.ClassEvidence,
+		model.Leaf("[].name", model.None("an administrator's name for a device allowance, never an account: provider_profile_devices.go:232")),
+		model.Leaf("[].nodes[]", model.None("a device node of the closed accelerator list: provider_profile_devices.go:214")),
+		model.Leaf("[].cdi[]", model.None("a container device name, vendor/class=device: provider_profile_devices.go:223")),
 	)
 	pdeclProfileSessionRegistries = model.Nested([]SessionRegistry{}, model.ClassEvidence,
 		model.Leaf("[].kind", model.None("a closed package manager kind: provider_profile_packages.go:176")),

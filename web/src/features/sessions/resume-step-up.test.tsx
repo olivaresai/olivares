@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   listProfiles: vi.fn(),
   handoffPreview: vi.fn(),
   handoff: vi.fn(),
+  stop: vi.fn(),
   listWorkspaces: vi.fn(),
   createRun: vi.fn(),
 }))
@@ -76,6 +77,11 @@ const actions = (compact: boolean) => (
 )
 
 type User = ReturnType<typeof userEvent.setup>
+
+const chooseAccountB = async (user: User) => {
+  await user.click(await screen.findByRole('combobox', { name: 'Account' }))
+  await user.click(await screen.findByRole('option', { name: /Account B/ }))
+}
 
 const controls: {
   name: string
@@ -136,10 +142,23 @@ const controls: {
     ),
     button: 'Start new session',
     call: 'handoff',
-    choose: async (user) => {
-      await user.click(await screen.findByRole('combobox', { name: 'Account' }))
-      await user.click(await screen.findByRole('option', { name: /Account B/ }))
-    },
+    choose: chooseAccountB,
+  },
+  {
+    name: 'A handoff of a session that is still running',
+    ui: (
+      <MoveSessionDialog
+        run={run({
+          state: 'running',
+          provider_driver: 'codex',
+          provider_profile_ref: 'ppf_a',
+        })}
+        onClose={vi.fn()}
+      />
+    ),
+    button: 'Start new session',
+    call: 'handoff',
+    choose: chooseAccountB,
   },
   {
     name: 'An imported conversation',
@@ -232,6 +251,8 @@ describe.each(controls)('$name', ({ ui, button, call, choose }) => {
     )
     expect(api[call]).toHaveBeenCalledOnce()
     expect(api.input).not.toHaveBeenCalled()
+    // The engine asks before it stops a session it hands off; the console stops none itself.
+    expect(api.stop).not.toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled()
     expect(screen.queryByText('Complete the step-up first.')).toBeNull()
 

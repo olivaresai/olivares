@@ -5,54 +5,42 @@ description: >-
 template: splash
 hero:
   tagline: "Olivares AI is one AI server for several people: a family, a small team or a company. Install it once on a Linux machine, and each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser."
+  actions:
+    - text: "Quickstart"
+      link: /start/quickstart/
+    - text: "What is Olivares AI?"
+      link: /start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "Install"
+  description: "Two commands on a Linux server."
+  note: "The first command installs the signed package and starts the service. The second prints a one-time setup token."
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../components/DocsMap.astro'
+import Shot from '../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="Install" href="/start/quickstart/" description="Two commands on a Linux server." />
   <LinkCard title="First session" href="/start/quickstart/#3-sign-in-to-a-tool" description="Sign in to a tool, choose a folder and start." />
   <LinkCard title="For a team" href="/how-to/install-on-your-network/" description="The name, the certificate and the first people." />
+  <LinkCard title="What each tool can do" href="/reference/supported-tools/" description="The accounts and keys that each one accepts." />
 </div>
-
-## Look something up
-
-- [What Olivares AI is](/start/what-is-olivares-ai/)
-- [What each tool can do](/reference/supported-tools/)
-- [Command line, API and configuration](/reference/)
-- [How it works and its security](/explanation/)
-- [Editions and licenses](/explanation/open-core-and-licensing/)
-- [Limits](/start/honesty-and-limits/)
-- [All guides](/how-to/)
 
 ## What the console looks like
 
 This is the real console with example data. The people, the figures and the tools' answers are made up.
 
-{/* GALERIA-CONSOLA:INICIO, the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="A session: the conversation, each command and change, and the files that changed."><strong>A session</strong>: the conversation, each command and change, and the files that changed.</Shot>
+<Shot name="01-hero-now" alt="Overview: what waits for your answer, what is running, and your accounts."><strong>Overview</strong>: what waits for your answer, what is running, and your accounts.</Shot>
+<Shot name="04-ai-tools" alt="AI tools: each person signs in with their own account. A subscription is never shared between people."><strong>AI tools</strong>: each person signs in with their own account. A subscription is never shared between people.</Shot>
+<Shot name="13-cockpit-parallel" alt="Cockpit (Olivares AI Engineer): several sessions side by side, each with its own conversation."><strong>Cockpit (Olivares AI Engineer)</strong>: several sessions side by side, each with its own conversation.</Shot>
+<Shot name="08-access-map" alt="Access map (Olivares AI Engineer): who works on a folder, and what each session reads or writes."><strong>Access map (Olivares AI Engineer)</strong>: who works on a folder, and what each session reads or writes.</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="A session: the conversation, each command and change, and the files that changed." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>A session</strong>: the conversation, each command and change, and the files that changed.</figcaption>
-</figure>
+## Look something up
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="Overview: what waits for your answer, what is running, and your accounts." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Overview</strong>: what waits for your answer, what is running, and your accounts.</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="AI tools: each person signs in with their own account. A subscription is never shared between people." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>AI tools</strong>: each person signs in with their own account. A subscription is never shared between people.</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[All guides](/how-to/)

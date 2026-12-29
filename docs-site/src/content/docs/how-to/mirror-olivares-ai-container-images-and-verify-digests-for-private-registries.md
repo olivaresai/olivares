@@ -8,7 +8,7 @@ description: >-
 
 To mirror Olivares AI container images into a private registry without breaking supply-chain verification, resolve the release tag to its immutable `@sha256:<digest>` on Docker Hub or GHCR, verify the keyless Sigstore signature, `spdxjson` SBOM, `openvex`, and SLSA provenance against that digest, copy the image together with its signatures and attestations using `cosign copy`, confirm the mirrored digest is byte-for-byte identical, and deploy strictly by `@sha256:<digest>`.
 
-> Standard connected mirroring from Docker Hub or GHCR works for every Olivares AI release. Hardened `:<version>-fips` and `:<version>-stig` container images (amd64-only) are Olivares AI Business artifacts. Fully disconnected air-gapped installation using a signed offline bundle with an operator-controlled cosign key requires Olivares AI Enterprise (see [Install in an air-gapped environment](/how-to/air-gap-install/)).
+> Standard connected mirroring from Docker Hub or GHCR works for every Olivares AI release. Hardened FIPS 140-3 and STIG container archives (delivered via `licenses.olivares.ai` for `docker load`, `linux/amd64`-only) are Olivares AI Business artifacts. Fully disconnected air-gapped installation using a signed offline bundle with an operator-controlled cosign key requires Olivares AI Enterprise (see [Install in an air-gapped environment](/how-to/air-gap-install/)).
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ Olivares AI publishes identical multi-arch images (`linux/amd64` requiring `x86-
 |---|---|---|
 | Docker Hub (primary) | `docker.io/olivaresai/olivares:<version>` | Official pull coordinate; anonymous pulls are subject to Docker Hub rate limits. |
 | GHCR (fallback / build) | `ghcr.io/olivaresai/olivares:<version>` | Identical SHA-256 digest, signatures, and attestations (copied via `cosign copy`); no rate limit on anonymous pulls of public images. |
-| Hardened variants (Business) | `:<version>-fips`, `:<version>-stig` | `linux/amd64` only; distributed under Olivares AI Business. |
+| Hardened variants (Business) | `licenses.olivares.ai` (`docker load` archives) | `linux/amd64` only; signed FIPS 140-3 and STIG container archives distributed under Olivares AI Business rather than public registry tags. |
 
 Release tags carry **no leading `v`** (for example, `<MAJOR.MINOR.PATCH>`, not `v<version>`).
 

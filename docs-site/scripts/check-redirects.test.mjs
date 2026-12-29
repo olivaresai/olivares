@@ -53,6 +53,10 @@ const wSplats = ALL_LOCS.map((l) => {
   const p = l ? `/${l}` : ''
   return `${p}/explanation/positioning/*  ${p}/explanation/  301`
 })
+const shortAddresses = ALL_LOCS.flatMap((l) => {
+  const p = l ? `/${l}` : ''
+  return ['', '/'].map((end) => `${p}/editions${end}  ${p}/explanation/open-core-and-licensing/  301`)
+})
 const apiSplats = [
   ...L.map((l) => `/${l}/reference/api/*  /reference/api/:splat  301`),
   ...L.map((l) => `/${l}/reference/api-beta/*  /reference/api-beta/:splat  301`),
@@ -60,6 +64,7 @@ const apiSplats = [
 const GOOD = [
   ...exact,
   ...wExact,
+  ...shortAddresses,
   ...L.map((l) => `/${l}  /${l}/  301`),
   ...fallbackRules(WITHHELD_PAIRS),
   ...fallbackRules(RETIRED_API_PAIRS),
@@ -85,6 +90,7 @@ async function check(t, lines, { englishOnly = [], omitTargets = [] } = {}) {
     await put(`docs-site/dist/${p}index.html`, '<html></html>')
     await put(`docs-site/dist/${p}start/quickstart/index.html`, '<html></html>')
     await put(`docs-site/dist/${p}explanation/index.html`, '<html></html>')
+    await put(`docs-site/dist/${p}explanation/open-core-and-licensing/index.html`, '<html></html>')
   }
   for (const target of ALL_FALLBACK_TARGETS) {
     if (omitted.has(target)) continue
@@ -143,6 +149,19 @@ test('rejects a splat that drops the language even when other pages are English 
   assert.equal(r.status, 1, r.stdout + r.stderr)
 })
 
+test('rejects a short address that answers 404 without its trailing slash', async (t) => {
+  const r = await check(t, GOOD.filter((l) => !l.startsWith('/editions  ')))
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /\/editions \(short address\) ends on no built page/)
+})
+
+test('rejects a short address sent to another language', async (t) => {
+  const bad = GOOD.map((l) => (l.startsWith('/de/editions/  ') ? '/de/editions/  /explanation/open-core-and-licensing/  301' : l))
+  const r = await check(t, bad)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /\/de\/editions\/ \(short address\) ends on \/explanation\/open-core-and-licensing\/, not on \/de\//)
+})
+
 test('rejects a language without the splat for the withdrawn positioning pages', async (t) => {
   const r = await check(t, GOOD.filter((l) => !l.startsWith('/ja/explanation/positioning/*')))
   assert.equal(r.status, 1, r.stdout + r.stderr)
@@ -194,10 +213,16 @@ test('rejects a withheld fallback whose target page is missing (with or without 
 test('gen-redirects.mjs and check-redirects.mjs declare identical RETIRED_API_FALLBACKS', () => {
   const genList = extractPairs(genScript, 'RETIRED_API_FALLBACKS', 'gen-redirects.mjs').map(([s, d]) => `${s}->${d}`)
   const chkList = RETIRED_API_PAIRS.map(([s, d]) => `${s}->${d}`)
-  assert.ok(genList.length >= 27, `expected at least 27 retired API fallbacks, got ${genList.length}`)
+  assert.ok(genList.length >= 58, `expected at least 58 retired API fallbacks, got ${genList.length}`)
   assert.deepEqual(genList, chkList)
   assert.ok(genList.includes(
     'reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post->reference/api/operations/v1mgovernanceapprovalsiddecisions/post',
+  ))
+  assert.ok(genList.includes(
+    'reference/api-beta/operations/v1msessionsworkspacesreffilesmove->reference/api/operations/v1msessionsworkspacesreffilesmove',
+  ))
+  assert.ok(genList.includes(
+    'reference/api-beta/operations/v1maccessmapdrift->reference/modules/overview',
   ))
 })
 
@@ -248,7 +273,7 @@ test('a page without a translation gets no rule when the rules are written from 
   await put('src/site-locales.mjs', locales)
   const marker = (name) => genScript.match(new RegExp(`const ${name} = '([^']+)'`))[1]
   await put('public/_redirects', [
-    ...exact, ...wExact, marker('BEGIN'), marker('END'), ...splats, ...wSplats, '',
+    ...exact, ...wExact, ...shortAddresses, marker('BEGIN'), marker('END'), ...splats, ...wSplats, '',
   ].join('\n'))
 
   const translated = ['index', 'start/quickstart', 'explanation/index', 'explanation/open-core-and-licensing',

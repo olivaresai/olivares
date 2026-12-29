@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/secret"
 )
@@ -496,11 +497,40 @@ func validateEnvAllow(names []string) error {
 // administrator's to give, as a vault secret is (refuseSecretEnvFor). A launch the engine
 // makes in its own process, with no caller to ask, keeps its caller's authorization: that
 // caller authorizes its launch request (LaunchRunWithCompletion).
+//
+// A variable that holds a credential is a secret however it is handed over: forwarding one also
+// asks what giving a stored secret asks (askSecretStepUp), so an API token cannot. Plain
+// configuration is forwarded as before.
 func refuseEnvAllowFor(p *CreateRunParams) error {
-	if len(p.EnvAllow) > 0 && p.asks.secretEnv != nil && !p.MayUseSecretEnv {
+	if len(p.EnvAllow) == 0 || p.asks.secretEnv == nil {
+		return nil
+	}
+	if !p.MayUseSecretEnv {
 		return forbiddenErr("forwarding this server's environment variables to a session (env_allow) needs tenant administration; give the session its own value through a secret instead")
 	}
+	if slices.ContainsFunc(p.EnvAllow, holdsCredential) {
+		return p.asks.askSecretStepUp()
+	}
 	return nil
+}
+
+// credentialEnvWords are the words, between underscores, that name a credential. TOKENS is not
+// one: MAX_TOKENS and TOKENIZERS_PARALLELISM are configuration.
+var credentialEnvWords = []string{"KEY", "KEYS", "AUTH", "AUTHORIZATION", "BEARER", "PASS", "PWD", "PAT", "JWT",
+	"DSN", "COOKIE", "COOKIES", "CRED", "CREDS", "CREDENTIAL", "CREDENTIALS", "PASSPHRASE", "PASSWORDS", "PRIVATE", "SECRETS", "SIGNING"}
+
+// holdsCredential reports whether the engine's variable of this name holds a credential: its
+// name says so, or its value is one the redactor would mask (a key, a URL with a password).
+func holdsCredential(name string) bool {
+	for _, word := range strings.Split(strings.ToUpper(name), "_") {
+		if slices.Contains(credentialEnvWords, word) && name != "PWD" || strings.HasSuffix(word, "TOKEN") ||
+			strings.HasSuffix(word, "SECRET") || strings.HasSuffix(word, "PASSWORD") || strings.HasSuffix(word, "PASSWD") ||
+			strings.HasSuffix(word, "APIKEY") {
+			return true
+		}
+	}
+	_, masked := redact.Scrub(os.Getenv(name))
+	return masked
 }
 
 // validateProfiledEnvAllow refuses an env_allow name the profile owns: resolving

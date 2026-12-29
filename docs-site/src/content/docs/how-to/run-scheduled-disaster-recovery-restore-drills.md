@@ -43,6 +43,21 @@ Read `GET /v1/console/dr/schedule` to monitor `last_run`, `next_run`,
 `rto_exceeded`, and `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none`, or `unknown`).
 
+A scheduled backup or restore test that a server stop or restart cuts short ends
+as `failed` with the reason `interrupted` (`last_run_failure_reason`,
+`last_verify_failure_reason`), and runs again once, within a few minutes of the
+next start. A server that ended without warning (a crash, a power cut) records
+this when it starts again. If the second try is cut short too, the next one runs
+at its scheduled time. With several nodes on one PostgreSQL database, only the
+active node runs it. A server restored from a scheduled backup also starts with
+that backup marked `interrupted`, because the copy was made while it ran, and
+makes a new one.
+
+A restore test that comes due before the first scheduled backup has nothing to
+test yet. It records no result, `olivares dr status` and the Backups page say so,
+and it runs after that backup. If a backup was due and there is none, or if
+scheduled backups are off, the test ends as `failed`.
+
 ## Run non-destructive restore drills
 
 ### Synthetic continuity drill

@@ -240,8 +240,13 @@ func readServerEnvFile(path string) (map[string]string, error) {
 	if info.Mode().Perm()&0o022 != 0 {
 		return nil, untrustedEnvFile(fmt.Sprintf("it is writable by group or others (mode %04o)", info.Mode().Perm()))
 	}
+	return parseServerEnv(f)
+}
+
+// parseServerEnv reads the OLIVARES_* assignments of a systemd EnvironmentFile's text.
+func parseServerEnv(text io.Reader) (map[string]string, error) {
 	values := map[string]string{}
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(text)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {

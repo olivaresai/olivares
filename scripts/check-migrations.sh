@@ -80,6 +80,8 @@ scan_sql() {
          && printf '%s' "${norm}" | grep -q 'drop constraint grant_command_acks_consumer_check' \
          && printf '%s' "${norm}" | grep -q 'add constraint grant_command_acks_consumer_check_v2'; then
         echo "  ~ ${name}: EXEMPT — CHECK widening (add NOT VALID, validate, drop old); additive in behaviour, empty table"
+      elif reviewed_widening "${content}"; then
+        echo "  ~ ${name}: EXEMPT — reviewed by its bytes: a closed list of values gains members and every row is kept"
       else
         echo "  ✗ ${name}: EXPAND migration contains a DESTRUCTIVE statement — move it to a separate NNNN_contract_*.sql in a LATER release"
         bad=1
@@ -101,6 +103,18 @@ scan_sql() {
     echo "  ⚠ ${name}: CREATE INDEX without CONCURRENTLY — fine on a new table, but on a populated one use CREATE INDEX CONCURRENTLY + Migration.NonTransactional"
   fi
   return ${bad}
+}
+
+# Two migrations that installations have applied, so they are not edited, reviewed by their exact bytes: any other byte is
+# judged by the rule. Both add members to the closed list of values of one column of a ledger. On PostgreSQL the CHECK is
+# replaced, and on SQLite, which cannot replace one, the table is built again with every row, each inside the one
+# transaction of its migration. Every value the old list accepted, the new one accepts: old and new code run on either.
+reviewed_widening() {
+  case "$(printf '%s\n' "$1" | sha256sum)" in
+    029952c22d4a234a9bfea998c14e134c064fc198b2ae3086dc85c7d4349d30ad\ * | \
+      d41277fba018b1220600bfe5f79643b09d510d3bfa84adf26e8fe07bb4c8d96c\ *) return 0 ;;
+  esac
+  return 1
 }
 
 # --- self-test: prove the checker logic works even when no real migrations exist yet.
@@ -140,6 +154,10 @@ self_test() {
   fi
   if scan_sql "007_commerce_consumer.up.sql" "${widen}" "some/other/migrations/007_commerce_consumer.up.sql" >/dev/null; then
     echo "self-test FAIL: the exemption applied to a path it does not name"; fails=1
+  fi
+  # A reviewed widening is known by its bytes: the same kind of statement with other bytes still fails.
+  if scan_sql "0003_ledger_events.sql" "ALTER TABLE ledger DROP CONSTRAINT ledger_event_type_check; ALTER TABLE ledger ADD CONSTRAINT ledger_event_type_check CHECK (event_type IN ('a'));" >/dev/null; then
+    echo "self-test FAIL: a widening that nobody reviewed was accepted"; fails=1
   fi
   # NOT NULL WITH a default in an expand is fine.
   if ! scan_sql "0005_expand_notnull_default.sql" "ALTER TABLE users ADD COLUMN tier TEXT NOT NULL DEFAULT 'free';" >/dev/null; then

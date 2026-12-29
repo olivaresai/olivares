@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
 import type { ComboboxOption } from '@/components/ui/combobox'
 import { ListTruncationBadge } from '@/features/_intel'
@@ -167,11 +168,12 @@ export function LiveRunsSection({
       </p>
 
       {rows.length > 0 ? (
-        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        <BoxedList role="list">
           {rows.map((run) => (
-            <li
+            <BoxedListRow
               key={run.run_ref}
-              className="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
+              role="listitem"
+              className="min-w-0 justify-between"
             >
               <span
                 className="min-w-0 truncate"
@@ -196,9 +198,9 @@ export function LiveRunsSection({
                   </Button>
                 ) : null}
               </span>
-            </li>
+            </BoxedListRow>
           ))}
-        </ul>
+        </BoxedList>
       ) : complete ? (
         <p className="text-body text-muted-foreground">{t('runs.empty')}</p>
       ) : null}

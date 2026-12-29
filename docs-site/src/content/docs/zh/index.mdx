@@ -5,54 +5,42 @@ description: >-
 template: splash
 hero:
   tagline: "Olivares AI 是供多人共用的一台 AI 服务器：一个家庭、一个小团队或一家公司都适用。您只需在一台 Linux 机器上安装一次，每个人都能在浏览器中使用 Claude Code、Antigravity、OpenCode、Codex 或本地模型。"
+  actions:
+    - text: "快速开始"
+      link: /zh/start/quickstart/
+    - text: "什么是 Olivares AI？"
+      link: /zh/start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "安装"
+  description: "在 Linux 服务器上运行两条命令。"
+  note: "第一条命令安装签名的软件包并启动服务。第二条命令显示一次性设置令牌。"
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../../components/DocsMap.astro'
+import Shot from '../../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="安装" href="/zh/start/quickstart/" description="在 Linux 服务器上运行两条命令。" />
   <LinkCard title="第一个会话" href="/zh/start/quickstart/#3-登录一个工具" description="登录一个工具，选择文件夹，然后开始。" />
   <LinkCard title="为团队设置" href="/zh/how-to/install-on-your-network/" description="名称、证书和第一批成员。" />
+  <LinkCard title="每个工具能做什么" href="/zh/reference/supported-tools/" description="每个工具接受的账户和密钥。" />
 </div>
-
-## 查找内容
-
-- [Olivares AI 是什么](/zh/start/what-is-olivares-ai/)
-- [每个工具能做什么](/zh/reference/supported-tools/)
-- [命令行、API 和配置](/zh/reference/)
-- [工作原理与安全](/zh/explanation/)
-- [版本与许可证](/zh/explanation/open-core-and-licensing/)
-- [限制](/zh/start/honesty-and-limits/)
-- [所有指南](/zh/how-to/)
 
 ## 控制台的样子
 
 这是真实的控制台，使用示例数据。其中的人物、数字和工具的回答都是虚构的。
 
-{/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="会话：对话、每条命令和每处更改，以及已更改的文件。"><strong>会话</strong>：对话、每条命令和每处更改，以及已更改的文件。</Shot>
+<Shot name="01-hero-now" alt="概览：等待您回复的事项、正在运行的内容以及您的账户。"><strong>概览</strong>：等待您回复的事项、正在运行的内容以及您的账户。</Shot>
+<Shot name="04-ai-tools" alt="AI 工具：每个人都用自己的账户登录。订阅绝不会在多人之间共享。"><strong>AI 工具</strong>：每个人都用自己的账户登录。订阅绝不会在多人之间共享。</Shot>
+<Shot name="13-cockpit-parallel" alt="驾驶舱（Olivares AI Engineer）：多个会话并排显示，每个会话都有自己的对话。"><strong>驾驶舱（Olivares AI Engineer）</strong>：多个会话并排显示，每个会话都有自己的对话。</Shot>
+<Shot name="08-access-map" alt="访问映射（Olivares AI Engineer）：谁在处理某个文件夹，以及每个会话读取或写入的内容。"><strong>访问映射（Olivares AI Engineer）</strong>：谁在处理某个文件夹，以及每个会话读取或写入的内容。</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="会话：对话、每条命令和每处更改，以及已更改的文件。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>会话</strong>：对话、每条命令和每处更改，以及已更改的文件。</figcaption>
-</figure>
+## 查找内容
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="概览：等待您回复的事项、正在运行的内容以及您的账户。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>概览</strong>：等待您回复的事项、正在运行的内容以及您的账户。</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="AI 工具：每个人都用自己的账户登录。订阅绝不会在多人之间共享。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>AI 工具</strong>：每个人都用自己的账户登录。订阅绝不会在多人之间共享。</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[所有指南](/zh/how-to/)

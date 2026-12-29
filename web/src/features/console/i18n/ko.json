@@ -178,6 +178,7 @@
     },
     "modulesOff_other": "플랜에 {{names}}이(가) 포함되어 있지만 이 서버에서는 꺼져 있습니다.",
     "modulesOffLink": "설정 › 모듈에서 켜기",
+    "modulesWaiting": "켜짐. 다음에 엔진이 시작될 때부터 실행됩니다: {{names}}.",
     "key": {
       "title": "활성화 키로 활성화",
       "description": "라이선스 이메일 또는 고객 포털의 활성화 키를 붙여넣으세요. 한 번의 클릭으로 라이선스를 검증하고 이 서버를 해당 에디션으로 전환합니다.",
@@ -227,6 +228,12 @@
           "failed": "에디션 전환에 실패했습니다."
         }
       }
+    },
+    "events": {
+      "title": "이벤트가 NATS를 거치지 않고 이 서버 안에서 전달됩니다",
+      "expired": "NATS가 구성되어 있지만 이 서버의 라이선스가 만료되었습니다. 갱신한 뒤 서버를 다시 시작하세요.",
+      "none": "NATS가 구성되어 있지만 이 서버에 라이선스가 없습니다. 라이선스를 설치한 뒤 서버를 다시 시작하세요.",
+      "restart": "NATS가 구성되어 있지만 이 서버가 사용하고 있지 않습니다. NATS로 이벤트를 전달하려면 서버를 다시 시작하세요."
     }
   },
   "people": {
@@ -235,7 +242,6 @@
     "pendingCaption": "수락을 기다리는 초대입니다. 일회용 링크가 비밀번호를 설정하고 계정을 활성화합니다.",
     "email": "이메일",
     "role": "역할",
-    "expires": "만료",
     "revoke": "취소",
     "revokeTitle": "초대 취소",
     "revokeBody": "{{email}}의 초대 링크가 즉시 작동을 멈춥니다.",
@@ -245,7 +251,8 @@
     "resendFailed": "초대를 전달할 수 없습니다.",
     "newLink": "새 링크",
     "newLinkTitle": "새 초대 링크",
-    "newLinkNote": "이전에 만든 링크는 더 이상 작동하지 않습니다."
+    "newLinkNote": "이전에 만든 링크는 더 이상 작동하지 않습니다.",
+    "until": "링크는 {{date}}까지 유효"
   },
   "members": {
     "title": "활성 구성원",
@@ -255,31 +262,25 @@
     "noneHint": "사람을 추가하면, 또는 ID 프로바이더를 통해 처음 로그인한 후에 여기에 표시됩니다.",
     "user": "사용자",
     "groups": "그룹",
-    "status": "상태",
     "action": "작업",
     "ssoOnly": "싱글 사인온",
     "ssoAccountPassword": "이 사람은 조직의 싱글 사인온으로 로그인하므로 비밀번호를 설정할 수 없습니다.",
     "ownCredentialsPassword": "이 사람은 이미 자신의 로그인 수단이 있으므로 비밀번호를 설정할 수 없습니다. 대신 초대하세요.",
     "alreadyMemberPassword": "이 사용자는 이미 구성원이므로 여기서 비밀번호를 설정할 수 없습니다. 새 비밀번호를 주려면 사용자 탭의 해당 행에서 비밀번호를 재설정하세요.",
-    "signIn": "로그인",
-    "sessions": "세션",
     "lastActive": "마지막 활동",
     "neverActive": "로그인 기록 없음",
     "password": "비밀번호",
-    "invited": "초대 대기 중",
     "externalManagedNotice": "IdP가 프로비저닝한 계정은 로컬에서 활성화하거나 비활성화한 후 ID 프로바이더가 다시 조정할 수 있습니다.",
     "idpManagedConfirm": "이 계정은 IdP가 프로비저닝합니다. IdP는 다음 동기화에서 활성 상태를 다시 조정할 수 있습니다.",
     "noGroups": "그룹 없음",
     "rolesSummary": {
       "title": "역할",
       "caption": "각 역할이 할 수 있는 일입니다.",
-      "role": "역할",
-      "can": "할 수 있는 일",
       "sentences": {
         "owner": "관리자가 할 수 있는 모든 일과 다른 소유자 변경 및 제거를 할 수 있습니다.",
         "admin": "사람을 추가하고 제거하며, 역할과 이 조직의 설정을 변경할 수 있습니다.",
         "editor": "세션을 시작하고 도구와 폴더로 작업할 수 있습니다.",
-        "member": "배정된 폴더에서 세션과 파일 브라우저로 작업합니다. 터미널, Git, 조직 전체 읽기는 할 수 없습니다.",
+        "member": "배정된 폴더에서 세션과 파일 브라우저로 작업합니다. 터미널, Git, 조직 전체 읽기는 할 수 없습니다. 알려진 프로바이더용 자기 API 키를 추가할 수 있습니다.",
         "viewer": "읽기만 할 수 있습니다. 아무것도 변경하지 않습니다."
       }
     },
@@ -335,13 +336,13 @@
     "passwordReset": "비밀번호 재설정",
     "passwordResetLabel": "{{email}}의 비밀번호 재설정",
     "passwordResetTitle": "이 구성원의 비밀번호를 재설정할까요?",
-    "passwordResetBody": "{{email}}은(는) 전달받은 임시 비밀번호로 로그인한 뒤 바로 자신의 비밀번호를 정합니다. 지금 있는 모든 세션이 종료됩니다.",
+    "passwordResetBody": "{{email}}은(는) 전달받은 임시 비밀번호로 로그인한 뒤 바로 자신의 비밀번호를 정합니다. 재설정하면 패스키, 인증 앱, 복구 코드도 삭제되어 다시 설정해야 하며, 지금 있는 모든 세션이 종료됩니다.",
     "passwordResetField": "임시 비밀번호",
     "passwordResetHint": "{{n}}자 이상. 본인에게 직접 전달하세요.",
     "passwordResetShownOnce": "지금만 표시됩니다. 복사해서 본인에게 전달하세요.",
     "passwordResetGenerate": "생성",
     "passwordResetCopy": "복사",
-    "passwordResetDone": "비밀번호를 재설정했습니다. {{email}}은(는) 다음 로그인 때 자신의 비밀번호를 정합니다.",
+    "passwordResetDone": "비밀번호를 재설정하고 패스키, 인증 앱, 복구 코드를 삭제했습니다. {{email}}은(는) 다음 로그인 때 자신의 비밀번호를 정합니다.",
     "passwordResetSso": "이 사용자는 조직의 싱글 사인온으로 로그인하므로 비밀번호는 여기가 아니라 그곳에서 재설정합니다.",
     "passwordResetOwnCredentials": "이 사용자의 로그인은 이 조직이 아닌 본인의 것이므로 여기서 비밀번호를 재설정할 수 없습니다.",
     "passwordResetOwn": "내 비밀번호는 계정 메뉴의 비밀번호 변경에서 변경합니다.",
@@ -367,13 +368,12 @@
     "reactivatedToast": "재개됨: {{n}}",
     "footTotal": "구성원: {{n}}",
     "footState": "{{state}}: {{n}}",
-    "footShown": "표시됨: {{n}}"
+    "footShown": "표시됨: {{n}}",
+    "signIns_other": "현재 로그인 {{count}}개"
   },
   "superadmins": {
     "title": "설치 관리자",
     "caption": "전체 설치를 관리하는 계정입니다. 하나를 끄면 로그아웃되고 토큰이 취소됩니다; 아무것도 삭제되지 않으며 마지막 하나는 끌 수 없습니다.",
-    "statusHeader": "상태",
-    "active": "활성",
     "inactive": "비활성화됨",
     "enable": "활성화",
     "disable": "비활성화",
@@ -1076,7 +1076,8 @@
       "write": "쓰기",
       "admin": "관리",
       "notDeclared": "마운트된 모듈이 선언하지 않음: {{perm}}",
-      "excludeAria": "{{perm}} 제외"
+      "excludeAria": "{{perm}} 제외",
+      "ownVendorKey": "알려진 프로바이더용 자기 API 키"
     }
   },
   "granular": {

@@ -29,7 +29,7 @@ OLIVARES_PUBLIC_URL=https://ai.corp.example
 OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
-**設定 → サインインとセキュリティ** で管理者向け追加確認（認証アプリコードまたはパスキー）を有効にした後、必要に応じてポートを変更し、Subject Alternative Name (SAN) に `DNS:ai.corp.example` を含む企業証明書チェーンをアップロードします。
+**設定 → サインイン** で管理者向け追加確認（認証アプリコードまたはパスキー）を有効にした後、必要に応じてポートを変更し、Subject Alternative Name (SAN) に `DNS:ai.corp.example` を含む企業証明書チェーンをアップロードします。
 
 ```bash
 olivares port set 443

@@ -1940,6 +1940,46 @@ for was in disabled/inactive disabled/active enabled/active enabled/inactive; do
 		not_ok "$case_id: a record outlived the install"
 	else ok "$case_id"; fi
 done
+# The way back to Community keeps the console's own switch working: the path unit that starts it stays enabled and active
+# through Community, olivares-business, Community, by apt, by dpkg -i and by dnf swap, and one the administrator disabled
+# stays disabled. A removal by 1.0.0 to 1.0.5 disables the path unit and records nothing: the install enables it again.
+for how in apt dpkg-i dnf-swap apt-earlier-release; do
+	for path_was in enabled/active disabled/inactive; do
+		want_path=$path_was; [[ "$how" != apt-earlier-release ]] || want_path=enabled/active
+		case_id="M-1 $how Community, olivares-business, Community again with the path unit $path_was: it is $want_path"
+		new_box "m1-path-$how-${path_was/\//-}"
+		if [[ "$how" == dnf-swap ]]; then seed_install rpm new || continue; else seed_install deb new || continue; fi
+		printf 'running\n' >"$box/state/system-state"
+		mkdir -p "$box/var/lib/olivares/public"; cp "$box/state/ca.pem" "$box/var/lib/olivares/public/tls.crt"
+		set_state enabled active
+		: >"$box/usr/lib/systemd/system/olivares-edition-switch.path"
+		printf '%s\n' "${path_was%/*}" >"$box/state/path-enabled"; printf '%s\n' "${path_was#*/}" >"$box/state/path-active"
+		trip=
+		for step in "olivares-business::olivares" "olivares:$contract_version:olivares-business"; do
+			IFS=: read -r to old from <<<"$step"
+			case "$how" in
+			apt) swap_to "$to" "$old" "$from" ;;
+			dpkg-i) direct_swap "$to" "$old" "$from" ;;
+			dnf-swap)
+				rcs=
+				for args in "preinstall.sh 1" "postinstall.sh 1" "preremove.sh 0" "postremove.sh 0" "rpm-posttrans.sh 1"; do
+					# shellcheck disable=SC2086 # a script and its one argument
+					run new $args; rcs+=/$last_rc
+				done ;;
+			apt-earlier-release)
+				run_env="DPKG_MAINTSCRIPT_PACKAGE=$from"
+				run new preremove.sh remove in-favour "$to" "$contract_version"; rcs=$last_rc
+				rm -f "$box/run/olivares.pkg-swap-state" "$box/$kept"
+				unship; run new postremove.sh remove; rcs+=/$last_rc
+				first=$rcs; reinstall "$old" "$contract_version" "$to"; rcs=$first/$rcs ;;
+			esac
+			trip+="$to $rcs $(state) path $(cat "$box/state/path-enabled")/$(cat "$box/state/path-active"); "
+			[[ "$rcs" != *[1-9]* && "$(state)" == enabled/active &&
+				"$(cat "$box/state/path-enabled")/$(cat "$box/state/path-active")" == "$want_path" ]] || { not_ok "$case_id: $trip"; continue 2; }
+		done
+		ok "$case_id"
+	done
+done
 # A switch that does not end in its own transaction: its configure step fails, or apt stops before it. What ends it is
 # "dpkg --configure -a" or a second "dpkg -i", another transaction, and it is still that switch.
 for how in configure-fails never-configured dpkg-i-again; do

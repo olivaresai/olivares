@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/olivaresai/olivares/core/secret"
 )
 
 // WHAT THE ENGINE LEAVES BEHIND SO A SECOND PROCESS CAN ANSWER "WHERE DO I GO?".
@@ -79,6 +81,11 @@ type consoleState struct {
 	// SetupTokenFrom is the setting the deployment's own setup token came from at this boot, empty when the
 	// server made the token. It names the setting, never the token.
 	SetupTokenFrom string `json:"setup_token_from,omitempty"`
+	// Store is the engine of the store this start opened, and StoreDSN the reference that gave its
+	// DSN (env:<name> or file:<path>). A DSN given as text is never written here: it can hold a
+	// password. olivares first-boot reads the accounts there.
+	Store    string `json:"store,omitempty"`
+	StoreDSN string `json:"store_dsn,omitempty"`
 	// NotListening is each optional part this start left out, because it could not listen on
 	// the address the part's setting gives (acquireServeListeners). olivares doctor reads it.
 	NotListening []partNotListening `json:"not_listening,omitempty"`
@@ -114,6 +121,15 @@ func newConsoleState(addr consoleAddress, listen, grpcListen string, insecure bo
 		state.Addresses = append(state.Addresses, a.Origin)
 	}
 	return state
+}
+
+// withStore is the record with the store the engine opened. A DSN that is no reference stays out.
+func (s consoleState) withStore(engineName, dsn string) consoleState {
+	s.Store = engineName
+	if _, isReference := secret.ParseReference(dsn); isReference {
+		s.StoreDSN = dsn
+	}
+	return s
 }
 
 // writeConsoleState persists the record atomically: a temporary file in the same

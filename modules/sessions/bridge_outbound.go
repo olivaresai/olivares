@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/shared/delivery"
 	"github.com/olivaresai/olivares/connectors/webhook"
 	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/license"
@@ -125,7 +126,7 @@ func (m *Module) DeliverBridgeOutbound(ctx context.Context, msg BridgeOutboundMe
 
 	client := m.BridgeOutboundClient
 	if client == nil {
-		client = egress.GuardedClient(false, 10*time.Second)
+		client = delivery.GuardClient(egress.GuardedClient(false, 10*time.Second))
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(bodyBytes))

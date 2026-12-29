@@ -5,54 +5,42 @@ description: >-
 template: splash
 hero:
   tagline: "Olivares AI は、家族、小さなチーム、会社など、複数の人で使う 1 台の AI サーバーです。Linux マシンに一度インストールすれば、一人ひとりがブラウザーから Claude Code、Antigravity、OpenCode、Codex、ローカルモデルを使えます。"
+  actions:
+    - text: "クイックスタート"
+      link: /ja/start/quickstart/
+    - text: "Olivares AI とは?"
+      link: /ja/start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "インストール"
+  description: "Linux サーバーで 2 つのコマンド。"
+  note: "1 つ目のコマンドは署名付きパッケージをインストールし、サービスを起動します。2 つ目は 1 回限りのセットアップトークンを表示します。"
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../../components/DocsMap.astro'
+import Shot from '../../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="インストール" href="/ja/start/quickstart/" description="Linux サーバーで 2 つのコマンド。" />
   <LinkCard title="最初のセッション" href="/ja/start/quickstart/#3-ツールにサインインする" description="ツールにサインインし、フォルダーを選んで始めます。" />
   <LinkCard title="チームで使う" href="/ja/how-to/install-on-your-network/" description="名前、証明書、最初のメンバー。" />
+  <LinkCard title="各ツールでできること" href="/ja/reference/supported-tools/" description="それぞれが受け付けるアカウントとキー。" />
 </div>
-
-## 調べる
-
-- [Olivares AI とは](/ja/start/what-is-olivares-ai/)
-- [各ツールでできること](/ja/reference/supported-tools/)
-- [コマンドライン、API、設定](/ja/reference/)
-- [仕組みとセキュリティ](/ja/explanation/)
-- [エディションとライセンス](/ja/explanation/open-core-and-licensing/)
-- [制限](/ja/start/honesty-and-limits/)
-- [すべてのガイド](/ja/how-to/)
 
 ## コンソールの画面
 
 実際のコンソールにサンプルデータを入れた画面です。人物、数値、ツールの回答は架空のものです。
 
-{/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="セッション：会話、実行したコマンドと変更、変更されたファイル。"><strong>セッション</strong>：会話、実行したコマンドと変更、変更されたファイル。</Shot>
+<Shot name="01-hero-now" alt="概要：回答を待っているもの、実行中のもの、自分のアカウント。"><strong>概要</strong>：回答を待っているもの、実行中のもの、自分のアカウント。</Shot>
+<Shot name="04-ai-tools" alt="AI ツール：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。"><strong>AI ツール</strong>：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。</Shot>
+<Shot name="13-cockpit-parallel" alt="コックピット（Olivares AI Engineer）：複数のセッションを並べて表示し、それぞれに独自の会話があります。"><strong>コックピット（Olivares AI Engineer）</strong>：複数のセッションを並べて表示し、それぞれに独自の会話があります。</Shot>
+<Shot name="08-access-map" alt="アクセスマップ（Olivares AI Engineer）：フォルダーで作業しているユーザーと、各セッションが読み取りまたは書き込みを行う対象。"><strong>アクセスマップ（Olivares AI Engineer）</strong>：フォルダーで作業しているユーザーと、各セッションが読み取りまたは書き込みを行う対象。</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="セッション：会話、実行したコマンドと変更、変更されたファイル。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>セッション</strong>：会話、実行したコマンドと変更、変更されたファイル。</figcaption>
-</figure>
+## 調べる
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="概要：回答を待っているもの、実行中のもの、自分のアカウント。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>概要</strong>：回答を待っているもの、実行中のもの、自分のアカウント。</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="AI ツール：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。" width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>AI ツール</strong>：一人ひとりが自分のアカウントでサインインします。サブスクリプションを複数の人で共有することはありません。</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[すべてのガイド](/ja/how-to/)

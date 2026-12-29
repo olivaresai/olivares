@@ -19,8 +19,9 @@
 // Style Dictionary PARSES and RESOLVES the DTCG sources; this file emits them with full
 // control over ordering and format so the output stays byte-stable and readable. An
 // authored value is emitted verbatim (hex, rgba(), color-mix(), multi-layer shadow, font
-// stack); a DTCG alias (`{palette.canvas}`) is emitted as the value it resolves to, so a
-// role name and the palette token it stands for can never hold two values.
+// stack); a DTCG alias (`{palette.canvas}`), alone or inside a longer value, is emitted as
+// the value it resolves to, so a role name and the palette token it stands for can never
+// hold two values.
 // Node >=22, ESM (style-dictionary@5 is ESM-only).
 import StyleDictionary from 'style-dictionary'
 import { writeFileSync } from 'node:fs'
@@ -39,8 +40,9 @@ StyleDictionary.registerTransform({
   transform: (token) => token.path[token.path.length - 1],
 })
 
-/** A value authored as a DTCG alias, e.g. `{palette.canvas}`. */
-const isAlias = (v) => typeof v === 'string' && /^\{[^{}]+\}$/.test(v.trim())
+/** A value authored with a DTCG alias: `{palette.canvas}`, or one inside a longer value,
+ * as the line of a panel is (`0 0 0 1px {palette.line-strong}`). */
+const hasAlias = (v) => typeof v === 'string' && /\{[^{}]+\}/.test(v)
 
 /** Build one source set into an ordered [{name, value, path}] list. */
 async function load(sources) {
@@ -54,7 +56,7 @@ async function load(sources) {
         // rgba(), color-mix(...), multi-layer shadow, font stack) with no
         // lossy color/size transform — exact identity preservation. An alias is
         // the one exception: it is emitted as the value Style Dictionary resolved.
-        value: isAlias(t.original?.$value)
+        value: hasAlias(t.original?.$value)
           ? t.$value
           : (t.original?.$value ?? t.$value ?? t.value),
         path: t.path,
@@ -120,6 +122,7 @@ const PALETTE_NEUTRALS = [
   'canvas',
   'surface',
   'raised',
+  'tile',
   'well',
   'pane',
   'hover',
@@ -174,8 +177,8 @@ const PALETTE_ACCOUNTS = [
   'account-teal',
   'account-slate',
 ]
-// Depth: neutral shadows for what floats, for cards and for the inner edge of a well. Plain
-// variables, not Tailwind colors. No glow, blur or halo token.
+// Depth: the line of a panel, the inner edge of a well and neutral shadows for what floats.
+// Plain variables, not Tailwind colors. No glow, blur or halo token.
 const PALETTE_DEPTH = [
   'shadow-raised',
   'shadow-pop',
@@ -230,9 +233,18 @@ const GRAPHITE = [
   'graphite-900',
   'graphite-950',
 ]
-const FONTS = ['font-sans', 'font-mono', 'font-display']
+const FONTS = [
+  'font-sans',
+  'font-mono',
+  'font-display',
+  // What Tailwind's `font-bold` and `font-extrabold` set.
+  'font-weight-bold',
+  'font-weight-extrabold',
+]
 const RADII = [
   'radius-ctl',
+  'radius-well',
+  'radius-tile',
   'radius-card',
   'radius-panel',
   'radius-sm',
@@ -261,7 +273,6 @@ const TYPE_STEPS = [
 const TYPE_SUBKEYS = ['line-height', 'letter-spacing', 'font-weight']
 // The shell's geometry, named instead of bracketed.
 const LAYOUT = [
-  'container-page',
   'container-doc',
   'container-form',
   'console-header-height',
@@ -282,6 +293,8 @@ const MOTION_DEFAULTS = [
 const DENSITY = ['density-row-list', 'density-row-table', 'density-control']
 // The font size: one factor of the root size, switched by an attribute on <html>.
 const TYPE_SCALE = ['font-scale']
+// The font: the faces of text and of titles, switched by an attribute on <html>.
+const TYPEFACE = ['face-text', 'face-title']
 const PACE = [
   'duration-fast',
   'duration-panel',
@@ -321,7 +334,7 @@ const contrastBlack = await load([
 const primAll = await load(['console/primitives.tokens.json'])
 // Density and pace carry one value per variant under the same leaf name; they are read
 // by their group path and emitted in their own blocks, never through the @theme map.
-const variantGroups = new Set(['density', 'pace', 'type-scale'])
+const variantGroups = new Set(['density', 'pace', 'type-scale', 'typeface'])
 const prim = primAll.filter((e) => !variantGroups.has(e.path[0]))
 function variant(group, name) {
   const entries = primAll.filter(
@@ -476,6 +489,21 @@ const fontLargerBlock = block(
   variant('type-scale', 'larger'),
   [{ comment: 'Font size — larger', names: TYPE_SCALE }],
 )
+// The font: the product's own faces by default, the device's or the face of code by
+// attribute. The @theme entries `font-sans` and `font-display` read these two.
+const faceDefaultBlock = block(
+  ":root, [data-font='default']",
+  variant('typeface', 'default'),
+  [{ comment: "Font — the product's own (the default)", names: TYPEFACE }],
+)
+const faceSystemBlock = block(
+  "[data-font='system']",
+  variant('typeface', 'system'),
+  [{ comment: "Font — the device's own", names: TYPEFACE }],
+)
+const faceMonoBlock = block("[data-font='mono']", variant('typeface', 'mono'), [
+  { comment: 'Font — the face of code', names: TYPEFACE },
+])
 const reduced = variant('pace', 'reduced')
 const reducedSections = [
   { comment: 'Reduced motion — movement stops', names: PACE },
@@ -519,7 +547,7 @@ themeLines.push('  /* Typography — self-hosted in src/styles/fonts.css */')
 for (const name of FONTS)
   themeLines.push(`  --${name}:\n    ${primMap.get(name)};`)
 themeLines.push('')
-themeLines.push('  /* Radii — controls, cards, panels */')
+themeLines.push('  /* Radii — controls, wells, tiles, cards, panels */')
 for (const name of RADII) themeLines.push(`  --${name}: ${primMap.get(name)};`)
 themeLines.push('')
 themeLines.push('  /* Elevation (theme-switched via --elev-*) */')
@@ -575,16 +603,17 @@ const header = `/* SPDX-FileCopyrightText: 2026 Olivares AI */
  * Blocks, in order: the LIGHT theme (:root), the DARK theme (.dark), the BLACK theme
  * (.dark.black, dark on true black), the Tailwind 4
  * @theme inline mapping, the trust chrome, more contrast for each theme (by attribute),
- * density (comfortable by default, compact by attribute), the font size (by attribute) and
- * motion (stopped under prefers-reduced-motion and under the Reduce motion setting).
- * Each theme holds the palette — four neutrals with a well, a pane and the hover, selection
- * and pressed layers, three text tones, the single brand orange #f08000 by role, status
- * colors with soft fills, the inverse surface of a toast, four tool data colours, nine
- * account accent colours and neutral shadows — and the role names the components use, each resolved from the
- * palette. scripts/check-brand-parity.mjs pins the subset the website shares to this
- * file. Every text token is at least 4.5:1 and
- * every control boundary, focus ring and selection border at least 3:1 on every surface
- * of its theme (src/styles/tokens.test.ts measures the 825 pairs).
+ * density (comfortable by default, compact by attribute), the font size and the font (by
+ * attribute) and motion (stopped under prefers-reduced-motion and under the Reduce motion
+ * setting).
+ * Each theme holds the palette — four neutrals with a tile, a well, a pane and the hover,
+ * selection and pressed layers, three text tones, the single brand orange #f08000 by role,
+ * status colors with soft fills, the inverse surface of a toast, four tool data colours, nine
+ * account accent colours, the one line of a panel and the neutral shadows of what floats —
+ * and the role names the components use, each resolved from the palette.
+ * scripts/check-brand-parity.mjs pins the subset the website shares to this file. Every text
+ * token is at least 4.5:1 and every control boundary, focus ring and selection border at
+ * least 3:1 on every surface of its theme (src/styles/tokens.test.ts measures the 840 pairs).
  */
 `
 
@@ -594,7 +623,8 @@ writeFileSync(
     `${trustLightBlock}\n\n${trustDarkBlock}\n\n${trustBlackBlock}\n\n` +
     `${contrastLightBlock}\n\n${contrastDarkBlock}\n\n${contrastBlackBlock}\n\n` +
     `${comfortableBlock}\n\n${compactBlock}\n\n` +
-    `${fontDefaultBlock}\n\n${fontLargeBlock}\n\n${fontLargerBlock}\n\n${motionBlock}\n\n` +
+    `${fontDefaultBlock}\n\n${fontLargeBlock}\n\n${fontLargerBlock}\n\n` +
+    `${faceDefaultBlock}\n\n${faceSystemBlock}\n\n${faceMonoBlock}\n\n${motionBlock}\n\n` +
     `@media (prefers-reduced-motion: reduce) {\n${reducedMediaBlock}\n}\n\n${reducedBlock}\n`,
 )
 console.log(

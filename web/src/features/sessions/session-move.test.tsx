@@ -31,11 +31,13 @@ const { api, toast, auth } = vi.hoisted(() => ({
   auth: {
     can: (_: string): boolean => true,
     tenant: 't1' as string | null,
+    principal: null as { kind: string; actor: string; user_id: string } | null,
   },
 }))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     activeTenant: auth.tenant,
+    principal: auth.principal,
     can: (p: string) => auth.can(p),
   }),
 }))
@@ -56,16 +58,24 @@ vi.mock('@/features/agentops/turn-interrupt', () => ({
   }),
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))
+const switchRun = vi.hoisted(() => vi.fn())
+vi.mock('./live-switch-api', async (orig) => ({
+  ...(await orig<typeof import('./live-switch-api')>()),
+  switchRun,
+}))
 
 import {
   nameProfileRefs,
   namesProfiles,
   profileLabel,
+  type ProviderProfileDTO,
   type RunDTO,
 } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
+import { useStepUpStore } from '@/stores/step-up'
 import type { Capability } from './provenance'
 import { RunActions } from './run-actions'
+import { OpenSessionContext } from './session-link-chip'
 import { MoveSessionDialog } from './session-move'
 
 const profile = (ref: string, driver: string, name?: string) => ({
@@ -281,6 +291,89 @@ describe('MoveSessionDialog — a handoff', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('sends the text on screen at the press when it is sent again after the extra check', async () => {
+    useStepUpStore.setState({ request: null })
+    api.handoff.mockRejectedValueOnce(
+      new ApiError(403, 'step_up_required', 'Confirm.'),
+    )
+    const user = userEvent.setup()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={qc}>
+        <MoveSessionDialog run={run()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    await handoffMode(user)
+    const summary = await screen.findByRole('textbox', {
+      name: 'Summary the new session starts from',
+    })
+    await waitFor(() =>
+      expect(summary).toHaveValue('The task: migrate the schema.'),
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Account' }))
+    await user.click(screen.getByRole('option', { name: /Codex main/ }))
+    await user.click(screen.getByRole('button', { name: 'Start new session' }))
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request?.retry).toBeTypeOf('function'),
+    )
+    api.handoffPreview.mockResolvedValue({
+      summary: 'Another text.',
+      source_driver: 'claude',
+      turns: 5,
+      transcript_bytes: 4096,
+    })
+    await act(() => qc.invalidateQueries())
+    await waitFor(() => expect(summary).toHaveValue('Another text.'))
+    act(() => useStepUpStore.getState().request?.retry?.())
+    await waitFor(() => expect(api.handoff).toHaveBeenCalledTimes(2))
+    expect(api.handoff.mock.calls.map(([, body]) => body.summary)).toEqual([
+      'The task: migrate the schema.',
+      'The task: migrate the schema.',
+    ])
+  })
+
+  it('keeps the edited summary when Escape closes the form, and forgets it once it was used', async () => {
+    auth.principal = { kind: 'user', actor: 'usr_1', user_id: 'usr_1' }
+    try {
+      const user = userEvent.setup()
+      const field = () =>
+        screen.findByRole('textbox', {
+          name: 'Summary the new session starts from',
+        })
+      const first = show(<MoveSessionDialog run={run()} onClose={vi.fn()} />)
+      await handoffMode(user)
+      await screen.findByDisplayValue('The task: migrate the schema.')
+      await user.type(await field(), ' Then the rollout.')
+      await user.keyboard('{Escape}')
+      first.unmount()
+
+      const second = show(<MoveSessionDialog run={run()} onClose={vi.fn()} />)
+      await handoffMode(user)
+      await screen.findByDisplayValue('The task: migrate the schema.')
+      await user.click(
+        await screen.findByRole('button', { name: 'Bring it back' }),
+      )
+      expect(await field()).toHaveValue(
+        'The task: migrate the schema. Then the rollout.',
+      )
+      await user.click(screen.getByRole('combobox', { name: 'Account' }))
+      await user.click(
+        await screen.findByRole('option', { name: /Codex main/ }),
+      )
+      await user.click(
+        screen.getByRole('button', { name: 'Start new session' }),
+      )
+      await waitFor(() => expect(api.handoff).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(sessionStorage).toHaveLength(0))
+      second.unmount()
+    } finally {
+      auth.principal = null
+      sessionStorage.clear()
+    }
+  })
+
   it('sends the reviewed text, and will not send an empty one', async () => {
     const user = userEvent.setup()
     show(<MoveSessionDialog run={run()} onClose={vi.fn()} />)
@@ -404,6 +497,70 @@ describe('MoveSessionDialog — a handoff while the tool home is busy', () => {
   })
 })
 
+// The model's panel already has the account, the model and the effort: the dialog is only
+// the summary to read, and the change goes through the engine's own switch.
+describe('MoveSessionDialog — a change that needs a new session', () => {
+  const to = {
+    account: profile('ppf_codex', 'codex', 'Codex main') as ProviderProfileDTO,
+    provider_profile_ref: 'ppf_codex',
+    effort: 'high',
+  }
+
+  it('asks only for the summary, sends the choice with it and opens the new session', async () => {
+    switchRun.mockResolvedValue({
+      mode_applied: 'handoff_created',
+      allowed: true,
+      handoff: { ...run({ run_ref: 'run_2' }), summary_state: 'delivered' },
+    })
+    const user = userEvent.setup()
+    const opened = vi.fn()
+    const onClose = vi.fn()
+    show(
+      <OpenSessionContext.Provider value={opened}>
+        <MoveSessionDialog run={run()} to={to} onClose={onClose} />
+      </OpenSessionContext.Provider>,
+    )
+    await screen.findByDisplayValue('The task: migrate the schema.')
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull()
+    expect(screen.getByText(/Codex main/)).toBeInTheDocument()
+    expect(api.listProfiles).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Start new session' }))
+    await waitFor(() =>
+      expect(switchRun).toHaveBeenCalledWith(
+        'run_1',
+        {
+          provider_profile_ref: 'ppf_codex',
+          effort: 'high',
+          summary: 'The task: migrate the schema.',
+        },
+        { tenant: 't1' },
+      ),
+    )
+    expect(api.handoff).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(opened.mock.calls[0]?.[0]).toBe('run:run_2')
+  })
+
+  it('stays open and says so when the engine answers without a new session', async () => {
+    switchRun.mockResolvedValue({
+      mode_applied: 'handoff_created',
+      allowed: true,
+    })
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    show(<MoveSessionDialog run={run()} to={to} onClose={onClose} />)
+    await screen.findByDisplayValue('The task: migrate the schema.')
+    await user.click(screen.getByRole('button', { name: 'Start new session' }))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The action could not be completed.',
+      ),
+    )
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
 describe('the ledger of a move', () => {
   const from = 'ppf_01a130ad-ea6b-7e53-aa21-ced22db8269f'
   const to = 'ppf_01a130ad-ea73-78aa-897b-6504f64fb8b5'
@@ -416,9 +573,10 @@ describe('the ledger of a move', () => {
     )
   })
 
-  it('applies to a move and a handoff, and to no other event', () => {
+  it('applies to a move, a handoff and a switch, and to no other event', () => {
     expect(namesProfiles('moved')).toBe(true)
     expect(namesProfiles('handed_off')).toBe(true)
+    expect(namesProfiles('switched')).toBe(true)
     expect(namesProfiles('resumed')).toBe(false)
   })
 

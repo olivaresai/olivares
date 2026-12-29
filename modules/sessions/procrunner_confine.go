@@ -215,6 +215,9 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 	if spec.ManagedToolsRoot != "" {
 		ctx = confine.WithManagedToolsRoot(ctx, spec.ManagedToolsRoot)
 	}
+	if len(spec.ConfinementDevices) > 0 {
+		ctx = confine.GrantDevices(ctx, spec.ConfinementDevices...)
+	}
 	var cmd *exec.Cmd
 	var state confine.State
 	if spec.ConfinementFolder != nil || len(spec.ConfinementFiles) > 0 || len(spec.ConfinementNoDelete) > 0 || len(spec.ConfinementReadFiles) > 0 || len(judged) > 0 || spec.ConfinementExecDomain != "" {

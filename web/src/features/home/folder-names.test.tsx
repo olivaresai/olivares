@@ -87,21 +87,19 @@ describe('Overview names a person’s own folder «My files»', () => {
     expect(list).not.toHaveBeenCalled()
   })
 
-  it('in a Running tile', async () => {
+  it('in an At work now row', async () => {
     folders()
     renderIntel(
       <RunningTiles
         sessions={mergeSessions([], [run()])}
-        title="Running"
+        title="At work now"
         openAll={false}
         costs={false}
       />,
       { auth },
     )
     const tile = screen.getByTestId('home-running-tile')
-    await waitFor(() =>
-      expect(tile).toHaveTextContent('Claude Code · My files'),
-    )
+    await waitFor(() => expect(tile).toHaveTextContent('My files'))
     expect(tile.textContent).not.toContain(ACCOUNT)
   })
 

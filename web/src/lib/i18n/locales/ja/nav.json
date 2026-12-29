@@ -285,12 +285,12 @@
   "shell": {
     "more": "その他",
     "searchCommands": "検索とコマンド",
-    "search": "検索",
     "searchGo": "検索または移動…",
     "stopAll": "すべて停止",
     "workspaceCount": "ワークスペース: {{count}}",
     "rail": {
       "seeAll_other": "{{count}} 件のセッションをすべて表示",
+      "more_other": "他 {{count}} 件",
       "groups": {
         "needsYou": "対応が必要",
         "working": "実行中",

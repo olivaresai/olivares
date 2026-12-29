@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Keep translated prose, but check the route identities and count against English.
+// Keep translated prose, but check the route identities, their permissions and the count against English.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,11 +23,14 @@ function roster(rel) {
   // Route identity is the backtick-delimited path in column two, never a label
   // or a reference URL. All locales retain this machine-readable column.
   const routes = [...region.matchAll(/^\|(?:\\.|[^|\\\n])*\|\s*`(\/[^`]*)`[^|]*\|/gm)].map((m) => m[1])
+  // The permission stands in column four as code. The other cells of that column are prose, and prose is translated.
+  const permissions = new Map()
+  for (const row of region.matchAll(/^\|(?:\\.|[^|\\\n])*\|\s*`(\/[^`]*)`[^|]*\|(?:\\.|[^|\\\n])*\|\s*(`[^|\n]*`)\s*\|/gm)) permissions.set(row[1], row[2])
   const claims = [...region.matchAll(/\*\*(\d+)[^*\n]*\*\*/g)].map((m) => Number(m[1]))
   if (routes.length === 0 || claims.length !== 1) {
     throw new Error(`${rel}: cannot read route rows or the single bold route count`)
   }
-  return { routes, count: claims[0] }
+  return { routes, permissions, count: claims[0] }
 }
 
 try {
@@ -40,7 +43,7 @@ try {
   const findings = []
   for (const locale of ['', ...PUBLISHED_LOCALES]) {
     const rel = `docs-site/src/content/docs/${locale ? `${locale}/` : ''}reference/console.md`
-    const { routes, count } = roster(rel)
+    const { routes, permissions, count } = roster(rel)
     const actual = new Set(routes)
     if (count !== routes.length || count !== expected.size) {
       findings.push(`${rel}: claims ${count} routes, lists ${routes.length}; English has ${expected.size}`)
@@ -48,6 +51,10 @@ try {
     if (actual.size !== routes.length) findings.push(`${rel}: duplicate route rows`)
     for (const route of expected) {
       if (!actual.has(route)) findings.push(`${rel}: missing ${route}`)
+      const wanted = english.permissions.get(route)
+      if (actual.has(route) && wanted && permissions.get(route) !== wanted) {
+        findings.push(`${rel}: ${route} requires ${wanted}, the row says ${permissions.get(route) ?? 'none'}`)
+      }
     }
     for (const route of actual) {
       if (!expected.has(route)) findings.push(`${rel}: stale ${route}`)
@@ -57,7 +64,7 @@ try {
     console.error(`console-locales: ${findings.length} difference(s):\n${findings.join('\n')}`)
     process.exitCode = 1
   } else {
-    console.log(`console-locales: OK — ${PUBLISHED_LOCALES.length} locales match English's ${expected.size} routes and count`)
+    console.log(`console-locales: OK — ${PUBLISHED_LOCALES.length} locales match English's ${expected.size} routes, permissions and count`)
   }
 } catch (err) {
   console.error(`console-locales: CANNOT LOOK — ${err.message}`)

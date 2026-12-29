@@ -1147,12 +1147,18 @@ func TestBackupAfterRotationRestoresWithTheNewKey(t *testing.T) {
 // its commit.
 func stopRotationAt(t *testing.T, stopAt string, args ...string) {
 	t.Helper()
+	stopChildTestAt(t, "TestRotateStoreChildProcess", stopAt, args...)
+}
+
+// stopChildTestAt is stopRotationAt for the test that stands in for a command as a process.
+func stopChildTestAt(t *testing.T, childTest, stopAt string, args ...string) {
+	t.Helper()
 	ready := filepath.Join(t.TempDir(), "reached")
 	encoded, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := exec.Command(os.Args[0], "-test.run=^TestRotateStoreChildProcess$", "-test.count=1", "-test.v")
+	child := exec.Command(os.Args[0], "-test.run=^"+childTest+"$", "-test.count=1", "-test.v")
 	child.Env = append(os.Environ(), "OLIVARES_CLI_TRAMPOLINE=",
 		rotateStoreChildStopAtEnv+"="+stopAt, rotateStoreChildReadyEnv+"="+ready, rotateStoreChildArgsEnv+"="+string(encoded))
 	var out bytes.Buffer

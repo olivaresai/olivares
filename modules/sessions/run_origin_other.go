@@ -19,6 +19,6 @@ func connectionFromRun(netip.AddrPort, netip.AddrPort, int, uint64, string) erro
 }
 
 // containerGroupOf refuses: a container's control group is read on Linux only.
-func containerGroupOf(string, string) (string, error) {
+func containerGroupOf(string, string, []string) (string, error) {
 	return "", errors.New("this system cannot name a container's control group")
 }

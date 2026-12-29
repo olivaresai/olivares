@@ -196,6 +196,7 @@ type Operation struct {
 	RequestBodyDisposition string   // handler-derived beta classification; empty for legacy stable
 	RequestContentType     string   // the one declared media type, when the contract has exactly one
 	RawBody                bool     // 200 is NOT application/json → raw-returning operation
+	BinaryBody             bool     // RawBody, and the 200 is a file: TypeScript and Java add a method that returns its bytes
 	RawReqBody             bool     // opaque or non-JSON requestBody → raw bytes are sent
 	SDKFamily              string
 	Parameters             []OperationParameter
@@ -289,6 +290,17 @@ func (o rawOp) isRawBody() bool {
 	}
 	_, hasJSON := ok200.Content["application/json"]
 	return !hasJSON
+}
+
+// isBinaryBody reports whether the 200 response is a file that need not be text, such as
+// a backup, an archive or an image. An event stream and an export of text are not.
+func (o rawOp) isBinaryBody() bool {
+	for mediaType := range o.Responses["200"].Content {
+		if strings.HasPrefix(mediaType, "text/") {
+			return false
+		}
+	}
+	return o.isRawBody()
 }
 
 func (o rawOp) successSchema() json.RawMessage {
@@ -628,6 +640,7 @@ func loadWithPolicy(path string, requireRequestBodyDispositions bool) (*Document
 				RequestBodyDisposition: disposition,
 				RequestContentType:     requestContentType,
 				RawBody:                op.isRawBody(),
+				BinaryBody:             op.isBinaryBody(),
 				RawReqBody:             disposition == "opaque-body" || op.isRawReqBody(),
 				SDKFamily:              op.XSDKFamily,
 				RequestSchema:          op.jsonRequestSchema(),

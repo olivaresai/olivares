@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/content"
 	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/sdk"
@@ -177,6 +178,25 @@ func (s *Source) getURL(ctx context.Context, fullURL string, out any) error {
 	}
 	if err := s.authorize(ctx, req); err != nil {
 		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	return s.do(req, out)
+}
+
+// getExport reads the operator's billing export. The Google token goes with the request only
+// to a Google API or to an endpoint that this connector sends it to already: any other
+// server would receive a credential for the operator's cloud.
+func (s *Source) getExport(ctx context.Context, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.costExportURL, nil)
+	if err != nil {
+		return err
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	google := req.URL.Scheme == "https" && (strings.HasSuffix(host, ".googleapis.com") || strings.HasSuffix(host, ".google.com"))
+	if google || content.CredentialOrigin(s.cfg.costExportURL, s.cfg.aiplatformEndpoint, s.cfg.monitoringEndpoint, s.cfg.loggingEndpoint, s.cfg.modelArmorGlobalURL) == nil {
+		if err := s.authorize(ctx, req); err != nil {
+			return err
+		}
 	}
 	req.Header.Set("Accept", "application/json")
 	return s.do(req, out)

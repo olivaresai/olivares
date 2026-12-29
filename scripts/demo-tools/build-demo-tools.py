@@ -20,6 +20,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 # then OpenCode, Kimi Code, Codex, Grok Build, Qwen Code and Mistral Vibe. DeepSeek runs as OpenCode on its key.
 TOOLS = ("claude", "antigravity", "opencode", "kimi-code", "codex", "grok", "qwen-code", "mistral-vibe")
 PROGRAMS = {"kimi-code": "kimi", "qwen-code": "qwen", "mistral-vibe": "vibe-acp"}
+# The estate's MCP servers (demo-tool.py MCP_TOOLS), which the engine starts by name from its PATH.
+MCP_SERVERS = ("github-mcp-server", "postgres-mcp", "sentry-mcp")
 
 
 def build(out_dir):
@@ -28,9 +30,9 @@ def build(out_dir):
     with open(os.path.join(HERE, "conversations.json"), encoding="utf8") as fh:
         conversations = json.load(fh)
     os.makedirs(out_dir, exist_ok=True)
-    for tool in TOOLS:
+    for tool in TOOLS + MCP_SERVERS:
         header = "import sys\nsys.argv.insert(1, %r)\nEMBEDDED_CONVERSATIONS = %r\n" % (
-            tool, conversations)
+            tool, conversations if tool in TOOLS else {"sessions": []})
         # The shebang stays on line one; the header follows it.
         first, _, rest = source.partition("\n")
         path = os.path.join(out_dir, PROGRAMS.get(tool, tool))

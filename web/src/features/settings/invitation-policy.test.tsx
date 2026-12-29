@@ -71,7 +71,7 @@ it('offers Apply only for a whole number of days from 1 to 30', async () => {
   expect(apply).not.toHaveAttribute('aria-describedby')
 })
 
-it('sits in People › Administration after the console exposure, no longer in Sign-in settings (#4954 V5)', () => {
+it('sits in People › Administration after the console exposure, no longer in Sign-in settings', () => {
   const exposure = access.indexOf('<ConsoleExposure />')
   const policy = access.indexOf('<InvitationPolicy />')
   expect(exposure).toBeGreaterThan(-1)

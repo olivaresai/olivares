@@ -256,15 +256,22 @@ export function RunCreateDialog({
         }
       : undefined,
   )
-  const [workspaceRef, setWorkspaceRef] = useState<string>(
-    initialWorkspaceRef ?? NONE,
-  )
   const [runOn, setRunOn] = useState(initialRunOn ?? '')
-  const [worktree, setWorktree] = useState(worktreeAsked)
   // The files of a message, until the person starts from the folder as it is now instead.
   const [fromCheckpoint, setFromCheckpoint] = useState(initialFromCheckpoint)
+  // A machine takes no folder, worktree or page of this server: the session gets a new
+  // folder there. What was chosen here stays, for when this server is chosen again. The
+  // files of a message come only from its own folder, so that one stays locked.
+  const onMachine = !!runOn && !fromCheckpoint
+  const [folderHere, setWorkspaceRef] = useState<string>(
+    initialWorkspaceRef ?? NONE,
+  )
+  const workspaceRef = onMachine ? NONE : folderHere
+  const [worktreeHere, setWorktree] = useState(worktreeAsked)
+  const worktree = worktreeHere && !onMachine
   // The page of a GitHub issue or pull request to start from; it needs a folder.
-  const [sourceUrl, setSourceUrl] = useState('')
+  const [sourceUrlHere, setSourceUrl] = useState('')
+  const sourceUrl = onMachine ? '' : sourceUrlHere
   const sourceUrlId = useId()
   const [isolation, setIsolation] = useState<LaunchReadinessIsolation>(
     DEFAULT_READINESS_ISOLATION,
@@ -1322,6 +1329,14 @@ export function RunCreateDialog({
                     // The files of a message come only from its own folder.
                     disabled={!!fromCheckpoint}
                     onValueChange={(value) => {
+                      // Only an offered folder: Radix sends '' when the value moves to one
+                      // whose option is not mounted yet.
+                      if (
+                        onMachine ||
+                        (value !== NONE &&
+                          !workspaces.some((w) => w.workspace_ref === value))
+                      )
+                        return
                       setWorkspaceRef(value)
                       if (value === NONE) setSourceUrl('')
                       if (value === NONE && !initialWorktreeFrom)
@@ -1333,9 +1348,11 @@ export function RunCreateDialog({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NONE}>
-                        {t('create.workspaceNone')}
+                        {onMachine
+                          ? tStart('start.folderNew')
+                          : t('create.workspaceNone')}
                       </SelectItem>
-                      {workspaces.map((w) => (
+                      {(onMachine ? [] : workspaces).map((w) => (
                         <SelectItem
                           key={w.workspace_ref}
                           value={w.workspace_ref}
@@ -1351,7 +1368,9 @@ export function RunCreateDialog({
                   </Select>
                 </Field>
 
-                {(workspaceRef !== NONE || worktree || initialWorktreeFrom) && (
+                {(workspaceRef !== NONE ||
+                  worktree ||
+                  (initialWorktreeFrom && !onMachine)) && (
                   <div className="flex items-start gap-3">
                     <Checkbox
                       id="create-worktree"

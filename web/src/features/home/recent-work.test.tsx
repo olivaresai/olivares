@@ -5,7 +5,13 @@
 // THE FRONT DOOR tells what happened, and never more than it was told.
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AUTH, fireEvent, renderIntel, screen } from '@/test/intel'
+import {
+  DEFAULT_AUTH,
+  fireEvent,
+  renderIntel,
+  screen,
+  within,
+} from '@/test/intel'
 import { expectNoRawI18nKeys } from '@/test/i18n-keys'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
 import type { RunDTO } from '@/lib/api/sessions/types'
@@ -404,35 +410,14 @@ describe('RecentWork — names, not ids', () => {
 })
 
 describe('RecentWork — the list starts the work', () => {
-  it('on Now, where it follows "Needs you", it shows its title', () => {
-    renderIntel(
-      <RecentWork titled sessions={asSessions([row()])} state="ready" />,
-    )
-    const heading = screen.getByRole('heading', { name: 'Recent work' })
-    expect(heading).not.toHaveClass('sr-only')
-    // Still a section title, not a card: the first row stays the list's first child.
+  it('shows its title and the way to every session, and starts at its first row', () => {
+    renderIntel(<RecentWork sessions={asSessions([row()])} state="ready" />)
+    const region = screen.getByRole('region', { name: 'Recent work' })
+    expect(within(region).getByRole('heading')).not.toHaveClass('sr-only')
     const list = screen.getByTestId('home-recent-rows')
     expect(list.firstElementChild).toBe(
       screen.getByTestId('home-recent-row').closest('li'),
     )
-  })
-
-  it('does not put a Recent work card above the first row', () => {
-    // Header 48 + title 24 + composer 64 = 136. A titled card (title, description,
-    // "All sessions") above the first row was the rest of the 268 px measured there.
-    // What this guarantees is the DOM under that measurement: the first row is the
-    // list's first child, with no card heading between them.
-    renderIntel(
-      <RecentWork
-        sessions={asSessions([row({ summary: 'Filed PR #77' })])}
-        state="ready"
-      />,
-    )
-    const list = screen.getByTestId('home-recent-rows')
-    const firstRow = screen.getByTestId('home-recent-row')
-    expect(list.firstElementChild).toBe(firstRow.closest('li'))
-    const heading = screen.getByRole('heading', { name: 'Recent work' })
-    expect(heading).toHaveClass('sr-only')
     expect(screen.queryByText(/five most recent sessions/i)).toBeNull()
     expect(screen.getByTestId('home-recent-all')).toHaveAttribute(
       'href',

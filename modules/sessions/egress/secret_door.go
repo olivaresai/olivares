@@ -303,14 +303,8 @@ func (p *proxy) serveSecret(w http.ResponseWriter, r *http.Request, d destinatio
 		r.Header[s.header][s.index] = s.scheme + values[s.door]
 	}
 	// A part of an answer could hold a part of the value, which no form matches: the whole
-	// answer is asked for.
-	r.Header.Del("Range")
-	r.Header.Del("If-Range")
-	// The session's own Accept-Encoding goes too: the transport then asks for gzip itself and
-	// opens it, so the answer reaches the scrubber as text it reads. An answer the session asked
-	// for compressed (a client that sends Accept-Encoding by default) would otherwise arrive
-	// encoded and be refused as unreadable.
-	r.Header.Del("Accept-Encoding")
+	// answer is asked for, in an encoding the proxy opens, so it reaches the scrubber as text.
+	r = askReadable(r)
 	// The proxy checks the service's certificate against the authorities the server's
 	// operating system trusts. When it does not hold, no byte of the request was sent, and
 	// the answer says so instead of the transport's own words.
@@ -414,10 +408,10 @@ func (w *untrustedTLSWriter) Write(b []byte) (int, error) {
 // secretAnswerWriter hands the session the answer of a secret's address with the stand-in in
 // place of every form of the value the proxy put in the request (answerScrubber): in the
 // headers' values and in the body as it streams. It refuses, with 502 and none of the
-// answer, what it cannot hand on that way: a header whose name carries the value, and a body
-// in an encoding the proxy did not ask for (the transport asks for gzip and opens it), which
-// it cannot read for the value. When the server did not trust the service's certificate, it
-// puts one sentence in place of the transport's error.
+// answer, what it cannot hand on that way: a header whose name carries the value, and a body it
+// cannot read for the value: one in an encoding the proxy did not ask for, or in more than one
+// (askReadable asks for gzip and openAnswer opens it), and a range of bytes. When the server did
+// not trust the service's certificate, it puts one sentence in place of the transport's error.
 type secretAnswerWriter struct {
 	streamingWriter
 	scrub                *answerScrubber
@@ -450,9 +444,12 @@ func (w *secretAnswerWriter) WriteHeader(status int) {
 				answered[i] = string(w.scrub.replaceAll([]byte(v)))
 			}
 		}
-		if encoding := header.Get("Content-Encoding"); message == "" && encoding != "" && !strings.EqualFold(encoding, "identity") {
-			// The encoding's name is the service's text and is not repeated.
+		// The encoding's name and the range are the service's text and are not repeated.
+		if message == "" && len(encodings(header)) > 0 {
 			message = "session answer denied: the service's answer is encoded in a way the server did not ask for, so it cannot be read for the secret\n"
+		}
+		if message == "" && byteRange(status, header) {
+			message = "session answer denied: the service's answer is a range of bytes the server did not ask for, so it cannot be read for the secret\n"
 		}
 	}
 	if message == "" {

@@ -462,6 +462,17 @@ func (az *Authorizer) Allowed(ctx context.Context, p Principal, perm Permission,
 	return az.Authorize(ctx, Request{Principal: p, Permission: perm, Tenant: tenant, Resource: ResourceFor(perm)}).Allow
 }
 
+// StillAdmits asks req again for something that was admitted and goes on, with the rights req's principal
+// has now: the role, the scoped grants and the workspace it is confined to. It leaves out the policies that
+// only narrow a request, which an external service may answer. decided is false when the scoped grants
+// could not be evaluated, which says nothing about the rights.
+func (az *Authorizer) StillAdmits(ctx context.Context, req Request) (admits, decided bool) {
+	base := *az
+	base.eval = nil
+	d := base.authorize(ctx, req)
+	return d.Allow, !d.undecided
+}
+
 // ownerImplicitScopedGrant is the tenant owner's built-in scoped grant. It
 // replaces the need to publish a positive grant, never the scoped engine's
 // confinement/forbid checks or a credential's exact permission ceiling.

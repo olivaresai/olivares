@@ -5,6 +5,11 @@
 // THE NARRATIVE AS A CONVERSATION. Attach frames are mapped before they are
 // painted: the default view is operator, assistant, tool, system, result. The
 // raw line is one click away (inspect), never the row itself.
+//
+// AN AGENT'S CONVERSATION IS THE SAME ONE, from another stream (`agent`): the same rows, the
+// same way of following the end. What belongs to the session alone (its message box, what was
+// sent and queued, its task list, the sessions it delegated to, a fork) is not there; the
+// request the session waits on is, since it may be this agent's.
 import {
   Fragment,
   memo,
@@ -40,7 +45,12 @@ import { useTurnInterrupt } from '@/features/agentops/turn-interrupt'
 import { EditFromHere } from './edit-from-here'
 import { selectionMarkdown } from './selection-markdown'
 import type { FromCheckpoint } from '@/features/agentops/run-create-dialog'
-import type { AttachFrame, RunDTO, RunQueueDTO } from '@/lib/api/sessions/types'
+import type {
+  ActivityAgentDTO,
+  AttachFrame,
+  RunDTO,
+  RunQueueDTO,
+} from '@/lib/api/sessions/types'
 import { useOfflineGuard } from '@/components/ui/offline-actions'
 import { CopyButton } from '@/components/ui/copy-button'
 import { Button } from '@/components/ui/button'
@@ -93,6 +103,7 @@ import {
 } from './conversation-work'
 import { MarkdownText } from './markdown-text'
 import { samePlain } from './same-plain'
+import { useSwitchLines, withSwitchLines } from './session-switches'
 import {
   createConversationHrefResolver,
   FILE_LINK_PREFIX,
@@ -115,7 +126,7 @@ import {
 } from './trigger-message'
 import { MessageBar, MessageRail } from './message-navigator'
 import { useMessageNavigator } from './use-message-navigator'
-import { hostBoundaryBlocked, isLiveRun } from './provenance'
+import { hostBoundaryBlocked, isAsleepRun, isLiveRun } from './provenance'
 import {
   sentTurnAt,
   settleTurns,
@@ -125,6 +136,9 @@ import {
   type SentTurn,
 } from './sent-turns'
 import { useConversationTasks } from './use-conversation-tasks'
+import { AgentSilence } from './agent-silence'
+import { ReadsAgentContext } from './open-agent'
+import { useSubagentStream } from './subagent-stream'
 import { SelectionCite } from './selection-cite'
 import {
   addDraftCitation,
@@ -163,7 +177,7 @@ export function SessionConversation(
   const generation = useSessionStore((s) => s.credentialGeneration)
   return (
     <ConversationBody
-      key={`${props.run.run_ref}\n${tenant ?? ''}\n${generation}`}
+      key={`${props.run.run_ref}\n${props.agent?.agent_id ?? ''}\n${tenant ?? ''}\n${generation}`}
       {...props}
     />
   )
@@ -267,6 +281,8 @@ function ConversationBody({
   onModel,
   composerId,
   onFirstMessage,
+  lead,
+  agent,
 }: {
   run: RunDTO
   selectedId?: string | null
@@ -281,7 +297,12 @@ function ConversationBody({
   composerId?: string
   /** Told whether the session waits for its first message: the composer then asks for it. */
   onFirstMessage?: (runRef: string, asks: boolean) => void
+  /** False where another conversation on the page has the one orange button and the key. */
+  lead?: boolean
+  /** One agent of the session's tool, whose own conversation this is. */
+  agent?: ActivityAgentDTO
 }) {
+  const own = !agent
   const { t } = useTranslation('sessions')
   const modelName = useModelName(run.provider_profile_ref)
   const { t: tShared } = useTranslation('shared')
@@ -317,7 +338,7 @@ function ConversationBody({
   const tenant = useTenantStore((s) => s.activeTenant)
   const { activeTenant, principal, can } = useAuth()
   const draftKey = sessionDraftKey(activeTenant, principal, run.run_ref)
-  const canQuote = can('sessions:run:write')
+  const canQuote = own && can('sessions:run:write')
   // One function while the composer, the draft and the identity stay: the rows are memoized, and a new function on
   // every frame would paint them all again. Adds a compact inline citation chip to the composer.
   const cite = useMemo(
@@ -344,7 +365,10 @@ function ConversationBody({
   )
   const ownerKey = `${run.run_ref}\n${tenant ?? ''}\n${generation}`
   // The rows a person opened in this session, kept for the reload.
-  const openRows = openScope(tenant, run.run_ref)
+  const openRows = openScope(
+    tenant,
+    agent ? `${run.run_ref}/${agent.tool_use_id}` : run.run_ref,
+  )
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [autoscroll, setAutoscroll] = useState(true)
   const [unreadAnchor, setUnreadAnchor] = useState<{
@@ -405,9 +429,9 @@ function ConversationBody({
   }, [])
 
   const isRemote = run.transport === 'remote-control'
-  const { status, ended } = useRunAttach({
+  const attached = useRunAttach({
     runRef: run.run_ref,
-    enabled: !isRemote,
+    enabled: own && !isRemote,
     // The process, never the turn: idle and running come and go on one stream (attach.ts).
     sessionKey: [run.transport, run.started_at].join(':'),
     state: run.state,
@@ -420,6 +444,21 @@ function ConversationBody({
     tail: PAGE_FRAMES,
     onPage: setEarlier,
   })
+  const followed = useSubagentStream({
+    runRef: run.run_ref,
+    agentId: agent?.agent_id,
+    running: agent?.state === 'running',
+    onFrames,
+    // The agent's last word changes what the session says of it: read it now.
+    onEnd: useCallback(
+      () =>
+        void queryClient.invalidateQueries({
+          queryKey: agentOpsKeys.runActivity(tenant, runRef),
+        }),
+      [queryClient, tenant, runRef],
+    ),
+  })
+  const { status, ended } = own ? attached : followed
 
   // Protocol bookkeeping (handshakes, replies, lifecycle notifications) is no row: it read
   // "Protocol frames: N" between every turn and told nothing. Every frame stays one command
@@ -530,7 +569,8 @@ function ConversationBody({
     [forks, forkMessage, t],
   )
   // The first message the console sent, until the tool shows it itself.
-  const sent = useRunSentTurns(run.run_ref)
+  const runSent = useRunSentTurns(run.run_ref)
+  const sent = own ? runSent : undefined
   const { pending, echoed } = useMemo(
     () => (sent ? settleTurns(told, sent) : { pending: [], echoed: [] }),
     [told, sent],
@@ -606,7 +646,9 @@ function ConversationBody({
       heldRef.current = performance.now() + HOLD_MS
   }, [])
   // WHAT GROWS AFTER A FRAME is followed too: the request card that loads after the
-  // transcript. Only while the person follows the end.
+  // transcript. So is a view that gets shorter, when the terminal opens under it or the
+  // message box takes another line: its end went below the edge and nothing brought it back.
+  // Only while the person follows the end.
   const columnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scrollRef.current
@@ -626,6 +668,7 @@ function ConversationBody({
       topRef.current = el.scrollTop
     })
     follow.observe(column)
+    follow.observe(el)
     return () => follow.disconnect()
   }, [autoscroll, stopFollowing])
 
@@ -728,9 +771,9 @@ function ConversationBody({
   const newestSeq = frames.length ? frames[frames.length - 1]!.seq : undefined
   const said = useMemo(() => wordsShown(told), [told])
   useEffect(() => {
-    if (newestSeq !== undefined)
+    if (own && newestSeq !== undefined)
       useSentTurns.getState().see(runRef, newestSeq, said)
-  }, [runRef, newestSeq, said])
+  }, [own, runRef, newestSeq, said])
   const sentSeen = useRef({ runRef, sentCount })
   useEffect(() => {
     const seen = sentSeen.current
@@ -748,7 +791,7 @@ function ConversationBody({
   const messages = useMessageNavigator({
     runRef,
     // A legacy run names no driver: the engine answers for it, as it always did.
-    enabled: !run.provider_driver || readsNativeRecord(run),
+    enabled: own && (!run.provider_driver || readsNativeRecord(run)),
     items,
     scrollRef,
     onJump: stopFollowing,
@@ -759,17 +802,20 @@ function ConversationBody({
   // subagent's calls into its Agent row, and the calls of the last row, while they run,
   // are one live line with their clock.
   const tasks = useConversationTasks(run, tenant)
-  const authoritativeTodos = !tasks.isError && tasks.data?.transcript === 'read'
+  const authoritativeTodos =
+    own && !tasks.isError && tasks.data?.transcript === 'read'
   // A record this console does not read is a quiet row of the work it came with, never
   // dropped. A call the session waits on the person's approval for says so
   // where it is: the last call that has not answered.
   const awaitsApproval =
-    run.state === 'waiting_approval' || !!run.pending_approval_ref
+    own && (run.state === 'waiting_approval' || !!run.pending_approval_ref)
+  const switches = useSwitchLines(run, own)
   const parts = useMemo(() => {
     const shown = awaitsApproval ? withApprovalWait(items) : items
-    return threadParts(shown, authoritativeTodos)
-  }, [items, authoritativeTodos, awaitsApproval])
-  const delegated = useDelegatedChildren(run)
+    return threadParts(withSwitchLines(shown, switches), authoritativeTodos)
+  }, [items, authoritativeTodos, awaitsApproval, switches])
+  const children = useDelegatedChildren(run)
+  const delegated = own ? children : NO_DELEGATED
   const entries = useMemo(
     () => mergeDelegatedEntries(parts, delegated.all),
     [parts, delegated.all],
@@ -780,11 +826,8 @@ function ConversationBody({
       count: entries.length,
     }
   }, [entries])
-  const queuedCount = useCachedQueueCount(
-    queryClient,
-    activeTenant,
-    run.run_ref,
-  )
+  const queued = useCachedQueueCount(queryClient, activeTenant, run.run_ref)
+  const queuedCount = own ? queued : 0
   const unreadCount = useMemo(() => {
     if (autoscroll || unreadAnchor === null) return 0
     if (unreadAnchor.key !== null) {
@@ -825,7 +868,8 @@ function ConversationBody({
       ),
     )
   }, [])
-  const live = isLiveRun(run) && !ended
+  const atWork = (agent ? agent.state : run.state) === 'running'
+  const live = (agent ? atWork : isLiveRun(run)) && !ended
   const last = parts[parts.length - 1]
   const lastReplyId = parts.findLast(
     (part): part is Extract<Part, { kind: 'item' }> =>
@@ -860,6 +904,7 @@ function ConversationBody({
   // A card or a notice is answered from the thread while the session takes a message,
   // the person may write to it, and nothing they sent comes after it.
   const answerable = (item: ConversationItem) =>
+    own &&
     (run.state === 'running' || run.state === 'idle') &&
     !ended &&
     can('sessions:run:write') &&
@@ -874,6 +919,7 @@ function ConversationBody({
   // the session's own message box takes the keyboard once, unless the person has it
   // somewhere (a row of the list they move through keeps it).
   const firstMessage =
+    own &&
     items.length === 0 &&
     pending.length === 0 &&
     !hostBoundaryBlocked(run) &&
@@ -922,7 +968,7 @@ function ConversationBody({
   )
   const working =
     live &&
-    run.state === 'running' &&
+    atWork &&
     runningNow.length === 0 &&
     (asking || lastAsked > lastResult)
   const workingSince = asking ? undefined : items[lastAsked]?.at
@@ -931,7 +977,7 @@ function ConversationBody({
   // after it folds it.
   const workActive =
     live &&
-    run.state === 'running' &&
+    atWork &&
     last?.kind === 'work' &&
     (working ||
       runningNow.length > 0 ||
@@ -943,6 +989,7 @@ function ConversationBody({
     last?.kind === 'work' &&
     last.items.some((item) => item.kind === 'thought' && item.thinkingLive)
   const canInterrupt =
+    own &&
     pane !== null &&
     (runningNow.length > 0 || working) &&
     turn.allowed &&
@@ -1073,296 +1120,333 @@ function ConversationBody({
 
   return (
     <ConversationOpenScope.Provider value={openRows}>
-      <div
-        ref={rootRef}
-        // A container: the Messages toggle reads the conversation's width (message-navigator.tsx).
-        className="group/conv @container/conv relative flex min-h-0 flex-1 flex-col gap-2"
-        data-testid="session-conversation"
-      >
-        <SelectionCite root={scrollRef} onCiteStructured={cite} />
-        {dropped > 0 ? (
-          <p className="text-caption text-warning">
-            {t('conversation.lag', { count: dropped })}
-          </p>
-        ) : null}
-        <p
-          role="status"
-          className="sr-only"
-          data-testid="conversation-completion"
+      <ReadsAgentContext.Provider value={agent?.agent_id}>
+        <div
+          ref={rootRef}
+          // A container: the Messages toggle reads the conversation's width (message-navigator.tsx).
+          className="group/conv @container/conv relative flex min-h-0 flex-1 flex-col gap-2"
+          data-testid={own ? 'session-conversation' : 'agent-conversation'}
         >
-          {lastResult >= 0 && lastResult > lastAsked && !asking ? (
-            <span key={resultSeq ?? items[lastResult]?.id}>
-              {t('conversation.answered')}
-            </span>
+          <SelectionCite root={scrollRef} onCiteStructured={cite} />
+          {dropped > 0 ? (
+            <p className="text-caption text-warning">
+              {t('conversation.lag', { count: dropped })}
+            </p>
           ) : null}
-        </p>
-        <MessageBar nav={messages} />
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            tabIndex={0}
-            role="log"
-            // Scrolling remounts old rows; only turn completion is announced outside the log.
-            aria-live="off"
-            aria-label={t('conversation.log')}
-            // A virtual list keeps the view in place itself when a row above it changes size;
-            // the browser's scroll anchoring doing it too moved the view back and forth every
-            // frame at some positions. A short list keeps the browser's.
-            className={cn(
-              'relative min-h-0 flex-1 overflow-auto focus-ring',
-              virtual && '[overflow-anchor:none]',
-            )}
+          <p
+            role="status"
+            className="sr-only"
+            data-testid="conversation-completion"
           >
-            {/* ONE CENTERED COLUMN, 780 px, the composer's: the transcript is read, not scanned, and a line
-            longer than that is a line nobody follows. */}
-            {/* The rail of marks sits in the column's left padding: the column keeps its width. */}
+            {lastResult >= 0 && lastResult > lastAsked && !asking ? (
+              <span key={resultSeq ?? items[lastResult]?.id}>
+                {t('conversation.answered')}
+              </span>
+            ) : null}
+          </p>
+          <MessageBar nav={messages} />
+          <div className="relative flex min-h-0 flex-1 flex-col">
             <div
-              ref={columnRef}
-              // Every press in the column, its own and the keyboard's alike (both are clicks,
-              // and a summary's Enter is a key): nothing is acted on here.
-              onClickCapture={holdOpened}
-              onKeyDownCapture={holdOpened}
-              data-slot="conversation-column"
-              className="mx-auto w-full max-w-[780px] px-4 py-4"
+              ref={scrollRef}
+              onScroll={onScroll}
+              tabIndex={0}
+              role="log"
+              // Scrolling remounts old rows; only turn completion is announced outside the log.
+              aria-live="off"
+              aria-label={t('conversation.log')}
+              // A virtual list keeps the view in place itself when a row above it changes size;
+              // the browser's scroll anchoring doing it too moved the view back and forth every
+              // frame at some positions. While the end is followed the console holds it: the anchoring
+              // moved a view that the terminal was making shorter, and the move was taken for the
+              // person leaving the end. A short list that is being read keeps the browser's.
+              className={cn(
+                'relative min-h-0 flex-1 overflow-auto focus-ring',
+                (virtual || autoscroll) && '[overflow-anchor:none]',
+              )}
             >
-              {/* A LINK THAT DROPPED OR IS COMING UP SAYS SO, ONCE, QUIETLY, while the turns
+              {/* ONE CENTERED COLUMN, 780 px, the composer's: the transcript is read, not scanned, and a line
+            longer than that is a line nobody follows. */}
+              {/* The rail of marks sits in the column's left padding: the column keeps its width. */}
+              <div
+                ref={columnRef}
+                // Every press in the column, its own and the keyboard's alike (both are clicks,
+                // and a summary's Enter is a key): nothing is acted on here.
+                onClickCapture={holdOpened}
+                onKeyDownCapture={holdOpened}
+                data-slot="conversation-column"
+                className="mx-auto w-full max-w-[780px] px-4 py-4"
+              >
+                {/* A LINK THAT DROPPED OR IS COMING UP SAYS SO, ONCE, QUIETLY, while the turns
               already read stay on the page. Without it a stale transcript reads as a
               finished one. */}
-              {earlier ? (
-                <div className="mb-2 flex flex-col items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={paging === 'reading'}
-                    onClick={() => void showEarlier()}
+                {earlier ? (
+                  <div className="mb-2 flex flex-col items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={paging === 'reading'}
+                      onClick={() => void showEarlier()}
+                    >
+                      {t('conversation.earlier')}
+                    </Button>
+                    {paging === 'failed' ? (
+                      <p role="status" className="text-caption text-warning">
+                        {t('conversation.earlierFailed')}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {status === 'error' || status === 'connecting' ? (
+                  <p
+                    role="status"
+                    data-testid="conversation-link"
+                    className="mb-2 text-center text-overline font-normal text-text-3"
                   >
-                    {t('conversation.earlier')}
-                  </Button>
-                  {paging === 'failed' ? (
-                    <p role="status" className="text-caption text-warning">
-                      {t('conversation.earlierFailed')}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-              {status === 'error' || status === 'connecting' ? (
-                <p
-                  role="status"
-                  data-testid="conversation-link"
-                  className="mb-2 text-center text-overline font-normal text-text-3"
-                >
-                  {tShared(`live.${status}`)}
-                </p>
-              ) : null}
-              {historyWaiting ? (
-                <p
-                  role="status"
-                  data-testid="history-waiting"
-                  className="mb-2 text-center text-overline font-normal text-text-3"
-                >
-                  {t('conversation.historyWaiting')}
-                </p>
-              ) : null}
-              {items.length === 0 &&
-              pending.length === 0 &&
-              delegated.all.length === 0 &&
-              // A run that failed says why above; that it has no messages says nothing more.
-              run.state !== 'failed' &&
-              status !== 'error' &&
-              status !== 'connecting' &&
-              // The composer draws its field, and with it the words, only for a person who may write.
-              !(firstMessage && composerId && canQuote) ? (
-                <p className="py-2 text-caption text-muted-foreground">
-                  {status === 'open'
-                    ? t(
-                        !firstMessage
-                          ? 'conversation.waiting'
-                          : canQuote
-                            ? 'conversation.writeFirst'
-                            : 'conversation.empty',
-                      )
-                    : t('conversation.empty')}
-                </p>
-              ) : (
-                <ol ref={listRef} className="flex flex-col gap-1">
-                  {padTop > 0 ? (
-                    <li aria-hidden data-spacer="" style={{ height: padTop }} />
-                  ) : null}
-                  {shown.map((index) => {
-                    const entry = entries[index]!
-                    if (entry.kind === 'delegated') {
-                      return (
-                        <DelegatedChildCard
-                          key={`delegated-${entry.child.run_ref}`}
-                          child={entry.child}
+                    {tShared(`live.${status}`)}
+                  </p>
+                ) : null}
+                {historyWaiting ? (
+                  <p
+                    role="status"
+                    data-testid="history-waiting"
+                    className="mb-2 text-center text-overline font-normal text-text-3"
+                  >
+                    {t('conversation.historyWaiting')}
+                  </p>
+                ) : null}
+                {agent && items.length === 0 ? (
+                  // On its way the line above says so; nothing is said of a conversation the
+                  // engine is about to send.
+                  followed.absent ||
+                  ended ||
+                  (status === 'open' && agent.awaiting_transcript) ? (
+                    <AgentSilence
+                      run={run}
+                      why={followed.absent ?? (ended ? 'empty' : 'waiting')}
+                      onRetry={followed.retry}
+                    />
+                  ) : null
+                ) : items.length === 0 &&
+                  pending.length === 0 &&
+                  delegated.all.length === 0 &&
+                  // A run that failed says why above; that it has no messages says nothing more.
+                  run.state !== 'failed' &&
+                  status !== 'error' &&
+                  status !== 'connecting' &&
+                  // The composer draws its field, and with it the words, only for a person who may write.
+                  !(firstMessage && composerId && canQuote) ? (
+                  <p className="py-2 text-caption text-muted-foreground">
+                    {status === 'open'
+                      ? t(
+                          !firstMessage
+                            ? 'conversation.waiting'
+                            : canQuote
+                              ? 'conversation.writeFirst'
+                              : 'conversation.empty',
+                        )
+                      : t('conversation.empty')}
+                  </p>
+                ) : (
+                  <ol ref={listRef} className="flex flex-col gap-1">
+                    {padTop > 0 ? (
+                      <li
+                        aria-hidden
+                        data-spacer=""
+                        style={{ height: padTop }}
+                      />
+                    ) : null}
+                    {shown.map((index) => {
+                      const entry = entries[index]!
+                      if (entry.kind === 'delegated') {
+                        return (
+                          <DelegatedChildCard
+                            key={`delegated-${entry.child.run_ref}`}
+                            child={entry.child}
+                          />
+                        )
+                      }
+                      return entry.kind === 'card' ? (
+                        <ConversationCard
+                          key={entry.item.id}
+                          card={entry.item.toolCard!}
+                          run={run}
+                          answerable={answerable(entry.item)}
+                        />
+                      ) : entry.kind === 'turn' ? (
+                        <TurnRow
+                          key={entry.item.id}
+                          item={entry.item}
+                          timed={entry.timed}
+                          onInspect={onInspect}
+                          onFork={
+                            canQuote && can('sessions:output:read')
+                              ? fork
+                              : undefined
+                          }
+                          modelName={modelName}
+                          tellsCost
+                        />
+                      ) : entry.kind === 'work' ? (
+                        <WorkRow
+                          key={`work-${entry.items[0]!.id}`}
+                          items={entry.items}
+                          nested={entry.nested}
+                          turn={entry.turn}
+                          runRef={run.run_ref}
+                          driver={run.provider_driver}
+                          selectedId={selectedId}
+                          onInspect={onInspect}
+                          live={live}
+                          active={entry === last && workActive}
+                          running={entry === last ? runningNow : NONE_RUNNING}
+                          canInterrupt={canInterrupt}
+                        />
+                      ) : (
+                        <ConversationRow
+                          modelName={modelName}
+                          key={entry.item.id}
+                          item={entry.item}
+                          turn={entry.turn}
+                          runRef={run.run_ref}
+                          continueRun={
+                            entry.item.continueWith && answerable(entry.item)
+                              ? run
+                              : undefined
+                          }
+                          onContinued={toMessageBox}
+                          selected={selectedId === entry.item.id}
+                          onInspect={onInspect}
+                          onFork={
+                            canQuote && can('sessions:output:read')
+                              ? fork
+                              : undefined
+                          }
+                          forkEnd={
+                            entry.item.kind === 'assistant'
+                              ? assistantForkEnds.get(entry.item.id)
+                              : undefined
+                          }
+                          onQuote={cite}
+                          onEdit={edit}
+                          lastReply={entry.item.id === lastReplyId}
+                          streaming={entry.item.id === streamingReplyId}
+                          serverNetwork={run.reaches?.network === 'server'}
+                          resolveHref={conversationResolveHref}
+                          renderLink={renderConversationLink}
+                          renderText={renderConversationText}
                         />
                       )
-                    }
-                    return entry.kind === 'card' ? (
-                      <ConversationCard
-                        key={entry.item.id}
-                        card={entry.item.toolCard!}
-                        run={run}
-                        answerable={answerable(entry.item)}
+                    })}
+                    {padBottom > 0 ? (
+                      <li
+                        aria-hidden
+                        data-spacer=""
+                        style={{ height: padBottom }}
                       />
-                    ) : entry.kind === 'turn' ? (
-                      <TurnRow
-                        key={entry.item.id}
-                        item={entry.item}
-                        timed={entry.timed}
-                        onInspect={onInspect}
-                        onFork={
-                          canQuote && can('sessions:output:read')
-                            ? fork
-                            : undefined
+                    ) : null}
+                    {pending.map((turn, i) => (
+                      <SentTurnRow
+                        key={`sent-${i}`}
+                        turn={turn}
+                        ended={
+                          !isLiveRun(run) &&
+                          run.state !== 'waiting_approval' &&
+                          !isAsleepRun(run)
                         }
-                        modelName={modelName}
-                        tellsCost
                       />
-                    ) : entry.kind === 'work' ? (
-                      <WorkRow
-                        key={`work-${entry.items[0]!.id}`}
-                        items={entry.items}
-                        nested={entry.nested}
-                        turn={entry.turn}
-                        runRef={run.run_ref}
-                        driver={run.provider_driver}
-                        selectedId={selectedId}
-                        onInspect={onInspect}
-                        live={live}
-                        active={entry === last && workActive}
-                        running={entry === last ? runningNow : NONE_RUNNING}
-                        canInterrupt={canInterrupt}
-                      />
-                    ) : (
-                      <ConversationRow
-                        modelName={modelName}
-                        key={entry.item.id}
-                        item={entry.item}
-                        turn={entry.turn}
-                        runRef={run.run_ref}
-                        continueRun={
-                          entry.item.continueWith && answerable(entry.item)
-                            ? run
-                            : undefined
-                        }
-                        onContinued={toMessageBox}
-                        selected={selectedId === entry.item.id}
-                        onInspect={onInspect}
-                        onFork={
-                          canQuote && can('sessions:output:read')
-                            ? fork
-                            : undefined
-                        }
-                        forkEnd={
-                          entry.item.kind === 'assistant'
-                            ? assistantForkEnds.get(entry.item.id)
-                            : undefined
-                        }
-                        onQuote={cite}
-                        onEdit={edit}
-                        lastReply={entry.item.id === lastReplyId}
-                        streaming={entry.item.id === streamingReplyId}
-                        serverNetwork={run.reaches?.network === 'server'}
-                        resolveHref={conversationResolveHref}
-                        renderLink={renderConversationLink}
-                        renderText={renderConversationText}
-                      />
-                    )
-                  })}
-                  {padBottom > 0 ? (
-                    <li
-                      aria-hidden
-                      data-spacer=""
-                      style={{ height: padBottom }}
-                    />
-                  ) : null}
-                  {pending.map((turn, i) => (
-                    <SentTurnRow
-                      key={`sent-${i}`}
-                      turn={turn}
-                      ended={
-                        !isLiveRun(run) && run.state !== 'waiting_approval'
-                      }
-                    />
-                  ))}
-                </ol>
-              )}
-              {working && !thinkingNow ? (
-                <WorkingLine since={workingSince} canInterrupt={canInterrupt} />
-              ) : null}
-              <WaitingOnSubagentsBar childrenRuns={delegated.active} />
-              {/* While the turn runs, its current task list is one click away. */}
-              {working || runningNow.length > 0 ? (
-                <TurnTasks items={items.slice(lastAsked + 1)} />
-              ) : null}
-              <ConversationTaskList key={ownerKey} run={run} query={tasks} />
-              {/* The request the session waits on, after what led to it, answered here. */}
-              <ConversationApproval run={run} />
+                    ))}
+                  </ol>
+                )}
+                {working && !thinkingNow ? (
+                  <WorkingLine
+                    since={workingSince}
+                    canInterrupt={canInterrupt}
+                  />
+                ) : null}
+                <WaitingOnSubagentsBar childrenRuns={delegated.active} />
+                {/* While the turn runs, its current task list is one click away. */}
+                {working || runningNow.length > 0 ? (
+                  <TurnTasks items={items.slice(lastAsked + 1)} />
+                ) : null}
+                {own ? (
+                  <ConversationTaskList
+                    key={ownerKey}
+                    run={run}
+                    query={tasks}
+                  />
+                ) : null}
+                {/* The request the session waits on, after what led to it, answered here. */}
+                <ConversationApproval run={run} lead={lead} />
+              </div>
             </div>
+            {showJumpPill ? (
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                data-testid="jump-to-latest"
+                className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-caption text-text-2 shadow-sm outline-none hover:text-text focus-ring"
+              >
+                <ArrowDown aria-hidden className="size-3.5 shrink-0" />
+                <span>{t('conversation.jumpToLatest')}</span>
+                {queuedCount > 0 ? (
+                  <>
+                    <span aria-hidden className="text-text-3">
+                      ·
+                    </span>
+                    <span
+                      data-testid="scroll-pill-queued"
+                      className="font-medium text-info tabular-nums"
+                    >
+                      {t('conversation.queuedCount', { count: queuedCount })}
+                    </span>
+                  </>
+                ) : null}
+                {unreadCount > 0 ? (
+                  <>
+                    <span aria-hidden className="text-text-3">
+                      ·
+                    </span>
+                    <span
+                      data-testid="scroll-pill-new"
+                      className="font-medium text-text tabular-nums"
+                    >
+                      {t('conversation.newMessages', { count: unreadCount })}
+                    </span>
+                  </>
+                ) : null}
+              </button>
+            ) : null}
+            <MessageRail nav={messages} />
           </div>
-          {showJumpPill ? (
-            <button
-              type="button"
-              onClick={jumpToLatest}
-              data-testid="jump-to-latest"
-              className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-caption text-text-2 shadow-sm outline-none hover:text-text focus-ring"
-            >
-              <ArrowDown aria-hidden className="size-3.5 shrink-0" />
-              <span>{t('conversation.jumpToLatest')}</span>
-              {queuedCount > 0 ? (
-                <>
-                  <span aria-hidden className="text-text-3">
-                    ·
-                  </span>
-                  <span
-                    data-testid="scroll-pill-queued"
-                    className="font-medium text-info tabular-nums"
-                  >
-                    {t('conversation.queuedCount', { count: queuedCount })}
-                  </span>
-                </>
-              ) : null}
-              {unreadCount > 0 ? (
-                <>
-                  <span aria-hidden className="text-text-3">
-                    ·
-                  </span>
-                  <span
-                    data-testid="scroll-pill-new"
-                    className="font-medium text-text tabular-nums"
-                  >
-                    {t('conversation.newMessages', { count: unreadCount })}
-                  </span>
-                </>
-              ) : null}
-            </button>
+          {ended && own ? (
+            <p className="text-center text-overline font-normal text-text-3">
+              {t('conversation.ended')}
+            </p>
           ) : null}
-          <MessageRail nav={messages} />
+          {editing ? (
+            <EditFromHere
+              key={editing.id}
+              run={run}
+              text={editing.text}
+              inputId={editing.inputId}
+              onContinue={(edited, from) => fork(editing.end, edited, from)}
+              onClose={() => setEditing(null)}
+            />
+          ) : null}
         </div>
-        {ended ? (
-          <p className="text-center text-overline font-normal text-text-3">
-            {t('conversation.ended')}
-          </p>
-        ) : null}
-        {editing ? (
-          <EditFromHere
-            key={editing.id}
-            run={run}
-            text={editing.text}
-            inputId={editing.inputId}
-            onContinue={(edited, from) => fork(editing.end, edited, from)}
-            onClose={() => setEditing(null)}
-          />
-        ) : null}
-      </div>
+      </ReadsAgentContext.Provider>
     </ConversationOpenScope.Provider>
   )
 }
 
 /** One value for every work row with no call running: the rows are memoized. */
 const NONE_RUNNING: readonly ConversationItem[] = []
+/** An agent delegates to no session: the ones its session delegated to are the session's. */
+const NO_DELEGATED: ReturnType<typeof useDelegatedChildren> = {
+  all: [],
+  active: [],
+  settled: [],
+}
 
 /** Protocol bookkeeping and the tool's own are no row of the thread. */
 const hasRow = (item: ConversationItem) =>
@@ -1583,7 +1667,7 @@ function ConversationRowView({
           data-testid="conversation-item"
           data-item-id={item.id}
           data-kind="operator"
-          className="ml-auto w-fit max-w-[80%] rounded-2xl bg-muted px-3.5 py-2.5 text-left text-body-l text-text [overflow-wrap:anywhere]"
+          className="ml-auto w-fit max-w-[80%] rounded-card bg-tile px-3.5 py-2.5 text-left text-body-l text-text [overflow-wrap:anywhere]"
         >
           <UserMessage text={item.text || item.summary} />
         </div>
@@ -1759,7 +1843,7 @@ function TriggerMessageRow({
           <div
             id={bodyId}
             data-testid="trigger-body"
-            className="mt-1 rounded-panel border border-line bg-muted px-4 py-2.5 text-left text-body-l text-text"
+            className="mt-1 rounded-card bg-tile px-3.5 py-2.5 text-left text-body-l text-text"
           >
             <UserMessage text={parsed.body || item.text || item.summary} />
           </div>
@@ -1870,7 +1954,7 @@ function SentTurnRow({ turn, ended }: { turn: SentTurn; ended: boolean }) {
       className="group/msg my-2 flex flex-col gap-1"
       data-testid="conversation-sent"
     >
-      <p className="ml-auto w-fit max-w-[80%] rounded-2xl bg-muted px-3.5 py-2.5 text-left text-body-l text-text [overflow-wrap:anywhere]">
+      <p className="ml-auto w-fit max-w-[80%] rounded-card bg-tile px-3.5 py-2.5 text-left text-body-l text-text [overflow-wrap:anywhere]">
         <UserMessage text={turn.text} />
       </p>
       {turn.refused !== undefined ? (

@@ -230,4 +230,4 @@ sudo olivares doctor
 
 ### アクティブなセッションを切断せずに TLS 証明書を再読み込みするにはどうすればよいですか？
 
-`olivares.service` には `ExecReload=/bin/kill -HUP $MAINPID` が定義されています。`--tls-cert` および `--tls-key` で参照するファイルを更新した後、`sudo systemctl reload olivares` を実行してください。`/etc/olivares/olivares.env` 内の環境変数（`OLIVARES_PUBLIC_URL`、`OLIVARES_LOGIN_TRUSTED_PROXIES`、`OLIVARES_LOG_LEVEL` など）の変更には `sudo systemctl restart olivares` による完全な再起動が必要です。
+`olivares.service` には `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'` が定義されています。`--tls-cert` および `--tls-key` で参照するファイルを更新した後、`sudo systemctl reload olivares` を実行してください。`/etc/olivares/olivares.env` 内の環境変数（`OLIVARES_PUBLIC_URL`、`OLIVARES_LOGIN_TRUSTED_PROXIES`、`OLIVARES_LOG_LEVEL` など）の変更には `sudo systemctl restart olivares` による完全な再起動が必要です。

@@ -128,7 +128,7 @@ describe('visible text is part of the accessible name (WCAG 2.5.3)', () => {
           live_ref: '01a0b0b2-e581-71b8-a163-5f73c7ed6aaa',
           attribution: 'legacy',
           cc_state: 'idle',
-          summary: 'Filed PR 7723',
+          summary: 'Filed PR 12',
           event_count: 3,
           tool_call_count: 2,
           first_event_at: '2026-09-17T18:47:59Z',
@@ -145,7 +145,7 @@ describe('visible text is part of the accessible name (WCAG 2.5.3)', () => {
       <RecentWork sessions={sessions} state="ready" />,
     )
     expect(await screen.findByTestId('home-recent-row')).toHaveAccessibleName(
-      /Filed PR 7723/,
+      /Filed PR 12/,
     )
     expect(await mismatches(container)).toEqual([])
   })

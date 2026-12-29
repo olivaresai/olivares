@@ -251,5 +251,21 @@ func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request, mc M
 		s.writeError(w, r, err)
 		return
 	}
+	s.sayStillSuperadmin(w, r, id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// stillSuperadminHeader is on the answer to a removal from an organization, "true", when the
+// person removed still administers the server, and "unknown" when that could not be read. The
+// answer keeps its status and its body.
+const stillSuperadminHeader = "X-Olivares-Still-Superadmin"
+
+// sayStillSuperadmin adds it. The removal is done, so nothing here fails it.
+func (s *Server) sayStillSuperadmin(w http.ResponseWriter, r *http.Request, id model.ID) {
+	switch still, err := s.authr.StillAdministersServer(r.Context(), id); {
+	case err != nil:
+		w.Header().Set(stillSuperadminHeader, "unknown")
+	case still:
+		w.Header().Set(stillSuperadminHeader, "true")
+	}
 }

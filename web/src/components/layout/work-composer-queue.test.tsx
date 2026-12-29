@@ -6,6 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
+import { stubViewportWidth } from '@/test/viewport'
 import { clearSessionDrafts, sessionDraftKey } from '@/lib/session-drafts'
 import {
   addDraftCitation,
@@ -315,14 +316,21 @@ describe('the composer while the tool works', () => {
     expect(field()).toHaveValue('keep these words')
   })
 
-  it('says what Enter does in the field while a turn runs', async () => {
-    renderIntel(composer())
-    await waitFor(() =>
-      expect(field()).toHaveAttribute(
-        'placeholder',
-        expect.stringContaining('Ctrl+Enter'),
-      ),
-    )
+  // A phone has no line of keys under the field: its empty field says them.
+  it('says what Enter does in a phone’s empty field while a turn runs', async () => {
+    stubViewportWidth(390)
+    try {
+      renderIntel(composer())
+      await waitFor(() =>
+        expect(field()).toHaveAttribute(
+          'placeholder',
+          expect.stringContaining('Ctrl+Enter'),
+        ),
+      )
+      expect(screen.queryByTestId('composer-keys')).not.toBeInTheDocument()
+    } finally {
+      stubViewportWidth(1440)
+    }
   })
 
   it('queues a message together with attached images instead of bypassing the queue', async () => {
@@ -562,7 +570,9 @@ describe('the queue above the composer', () => {
     const user = userEvent.setup()
     renderIntel(composer())
     await screen.findByTestId('composer-queue')
-    await user.click(within(rows()[1]).getByRole('button', { name: 'Steer' }))
+    await user.click(
+      within(rows()[1]).getByRole('button', { name: 'Steer now' }),
+    )
     await waitFor(() =>
       expect(api.queueSteer).toHaveBeenCalledWith('run_live', 'b', {
         tenant: 'tnt-demo',
@@ -570,14 +580,14 @@ describe('the queue above the composer', () => {
     )
   })
 
-  it('offers no Steer where the tool takes no message into a running turn', async () => {
+  it('offers no Steer now where the tool takes no message into a running turn', async () => {
     api.queue.mockResolvedValue(
       queueOf({ can_steer: false, items: [item('a', 'run the tests')] }),
     )
     renderIntel(composer())
     await screen.findByTestId('composer-queue')
     expect(
-      screen.queryByRole('button', { name: 'Steer' }),
+      screen.queryByRole('button', { name: 'Steer now' }),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Send now' }),
@@ -742,7 +752,7 @@ describe('the queue above the composer', () => {
     )
   })
 
-  it('offers Send now, not Steer, while the queue waits on something else', async () => {
+  it('offers Send now, not Steer now, while the queue waits on something else', async () => {
     api.queue.mockResolvedValue(
       queueOf({ hold: 'limit', items: [item('a', 'run the tests')] }),
     )
@@ -753,8 +763,48 @@ describe('the queue above the composer', () => {
     )
     expect(screen.getByRole('button', { name: 'Send now' })).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Steer' }),
+      screen.queryByRole('button', { name: 'Steer now' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('says under the field which key waits for the turn and which one goes in now', async () => {
+    renderIntel(composer())
+    const field = screen.getByRole('textbox', { name: 'Session turn' })
+    await waitFor(() =>
+      expect(field).toHaveAccessibleDescription(
+        'Enter after this turn Ctrl+Enter now',
+      ),
+    )
+    // The keys take the field's second row, so the composer does not grow. Its placeholder
+    // keeps to the first one: wrapped, it would give the field that row back.
+    expect(field).toHaveAttribute('rows', '1')
+    expect(field).toHaveClass(
+      'min-h-11.5',
+      'text-body-l',
+      'text-ellipsis',
+      'placeholder:truncate',
+    )
+    // It stays while the person types, which a placeholder does not.
+    await userEvent.setup().type(field, 'and the linter')
+    expect(screen.getByTestId('composer-keys')).toBeVisible()
+  })
+
+  it('names one key where the tool takes no message into a running turn', async () => {
+    api.queue.mockResolvedValue(queueOf({ can_steer: false }))
+    renderIntel(composer())
+    expect(await screen.findByTestId('composer-keys')).toHaveTextContent(
+      /^Enter after this turn$/,
+    )
+  })
+
+  it('names no key while nothing runs', async () => {
+    api.queue.mockResolvedValue(queueOf({ hold: undefined }))
+    renderIntel(composer())
+    await waitFor(() => expect(api.queue).toHaveBeenCalled())
+    expect(screen.queryByTestId('composer-keys')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('textbox', { name: 'Session turn' }),
+    ).toHaveAttribute('rows', '2')
   })
 
   it('shows nothing when the queue is empty', async () => {

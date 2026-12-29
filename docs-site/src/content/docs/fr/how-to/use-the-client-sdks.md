@@ -20,7 +20,7 @@ Le serveur fournit quatre **SDK clients de première partie** pour son contrat R
 
 :::note[Statut de distribution]
 Les SDK vivent dans le dépôt du produit sous `clients/` et sont versionnés avec lui.
-Cette page n’affirme pas que les clients d’Olivares AI <!-- release -->1.0.6<!-- /release --> sont sur pkg.go.dev, Maven Central,
+Cette page n’affirme pas que les clients d’Olivares AI <!-- release -->1.0.7<!-- /release --> sont sur pkg.go.dev, Maven Central,
 PyPI ou npm. Consommez-les depuis le dépôt (chemin de module Go ci-dessus,
 `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`) sauf si vous avez vous-même vérifié un
@@ -118,6 +118,24 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 Les erreurs sont des instances `APIError` ; les signaux de dépréciation arrivent une fois par
 endpoint via `console.warn` ou votre callback `onDeprecation`.
+
+## Télécharger un fichier, comme une sauvegarde
+
+Utilisez la méthode qui renvoie les octets du fichier :
+
+| SDK | Méthode pour une sauvegarde |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+En Java et en TypeScript, la méthode du même nom sans `Bytes` renvoie le fichier sous
+forme de texte. Cela abîme une sauvegarde, une archive ou une image : n'enregistrez donc
+pas son résultat dans un fichier.
+
+Les clients Go, Java et Python renvoient au plus 64 Mio. Un fichier plus grand provoque
+une erreur ; téléchargez-le avec la console.
 
 ## Versionnage et régénération
 

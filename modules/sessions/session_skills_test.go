@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -260,6 +261,109 @@ func TestRuntimeSkillsAccountSymlinkEntryRemainsDiscoverable(t *testing.T) {
 	if got, err := os.Readlink(filepath.Join(home, ".claude", "skills", "research")); err != nil || got != original {
 		t.Fatalf("symlinked account skill missing from discovery: %q %v", got, err)
 	}
+}
+
+// A session on the server's own login has HOME in a folder the product made and its configuration
+// home in ~/.claude, where Claude Code keeps the person's skills. They reach the session's discovery
+// folder beside those of HOME, at the launch and at each refresh; an assigned skill keeps its name.
+// They are the server user's: a session has them no more once that login is closed to its organization.
+func TestRuntimeSkillsOfTheConfigurationHomeReachTheSession(t *testing.T) {
+	engineHome, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", engineHome)
+	config := filepath.Join(engineHome, ".claude")
+	write := func(dir, skill string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, skill), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, skill, "SKILL.md"), []byte("---\nname: "+skill+"\ndescription: d\n---\n"+dir+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, skill)
+	}
+	own := write(filepath.Join(config, "skills"), "release-notes")
+	write(filepath.Join(config, "skills"), "assigned")
+	write(filepath.Join(config, "skills"), "both")
+
+	runner := &fakeRunner{initSID: "configuration-home-skills"}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	m.UseProfileHomesRoot(t.TempDir())
+	m.UseToolLoginsRoot(t.TempDir())
+	login := &loginStub{installed: map[string]bool{providerDriverClaude: true}, signedIn: map[string]bool{providerDriverClaude: true}}
+	m.ToolLogin = login.status
+	m.ServerToolLogin = func(context.Context, model.TenantID, string) (string, string) { return config, "" }
+	var open atomic.Bool
+	open.Store(true)
+	m.ServerLoginOpen = func(context.Context, model.TenantID) bool { return open.Load() }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	resolved, err := m.ResolveProfile(ctx, tenant, providerDriverClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := resolved.Profile
+	if profile.ConfigHome != config || profile.UserHome == "" || profile.UserHome == engineHome {
+		t.Fatalf("homes = %q %q, want the server's own login on a HOME the product made", profile.ConfigHome, profile.UserHome)
+	}
+	ofHome := write(filepath.Join(profile.UserHome, ".claude", "skills"), "both")
+
+	const body = "---\nname: assigned\ndescription: d\n---\nthe assigned one\n"
+	source := &sessionSkillsFixture{
+		selection: skillset.Selection{Digest: "first", Members: []skillset.SelectedMember{{Name: "assigned", PackID: model.NewID().String(), RevisionID: model.NewID().String()}}},
+		files:     []skillset.DeliveryFile{{Path: "assigned/SKILL.md", Bytes: []byte(body), Mode: 0o444}},
+	}
+	if err := m.UseSessionSkills(source, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: profile.Ref, Actor: "user:u1", ActorKind: model.ActorUser}); err != nil {
+		t.Fatal(err)
+	}
+	spec := runner.lastSpec()
+	discovery := ""
+	for i, arg := range spec.Args {
+		if arg == "--plugin-dir" {
+			discovery = filepath.Join(spec.Args[i+1], "skills")
+		}
+	}
+	if discovery == "" {
+		t.Fatalf("Claude Code was given no discovery folder: %q", spec.Args)
+	}
+	if !slices.Contains(spec.Confinement.ReadWrite, config) {
+		t.Errorf("the session may not read %s: %v", config, spec.Confinement.ReadWrite)
+	}
+	check := func(when string) {
+		t.Helper()
+		got, err := os.Readlink(filepath.Join(discovery, "release-notes"))
+		if open.Load() && (err != nil || got != own) {
+			t.Errorf("%s: the skill of ~/.claude/skills leads to %q, %v; want %s", when, got, err, own)
+		}
+		if !open.Load() && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: a skill of the server's user reached a session it does not serve: %q, %v", when, got, err)
+		}
+		if got, err := os.Readlink(filepath.Join(discovery, "both")); err != nil || got != ofHome {
+			t.Errorf("%s: the skill that both homes have leads to %q, %v; want the one of HOME", when, got, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(discovery, "assigned", "SKILL.md")); err != nil || string(got) != body {
+			t.Errorf("%s: the assigned skill = %q, %v; want its own content", when, got, err)
+		}
+	}
+	refresh := func(digest string) {
+		t.Helper()
+		source.selection.Digest = digest
+		if err := m.RefreshSessionSkills(t.Context(), tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("at the launch")
+	refresh("second")
+	check("after a refresh")
+	open.Store(false)
+	refresh("third")
+	check("after the server login closed")
 }
 
 type droppedSkillAuditStore struct {
@@ -798,7 +902,7 @@ func TestDetectedSkillsRefuseLinkedPaths(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant}, skillset.ParseDetectedSkill)
+			got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 			if err != nil || len(got) != 0 {
 				t.Fatalf("linked %s exposed metadata: %+v, %v", location, got, err)
 			}

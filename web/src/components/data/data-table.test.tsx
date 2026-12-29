@@ -131,7 +131,7 @@ describe('DataTable — small (non-virtualized) path is unchanged', () => {
     expect(headers[0]).toHaveAttribute('aria-sort', 'none')
   })
 
-  it('draws the A2 table: a raised frame, a tinted 12/700 header, the sorted column in the primary ink', async () => {
+  it('draws the table: one line around it, a 12/500 header in the third ink with no strip, the sorted column in the primary ink', async () => {
     const user = userEvent.setup()
     const { container } = render(
       <DataTable
@@ -142,7 +142,7 @@ describe('DataTable — small (non-virtualized) path is unchanged', () => {
         onRowClick={() => {}}
       />,
     )
-    // The frame is a surface with the card shadow and no outline.
+    // The frame is a surface with the panel's one line and no border of its own.
     const frame = container.querySelector('[data-slot="data-table"] > div')!
     expect(frame).toHaveClass(
       'rounded-card',
@@ -153,12 +153,14 @@ describe('DataTable — small (non-virtualized) path is unchanged', () => {
     // The header is opaque, because it stays put over the rows that scroll under it.
     const header = screen.getAllByRole('columnheader')[0]!
     expect(header).toHaveClass(
-      'bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))]',
+      'bg-surface',
       'text-overline',
+      'font-medium',
+      'text-text-3',
       'aria-[sort=ascending]:text-text',
       'aria-[sort=descending]:text-text',
     )
-    expect(header).not.toHaveClass('bg-muted', 'font-medium')
+    expect(header).not.toHaveClass('bg-muted')
     // Sorting moves the column into the primary ink; the arrow takes it, not the orange.
     await user.click(within(header).getByRole('button', { name: 'Name' }))
     expect(header).toHaveAttribute('aria-sort', 'ascending')

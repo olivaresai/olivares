@@ -15,7 +15,15 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { usePreferencesStore } from '@/stores/preferences'
 import { fakeRouter } from '@/test/fake-router'
 import { openWorkingFold } from '@/test/open-working-fold'
@@ -231,6 +239,15 @@ async function rowFor(address: string, setupName: string) {
 }
 
 const card = () => screen.queryByTestId('rev-card')
+
+// Load the lazy chunks once before the first case: under load, their first load alone can take
+// longer than the 5 s that the case's first `findByRole` waits.
+beforeAll(async () => {
+  await Promise.all([
+    import('./work-surface'),
+    import('@/components/data/data-table'),
+  ])
+})
 
 // Finished sessions are hidden by default (V12, Show finished): these cases read rows of
 // every state, so they start with them shown.

@@ -38,6 +38,9 @@ MUST 将其视为不可信。本 source 产生的每一条边都是一个**已�
 }
 ```
 
+该源只在 Olivares AI 服务器每次启动时查询一次各服务器。要按间隔重复查询，请在该条目中加入
+`poll_seconds`。
+
 两种方式都可以指向服务器：
 
 | 键 | 含义 |
@@ -80,11 +83,11 @@ MUST 将其视为不可信。本 source 产生的每一条边都是一个**已�
 
 ## 你将在控制台中看到什么
 
-**MCP & skills** 是活动的能力目录 —— 服务器、它们的工具与已声明的提示、技能，
+**工具 > 扩展** 是活动的能力目录 —— 服务器、它们的工具与已声明的提示、技能，
 以及每一项如何接入 agent：
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="MCP & skills 视图：带有服务器、工具、连接关系与托管配置的活动能力目录。" />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="MCP & skills 视图：带有服务器、工具、连接关系与托管配置的活动能力目录。" />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Olivares AI Engineer 中的“扩展”：会话使用的 MCP 服务器，以及无需批准即可运行的工具和需要先询问的工具。" />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Olivares AI Engineer 中的“扩展”：会话使用的 MCP 服务器，以及无需批准即可运行的工具和需要先询问的工具。" />
 
 这些提示为**访问图（Access map）**（Olivares AI Engineer）贡献了*已声明*的能力面；漂移面板正是这样一处：
 一个被声明为只读、却被观测到在写入的工具，从此不再是提示问题，而成为一条发现项。

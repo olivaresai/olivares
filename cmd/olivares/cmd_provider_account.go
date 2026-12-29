@@ -389,6 +389,7 @@ func providerAccountFields(rec map[string]any) []termrender.Field {
 	if hosts := egressHostsLine(rec); hosts != "" {
 		fields = append(fields, termrender.Field{Key: "egress hosts", Value: hosts})
 	}
+	fields = append(fields, sessionDeviceFields(rec)...)
 	return fields
 }
 

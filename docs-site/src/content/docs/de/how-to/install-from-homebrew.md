@@ -7,13 +7,13 @@ draft: false
 ---
 
 :::caution[macOS führt CLI und Web-Client aus; Agentensitzungen laufen unter Linux oder Docker Desktop]
-macOS fehlen Linux-Kernel-Mechanismen zur Sitzungseingrenzung (`cgroup`, Speicher- und Prozessisolierung). Ein nativ auf macOS laufender Server lehnt den Start interaktiver Agentensitzungen mit **`HTTP 502`** ab; CLI, Web-Client und `--seed-demo` funktionieren weiterhin. Für echte Agentensitzungen auf einem Mac verwenden Sie [Docker Desktop](/how-to/docker-deployment/) oder einen [Linux-Server](/how-to/install-from-packages/).
+macOS fehlen Linux-Kernel-Mechanismen zur Sitzungseingrenzung (`cgroup`, Speicher- und Prozessisolierung). Ein nativ auf macOS laufender Server lehnt den Start interaktiver Agentensitzungen mit **`HTTP 502`** ab; CLI, Web-Client und `--seed-demo` funktionieren weiterhin. Für echte Agentensitzungen auf einem Mac verwenden Sie [Docker Desktop](/de/how-to/docker-deployment/) oder einen [Linux-Server](/de/how-to/install-from-packages/).
 :::
 
-Das Homebrew-Cask für Release <!-- release -->`1.0.6`<!-- /release --> ist der macOS-Pfad, den `INSTALL.md` für CLI und Client-UI empfiehlt. Es installiert die signierte `olivares`-Binärdatei und hebt die Gatekeeper-Quarantäne auf. Für Linux-Server verwenden Sie [Aus einem Paket installieren](/how-to/install-from-packages/) oder [Mit Docker bereitstellen](/how-to/docker-deployment/).
+Das Homebrew-Cask für Release <!-- release -->`1.0.7`<!-- /release --> ist der macOS-Pfad, den `INSTALL.md` für CLI und Client-UI empfiehlt. Es installiert die signierte `olivares`-Binärdatei und hebt die Gatekeeper-Quarantäne auf. Für Linux-Server verwenden Sie [Aus einem Paket installieren](/de/how-to/install-from-packages/) oder [Mit Docker bereitstellen](/de/how-to/docker-deployment/).
 
 :::note[Wie das Cask dem Release folgt]
-Der Release-Job aktualisiert `Casks/olivares.rb` im Homebrew-Tap über `.goreleaser.yaml` `homebrew_casks:` für Release <!-- release -->`1.0.6`<!-- /release --> mit vier Plattform-Archiven, deren SHA-256-Werte der signierten `checksums.txt` entsprechen. Prüfen Sie jedes Artefakt unter [Ein Release verifizieren](/how-to/verify-a-release/); den Oberflächen-Manifeststand zeigt <!-- release -->`docs/releases/1.0.6-install-surfaces.json`<!-- /release -->.
+Der Release-Job aktualisiert `Casks/olivares.rb` im Homebrew-Tap über `.goreleaser.yaml` `homebrew_casks:` für Release <!-- release -->`1.0.7`<!-- /release --> mit vier Plattform-Archiven, deren SHA-256-Werte der signierten `checksums.txt` entsprechen. Prüfen Sie jedes Artefakt unter [Ein Release verifizieren](/de/how-to/verify-a-release/); den Oberflächen-Manifeststand zeigt <!-- release -->`docs/releases/1.0.7-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Das Cask installieren
@@ -40,7 +40,7 @@ olivares quickstart
 
 Sichere Vorgaben: TLS an, Listener auf allen Schnittstellen, keine Standardanmeldedaten. Die Engine
 druckt die Konsolen-URL und das einmalige Setup-Token. Weiter mit
-[Ihre erste Stunde](/how-to/first-hour/).
+[Ihre erste Stunde](/de/how-to/first-hour/).
 
 Ein ephemeres synthetisches Estate (Loopback, Klartext) dient nur zum
 Ansehen:
@@ -51,10 +51,10 @@ olivares serve --seed-demo --insecure --listen 127.0.0.1:8443 --grpc-listen 127.
 ```
 
 `--seed-demo` ist keine Produkttour. Siehe
-[Ihre erste Stunde](/how-to/first-hour/).
+[Ihre erste Stunde](/de/how-to/first-hour/).
 
 ## Verwandt
 
-- [Olivares AI selbst hosten](/how-to/self-hosting/) — andere Installationsformen.
-- [Ein Release verifizieren](/how-to/verify-a-release/) — cosign, SBOM, Herkunft.
-- [Aus einem Paket installieren](/how-to/install-from-packages/) — Linux `.deb` / `.rpm` / `.apk`.
+- [Olivares AI selbst hosten](/de/how-to/self-hosting/) — andere Installationsformen.
+- [Ein Release verifizieren](/de/how-to/verify-a-release/) — cosign, SBOM, Herkunft.
+- [Aus einem Paket installieren](/de/how-to/install-from-packages/) — Linux `.deb` / `.rpm` / `.apk`.

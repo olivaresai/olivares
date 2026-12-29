@@ -116,9 +116,9 @@ type Dependencies struct {
 	// profile's binary path, when it is chosen and when it would be used.
 	detectedPrograms func(ctx context.Context, driver string) ([]string, error)
 	probeProgram     func(ctx context.Context, driver, path string) (ProbedProgram, error)
-	// ToolCompatibility answers, for a tool, the installer inventory's compatibility state and
-	// sentence of the release a new session of it runs, and that release's version
-	// (WithToolCompatibility). Nil reports none.
+	// ToolCompatibility answers, for a tool, the compatibility state and sentence of the
+	// release a new session of it runs, and that release's version (WithToolCompatibility).
+	// Nil reports none.
 	ToolCompatibility func(ctx context.Context, driver string) (state, note, version string)
 	ApprovalGate      ProviderApprovalGate
 	// PushSender tells a person's browsers, tab closed, that a session needs them or has

@@ -3,18 +3,21 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Providers: the API keys sessions run with, and the governed references to keys held at
-// the provider beside them. One page per concept: the tools and their profiles are AI
-// tools. Its route reads under the key tier.
+// the provider beside them; in a tab of their own, the keys that are the person's. One page
+// per concept: the tools and their profiles are AI tools. Its route reads under the key tier.
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuth } from '@/lib/auth/context'
+import { useTabParam } from '@/lib/hooks/use-tab-param'
 import { providerKeys, providersApi } from './api'
 import { useProviderBoundary } from './auth-boundary'
 import { ProviderKeyReferences } from './key-references'
+import { MyVendorKeys, useKeepsOwnKeys } from './my-vendor-keys'
 import { ApiKeys } from './providers-view'
 import { SignInElsewhere } from './sign-in-elsewhere'
 
@@ -40,13 +43,22 @@ function Providers({ epoch }: { epoch: number }) {
   const empty = list.isSuccess && list.data.items.length === 0
   // Their tier is the models module's own: off, they are not offered.
   const keyReferences = can('models:keys:read')
+  const keepsOwnKeys = useKeepsOwnKeys()
+  const [tab, setTab] = useTabParam(keepsOwnKeys ? ['keys', 'mine'] : ['keys'])
+  const keys = (
+    <div className="flex min-w-0 flex-col gap-6">
+      <ApiKeys adding={adding} onAddingChange={setAdding} />
+      {keyReferences ? <ProviderKeyReferences /> : null}
+    </div>
+  )
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title={t('title')}
         description={<SignInElsewhere />}
         primaryAction={
-          canAdd ? (
+          // Its form is the list's: beside the person's own keys each vendor has its own.
+          canAdd && tab === 'keys' ? (
             <Button
               variant={empty ? 'secondary' : 'primary'}
               onClick={() => setAdding(true)}
@@ -57,8 +69,20 @@ function Providers({ epoch }: { epoch: number }) {
           ) : undefined
         }
       />
-      <ApiKeys adding={adding} onAddingChange={setAdding} />
-      {keyReferences ? <ProviderKeyReferences /> : null}
+      {keepsOwnKeys ? (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList aria-label={t('title')}>
+            <TabsTrigger value="keys">{t('section.title')}</TabsTrigger>
+            <TabsTrigger value="mine">{t('mine.title')}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="keys">{keys}</TabsContent>
+          <TabsContent value="mine">
+            <MyVendorKeys />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        keys
+      )}
     </div>
   )
 }

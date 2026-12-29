@@ -53,7 +53,7 @@ func (m *floorModule) APIRoutes(reg api.RouteRegistrar) {
 			CoreKind:      api.CoreKindSession, IDParam: "id", ConcealDeniedAsNotFound: true,
 		}, m.handle)
 	}
-	// And the pair itself, which only this test can mount.
+	// And the pair itself on a core row, which only this test can mount.
 	api.HandleEntityUnderFloorForTest(reg, "GET", "/both/{id}", floorWrite, asking, auth.AAL1, m.handle)
 }
 
@@ -137,12 +137,12 @@ func TestStepUpRefusalAtTheDoorIsKeptAfterAnAbandonedDisclosureQuestion(t *testi
 	}
 }
 
-// The route fact the review names. No door of the registrar mounts a route that asks a
-// disclosure question under an assurance floor: the entity door hands handle no metadata,
-// and the governed door hands it an entity reference without a denied-read permission.
-// The order is safe if a route ever does (the test above), and this test is how that
-// route is noticed: it fails when a door starts to hand over the pair, and when the
-// registrar gains a door this list does not name.
+// The route fact the review names. One door of the registrar mounts a route that asks a
+// disclosure question under an assurance floor: HandleSealedEntity, which takes a seal and an
+// entity reference. No other does: the entity door hands handle no metadata, and the governed
+// doors of a core row and of the collection hand it no denied-read permission. The order is
+// safe where a route asks both (the test above). This test fails when another door starts to
+// hand over the pair, and when the registrar gains a door this list does not name.
 func TestNoDoorMountsADisclosureQuestionUnderAnAssuranceFloor(t *testing.T) {
 	h := newHarnessOpts(t, func(o *api.Options) {
 		o.CoreEntityResolver = new(lineageRead)
@@ -159,7 +159,7 @@ func TestNoDoorMountsADisclosureQuestionUnderAnAssuranceFloor(t *testing.T) {
 	// hands to handle (an entity reference, metadata, or both) before it is named.
 	want := []string{
 		"Handle", "HandleEntity", "HandleEntityNoStore", "HandleMember", "HandleMemberCollectionRead",
-		"HandleNoStore", "HandlePolicy", "HandleSealed", "HandleSystem", "HandleSystemPoll", "WithCollectionScope",
+		"HandleNoStore", "HandlePolicy", "HandleSealed", "HandleSealedEntity", "HandleSystem", "HandleSystemPoll", "WithCollectionScope",
 	}
 	if got := api.RegistrarDoorsForTest(); !slices.Equal(got, want) {
 		t.Errorf("the registrar's doors = %v, want %v", got, want)

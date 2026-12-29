@@ -72,6 +72,15 @@ func serveCore(t *testing.T, addr string, core *recordingCore) (*grpc.Server, st
 	return gs, lis.Addr().String()
 }
 
+func listenLocal(t *testing.T) net.Listener {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lis
+}
+
 func ingestSinkTo(t *testing.T, addr string) *IngestSink {
 	t.Helper()
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))

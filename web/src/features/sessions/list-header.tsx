@@ -4,10 +4,11 @@
 //
 // THE HEAD OF THE SESSIONS LIST, AND THE HEAD OF EVERY OTHER VIEW OF THIS PAGE.
 //
-// The list header is one 48 px row: the page's name, how many sessions there are, a `⋯` that
-// holds the three other views of this page (the table, the workspaces and the provider
-// profiles), and New session, the same action as the empty list's and the bar's one filled
-// button: the screen's verb is never its smallest control. The views were a strip of tabs on
+// The page's name, how many sessions there are, a `⋯` that holds the three other views of
+// this page (the table, the workspaces and the provider profiles) and New session are in the
+// shell's one bar. New session is the same button as the empty list's: the screen's verb is
+// never its smallest control. List and Cockpit are two tabs of that bar, so nothing here
+// switches between them. The views were a strip of tabs on
 // the title line; they are still the same views, reached through the same `tab` state, one
 // step further from the work they are not.
 // The name itself opens the other pages of the Sessions place (Work, Channels, Voice,
@@ -16,13 +17,13 @@
 // ⛔ THE LIST IS LIVE, AND SAYS NOTHING WHEN IT IS. There is no Refresh and no "Live"
 //    chip: a chip that says Live next to a button that says Refresh disagree with each
 //    other. A failed stream is the one thing worth a line, and it is a quiet one.
-import { ArrowLeft, MoreHorizontal, Plus } from 'lucide-react'
+import { ArrowLeft, ChevronDown, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ShellHeaderContent } from '@/components/ui/page-actions'
 import { Button } from '@/components/ui/button'
+import { NewSessionButton } from '@/features/first-hour/new-session-button'
 import type { PageLink } from '@/features/navigation/places'
-import { SessionsViewSwitch } from './sessions-view-switch'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,7 +45,7 @@ function SessionsCount({ count, label }: { count: number; label: string }) {
         data-testid="sessions-summary"
         title={label}
         aria-hidden="true"
-        className="text-caption tabular-nums text-text-3"
+        className="text-caption font-medium tabular-nums text-text-3"
       >
         {count}
       </span>
@@ -63,9 +64,9 @@ export function SessionsListHeader({
   onImport,
   views,
   onView,
-  onCockpit,
   streamFailed,
   focusMenu = false,
+  threadOpen = false,
 }: {
   /**
    * The pages of the Sessions place this person may open (placePages). The work surface
@@ -82,9 +83,6 @@ export function SessionsListHeader({
   /** The views of this page this person may open. */
   views: readonly SessionsView[]
   onView: (view: SessionsView) => void
-  /** Opens the cockpit, where the edition holds it: the header then draws the List /
-   * Cockpit switch. Absent, no switch. */
-  onCockpit?: () => void
   /** The live stream failed: one quiet line under the header. */
   streamFailed: boolean
   /**
@@ -92,13 +90,49 @@ export function SessionsListHeader({
    * another view of this page lands where they left.
    */
   focusMenu?: boolean
+  /** The bar is the header of an open session (`useThreadInBar`): the views open from a
+   * chevron beside the page's name, and New session is its icon. */
+  threadOpen?: boolean
 }) {
   const { t } = useTranslation(['sessions', 'shared'])
   const phone = useIsPhone()
+  const small = phone || threadOpen
   const menuRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (focusMenu) menuRef.current?.focus()
   }, [focusMenu])
+  const menu =
+    views.length > 0 || onImport ? (
+      <DropdownMenu>
+        <IconTip label={t('sessions:list.more')}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={menuRef}
+              variant="ghost"
+              size="icon"
+              aria-label={t('sessions:list.more')}
+              data-testid="sessions-list-menu"
+            >
+              {threadOpen ? <ChevronDown /> : <MoreHorizontal />}
+            </Button>
+          </DropdownMenuTrigger>
+        </IconTip>
+        <DropdownMenuContent align={threadOpen ? 'start' : 'end'}>
+          {onImport ? (
+            <DropdownMenuItem onSelect={onImport}>
+              {t('sessions:import.title')}
+            </DropdownMenuItem>
+          ) : null}
+          {views.map((view) => (
+            <DropdownMenuItem key={view} onSelect={() => onView(view)}>
+              {view === 'table'
+                ? t('sessions:list.showTable')
+                : t(`sessions:tabs.${view}`)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null
   return (
     <div data-slot="list-header" className="shrink-0">
       <div className="flex items-center gap-2 px-3 has-[h1]:h-12">
@@ -113,63 +147,17 @@ export function SessionsListHeader({
             {t('sessions:title')}
           </h1>
           <SessionsCount count={count} label={countLabel} />
+          {threadOpen ? menu : null}
         </ShellHeaderContent>
         <ShellHeaderContent part="actions">
           <span className="ml-auto flex items-center gap-0.5">
-            {/* On a phone the bar's second line already lists the cockpit beside Sessions. */}
-            {onCockpit && !phone ? (
-              <SessionsViewSwitch
-                value="list"
-                onChange={onCockpit}
-                className="me-1"
-              />
+            {threadOpen ? null : menu}
+            {/* THE SCREEN'S VERB, LAST AND IN WORDS, from 761 px up. On a phone, and beside an
+                open session's own actions, it stays the icon with its name. */}
+            {onNew && !small ? (
+              <NewSessionButton data-testid="sessions-new" onClick={onNew} />
             ) : null}
-            {views.length > 0 || onImport ? (
-              <DropdownMenu>
-                <IconTip label={t('sessions:list.more')}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      ref={menuRef}
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('sessions:list.more')}
-                      data-testid="sessions-list-menu"
-                    >
-                      <MoreHorizontal />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </IconTip>
-                <DropdownMenuContent align="end">
-                  {onImport ? (
-                    <DropdownMenuItem onSelect={onImport}>
-                      {t('sessions:import.title')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  {views.map((view) => (
-                    <DropdownMenuItem key={view} onSelect={() => onView(view)}>
-                      {view === 'table'
-                        ? t('sessions:list.showTable')
-                        : t(`sessions:tabs.${view}`)}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-            {/* THE SCREEN'S VERB, LAST AND IN WORDS: the bar's one filled control from 761 px
-                up. On a phone it stays the icon with its name, beside the phone bar's own `+`. */}
-            {onNew && !phone ? (
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="sessions-new"
-                onClick={onNew}
-                className="ms-1"
-              >
-                <Plus aria-hidden />
-                {t('sessions:launch')}
-              </Button>
-            ) : null}
-            {onNew && phone ? (
+            {onNew && small ? (
               <IconTip label={t('sessions:launch')}>
                 <Button
                   variant="ghost"

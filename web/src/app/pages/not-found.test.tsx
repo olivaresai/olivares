@@ -109,7 +109,7 @@ describe('a bookmarked page this edition does not include', () => {
     // The empty state is plain content with its own handle, not a live region.
     const state = document.querySelector('[data-slot="empty-state"]')!
     const tile = state.querySelector('[data-slot="state-tile"]')!
-    expect(tile).toHaveClass('size-12', 'bg-active')
+    expect(tile).toHaveClass('size-14', 'bg-tile')
     expect(tile.querySelector('svg')).toHaveClass('lucide-package')
     expect(state.innerHTML).not.toMatch(/\b(bg|text|border)-(bad|danger)/)
   })

@@ -120,8 +120,9 @@ class RedirectAndBodyTests(unittest.TestCase):
                 state["framed"] = framed
                 self.assertEqual(client.get_metrics(), b"metric 1\n")
 
-    def test_existing_body_limit_is_preserved(self):
+    def test_an_answer_over_the_limit_is_an_error_not_its_first_part(self):
         limit = 64 << 20
+        state = {}
 
         class Large(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -129,13 +130,42 @@ class RedirectAndBodyTests(unittest.TestCase):
 
             def do_GET(self):
                 self.send_response(200)
-                self.send_header("Content-Length", str(limit + 1))
+                if state["framed"]:
+                    self.send_header("Content-Length", str(limit + state["over"]))
                 self.send_header("Connection", "close")
                 self.end_headers()
-                for _ in range(limit // 65536):
-                    self.wfile.write(b"x" * 65536)
+                try:
+                    for _ in range(limit // 65536):
+                        self.wfile.write(b"x" * 65536)
+                    self.wfile.write(b"y" * state["over"])
+                except OSError:
+                    pass  # the client stopped reading
                 self.close_connection = True
 
-        raw = Client(self.peer(Large), timeout=5).get_metrics()
-        self.assertEqual(len(raw), limit)
-        self.assertEqual(raw[:16], b"x" * 16)
+        client = Client(self.peer(Large), timeout=5)
+        for framed in (False, True):
+            with self.subTest(framed=framed):
+                state.update(framed=framed, over=0)
+                self.assertEqual(len(client.get_metrics()), limit)
+                state.update(over=1)
+                with self.assertRaisesRegex(OSError, "larger than 64 MiB"):
+                    client.get_metrics()
+
+    def test_a_large_answer_that_breaks_off_is_an_error(self):
+        class BrokenOff(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(100 << 20))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    self.wfile.write(b"x" * 65536)
+                except OSError:
+                    pass  # the client stopped reading
+                self.close_connection = True
+
+        with self.assertRaisesRegex(OSError, "larger than 64 MiB"):
+            Client(self.peer(BrokenOff), timeout=5).get_metrics()

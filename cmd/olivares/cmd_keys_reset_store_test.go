@@ -257,6 +257,106 @@ func doctorReadsAStoreGivenOnlyByDSN(t *testing.T) {
 	})
 }
 
+// serviceConfiguration makes the estate a package install whose env file holds the lines.
+func (e *rotateEstate) serviceConfiguration(t *testing.T, lines ...string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "olivares.env")
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	orig := installConfigFor
+	t.Cleanup(func() { installConfigFor = orig })
+	installConfigFor = func(dir string) string {
+		if dir == e.dir {
+			return file
+		}
+		return ""
+	}
+	return file
+}
+
+// doctorReadsTheKeyOfTheServiceConfiguration: the service's key is moved from the data
+// directory to its env file. A doctor run by hand compares that key with the store, with no
+// key file there and with a new one a later command left; a variable of its own wins over
+// the file, and a file it cannot trust is an unknown, never a verdict. A subtest of
+// TestDoctorSaysTheStoreKeyIsNotTheKeyInEffect.
+func doctorReadsTheKeyOfTheServiceConfiguration(t *testing.T) {
+	ctx := context.Background()
+	none := func(string) string { return "" }
+	e := newRotateEstate(t, false)
+	_ = e.boot(t).Close() // a start records the check value of the key
+	key := e.keyFile(t, rotateStoreKeyFileName)
+	keyFile := filepath.Join(e.dir, rotateStoreKeyFileName)
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	config := e.serviceConfiguration(t, secretStoreKeyEnv+"="+strings.TrimSpace(string(key)), "OLIVARES_EXTRA_ARGS=--listen=:8443")
+
+	passes := func(when string) {
+		t.Helper()
+		c := doctorSecretStoreKey(ctx, e.dir, "", "", none)
+		if c.Status != "pass" || !c.Required || !strings.Contains(c.Detail, secretStoreKeyEnv+" in "+config) {
+			t.Errorf("doctor %s = %+v, want pass, naming the file", when, c)
+		}
+	}
+	passes("with no key file")
+	wrongEnv, wrong := otherStoreKey(t)
+	if err := os.WriteFile(keyFile, wrong, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	passes("with another key file")
+	own := func(name string) string {
+		if name == secretStoreKeyEnv {
+			return wrongEnv
+		}
+		return ""
+	}
+	if c := doctorSecretStoreKey(ctx, e.dir, "", "", own); c.Status != "fail" || strings.Contains(c.Detail, config) {
+		t.Errorf("doctor with another key in its own environment = %+v, want fail", c)
+	}
+
+	if err := os.Chmod(config, 0o666); err != nil { //nolint:gosec // the untrusted file under test
+		t.Fatal(err)
+	}
+	if c := doctorSecretStoreKey(ctx, e.dir, "", "", none); c.Status != "unknown" || !strings.Contains(c.Detail, config) {
+		t.Errorf("doctor with a service configuration others can write = %+v, want unknown, naming it", c)
+	}
+}
+
+// doctorReadsTheStoreOfTheServiceConfiguration: the service's env file names its store too,
+// while the data directory still holds the SQLite store of the first start, sealed under
+// another key. Doctor compares the service's key with the service's store. When its flags name
+// the first store, that store is compared with its own key. A subtest of
+// TestDoctorSaysTheStoreKeyIsNotTheKeyInEffect.
+func doctorReadsTheStoreOfTheServiceConfiguration(t *testing.T) {
+	onRotateStores(t, func(t *testing.T, e *rotateEstate) {
+		ctx := context.Background()
+		none := func(string) string { return "" }
+		_ = e.boot(t).Close()
+		key := strings.TrimSpace(string(e.keyFile(t, rotateStoreKeyFileName)))
+		engine, dsn := e.storeGivenOnlyByDSN(t)
+
+		first := newRotateEstate(t, false)
+		_ = first.boot(t).Close()
+		lines := []string{secretStoreKeyEnv + "=" + key}
+		if name, ok := strings.CutPrefix(dsn, "env:"); ok {
+			// The DSN is a reference to a variable that only the env file sets.
+			lines = append(lines, name+"_OF_THE_SERVICE="+os.Getenv(name))
+			dsn += "_OF_THE_SERVICE"
+		}
+		first.serviceConfiguration(t, append(lines, "OLIVARES_EXTRA_ARGS=--engine="+engine+" --dsn="+dsn)...)
+
+		if c := doctorSecretStoreKey(ctx, first.dir, "", "", none); c.Status != "pass" || !c.Required {
+			t.Errorf("doctor on the service's store = %+v, want pass", c)
+		}
+		if engine != "sqlite" {
+			if c := doctorSecretStoreKey(ctx, first.dir, "sqlite", "", none); c.Status != "pass" || strings.Contains(c.Detail, secretStoreKeyEnv) {
+				t.Errorf("doctor --engine sqlite = %+v, want the first store and its own key", c)
+			}
+		}
+	})
+}
+
 // doctorPassesItsStoreFlagsToTheStoreKeyCheck: `olivares doctor` takes --engine and
 // --dsn as serve does, and the store-key check reads the store they name. A subtest of
 // TestDoctorSaysTheStoreKeyIsNotTheKeyInEffect.
@@ -279,5 +379,13 @@ func doctorPassesItsStoreFlagsToTheStoreKeyCheck(t *testing.T) {
 	}
 	if gotEngine != "postgres" || gotDSN != "env:OLIVARES_DSN" {
 		t.Errorf("the store-key check read --engine %q --dsn %q", gotEngine, gotDSN)
+	}
+	// Without the flags it names no store: the check finds the service's.
+	o.engine, o.dsn = "sqlite", ""
+	if _, _, err := runDoctor(context.Background(), o, deps); err != nil {
+		t.Fatal(err)
+	}
+	if gotEngine != "" || gotDSN != "" {
+		t.Errorf("with no store flags the store-key check read --engine %q --dsn %q", gotEngine, gotDSN)
 	}
 }

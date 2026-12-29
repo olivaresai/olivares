@@ -203,6 +203,12 @@ func everyHomeBackup(t *testing.T, engineLive bool) {
 // ledger.
 func drBackupCreatedEntries(t *testing.T, dataDir string) []map[string]any {
 	t.Helper()
+	return systemLedgerEntries(t, dataDir, "dr.backup.created")
+}
+
+// systemLedgerEntries is the metadata of every entry of action in the system ledger of dataDir.
+func systemLedgerEntries(t *testing.T, dataDir, action string) []map[string]any {
+	t.Helper()
 	prepareCompositionTestBoot(t)
 	defer prepareCompositionTestBoot(t)
 	eng, err := boot(context.Background(), bootConfig{DataDir: dataDir, Engine: "sqlite", Version: "test", ReadOnly: true})
@@ -217,7 +223,7 @@ func drBackupCreatedEntries(t *testing.T, dataDir string) []map[string]any {
 			t.Fatal("the store lacks the canonical audit walker")
 		}
 		return walker.WalkCanonical(context.Background(), 1, func(event model.AuditEvent, metaJSON string, _ []byte) error {
-			if event.Action != "dr.backup.created" {
+			if event.Action != action {
 				return nil
 			}
 			meta := map[string]any{}

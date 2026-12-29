@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.6`<!-- /release --> 的发布产物已通过 cosign / Sigstore 签名，并附带 SBOM 与 SLSA 来源证明。运行前请先校验下载的每个产物。
+Olivares AI <!-- release -->`1.0.7`<!-- /release --> 的发布产物已通过 cosign / Sigstore 签名，并附带 SBOM 与 SLSA 来源证明。运行前请先校验下载的每个产物。
 
 Olivares AI **以自托管为先**。整个产品是一个内嵌 Web 界面的静态二进制文件，因此最简单的部署就是一个文件；
 多节点和生产环境可以使用 Compose 与 Kubernetes。所有方式的默认配置都同样安全：没有默认凭据、
@@ -19,11 +19,11 @@ Olivares AI **以自托管为先**。整个产品是一个内嵌 Web 界面的�
 没有强制遥测。Olivares AI Community 从不连接 Olivares AI。在线购买的 Olivares AI Engineer 和 Olivares AI Business 会连接 `licenses.olivares.ai`，用于激活许可证并续订其 72 小时租约。Olivares AI Enterprise 合同可以包含由服务器自行验证的许可证，无需该连接。除此之外，离开你网络的只有你自己配置或运行的内容：对你的模型 API 的调用、SIEM 和 webhook 输出、外部嵌入提供商、`olivares upgrade`。
 
 本指南是部署的 **决策页面** — 一览各个选项及其安全默认配置。各场景的逐步安装说明，请参阅从头到尾走完每条路径的入门教程：
-[单节点（systemd）](/tutorials/getting-started/single-node/) ·
-[Docker Compose](/tutorials/getting-started/docker-compose/) ·
-[Kubernetes/Helm](/tutorials/getting-started/kubernetes/) ·
-[气隙环境（air-gapped）](/tutorials/getting-started/air-gapped/)。若想先对产物做加密验证，请参阅
-[验证你下载的内容](/how-to/verify-a-release/)；对于离线站点，请参阅
+[单节点（systemd）](/zh/tutorials/getting-started/single-node/) ·
+[Docker Compose](/zh/tutorials/getting-started/docker-compose/) ·
+[Kubernetes/Helm](/zh/tutorials/getting-started/kubernetes/) ·
+[气隙环境（air-gapped）](/zh/tutorials/getting-started/air-gapped/)。若想先对产物做加密验证，请参阅
+[验证你下载的内容](/zh/how-to/verify-a-release/)；对于离线站点，请参阅
 [在气隙环境中安装](/how-to/air-gap-install/)。
 
 **NATS 事件传递：** Core NATS 桥接和 NATS JetStream 需要 Olivares AI Business Identity & Scale。Olivares AI Community 在进程内传递事件。
@@ -154,11 +154,11 @@ SDD 04 §6：每个可配置字段声明 owner、schema、accepted sources 和 v
 仅当其索引路径上的 unit 用该目录执行引擎，或 preserve 已在服务配置旁留下卸载
 证人时，`olivares uninstall` 才接受该自定义目录。用 `olivares doctor` 诊断记录的
 AgentOps 布局 — 见
-[故障排查](/how-to/troubleshooting/#agentops-layout-check)。
+[故障排查](/zh/how-to/troubleshooting/#agentops-layout-check)。
 
 软件包安装的默认仍是 `/var/lib/olivares`。见
-[从软件包安装](/how-to/install-from-packages/)。macOS 见
-[使用 Homebrew 安装](/how-to/install-from-homebrew/)。
+[从软件包安装](/zh/how-to/install-from-packages/)。macOS 见
+[使用 Homebrew 安装](/zh/how-to/install-from-homebrew/)。
 
 ## 选项 2 — Docker Compose（单节点，SQLite）
 
@@ -186,7 +186,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 ```
 
 :::note[端口在哪些主机接口上监听]
-容器的默认命令在 *容器内部* 绑定 `0.0.0.0`；谁能访问它由主机侧的端口映射决定。Compose 栈默认在主机的所有接口上发布端口 8443 和 8444：在 `deploy/compose/.env` 中设置 `OLIVARES_BIND=127.0.0.1` 可将它们限制在主机本身。若不使用 Compose 运行单个容器，请按照[使用 Docker 部署](/how-to/docker-deployment/)中加固的 `docker run` 步骤操作。如果由容器中的反向代理终止 TLS，请使用不发布任何端口的 `docker-compose.proxy.yml`：[代理在容器中运行](/zh/how-to/docker-deployment/#代理在容器中运行)。
+容器的默认命令在 *容器内部* 绑定 `0.0.0.0`；谁能访问它由主机侧的端口映射决定。Compose 栈默认在主机的所有接口上发布端口 8443 和 8444：在 `deploy/compose/.env` 中设置 `OLIVARES_BIND=127.0.0.1` 可将它们限制在主机本身。若不使用 Compose 运行单个容器，请按照[使用 Docker 部署](/zh/how-to/docker-deployment/)中加固的 `docker run` 步骤操作。如果由容器中的反向代理终止 TLS，请使用不发布任何端口的 `docker-compose.proxy.yml`：[代理在容器中运行](/zh/how-to/docker-deployment/#代理在容器中运行)。
 :::
 
 ## 选项 3 — Kubernetes（Helm）
@@ -209,10 +209,10 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 | **气隙** | 不允许出站流量 | SQLite 或 Postgres | 进程内（边界内可选 NATS 桥接） |
 
 **数据平面（采集器）始终运行在你自己的基础设施上** — 服务器是唯一由你选择托管位置的部分。
-[架构概述](/explanation/architecture/overview/)阐述了其中的权衡取舍。
+[架构概述](/zh/explanation/architecture/overview/)阐述了其中的权衡取舍。
 
 ## 连接真实数据源
 
 全新安装的 estate 是空的。接入真实数据源（Postgres pgAudit、CloudTrail、来自 agent 的 OpenTelemetry、eBPF），使访问图（access map）填充起来 — 参阅
-[连接数据源](/how-to/connect-a-source/)和
-[连接 Claude Code](/how-to/connect-claude-code/)。关于配置面，请参阅 [配置参考](/reference/configuration/)。
+[连接数据源](/zh/how-to/connect-a-source/)和
+[连接 Claude Code](/zh/how-to/connect-claude-code/)。关于配置面，请参阅 [配置参考](/zh/reference/configuration/)。

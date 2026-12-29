@@ -364,11 +364,7 @@ describe('PeopleTab — one header, the page’s', () => {
     })
     inPage(<PeopleTab />)
     await screen.findByText('grace@acme.io')
-    for (const name of [
-      en.people.pendingTitle,
-      en.members.title,
-      en.members.rolesSummary.title,
-    ])
+    for (const name of [en.members.title, en.members.rolesSummary.title])
       expect(screen.getByRole('heading', { name, level: 2 })).toBeVisible()
   })
 })
@@ -391,7 +387,7 @@ describe('PeopleTab members roster', () => {
     expect(api.memberRoster).toHaveBeenCalled()
   })
 
-  it('ends the members table with its counts (#4954 C19)', async () => {
+  it('ends the members table with its counts', async () => {
     const suspended = {
       ...member,
       user_id: 'u2',
@@ -560,8 +556,9 @@ describe('PeopleTab members roster', () => {
     expect(within(adaRow).getByText('Admin')).toBeInTheDocument()
     expect(screen.getByText('engineering')).toBeInTheDocument()
     expect(screen.getByText('platform')).toBeInTheDocument()
-    expect(screen.getByText('Active')).toBeInTheDocument()
-    expect(screen.getByText('Single sign-on')).toBeInTheDocument()
+    // Active is the rest: the row says a state only when it is another one.
+    expect(within(adaRow).queryByText('Active')).toBeNull()
+    expect(within(adaRow).getByText('Single sign-on')).toBeInTheDocument()
     // One control per row: three action buttons pushed the table past its card.
     const row = screen.getByText('ada@acme.io').closest('tr') as HTMLElement
     expect(within(row).getAllByRole('button')).toHaveLength(1)
@@ -961,12 +958,25 @@ describe('PeopleTab members roster', () => {
   })
 })
 
-// The table of CONCEPT §4.15: who is waiting comes first, each person reads as a name over
-// an address beside their mark, and how they sign in is a column. Directory groups are
-// Business data: a Community table without them has no Groups column.
+// One table: who is waiting comes first, each person reads as a name over an address beside
+// their mark, with their role and when they were last seen. Directory groups are Business
+// data: a Community table without them has no Groups column.
 describe('PeopleTab — the people table', () => {
-  it('lists the pending invitations above the people', async () => {
-    api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
+  it('lists who waits first, in the one table of the page', async () => {
+    api.memberRoster.mockResolvedValue({
+      items: [
+        member,
+        {
+          ...member,
+          user_id: 'u-waiting',
+          email: 'zoe@acme.io',
+          display_name: '',
+          sso_only: false,
+          active_sessions: 0,
+        },
+      ],
+      has_more: false,
+    })
     api.listInvites.mockResolvedValue({
       items: [
         {
@@ -977,24 +987,38 @@ describe('PeopleTab — the people table', () => {
           expires_at: '2030-01-01T00:00:00Z',
           created_at: '2026-01-01T00:00:00Z',
         },
+        {
+          id: 'i2',
+          email: 'zoe@acme.io',
+          tenant: 't1',
+          role: 'member',
+          expires_at: '2030-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+        },
       ],
       has_more: false,
     })
     wrap(<PeopleTab />)
-    const pending = await screen.findByRole('heading', {
-      name: 'Pending invitations',
-    })
-    const people = screen.getByRole('heading', { name: 'Active members' })
-    expect(
-      pending.compareDocumentPosition(people) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    await screen.findByText('grace@acme.io')
+    await screen.findByText('ada@acme.io')
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    // An invitation on its own, then the invited member once, as one row, then the rest.
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toHaveTextContent('grace@acme.io')
+    expect(rows[1]).toHaveTextContent('zoe@acme.io')
+    expect(rows[2]).toHaveTextContent('ada@acme.io')
+    for (const row of rows.slice(0, 2)) {
+      expect(row).toHaveTextContent('Invited')
+      expect(row).toHaveTextContent('Link works until')
+      expect(within(row).getByRole('button', { name: 'Revoke' })).toBeVisible()
+    }
+    expect(within(rows[2]).queryByRole('button', { name: 'Revoke' })).toBeNull()
   })
 
-  // CONCEPT §4.15 / area 4954 row V1: the table carries each person's sessions and when they were last
-  // active, read from the members read (active_sessions, last_active_at). Nobody is shown as active
-  // who never signed in.
-  it('shows each person their live sessions and when they were last active', async () => {
+  // When each person was last active and the sign-ins they have open, from the members read
+  // (active_sessions, last_active_at). Nobody is shown as active who never signed in, and no
+  // sign-in open is left out, never a zero.
+  it('says when each person was last active, how they sign in and what is open', async () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000).toISOString()
     api.memberRoster.mockResolvedValue({
       items: [
@@ -1017,50 +1041,46 @@ describe('PeopleTab — the people table', () => {
     const active = (await screen.findByText('ada@acme.io')).closest('tr')!
     const idle = screen.getByText('bo@acme.io').closest('tr')!
     expect(
-      screen.getByRole('columnheader', { name: 'Sessions' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('columnheader', { name: 'Last active' }),
-    ).toBeInTheDocument()
-    expect(within(active).getByTestId('member-sessions')).toHaveTextContent('2')
+      screen.getAllByRole('columnheader').map((th) => th.textContent),
+    ).toEqual(['User', 'Role', 'Last active', 'Groups', 'Action'])
     const last = within(active).getByTestId('member-last-active')
     expect(last).toHaveTextContent('2 hours ago')
+    expect(last).toHaveTextContent('Single sign-on · 2 sign-ins now')
     // The exact moment is one hover away, never only the relative words.
     expect(within(last).getByText('2 hours ago')).toHaveAttribute(
       'title',
       expect.stringContaining('20'),
     )
-    expect(within(idle).getByTestId('member-sessions')).toHaveTextContent('0')
-    expect(within(idle).getByTestId('member-last-active')).toHaveTextContent(
-      'Never signed in',
-    )
+    const never = within(idle).getByTestId('member-last-active')
+    expect(never).toHaveTextContent('Never signed in')
+    expect(never).toHaveTextContent('Password')
+    expect(never).not.toHaveTextContent('0')
   })
 
-  // CONCEPT §4.15 / area 4954 row V2: below the people, a summary of the roles in a sentence each, so a
-  // person choosing a role reads what it gives before giving it. Every built-in role is listed, the
-  // highest first. It says what a role can do, never how many people hold it: no text counts people.
-  it('summarizes the roles in a sentence each', async () => {
+  // Beside the people, one line for each role, so a person choosing a role reads what it gives
+  // before giving it: every built-in role, the highest first. It says what a role can do,
+  // never how many people hold it.
+  it('says what each role can do, beside the table', async () => {
     api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
     wrap(<PeopleTab />)
     await screen.findByText('ada@acme.io')
-    const table = screen.getByRole('table', { name: 'Roles' })
-    const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows.map((r) => r.querySelector('th')?.textContent)).toEqual([
+    const roles = screen.getByTestId('roles-summary')
+    const terms = within(roles).getAllByRole('term')
+    expect(terms.map((term) => term.textContent)).toEqual([
       'Owner',
       'Admin',
       'Developer',
       expect.stringMatching(/^Member/),
       'Viewer',
     ])
-    expect(within(rows[3]).getByText('Olivares AI Business')).toBeVisible()
-    expect(rows[1]).toHaveTextContent(
+    expect(within(terms[3]!).getByText('Olivares AI Business')).toBeVisible()
+    const says = within(roles).getAllByRole('definition')
+    expect(says[1]).toHaveTextContent(
       "Adds and removes people, changes their roles and changes this organization's settings.",
     )
-    expect(rows[3]).toHaveTextContent('No terminal, no Git')
-    expect(
-      within(table).getByRole('columnheader', { name: 'What it can do' }),
-    ).toBeInTheDocument()
-    expect(within(table).queryByText(/^\d+$/)).toBeNull()
+    expect(says[3]).toHaveTextContent('No terminal, no Git')
+    expect(says[3]).toHaveTextContent('their own API keys')
+    expect(within(roles).queryByText(/^\d+$/)).toBeNull()
   })
 
   it('names how each person signs in', async () => {
@@ -1077,9 +1097,6 @@ describe('PeopleTab — the people table', () => {
     expect(sso).toHaveTextContent('Single sign-on')
     expect(local).toHaveTextContent('Password')
     expect(local).not.toHaveTextContent('Single sign-on')
-    expect(
-      screen.getByRole('columnheader', { name: 'Sign-in' }),
-    ).toBeInTheDocument()
   })
 
   it('shows the Groups column only where someone has directory groups', async () => {
@@ -1464,39 +1481,43 @@ describe('PeopleTab — pending invitations, only when there are any', () => {
   const headings = () =>
     screen.getAllByRole('heading').map((h) => h.textContent ?? '')
 
-  it('draws no invitations group when none is pending: the members come first', async () => {
+  it('says nothing of invitations when none is pending', async () => {
     api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
     wrap(<PeopleTab />)
     await screen.findByText(member.email)
     await waitFor(() => expect(api.listInvites).toHaveBeenCalled())
-    expect(
-      screen.queryByRole('heading', { name: en.people.pendingTitle }),
-    ).toBeNull()
     expect(screen.queryByText(en.people.pendingCaption)).toBeNull()
-    // Invite in the header is the one door to inviting: no second one waits in an empty group.
+    // Invite in the header is the one door to inviting.
     expect(screen.getAllByRole('button', { name: /invite/i })).toHaveLength(1)
     // The members come first, under the page's own title: nothing stands between them.
     expect(headings()[0]).toBe(en.members.title)
   })
 
-  it('lists a pending invitation above the members', async () => {
+  it('says what an invitation waits for, and narrows the table to who is invited', async () => {
     api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
     api.listInvites.mockResolvedValue({ items: [pending], has_more: false })
+    const user = userEvent.setup()
     wrap(<PeopleTab />)
     expect(await screen.findByText(pending.email)).toBeInTheDocument()
-    const h = headings()
-    expect(h[0]).toBe(en.people.pendingTitle)
-    expect(h[1]).toBe(en.members.title)
+    expect(screen.getByText(en.people.pendingCaption)).toBeInTheDocument()
+    expect(headings()[0]).toBe(en.members.title)
+
+    await screen.findByText(member.email)
+    await user.click(screen.getByRole('combobox', { name: 'Filter by status' }))
+    await user.click(await screen.findByRole('option', { name: 'Invited' }))
+    expect(screen.getByText(pending.email)).toBeInTheDocument()
+    expect(screen.queryByText(member.email)).toBeNull()
   })
 
   it('says so when the invitations cannot be read', async () => {
     api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
     api.listInvites.mockRejectedValue(new Error('boom'))
     wrap(<PeopleTab />)
-    expect(
-      await screen.findByRole('heading', { name: en.people.pendingTitle }),
-    ).toBeInTheDocument()
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.people.pendingTitle,
+    )
+    // The people it could read stay.
+    expect(await screen.findByText(member.email)).toBeInTheDocument()
   })
 })
 
@@ -2204,7 +2225,7 @@ describe('invitation roles', () => {
   )
 })
 
-it('names the People and invitation tables for assistive navigation', async () => {
+it('names the People table and the lists beside it for assistive navigation', async () => {
   api.memberRoster.mockResolvedValue({ items: [member], has_more: false })
   api.listInvites.mockResolvedValue({
     ...emptyList,
@@ -2221,11 +2242,10 @@ it('names the People and invitation tables for assistive navigation', async () =
   expect(
     await screen.findByRole('table', { name: 'Active members' }),
   ).toBeVisible()
+  expect(await screen.findByText('invitee@example.com')).toBeVisible()
+  expect(screen.getAllByRole('table')).toHaveLength(1)
   expect(
-    screen.getByRole('table', { name: 'Pending invitations' }),
-  ).toBeVisible()
-  expect(
-    await screen.findByRole('table', { name: 'Installation administrators' }),
+    await screen.findByRole('list', { name: 'Installation administrators' }),
   ).toBeVisible()
 })
 
@@ -2459,7 +2479,7 @@ it('displays a pending local invite as Invited instead of Single sign-on · Acti
   wrap(<PeopleTab />)
   const table = await screen.findByRole('table', { name: 'Active members' })
   const row = within(table).getByText('pending@acme.io').closest('tr')!
-  expect(within(row).getByText('Pending invite')).toBeVisible()
+  expect(within(row).getByRole('button', { name: 'Revoke' })).toBeVisible()
   expect(within(row).getByText('Invited')).toBeVisible()
   expect(within(row).queryByText('Single sign-on')).toBeNull()
   expect(within(row).queryByText('Active')).toBeNull()

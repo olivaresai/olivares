@@ -50,6 +50,8 @@ import (
 const (
 	sessionRunsPath = "/v1/m/sessions/runs"
 	sessionLivePath = "/v1/m/sessions/live"
+	// sessionToolsPath lists the tools the engine knows and the release sessions run of each.
+	sessionToolsPath = "/v1/m/sessions/tools"
 	// observedAddressPrefix starts the id of a session Olivares only observes (no run
 	// launched here): live:<live_ref>, the address the console shows too.
 	observedAddressPrefix  = "live:"
@@ -111,6 +113,7 @@ func newSessionCmd() *cobra.Command {
 		newSessionMaskForwardedCmd(),
 		newSessionGiveUpMaskCmd(),
 		newSessionEventsCmd(),
+		newSessionStatusCmd(),
 	)
 	return cmd
 }
@@ -138,7 +141,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 		isolation                     string
 		wait                          bool
 		repository, repositoryRef     string
-		from                          string
+		from, runOn                   string
 		costCap                       int64
 	)
 	cmd := &cobra.Command{
@@ -169,6 +172,10 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			"--isolation container runs the tool in a container of its own, with the folder and the\n" +
 			"tool's account home mounted, when this server has podman or Docker. A session bound to a\n" +
 			"provider from Providers keeps its network restricted to that endpoint.\n\n" +
+			"--run-on <node ID> runs the session on an enrolled, online node (Olivares AI Business)\n" +
+			"instead of this server; olivares node enroll prints the ID. The node gives the session a\n" +
+			"new folder of its own, so pass no folder: the only argument is the prompt. A node runs\n" +
+			"Claude Code on a key from Providers.\n\n" +
 			"--permission picks what the agent may do: read-only, supervised, auto-accept-edits,\n" +
 			"edits-and-commands (the default), auto or full; the older names ask and edits-only still\n" +
 			"work. Auto is the tool's own reviewed automatic mode: a tool without one asks, as\n" +
@@ -185,6 +192,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			"  olivares session start . --worktree --name feature\n" +
 			"  olivares session start . --from https://github.com/acme/widgets/issues/17\n" +
 			"  olivares session start . --isolation container\n" +
+			"  olivares session start --run-on NODE_ID \"check the build tools\"\n" +
 			"  olivares session start . \"fix the failing test\" --permission full\n" +
 			"  olivares session start . --worktree-from 0123456789abcdef0123456789abcdef01234567 --name review",
 		Args: cobra.MaximumNArgs(2),
@@ -205,20 +213,30 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			if from != "" && repository != "" {
 				return sentence(exitcode.Usage, "--from starts in a worktree of a folder; it cannot be combined with --repository.")
 			}
+			runOn = strings.TrimSpace(runOn)
+			if cmd.Flags().Changed("run-on") && runOn == "" {
+				return sentence(exitcode.Usage, "--run-on needs the ID of an enrolled node.")
+			}
+			if runOn != "" && (len(args) > 1 || repository != "" || worktree || worktreeFrom != "" || from != "" ||
+				len(credentials) > 0 || isolation != "native" || registered != nil) {
+				return sentence(exitcode.Usage, "With --run-on, pass only an optional prompt: a node session has a new folder on the node, and no --repository, --worktree, --from, --credential or --isolation container.")
+			}
+			// A checkout and a node session have no folder of this server.
+			ownFolder := repository == "" && runOn == ""
 			folder := "."
 			if len(args) > 0 {
 				folder = args[0]
 			}
 			root := ""
 			var err error
-			if repository == "" {
+			if ownFolder {
 				root, err = sessionFolder(folder)
 				if err != nil {
 					return err
 				}
 			}
 			prompt := ""
-			if repository != "" && len(args) > 0 {
+			if !ownFolder && len(args) > 0 {
 				prompt = args[0]
 			} else if len(args) > 1 {
 				prompt = args[1]
@@ -270,7 +288,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			var using bytes.Buffer
 			if cmd.Flags().Changed("account") {
 				profileRef, err = cfg.accountProfile(ctx, &using, tool, profile, account)
-			} else if tool == "" && strings.TrimSpace(profile) == "" {
+			} else if tool == "" && strings.TrimSpace(profile) == "" && runOn == "" {
 				profileRef, err = cfg.readyToolProfile(ctx, &using)
 			} else {
 				if tool == "" {
@@ -286,7 +304,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			var ws map[string]any
 			if registered != nil && str(*registered, "workspace_ref") != "" {
 				ws = *registered
-			} else if repository == "" {
+			} else if ownFolder {
 				ws, err = cfg.findFolder(ctx, root)
 				if err != nil {
 					return err
@@ -308,7 +326,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			if permission == "edits-and-commands" {
 				templateID = sessions.EditsAndCommandsRef
 			}
-			if ws == nil && repository == "" {
+			if ws == nil && ownFolder {
 				if ws, err = cfg.registerFolder(ctx, root, dlp); err != nil {
 					return err
 				}
@@ -357,6 +375,9 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			// Sent only when asked for: the engine works in a worktree named after the item.
 			if from != "" {
 				body["source_url"] = from
+			}
+			if runOn != "" {
+				body["run_on"] = runOn
 			}
 			if costCap > 0 {
 				body["cost_cap_micro_usd"] = costCap
@@ -445,6 +466,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 	cmd.Flags().BoolVar(&wait, "wait", false, "wait for the turn or session to finish; return a pipeline outcome and stop a completed run")
 	cmd.Flags().StringVar(&repository, "repository", "", "HTTPS repository URL to check out on the engine instead of a folder; the optional argument is the prompt")
 	cmd.Flags().StringVar(&repositoryRef, "repository-ref", "", "repository branch, tag or commit (default HEAD)")
+	cmd.Flags().StringVar(&runOn, "run-on", "", "run on this enrolled node, by ID, instead of this server (Olivares AI Business); the optional argument is the prompt")
 	cmd.Flags().StringVar(&from, "from", "", "start from this GitHub issue or pull request page: a worktree on a branch named after it, its title and body as the first message")
 	cmd.Flags().Int64Var(&costCap, "cost-cap-micro-usd", 0, "per-run cost ceiling in millionths of a US dollar; enforced by the engine on reported usage")
 	cmd.Flags().Lookup("timeout").Hidden = false
@@ -967,11 +989,24 @@ func (c *agentClientConfig) approvalsPage() string {
 	return strings.TrimRight(c.server, "/") + "/permissions?tab=approvals"
 }
 
+// sessionPlace says where a session works: its folder on this server, or the node it runs on. The
+// folder of a session on a node is on that node, and the engine's record does not name it.
+func sessionPlace(run map[string]any) string {
+	if node := termSafe(str(run, "run_on")); node != "" {
+		return "on the node " + node
+	}
+	where := "in " + termSafe(str(run, "workspace_path"))
+	if branch := termSafe(str(run, "worktree_branch")); branch != "" {
+		where += " on branch " + branch
+	}
+	return where
+}
+
 func printSessionWaitsForApproval(w io.Writer, run map[string]any, page string, prompted bool) error {
 	name := sessionLabel(run)
-	_, err := fmt.Fprintf(w, "%s (%s) waits for approval before it starts, in %s.\n  An approver decides in the console: %s\n"+
+	_, err := fmt.Fprintf(w, "%s (%s) waits for approval before it starts, %s.\n  An approver decides in the console: %s\n"+
 		"  then: olivares session send %s \"<text>\"\n",
-		name, sessionDriver(run), termSafe(str(run, "workspace_path")), page, shellWord(name))
+		name, sessionDriver(run), sessionPlace(run), page, shellWord(name))
 	if err == nil && prompted {
 		_, err = fmt.Fprintf(w, "Your message was not sent: send it once %s is running.\n", name)
 	}
@@ -980,13 +1015,9 @@ func printSessionWaitsForApproval(w io.Writer, run map[string]any, page string, 
 
 func printSessionStarted(w io.Writer, run map[string]any) error {
 	name := sessionLabel(run)
-	where := termSafe(str(run, "workspace_path"))
-	if branch := termSafe(str(run, "worktree_branch")); branch != "" {
-		where += " on branch " + branch
-	}
-	_, err := fmt.Fprintf(w, "Started %s (%s) in %s\n  send:    olivares session send %s \"<text>\"\n"+
+	_, err := fmt.Fprintf(w, "Started %s (%s) %s\n  send:    olivares session send %s \"<text>\"\n"+
 		"  follow:  olivares session follow %s\n  stop:    olivares session stop %s\n",
-		name, sessionDriver(run), where, shellWord(name), shellWord(name), shellWord(name))
+		name, sessionDriver(run), sessionPlace(run), shellWord(name), shellWord(name), shellWord(name))
 	// A secret the person was granted that this session does not have: said now, before the
 	// work that needs it fails.
 	if notice := termSafe(str(run, "secret_grant_notice")); err == nil && notice != "" {
@@ -1756,7 +1787,12 @@ func printSessionFields(w io.Writer, run map[string]any, account string) {
 	if mode := termSafe(permissionOfMode(str(run, "tool_mode"))); mode != "" {
 		fields = append(fields, termrender.Field{Key: "mode", Value: mode})
 	}
-	fields = append(fields, termrender.Field{Key: "folder", Value: termSafe(str(run, "workspace_path"))})
+	// A session on a node works in a folder of that node; the path in the record is one of this server.
+	if node := termSafe(str(run, "run_on")); node != "" {
+		fields = append(fields, termrender.Field{Key: "node", Value: node})
+	} else {
+		fields = append(fields, termrender.Field{Key: "folder", Value: termSafe(str(run, "workspace_path"))})
+	}
 	// A session in its own git worktree says on which branch.
 	if branch := termSafe(str(run, "worktree_branch")); branch != "" {
 		fields = append(fields, termrender.Field{Key: "branch", Value: branch})

@@ -121,6 +121,15 @@ func (m *bodyEntityTestModule) APIRoutes(reg api.RouteRegistrar) {
 	hiddenRef := pathRef
 	hiddenRef.HiddenFrom = m.hides
 	reg.HandleEntity("POST", "/hidden/{id}", bodyEntityPermission, hiddenRef, m.handle)
+	alsoRef := hiddenRef
+	alsoRef.AlsoAdmits = func(_ context.Context, _ auth.Principal, _ model.TenantID, row model.Record) (auth.Permission, auth.ResourceAttrs, bool) {
+		on := auth.ResourceFor(bodyEntityReadPermission)
+		if row != nil {
+			on.ID = row.String(model.ColID)
+		}
+		return bodyEntityReadPermission, on, true
+	}
+	reg.HandleEntity("POST", "/also/{id}", bodyEntityPermission, alsoRef, m.handle)
 	roleToldRef := hiddenRef
 	roleToldRef.DeniedRoleDisclosed = true
 	reg.HandleEntity("POST", "/role-told/{id}", bodyEntityPermission, roleToldRef, m.handle)
@@ -371,6 +380,13 @@ type bodyEntityFixture struct {
 
 func newBodyEntityFixture(t *testing.T) *bodyEntityFixture {
 	t.Helper()
+	module, gate := &bodyEntityTestModule{}, &bodyEntityScopedGate{}
+	return newBodyEntityFixtureOf(t, module, module, gate, auth.NewAuthorizer(nil, auth.WithScopedGrants(gate)))
+}
+
+// newBodyEntityFixtureOf is newBodyEntityFixture with what the server mounts and who decides.
+func newBodyEntityFixtureOf(t *testing.T, module *bodyEntityTestModule, mounted api.Module, gate *bodyEntityScopedGate, authorizer *auth.Authorizer) *bodyEntityFixture {
+	t.Helper()
 	ctx := context.Background()
 	st, err := sqlstore.Open(ctx, store.Config{
 		Engine: store.EngineSQLite, DSN: ":memory:", Debug: true,
@@ -400,13 +416,11 @@ func newBodyEntityFixture(t *testing.T) *bodyEntityFixture {
 		t.Fatal(err)
 	}
 	authenticator := auth.NewAuthenticator(st, nil)
-	module := &bodyEntityTestModule{}
-	gate := &bodyEntityScopedGate{}
 	srv, err := api.New(api.Options{
-		Store: st, Authenticator: authenticator,
-		Authorizer: auth.NewAuthorizer(nil, auth.WithScopedGrants(gate)),
+		Store: st, Authenticator: authenticator, PrincipalEvidenceProducer: authenticator,
+		Authorizer: authorizer,
 		Signer:     signer, SetupToken: setupToken, Version: "test",
-		Modules: []api.Module{module},
+		Modules: []api.Module{mounted},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -672,6 +686,51 @@ func TestAHiddenRowIsAnsweredExactlyAsAnAbsentOne(t *testing.T) {
 	unauthenticated := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+ids["hidden"].String(), "", "")
 	if unauthenticated.code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated hidden row = %d %s, want 401", unauthenticated.code, unauthenticated.raw)
+	}
+}
+
+// A caller the route's own permission refuses is admitted by the other permission the module
+// names, on the row itself; one that neither admits, and an absent or a hidden row, are not.
+func TestAnotherPermissionAdmitsACallerToARowThatIsThere(t *testing.T) {
+	f := newBodyEntityFixture(t)
+	f.gate.configure(f.wsB, false) // the route's own permission refuses A and an absent row
+	f.gate.mu.Lock()
+	f.gate.deniedReadID = f.idA.String()
+	f.gate.mu.Unlock()
+	also := func(id string) resp {
+		return f.rawRequest(http.MethodPost, "/v1/m/bodyentity/also/"+id, f.viewer, "")
+	}
+	if r := also(f.idA.String()); r.code != http.StatusNotFound {
+		t.Fatalf("neither permission admits the caller = %d %s, want 404", r.code, r.raw)
+	}
+	f.gate.mu.Lock()
+	f.gate.deniedReadID = ""
+	f.gate.mu.Unlock()
+	if r := also(f.idA.String()); r.code != http.StatusOK || r.body["resource_id"] != f.idA.String() || r.body["resource_kind"] != string(bodyEntityKind) {
+		t.Fatalf("the other permission admits the caller = %d %s, want 200 on the row", r.code, r.raw)
+	}
+	if r := also(model.NewID().String()); r.code != http.StatusNotFound {
+		t.Fatalf("an absent row = %d %s, want 404", r.code, r.raw)
+	}
+	if r := also(f.idB.String()); r.code != http.StatusOK {
+		t.Fatalf("the route's own permission = %d %s, want 200", r.code, r.raw)
+	}
+	var hidden model.ID
+	if err := f.st.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(bodyEntityKind)
+		if err != nil {
+			return err
+		}
+		row, err := repo.Create(context.Background(), model.Record{bodyEntityWorkspace: f.wsA.String(), bodyEntityLabel: "hidden"})
+		if err == nil {
+			hidden = model.ID(row.String(model.ColID))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := also(hidden.String()); r.code != http.StatusNotFound {
+		t.Fatalf("a hidden row = %d %s, want 404", r.code, r.raw)
 	}
 }
 

@@ -26,6 +26,10 @@ response headers → one `console.warn` per endpoint, or your `onDeprecation`
 callback). The operation layer (`src/operations.gen.ts`) is generated from the
 published OpenAPI snapshot by `task sdk:generate`. Do not edit it.
 
+A download has two methods. To save a file, such as a backup, use the one that
+ends in `Bytes` (`getV1ConsoleDrBackupsByIdDownloadBytes`): it returns a
+`Uint8Array`. The other one returns text, which damages a file that is not text.
+
 Versioning: `API_VERSION` is the API contract major this client was generated
 from; the package MAJOR tracks it from GA on. Governing policy:
 <https://olivares.ai/docs>.

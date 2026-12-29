@@ -49,8 +49,11 @@ implementation:
   offset, so the connector **skips** such records rather than guess a wrong
   timestamp. `log_timezone = 'UTC'` is the supported configuration.
 - **`csvlog` is batch; `jsonlog` can follow.** csvlog records may span
-  newlines, so that format is read as a batch each pass; `jsonlog` is
-  line-delimited and supports continuous tailing (`follow`, the default).
+  newlines, so the source reads the whole file each time the server starts, and
+  with `poll_seconds` again at each interval. `jsonlog` is line-delimited and
+  supports continuous tailing (`follow`, the default). It also starts at the
+  beginning of the file. Every read counts all the entries again, also the one
+  after a restart.
 
 To make attribution sharp, have applications set `application_name` per agent.
 That is what upgrades an edge from a shared role to an attributed origin

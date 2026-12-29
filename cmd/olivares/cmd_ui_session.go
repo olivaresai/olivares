@@ -245,7 +245,9 @@ func (u *uiSession) retitle() {
 	run, down := u.run, u.down
 	u.mu.Unlock()
 	title := sessionLabel(run) + " · " + sessionDriver(run)
-	if folder := termSafe(str(run, "workspace_path")); folder != "" {
+	if node := termSafe(str(run, "run_on")); node != "" {
+		title += " · " + node
+	} else if folder := termSafe(str(run, "workspace_path")); folder != "" {
 		title += " · " + filepath.Base(folder)
 	}
 	if u.insecure {
@@ -563,10 +565,7 @@ func (u *uiSession) facts() {
 	if mode := termSafe(str(run, "tool_mode")); mode != "" {
 		runsAs += " · " + mode
 	}
-	reaches := termSafe(str(run, "workspace_path"))
-	if branch := termSafe(str(run, "worktree_branch")); branch != "" {
-		reaches += " on branch " + branch
-	}
+	reaches := strings.TrimPrefix(sessionPlace(run), "in ")
 	const unreported = "not reported by this engine yet"
 	u.sh.Say("Acts for   " + unreported)
 	u.sh.Say("Runs as    " + runsAs)

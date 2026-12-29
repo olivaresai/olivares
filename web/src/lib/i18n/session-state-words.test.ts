@@ -89,4 +89,21 @@ describe.each(LANGUAGE_CODES)('session state words (%s)', (locale) => {
   it.each(spelled)('%s:%s carries the rail word', (_ns, key, tree, state) => {
     expect(at(tree, key)).toBe(word[state])
   })
+
+  // A session that sleeps is a state of its own: its word is none of the others', and the
+  // engine's word for it reaches nobody, here or in what is said about waking it.
+  it("says Asleep in a word of its own, and never in the engine's", () => {
+    const asleep = at(sessions, 'sleep.state')
+    expect(asleep).not.toMatch(/^<missing|^\s*$/)
+    expect(at(agentops, 'state.asleep')).toBe(asleep)
+    const others = [
+      ...Object.values(word),
+      ...['stopped', 'done', 'failed', 'paused', 'ended', 'pending'].map((s) =>
+        at(agentops, `state.${s}`),
+      ),
+    ]
+    expect(others).not.toContain(asleep)
+    const said = JSON.stringify(sessions.sleep)
+    expect(said).not.toMatch(/hibern|idle_policy/i)
+  })
 })

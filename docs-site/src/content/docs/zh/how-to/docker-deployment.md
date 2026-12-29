@@ -27,7 +27,7 @@ Olivares AI 容器镜像及其签名和校验证明会随每个版本发布至 D
 :::
 
 要从决策页的角度查看所有部署选项及其默认值，参见
-[自托管 Olivares AI](/how-to/self-hosting/)。对于断网站点，参见
+[自托管 Olivares AI](/zh/how-to/self-hosting/)。对于断网站点，参见
 [在 air-gapped 环境中安装](/how-to/air-gap-install/)；对于横向扩展，
 参见下文的 Kubernetes/Helm 路径。
 
@@ -37,16 +37,17 @@ Olivares AI 容器镜像及其签名和校验证明会随每个版本发布至 D
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 相同的内容也发布到 `ghcr.io/olivaresai/olivares`——按 digest 完全一致，
 用作备份和构建 registry。Docker Hub 对**匿名**拉取施加速率限制；ghcr.io 不对公共镜像的匿名拉取
 限速——因此当 CI 节点或大规模集群触及上限时，可以先 `docker login`，或改用 ghcr.io 坐标。
 Tag **不带前导 `v`**：
-`:<version>` 固定一个版本，`:latest` 浮动，而 `:<version>-fips` / `:<version>-stig`
-是加固变体。基础 tag 和 `:latest` 是多架构的
-（`linux/amd64`、`linux/arm64`）；`fips`/`stig` 仅有 `amd64`。
+`:<version>` 固定一个版本，`:latest` 在两个公开镜像仓库上均浮动
+（`linux/amd64`、`linux/arm64`）。加固版 FIPS 140-3 与 STIG 容器镜像通过
+`licenses.olivares.ai` 以已签名 `docker load` 归档（仅 `linux/amd64`）分发，
+而非作为公开镜像仓库标签发布。
 
 Olivares AI 运行在你自己的主机上，所以运行前先验证。签名是
 **无密钥（keyless，Sigstore）**的，针对项目的 GitHub Actions 身份，
@@ -56,7 +57,9 @@ Olivares AI 运行在你自己的主机上，所以运行前先验证。签名�
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -68,7 +71,7 @@ cosign verify-attestation "$REF" --type spdxjson \
 ```
 
 完整的信任链——校验和签名、SBOM、OpenVEX、SLSA provenance——在
-[验证你下载的内容](/how-to/verify-a-release/)中。验证完成后，
+[验证你下载的内容](/zh/how-to/verify-a-release/)中。验证完成后，
 请按你所验证的 **digest** 进行部署，绝不要用可变的 tag
 （参见 [§8](#8-生产环境按-digest-固定)）。
 
@@ -81,10 +84,11 @@ cosign verify-attestation "$REF" --type spdxjson \
 capabilities 的方式运行：
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -275,7 +279,7 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 ```
 
 完整的 RPO/RTO、密钥保管和 DR 演练流程随仓库的 DR runbook 一同提供；
-更高层的演练在[备份与恢复](/how-to/backup-and-restore/)中。
+更高层的演练在[备份与恢复](/zh/how-to/backup-and-restore/)中。
 
 ## 5. 运维须知
 
@@ -291,7 +295,7 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 ```
 
 `/readyz` 的可达性就是可用性信号——把它接入你的外部监控
-（参见 [用 Prometheus 监控](/how-to/monitor-with-prometheus/)）。
+（参见 [用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)）。
 
 **setup token 只在日志中出现一次**，除非你自行设定了它（[§2](#自行设定-setup-token)）。首次启动会在容器输出中打印一个一次性的
 `olst_…` token。请在缓冲区轮转之前用
@@ -302,6 +306,19 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 **SQLite 存储、审计签名密钥以及 TLS 材料**。丢失它就会丢失账本的签名身份
 并破坏审计连续性，所以请保护并备份该卷——使用 [§4](#4-灾难恢复备份)
 中的 DR profile，而非对运行中存储的临时拷贝。
+
+### 在 443 端口上提供控制台
+
+控制台在容器内监听 8443；人们访问的端口由主机的端口映射决定。把 443 发布到它，并声明不带端口的地址，这样启动横幅、证书和
+passkey 的 relying party 名称就都使用 443：
+
+- `docker run`：添加 `-p 443:8443`（或用它替换 `-p 8443:8443`）以及 `-e OLIVARES_PUBLIC_URL=https://olivares.example.com`。
+- Compose：在 override 文件的 `ports:` 下添加 `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"`，
+  并在 `.env` 中设置 `OLIVARES_PUBLIC_URL`（`deploy/compose/README.md`，“Serve the console on port 443”）。
+
+主机端口由 Docker 守护进程打开，因此 `--cap-drop ALL` 保持不变。控制台的端口设置（设置 › 服务器地址，`olivares port set`）在容器中
+不适用：它会返回 `port_set_by_deployment` 并提示你修改端口映射，因为在内部移动端口会让映射指向空处。以前保存的端口（从软件包安装
+迁移来的数据卷）会保留，但不会被使用。软件包会自行打开 443（[从软件包安装](/zh/how-to/install-from-packages/)）。
 
 ## 6. 反向代理 / TLS 终止
 
@@ -404,7 +421,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 重新创建容器不会触及命名卷，因此存储、签名密钥和 TLS 材料会延续过来。
 始终**在升级前备份**，并在重新创建之前重新验证新镜像。
 
-已激活 Olivares AI Engineer 或 Olivares AI Business 的容器无需其他步骤：新镜像首次启动时，服务器会在开始提供服务前把新版本的已授权构建下载到数据卷。在该构建不可用期间，它运行已有的已授权构建（[安装许可证](/how-to/install-a-license/#docker-and-compose)）。
+已激活 Olivares AI Engineer 或 Olivares AI Business 的容器无需其他步骤：新镜像首次启动时，服务器会在开始提供服务前把新版本的已授权构建下载到数据卷。在该构建不可用期间，它运行已有的已授权构建（[安装许可证](/zh/how-to/install-a-license/#docker-与-compose)）。
 
 ## 8. 生产环境按 digest 固定
 
@@ -423,5 +440,5 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 
 对于横向扩展和多节点，请使用 `./business-chart` 中的 Helm chart，
 并按 digest 固定已发布的镜像。该 chart 的 OCI 发布未经验证（`publication-unverified`：从未从本仓库发布过，registry 一侧无法观测）。
-源 chart 命令参见[自托管 Olivares AI](/how-to/self-hosting/)，
+源 chart 命令参见[自托管 Olivares AI](/zh/how-to/self-hosting/)，
 完全断网站点参见[在 air-gapped 环境中安装](/how-to/air-gap-install/)。

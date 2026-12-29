@@ -15,6 +15,7 @@
     "attention": "需要处理：{{list}}。",
     "dataDirectory": {
       "apart": "此安装的各台服务器没有共用同一个数据目录。保存在其中一台上的文件、工具登录和密钥，在其他服务器上没有。",
+      "silent": "数据目录所在的存储没有响应。恢复响应后，会话才会在此启动。",
       "inUse": "另一台服务器仍在使用数据目录。它交还后，会话才会在此启动。",
       "unlocked": "此服务器无法锁定数据目录。能够锁定后，会话才会在此启动。原因见服务器日志。",
       "guide": "如何共用"
@@ -155,6 +156,16 @@
     "requestsCaption": "最近 5 分钟",
     "jobQueue": "作业队列",
     "jobQueueCaption": "等待处理的事件"
+  },
+  "automaticUpdates": {
+    "title": "自动更新",
+    "answer": {
+      "yes": "此服务器会自行安装 Olivares AI 的新版本。",
+      "no": "此服务器不会自行安装 Olivares AI 的新版本。",
+      "unknown": "不清楚此服务器是否会自行安装 Olivares AI 的新版本。"
+    },
+    "nextRun": "下次运行：{{time}}",
+    "command": "在服务器上运行"
   },
   "chartEmpty": {
     "title": "暂无可显示的内容",

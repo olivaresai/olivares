@@ -28,6 +28,15 @@ type modelTokens struct {
 	generation int64
 }
 
+// since is what was used after an earlier reading. A total below it means that vLLM was
+// started again and counts from zero.
+func (t modelTokens) since(last modelTokens) modelTokens {
+	if t.prompt < last.prompt || t.generation < last.generation {
+		return t
+	}
+	return modelTokens{prompt: t.prompt - last.prompt, generation: t.generation - last.generation}
+}
+
 // parseVLLMTokens extracts per-model prompt/generation token totals from a
 // Prometheus exposition body. Lines that are comments, blank, or other metrics are
 // ignored; a malformed sample is skipped, never fatal. Counter values may be float

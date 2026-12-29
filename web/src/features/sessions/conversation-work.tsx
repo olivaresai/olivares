@@ -52,6 +52,8 @@ import {
   formatTimeOfDay,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { modelName } from '@/features/agentops/model-name'
+import { AgentLine } from './agent-line'
 import { useOpenAgent } from './open-agent'
 import type { ConversationItem } from './conversation-frames'
 import {
@@ -66,6 +68,8 @@ import {
   setRowsOpen,
   useRowOpen,
 } from './conversation-open'
+import { DiffCounts, DiffLines } from './diff-lines'
+import { LiveOutput } from './live-output'
 import { MarkdownText } from './markdown-text'
 import { samePlain } from './same-plain'
 import { parseMarkdown, plainText } from './markdown'
@@ -473,8 +477,15 @@ function WorkRowView({
           (categoryOf(item) === 'agent' || !running.includes(item)),
       )
     : []
+  // What the call at work has written so far, where its tool sends it before it ends.
+  const output = active
+    ? running.findLast((item) => item.toolResultText?.trim())?.toolResultText
+    : undefined
   const following =
-    active && !chosen && !putAway && (steps.length > 0 || !!thinking)
+    active &&
+    !chosen &&
+    !putAway &&
+    (steps.length > 0 || !!thinking || !!output)
   const open = chosen || following
   const toggle = () => {
     setPutAway(open)
@@ -581,6 +592,7 @@ function WorkRowView({
           {following && thinking?.thinkingText ? (
             <LiveThought text={thinking.thinkingText} />
           ) : null}
+          {following && output ? <LiveOutput text={output} /> : null}
         </div>
       </details>
     </li>
@@ -965,10 +977,41 @@ function agentWords(item: ConversationItem): string {
   return type ? `${description} · ${type}` : description
 }
 
+/** What an agent did last, in the words of its own row: the call it makes or made, or the
+ * first line of what it wrote. */
+function lastStep(
+  t: TFunction,
+  own: readonly ConversationItem[],
+): string | undefined {
+  const last = own.findLast(
+    (child) =>
+      child.kind === 'tool' ||
+      child.kind === 'thought' ||
+      (child.kind === 'assistant' && !!child.text),
+  )
+  if (!last) return undefined
+  if (last.kind === 'thought')
+    return t(
+      last.thinkingLive
+        ? 'conversation.thought.thinking'
+        : 'conversation.thought.plain',
+    )
+  if (last.kind === 'assistant') return firstLine(last.text!)
+  const { verb, target } = callWords(t, last, isRunning(last))
+  return target ? `${verb} ${target}` : verb
+}
+
+function firstLine(markdown: string): string | undefined {
+  return plainText(parseMarkdown(markdown))
+    .split('\n')
+    .find((line) => line.trim())
+}
+
 /**
- * A SUBAGENT IS ONE ROW UNDER ITS AGENT CALL: what it was asked and its type, and its
- * one-line result once it has one; opened, its own thoughts and calls one line each, and its
- * words.
+ * A SUBAGENT IS ONE LINE UNDER ITS AGENT CALL (AgentLine): what it was asked and its type, its
+ * model, what it does now or its one-line result, and how long it has worked. Where the page
+ * holds the agents' own pages the line opens the agent's, and the arrow beside it unfolds its
+ * thoughts, calls and words here; where it does not (the session's sheet), the line unfolds.
  */
 function AgentRow({
   item,
@@ -991,24 +1034,164 @@ function AgentRow({
 }) {
   const { t } = useTranslation('sessions')
   const { open, detailsProps, summaryProps } = useDetailsOpen(item.id)
-  // Row 7: the agent's own view, in the side panel, where the page holds one.
+  const [, setOpen] = useRowOpen(item.id)
+  const id = useId()
   const openAgent = useOpenAgent()
+  const page =
+    openAgent && item.toolId ? () => openAgent(item.toolId!) : undefined
   const replies = own.filter(
     (child) => child.kind === 'assistant' && child.text,
   )
   const ownTools = own.filter((child) => child.kind === 'tool').length
   const lastWords = replies[replies.length - 1]?.text
   const result =
-    (lastWords
-      ? plainText(parseMarkdown(lastWords))
-          .split('\n')
-          .find((line) => line.trim())
-      : undefined) ?? (item.toolBackground ? undefined : item.toolResultSummary)
+    (lastWords ? firstLine(lastWords) : undefined) ??
+    (item.toolBackground ? undefined : item.toolResultSummary)
   const working =
     live &&
     !item.toolFailed &&
     item.toolStatus !== 'stopped' &&
     !isAnswered(item)
+  // The model its own replies came from, else the one it was asked to run on.
+  const asked = asInput(item).model
+  const model =
+    own.findLast((child) => child.model)?.model ??
+    (typeof asked === 'string' ? asked : undefined)
+  const took =
+    item.at && item.toolEndAt && !item.toolBackground
+      ? Date.parse(item.toolEndAt) - Date.parse(item.at)
+      : Number.NaN
+  const name = agentWords(item) || t('conversation.tool')
+  const line = (
+    <AgentLine
+      mark={<Bot aria-hidden className="size-3.5 shrink-0 text-text-3" />}
+      name={name}
+      nameHint={item.toolName}
+      model={model ? modelName(model) : null}
+      now={working ? (lastStep(t, own) ?? result) : result}
+      facts={
+        ownTools > 0 ? (
+          <span className="shrink-0 tabular-nums text-text-2">
+            {t('conversation.startedTools', { count: ownTools })}
+          </span>
+        ) : null
+      }
+      state={
+        item.toolFailed ? (
+          <span className="shrink-0 tabular-nums text-danger">
+            {item.toolExitCode !== undefined
+              ? `${t('conversation.call.exitCode', { code: item.toolExitCode })} · ${t('conversation.toolFailed')}`
+              : t('conversation.toolFailed')}
+          </span>
+        ) : working ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-text-2">
+            <StatusDot tone="ok" ring />
+            <span>
+              {t('conversation.agentWorking')}
+              <Since from={item.at} />
+            </span>
+          </span>
+        ) : isAnswered(item) ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums text-text-2">
+            {took >= 1000 ? formatDuration(took) : null}
+            <Check aria-hidden className="size-3.5 shrink-0 text-text-3" />
+          </span>
+        ) : null
+      }
+    />
+  )
+  const inside = (
+    <ol id={id} className="ms-4 flex flex-col border-s border-line ps-2">
+      {onInspect ? (
+        <li className="px-2 py-1">
+          <InspectButton onClick={() => onInspect(item)} />
+        </li>
+      ) : null}
+      {own.map((child) =>
+        child.kind === 'tool' ||
+        child.kind === 'thought' ||
+        child.kind === 'unknown' ? (
+          <CallRow
+            key={child.id}
+            item={child}
+            nested={nested}
+            runRef={runRef}
+            driver={driver}
+            selectedId={selectedId}
+            onInspect={onInspect}
+            live={live}
+          />
+        ) : child.text ? (
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the words stay selectable, so they are not a button; the Inspect button is the keyboard path
+          <li
+            key={child.id}
+            data-slot="agent-words"
+            data-item-id={child.id}
+            onClick={
+              onInspect ? openOnWords(() => onInspect(child)) : undefined
+            }
+            className="px-2 py-1 text-caption text-text-2 [overflow-wrap:anywhere]"
+          >
+            <MarkdownText text={child.text} />
+            <KeyboardInspect
+              onInspect={onInspect ? () => onInspect(child) : undefined}
+            />
+          </li>
+        ) : null,
+      )}
+      {item.toolFailed && item.toolResultSummary ? (
+        <li className="px-2 py-1 text-caption text-danger [overflow-wrap:anywhere]">
+          {item.toolResultSummary}
+        </li>
+      ) : null}
+      {open ? (
+        <li>
+          <CallDetails item={item} runRef={runRef} driver={driver} />
+        </li>
+      ) : null}
+    </ol>
+  )
+  const row =
+    'flex min-h-8 items-center gap-2 rounded-ctl px-2 py-1 text-left text-caption text-text outline-none hover:bg-hover focus-ring'
+  if (page)
+    return (
+      <li>
+        <div
+          data-testid="conversation-agent"
+          data-item-id={item.id}
+          className={cn('rounded-ctl', selectedId === item.id && 'bg-active')}
+        >
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-slot="agent-open"
+              title={t('conversation.openAgent')}
+              onClick={page}
+              className={cn(row, 'min-w-0 flex-1')}
+            >
+              {line}
+            </button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-expanded={open}
+              aria-controls={open ? id : undefined}
+              aria-label={t('conversation.agentSteps', { name })}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronRight
+                aria-hidden
+                className={cn(
+                  'transition-transform motion-reduce:transition-none',
+                  open && 'rotate-90',
+                )}
+              />
+            </Button>
+          </div>
+          {open ? inside : null}
+        </div>
+      </li>
+    )
   return (
     <li>
       <details
@@ -1023,109 +1206,13 @@ function AgentRow({
         <summary
           {...summaryProps}
           className={cn(
-            'flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-ctl px-2 py-1',
-            'text-caption text-text outline-none hover:bg-hover',
-            'focus-ring',
-            '[&::-webkit-details-marker]:hidden',
+            row,
+            'cursor-pointer list-none [&::-webkit-details-marker]:hidden',
           )}
         >
-          <Bot aria-hidden className="size-3.5 shrink-0 text-text-3" />
-          <span className="shrink-0 font-medium" title={item.toolName}>
-            {agentWords(item) || t('conversation.tool')}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-text-2" title={result}>
-            {result}
-          </span>
-          {ownTools > 0 ? (
-            <span className="shrink-0 tabular-nums text-text-2">
-              {t('conversation.startedTools', { count: ownTools })}
-            </span>
-          ) : null}
-          {item.toolFailed ? (
-            <span className="shrink-0 tabular-nums text-danger">
-              {item.toolExitCode !== undefined
-                ? `${t('conversation.call.exitCode', { code: item.toolExitCode })} · ${t('conversation.toolFailed')}`
-                : t('conversation.toolFailed')}
-            </span>
-          ) : working ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-text-2">
-              <StatusDot tone="ok" ring />
-              <span>
-                {t('conversation.agentWorking')}
-                <Since from={item.at} />
-              </span>
-            </span>
-          ) : isAnswered(item) ? (
-            <Check aria-hidden className="size-3.5 shrink-0 text-text-3" />
-          ) : null}
+          {line}
         </summary>
-        <ol className="ms-4 flex flex-col border-s border-line ps-2">
-          {(openAgent && item.toolId) || onInspect ? (
-            <li className="flex flex-wrap items-center gap-2 px-2 py-1">
-              {openAgent && item.toolId ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => openAgent(item.toolId!)}
-                >
-                  {t('conversation.openAgent')}
-                </Button>
-              ) : null}
-              {onInspect ? (
-                <InspectButton
-                  onClick={() => {
-                    onInspect(item)
-                    // An agent shown in the inspector is its own card in the Agents tab's
-                    // lineage, chosen and in view, where the page holds that panel.
-                    if (openAgent && item.toolId) openAgent(item.toolId)
-                  }}
-                />
-              ) : null}
-            </li>
-          ) : null}
-          {own.map((child) =>
-            child.kind === 'tool' ||
-            child.kind === 'thought' ||
-            child.kind === 'unknown' ? (
-              <CallRow
-                key={child.id}
-                item={child}
-                nested={nested}
-                runRef={runRef}
-                driver={driver}
-                selectedId={selectedId}
-                onInspect={onInspect}
-                live={live}
-              />
-            ) : child.text ? (
-              // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the words stay selectable, so they are not a button; the Inspect button is the keyboard path
-              <li
-                key={child.id}
-                data-slot="agent-words"
-                data-item-id={child.id}
-                onClick={
-                  onInspect ? openOnWords(() => onInspect(child)) : undefined
-                }
-                className="px-2 py-1 text-caption text-text-2 [overflow-wrap:anywhere]"
-              >
-                <MarkdownText text={child.text} />
-                <KeyboardInspect
-                  onInspect={onInspect ? () => onInspect(child) : undefined}
-                />
-              </li>
-            ) : null,
-          )}
-          {item.toolFailed && item.toolResultSummary ? (
-            <li className="px-2 py-1 text-caption text-danger [overflow-wrap:anywhere]">
-              {item.toolResultSummary}
-            </li>
-          ) : null}
-          {open ? (
-            <li>
-              <CallDetails item={item} runRef={runRef} driver={driver} />
-            </li>
-          ) : null}
-        </ol>
+        {inside}
       </details>
     </li>
   )
@@ -1265,36 +1352,6 @@ function WorkGlyphs({ items }: { items: readonly ConversationItem[] }) {
         )
       })}
     </span>
-  )
-}
-
-/** The first lines of an edit's diff, each marked added, removed or unchanged. Its tool's
- * row above names the file and its +N −M, so the excerpt is the lines only. */
-function DiffExcerpt({ lines }: { lines: string[] }) {
-  return (
-    <div
-      data-testid="conversation-diff"
-      className="mx-2 mb-1 ms-8 overflow-hidden rounded-ctl bg-[var(--well)] font-mono text-mono shadow-[var(--shadow-well)]"
-    >
-      {lines.map((line, i) => (
-        <div
-          key={i}
-          className={cn(
-            'flex gap-2 px-2',
-            line[0] === '+' && 'bg-success-soft text-success',
-            line[0] === '-' && 'bg-danger-soft text-danger',
-            line[0] === ' ' && 'text-text-2',
-          )}
-        >
-          <span className="w-2 shrink-0 select-none">
-            {line[0] === ' ' ? '' : line[0]}
-          </span>
-          <span className="min-w-0 truncate whitespace-pre">
-            {line.slice(1)}
-          </span>
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -1535,16 +1592,7 @@ function ToolRow({
               )}
             </>
           )}
-          {diff && diff.added > 0 ? (
-            <span className="shrink-0 tabular-nums text-success">
-              +{diff.added}
-            </span>
-          ) : null}
-          {diff && diff.removed > 0 ? (
-            <span className="shrink-0 tabular-nums text-danger">
-              −{diff.removed}
-            </span>
-          ) : null}
+          {diff ? <DiffCounts diff={diff} /> : null}
           {item.toolFailed ? (
             <span className="shrink-0 tabular-nums text-danger">
               {item.toolExitCode !== undefined
@@ -1614,8 +1662,14 @@ function ToolRow({
           </>
         ) : null}
       </details>
-      {diff && diff.lines.length > 0 ? (
-        <DiffExcerpt lines={diff.lines} />
+      {/* The row above names the file and its +N −M; opened, the call shows every line. */}
+      {diff && diff.lines.length > 0 && !open ? (
+        <DiffLines
+          data-testid="conversation-diff"
+          label={t('conversation.call.lines')}
+          diff={diff}
+          className="mx-2 mb-1 ms-8"
+        />
       ) : null}
     </li>
   )

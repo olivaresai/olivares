@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // heldRecorder keeps nothing until it is released.
@@ -79,6 +80,71 @@ func TestARecordKeptAfterTheAnswerDoesNotHoldIt(t *testing.T) {
 	RecordAfterAnswer(ctx, []auth.AuthorizationRecord{{Outcome: auth.EvidenceDeny}})
 	flush()
 	none.WaitRecordedAfterAnswer(wait)
+}
+
+// slowRecorder takes longer over a record than those kept after the answer wait before they
+// start, cannot keep the ones about the permission it refuses, and counts the ones it is given
+// while it is still at another.
+type slowRecorder struct {
+	refuses      auth.Permission
+	mu           sync.Mutex
+	busy, beside int
+	kept         []auth.Permission
+}
+
+func (r *slowRecorder) RecordAuthorization(_ context.Context, record auth.AuthorizationRecord) error {
+	r.mu.Lock()
+	if r.busy > 0 {
+		r.beside++
+	}
+	r.busy++
+	r.mu.Unlock()
+	time.Sleep(5 * afterAnswerDelay)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.busy--
+	if record.Snapshot.Permission == r.refuses {
+		return errors.New("the store is unavailable")
+	}
+	r.kept = append(r.kept, record.Snapshot.Permission)
+	return nil
+}
+
+// The answer waits for the request's own records, and those left to keep after it start only
+// behind them: side by side they would hold each other up at the store, and a refusal that
+// leaves something to keep would take longer than one that does not. They are kept as well when
+// the caller has gone, and when the request's own could not be.
+func TestARecordKeptAfterTheAnswerStartsBehindTheRequestsOwn(t *testing.T) {
+	const own, later auth.Permission = "sessions:run:write", "sessions:workspace:read"
+	for _, c := range []struct {
+		name    string
+		refuses auth.Permission
+		want    []auth.Permission
+	}{
+		{"both are kept", "", []auth.Permission{own, later}},
+		{"the request's own cannot be kept", own, []auth.Permission{later}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			recorder := &slowRecorder{refuses: c.refuses}
+			s := &Server{authorizationRecorder: recorder}
+			parent, leave := context.WithCancel(context.Background())
+			ctx, flush := s.beginAuthorizationRecording(parent)
+			auth.NewAuthorizer(auth.DenyNothing{}).RecordStepUpRefusal(ctx, auth.Request{
+				Principal: auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}, Permission: own,
+			})
+			RecordAfterAnswer(ctx, []auth.AuthorizationRecord{{Outcome: auth.EvidenceDeny, Snapshot: auth.RetainedAuthorization{Permission: later}}})
+			leave()
+			flush()
+			wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			s.WaitRecordedAfterAnswer(wait)
+			recorder.mu.Lock()
+			defer recorder.mu.Unlock()
+			if !slices.Equal(recorder.kept, c.want) || recorder.beside != 0 {
+				t.Errorf("kept %v, %d of them beside another; want %v, one after the other", recorder.kept, recorder.beside, c.want)
+			}
+		})
+	}
 }
 
 // choosyRecorder refuses the decisions about one permission.

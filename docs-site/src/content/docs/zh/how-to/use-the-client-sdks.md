@@ -15,7 +15,7 @@ description: >-
 | TypeScript | `@olivaresai/client` | 全局 `fetch`（Node ≥ 20、Deno、浏览器） |
 
 :::note[分发状态]
-这些 SDK 位于产品仓库的 `clients/` 下，并与其一同版本化。本页不断言 Olivares AI <!-- release -->1.0.6<!-- /release --> 客户端已发布到 pkg.go.dev、Maven Central、PyPI 或 npm。请从仓库使用它们（上面的 Go 模块路径、`mvn -f clients/java install`、`pip install ./clients/python`、`npm install ./clients/typescript`），除非你已自行核实该版本的注册表软件包。
+这些 SDK 位于产品仓库的 `clients/` 下，并与其一同版本化。本页不断言 Olivares AI <!-- release -->1.0.7<!-- /release --> 客户端已发布到 pkg.go.dev、Maven Central、PyPI 或 npm。请从仓库使用它们（上面的 Go 模块路径、`mvn -f clients/java install`、`pip install ./clients/python`、`npm install ./clients/typescript`），除非你已自行核实该版本的注册表软件包。
 :::
 
 四者共享同一套设计。一个手写的核心实现了契约规定的行为 — 不透明的 bearer 令牌（`olvs_` 会话 / `olvk_` API 密钥）、`X-Olivares-Tenant` 头、API 的单一错误信封、游标分页（`items`/`cursor`/`has_more`）、对受限流调用尊重 `Retry-After` 的重试（429 总是重试；503 仅对幂等的 GET 重试），以及[稳定性策略](/zh/reference/api-stability/)的弃用头（每个端点呈现一次）。其上则是按每个已发布操作生成的方法，以路由命名（`GET /v1/agents` → `GetV1Agents` / `get_v1_agents` /
@@ -96,6 +96,21 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 ```
 
 错误为 `APIError` 实例；弃用信号每个端点到达一次，通过 `console.warn` 或你的 `onDeprecation` 回调。
+
+## 下载文件，例如备份
+
+请使用返回文件字节的方法：
+
+| SDK | 用于备份的方法 |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+在 Java 和 TypeScript 中，不带 `Bytes` 的同名方法以文本形式返回文件。这会损坏备份、归档或图片，因此不要把它的结果保存为文件。
+
+Go、Java 和 Python 客户端最多返回 64 MiB。更大的文件会报错；请用控制台下载。
 
 ## 版本管理与重新生成
 

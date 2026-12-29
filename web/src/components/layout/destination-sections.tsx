@@ -2,13 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE PAGES OF THIS PLACE: one row above the page that moves between the pages of the place
-// the left navigation marks (Tools: AI tools, Models, Extensions, Knowledge). Under Settings
-// the row is led by Settings. The members are registry views, named by their own nav labels
-// and gated by the same check as the navigation, so the row never offers a page the route
-// guard would refuse. It is drawn as links, not tabs: each member is its own page, with its
-// own tabs below its title. At most five pages are drawn; the rest of the place sits in one
-// More menu at the row's end, in place order (placePages).
+// WHERE THE PERSON IS, SAID ONCE: the title of the bar and, beside it, the pages of this place.
+//
+// THE TITLE is the place the left navigation marks (Tools). Where the place has a page of its
+// own name (Sessions, People, Operations), the title is the link to it, and the row does not
+// draw it a second time; the name is compared as it reads, so a language that tells them apart
+// draws both. The page's own heading follows the place only where nothing else in the bar says
+// it: a page the row does not hold, a recording under its list, a section of Settings.
+//
+// THE ROW moves between the other pages (Tools: AI tools, Models, Extensions, Knowledge). The
+// members are registry views, named by their own nav labels and gated by the same check as the
+// navigation, so the row never offers a page the route guard would refuse. It is drawn as
+// links, not tabs: each member is its own page, with its own tabs below its title. At most five
+// pages are drawn; the rest of the place sits in one More menu at the row's end, in place order
+// (placePages), and More wears the name of the open page while it holds it.
 //
 // On a work-frame page (Sessions, Files) the surface reaches the status bar, so what a higher
 // edition adds to the place is not a strip under it (business-rows.tsx): for a system
@@ -37,23 +44,32 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { EditionTag } from '@/components/ui/edition-note'
+import { ShellHeaderSlot } from '@/components/ui/page-actions'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { SESSION_PARAM } from '@/features/sessions/session-address'
-import { resolveLocation, viewById } from '@/features/navigation/model'
+import {
+  resolveLocation,
+  viewById,
+  viewLabel,
+} from '@/features/navigation/model'
 import {
   currentPlace,
+  placeById,
   placePages,
   type ClosedRow,
   type PageLink,
+  type Place,
 } from '@/features/navigation/places'
 import { closedRowLabel, closedRowSite, useBusinessRows } from './business-rows'
+import { topBarLabel } from './document-title'
 import { frameFor } from './page-frames'
 import { pagesThatFit } from './row-fit'
+import { cn } from '@/lib/utils'
 
-// A 32 px pill; the current page is bold as well as filled (the fill is light on purpose),
-// pressing paints the pressed layer, and the focus ring sits inside the pill.
+// A 30 px pill in the quiet ink; the current page is filled and takes the full ink, at the same
+// weight, so no pill changes its width as a person moves along the row.
 const MEMBER =
-  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-ctl px-2.5 text-[13.5px] font-medium whitespace-nowrap text-text-2 transition-colors duration-fast hover:bg-hover hover:text-text active:bg-[var(--pressed)] aria-[current=page]:bg-active aria-[current=page]:font-bold aria-[current=page]:text-text max-[760px]:min-h-11 focus-ring'
+  'inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-ctl px-2.5 text-caption font-medium whitespace-nowrap text-text-3 transition-colors duration-fast hover:bg-hover hover:text-text active:bg-[var(--pressed)] aria-[current=page]:bg-active aria-[current=page]:text-text max-[760px]:min-h-11 focus-ring'
 
 /**
  * Pages of a place behind one native menu button: the row's More. The menu (Radix) opens with
@@ -137,9 +153,20 @@ function PageIcon({ page }: { page: PageLink }) {
     <Icon
       aria-hidden="true"
       data-slot="page-icon"
-      className="size-4 shrink-0 opacity-80"
+      className="size-3.75 shrink-0"
     />
   ) : null
+}
+
+/** The place's icon, before its name. A phone's bar has no room for it. */
+function PlaceIcon({ place }: { place: Place }) {
+  const Icon = place.icon
+  return (
+    <Icon
+      aria-hidden
+      className="size-4.5 shrink-0 text-text-3 max-[760px]:hidden"
+    />
+  )
 }
 
 /** Below this width the row is the bar's second line and scrolls (concept section 8). */
@@ -223,7 +250,7 @@ export function DestinationSections() {
     select: (s) =>
       Boolean(new URLSearchParams(s.location.searchStr).get(SESSION_PARAM)),
   })
-  const row = useRef<HTMLElement>(null)
+  const rowRef = useRef<HTMLElement>(null)
   const closedRows = useBusinessRows()
   // On a narrow screen the row scrolls: bring the current member into view, moving the
   // row only (never the page). Where the current member fits with the row at its start,
@@ -231,6 +258,7 @@ export function DestinationSections() {
   // to «ckpit». The place is measured on screen (getBoundingClientRect), not by offsetLeft,
   // whose parent is the header's, not the row's.
   const place = currentPlace(pathname)
+  const name = topBarLabel(t, pathname)
   // The row is measured again when its members change (the views a person may open arrive
   // after the first paint), not only when the address does.
   const members = place ? placePages(place, listed) : []
@@ -241,15 +269,17 @@ export function DestinationSections() {
   // One permitted member is just the page: no row to move between, and More only for the
   // closed rows.
   const pages = members.length < 2 ? [] : members
-  const inline = pages.filter((m) => !m.more)
+  // The page of the place's own name is the title's link, not a member of the row.
+  const own = pages.find((m) => t(`items.${m.id}`) === name)
+  const inline = pages.filter((m) => !m.more && m !== own)
   const fit = useRowFit(
-    row,
+    rowRef,
     inline.map((m) => m.id),
-    inline.length < pages.length || closed.length > 0,
+    closed.length > 0 || pages.some((m) => m.more),
     i18n.language,
   )
   useLayoutEffect(() => {
-    const el = row.current
+    const el = rowRef.current
     const current = el?.querySelector<HTMLElement>(
       '[aria-current="page"], [data-current]',
     )
@@ -264,15 +294,20 @@ export function DestinationSections() {
       el.scrollLeft = Math.max(0, start - 8)
   }, [pathname, memberKey, fit])
 
-  if (!place || place === 'settings' || place === 'now') return null
-  // A session open on the work surface: the thread owns the bar, and the place's pages step
-  // aside (its head takes the bar, an internal design note (not shipped)). The list keeps them.
-  if (work && sessionOpen) return null
-  if (pages.length === 0 && closed.length === 0) return null
+  // Settings draws its sections in the left navigation and Overview is one page. With a session
+  // open on the work surface the place's pages step aside, and the title leads back to the list.
+  const listOnly = work && sessionOpen
+  const row =
+    place !== null &&
+    place !== 'settings' &&
+    place !== 'now' &&
+    !listOnly &&
+    pages.length + closed.length > 0
   const location = resolveLocation(pathname)
   // A deep-link detail (a recording's viewer) reads as its parent's page; a door folded
   // into a member (/provider-profiles into AI tools) reads as its room.
   let currentId = 'settings'
+  let said = location.kind === 'home'
   if (location.kind === 'view') {
     const view = location.parent ?? location.view
     const room = view.doorTo ? viewById(view.doorTo) : undefined
@@ -285,50 +320,110 @@ export function DestinationSections() {
     )
     if (section && (pageTab === null || pageTab === section.search?.tab))
       currentId = section.id
+    // The bar says the page by its place's name or by its member of the row. A detail has a
+    // name of its own, which only its heading says.
+    said =
+      !location.parent &&
+      (viewLabel(t, (room ?? view).id) === name ||
+        (row && pages.some((m) => m.id === currentId)))
   }
   // The pages drawn inline, as many as fit whole; the rest lead More, in place order.
   const shown = inline.slice(0, fit)
   const more = [...inline.slice(fit), ...pages.filter((m) => m.more)]
+  const inMore = more.find((m) => m.id === currentId)
   return (
-    <nav
-      ref={row}
-      aria-label={t(`places.${place}`)}
-      data-slot="destination-sections"
-      // On a phone the row is the header's second line, full width (concept section 8):
-      // squeezed beside the controls it ran under the search button.
-      className="-my-1 flex min-w-0 flex-1 gap-0.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] max-[760px]:order-last max-[760px]:basis-full max-[760px]:pb-2"
-    >
-      {shown.map((m) => (
-        <Link
-          key={m.id}
-          to={m.path as never}
-          search={m.search as never}
-          // One current member, the page itself: the router would also mark every
-          // member whose path is a prefix of this one (/communications under its inbox).
-          activeOptions={{ exact: true }}
-          aria-current={m.id === currentId ? 'page' : undefined}
-          data-member={m.id}
-          className={MEMBER}
+    <>
+      <ShellHeaderSlot
+        part="title"
+        said={said}
+        lead={
+          place ? (
+            <>
+              <PlaceIcon place={placeById(place)} />
+              {own ? (
+                <Link
+                  to={own.path as never}
+                  search={own.search as never}
+                  activeOptions={{ exact: true }}
+                  // Not while a session is open on the list, nor over a section of Settings.
+                  aria-current={
+                    said && !listOnly && own.id === currentId
+                      ? 'page'
+                      : undefined
+                  }
+                  data-place-name=""
+                  data-member={own.id}
+                  className="min-w-0 truncate rounded-sm py-1 text-text-2 transition-colors duration-fast hover:text-text aria-[current=page]:text-text max-[760px]:py-2.75 focus-ring"
+                >
+                  {name}
+                </Link>
+              ) : (
+                <span
+                  data-place-name=""
+                  className={cn('min-w-0 truncate', !said && 'text-text-2')}
+                >
+                  {name}
+                </span>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+      {row ? (
+        <nav
+          ref={rowRef}
+          aria-label={name}
+          data-slot="destination-sections"
+          // On a phone the row is the header's second line, full width (concept section 8):
+          // squeezed beside the controls it ran under the search button. Its 4 px hold the
+          // focus ring inside the scroller, and never less than More fits beside the title.
+          // `relative` holds More's hidden words. They are placed absolutely, and the row clips
+          // only what is placed inside it: on a phone they made the whole page wider than the
+          // screen. It is not on the button, which would then be painted over the focus ring of
+          // the page beside it.
+          className="relative -m-1 flex min-w-21 flex-1 gap-0.5 overflow-x-auto p-1 [scrollbar-width:none] max-[760px]:order-last max-[760px]:basis-full max-[760px]:pb-2"
         >
-          <PageIcon page={m} />
-          {t(`items.${m.id}`)}
-        </Link>
-      ))}
-      {more.length > 0 || closed.length > 0 ? (
-        <PagesMenu pages={more} currentId={currentId} closed={closed}>
-          <button
-            type="button"
-            // Measured with the pages it follows (useRowFit).
-            data-row-more=""
-            // The current page is inside: the button wears the current member's look.
-            data-current={more.some((m) => m.id === currentId) ? '' : undefined}
-            className={`${MEMBER} gap-1 data-[current]:bg-active data-[current]:font-bold data-[current]:text-text data-[state=open]:bg-hover`}
-          >
-            {t('shell.more')}
-            <ChevronDown aria-hidden="true" className="size-3.5" />
-          </button>
-        </PagesMenu>
+          {shown.map((m) => (
+            <Link
+              key={m.id}
+              to={m.path as never}
+              search={m.search as never}
+              // One current member, the page itself: the router would also mark every
+              // member whose path is a prefix of this one (/communications under its inbox).
+              activeOptions={{ exact: true }}
+              aria-current={m.id === currentId ? 'page' : undefined}
+              data-member={m.id}
+              className={MEMBER}
+            >
+              <PageIcon page={m} />
+              {t(`items.${m.id}`)}
+            </Link>
+          ))}
+          {more.length > 0 || closed.length > 0 ? (
+            <PagesMenu pages={more} currentId={currentId} closed={closed}>
+              <button
+                type="button"
+                // Measured with the pages it follows (useRowFit).
+                data-row-more=""
+                // The open page is inside: the button is its member of the row.
+                data-current={inMore ? '' : undefined}
+                className={`${MEMBER} data-[current]:bg-active data-[current]:text-text data-[state=open]:bg-hover`}
+              >
+                {inMore ? (
+                  <>
+                    <PageIcon page={inMore} />
+                    {t(`items.${inMore.id}`)}
+                    <span className="sr-only">, {t('shell.more')}</span>
+                  </>
+                ) : (
+                  t('shell.more')
+                )}
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+              </button>
+            </PagesMenu>
+          ) : null}
+        </nav>
       ) : null}
-    </nav>
+    </>
   )
 }

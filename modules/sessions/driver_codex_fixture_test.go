@@ -207,6 +207,10 @@ func TestMain(m *testing.M) {
 		os.Exit(RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
 	}
 	args := os.Args[1:]
+	// The confinement helper gets the child's environment too, and starts the stand-in itself.
+	if key := os.Getenv(acpFixtureAgentEnv); key != "" && (len(args) == 0 || args[0] != confine.HelperArg) {
+		os.Exit(runACPFixtureAgent(key, args))
+	}
 	for len(args) >= 2 && args[0] == "-c" {
 		args = args[2:]
 	}
@@ -804,6 +808,7 @@ func TestProfileModelCatalogExecutableJourney(t *testing.T) {
 	m := New(WithRunner(NewProcRunner()), WithProviderDriver(NewCodexDriver()), WithDriverProgram("codex", exe))
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	h := newHarness(t, m)
+	withoutNamespaces(t, 1) // the runner here has no confinement, which a read on a network of its own needs
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "catalog-process")
 	home := t.TempDir()

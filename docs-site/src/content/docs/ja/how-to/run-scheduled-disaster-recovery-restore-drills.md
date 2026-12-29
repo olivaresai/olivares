@@ -22,7 +22,7 @@ description: >-
 
 ## 自動バックアップと検証をスケジュールする
 
-コンソールの **Backups** 画面（`/backups`）またはシステム管理者（`system:admin`）
+コンソールの **バックアップ** 画面（`/backups`）またはシステム管理者（`system:admin`）
 トークンを使った `PUT /v1/console/dr/schedule` で自動バックアップを設定します。
 エンジンはリーダー制御の定期ポンプ（`dr-backup-schedule`、
 `OLIVARES_DR_SCHEDULE_INTERVAL` で制御、デフォルト `1m`、`"0"` で無効化）を
@@ -43,6 +43,20 @@ description: >-
 `last_verify`、`last_verify_status`、`last_verify_rto_ms`、`rpo_exceeded`、
 `rto_exceeded`、および `offsite_lock`（`compliance`、`governance`、
 `no_default`、`none`、または `unknown`）を監視します。
+
+サーバーの停止や再起動で中断されたスケジュールバックアップまたはリストアテストは、理由
+`interrupted`（`last_run_failure_reason`、`last_verify_failure_reason`）の `failed`
+として終了し、次回の起動から数分以内にもう一度だけ実行されます。予告なく終了したサーバー
+（クラッシュや停電）は、再起動時にこれを記録します。2 回目も中断された場合、次の実行は
+予定時刻になります。1 つの PostgreSQL データベースを複数ノードで使う場合、実行するのは
+アクティブなノードだけです。スケジュールバックアップからリストアしたサーバーも、コピーが
+そのバックアップの実行中に作られたため、そのバックアップが `interrupted` の状態で起動し、
+新しいバックアップを作成します。
+
+最初のスケジュールバックアップより前に予定時刻を迎えたリストアテストには、まだテストする
+対象がありません。結果は記録されず、`olivares dr status` とバックアップページにその旨が表示
+され、そのバックアップの後に実行されます。予定されたバックアップがあったのに 1 つも残って
+いない場合や、スケジュールバックアップが無効の場合、テストは `failed` として終了します。
 
 ## 非破壊リストアドリルを実行する
 

@@ -123,7 +123,7 @@ describe('Community build: Permissions › Policies keeps its editor', () => {
   })
 })
 
-describe('Business licence: deny rules are written in the Cedar editor', () => {
+describe('Business licence: every new rule is written in the custom policies editor', () => {
   beforeEach(() => {
     slot.value = () => <p>Cedar policy-as-code editor</p>
   })
@@ -135,26 +135,18 @@ describe('Business licence: deny rules are written in the Cedar editor', () => {
       const view = show(<PoliciesView />)
       const section = () =>
         screen.queryByRole('heading', { name: 'Custom policies' })
-      const threshold = () =>
-        screen.queryByRole('button', { name: 'New approval threshold' })
       expect(section()).toBeNull()
-      expect(threshold()).toBeNull()
       expect(screen.queryByText('Cedar policy-as-code editor')).toBeNull()
 
       info.isSuccess = true
       info.data.licensed_edition = edition
       view.rerender(<PoliciesView />)
-      if (edition === 'business') {
-        expect(section()).toBeInTheDocument()
-        expect(threshold()).toBeInTheDocument()
-      } else {
-        expect(section()).toBeNull()
-        expect(threshold()).toBeNull()
-      }
+      if (edition === 'business') expect(section()).toBeInTheDocument()
+      else expect(section()).toBeNull()
     },
   )
 
-  it('offers the Cedar editor and no second place to write a deny rule', async () => {
+  it('offers one editor and no second place to write a rule', async () => {
     const user = userEvent.setup()
     show(<PoliciesView />)
     expect(
@@ -169,15 +161,11 @@ describe('Business licence: deny rules are written in the Cedar editor', () => {
     expect(
       screen.getByRole('heading', { name: 'Custom policies' }),
     ).toHaveFocus()
-    // A new approval threshold is the only rule the Policies dialog still writes.
-    await user.click(
-      screen.getByRole('button', { name: 'New approval threshold' }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('combobox', { name: /kind/i }))
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Approval',
-    ])
+    // A rule that asks for approval is written there too, and no other button writes one.
+    expect(screen.getAllByRole('button', { name: /^New / })).toHaveLength(1)
+    expect(
+      screen.getByText(/New rules are written below, in one editor/),
+    ).toBeInTheDocument()
   })
 
   it('shows every rule the Community editor wrote, and opens each as what it is', async () => {

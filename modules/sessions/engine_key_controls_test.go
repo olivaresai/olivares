@@ -31,9 +31,7 @@ func TestAdoptingTheEngineKeyFollowsTheStepUpPolicy(t *testing.T) {
 	root := h.adminLogin()
 	tenant := h.createOrg(root, "strict")
 	took := h.do("POST", "/v1/m/sessions/engine-keys/claude/adopt", root, tenantHdr(tenant))
-	if took.code != http.StatusForbidden || took.body["error"].(map[string]any)["code"] != "step_up_required" {
-		t.Fatalf("adopt without the passkey step-up = %d %s, want 403 step_up_required", took.code, took.raw)
-	}
+	wantStepUpRefusal(t, "adopt without the passkey step-up", took)
 	if recs, _, err := m.ListProviderRecords(context.Background(), tenant, "", "", model.Query{Limit: 10}); err != nil || len(recs) != 0 {
 		t.Fatalf("records = %v %v, want none", recs, err)
 	}

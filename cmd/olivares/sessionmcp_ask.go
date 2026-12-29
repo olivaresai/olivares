@@ -29,6 +29,9 @@ type sessionAsk struct {
 	recheck func(context.Context) error
 }
 
+// sessionAskMaxFacts is the text an approval keeps (governance, ApprovalReview.Text), in bytes.
+const sessionAskMaxFacts = 64 << 10
+
 // askPerson holds one call of a session's tools until the person the session runs for answers
 // it, in the session, as they answer its other tool calls: nil lets the call go on. A session
 // acts with its person's rights, so what it reads could turn it on work of theirs that is not
@@ -38,6 +41,9 @@ func (e *engine) askPerson(ctx context.Context, session auth.Principal, ask sess
 		return &agentRefusal{status: http.StatusServiceUnavailable, message: "a person has to approve that, and this server cannot ask for it"}
 	}
 	// The person reads the whole of it, or it is not asked.
+	if len(ask.facts) > sessionAskMaxFacts {
+		return &agentRefusal{status: http.StatusUnprocessableEntity, message: "a person has to approve that, and it is too long for them to read in one request (64 KiB): make it shorter, or split it"}
+	}
 	if redact.Clean(ask.facts) != ask.facts {
 		return &agentRefusal{status: http.StatusUnprocessableEntity, message: "a person has to approve that, and part of it would be masked as a secret in the request: remove it, then call again"}
 	}

@@ -984,6 +984,8 @@ NOT_RELEASES = (
     ("the TAK Server guide and CoT event schema versions", localized("how-to/connectors/tak.md"),
      r"Guide(?:\*|[ \t])*\x00v5\.2\x01|Event-PUBLIC\.xsd[^\n]*[(（](?i:" + word("tak-version")
      + r")[ \t]*\x002\.0\x01[)）]"),
+    ("an LLM or embedding model identifier", None,
+     r"(?:[Ll]lama-|bge-large-en-|gpt-)\x00"),
     ("a third-party AI tool or ACP Registry version bound",
      (*localized("how-to/integrations/github-copilot.md"),
       *localized("how-to/integrations/qwen-code.md")),

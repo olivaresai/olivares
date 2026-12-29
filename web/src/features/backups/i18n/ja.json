@@ -103,6 +103,7 @@
     "keep_last": "最小コピー数",
     "lastBackup": "最新のバックアップ",
     "lastVerify": "最新の検証",
+    "nothingToVerify": "検証する対象はまだありません。最初のスケジュールバックアップの後に実行されます。",
     "freeSpace": "保存先の空き容量",
     "notAvailable": "利用不可",
     "overdue": "目標復旧時点を超過",

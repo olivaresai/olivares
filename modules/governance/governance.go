@@ -14,6 +14,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/identitysource"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/eventbus"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk"
@@ -257,6 +258,10 @@ type Module struct {
 	folderGrantCheck FolderGrantCheck
 	// sessionFolders answers whose folder a session works in (UseSessionFolders).
 	sessionFolders SessionFolders
+	// adminGrantCreated runs after an admin-capable scoped grant to a group or department commits (UseAdminGrantCreated).
+	adminGrantCreated AdminGrantCreated
+	// adminPolicyPublished ends the earlier ways in of who a policy raises (UseAdminPolicyPublished).
+	adminPolicyPublished AdminPolicyPublished
 
 	mu        sync.Mutex
 	cancel    func(context.Context) // ends the reactions to findings and what they still publish
@@ -332,6 +337,8 @@ type Module struct {
 	fallback approvalFallback //nolint:unused // used by modules/governance/approval_fallback.go (//go:build enterprise)
 	// sweepLocks serializes concurrent in-process approval sweeps per tenant.
 	sweepLocks sync.Map // model.TenantID -> *sync.Mutex
+	// remindMu makes the passes that send grant reminders take turns (remindGrants).
+	remindMu sync.Mutex
 }
 
 // Compile-time proof the module satisfies the SDK lifecycle, the engine-side
@@ -478,7 +485,7 @@ func (m *Module) auditDecision(req auth.Request, dec auth.Decision) {
 // the event-driven halves of lifecycle and guardian, beside the explicit sweeps.
 // Both handlers are idempotent, and fast unless one cannot be stored (storeReaction).
 func (m *Module) Init(_ context.Context, host sdk.Host) error {
-	reactions := newReactionHost(host)
+	reactions := eventbus.NewReactionHost(host)
 	m.log = host.Logger()
 	m.host = reactions
 	m.grants.log = m.log // scoped grants/forbids and per-rule eval errors hit the audit log
@@ -491,7 +498,7 @@ func (m *Module) Init(_ context.Context, host sdk.Host) error {
 	m.mu.Lock()
 	m.cancel = func(ctx context.Context) {
 		unsubscribe()
-		reactions.finish(ctx)
+		reactions.Finish(ctx)
 	}
 	m.mu.Unlock()
 	return nil
@@ -782,4 +789,32 @@ func (m *Module) UseFolderGrantCheck(check FolderGrantCheck) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.folderGrantCheck = check
+}
+
+// AdminGrantCreated runs after an admin-capable scoped grant targeting a group or
+// department commits, so the authenticator ends earlier local ways into existing members'
+// accounts without waiting for their next identity-provider sign-in. priorAdminSubjects
+// holds the group and department ids that already had an admin-capable grant before this
+// grant was written.
+type AdminGrantCreated func(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef string, priorAdminSubjects map[string]bool) error
+
+// UseAdminGrantCreated wires the hook called after an admin-capable scoped grant to a
+// group or department commits. Safe to call before Start; nil runs nothing.
+func (m *Module) UseAdminGrantCreated(fn AdminGrantCreated) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.adminGrantCreated = fn
+}
+
+// AdminPolicyPublished ends the earlier local ways into the account of every person of tenant
+// that raised answers for, because the policy an owner puts in force lets them administer. raised
+// is told the principals the person's requests can carry, the signed-in one first.
+type AdminPolicyPublished func(ctx context.Context, tenant model.TenantID, raised func(person []auth.Principal) bool) error
+
+// UseAdminPolicyPublished wires the hook called before a policy that lets people administer is
+// saved, and again after it. Safe to call before Start; nil runs nothing.
+func (m *Module) UseAdminPolicyPublished(fn AdminPolicyPublished) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.adminPolicyPublished = fn
 }

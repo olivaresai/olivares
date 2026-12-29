@@ -125,6 +125,9 @@ func (m *Module) removedPersonWithin(ctx context.Context, sc store.Scope, tenant
 	if err != nil {
 		return out, nil, err
 	}
+	if err := endResumeWaitsOf(ctx, sc, runs, user, m.now()); err != nil {
+		return out, nil, err
+	}
 	held := map[string]bool{}
 	var blocking []string
 	hold := func(ref string) {

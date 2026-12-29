@@ -59,8 +59,8 @@ shard sessions-c
 shard sessions
 shard modules
 
-# cmd/olivares: ten generated test-name groups. Their 45m Go / 55m step / 65m job
-# clocks remain unchanged.
+# cmd/olivares: ten generated test-name groups. Their clocks are the declared ones
+# below: 45m Go / 175m step / 185m job.
 group root-a    github.com/olivaresai/olivares/cmd/olivares a
 group root-b    github.com/olivaresai/olivares/cmd/olivares b
 group root-c    github.com/olivaresai/olivares/cmd/olivares c
@@ -136,9 +136,9 @@ leg root-core test:commerce-core:norace
 # path's: pr-ci.yml and mainline-ci.yml, pinned to them by
 # scripts/check-pr-suite-shards.sh. The scheduled batteries (the development merge gate) run the same
 # shards off the merge path, where a clock detects a hang and does not gate speed, so they run
-# under these clocks TIMES ONE FACTOR, OLIVARES_SHARD_CLOCK_FACTOR=2: 90 minutes of Go, 110 of
-# step, 205 of job. This is not a second set of numbers. Go's 45m timeout stays PER TEST BINARY
-# and yields a goroutine dump before the 55m step ceiling cancels the leg.
+# under these clocks TIMES ONE FACTOR, OLIVARES_SHARD_CLOCK_FACTOR=2: 90 minutes of Go, 350 of
+# step, 452 of job. This is not a second set of numbers. Go's 45m timeout stays PER TEST BINARY
+# and yields a goroutine dump before the step ceiling cancels the leg.
 go-timeout-minutes 45
-step-ceiling-minutes 55
-job-ceiling-minutes 65
+step-ceiling-minutes 175
+job-ceiling-minutes 185

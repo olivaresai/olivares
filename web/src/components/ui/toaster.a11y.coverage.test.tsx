@@ -48,3 +48,27 @@ describe('Toaster — WCAG 2.2 AA target-size stack separation', () => {
     expect(props.toastOptions?.unstyled).toBe(true)
   })
 })
+
+describe('Toaster — corners', () => {
+  // It was a pill among parts of 11 and 9 px. A toast is laid out like a menu: 6 px inside its
+  // edge stand its buttons, so they take the corner of a menu's row.
+  it("takes a menu's corner, and its buttons the corner of a menu's row", () => {
+    captured.length = 0
+    render(<Toaster />)
+    const { toast, actionButton, cancelButton, closeButton } =
+      captured[0]!.toastOptions!.classNames!
+    expect(toast).toMatch(/(?:^| )rounded-tile(?: |$)/)
+    for (const button of [actionButton, cancelButton, closeButton])
+      expect(button).toMatch(/(?:^| )rounded-sm(?: |$)/)
+  })
+
+  // As every button's: it paints nothing, and a system that forces its colors draws it.
+  it('gives its buttons an edge', () => {
+    captured.length = 0
+    render(<Toaster />)
+    const { actionButton, cancelButton, closeButton } =
+      captured[0]!.toastOptions!.classNames!
+    for (const button of [actionButton, cancelButton, closeButton])
+      expect(button).toMatch(/(?:^| )border border-transparent(?: |$)/)
+  })
+})

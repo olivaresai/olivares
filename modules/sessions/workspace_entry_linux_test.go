@@ -58,7 +58,7 @@ func TestAnActLeavesWhatItWasNotJudgedFor(t *testing.T) {
 		"restore it": func(t *testing.T, root string, e *namedEntry) error {
 			staged := filepath.Join(t.TempDir(), "staged")
 			fixtureWrite(t, filepath.Dir(staged), "staged", "ours")
-			return (&checkpointRestore{root: mustHoldRoot(t, root)}).place(staged, e)
+			return (&checkpointRestore{root: mustHoldRoot(t, root)}).place(staged, e, false)
 		},
 	} {
 		for _, stood := range []bool{true, false} {

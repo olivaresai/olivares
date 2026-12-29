@@ -317,6 +317,8 @@ describe('Changes view: stage lines, not only files', () => {
     await user.click(
       (await screen.findAllByRole('button', { name: /notes\.txt/ }))[0]!,
     )
+    // One change at a time is staged in the large view.
+    await user.click(await screen.findByRole('button', { name: 'Maximize' }))
     const show = await screen.findByRole('button', {
       name: 'Stage changes one by one',
     })

@@ -32,6 +32,7 @@ hidden	olivares_terminal_t	initrc_var_run_t	file	read	utmp
 hidden	olivares_terminal_t	mail_spool_t	dir	search	mail
 hidden	olivares_cmd_t	olivares_t	dir	getattr	1
 hidden	olivares_cmd_t	olivares_tool_t	dir	getattr	18
+hidden	olivares_cmd_t	olivares_tool_t	fifo_file	read	pipe:
 hidden	olivares_cmd_t	olivares_hook_t	dir	getattr	
 hidden	olivares_cmd_t	initrc_var_run_t	file	read	utmp
 hidden	olivares_cmd_t	init_var_run_t	dir	search	systemd
@@ -44,6 +45,7 @@ hidden	olivares_tool_t	olivares_tmp_t	dir	watch	/var/lib/olivares/tool-tmp
 hidden	olivares_tool_t	tmpfs_t	dir	watch	/var/lib/olivares/tool-logins /var/lib/olivares/files
 hidden	olivares_tool_t	olivares_tmp_t	lnk_file	create	10. 11. 12. 13. 14. 15.
 hidden	olivares_tool_t	sysfs_t	dir	read	node cpu
+hidden	olivares_tool_t	sysfs_t	file	getattr	/sys/devices/system/clocksource/
 hidden	olivares_tool_t	sysctl_net_t	dir	search	net
 hidden	olivares_tool_t	sysctl_t	file	read	max_user_namespaces
 hidden	olivares_tool_t	proc_net_t	lnk_file	read	net
@@ -60,6 +62,7 @@ hidden	olivares_documents_t	sysfs_t	file	read	possible present kernel_max
 hidden	olivares_documents_t	sysfs_t	lnk_file	read	id
 hidden	olivares_documents_t	sysfs_t	dir	read	drm accel
 hidden	olivares_documents_t	init_t	dir	search	1
+hidden	olivares_port_label_t	olivares_port_label_t	capability	dac_read_search	semodule
 refused	container_runtime_t	olivares_tool_t	process	transition	
 refused	container_t	olivares_container_hook_t	process	transition	
 refused	container_t	olivares_tool_home_t	file	read	
@@ -70,6 +73,7 @@ refused	init_t	olivares_var_lib_t	file	read
 refused	olivares_checkpoint_git_t	http_port_t	tcp_socket	name_connect	
 refused	olivares_checkpoint_git_t	olivares_workspace_t	dir	search	
 refused	olivares_cmd_t	bin_t	file	relabelto	
+refused	olivares_cmd_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_cmd_t	default_context_t	dir	search	
 refused	olivares_cmd_t	http_cache_port_t	tcp_socket	name_bind	
 refused	olivares_cmd_t	http_port_t	tcp_socket	name_bind	
@@ -107,6 +111,14 @@ refused	olivares_cmd_t	olivares_gitpub_t	process	sigkill
 refused	olivares_cmd_t	olivares_gitpublish_t	dir	search	
 refused	olivares_cmd_t	olivares_grpc_port_t	tcp_socket	name_bind	
 refused	olivares_cmd_t	olivares_hook_t	dir	getattr	
+refused	olivares_cmd_t	olivares_model_server_t	file	read	
+refused	olivares_cmd_t	olivares_model_server_t	process	ptrace	
+refused	olivares_cmd_t	olivares_model_server_t	process	sigkill	
+refused	olivares_cmd_t	olivares_model_server_t	unix_stream_socket	connectto	
+refused	olivares_cmd_t	olivares_model_server_var_lib_t	dir	search	
+refused	olivares_cmd_t	olivares_model_server_var_lib_t	file	read	
+refused	olivares_cmd_t	olivares_model_server_var_lib_t	file	write	
+refused	olivares_cmd_t	olivares_model_server_var_lib_t	sock_file	write	
 refused	olivares_cmd_t	olivares_node_port_t	tcp_socket	name_bind	
 refused	olivares_cmd_t	olivares_node_port_t	tcp_socket	name_connect	
 refused	olivares_cmd_t	olivares_person_dir_t	dir	getattr	
@@ -160,16 +172,20 @@ refused	olivares_cmd_t	olivares_tool_ollama_exec_t	file	execute
 refused	olivares_cmd_t	olivares_tool_opencode_exec_t	dir	search	
 refused	olivares_cmd_t	olivares_tool_opencode_exec_t	file	execute	
 refused	olivares_cmd_t	olivares_tool_t	dir	getattr	
+refused	olivares_cmd_t	olivares_tool_t	fifo_file	read	
 refused	olivares_cmd_t	olivares_tool_t	file	read	
 refused	olivares_cmd_t	olivares_tool_t	process	ptrace	
 refused	olivares_cmd_t	olivares_tool_t	process	sigkill	
 refused	olivares_cmd_t	olivares_tool_t	process	signal	
+refused	olivares_cmd_t	olivares_tool_vibe_exec_t	dir	search	
+refused	olivares_cmd_t	olivares_tool_vibe_exec_t	file	execute	
 refused	olivares_cmd_t	olivares_var_lib_t	file	read	
 refused	olivares_cmd_t	postgresql_port_t	tcp_socket	name_connect	
 refused	olivares_cmd_t	proc_net_t	lnk_file	read	
 refused	olivares_cmd_t	proc_t	filesystem	mount	
 refused	olivares_cmd_t	tmpfs_t	file	read	
 refused	olivares_cmd_t	user_tmp_t	sock_file	write	
+refused	olivares_container_hook_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_container_hook_t	http_port_t	tcp_socket	name_connect	
 refused	olivares_container_hook_t	olivares_container_hook_t	tcp_socket	listen	
 refused	olivares_container_hook_t	olivares_person_tool_home_t	file	entrypoint	
@@ -185,6 +201,7 @@ refused	olivares_container_hook_t	olivares_tool_home_t	file	entrypoint
 refused	olivares_container_hook_t	olivares_tool_home_t	file	getattr	
 refused	olivares_container_hook_t	olivares_tool_ollama_exec_t	file	execute	
 refused	olivares_container_hook_t	olivares_tool_opencode_exec_t	file	execute	
+refused	olivares_container_hook_t	olivares_tool_vibe_exec_t	file	execute	
 refused	olivares_container_hook_t	olivares_var_lib_t	file	read	
 refused	olivares_container_hook_t	olivares_workspace_t	file	read	
 refused	olivares_container_hook_t	olivares_workspace_t	file	write	
@@ -221,8 +238,10 @@ refused	olivares_dr_t	olivares_var_lib_t	file	open
 refused	olivares_dr_t	olivares_workspace_t	dir	search	
 refused	olivares_dr_t	passwd_file_t	file	read	
 refused	olivares_dr_t	shell_exec_t	file	execute	
+refused	olivares_engine_cmd_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_engine_cmd_t	init_var_run_t	sock_file	write	
 refused	olivares_engine_cmd_t	krb5_conf_t	file	read	
+refused	olivares_engine_cmd_t	node_t	tcp_socket	node_bind	
 refused	olivares_engine_cmd_t	olivares_backups_t	dir	search	
 refused	olivares_engine_cmd_t	olivares_backups_t	file	open	
 refused	olivares_engine_cmd_t	olivares_backups_t	file	read	
@@ -232,8 +251,17 @@ refused	olivares_engine_cmd_t	olivares_checkpoint_git_t	process	sigkill
 refused	olivares_engine_cmd_t	olivares_checkpoint_t	dir	read	
 refused	olivares_engine_cmd_t	olivares_checkpoint_t	dir	search	
 refused	olivares_engine_cmd_t	olivares_checkpoint_t	file	write	
+refused	olivares_engine_cmd_t	olivares_engine_cmd_t	tcp_socket	listen	
 refused	olivares_engine_cmd_t	olivares_engine_tmp_t	file	read	
 refused	olivares_engine_cmd_t	olivares_engine_tmp_t	sock_file	write	
+refused	olivares_engine_cmd_t	olivares_model_server_t	file	read	
+refused	olivares_engine_cmd_t	olivares_model_server_t	process	ptrace	
+refused	olivares_engine_cmd_t	olivares_model_server_t	process	sigkill	
+refused	olivares_engine_cmd_t	olivares_model_server_t	unix_stream_socket	connectto	
+refused	olivares_engine_cmd_t	olivares_model_server_var_lib_t	dir	search	
+refused	olivares_engine_cmd_t	olivares_model_server_var_lib_t	file	read	
+refused	olivares_engine_cmd_t	olivares_model_server_var_lib_t	file	write	
+refused	olivares_engine_cmd_t	olivares_model_server_var_lib_t	sock_file	write	
 refused	olivares_engine_cmd_t	olivares_person_dir_t	dir	search	
 refused	olivares_engine_cmd_t	olivares_pgbackup_t	process	ptrace	
 refused	olivares_engine_cmd_t	olivares_pgbackup_t	process	sigkill	
@@ -241,6 +269,7 @@ refused	olivares_engine_cmd_t	olivares_skill_homes_t	dir	search
 refused	olivares_engine_cmd_t	olivares_tool_home_t	file	read	
 refused	olivares_engine_cmd_t	olivares_tool_homes_t	dir	search	
 refused	olivares_engine_cmd_t	olivares_trust_t	dir	search	
+refused	olivares_engine_cmd_t	olivares_var_lib_t	file	write	
 refused	olivares_engine_cmd_t	postgresql_port_t	tcp_socket	name_connect	
 refused	olivares_engine_cmd_t	postgresql_t	unix_stream_socket	connectto	
 refused	olivares_engine_cmd_t	sssd_t	unix_stream_socket	connectto	
@@ -271,6 +300,7 @@ refused	olivares_helper_cockpit_t	olivares_var_lib_t	file	read
 refused	olivares_helper_cockpit_t	shadow_t	file	read	
 refused	olivares_helper_cockpit_t	shell_exec_t	file	execute	
 refused	olivares_helper_cockpit_t	var_log_t	file	write	
+refused	olivares_hook_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_hook_t	http_port_t	tcp_socket	name_connect	
 refused	olivares_hook_t	olivares_hook_t	tcp_socket	listen	
 refused	olivares_hook_t	olivares_person_dir_t	dir	search	
@@ -289,6 +319,7 @@ refused	olivares_hook_t	olivares_tool_ollama_exec_t	file	execute
 refused	olivares_hook_t	olivares_tool_opencode_exec_t	file	execute	
 refused	olivares_hook_t	olivares_tool_t	process	sigkill	
 refused	olivares_hook_t	olivares_tool_t	process	signal	
+refused	olivares_hook_t	olivares_tool_vibe_exec_t	file	execute	
 refused	olivares_hook_t	olivares_var_lib_t	file	read	
 refused	olivares_hook_t	olivares_workspace_t	file	read	
 refused	olivares_hook_t	olivares_workspace_t	file	write	
@@ -303,6 +334,23 @@ refused	olivares_host_admin_t	passwd_file_t	file	write
 refused	olivares_host_admin_t	shadow_t	file	write	
 refused	olivares_host_admin_t	shell_exec_t	file	execute	
 refused	olivares_host_admin_t	user_home_dir_t	dir	write	
+refused	olivares_model_server_t	http_port_t	tcp_socket	name_bind	
+refused	olivares_model_server_t	init_var_run_t	sock_file	write	
+refused	olivares_model_server_t	olivares_backups_t	dir	search	
+refused	olivares_model_server_t	olivares_console_port_t	tcp_socket	name_bind	
+refused	olivares_model_server_t	olivares_console_port_t	tcp_socket	name_connect	
+refused	olivares_model_server_t	olivares_grpc_port_t	tcp_socket	name_bind	
+refused	olivares_model_server_t	olivares_model_runtime_port_t	tcp_socket	name_bind	
+refused	olivares_model_server_t	olivares_model_server_var_lib_t	file	execute_no_trans	
+refused	olivares_model_server_t	olivares_node_port_t	tcp_socket	name_bind	
+refused	olivares_model_server_t	olivares_t	process	ptrace	
+refused	olivares_model_server_t	olivares_tmp_t	dir	search	
+refused	olivares_model_server_t	olivares_tool_home_t	dir	search	
+refused	olivares_model_server_t	olivares_var_lib_t	file	read	
+refused	olivares_model_server_t	olivares_var_lib_t	file	write	
+refused	olivares_model_server_t	olivares_workspace_t	dir	search	
+refused	olivares_model_server_t	postgresql_port_t	tcp_socket	name_connect	
+refused	olivares_model_server_t	unreserved_port_t	tcp_socket	name_bind	
 refused	olivares_native_pam_t	chkpwd_t	process	transition	
 refused	olivares_native_pam_t	chkpwd_t	process2	nnp_transition	
 refused	olivares_native_pam_t	http_port_t	tcp_socket	name_connect	
@@ -318,6 +366,7 @@ refused	olivares_pgbackup_t	olivares_checkpoint_t	dir	search
 refused	olivares_pgbackup_t	olivares_tool_home_t	dir	search	
 refused	olivares_pgbackup_t	olivares_workspace_t	dir	search	
 refused	olivares_pgbackup_t	sssd_t	unix_stream_socket	connectto	
+refused	olivares_port_label_t	olivares_port_label_t	capability	dac_read_search	
 refused	olivares_port_label_t	olivares_var_lib_t	file	write	
 refused	olivares_snapshotcore_t	olivares_var_lib_t	file	read	
 refused	olivares_t	chkpwd_exec_t	file	execute	
@@ -383,6 +432,7 @@ refused	olivares_t	var_t	dir	read
 refused	olivares_terminal_t	cert_t	file	append	
 refused	olivares_terminal_t	cert_t	file	unlink	
 refused	olivares_terminal_t	cert_t	file	write	
+refused	olivares_terminal_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_terminal_t	default_context_t	dir	search	
 refused	olivares_terminal_t	hostname_etc_t	file	ioctl	
 refused	olivares_terminal_t	init_var_run_t	dir	search	
@@ -401,6 +451,14 @@ refused	olivares_terminal_t	olivares_etc_t	file	read
 refused	olivares_terminal_t	olivares_exec_t	file	execute	
 refused	olivares_terminal_t	olivares_grpc_port_t	tcp_socket	name_connect	
 refused	olivares_terminal_t	olivares_model_runtime_port_t	tcp_socket	name_connect	
+refused	olivares_terminal_t	olivares_model_server_t	file	read	
+refused	olivares_terminal_t	olivares_model_server_t	process	ptrace	
+refused	olivares_terminal_t	olivares_model_server_t	process	sigkill	
+refused	olivares_terminal_t	olivares_model_server_t	unix_stream_socket	connectto	
+refused	olivares_terminal_t	olivares_model_server_var_lib_t	dir	search	
+refused	olivares_terminal_t	olivares_model_server_var_lib_t	file	read	
+refused	olivares_terminal_t	olivares_model_server_var_lib_t	file	write	
+refused	olivares_terminal_t	olivares_model_server_var_lib_t	sock_file	write	
 refused	olivares_terminal_t	olivares_node_port_t	tcp_socket	name_connect	
 refused	olivares_terminal_t	olivares_person_git_trust_t	dir	add_name	
 refused	olivares_terminal_t	olivares_person_git_trust_t	dir	remove_name	
@@ -464,6 +522,9 @@ refused	olivares_terminal_t	olivares_tool_opencode_exec_t	file	write
 refused	olivares_terminal_t	olivares_tool_rg_exec_t	file	execute	
 refused	olivares_terminal_t	olivares_tool_t	process	ptrace	
 refused	olivares_terminal_t	olivares_tool_t	process	transition	
+refused	olivares_terminal_t	olivares_tool_vibe_exec_t	file	append	
+refused	olivares_terminal_t	olivares_tool_vibe_exec_t	file	unlink	
+refused	olivares_terminal_t	olivares_tool_vibe_exec_t	file	write	
 refused	olivares_terminal_t	olivares_var_lib_t	dir	add_name	
 refused	olivares_terminal_t	olivares_var_lib_t	dir	read	
 refused	olivares_terminal_t	olivares_var_lib_t	dir	write	
@@ -482,6 +543,7 @@ refused	olivares_terminal_t	sysctl_vm_t	file	write
 refused	olivares_terminal_t	tmpfs_t	file	read	
 refused	olivares_terminal_t	unreserved_port_t	tcp_socket	name_bind	
 refused	olivares_terminal_t	user_tmp_t	sock_file	write	
+refused	olivares_tool_t	container_runtime_t	unix_stream_socket	connectto	
 refused	olivares_tool_t	http_cache_port_t	tcp_socket	name_bind	
 refused	olivares_tool_t	http_cache_port_t	tcp_socket	name_connect	
 refused	olivares_tool_t	http_port_t	tcp_socket	name_bind	
@@ -515,6 +577,14 @@ refused	olivares_tool_t	olivares_gitpub_t	process	sigkill
 refused	olivares_tool_t	olivares_gitpublish_t	dir	search	
 refused	olivares_tool_t	olivares_grpc_port_t	tcp_socket	name_bind	
 refused	olivares_tool_t	olivares_helper_cockpit_t	unix_stream_socket	connectto	
+refused	olivares_tool_t	olivares_model_server_t	file	read	
+refused	olivares_tool_t	olivares_model_server_t	process	ptrace	
+refused	olivares_tool_t	olivares_model_server_t	process	sigkill	
+refused	olivares_tool_t	olivares_model_server_t	unix_stream_socket	connectto	
+refused	olivares_tool_t	olivares_model_server_var_lib_t	dir	search	
+refused	olivares_tool_t	olivares_model_server_var_lib_t	file	read	
+refused	olivares_tool_t	olivares_model_server_var_lib_t	file	write	
+refused	olivares_tool_t	olivares_model_server_var_lib_t	sock_file	write	
 refused	olivares_tool_t	olivares_node_port_t	tcp_socket	name_bind	
 refused	olivares_tool_t	olivares_person_dir_t	dir	getattr	
 refused	olivares_tool_t	olivares_person_dir_t	dir	open	
@@ -572,6 +642,7 @@ refused	olivares_tool_t	olivares_tool_rg_exec_t	file	write
 refused	olivares_tool_t	olivares_tool_t	tcp_socket	ioctl	
 refused	olivares_tool_t	olivares_tool_t	unix_dgram_socket	create	
 refused	olivares_tool_t	olivares_tool_t	user_namespace	create	
+refused	olivares_tool_t	olivares_tool_vibe_exec_t	file	write	
 refused	olivares_tool_t	olivares_trust_t	dir	search	
 refused	olivares_tool_t	olivares_var_lib_t	dir	read	
 refused	olivares_tool_t	olivares_var_lib_t	file	getattr	
@@ -585,6 +656,7 @@ refused	olivares_tool_t	soundd_port_t	tcp_socket	name_connect
 refused	olivares_tool_t	sysctl_net_t	dir	search	
 refused	olivares_tool_t	sysctl_t	file	read	
 refused	olivares_tool_t	sysfs_t	dir	read	
+refused	olivares_tool_t	sysfs_t	file	getattr	
 refused	olivares_tool_t	tmp_t	file	execute	
 refused	olivares_tool_t	tmpfs_t	dir	watch	
 refused	olivares_tool_t	tmpfs_t	file	read	

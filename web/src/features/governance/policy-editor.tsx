@@ -38,6 +38,7 @@ import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { governanceApi, governanceKeys } from './api'
 import { DurationSelect } from './duration-select'
 import './i18n'
+import { ApprovalRuleCheck, DenyRuleCheck } from './rule-check'
 import { ABAC_PRINCIPAL_KINDS, ABAC_VERBS, POLICY_KINDS } from './types'
 import { RuleForm } from '@/components/ui/rule-form'
 import type {
@@ -80,10 +81,6 @@ export interface PolicyEditorDialogProps {
   onOpenChange: (open: boolean) => void
   /** Existing policy to edit; omit/undefined to create. */
   policy?: PolicyDTO | null
-  /** The kinds a NEW rule may take here (default: every built-in kind). An existing rule
-   *  always opens as the kind it is. Where policy-as-code (R7) exists, deny rules are
-   *  written in its editor and this dialog writes approval thresholds only. */
-  kinds?: PolicyKind[]
 }
 
 /**
@@ -102,7 +99,6 @@ export function PolicyEditorDialog({
   open,
   onOpenChange,
   policy,
-  kinds = POLICY_KINDS,
 }: PolicyEditorDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -110,7 +106,6 @@ export function PolicyEditorDialog({
         {open && (
           <GovernancePolicyForm
             policy={policy ?? null}
-            kinds={kinds}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -126,11 +121,9 @@ function asAbacSpec(spec: unknown): AbacSpec {
 
 function GovernancePolicyForm({
   policy,
-  kinds,
   onClose,
 }: {
   policy: PolicyDTO | null
-  kinds: PolicyKind[]
   onClose: () => void
 }) {
   const { t } = useTranslation(['governance', 'common'])
@@ -138,12 +131,12 @@ function GovernancePolicyForm({
   const isEdit = !!policy?.id
 
   const [name, setName] = useState(policy?.name ?? '')
-  const [kind, setKind] = useState<PolicyKind>(
-    policy?.kind ?? kinds[0] ?? 'abac',
-  )
+  const [kind, setKind] = useState<PolicyKind>(policy?.kind ?? 'abac')
   const [enabled, setEnabled] = useState(policy?.enabled ?? true)
   // The server refused a risk tier or an approval count other than the action's default: Community keeps that in Business.
   const [refusal, setRefusal] = useState<EditionRefusal | null>(null)
+  // Asked for once, the reading follows the form as it changes.
+  const [checking, setChecking] = useState(false)
 
   // ABAC draft rules.
   const [rules, setRules] = useState<DraftRule[]>(() =>
@@ -313,7 +306,7 @@ function GovernancePolicyForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(isEdit ? [kind] : kinds).map((k) => (
+                {(isEdit ? [kind] : POLICY_KINDS).map((k) => (
                   <SelectItem key={k} value={k}>
                     {k === 'abac'
                       ? t('policies.kindAbac')
@@ -467,7 +460,9 @@ function GovernancePolicyForm({
                               </SelectItem>
                               {ABAC_PRINCIPAL_KINDS.map((p) => (
                                 <SelectItem key={p} value={p}>
-                                  {p}
+                                  {t(`policyEditor.callers.${p}`, {
+                                    defaultValue: p,
+                                  })}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -608,6 +603,28 @@ function GovernancePolicyForm({
         )}
       </div>
 
+      {checking && valid ? (
+        <section
+          aria-label={t('ruleCheck.title')}
+          data-slot="rule-check"
+          className="flex min-w-0 flex-col gap-2 rounded-md bg-muted px-3 py-2.5"
+        >
+          <h3 className="text-caption font-semibold text-text-2">
+            {t('ruleCheck.title')}
+          </h3>
+          {kind === 'abac' ? (
+            <DenyRuleCheck spec={buildSpec() as AbacSpec} />
+          ) : (
+            <ApprovalRuleCheck spec={buildSpec() as ApprovalSpec} />
+          )}
+          <p className="text-caption text-text-2">
+            {t(
+              kind === 'abac' ? 'ruleCheck.noteDeny' : 'ruleCheck.noteApproval',
+            )}
+          </p>
+        </section>
+      ) : null}
+
       {refusal && <EditionRefusalNote refusal={refusal} readsBelow />}
 
       <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
@@ -624,6 +641,15 @@ function GovernancePolicyForm({
         >
           {t('common:actions.cancel')}
         </Button>
+        {checking ? null : (
+          <Button
+            variant="secondary"
+            onClick={() => setChecking(true)}
+            disabled={!valid || mutation.isPending}
+          >
+            {t('ruleCheck.run')}
+          </Button>
+        )}
         <Button
           variant="primary"
           onClick={submit}

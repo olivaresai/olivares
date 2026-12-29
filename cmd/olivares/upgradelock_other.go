@@ -40,3 +40,6 @@ func lockUnavailable(target string) error {
 		"in-place upgrade of %s is not available on this platform: it has no upgrade lock implementation, and two concurrent installs would overwrite each other's rollback backup\nthe published builds are linux and darwin; on any other platform upgrade by replacing the binary through your package manager or image",
 		target))
 }
+
+// tryLockDir never gets the lock on a platform without flock, so nothing that needs it is removed.
+func tryLockDir(string) (unlock func(), locked bool) { return func() {}, false }

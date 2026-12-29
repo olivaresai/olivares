@@ -34,3 +34,6 @@ appliance/selinux/manifest.tsv merge=union
 # refuses ("expected one dated CHANGELOG section"), and it runs in pr-ci and in the merge gate,
 # so the two controls cover each other.
 CHANGELOG.md merge=union
+
+# Generated tab-separated rows whose last column (names) may be empty, so a row may end in a tab.
+scripts/confinement-gate/denials.tsv whitespace=-blank-at-eol

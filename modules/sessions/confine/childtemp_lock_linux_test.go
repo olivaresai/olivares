@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -191,4 +192,39 @@ func appears(path string, d time.Duration) bool {
 		}
 	}
 	return false
+}
+
+// The kernel answers ENOLCK for a moment too: the engine asks again before it goes on without a lock.
+func TestALockThatFailsForAMomentIsAskedAgain(t *testing.T) {
+	ask, pause := flock, noLockPause
+	t.Cleanup(func() { flock, noLockPause = ask, pause })
+	noLockPause = time.Millisecond
+	for _, tt := range []struct {
+		refusals int
+		answer   syscall.Errno
+		asked    int
+		want     error
+	}{
+		{1, syscall.ENOLCK, 2, nil},
+		{noLockTries, syscall.ENOLCK, noLockTries, ErrRootLockUnsupported},
+		{noLockTries, syscall.EOPNOTSUPP, 1, ErrRootLockUnsupported},
+	} {
+		asked := 0
+		flock = func(fd, how int) error {
+			if how&syscall.LOCK_NB == 0 {
+				return ask(fd, how)
+			}
+			if asked++; asked <= tt.refusals {
+				return tt.answer
+			}
+			return ask(fd, how)
+		}
+		f, err := lockChildTemp(filepath.Join(t.TempDir(), "tool-tmp.lock"))
+		if !errors.Is(err, tt.want) || (err == nil) != (tt.want == nil) || asked != tt.asked {
+			t.Errorf("after %d answers %v: %v, asked %d times; want %v and %d", tt.refusals, tt.answer, err, asked, tt.want, tt.asked)
+		}
+		if f != nil {
+			unlockChildTemp(f)
+		}
+	}
 }

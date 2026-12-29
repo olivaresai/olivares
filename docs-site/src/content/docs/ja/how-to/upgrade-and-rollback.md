@@ -14,7 +14,7 @@ description: >-
 
 :::caution[最初にバックアップする]
 毎回、インストール済みリリースの `dr backup` で DR バックアップを取得してください。
-**Backups** 画面（`/backups`）と[バックアップとリストア](/ja/how-to/backup-and-restore/)に手順があります。
+**バックアップ** 画面（`/backups`）と[バックアップとリストア](/ja/how-to/backup-and-restore/)に手順があります。
 **スキーマが進んだ後に以前のリリースへ戻すには、アップグレード前のバックアップと
 その秘密のパスフレーズまたは KEK が必要です。** `olivares upgrade` が保存するのは
 実行ファイルであり、データベースのバックアップは取得しません。
@@ -30,7 +30,7 @@ description: >-
 | ホスト上のバイナリ、systemd（パッケージ由来ではない） | `olivares upgrade` — このページ |
 | Olivares AI Engineer または Olivares AI Business のビルド | deb または rpm のインストールでは、アクティベーションが更新し続けるライセンス版パッケージチャネルからパッケージマネージャーで更新します（[新しいバージョンへアップデートする](/ja/how-to/install-a-license/#新しいバージョンへアップデートする)）。そこでは `olivares upgrade` は拒否されます。バイナリまたはコンテナのインストールでは、有効なライセンスのもとで `olivares upgrade --edition engineer` または `--edition business` を使います。Engineer と Business は 1 つのライセンス付きビルドです。ライセンス付きビルドは、単なる `olivares upgrade` も同じように解釈します。Community だけを配信する公開チャネルからは決してインストールしません。入れ替えるとエディションが失われるためです。[ライセンスのインストール](/ja/how-to/install-a-license/) |
 | Docker または Podman コンテナ | 新しいバージョンのイメージを取得し、同じデータボリュームでコンテナを再作成します。Olivares AI Engineer または Olivares AI Business として有効化されたコンテナは、処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリューム（データディレクトリ配下の `ota/`）にダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します。コンテナ内の `olivares upgrade` も新しいリリースを `ota/` にインストールし、イメージのバイナリは起動のたびに、そのリリースがイメージより新しいか同じバージョンの別ビルドである限りそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。`ota/` の内容が実行されるのは、`ota/` がエンジンのアカウントの所有である場合だけです。エンジンは `ota/` への書き込み権限をグループとその他のユーザーから取り除きます。ボリュームがそれを許さない場合、または `ota/` が別のアカウントの所有である場合は、起動のたびに理由がログに記録されてイメージのバイナリが実行され、`olivares upgrade` はそのディレクトリを拒否します。コンテナ内のコマンドは、別のアカウントではなくエンジンのアカウントで実行してください。[Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) |
-| Kubernetes / Helm (Olivares AI Business) | イメージを設定し、operator にロールアウトさせます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次の reconcile が変更を取り消します。 |
+| Kubernetes / Helm (Olivares AI Business) | 新しいバージョンのイメージを設定し（`helm upgrade` または `ControlPlane` の `spec.image`）、ロールアウトさせます。有効化されたエンジンは、処理を開始する前にそのバージョンのライセンス版ビルドをデータボリュームにダウンロードします（[Kubernetes で始める](/ja/tutorials/getting-started/kubernetes/)のセクション 6）。このビルドが実行されるのは、ボリューム内の `ota/` がエンジンのアカウントの所有であり、エンジンがグループとその他のユーザーから書き込み権限を取り除くことをボリュームが許す場合だけです。それ以外の場合は、起動のたびに理由がログに記録され、イメージのバイナリが実行されます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次のロールアウトが変更を取り消します。 |
 
 ### パッケージマネージャが新しいリリースを提示しない場合
 
@@ -211,7 +211,7 @@ olivares upgrade --check
 ```
 
 `--check` は `up to date` と報告するはずです。次にサービス自体が正常か確認します。
-コンソールの **Health** 画面（`/health`）、または
+コンソールの **正常性** 画面（`/health`）、または
 [Prometheus で監視する](/ja/how-to/monitor-with-prometheus/)に記載されたエンジンの
 readiness エンドポイントを使います。
 
@@ -297,4 +297,4 @@ core スキーマ検査や最低バージョンゲートを回避せず、デー
 削除します。
 
 それ以外の問題は[トラブルシューティング](/ja/how-to/troubleshooting/)から確認できます。
-コンソールの **Logs** 画面（`/logs`）では、エンジン自身のログをストリーム表示します。
+コンソールの **ログ** 画面（`/logs`）では、エンジン自身のログをストリーム表示します。

@@ -6,7 +6,7 @@ description: >-
   reprenez depuis la console ou la CLI.
 ---
 
-Suivez d’abord [Votre première heure](/how-to/first-hour/) avant de commencer ici.
+Suivez d’abord [Votre première heure](/fr/how-to/first-hour/) avant de commencer ici.
 Les outils s’exécutent sur l’hôte du moteur, y compris dans le conteneur pour une
 installation Compose. La connexion et les dossiers de votre terminal client n’y sont
 pas disponibles automatiquement.
@@ -26,7 +26,7 @@ points de terminaison de modèles locaux. Ajoutez et testez le fournisseur à ce
 endroit, puis utilisez-le depuis Nouvelle session. Une clé de fournisseur et un
 abonnement à un outil sont deux façons différentes de se connecter. Ollama nécessite
 un point de terminaison accessible et un modèle, sans clé d’API. Voir
-[Ajouter un fournisseur](/how-to/add-a-provider/).
+[Ajouter un fournisseur](/fr/how-to/add-a-provider/).
 
 Pour les profils Claude avec `managed_injection` qui ne désignent aucun
 fournisseur, `OLIVARES_SESSION_RUNTIME_WIF` ou `OLIVARES_SESSION_RUNTIME_TOKEN_FILE`
@@ -35,7 +35,7 @@ enregistrement de **Fournisseurs** utilise cet enregistrement à la place ; si s
 identifiant ne peut pas être ouvert, le lancement est refusé sans repli sur
 l’identifiant de l’hôte. Un profil `provider_account_home` utilise la connexion
 autorisée de son outil et n’a besoin d’aucune de ces variables. Voir
-[où s’appliquent les variables d’environnement](/how-to/add-a-provider/#the-environment-variables-and-where-they-still-apply).
+[où s’appliquent les variables d’environnement](/fr/how-to/add-a-provider/#les-variables-denvironnement-et-où-elles-sappliquent-encore).
 
 ## Démarrer et dialoguer
 
@@ -103,7 +103,7 @@ identifiant déjà renseigné : `olivares session approve <session> <request>` o
 à cette demande et refuse une demande que la session n’attend plus. Le moteur refuse
 l’appel d’outil si personne ne répond avant son échéance.
 
-Utilisez **Interrompre** pour terminer le tour en cours tout en laissant la conversation
+Utilisez **Interrompre le tour** pour terminer le tour en cours tout en laissant la conversation
 ouverte. Utilisez **Arrêter** pour terminer le processus, en confirmant si cela vous est
 demandé. **Reprendre** relance cette même session avec le même profil, le même compte et
 le même dossier ; il revérifie les identifiants et la politique. Envoyez un nouveau
@@ -161,7 +161,7 @@ répertoires doivent exister sur l’hôte d’exécution. Utilisez **Plus d’o
 lancement avancées** dans Nouvelle session pour sélectionner ce profil. Les remplacements
 de binaire choisissent un exécutable ; sinon, le moteur essaie la dernière installation
 gérée vérifiée, puis l’outil présent dans son `PATH`. Voir
-[Configuration](/reference/configuration/).
+[Configuration](/fr/reference/configuration/).
 
 Pour le dossier racine d’un dépôt Git ayant au moins un commit, **Travailler dans un
 nouveau worktree git** crée une branche et un répertoire de travail pour la session. La
@@ -177,13 +177,13 @@ approuvée s’exécute une fois dans le nouveau worktree avant le premier tour 
 un échec arrête le démarrage et affiche sa sortie. Si la préparation échoue, la reprise
 exécute la commande à nouveau ; après une préparation réussie ou un démarrage avec
 `--no-setup` enregistré, elle ne le fait pas. Voir
-[Approuver la commande de préparation d’un dossier](/reference/session-runtime-api/#approving-a-folders-setup-command).
+[Approuver la commande de préparation d’un dossier](/fr/reference/session-runtime-api/#approuver-la-commande-de-préparation-dun-dossier).
 
 Le nettoyage refuse de supprimer un travail non commité ou non fusionné. **Supprimer
 aussi le worktree et sa branche** autorise explicitement cette perte ; les fichiers
 ignorés sont supprimés avec le worktree. Les worktrees partagent les métadonnées git du
-dépôt. Voir la [référence CLI des sessions](/reference/cli/#command-olivares-session-start)
-pour les options de worktree et l’[API d’exécution de session](/reference/session-runtime-api/)
+dépôt. Voir la [référence CLI des sessions](/fr/reference/cli/#command-olivares-session-start)
+pour les options de worktree et l’[API d’exécution de session](/fr/reference/session-runtime-api/)
 pour les permissions de profil, les appels de cycle de vie et les limites d’isolation.
 
 ## Préréglages d’usage de l’IA pour les cours

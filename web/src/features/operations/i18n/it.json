@@ -15,6 +15,7 @@
     "attention": "Richiede attenzione: {{list}}.",
     "dataDirectory": {
       "apart": "I server di questa installazione non condividono una sola directory dei dati. I file, gli accessi degli strumenti e le chiavi salvati su uno di essi mancano sugli altri.",
+      "silent": "L'archiviazione della directory dei dati non risponde. Le sessioni si avviano qui appena risponde.",
       "inUse": "Un altro server usa ancora la directory dei dati. Le sessioni si avviano qui appena la rilascia.",
       "unlocked": "Questo server non riesce a bloccare la directory dei dati. Le sessioni si avviano qui appena ci riesce. La causa è nel log del server.",
       "guide": "Come condividerla"
@@ -165,6 +166,16 @@
     "requestsCaption": "Ultimi 5 minuti",
     "jobQueue": "Coda di lavoro",
     "jobQueueCaption": "Eventi in attesa di elaborazione"
+  },
+  "automaticUpdates": {
+    "title": "Aggiornamenti automatici",
+    "answer": {
+      "yes": "Questo server installa da solo le versioni di Olivares AI.",
+      "no": "Questo server non installa da solo le versioni di Olivares AI.",
+      "unknown": "Non si sa se questo server installa da solo le versioni di Olivares AI."
+    },
+    "nextRun": "Prossima esecuzione: {{time}}",
+    "command": "Esegui sul server"
   },
   "chartEmpty": {
     "title": "Ancora niente da disegnare",

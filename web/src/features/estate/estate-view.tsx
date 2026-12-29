@@ -21,6 +21,7 @@ import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { StateBlock } from '@/components/ui/state-block'
+import { Tile } from '@/components/ui/tile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/field'
@@ -505,18 +506,11 @@ function EstateContent({
                         {node.kind === 'session' && node.driver ? (
                           // A session by its tool's own mark, as on Sessions and in the
                           // navigation; its status is said beside it (EstateStatus).
-                          <SessionToolMark
-                            driver={node.driver}
-                            size="lg"
-                            className="shrink-0"
-                          />
+                          <SessionToolMark driver={node.driver} size="base" />
                         ) : (
-                          <span
-                            aria-hidden="true"
-                            className="flex size-8 shrink-0 items-center justify-center rounded-ctl bg-hover text-text-2 [&_svg]:size-4"
-                          >
+                          <Tile size="row">
                             <Icon />
-                          </span>
+                          </Tile>
                         )}
                         <span className="min-w-0 flex-1">
                           <button

@@ -869,6 +869,64 @@ func TestProfileAccess_AnUnknownReferenceKeepsTheAnswerOfItsRoute(t *testing.T) 
 	}
 }
 
+// A profile the caller may not know of answers as a reference that names none: the same status,
+// code and text on every route that reads one profile, its account or its binding. The viewer
+// holds no profile administration, which the configuration route asks for as well: its refusal
+// must not be what tells the two apart.
+func TestProfileAccess_AHiddenProfileAnswersAsAnUnknownReference(t *testing.T) {
+	f, access := assignedFixture(t)
+	viewer := f.h.viewerToken(f.admin, f.tenant, "viewer@acme.invalid")
+	access.grantBearer(t, f.h, f.tenant, viewer, f.a, "tool:claude")
+	src := model.NewID()
+	resolver := &fakeSourceResolver{sources: map[model.ID]SourceRevision{
+		src: {ID: src, Version: 1, Name: "claude-home-a", Tenant: f.tenant.String(), Kind: "claude", EnvironmentRef: testEnvRef},
+	}}
+	prof, err := f.m.GetProfile(t.Context(), f.tenant, f.a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := [2]string{f.a, newProfileRef()}
+	bindings := [2]string{bindDedicated(t, f.m, f.tenant, resolver, src, 1, prof).Ref, bindingRefPrefix + model.NewID().String()}
+	ask := func(token, method, path string) resp {
+		var body any
+		if method == "POST" {
+			body = map[string]any{}
+		}
+		return f.h.doJSON(method, "/v1/m/sessions/"+path, token, body, f.hdr)
+	}
+	if r := f.h.doJSON("POST", "/v1/m/sessions/provider-accounts/"+f.a+"/adopt", f.admin, map[string]any{"name": "first"}, f.hdr); r.code != http.StatusOK {
+		t.Fatalf("adopt = %d %s", r.code, r.raw)
+	}
+
+	// While the viewer may use the profile they know it exists, and the refusal says what is missing.
+	if r := ask(viewer, "GET", "provider-profiles/"+f.a+"/configuration"); r.code != http.StatusForbidden {
+		t.Fatalf("configuration of a profile the viewer may use = %d %s, want 403", r.code, r.raw)
+	}
+	access.deny(f.a)
+	for _, route := range []struct {
+		token, method, before, after string
+		refs                         [2]string
+	}{
+		{viewer, "GET", "provider-profiles/", "", profiles},
+		{viewer, "GET", "provider-profiles/", "/configuration", profiles},
+		{viewer, "GET", "provider-profiles/", "/launch-readiness", profiles},
+		{viewer, "GET", "provider-profiles/", "/host-tools", profiles},
+		{viewer, "GET", "provider-profiles/", "/models", profiles},
+		{viewer, "GET", "provider-accounts/", "", profiles},
+		{viewer, "GET", "provider-source-bindings/", "", bindings},
+		{f.admin, "GET", "provider-profiles/", "/configuration", profiles},
+		{f.admin, "POST", "provider-profiles/", "/retire", profiles},
+		{f.admin, "POST", "provider-source-bindings/", "/revoke", bindings},
+	} {
+		hidden := ask(route.token, route.method, route.before+route.refs[0]+route.after)
+		unknown := ask(route.token, route.method, route.before+route.refs[1]+route.after)
+		if unknown.code != http.StatusNotFound || hidden.code != unknown.code || hidden.raw != unknown.raw {
+			t.Errorf("%s %s{ref}%s: a hidden one = %d %s, an unknown one = %d %s, want the same 404",
+				route.method, route.before, route.after, hidden.code, hidden.raw, unknown.code, unknown.raw)
+		}
+	}
+}
+
 // Resolving a named account tells a caller who may not use it nothing of it: not its driver,
 // its environment, its state nor its sign-in, which the rule judges after the account is found.
 func TestProfileAccess_AResolveOfAnAccountLearnsNothingOfAnUnassignedOne(t *testing.T) {

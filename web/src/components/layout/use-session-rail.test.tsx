@@ -47,7 +47,12 @@ vi.mock('@tanstack/react-router', async (original) => ({
 }))
 
 import { offeredHandoffsReader } from './offered-handoffs'
-import { useSessionRail, type SessionRailData } from './use-session-rail'
+import {
+  useReadableLive,
+  useReadableRuns,
+  useSessionRail,
+  type SessionRailData,
+} from './use-session-rail'
 import { RAIL_ROWS_PER_GROUP } from './session-rail-model'
 
 const RUN = {
@@ -539,6 +544,48 @@ describe('session rail read authority', () => {
     expect(result.current.sessionCounts).toMatchObject({ running: 3, open: 1 })
   })
 
+  it('lists, counts and announces only the person’s own sessions, and counts everybody’s for Stop all', async () => {
+    auth.permissions.add('sessions:run:read')
+    const by = (user_id: string) => ({ acts_for: { kind: 'user', user_id } })
+    replies.set(RUNS, () =>
+      Response.json({
+        items: [
+          { ...RUN, ...by('rail-user') },
+          {
+            ...RUN,
+            ...by('another'),
+            run_ref: 'rail-theirs',
+            name: 'Their session',
+            pending_approval_ref: 'approval-theirs',
+          },
+        ],
+        has_more: false,
+      }),
+    )
+    const { result } = mount()
+    await waitFor(() =>
+      expect(titlesOf(result.current)).toEqual(['Operated rail session']),
+    )
+    expect(result.current.sessionCounts).toEqual({
+      live: 1,
+      needsYou: 0,
+      open: 1,
+      // Stop all ends both.
+      active: 2,
+      running: 2,
+    })
+    expect(result.current.attention.map((s) => s.name)).toEqual([
+      'Operated rail session',
+    ])
+    // A page that shows everybody's has them from the same read.
+    const asked = requests.length
+    const page = renderHook(() => useReadableRuns(), { wrapper })
+    expect(
+      page.result.current.runs.data?.items.map((run) => run.run_ref),
+    ).toEqual(['rail-run', 'rail-theirs'])
+    expect(requests).toHaveLength(asked)
+  })
+
   it('offers live-only users their observed session without asking for operated runs', async () => {
     auth.permissions.add('sessions:live:read')
     const { result } = mount()
@@ -549,6 +596,11 @@ describe('session rail read authority', () => {
       href: '/sessions?session=sess%3Arail-live',
     })
     expect(result.current.allTo).toBe('/sessions')
+    // A page that shows the observed ones has them from the same read.
+    const page = renderHook(() => useReadableLive(), { wrapper })
+    expect(
+      page.result.current.live.data?.items.map((live) => live.session_ref),
+    ).toEqual(['rail-live'])
     expect(requests).toEqual(['/v1/m/sessions/live'])
   })
 
@@ -641,23 +693,19 @@ function counts() {
     </QueryClientProvider>,
   )
 }
-it.each(['the left navigation'] as const)(
-  'counts sessions separately from offered handoffs in %s',
-  async () => {
-    auth.permissions = new Set([
-      'sessions:run:read',
-      'sessions:live:read',
-      'sessions:delivery:read',
-    ])
-    useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
-    replies.set(OBSERVED, () => Response.json({ items: [], has_more: false }))
-    counts()
-    await waitFor(() => expect(sessionsPin()).toHaveTextContent('1'))
-    expect(
-      sessionsPin().querySelector('[data-slot="count-badge"].text-warn'),
-    ).toBeNull()
-  },
-)
+it('counts no offered handoff among the sessions that need the person', async () => {
+  auth.permissions = new Set([
+    'sessions:run:read',
+    'sessions:live:read',
+    'sessions:delivery:read',
+  ])
+  useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+  replies.set(OBSERVED, () => Response.json({ items: [], has_more: false }))
+  counts()
+  await screen.findByRole('link', { name: /^Operated rail session/ })
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  expect(sessionsPin().querySelector('[data-slot="count-badge"]')).toBeNull()
+})
 it.each([
   ['the left navigation', RUNS],
   ['the left navigation', OBSERVED],
@@ -699,10 +747,13 @@ it.each([
       }),
     )
     counts()
-    await waitFor(() => expect(sessionsPin()).toHaveTextContent('35'))
-    expect(
-      sessionsPin().querySelector('[data-slot="count-badge"].text-warn'),
-    ).not.toBeNull()
+    await waitFor(() =>
+      expect(
+        sessionsPin().querySelector('[data-slot="count-badge"].text-warn'),
+      ).toHaveTextContent(/^1$/),
+    )
+    // Five rows, and the rest by their number.
+    screen.getByRole('link', { name: /^30 more\s*, See all 35 sessions$/ })
     expect(pages).toEqual(['', 'next-page'])
   },
 )

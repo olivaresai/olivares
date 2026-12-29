@@ -396,7 +396,7 @@ func pepServiceCredentialAuthorityRepo(
 	ts *tenantScope,
 	inner store.Repository[model.PEPServiceCredential],
 ) store.Repository[model.PEPServiceCredential] {
-	tokens := newTypedRepo(ts.repo(apiTokenDescriptorV29), apiTokenCodec)
+	tokens := newTypedRepo(ts.repo(apiTokenDescriptorV39), apiTokenCodec)
 	validate := func(ctx context.Context, credential model.PEPServiceCredential) error {
 		if credential.TokenID.IsZero() {
 			return directoryUnavailable("PEP credential token is absent", nil)
@@ -580,7 +580,7 @@ func delegationHandleAuthorityRepo(
 			}
 			return validateAuthorityUsers(ctx, ts, session.UserID)
 		case "token":
-			tokens := newTypedRepo(ts.repo(apiTokenDescriptorV29), apiTokenCodec)
+			tokens := newTypedRepo(ts.repo(apiTokenDescriptorV39), apiTokenCodec)
 			token, err := tokens.Get(ctx, handle.SourceCredID)
 			if err != nil {
 				return unavailableAuthoritySource("delegation token", err)
@@ -638,7 +638,7 @@ func validateAuthorityUsers(
 	sort.Slice(canonical, func(i, j int) bool {
 		return canonical[i].String() < canonical[j].String()
 	})
-	users := newTypedRepo(ts.repo(userDescriptorV31), userCodec)
+	users := newTypedRepo(ts.repo(userDescriptorV39), userCodec)
 	for _, id := range canonical {
 		rec, tombstoneFound, err := ts.readOneDirectoryRecord(
 			ctx,

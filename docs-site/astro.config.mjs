@@ -8,7 +8,12 @@ import starlight from '@astrojs/starlight'
 import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi'
 import sitemap from '@astrojs/sitemap'
 import { localizeSidebar } from './src/sidebar-i18n.mjs'
+import { screenshotsPlugin } from './src/screenshots-plugin.mjs'
+import { inlineCodePlugin } from './src/inline-code-plugin.mjs'
+import { linkListPlugin } from './src/link-list-plugin.mjs'
+import { tableScrollPlugin } from './src/table-scroll-plugin.mjs'
 import { ARCHIVED_SLUGS, LOCALES, OPENAPI_BASES, isApiOperation } from './src/site-locales.mjs'
+import { buildLastmodMap, pathnameToSlug } from './src/sitemap-lastmod.mjs'
 import { satteri } from '@astrojs/markdown-satteri'
 import { corePathsPlugin } from './src/core-paths-plugin.mjs'
 import { noPlaceholderAutolinksPlugin } from './src/no-placeholder-autolinks-plugin.mjs'
@@ -41,7 +46,13 @@ export default defineConfig({
   // The core REST path count is written as {{core-paths}} in every locale and filled in here
   // from web/openapi/openapi.json, the file the REST reference is rendered from.
   // Placeholder, example, and loopback bare autolinks are converted back to plain text.
-  markdown: { processor: satteri({ mdastPlugins: [corePathsPlugin(), noPlaceholderAutolinksPlugin()] }) },
+  // Screenshot pairs become framed figures with a size, and wide tables scroll inside their own frame.
+  markdown: {
+    processor: satteri({
+      mdastPlugins: [corePathsPlugin(), noPlaceholderAutolinksPlugin(), screenshotsPlugin()],
+      hastPlugins: [tableScrollPlugin(), inlineCodePlugin(), linkListPlugin()],
+    }),
+  },
   // Astro 7 default is compressHTML:'jsx', which strips the space between
   // adjacent inline tags. Keep the v6 HTML-aware compressor so existing
   // markup does not need a site-wide rewrite.
@@ -215,6 +226,24 @@ export default defineConfig({
         if (isApiOperation(path)) return false
         return !ARCHIVED_SLUGS.some((slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`))
       },
+      i18n: {
+        defaultLocale: 'en',
+        locales: Object.fromEntries(
+          Object.entries(LOCALES).map(([key, value]) => [key === 'root' ? 'en' : key, value.lang]),
+        ),
+      },
+      serialize: (() => {
+        /** @type {Map<string, string> | null} */
+        let lastmodBySlug = null
+        const docsDir = fileURLToPath(new URL('./src/content/docs', import.meta.url))
+        return (item) => {
+          lastmodBySlug ??= buildLastmodMap(docsDir)
+          const slug = pathnameToSlug(new URL(item.url).pathname)
+          const lastmod = lastmodBySlug.get(slug)
+          if (lastmod) item.lastmod = lastmod
+          return item
+        }
+      })(),
     }),
     starlight({
       title: 'Olivares AI docs',
@@ -230,7 +259,10 @@ export default defineConfig({
         replacesTitle: false,
       },
       // The one visible edge from this separate property to the apex site (scripts/check-header-link.mjs).
-      social: [{ icon: 'external', label: 'Olivares AI', href: 'https://olivares.ai' }],
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/olivaresai/olivares' },
+        { icon: 'external', label: 'olivares.ai', href: 'https://olivares.ai' },
+      ],
       // English at the root, with six machine-translated locales. Every
       // non-root page carries a "machine-translated — English is authoritative,
       // native review pending" notice (src/components/Banner.astro); any page not
@@ -254,6 +286,10 @@ export default defineConfig({
         // The generated API operation pages come last in the site's own search.
         PageTitle: './src/components/PageTitle.astro',
         MarkdownContent: './src/components/MarkdownContent.astro',
+        // Collapse the ~500 generated OpenAPI operation links outside /reference/api* so <h1> lands early.
+        Sidebar: './src/components/Sidebar.astro',
+        // The home page: the product, where to start and the commands that install it.
+        Hero: './src/components/Hero.astro',
       },
       // Pagefind: local, client-side search built into Starlight. No external
       // search service — consistent with the self-hosted / data-stays-home ADN.
@@ -338,22 +374,38 @@ export default defineConfig({
       // which the serializer DOES forward, and adding third-party grammars is a supply-chain
       // governance decision. Highlighting them with an unrelated grammar is ruled out: a miscolored
       // security policy is worse than an uncolored one.
-      // brand.css is GENERATED from the design tokens (scripts/gen-brand-css.mjs). type.css is
-      // the reading scale (Starlight --sl-text-* / --sl-text-h* and splash/button sizing).
-      // motion.css is hand-authored component selectors. Both load after brand.css so the
-      // generated file stays purely token-derived and can be regenerated without losing anything.
+      // brand.css is GENERATED from the design tokens (scripts/gen-brand-css.mjs). The other files are
+      // written by hand and load after it: type.css is the reading scale, layout.css the header, the
+      // sidebar and the page, content.css the text, tables, code and screenshots, home.css the home
+      // page, and motion.css what moves.
       // Wrap long shell one-liners (such as the SHA-256-verified package-repository commands)
       // so visitors can read the full command before pasting, without altering Markdown fences
-      // or wrapping plain-text diagrams.
+      // or wrapping plain-text diagrams. The rest of a wrapped command is indented, so each command
+      // still shows where it starts.
       expressiveCode: {
+        styleOverrides: {
+          borderRadius: 'var(--olv-radius-xl)',
+          borderColor: 'var(--sl-color-hairline-light)',
+          codeFontSize: 'var(--sl-text-code)',
+          codePaddingBlock: '0.875rem',
+          codePaddingInline: '1.125rem',
+          frames: { shadowColor: 'transparent' },
+        },
         defaultProps: {
           overridesByLang: {
-            sh: { wrap: true },
-            bash: { wrap: true },
+            sh: { wrap: true, hangingIndent: 2 },
+            bash: { wrap: true, hangingIndent: 2 },
           },
         },
       },
-      customCss: ['./src/styles/brand.css', './src/styles/type.css', './src/styles/motion.css', './src/styles/home.css'],
+      customCss: [
+        './src/styles/brand.css',
+        './src/styles/type.css',
+        './src/styles/layout.css',
+        './src/styles/content.css',
+        './src/styles/home.css',
+        './src/styles/motion.css',
+      ],
       // The site ships from the public repository: every page links to its own
       // source for edits and contributions.
       editLink: {
@@ -389,6 +441,7 @@ export default defineConfig({
           label: 'How-to guides',
           collapsed: true,
           items: [
+            { label: 'Overview', slug: 'how-to' },
             {
               label: 'Install & operate',
               items: [
@@ -411,6 +464,7 @@ export default defineConfig({
                 { label: 'Verify a release', slug: 'how-to/verify-a-release' },
                 { label: 'Harden a deployment', slug: 'how-to/security-hardening' },
                 { label: 'Back up and restore', slug: 'how-to/backup-and-restore' },
+                { label: 'Replace the keys of a server', slug: 'how-to/replace-the-keys-of-a-server' },
                 { label: 'High availability', slug: 'how-to/high-availability' },
                 //there was no upgrade guide of any kind, with `olivares upgrade`
                 // already shipping. It sits after the backup entry on purpose.
@@ -480,6 +534,7 @@ export default defineConfig({
             },
             { label: 'API stability & deprecation policy', slug: 'reference/api-stability' },
             { label: 'API errors', slug: 'reference/api-errors' },
+            { label: 'Supported tools', slug: 'reference/supported-tools' },
             { label: 'Session permissions', slug: 'reference/permission-modes' },
             { label: 'Providers & tools', slug: 'reference/providers-and-tools' },
             { label: 'Network destinations per tool', slug: 'reference/network-destinations' },
@@ -492,7 +547,7 @@ export default defineConfig({
             {
               label: 'Modules catalog',
               items: [
-                { label: 'Overview — the 37 selectable modules', slug: 'reference/modules/overview' },
+                { label: 'Overview: the 37 selectable modules', slug: 'reference/modules/overview' },
                 // Observe
                 { label: 'Live operation & sessions', slug: 'reference/modules/ii-sessions' },
                 { label: 'Live-ingest', slug: 'reference/modules/live-ingest' },
@@ -557,6 +612,13 @@ export default defineConfig({
             },
           },
         ]),
+        {
+          name: 'api-path-breaks',
+          hooks: {
+            'config:setup': ({ addRouteMiddleware }) =>
+              addRouteMiddleware({ entrypoint: './src/api-path-breaks.mjs', order: 'post' }),
+          },
+        },
       ],
     }),
   ],

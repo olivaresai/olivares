@@ -5,12 +5,14 @@
 package sessions
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // env_allow hands a session the engine's own value of each
@@ -98,6 +100,10 @@ func TestResumeForwardsNoEnvAllowAndAsksNothing(t *testing.T) {
 func TestRefuseEnvAllowFor(t *testing.T) {
 	t.Parallel()
 	yes, no := func() bool { return true }, func() bool { return false }
+	person := callerAsks{secretEnv: yes, secretStepUp: stepUpMet.secretStepUp}
+	token := callerAsks{secretEnv: yes, secretStepUp: func() error {
+		return unattendedSecretStepUp(auth.Principal{Kind: auth.KindToken})
+	}}
 	for _, tc := range []struct {
 		name    string
 		p       CreateRunParams
@@ -105,7 +111,11 @@ func TestRefuseEnvAllowFor(t *testing.T) {
 	}{
 		{"no names", CreateRunParams{asks: callerAsks{secretEnv: no}}, false},
 		{"a member", CreateRunParams{EnvAllow: []string{envAllowName}, asks: callerAsks{secretEnv: no}}, true},
-		{"a tenant administrator", CreateRunParams{EnvAllow: []string{envAllowName}, asks: callerAsks{secretEnv: yes}}, false},
+		{"a member, plain configuration", CreateRunParams{EnvAllow: []string{"BUILD_FLAVOR"}, asks: callerAsks{secretEnv: no}}, true},
+		{"a tenant administrator", CreateRunParams{EnvAllow: []string{envAllowName}, asks: person}, false},
+		{"an administrator's API token", CreateRunParams{EnvAllow: []string{"BUILD_FLAVOR", envAllowName}, asks: token}, true},
+		{"an administrator's API token, plain configuration", CreateRunParams{EnvAllow: []string{"BUILD_FLAVOR"}, asks: token}, false},
+		{"an administrator nobody asked the step-up", CreateRunParams{EnvAllow: []string{envAllowName}, asks: callerAsks{secretEnv: yes}}, true},
 		{"an in-process launch, no caller to ask", CreateRunParams{EnvAllow: []string{envAllowName}}, false},
 	} {
 		p := tc.p
@@ -114,5 +124,92 @@ func TestRefuseEnvAllowFor(t *testing.T) {
 		if refused := statusOf(err) == http.StatusForbidden; refused != tc.refused || (err != nil) != tc.refused {
 			t.Errorf("%s: %v, want refused %t (403)", tc.name, err, tc.refused)
 		}
+	}
+}
+
+// A variable is a credential by the words of its name or by the shape of its value; the names of
+// ordinary configuration stay an API token's to forward.
+func TestHoldsCredential(t *testing.T) {
+	t.Setenv("BUILD_ORIGIN", "https://ci:hunter22@git.example/r")
+	t.Setenv("BUILD_FLAVOR", "release")
+	for name, want := range map[string]bool{
+		"NPM_TOKEN": true, "GITHUBTOKEN": true, "SLACK_CLIENT_SECRET": true, "MYSQL_PWD": true, "stripe_api_key": true,
+		"DB_PASSWORD": true, "SENTRY_DSN": true, "BASIC_AUTH": true, "BUILD_ORIGIN": true,
+		"WEBHOOK_BEARER": true, "GCP_CRED": true, "DEPLOY_PRIVATE_PEM": true, "RELEASE_SIGNING_SEED": true,
+		"BUILD_FLAVOR": false, "MAX_TOKENS": false, "TOKENIZERS_PARALLELISM": false, "PWD": false, "OLDPWD": false,
+		"LANG": false, "KEYBOARD_LAYOUT": false, "AUTHOR_NAME": false, "GOFLAGS": false, "GOPRIVATE": false,
+	} {
+		if got := holdsCredential(name); got != want {
+			t.Errorf("holdsCredential(%s) = %t, want %t", name, got, want)
+		}
+	}
+}
+
+// Every way to give a session a secret is refused, with the code the console answers with the
+// step-up, when the launch carries no question to ask.
+func TestASecretNobodyWasAskedForIsRefused(t *testing.T) {
+	t.Parallel()
+	m := New()
+	m.rt.CredentialBroker = newFakeCredentialBroker(t)
+	for what, err := range map[string]error{
+		"a stored secret":      callerAsks{}.refuseSecretsWithoutStepUp([]SecretEnvRef{{Env: "GITHUB_TOKEN", Secret: "env/github"}}),
+		"a managed credential": m.refuseCredentialsFor(CreateRunParams{Credentials: []string{"db"}, MayUseSecretEnv: true}),
+	} {
+		var coded *codedRunErr
+		if !errors.As(err, &coded) || coded.code != "step_up_required" || statusOf(err) != http.StatusForbidden {
+			t.Errorf("%s = %v, want 403 step_up_required", what, err)
+		}
+	}
+	if err := (callerAsks{}).refuseSecretsWithoutStepUp(nil); err != nil {
+		t.Errorf("a session with no secret = %v, want no question", err)
+	}
+	asked := CreateRunParams{Credentials: []string{"db"}, MayUseSecretEnv: true, asks: stepUpMet}
+	if err := m.refuseCredentialsFor(asked); err != nil {
+		t.Errorf("a managed credential given with the step-up = %v, want it admitted", err)
+	}
+}
+
+// What a running session was given is asked before it is stopped to be resumed: a secret and a
+// managed credential each on its own. A row that cannot be read is refused while the session
+// still runs, whoever asks.
+func TestRefuseStoredSecrets(t *testing.T) {
+	t.Parallel()
+	asked := errors.New("asked")
+	given := func(is bool) callerAsks {
+		return callerAsks{attachesSecrets: func() bool { return is }, secretStepUp: func() error { return asked }}
+	}
+	const secret, granted, credential = `[{"env":"DEPLOY_KEY","secret":"env/deploy"}]`,
+		`[{"env":"DEPLOY_KEY","secret":"env/deploy","grant":"g1"}]`, `["db"]`
+	for _, tc := range []struct {
+		name          string
+		rec           model.Record
+		administrator bool
+		asks, fails   bool
+	}{
+		{"nothing", model.Record{}, true, false, false},
+		{"a secret", model.Record{colRunSecretEnv: secret}, true, true, false},
+		{"a secret kept for a grant", model.Record{colRunSecretEnv: granted}, true, false, false},
+		{"a managed credential", model.Record{colRunCredentials: credential}, true, true, false},
+		{"a managed credential, resumed by a member", model.Record{colRunCredentials: credential}, false, false, false},
+		{"unreadable secrets beside a managed credential", model.Record{colRunSecretEnv: "{", colRunCredentials: credential}, true, false, true},
+		{"unreadable credentials", model.Record{colRunCredentials: "{"}, false, false, true},
+		// A resume forwards none of the server's variables, so it gives this session no secret.
+		{"a forwarded variable of the server", model.Record{colRunEnvAllow: `["NPM_TOKEN"]`}, true, false, false},
+	} {
+		err := given(tc.administrator).refuseStoredSecrets(tc.rec)
+		if got := errors.Is(err, asked); got != tc.asks || (err != nil && !got) != tc.fails {
+			t.Errorf("%s = %v, want asked %t, refused as unreadable %t", tc.name, err, tc.asks, tc.fails)
+		}
+	}
+}
+
+// A refusal that comes after the source was stopped keeps the code its caller acts on.
+func TestAfterStopKeepsTheCode(t *testing.T) {
+	t.Parallel()
+	err := afterStop(unattendedSecretStepUp(auth.Principal{Kind: auth.KindToken}))
+	var coded *codedRunErr
+	if !errors.As(err, &coded) || coded.code != "step_up_required" || statusOf(err) != http.StatusForbidden ||
+		!strings.Contains(err.Error(), "the session was stopped and can be resumed") {
+		t.Errorf("afterStop = %v, want 403 step_up_required that says the session was stopped", err)
 	}
 }

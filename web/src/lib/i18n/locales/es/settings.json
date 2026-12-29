@@ -45,6 +45,7 @@
     "about": "Acerca de",
     "sections": "Secciones de ajustes",
     "signing": "Firma de informes",
+    "consoleAppearance": "Apariencia de la consola",
     "tracing": "Trazas",
     "sessionIdle": "Memoria de sesiones",
     "updates": "Actualizaciones",
@@ -65,7 +66,14 @@
       "editor": "Editor de código"
     },
     "theme": "Tema",
-    "themeHint": "Sigue el sistema, salvo que elijas claro, oscuro o negro.",
+    "themeHint": "Sistema sigue a tu dispositivo; claro, oscuro y negro no cambian.",
+    "font": "Tipo de letra",
+    "fontHint": "Cambia el tipo de letra en toda la consola. El código y la terminal conservan el suyo.",
+    "fonts": {
+      "default": "Predeterminado",
+      "system": "Sistema",
+      "mono": "Monoespaciado"
+    },
     "fontSize": "Tamaño de letra",
     "fontSizeHint": "Agranda el texto y los elementos de la interfaz en toda la consola.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "Mientras la herramienta trabaja",
     "sendWhileRunningHint": "Qué hace la tecla de envío mientras un turno está en marcha. Si Entrar envía, Ctrl+Entrar hace lo otro.",
     "sendQueue": "Ponerlo en cola",
-    "sendSteer": "Redirigir el turno"
+    "sendSteer": "Redirigir el turno",
+    "cockpitFirst": "Abrir primero la Cabina",
+    "cockpitFirstHint": "Al iniciar sesión se abre la Cabina en lugar de tu página de inicio.",
+    "sessionShape": "Mostrar las sesiones como",
+    "sessionShapeHint": "Cómo dibuja la Cabina tus sesiones.",
+    "sessionShapes": {
+      "cards": "Tarjetas",
+      "rows": "Filas",
+      "terminals": "Terminales",
+      "conversations": "Conversaciones"
+    }
   },
   "sessionNotifications": {
     "title": "Notificaciones de sesiones",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: teclas sin cambiar.",
     "browserKeeps": "El navegador se reserva {{keys}}: la consola nunca lo recibe. Pulsa otras teclas.",
-    "resetLabel": "Restablecer las teclas de {{command}}",
     "resetAll": "Restablecer todas las teclas",
     "resetDone": "{{command}}: de nuevo con sus teclas predeterminadas.",
     "allReset": "Todas las filas vuelven a sus teclas predeterminadas."
@@ -217,7 +234,7 @@
         "license": "Avisos de paquetes"
       },
       "fonts": {
-        "name": "Adwaita Sans y Adwaita Mono",
+        "name": "Inter, Space Grotesk y JetBrains Mono",
         "what": "Las tipografías de la consola.",
         "license": "SIL OFL 1.1"
       },
@@ -258,6 +275,7 @@
     "apply_other": "Aplicar {{count}} cambios",
     "applied": "Selección de módulos guardada.",
     "appliedNow": "Aplicado. No se detuvo ninguna sesión.",
+    "appliedInPart": "Aplicado. Lo marcado como «Necesita reinicio» se aplica la próxima vez que arranque el motor; no se detuvo ninguna sesión en curso.",
     "appliesNow": "Se aplica al instante",
     "appliesAtNextStart": "Se aplica en el próximo arranque",
     "savedForNextStart": "Guardado. Se aplica la próxima vez que arranque el motor; no se detuvo ninguna sesión en curso.",
@@ -495,7 +513,10 @@
     "hint": "Usa 0 para desactivar o entre 6 y 10080 minutos. La inactividad comienza tras cinco minutos sin salida. Las sesiones con aprobaciones, procesos secundarios o sesiones vinculadas en ejecución, o un mensaje nuevo, siguen funcionando.",
     "saved": "Ajuste de memoria de sesiones guardado.",
     "group": "Detención por inactividad",
-    "stop": "Detener sesiones inactivas"
+    "stop": "Detener sesiones inactivas",
+    "wake": "Despertar cuando alguien escribe",
+    "wakeHint": "Un mensaje a una sesión detenida la inicia de nuevo en la misma carpeta y sigue con su conversación. Si ese inicio necesita aprobación, el mensaje la espera.",
+    "wakeAlways": "Siempre"
   },
   "updates": {
     "releaseVersion": "{{version}} está disponible",
@@ -599,7 +620,6 @@
     "worktreeHint": "Cada sesión tiene su propio worktree en una carpeta registrada, para que dos sesiones no editen los mismos archivos.",
     "automatic": "Automático",
     "unavailable": "Ya no está disponible",
-    "reset": "Restablecer {{name}}",
     "readFailed": "No se pudieron leer tus opciones. Vuelve a abrir esta página para reintentarlo.",
     "fallback": "Un valor predeterminado guardado ya no está disponible. Se usa la primera opción disponible.",
     "scope": "Tus valores para Nueva sesión. Se guardan en tu cuenta en este servidor."
@@ -648,5 +668,6 @@
     "delete": "Eliminar…",
     "deleteNamed": "Eliminar {{name}}",
     "more": "Mostrar más"
-  }
+  },
+  "notSaved": "No se guardó. Inténtalo de nuevo."
 }

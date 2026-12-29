@@ -54,7 +54,7 @@ Olivares AI 以单一可信事实源构建（Claude Code、Antigravity、Codex �
 | 模块 | 执行 | 用途 |
 |---|---|---|
 | [身份、权限与治理](/zh/reference/modules/vi-governance/) | — | 谁以及什么能做什么，粒度化：Cedar RBAC + 拒止覆盖层 + 作用域授权、名册对账、作用域化管理员/自定义角色、应急破窗（break-glass）、紧急停止开关（kill-switch）。 |
-| [身份（`identity`）](/reference/modules/identity/) | — | 只读工作负载身份联邦、SSO、外部密钥和驻留姿态。 |
+| [身份（`identity`）](/zh/reference/modules/identity/) | — | 只读工作负载身份联邦、SSO、外部密钥和驻留姿态。 |
 | 源与凭据作用域化 (Olivares AI Engineer) | — | 将源绑定到某个工作区/agent 组；拒止关闭的作用域解析器 + 解析时的作用域化凭据。 |
 | 部署与集成 (Olivares AI Business) | Olivares AI Business，按需（503） | Olivares AI Business 功能：Olivares AI Community 返回 `501`。规划并治理向真实基础设施的部署；执行器为按需 —— 在预置之前，实时的 `apply`/`retire` 返回 `503`。 |
 | [受治理的 Git 发布](/zh/reference/modules/gitpublish/) | on-demand | 通过批准的 Git 主机绑定推送提交、创建合并请求并合并，检查当前权限并保留操作结果。 |
@@ -66,7 +66,7 @@ Olivares AI 以单一可信事实源构建（Claude Code、Antigravity、Codex �
 | 模块 | 执行 | 用途 |
 |---|---|---|
 | Claude Code 受管策略（`claude-policy`） (Olivares AI Engineer) | — | 验证和预览受管策略；Olivares AI Business 版可向整个机群发布，并查看分发与已观测漂移。 |
-| [Claude agent 确认（`claude-agents`）](/reference/modules/claude-agents/) | — | 读取受管 agent 线程事件，并批准或拒绝待处理工具确认。 |
+| [Claude agent 确认（`claude-agents`）](/zh/reference/modules/claude-agents/) | — | 读取受管 agent 线程事件，并批准或拒绝待处理工具确认。 |
 | 技能目录与分配 (Olivares AI Engineer) | — | 不可变的技能目录与固定分配：经摘要验证的技能包安装在 `/v1/m/skills/packs` 下，按目标固定，绝不在原地修改。 |
 | 模型与提供商管理 (Olivares AI Engineer) | 按需（503） | 跨整个模型/提供商栈进行治理：模型访问、逐表面上下文窗口、模型组门控；模型*执行*为按需 —— 在推理凭据被预置之前返回 `503`。 |
 | 内联推理代理 (Olivares AI Engineer) | PARTIAL | 为内联 `/v1/messages` PEP 代理提供逐租户的推理出口配置 + DLP；模块配置已实时生效，监听器为可选启用、回环默认、失败时关闭（fail-CLOSED）。 |

@@ -123,8 +123,9 @@ var memberModulePerms = map[Permission]struct{}{
 	"sessions:workspace:read": {}, "sessions:workspace-content:read": {}, "sessions:workspace:write": {},
 	"sessions:run:read": {}, "sessions:run:write": {}, "sessions:stop:write": {},
 	"sessions:output:read": {}, "sessions:live:read": {},
-	"sessions:profile:read":      {},
-	"sessions:own-account:write": {},
+	"sessions:profile:read":         {},
+	"sessions:own-account:write":    {},
+	"sessions:own-vendor-key:write": {},
 	// The secrets that agents use which were granted to them, and no other: the route
 	// lists only those, and answers 404 for any other id (modules/governance).
 	"governance:session-secret:read": {},

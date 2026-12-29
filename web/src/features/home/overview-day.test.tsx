@@ -32,6 +32,11 @@ vi.mock('@/features/extensions', () => ({
   PANEL_EXTENSIONS: panels,
   FEATURE_EXTENSIONS: [],
 }))
+// The boxes other folders add are read in their own tests; here only the page's own are drawn.
+vi.mock('./overview-figures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./overview-figures')>()),
+  OVERVIEW_BOXES: [],
+}))
 
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
@@ -95,16 +100,16 @@ afterEach(() => {
 const page = (items: unknown[], has_more = false) =>
   ({ items, has_more }) as never
 
-// V3-V5: the Overview's Running tiles, its Finished today rows with the result and
-// the pull request, and its Today column.
+// The Overview's sessions at work, its Finished today rows with the result and the pull
+// request, and the day in its sentence.
 /** The licensed build at Engineer: the Usage place opens, so a session's cost is told. A pending or
- * Community answer closes Usage (a pending licence is closed) and the Overview tells no money. */
+ * Community answer closes Usage (a pending license is closed) and the Overview tells no money. */
 const usageOpens = () =>
   vi
     .spyOn(authApi, 'serverInfo')
     .mockResolvedValue(serverInfoWithLicense('engineer') as never)
 
-describe('Overview: Running tiles, Finished today and Today', () => {
+describe('Overview: At work now, Finished today and the day', () => {
   const at = () => new Date().toISOString()
   const daysAgo = (n: number) =>
     new Date(Date.now() - n * 86_400_000).toISOString()
@@ -145,7 +150,7 @@ describe('Overview: Running tiles, Finished today and Today', () => {
     })
   }
 
-  it('shows Running as three tiles at most, each with its last words and its cost, and the way to all', async () => {
+  it('shows every session at work, each with its last words and its cost, and the way to all', async () => {
     usageOpens()
     stub(
       [1, 2, 3].map((n) => run({ run_ref: `r${n}`, name: `Run ${n}` })),
@@ -158,27 +163,44 @@ describe('Overview: Running tiles, Finished today and Today', () => {
       ],
     )
     renderIntel(<HomeView />)
-    const running = await screen.findByRole('region', { name: 'Running' })
+    const running = await screen.findByRole('region', { name: 'At work now' })
     const tiles = await within(running).findAllByTestId('home-running-tile')
-    expect(tiles).toHaveLength(3)
+    expect(tiles).toHaveLength(4)
     expect(
       within(running).getByRole('link', { name: /All sessions/ }),
     ).toHaveAttribute('href', '/sessions')
     const withWords = tiles.find((tile) =>
       tile.textContent?.includes('Draft the March reminders'),
     )
-    // The observed session is one of the three most recent only by luck of the order:
-    // when it is shown, its tile tells its cost.
-    if (withWords) expect(withWords).toHaveTextContent('$2.75')
+    expect(withWords).toHaveTextContent('$2.75')
     // A launched session's cost is told where the Usage place opens (useUsagePath), a
     // licensed-build page: a tree without it tells none.
-    expect(tiles.some((tile) => tile.textContent?.includes('$0.42'))).toBe(
-      HOLDS_EDITION_FOLDERS,
+    await waitFor(() =>
+      expect(running.textContent?.includes('$0.42')).toBe(
+        HOLDS_EDITION_FOLDERS,
+      ),
     )
   })
 
+  it('folds what is past the sixth under a count, with the way to all', async () => {
+    stub(
+      Array.from({ length: 8 }, (_, n) =>
+        run({ run_ref: `r${n}`, name: `Run ${n}` }),
+      ),
+    )
+    renderIntel(<HomeView />)
+    const running = await screen.findByRole('region', { name: 'At work now' })
+    expect(
+      await within(running).findAllByTestId('home-running-tile'),
+    ).toHaveLength(6)
+    expect(running).toHaveTextContent('2 more at work')
+    expect(
+      within(running).getByRole('link', { name: /All sessions/ }),
+    ).toHaveAttribute('href', '/sessions')
+  })
+
   // Money is told where the Usage place opens, a licensed-build page: a tree without it
-  // tells no launched session's cost (the case after the Today column's).
+  // tells no launched session's cost.
   it.skipIf(!HOLDS_EDITION_FOLDERS)(
     'tells a launched session its cost on the tile, and a partly priced one as partial',
     async () => {
@@ -200,7 +222,7 @@ describe('Overview: Running tiles, Finished today and Today', () => {
         }),
       ])
       renderIntel(<HomeView />)
-      const running = await screen.findByRole('region', { name: 'Running' })
+      const running = await screen.findByRole('region', { name: 'At work now' })
       const tiles = await within(running).findAllByTestId('home-running-tile')
       const cost = (name: string) =>
         within(
@@ -225,7 +247,7 @@ describe('Overview: Running tiles, Finished today and Today', () => {
       ],
     )
     renderIntel(<HomeView />)
-    const running = await screen.findByRole('region', { name: 'Running' })
+    const running = await screen.findByRole('region', { name: 'At work now' })
     const tile = await within(running).findByTestId('home-running-tile')
     expect(tile).toHaveTextContent('Draft the March reminders')
     expect(tile).toHaveTextContent('$2.75')
@@ -325,86 +347,6 @@ describe('Overview: Running tiles, Finished today and Today', () => {
     expect(within(finished).queryByText(/PR #7/)).toBeNull()
   })
 
-  // Usage opens from Engineer, and only the licensed build (server-info edition «enterprise»)
-  // holds an edition above Community; that build draws the organization's figures, whose
-  // Sessions and Spend are the Usage place's. So no real server has Usage open without them
-  // (the Community build has no Usage, the case below for a tree without it): at Engineer the
-  // Today column holds what the organization strip does not (the sessions of today among it),
-  // and the strip tells the sessions working now and the cost.
-  it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'at Engineer the Today column holds the sessions of today, approvals waiting and failed, and the organization strip tells the sessions working now and the cost',
-    async () => {
-      usageOpens()
-      stub([
-        run({ run_ref: 'r1', name: 'One', cost_micro_usd: 1_000_000 }),
-        run({
-          run_ref: 'r2',
-          name: 'Two',
-          state: 'failed',
-          cost_micro_usd: 500_000,
-        }),
-      ])
-      renderIntel(<HomeView />)
-      const organization = await screen.findByRole('region', {
-        name: 'Your organization',
-      })
-      expect(
-        await within(organization).findByRole('link', {
-          name: /^Sessions\s+\d+\s*Working now$/,
-        }),
-      ).toBeInTheDocument()
-      expect(
-        await within(organization).findByRole('link', {
-          name: /^Spend\s+\$1\.50\s*Spent today by sessions$/,
-        }),
-      ).toHaveAttribute('href', '/usage')
-      const today = await screen.findByRole('region', { name: 'Today' })
-      const figure = (label: string) =>
-        within(today).getByText(label).closest('[data-slot="figure"]')
-      await waitFor(() => expect(figure('Failed')).toHaveTextContent('1'))
-      expect(figure('Approvals waiting')).toHaveTextContent('0')
-      // The sessions of today are not the organization's «working now»: the strip keeps them,
-      // as on every console. The cost is the organization's, told once.
-      expect(figure('Sessions')).toHaveTextContent('2')
-      expect(within(today).queryByText('Cost')).toBeNull()
-      expect(today).not.toHaveTextContent(/\$/)
-    },
-  )
-
-  // The Community tree has no Usage place: the Overview tells no money there but what an
-  // observed session reported itself; the Today column still holds the sessions, the
-  // approvals waiting and the failures.
-  it.skipIf(HOLDS_EDITION_FOLDERS)(
-    'on a tree without the Usage place the tiles and the Today column tell no launched cost, and the other figures stay',
-    async () => {
-      stub([
-        run({ run_ref: 'r1', name: 'One', cost_micro_usd: 1_000_000 }),
-        run({
-          run_ref: 'r2',
-          name: 'Two',
-          state: 'failed',
-          cost_micro_usd: 500_000,
-        }),
-      ])
-      const { container } = renderIntel(<HomeView />)
-      const today = await screen.findByRole('region', { name: 'Today' })
-      const figure = (label: string) =>
-        within(today).getByText(label).closest('[data-slot="figure"]')
-      await waitFor(() => expect(figure('Sessions')).toHaveTextContent('2'))
-      expect(figure('Approvals waiting')).toHaveTextContent('0')
-      expect(figure('Failed')).toHaveTextContent('1')
-      expect(within(today).queryByText('Cost')).toBeNull()
-      const running = screen.getByRole('region', { name: 'Running' })
-      expect(within(running).getByText('One')).toBeInTheDocument()
-      expect(screen.queryByTestId('home-running-cost')).toBeNull()
-      expect(container).not.toHaveTextContent(/\$/)
-    },
-  )
-
-  // Overview has two columns. The organization's figures (admin-figures.tsx, ruling
-  // A2 row 2.4) stay in the main column on the licensed build; the Today column then holds
-  // what they do not show (the sessions of today among it: they tell the ones working now),
-  // and on any other console it holds the cost too: every figure is drawn once, none is dropped.
   const info = (edition: 'enterprise' | 'community') =>
     vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
       version: '1.0',
@@ -424,172 +366,150 @@ describe('Overview: Running tiles, Finished today and Today', () => {
         cost_micro_usd: 500_000,
       }),
     ])
+  /** The set the engine gives a member: its sessions, no Usage and no ledger. */
+  const MEMBER = new Set([
+    'sessions:workspace:read',
+    'sessions:workspace:write',
+    'sessions:run:read',
+    'sessions:run:write',
+    'sessions:stop:write',
+    'sessions:output:read',
+    'sessions:live:read',
+    'sessions:profile:read',
+  ])
+  const fact = (key: string) =>
+    document.querySelector(`[data-testid="home-day"] [data-fact="${key}"]`)
 
-  // The organization's Spend tile is the Usage page's, a licensed-build page.
+  // Money is the Usage place's, a licensed-build page.
   it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'for an administrator of the licensed build the Today column holds the sessions of today, approvals waiting and failed, and the organization figures keep the sessions working now and the cost in the main column',
+    'where Usage opens, says the day in one sentence, each fact once and linked to its page',
     async () => {
-      info('enterprise')
+      usageOpens()
       twoRuns()
       renderIntel(<HomeView />)
+      const day = await screen.findByTestId('home-day')
+      await waitFor(() => {
+        expect(day).toHaveTextContent('Nothing waits for you.')
+        expect(day).toHaveTextContent('1 session is at work.')
+        expect(day).toHaveTextContent('Today’s sessions cost $1.50.')
+        expect(day).toHaveTextContent('1 session failed today.')
+      })
+      expect(
+        within(day).getByRole('link', {
+          name: 'Today’s sessions cost $1.50.',
+        }),
+      ).toHaveAttribute('href', '/usage')
+      expect(
+        within(day).getByRole('link', { name: '1 session failed today.' }),
+      ).toHaveAttribute('href', '/sessions')
+      // No tile says any of it again.
       const organization = await screen.findByRole('region', {
         name: 'Your organization',
       })
-      expect(
-        within(organization).getByRole('link', {
-          name: /^Sessions \d+\s*Working now$/,
-        }),
-      ).toBeInTheDocument()
-      expect(
-        await within(organization).findByRole('link', { name: /^Spend / }),
-      ).toBeInTheDocument()
-      const today = await screen.findByRole('region', { name: 'Today' })
-      await waitFor(() =>
-        expect(
-          within(today).getByText('Failed').closest('[data-slot="figure"]'),
-        ).toHaveTextContent('1'),
-      )
-      expect(
-        within(today)
-          .getByText('Approvals waiting')
-          .closest('[data-slot="figure"]'),
-      ).toHaveTextContent('0')
-      // The figures a member's strip has: the sessions of today stay (the organization tells
-      // the ones working now); the cost is the organization's, told once.
-      expect(
-        within(today).getByText('Sessions').closest('[data-slot="figure"]'),
-      ).toHaveTextContent('2')
-      expect(within(today).queryByText('Cost')).toBeNull()
-      expect(today).not.toHaveTextContent(/\$/)
-      // Two columns: the organization sits in the main one, Today beside it.
-      expect(today.contains(organization)).toBe(false)
-      expect(organization.contains(today)).toBe(false)
+      expect(organization).not.toHaveTextContent(/Sessions|Spend|\$/)
     },
   )
 
-  // The Today column's Cost is the Usage place's too (the case above for a tree without it),
-  // and Usage, the usage across sessions, is Olivares AI Engineer: a Community
-  // server's Today column tells the sessions and no cost; a session's own cost stays in that
-  // session (U1).
-  it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'for everyone else on Community the Today column shows the sessions and no cost, and there is no organization section',
-    async () => {
-      info('community')
-      twoRuns()
-      renderIntel(<HomeView />)
-      const today = await screen.findByRole('region', { name: 'Today' })
-      const figure = (label: string) =>
-        within(today).getByText(label).closest('[data-slot="figure"]')
-      await waitFor(() => expect(figure('Sessions')).toHaveTextContent('2'))
-      expect(within(today).queryByText('Cost')).toBeNull()
-      expect(today).not.toHaveTextContent(/\$/)
-      expect(figure('Approvals waiting')).toHaveTextContent('0')
-      expect(figure('Failed')).toHaveTextContent('1')
-      expect(
-        screen.queryByRole('region', { name: 'Your organization' }),
-      ).toBeNull()
-    },
-  )
-
-  it('leaves the cost out of the Today column for a person Usage does not open for', async () => {
-    stub([run({ run_ref: 'r1', name: 'One' })])
-    // The set the engine gives a member: its sessions, no Usage.
-    const member = new Set([
-      'sessions:workspace:read',
-      'sessions:workspace:write',
-      'sessions:run:read',
-      'sessions:run:write',
-      'sessions:stop:write',
-      'sessions:output:read',
-      'sessions:live:read',
-      'sessions:profile:read',
-    ])
-    authState.can = (p) => member.has(p)
+  it('says no cost of the day where the Usage place does not open, and the other facts stay', async () => {
+    info('community')
+    twoRuns()
     renderIntel(<HomeView />)
-    const today = await screen.findByRole('region', { name: 'Today' })
-    expect(today).not.toHaveTextContent(/\$/)
+    const day = await screen.findByTestId('home-day')
+    await waitFor(() => {
+      expect(day).toHaveTextContent('1 session is at work.')
+      expect(day).toHaveTextContent('1 session failed today.')
+    })
+    expect(fact('cost')).toBeNull()
+    expect(day).not.toHaveTextContent(/\$/)
+    expect(screen.queryByTestId('home-running-cost')).toBeNull()
+    expect(
+      screen.queryByRole('region', { name: 'Your organization' }),
+    ).toBeNull()
+    expect(screen.queryByTestId('home-license')).toBeNull()
   })
 
-  // V5 «blocks»: the engine counts the tool calls the policy refused since the
-  // person's midnight (the ledger read that is not itself recorded).
-  it('tells the blocked calls of today in the Today column, asked since local midnight', async () => {
+  it('says no cost of the day to a person Usage does not open for', async () => {
+    stub([run({ run_ref: 'r1', name: 'One' })])
+    authState.can = (p) => MEMBER.has(p)
+    renderIntel(<HomeView />)
+    const day = await screen.findByTestId('home-day')
+    await waitFor(() => expect(day).toHaveTextContent('1 session is at work.'))
+    expect(day).not.toHaveTextContent(/\$/)
+  })
+
+  it('says nothing works, rather than a zero', async () => {
+    stub([])
+    renderIntel(<HomeView />)
+    const day = await screen.findByTestId('home-day')
+    await waitFor(() =>
+      expect(day).toHaveTextContent(
+        'Nothing waits for you. No session is at work.',
+      ),
+    )
+    expect(day).not.toHaveTextContent(/\b0\b/)
+  })
+
+  // The engine counts the tool calls the policy refused since the person's midnight (the
+  // ledger read that is not itself recorded).
+  it('says how many tool calls the rules refused today, asked since local midnight', async () => {
     stub([run({ run_ref: 'r1', name: 'One' })])
     const blocks = vi
       .spyOn(auditApi, 'blocks')
       .mockResolvedValue({ count: 3, since: new Date().toISOString() })
     renderIntel(<HomeView />)
-    const today = await screen.findByRole('region', { name: 'Today' })
+    const day = await screen.findByTestId('home-day')
     await waitFor(() =>
-      expect(
-        within(today)
-          .getByText('Blocked calls')
-          .closest('[data-slot="figure"]'),
-      ).toHaveTextContent('3'),
+      expect(day).toHaveTextContent('Your rules refused 3 tool calls today.'),
     )
     const midnight = new Date()
     midnight.setHours(0, 0, 0, 0)
     expect(blocks).toHaveBeenCalledWith({ since: midnight.toISOString() })
   })
 
-  // The organization figures do not tell the blocked calls: for an administrator of the
-  // licensed build they stay in the Today column, beside approvals waiting and failed.
-  it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'keeps the blocked calls in the Today column of an administrator of the licensed build, not in the organization figures',
-    async () => {
-      info('enterprise')
-      stub([run({ run_ref: 'r1', name: 'One' })])
-      vi.spyOn(auditApi, 'blocks').mockResolvedValue({
-        count: 4,
-        since: new Date().toISOString(),
-      })
-      renderIntel(<HomeView />)
-      const organization = await screen.findByRole('region', {
-        name: 'Your organization',
-      })
-      const today = await screen.findByRole('region', { name: 'Today' })
-      await waitFor(() =>
-        expect(
-          within(today)
-            .getByText('Blocked calls')
-            .closest('[data-slot="figure"]'),
-        ).toHaveTextContent('4'),
-      )
-      expect(within(today).getByText('Approvals waiting')).toBeInTheDocument()
-      // The sessions of today stay beside them: the organization tells the ones working now.
-      expect(within(today).getByText('Sessions')).toBeInTheDocument()
-      expect(within(organization).queryByText('Blocked calls')).toBeNull()
-    },
-  )
-
-  it('does not ask for the blocked calls of a person the ledger does not open for, and draws no figure', async () => {
+  it('does not ask for the refused calls of a person the ledger does not open for, and says none', async () => {
     stub([run({ run_ref: 'r1', name: 'One' })])
     const blocks = vi.spyOn(auditApi, 'blocks')
-    const member = new Set([
-      'sessions:workspace:read',
-      'sessions:workspace:write',
-      'sessions:run:read',
-      'sessions:run:write',
-      'sessions:stop:write',
-      'sessions:output:read',
-      'sessions:live:read',
-      'sessions:profile:read',
-    ])
-    authState.can = (p) => member.has(p)
+    authState.can = (p) => MEMBER.has(p)
     renderIntel(<HomeView />)
-    const today = await screen.findByRole('region', { name: 'Today' })
-    expect(within(today).queryByText('Blocked calls')).toBeNull()
+    await screen.findByRole('region', { name: 'At work now' })
+    expect(fact('refused')).toBeNull()
     expect(blocks).not.toHaveBeenCalled()
   })
 
-  it('leaves the blocked calls out, not at zero, when the count cannot be read', async () => {
+  it('leaves the refused calls out, not at zero, when the count cannot be read', async () => {
     stub([run({ run_ref: 'r1', name: 'One' })])
     vi.spyOn(auditApi, 'blocks').mockRejectedValue(
       new ApiError(501, 'audit_filter_unavailable', 'unavailable'),
     )
     renderIntel(<HomeView />)
-    const today = await screen.findByRole('region', { name: 'Today' })
-    await within(today).findByText('Sessions')
+    await screen.findByRole('region', { name: 'At work now' })
     await waitFor(() => expect(auditApi.blocks).toHaveBeenCalled())
-    expect(within(today).queryByText('Blocked calls')).toBeNull()
+    expect(fact('refused')).toBeNull()
+  })
+
+  // The license is the last box while there is nothing to do about it, and comes before the
+  // work when there is.
+  it.each([
+    ['last while it is valid', 'valid', false],
+    ['first when there is none', 'none', true],
+  ] as const)('puts the license %s', async (_, status, first) => {
+    twoRuns()
+    vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
+      version: '1.0',
+      engine: 'sqlite',
+      setup_required: false,
+      edition: 'enterprise',
+      licensed_edition: status === 'none' ? 'community' : 'business',
+      license: { status, licensee: status === 'none' ? '' : 'Acme' },
+    } as never)
+    renderIntel(<HomeView />)
+    const license = await screen.findByTestId('home-license')
+    const needs = screen.getByTestId('now-needs')
+    const before =
+      (license.compareDocumentPosition(needs) &
+        Node.DOCUMENT_POSITION_FOLLOWING) !==
+      0
+    expect(before).toBe(first)
+    expect(screen.getAllByTestId('home-license')).toHaveLength(1)
   })
 })

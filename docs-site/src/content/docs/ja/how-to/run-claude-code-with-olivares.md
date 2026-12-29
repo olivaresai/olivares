@@ -12,11 +12,11 @@ Olivares AI は実際の `claude` プロセスを起動し、その I/O をガ�
 co-deploy します。
 
 *協調的な観測（cooperative observe）* の経路（OTLP テレメトリ → アクセスマップ）については
-[Claude Code を接続する](/how-to/connect-claude-code/) を、*ガバナンス* の経路（PEP としての
+[Claude Code を接続する](/ja/how-to/connect-claude-code/) を、*ガバナンス* の経路（PEP としての
 PreToolUse フック）については [govern-claude-code の例](https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code)
 を参照してください。このページは **co-deployment** です。2 つのランタイムを一緒に動かすことを扱います。
 ランタイムがある状態で Claude、Codex、Grok をプロバイダープロファイルの下で起動するには
-[プロバイダーセッションを運用する](/how-to/operate-provider-sessions/) を参照してください。
+[プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/) を参照してください。
 
 :::note[ガバナンスは実際にどうセッションに届くか]
 セッションがガバナンスされるのは、**エンジンが `claude` の stdin/stdout を所有する** からです —
@@ -71,8 +71,8 @@ Docker API へのアクセスは不要です。どちらも [混在トポロジ�
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -89,6 +89,10 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 olivares tool install claude
 olivares tool login claude
 ```
+
+このコマンドは Claude のサブスクリプションでサインインします。従量課金の Anthropic Console
+アカウントを使う場合は、`olivares tool login claude --method console` を実行します。**AI ツール** では、
+**サインイン** がどちらを使うかを尋ねます。
 
 ツールはデータボリュームに置かれ、サインインはあなたの組織に属します。セッションがサーバー
 アカウントのホームに保存されたサインインを使うことはありません。
@@ -249,10 +253,16 @@ podman は AlmaLinux と RHEL 10 に同梱されています。`OLIVARES_SESSION
 エンジンを再起動してください。`olivares doctor` に、見つかったランタイムが表示されます。
 
 **パッケージでインストールした場合の rootless podman。** パッケージのサービスには `NoNewPrivileges=true` が設定されて
-いるため、rootless podman はサービスの中からユーザー名前空間を用意できません。`cannot set user namespace` と応答し、
-コンテナセッションは起動しません。これは Debian 13 で測定した結果です。この設定はサーバーを守るものなので変更せず、
-`--isolation container` を付けずにセッションを起動してください。ネイティブセッションには影響しません。
-Olivares AI Server では podman が設定済みです。
+いるため、rootless podman はサービスの中からユーザー名前空間を用意できません。この設定はサーバーを守るものなので
+変更せず、`olivares` アカウントの podman サービスを一度だけ有効にしてください。エンジンはこのサービスを見つけ、
+同じアカウントのまま、それを通してコンテナを起動します。
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+このサービスが無効な間、podman は `cannot set user namespace` と応答し、コンテナセッションは起動しません。
+ネイティブセッションには影響しません。Olivares AI Server では podman が設定済みです。
 
 **コンテナセッションが起動する場所。** コンテナの最初のプロセスはエンジン自身のプログラムです。
 コンテナにマウントされたすべてのフォルダーが、エンジンが確認したフォルダー（同じデバイスと同じ inode）
@@ -344,7 +354,7 @@ managed settings は、コンテナが読む場所（`/etc/claude-code`）にマ
 
 ## 関連項目
 
-- [Claude Code を接続する](/how-to/connect-claude-code/) — 協調的な観測の経路。
-- [セキュリティとハードニング](/how-to/security-hardening/) — エンジンのベースラインポスチャ。
-- [リリースを検証する](/how-to/verify-a-release/) — cosign / SBOM / SLSA の検証。
+- [Claude Code を接続する](/ja/how-to/connect-claude-code/) — 協調的な観測の経路。
+- [セキュリティとハードニング](/ja/how-to/security-hardening/) — エンジンのベースラインポスチャ。
+- [リリースを検証する](/ja/how-to/verify-a-release/) — cosign / SBOM / SLSA の検証。
 - [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — インストールマトリクス。

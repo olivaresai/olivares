@@ -407,7 +407,9 @@ test.describe('embedded web over real seeded data', () => {
       findingCount,
       'the demo seed must expose at least one drift row for this functional check',
     ).toBeGreaterThan(0)
-    await expect(page.getByRole('heading', { name: /drift/i })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Worth a look' }),
+    ).toBeVisible()
     // Scoped to the page: the navigation sidebar is an aside with list items too.
     await expect(
       page.locator('#main-content aside').getByRole('listitem'),

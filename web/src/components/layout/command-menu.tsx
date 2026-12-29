@@ -189,7 +189,6 @@ export function CommandMenu() {
         title={t('common:commandPalette.placeholder')}
         description={t('common:commandPalette.navigation')}
         shouldFilter={false}
-        className="top-[88px] w-[min(640px,calc(100%-2rem))] max-w-none sm:top-[88px] sm:max-w-[640px]"
         onCloseAutoFocus={(e) => {
           if (useWorkspaceSearchStore.getState().open) {
             e.preventDefault()
@@ -528,7 +527,7 @@ function PaletteBody() {
               // `leading-4`: the caption's own 18 px line box put the two-line row
               // at 44 px exactly, which is the budget with nothing left over. 16 px
               // leaves 2 px, and a 12 px glyph does not need 18.
-              className="truncate text-caption leading-4 text-muted-foreground"
+              className="truncate text-metadata text-text-3"
               data-slot="palette-context"
             >
               {[context, e.description].filter(Boolean).join(' · ')}
@@ -596,7 +595,7 @@ function PaletteBody() {
               </span>
               {blocked ? (
                 <span
-                  className="truncate text-caption leading-4 text-muted-foreground"
+                  className="truncate text-metadata text-text-3"
                   data-slot="palette-context"
                 >
                   {blocked.reason} {blocked.help}
@@ -798,7 +797,7 @@ function PaletteBody() {
                     </span>
                     {off ? (
                       <span
-                        className="truncate text-caption leading-4 text-muted-foreground"
+                        className="truncate text-metadata text-text-3"
                         data-slot="palette-context"
                       >
                         {off.reason}
@@ -831,7 +830,7 @@ function PaletteBody() {
                     {markMatch(importSessionLabel, matchQuery)}
                   </span>
                   <span
-                    className="truncate text-caption leading-4 text-muted-foreground"
+                    className="truncate text-metadata text-text-3"
                     data-slot="palette-context"
                   >
                     Claude Code
@@ -855,7 +854,7 @@ function PaletteBody() {
                     {markMatch(startSessionLabel, matchQuery)}
                   </span>
                   <span
-                    className="truncate text-caption leading-4 text-muted-foreground"
+                    className="truncate text-metadata text-text-3"
                     data-slot="palette-context"
                   >
                     {startBlocked
@@ -884,7 +883,7 @@ function PaletteBody() {
                   </span>
                   {askBlocked ? (
                     <span
-                      className="truncate text-caption leading-4 text-muted-foreground"
+                      className="truncate text-metadata text-text-3"
                       data-slot="palette-context"
                     >
                       {`${askBlocked.reason} ${askBlocked.help}`}
@@ -919,7 +918,7 @@ function PaletteBody() {
                     </span>
                     {blockedReason ? (
                       <span
-                        className="truncate text-caption leading-4 text-muted-foreground"
+                        className="truncate text-metadata text-text-3"
                         data-slot="palette-context"
                       >
                         {`${blockedReason.reason} ${blockedReason.help}`}
@@ -1041,7 +1040,7 @@ function PaletteBody() {
                       {markMatch(title, matchQuery)}
                     </span>
                     <span
-                      className="truncate text-caption leading-4 text-muted-foreground"
+                      className="truncate text-metadata text-text-3"
                       data-slot="palette-context"
                     >
                       {[row.meta, state].filter(Boolean).join(' · ')}
@@ -1074,7 +1073,7 @@ function PaletteBody() {
                     {markMatch(toolName(tool.driver), matchQuery)}
                   </span>
                   <span
-                    className="truncate text-caption leading-4 text-muted-foreground"
+                    className="truncate text-metadata text-text-3"
                     data-slot="palette-context"
                   >
                     {t('nav:items.agent-tools')}
@@ -1101,7 +1100,7 @@ function PaletteBody() {
                       {markMatch(hit.name, matchQuery)}
                     </span>
                     <span
-                      className="truncate text-caption leading-4 text-muted-foreground"
+                      className="truncate text-metadata text-text-3"
                       data-slot="palette-context"
                     >
                       {featureId ? t(`nav:items.${featureId}`) : hit.kind}
@@ -1135,7 +1134,7 @@ function PaletteBody() {
       ) : null}
       <div
         data-slot="palette-footer"
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-frame/30 px-[18px] py-2.5 text-caption text-muted-foreground"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3.5 py-2 text-metadata text-text-3"
       >
         <span className="inline-flex items-center gap-1">
           <Kbd>↑</Kbd>

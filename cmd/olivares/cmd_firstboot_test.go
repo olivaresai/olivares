@@ -709,3 +709,32 @@ func TestTheTimersServiceKeepsAPercentInAPath(t *testing.T) {
 		t.Errorf("the timer's service does not hold %s:\n%s", want, unit)
 	}
 }
+
+// A unit is read line by line: a line break in a value would add directives to it, so no unit is written.
+func TestTheTimerRefusesALineBreakInAValue(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "olivares")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const more = "\nExecStartPre=/bin/true"
+	for name, set := range map[string]func(*upgradeOptions){
+		"--data-dir":       func(o *upgradeOptions) { o.dataDir += more },
+		"--endpoint":       func(o *upgradeOptions) { o.endpoint = "https://mirror.example" + more },
+		"--license":        func(o *upgradeOptions) { o.license = "/etc/olivares/license" + more },
+		"--pubkey":         func(o *upgradeOptions) { o.pubkey = "/etc/olivares/key.pub" + more },
+		"--timer-schedule": func(o *upgradeOptions) { o.timerSchedule += more },
+	} {
+		units := filepath.Join(t.TempDir(), "units")
+		o := upgradeOptions{target: binary, dataDir: "/srv/olivares", channel: "stable", timerSchedule: "Sun *-*-* 03:00:00", timerDir: units}
+		set(&o)
+		upgrade := &cobra.Command{Use: "upgrade"}
+		upgrade.SetOut(&bytes.Buffer{})
+		err := generateUpgradeTimer(upgrade, &o)
+		if exitcode.From(err) != exitcode.Usage {
+			t.Errorf("%s with a line break: %v", name, err)
+		}
+		if _, err := os.Stat(units); !os.IsNotExist(err) {
+			t.Errorf("%s with a line break left units behind: %v", name, err)
+		}
+	}
+}

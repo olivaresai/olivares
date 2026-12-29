@@ -25,7 +25,7 @@ vi.mock('@/components/ui/toaster', () => ({
 const auth = vi.hoisted(() => ({
   activeTenant: 't1',
   can: (_permission: string): boolean => true,
-  principal: { actor: 'user:reviewer', kind: 'user' },
+  principal: { actor: 'user:reviewer', kind: 'user', user_id: 'u-me' },
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 const api = vi.hoisted(() => ({
@@ -50,6 +50,7 @@ vi.mock('./api', async (importOriginal) => {
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import { sessionsApi } from '@/features/sessions/api'
 import GovernanceView from './governance-view'
+import { ApprovalQueue } from './approval-queue'
 import {
   approvalCommandUnknown,
   approvalExpectsCommand,
@@ -66,13 +67,28 @@ function wrap(ui: ReactNode) {
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
-/** The queue beside the open request, and the open request itself. */
+/** The queue, and the request in it that leads. */
 const queue = () => screen.getByRole('list', { name: 'Approval queue' })
 /** The queue once its read has answered: a skeleton stands in its place until then. */
 const loadedQueue = () => screen.findByRole('list', { name: 'Approval queue' })
 const panel = () => screen.getByRole('complementary', { name: 'Request' })
 const rowOf = (node: HTMLElement) =>
   node.closest('[data-approval-row]') as HTMLElement
+/** The item a node is in: a request's row and, while it is open, the request. */
+const itemOf = (node: HTMLElement) =>
+  node.closest('[role="listitem"]') as HTMLElement
+/** One request folded to its row, as the queue draws the ones past the fifth. */
+const folded = (approval: ApprovalDTO) =>
+  wrap(
+    <ApprovalQueue
+      items={[approval]}
+      flaggedId={undefined}
+      selectedId={undefined}
+      onSelect={() => {}}
+    >
+      {() => null}
+    </ApprovalQueue>,
+  )
 
 /** The queue's read and the engine's read of each request it lists. */
 function serve(items: ApprovalDTO[]) {
@@ -153,9 +169,8 @@ beforeEach(() => {
 })
 
 describe('Approvals: what will run, before Approve', () => {
-  it('the queue leads with the tool, the session, what will run and the folder; references are not in the row', async () => {
-    serve([hookRequest])
-    wrap(<GovernanceView />)
+  it('a folded row leads with the tool, the session, what will run and the folder; references are not in the row', async () => {
+    folded(hookRequest)
     const row = rowOf(await screen.findByText('Bash · Fix the build'))
     expect(
       within(row).getByText(
@@ -212,8 +227,7 @@ describe('Approvals: what will run, before Approve', () => {
   it('without the review field it says so in one line, and does not cut the reason up', async () => {
     const { review: _none, ...without } = hookRequest
     void _none
-    serve([without])
-    wrap(<GovernanceView />)
+    folded(without)
     await screen.findAllByText('This request does not include what will run.')
     const row = rowOf(
       within(queue()).getByText('This request does not include what will run.'),
@@ -237,8 +251,7 @@ describe('Approvals: what will run, before Approve', () => {
         'run=01a0fe5c-b4d7-745c-ad0d-0fcf7a7abe98 turn=4\n' +
         'permissions={"Permissions":["once","always","reject"],"CommandLine":"","FilePaths":null}',
     }
-    serve([blind])
-    wrap(<GovernanceView />)
+    const view = folded(blind)
     await screen.findAllByText('Command not shown for this tool yet')
     const row = rowOf(
       within(queue()).getByText('Command not shown for this tool yet'),
@@ -248,7 +261,11 @@ describe('Approvals: what will run, before Approve', () => {
     expect(
       within(row).queryByText('This request does not include what will run.'),
     ).toBeNull()
+    view.unmount()
     // Approve once and Deny are unchanged.
+    serve([blind])
+    wrap(<GovernanceView />)
+    await screen.findByRole('complementary', { name: 'Request' })
     expect(
       within(panel()).getByRole('button', { name: /^approve once$/i }),
     ).toBeEnabled()
@@ -279,8 +296,7 @@ describe('Approvals: what will run, before Approve', () => {
         'Provider permission: driver=opencode method=session/request_permission kind=tool_call_permission run=r1 turn=4 permissions={"Permissions":["once","always","reject"],"CommandLine":"","FilePaths":null}',
       review: { tool: 'Provider permission', text: 'once\nalways\nreject' },
     }
-    serve([rc10])
-    wrap(<GovernanceView />)
+    folded(rc10)
     await screen.findAllByText('Command not shown for this tool yet')
     const row = rowOf(
       within(queue()).getByText('Command not shown for this tool yet'),
@@ -377,24 +393,41 @@ describe('Approvals: what will run, before Approve', () => {
     expect(await within(queue()).findByText('/srv/app')).toBeInTheDocument()
   })
 
-  it('names a session that has no name by the title the engine cut from its first message', async () => {
+  // The phrase the engine cuts from the first message is the person's own words.
+  const titled = (user_id: string) =>
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [
         {
           run_ref: 'run-3',
           title: 'Plan the migration',
+          provider_driver: 'claude',
+          workspace_path: '/srv/app',
           workspace_ref: 'ws-1',
           state: 'running',
           pending_approval_ref: 'apr-1',
+          acts_for: { kind: 'user', user_id },
         } as never,
       ],
       has_more: false,
     })
+
+  it('names your own session that has no name by the title the engine cut from its first message', async () => {
+    titled('u-me')
     serve([hookRequest])
     wrap(<GovernanceView />)
     expect(
       await screen.findByText('Bash · Plan the migration'),
     ).toBeInTheDocument()
+  })
+
+  it("never shows the words of another person's session: its tool and folder name it", async () => {
+    titled('u-someone')
+    serve([hookRequest])
+    wrap(<GovernanceView />)
+    expect(
+      await screen.findByText('Bash · Claude Code · app'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Plan the migration/)).toBeNull()
   })
 
   it('names a session with no name and no title by its tool and folder, never "Untitled session"', async () => {
@@ -451,8 +484,7 @@ describe('Approvals: what will run, before Approve', () => {
 // queue's row fills its column and cuts each line to one; the decision is in the panel.
 describe('the queue row keeps its lines to one', () => {
   it('cuts the folder to one line with the whole path as its title, and says a tap opens the decision', async () => {
-    serve([hookRequest])
-    wrap(<GovernanceView />)
+    folded(hookRequest)
     await screen.findByText('Bash · Fix the build')
     // PathText: the whole path is the title, the start gives way, and the row (a button)
     // carries no copy action of its own inside it.
@@ -503,7 +535,7 @@ it('hides cached requester and policy names when their read permissions leave', 
   )
   const mounted = render(content())
   expect(await screen.findByText('Ada')).toBeVisible()
-  expect(await screen.findByText('Matched: Release policy')).toBeVisible()
+  expect(await screen.findByText('Release policy')).toBeVisible()
   // A deployment a person raised runs nothing by itself: no command is expected.
   expect(
     screen.queryByText('This request does not include what will run.'),
@@ -512,8 +544,8 @@ it('hides cached requester and policy names when their read permissions leave', 
     !['user:read', 'governance:policy:read'].includes(permission)
   mounted.rerender(content())
   expect(screen.queryByText('Ada')).toBeNull()
-  expect(screen.queryByText('Matched: Release policy')).toBeNull()
-  expect(screen.getByText('Matched: a rule you cannot read')).toBeVisible()
+  expect(screen.queryByText('Release policy')).toBeNull()
+  expect(screen.getByText('A rule you cannot read')).toBeVisible()
   expect(screen.getByText('A member')).toBeVisible()
 })
 
@@ -718,22 +750,22 @@ describe('the "does not include what will run" note', () => {
     ).toBe(false)
   })
 
-  it('shows once, on the rows that expect a command, and not on the ones a person raised', async () => {
+  it('shows once, on the requests that expect a command, and not on the ones a person raised', async () => {
     serve([toolCall, provider, deployment, exportRequest])
     wrap(<GovernanceView />)
     await screen.findAllByText(NOTE)
     const notes = within(queue()).getAllByText(NOTE)
     expect(notes).toHaveLength(2)
     for (const note of notes) {
-      const row = rowOf(note)
-      expect(within(row).getAllByText(NOTE), 'one note per row').toHaveLength(1)
-      expect(within(row).queryByText(deployment.reason!)).toBeNull()
-      expect(within(row).queryByText(exportRequest.reason!)).toBeNull()
+      const item = itemOf(note)
+      expect(within(item).getAllByText(NOTE), 'one note each').toHaveLength(1)
+      expect(within(item).queryByText(deployment.reason!)).toBeNull()
+      expect(within(item).queryByText(exportRequest.reason!)).toBeNull()
     }
     // The requests a person raised keep their own reason and carry no note.
     for (const request of [deployment, exportRequest]) {
-      const row = rowOf(within(queue()).getByText(request.reason!))
-      expect(within(row).queryByText(NOTE)).toBeNull()
+      const item = itemOf(within(queue()).getAllByText(request.reason!)[0])
+      expect(within(item).queryByText(NOTE)).toBeNull()
     }
   })
 
@@ -749,13 +781,13 @@ describe('the "does not include what will run" note', () => {
     serve([deployment, toolCall, provider, publish])
     wrap(<GovernanceView />)
     await screen.findAllByText(deployment.reason!)
-    const deny = async (row: HTMLElement) => {
-      await user.click(row)
+    const deny = async (item: HTMLElement) => {
+      await user.click(item.querySelector('[data-approval-row]')!)
       await user.click(within(panel()).getByRole('button', { name: /^deny$/i }))
       return screen.findByRole('dialog')
     }
     let dialog = await deny(
-      rowOf(within(queue()).getByText(deployment.reason!)),
+      itemOf(within(queue()).getAllByText(deployment.reason!)[0]),
     )
     // The reason leads the preview and repeats behind Details.
     expect(
@@ -767,7 +799,7 @@ describe('the "does not include what will run" note', () => {
     // The tool call, the provider request and the publish each carry one.
     expect(within(queue()).getAllByText(NOTE)).toHaveLength(3)
     for (let i = 0; i < 3; i++) {
-      dialog = await deny(rowOf(within(queue()).getAllByText(NOTE)[i]))
+      dialog = await deny(itemOf(within(queue()).getAllByText(NOTE)[i]))
       expect(within(dialog).getAllByText(NOTE)).toHaveLength(1)
       await user.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -908,9 +940,8 @@ describe('a request the engine opened itself', () => {
     async (_, reason, title) => {
       serve([{ ...opened, reason }])
       wrap(<GovernanceView />)
-      expect(
-        await within(await loadedQueue()).findByText(title),
-      ).toBeInTheDocument()
+      // Where nobody wrote words, the row names the kind of request too.
+      await within(await loadedQueue()).findAllByText(title)
       const review = await within(panel()).findByRole('region', {
         name: 'Request',
       })
@@ -947,7 +978,8 @@ describe('a request the engine opened itself', () => {
       },
     ])
     wrap(<GovernanceView />)
-    await within(await loadedQueue()).findByText(/Roll out version 2/)
+    // Once as its words, and once under Details.
+    await within(await loadedQueue()).findAllByText(/Roll out version 2/)
     const review = within(panel()).getByRole('region', { name: 'Request' })
     expect(within(review).getByText('An API token')).toBeInTheDocument()
     expect(within(review).getByText(/Asked by user:owner/)).toBeInTheDocument()

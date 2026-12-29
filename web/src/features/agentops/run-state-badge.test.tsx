@@ -8,48 +8,24 @@ import { runStateWord } from './run-state-word'
 import type { RunEventDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
-// A status is a solid dot plus a word (C2-DESIGN §3): the dot keeps the color the
-// word names, and nothing pulses.
+// A status is a mark and a word: a dot that keeps the color the word names, and the ring of live
+// work for a run that works. Nothing pulses.
 describe('RunStateBadge', () => {
-  it.each([
-    ['pending', /pending/i],
-    ['running', /working/i],
-  ] as const)(
-    '%s is the word beside a solid dot, nothing pulses',
-    (state, word) => {
-      const { container } = render(<RunStateBadge run={{ state }} />)
-      expect(screen.getByText(word)).toBeInTheDocument()
-      const dot = container.querySelector('[aria-hidden]') as HTMLElement
-      expect(dot).toHaveClass('size-1.5', 'rounded-full')
-      expect(container.querySelector('.animate-pulse-live')).toBeNull()
-      expect(dot.className).not.toMatch(/animate|pulse/i)
-    },
-  )
-
-  // V10: a running run's dot is the one drawing of live work: the green dot with a
-  // static ring. A pending run's amber dot has none.
-  it('draws a running run with the static ring and a pending one without', () => {
-    const running = render(
-      <RunStateBadge run={{ state: 'running' }} />,
-    ).container
-    const dot = running.querySelector('[aria-hidden]') as HTMLElement
-    expect(dot).toHaveAttribute('data-ring', 'static')
-    expect(dot.className).toMatch(/shadow-\[0_0_0_3px/)
-    const pending = render(
-      <RunStateBadge run={{ state: 'pending' }} />,
-    ).container
-    expect(pending.querySelector('[data-ring]')).toBeNull()
+  it('says a pending run with a plain amber dot', () => {
+    const { container } = render(<RunStateBadge run={{ state: 'pending' }} />)
+    expect(screen.getByText(/pending/i)).toBeInTheDocument()
+    const dot = container.querySelector('[aria-hidden]')!
+    expect(dot).toHaveClass('size-1.5', 'rounded-full', 'bg-warning')
+    expect(container.querySelector('[data-shape="ring"]')).toBeNull()
   })
 
-  it('keeps the color the word carries', () => {
-    const pending = render(
-      <RunStateBadge run={{ state: 'pending' }} />,
-    ).container
-    const running = render(
-      <RunStateBadge run={{ state: 'running' }} />,
-    ).container
-    expect(pending.querySelector('[aria-hidden]')).toHaveClass('bg-warning')
-    expect(running.querySelector('[aria-hidden]')).toHaveClass('bg-success')
+  it('says a running run with the still ring of live work', () => {
+    const { container } = render(<RunStateBadge run={{ state: 'running' }} />)
+    expect(screen.getByText(/working/i)).toBeInTheDocument()
+    const ring = container.querySelector('[data-shape="ring"]')!
+    expect(ring).toHaveAttribute('aria-hidden', 'true')
+    expect(ring).toHaveClass('text-ok')
+    expect(ring.getAttribute('class')).not.toMatch(/animate|pulse|spin/)
   })
 
   // the regression: Recent work called every finished run "Stopped", which reads as cancelled.
@@ -118,6 +94,25 @@ describe('RunStateBadge', () => {
     expect(
       runStateWord({ state: 'failed', exit_code: 1, reason: 'exit 1' }),
     ).toBe('failed')
+  })
+
+  // The engine lets the process of a run at rest go to free memory and still calls it stopped.
+  it('says Asleep, with the moon, for a run the next message wakes', () => {
+    const asleep = { ...ended, reason: 'idle_policy', hibernated: true }
+    expect(runStateWord(asleep)).toBe('asleep')
+    const { container } = render(<RunStateBadge run={asleep} />)
+    expect(container).toHaveTextContent(/^Asleep$/)
+    expect(container.querySelector('[data-shape="moon"]')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    )
+    // What it waits for comes first, and a run that works does not sleep.
+    expect(runStateWord({ ...asleep, resume_approval_ref: 'apr_1' })).toBe(
+      'waiting_approval',
+    )
+    const resume_at = '2026-12-26T12:00:00Z'
+    expect(runStateWord({ ...asleep, resume_at })).toBe('paused')
+    expect(runStateWord({ state: 'running', hibernated: true })).toBe('running')
   })
 
   // A start that waits for its turn reads Queued; its place among its person's own waiting

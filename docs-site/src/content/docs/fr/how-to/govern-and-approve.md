@@ -46,6 +46,7 @@ Les rôles intégrés forment une échelle de capacité croissante :
 | Rôle | Ce qu'il peut faire |
 |---|---|
 | `viewer` | lire les données opérationnelles |
+| `member` | démarrer des sessions et travailler avec les fichiers des dossiers qui lui sont confiés (Olivares AI Business) |
 | `editor` | ce qui précède, plus écrire les données opérationnelles |
 | `admin` | ce qui précède, plus l'IAM du locataire — utilisateurs, appartenances, tokens, paramètres — et la piste d'audit, les règles, les constats de sécurité et les dépenses |
 | `owner` | toutes les permissions au sein du locataire |

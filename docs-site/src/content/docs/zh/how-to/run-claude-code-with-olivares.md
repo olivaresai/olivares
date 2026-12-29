@@ -9,11 +9,11 @@ description: "在一台 Linux 主机上联合部署 Olivares AI 与 Claude Code 
 **无需 SSH**。本页在一台 Linux 主机上以四种拓扑联合部署这两半，默认安全。
 
 关于*协作式观察*路径（OTLP 遥测 → access map），见
-[连接 Claude Code](/how-to/connect-claude-code/)；关于*治理*路径（将 PreToolUse 钩子用作 PEP），
+[连接 Claude Code](/zh/how-to/connect-claude-code/)；关于*治理*路径（将 PreToolUse 钩子用作 PEP），
 见 [govern-claude-code 示例](https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code)。
 本页讲的是**联合部署**：让两个运行时一起跑起来。
 运行时已存在后，要在提供商配置文件下启动 Claude、Codex 或 Grok，见
-[运行提供商会话](/how-to/operate-provider-sessions/)。
+[运行提供商会话](/zh/how-to/operate-provider-sessions/)。
 
 :::note[治理究竟如何抵达会话]
 一个会话之所以受治理，是因为**引擎掌握着 `claude` 的 stdin/stdout**——即 `stream-json` 无头传输。
@@ -61,8 +61,8 @@ description: "在一台 Linux 主机上联合部署 Olivares AI 与 Claude Code 
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -79,6 +79,8 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 olivares tool install claude
 olivares tool login claude
 ```
+
+该命令使用 Claude 订阅登录。如果使用按用量计费的 Anthropic Console 账户，请运行 `olivares tool login claude --method console`。在 **AI 工具** 中，**登录** 会询问你要使用哪一种。
 
 该工具位于数据卷中，登录归属于你的组织；会话绝不会使用保存在服务器账户 home 中的登录。
 
@@ -223,9 +225,15 @@ Olivares AI Server 上使用 Docker CE，请从 Docker 官方仓库为你的发�
 运行时。
 
 **软件包安装中的 rootless podman。** 软件包中的服务设置了 `NoNewPrivileges=true`，因此 rootless podman 无法在服务内部
-建立自己的用户命名空间：它返回 `cannot set user namespace`，容器会话不会启动。这是在 Debian 13 上测得的结果。请保留
-这项设置，它保护服务器；启动会话时不要加 `--isolation container`，原生会话不受影响。Olivares AI Server 自带已配置好的
-podman。
+建立自己的用户命名空间。请保留这项设置，它保护服务器；并为 `olivares` 账户启用一次 podman 服务。引擎会找到该服务，
+并以同一账户通过它启动容器：
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+该服务未启用时，podman 返回 `cannot set user namespace`，容器会话不会启动。原生会话不受影响。Olivares AI Server
+自带已配置好的 podman。
 
 **容器会话从哪里启动。** 容器的第一个进程是引擎自己的程序：它检查挂载进容器的每个文件夹，是否就是引擎检查过的
 那个文件夹（同一设备、同一 inode），然后才启动工具。这需要一个运行时，在引擎自己的 Linux 内核上、以引擎的用户
@@ -298,7 +306,7 @@ hook（其他架构、没有 `/bin/sh`）会阻止该工具调用，而不是放
 
 ## 另见
 
-- [连接 Claude Code](/how-to/connect-claude-code/) — 协作式观察路径。
-- [安全与加固](/how-to/security-hardening/) — 引擎的基线姿态。
-- [验证一次发布](/how-to/verify-a-release/) — cosign / SBOM / SLSA 验证。
+- [连接 Claude Code](/zh/how-to/connect-claude-code/) — 协作式观察路径。
+- [安全与加固](/zh/how-to/security-hardening/) — 引擎的基线姿态。
+- [验证一次发布](/zh/how-to/verify-a-release/) — cosign / SBOM / SLSA 验证。
 - [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — 安装矩阵。

@@ -903,6 +903,32 @@ describe('Pushing and opening a pull request from the Changes panel', () => {
     expect(request).toEqual({ tenant: 't1' })
   })
 
+  it('says what Push sends and where before it is pressed, after the commit', async () => {
+    vi.mocked(agentOpsApi.gitStatus).mockResolvedValue({
+      ...committed,
+      files: [
+        { path: 'a.go', index: 'M', worktree: ' ' },
+        { path: 'b.go', index: 'A', worktree: ' ' },
+        { path: 'c.go', index: ' ', worktree: 'M' },
+      ],
+    } as typeof committed)
+    show(bound)
+    const does = await screen.findByTestId('push-does')
+    expect(does).toHaveTextContent(
+      'Sends commit aaaaaaa to GitHub as agent/main.',
+    )
+    expect(screen.getByTestId('commit-does')).toHaveTextContent(
+      'Commits 2 staged files on main.',
+    )
+    // The order they are done in: the commit, then the push.
+    expect(
+      screen
+        .getByTestId('commit-composer')
+        .compareDocumentPosition(screen.getByRole('button', { name: 'Push' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('leases the push on the commit the remote was last seen holding', async () => {
     const seen = (commit: string, at: string) =>
       intent({
@@ -935,6 +961,10 @@ describe('Pushing and opening a pull request from the Changes panel', () => {
     const submit = await screen.findByRole('button', {
       name: 'Open pull request',
     })
+    // What it does is said before it is pressed: it asks, and merges nothing.
+    expect(screen.getByTestId('pull-does')).toHaveTextContent(
+      'Asks to merge agent/main into main on GitHub. Nothing is merged by opening it.',
+    )
     // The title starts as the session's name; the target's first base is preselected.
     expect(screen.getByLabelText(/^Title/)).toHaveValue('export button')
     expect(screen.getByLabelText('Open as a draft')).not.toBeChecked()

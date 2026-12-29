@@ -141,11 +141,11 @@ func emitJavaSessionsCommunicationOp(b *strings.Builder, op Operation) {
 		pathArgs = append(pathArgs, "input")
 	}
 	b.WriteString("\n")
-	writeJavaDoc(b, op, false)
+	writeJavaDoc(b, op, false, false)
 	fmt.Fprintf(b, "    public %s %s(%s) {\n", ret, name, strings.Join(pathDecl, ", "))
 	deleg := append(append([]string{}, pathArgs...), "RequestOptions.NONE")
 	fmt.Fprintf(b, "        return %s(%s);\n    }\n\n", name, strings.Join(deleg, ", "))
-	writeJavaDoc(b, op, true)
+	writeJavaDoc(b, op, true, false)
 	full := append(append([]string{}, pathDecl...), "RequestOptions options")
 	fmt.Fprintf(b, "    public %s %s(%s) {\n", ret, name, strings.Join(full, ", "))
 	b.WriteString("        Map<String, String> query = new LinkedHashMap<>();\n        Map<String, String> headers = new LinkedHashMap<>();\n")
@@ -172,8 +172,15 @@ func emitJavaSessionsCommunicationOp(b *strings.Builder, op Operation) {
 		ret, seam, op.Method, op.Path, javaPathExpr(op.Path), body)
 }
 
-// emitJavaOp writes the two overloads for one operation.
+// emitJavaOp writes the two overloads for one operation, and for a file the two that return its bytes.
 func emitJavaOp(b *strings.Builder, op Operation) {
+	emitJavaOpAs(b, op, false)
+	if op.BinaryBody {
+		emitJavaOpAs(b, op, true)
+	}
+}
+
+func emitJavaOpAs(b *strings.Builder, op Operation, asBytes bool) {
 	name := op.javaName()
 	if op.hasLegacyBodylessSignature() {
 		legacy := op
@@ -182,8 +189,12 @@ func emitJavaOp(b *strings.Builder, op Operation) {
 		name += "WithBody"
 	}
 	ret := "Map<String, Object>"
+	rawSeam := "doRaw"
 	if op.RawBody {
 		ret = "String"
+	}
+	if asBytes {
+		name, ret, rawSeam = name+"Bytes", "byte[]", "doBytes"
 	}
 
 	var pathDecl, pathArgs []string
@@ -204,7 +215,7 @@ func emitJavaOp(b *strings.Builder, op Operation) {
 	// Convenience overload (no RequestOptions): carries the full javadoc and
 	// delegates to the full form with RequestOptions.NONE.
 	b.WriteString("\n")
-	writeJavaDoc(b, op, false)
+	writeJavaDoc(b, op, false, asBytes)
 	if op.Deprecated {
 		b.WriteString("    @Deprecated\n")
 	}
@@ -224,7 +235,7 @@ func emitJavaOp(b *strings.Builder, op Operation) {
 	// template (op.Path) travels alongside the concrete path so the core dedups
 	// deprecation signals per ENDPOINT, not per resource.
 	b.WriteString("\n")
-	writeJavaDoc(b, op, true)
+	writeJavaDoc(b, op, true, asBytes)
 	if op.Deprecated {
 		b.WriteString("    @Deprecated\n")
 	}
@@ -236,7 +247,7 @@ func emitJavaOp(b *strings.Builder, op Operation) {
 	fmt.Fprintf(b, "    public %s %s(%s) {\n", ret, name, strings.Join(full, ", "))
 	switch {
 	case op.RawBody:
-		fmt.Fprintf(b, "        return doRaw(%q, %q, %s, options);\n    }\n", op.Method, op.Path, javaPathExpr(op.Path))
+		fmt.Fprintf(b, "        return %s(%q, %q, %s, options);\n    }\n", rawSeam, op.Method, op.Path, javaPathExpr(op.Path))
 	case op.RawReqBody:
 		// Raw REQUEST body: bytes are sent as-is under the contract's exact
 		// media type; the success body is still the JSON envelope.
@@ -262,7 +273,7 @@ func emitJavaOp(b *strings.Builder, op Operation) {
 // carries the full description (summary, stability, deprecation); the
 // options form is concise. Both carry @deprecated (and the @Deprecated
 // annotation, written by the caller) so either entry point flags the sunset.
-func writeJavaDoc(b *strings.Builder, op Operation, withOptions bool) {
+func writeJavaDoc(b *strings.Builder, op Operation, withOptions, asBytes bool) {
 	b.WriteString("    /**\n")
 	if withOptions {
 		fmt.Fprintf(b, "     * %s %s with explicit per-call {@link RequestOptions}.\n", op.Method, op.Path)
@@ -271,6 +282,12 @@ func writeJavaDoc(b *strings.Builder, op Operation, withOptions bool) {
 		if op.Stability != "" {
 			fmt.Fprintf(b, "     *\n     * <p>Stability: %s.\n", op.Stability)
 		}
+	}
+	switch {
+	case asBytes:
+		b.WriteString("     *\n     * <p>It returns the bytes of the file.\n")
+	case op.BinaryBody:
+		fmt.Fprintf(b, "     *\n     * <p>It returns the file as text, which damages a file that is not text.\n     * {@link #%sBytes} returns its bytes.\n", op.javaName())
 	}
 	if lines := javaBodyDocLines[op.javaBodyDoc()]; len(lines) > 0 {
 		b.WriteString("     *\n")

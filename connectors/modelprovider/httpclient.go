@@ -108,14 +108,25 @@ func effectivePort(u *url.URL) string {
 	}
 }
 
+// keyDoer is a doer of the caller's own, which asks nothing of what it sends.
+type keyDoer struct{ doer Doer }
+
+func (d keyDoer) Do(req *http.Request) (*http.Response, error) {
+	if err := keyguard.Check(req); err != nil {
+		return nil, err
+	}
+	return d.doer.Do(req)
+}
+
 // NewClient builds a read-only client. base is the API root (no trailing slash
 // required); doer is the HTTP transport (a *http.Client in production, a stub in
 // tests); scheme/cred are the auth scheme and the in-memory credential reference;
 // headers are static, non-secret headers always sent (e.g. "anthropic-version").
 // When doer is nil, a client that ends a stalled call (boundedhttp) and refuses a
-// cross-origin redirect is used; an injected *http.Client missing a timeout,
-// transport, or redirect policy is shallow-copied with those guards filled in.
-// Neither limits how long an answer takes in all: models answer through it.
+// cross-origin redirect is used; an injected *http.Client is shallow-copied, with the
+// timeout, transport or redirect policy it is missing filled in. Neither limits how
+// long an answer takes in all: models answer through it. Whatever doer is, a request
+// that carries a private key is refused before it gets it (keyguard).
 func NewClient(base string, doer Doer, scheme AuthScheme, cred string, headers map[string]string) *Client {
 	switch d := doer.(type) {
 	case nil:
@@ -124,19 +135,21 @@ func NewClient(base string, doer Doer, scheme AuthScheme, cred string, headers m
 			CheckRedirect: refuseCrossOriginRedirect,
 		}
 	case *http.Client:
-		if d.Timeout <= 0 || d.CheckRedirect == nil || d.Transport == nil {
-			hardened := *d
-			if hardened.CheckRedirect == nil {
-				hardened.CheckRedirect = refuseCrossOriginRedirect
-			}
-			if hardened.Transport == nil {
-				hardened.Transport = keyguard.Transport(defaultHTTPTransport)
-			}
-			if hardened.Timeout <= 0 {
-				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)
-			}
-			doer = &hardened
+		guarded := *d
+		if guarded.CheckRedirect == nil {
+			guarded.CheckRedirect = refuseCrossOriginRedirect
 		}
+		if guarded.Transport == nil {
+			guarded.Transport = defaultHTTPTransport
+		}
+		if guarded.Timeout <= 0 {
+			guarded.Transport = boundedhttp.StallTransport(guarded.Transport)
+		} else {
+			guarded.Transport = keyguard.Transport(guarded.Transport)
+		}
+		doer = &guarded
+	default:
+		doer = keyDoer{doer}
 	}
 	return &Client{
 		base:    strings.TrimRight(base, "/"),

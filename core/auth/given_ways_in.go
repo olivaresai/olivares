@@ -23,6 +23,9 @@ import (
 // account tenant does not hold (heldBy): no administrator of tenant can have given it a password.
 // endLocalWaysIn is the counterpart for a role that a sign-in or a connector gives.
 //
+// For a group that an admin-capable scoped grant names, role is the owner's (groupJoin.raises): whoever
+// holds such a grant can pass its authority on.
+//
 // The caller writes the role in the same transaction and holds the account's authority lock
 // (prepareUserAuthorityWrite).
 func endGivenWaysIn(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, tenant model.TenantID, role string) error {

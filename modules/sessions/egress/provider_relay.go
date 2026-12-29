@@ -60,7 +60,8 @@ func startRelay(ctx context.Context, policy Policy) (*proxy, error) {
 	}
 	relay := Policy{
 		Providers: relayed(policy.Providers), PublicProviders: relayed(policy.PublicProviders), PublicOnly: policy.PublicOnly,
-		CredentialSHA256: policy.CredentialSHA256, ProviderKey: policy.ProviderKey, OnRefusal: policy.OnRefusal,
+		ProviderOffServer: policy.ProviderOffServer,
+		CredentialSHA256:  policy.CredentialSHA256, ProviderKey: policy.ProviderKey, OnRefusal: policy.OnRefusal,
 		UseModel: policy.UseModel, ContentInspector: policy.ContentInspector, ResponseInspector: policy.ResponseInspector,
 		OnResponseHeaders: policy.OnResponseHeaders, OnTLSError: policy.OnTLSError, Resolver: policy.Resolver,
 	}

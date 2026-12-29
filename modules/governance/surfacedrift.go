@@ -8,7 +8,6 @@ import (
 	"time"
 
 	codexmanagedconfig "github.com/olivaresai/olivares/connectors/codex-managed-config"
-	geminicli "github.com/olivaresai/olivares/connectors/gemini-cli"
 	"github.com/olivaresai/olivares/connectors/grok"
 	"github.com/olivaresai/olivares/connectors/managedsettings"
 	"github.com/olivaresai/olivares/connectors/opencode"
@@ -42,7 +41,7 @@ var surfaceComparers = map[string]func(scope string, authored, observed []byte, 
 	},
 	surfaceGrokRequirements:  grok.VerifyDriftTOML,
 	surfaceOpenCodeConfig:    opencode.VerifyDriftJSON,
-	surfaceGeminiCLISettings: geminicli.VerifyDriftJSON,
+	surfaceGeminiCLISettings: managedsettings.VerifyLegacyGeminiCLISettingsDriftJSON,
 }
 
 // typedOrExact picks the Codex findings of one comparison. The typed model says what a

@@ -268,6 +268,7 @@ var principalBuilders = map[string]string{
 	"schedulelaunch.go:scheduleLaunchPrincipal":             "schedule owner's account standing in one bound tenant, rebuilt at every read: exclusion and suspension refuse, floor; never an HTTP bearer, narrowed to one run",
 	"scoped.go:ScopedPrincipal":                             "in-process subject: no account",
 	"stepup_default.go:GrantsAdminister":                    "a token its owner does not have yet: no credential, one bound tenant; asked about and never returned, so what it carries only adds a step-up",
+	"raised_person.go:requestPrincipals":                    "a member's account and the tokens they could give: no credential, one tenant; asked about and never returned, so what it carries only ends ways in or refuses to give one",
 	"ema.go:PrincipalForExternalID":                         "account standing entitlement by IdP external id (AuthZEN mcp_client): exclusion, suspension, floor",
 	"ema.go:PrincipalForSSOSubject":                         "account standing entitlement by SSO subject (EMA grant): exclusion, suspension, floor",
 }
@@ -622,7 +623,7 @@ func TestADelegationHandleFailsOnceItsSessionIsExcluded(t *testing.T) {
 			var floor *int64
 			err := st.AuthView(ctx, func(as store.AuthScope) error {
 				var err error
-				_, _, floor, err = a.revalidateSubject(ctx, as, handle, tenant)
+				_, _, floor, err = a.revalidateSubject(ctx, as, handle, tenant, delegatedAgent{})
 				return err
 			})
 			return floor, err

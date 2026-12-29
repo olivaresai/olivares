@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
@@ -39,7 +40,7 @@ func (l *liveModuleProfile) Active(namespace string) bool { return l.p.Load().Ac
 
 // errBootBound is Apply's refusal of a change the running engine cannot follow:
 // it turns on or off a module whose wiring the engine builds when it starts. Only
-// this refusal is applied by restarting the engine (moduleSelectionService).
+// this refusal is applied by restarting the engine, or in part (moduleSelectionService).
 var errBootBound = errors.New("the engine builds this wiring when it starts, so the change applies at the next start")
 
 // liveActivation applies the deployment settings' modules to the running engine: the
@@ -61,7 +62,15 @@ type liveActivation struct {
 // runs half of an activation; the profile changes only when every module followed.
 // Its outcome is recorded in the ledger as deployment.settings.modules.apply.<outcome>:
 // applied, refused, rolled_back or undo_failed.
-func (l *liveActivation) Apply(ctx context.Context) error {
+func (l *liveActivation) Apply(ctx context.Context) error { return l.apply(ctx, false) }
+
+// ApplyNow is Apply for a change that turns a boot-bound module on or off while the engine
+// cannot restart: everything the running engine can follow, it follows (followNow), and the
+// rest waits for the next start, named in the ledger's applied entry as waiting. The
+// activation overlay waits too: what reads it is built when the engine starts.
+func (l *liveActivation) ApplyNow(ctx context.Context) error { return l.apply(ctx, true) }
+
+func (l *liveActivation) apply(ctx context.Context, inPart bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	m, err := l.settings.Activation(ctx)
@@ -81,9 +90,13 @@ func (l *liveActivation) Apply(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("resolve the modules: %w", err)
 	}
-	if bound := bootBoundChange(have, want); len(bound) > 0 {
-		l.record(ctx, "refused", map[string]any{"modules": bound})
-		return fmt.Errorf("%w: %s", errBootBound, strings.Join(bound, ", "))
+	bound := bootBoundChange(have, want)
+	if len(bound) > 0 {
+		if !inPart {
+			l.record(ctx, "refused", map[string]any{"modules": bound})
+			return fmt.Errorf("%w: %s", errBootBound, strings.Join(bound, ", "))
+		}
+		want = followNow(have, want)
 	}
 	runs := l.engineRuns(have)
 	var changed []string
@@ -108,7 +121,9 @@ func (l *liveActivation) Apply(ctx context.Context) error {
 		}
 		changed = append(changed, name)
 	}
-	publishActivationOverlay(m)
+	if len(bound) == 0 {
+		publishActivationOverlay(m)
+	}
 	l.profile.p.Store(&want)
 	if len(changed) > 0 {
 		l.log.Info("activation: the running engine now runs the modules the activation calls for", "changed", changed, "now", want.ActiveNames())
@@ -120,7 +135,11 @@ func (l *liveActivation) Apply(ctx context.Context) error {
 				stopped = append(stopped, name)
 			}
 		}
-		l.record(ctx, "applied", map[string]any{"started": started, "stopped": stopped})
+		meta := map[string]any{"started": started, "stopped": stopped}
+		if len(bound) > 0 {
+			meta["waiting"] = bound
+		}
+		l.record(ctx, "applied", meta)
 	}
 	return nil
 }
@@ -149,19 +168,26 @@ func (l *liveActivation) engineRuns(have moduleProfile) func(string) bool {
 	}
 }
 
-// record appends the outcome of one Apply to the ledger. The outcome is part of
-// the action, which every ledger reader sees; the modules are in the metadata.
-// The engine has already changed by then, so a failed append is logged rather
-// than undoing the change.
+// record appends the outcome of one Apply to the ledger. On a standby, where the
+// ledger takes no writes, it journals the entry in the data directory so the next
+// server that leads appends it without logging a false error.
 func (l *liveActivation) record(ctx context.Context, outcome string, meta map[string]any) {
+	action := "deployment.settings.modules.apply." + outcome
 	err := l.settings.st.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
 		_, err := sc.Audit().Append(ctx, model.AuditDraft{
 			Actor: "system:module-activation", ActorKind: model.ActorSystem,
-			Action: "deployment.settings.modules.apply." + outcome, TargetKind: "core.deployment_settings",
+			Action: action, TargetKind: "core.deployment_settings",
 			Meta: meta,
 		})
 		return err
 	})
+	if errors.Is(err, store.ErrNotLeader) && l.settings.dataDir != "" {
+		err = recordActivationAuditEntry(l.settings.dataDir, activationAuditRecord{
+			At: l.settings.now().UTC().Format(time.RFC3339), Actor: "system:module-activation",
+			ActorKind: model.ActorSystem, Action: action, TargetKind: "core.deployment_settings",
+			Meta: meta,
+		})
+	}
 	if err != nil {
 		l.log.Error("activation: the outcome is not in the ledger", "outcome", outcome, "err", err)
 	}

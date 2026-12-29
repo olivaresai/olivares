@@ -183,7 +183,7 @@ func mapDocument(raw map[string]any, contentField, titleField, securityField, ti
 		Title:       content.Truncate(title, content.MaxTitleLen),
 		Body:        content.Truncate(body, content.MaxBodyBytes),
 		ContentType: "text/plain",
-		ACL:         content.CleanACL(acl),
+		ACL:         acl,
 		SpaceRef:    "index:" + indexName,
 		ModifiedAt:  modifiedAt,
 		Attributes:  attrs,
@@ -230,37 +230,43 @@ func stringField(raw map[string]any, field string) string {
 
 // extractACL builds ACL entries from the configured security field. If the field
 // is a string array, each element becomes "principal:<value>". If it is a single
-// string, it is split by comma.
+// string, it is split by comma. When securityField is configured and the document
+// names no valid readers (missing field, null, empty list or string, blank
+// entries, or an unsupported value type), it returns contentsource.NoReader so
+// retrieval denies access rather than inheriting a knowledge base default ACL.
 func extractACL(raw map[string]any, securityField string) []string {
+	securityField = strings.TrimSpace(securityField)
 	if securityField == "" {
 		return nil
 	}
-	v, ok := raw[securityField]
-	if !ok {
-		return nil
-	}
-	switch val := v.(type) {
+	var out []string
+	switch val := raw[securityField].(type) {
 	case []any:
-		out := make([]string, 0, len(val))
+		out = make([]string, 0, len(val))
 		for _, item := range val {
-			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-				out = append(out, "principal:"+strings.TrimSpace(s))
+			if s, ok := item.(string); ok {
+				if p := strings.TrimSpace(s); p != "" {
+					out = append(out, "principal:"+p)
+				}
 			}
 		}
-		return out
-	case string:
-		parts := strings.Split(val, ",")
-		out := make([]string, 0, len(parts))
-		for _, p := range parts {
-			p = strings.TrimSpace(p)
-			if p != "" {
+	case []string:
+		out = make([]string, 0, len(val))
+		for _, item := range val {
+			if p := strings.TrimSpace(item); p != "" {
 				out = append(out, "principal:"+p)
 			}
 		}
-		return out
-	default:
-		return nil
+	case string:
+		parts := strings.Split(val, ",")
+		out = make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, "principal:"+p)
+			}
+		}
 	}
+	return contentsource.Readers(content.CleanACL(out))
 }
 
 // parseTimestampField parses a timestamp from the named field, returning the zero

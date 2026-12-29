@@ -27,7 +27,7 @@ Vérifiez à tout moment la politique de step-up et l'état de satisfaction de v
 
 Les navigateurs n'exécutent les passkeys WebAuthn que sur un **nom d'hôte** (jamais sur une adresse IP brute). Placez votre serveur derrière un nom d'hôte TLS de confiance avant d'exiger des passkeys ; voir [auto-hébergement](/fr/how-to/self-hosting/).
 
-1. Ouvrez **Settings → Sign-in and security** (ou appelez `POST /v1/auth/webauthn/register/options` puis `POST /v1/auth/webauthn/register`).
+1. Ouvrez **Paramètres → Connexion** (ou appelez `POST /v1/auth/webauthn/register/options` puis `POST /v1/auth/webauthn/register`).
 2. L'enregistrement d'un **premier** passkey nécessite une session ayant utilisé un second facteur ou confirmé le mot de passe (`POST /v1/auth/confirm-password`) ; sinon l'API répond `403 password_confirmation_required`. L'enregistrement de passkeys **supplémentaires** exige un step-up.
 3. Listez ou supprimez les passkeys enregistrés via `GET /v1/auth/webauthn/credentials` et `DELETE /v1/auth/webauthn/credentials/{id}` (step-up requis).
 
@@ -41,7 +41,7 @@ Cela supprime les passkeys de la personne et met fin à ses sessions afin qu'ell
 
 ### Activer le TOTP et imposer la politique TOTP aux administrateurs
 
-1. Démarrez l'enrôlement depuis **Settings → Sign-in and security** ou `POST /v1/auth/totp/enrol` (renvoie le secret et le QR code une seule fois).
+1. Démarrez l'enrôlement depuis **Paramètres → Connexion** ou `POST /v1/auth/totp/enrol` (renvoie le secret et le QR code une seule fois).
 2. Activez le facteur avec `POST /v1/auth/totp/activate`, qui vérifie le premier code et révèle **10 codes de récupération à usage unique** une seule fois.
 3. Imposez à tous les administrateurs d'enrôler un facteur TOTP avant de finaliser la connexion par mot de passe via `PUT /v1/auth/totp/policy` (requiert l'autorité d'administration système et une session `AAL3`). Lisez la politique actuelle via `GET /v1/auth/totp/policy`.
 4. La suppression d'un facteur TOTP (`DELETE /v1/auth/totp`) exige également une session `AAL3`.
@@ -50,7 +50,7 @@ Pour la récupération locale de mot de passe sur l'hôte, utilisez `olivares ad
 
 ## 3. Imposer le step-up pour les actions privilégiées de la console
 
-Le step-up administratif se configure dans **Settings → Sign-in and security** ou via `GET /v1/auth/step-up-policy` et `PUT /v1/auth/step-up-policy` :
+Le step-up administratif se configure dans **Paramètres → Connexion** ou via `GET /v1/auth/step-up-policy` et `PUT /v1/auth/step-up-policy` :
 
 | Valeur de politique | Signification |
 |---|---|

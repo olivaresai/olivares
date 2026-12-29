@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -95,8 +96,8 @@ func TestRuntime_StopCheckedBeforeLaunchGate(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a kill-switch denial")
 	}
-	re, ok := err.(*runErr)
-	if !ok || re.status != 403 {
+	var re *runErr
+	if !errors.As(err, &re) || re.status != 403 {
 		t.Fatalf("want 403 runErr, got %v", err)
 	}
 	if lg.called {

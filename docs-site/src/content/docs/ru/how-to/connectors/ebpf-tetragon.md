@@ -20,7 +20,7 @@ sidebar:
   выполняет захват в ядре, развёрнутый как отдельный укреплённый сервис,
   держащий `CAP_BPF` + `CAP_PERFMON`. Коннектор — это **потребитель с нулевыми
   возможностями, только для чтения** экспорта событий JSON Tetragon (общий
-  файл/FIFO, режим `0600`, или stdin).
+  файл, FIFO или stdin).
 - **Он слеп к телам TLS и полезным нагрузкам.** Он наблюдает отношения доступа —
   никогда содержимое.
 
@@ -60,7 +60,52 @@ Tetragon пишет свой экспорт JSON в общий том
 разделение без Kubernetes. Полная архитектура и заметки об укреплении находятся в
 `connectors/ebpf/deploy/README.md`.
 
+Tetragon создаёт свой журнал с правами `0600`, а оба примера запускают коннектор от имени
+другого пользователя. Добавьте `--export-file-perm=640` в параметры Tetragon. В Kubernetes
+укажите `fsGroup: 65532` в `securityContext` пода. В Compose задайте папке тома группу 65532 и
+права `2750`, чтобы и журнал получил эту группу.
+
+### На хосте с пакетом Olivares AI
+
+Здесь журнал читает сам сервер от имени пользователя `olivares`. Выделите журналу отдельную
+папку. Не используйте `/run/olivares` (это та же папка, что и `/var/run/olivares`): systemd
+удаляет её при каждой остановке сервера. Не используйте и `/var/lib/olivares`: открывать там
+файлы должен только сервер.
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+Скопируйте две TracingPolicy из `connectors/ebpf/deploy/` в `/etc/tetragon/tetragon.tp.d/`.
+
+Если SELinux работает в режиме enforcing, задайте папке метку, которую серверу разрешено
+читать. Команда `semanage` входит в пакет `policycoreutils-python-utils`.
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+Если команда выводит метку, папка принадлежит другой службе или системе, и ничего не
+меняется: используйте другую папку.
+
+Перезапустите Tetragon и дождитесь журнала: Tetragon создаёт его при первом событии, а не при
+запуске. Проверьте, что пользователь `olivares` может его прочитать, и перезапустите сервер.
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+Так проверяются права файла, но не SELinux: `head` работает вне домена сервера.
+
 ## 2. Объявление источника
+
+Это путь на хосте с пакетом. Для примеров с Kubernetes и Compose укажите вместо него
+`/var/run/olivares/tetragon.log`.
 
 ```json
 {
@@ -69,7 +114,7 @@ Tetragon пишет свой экспорт JSON в общий том
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -93,12 +138,12 @@ Tetragon пишет свой экспорт JSON в общий том
 
 Ядерные рёбра присоединяются к карте доступа (Olivares AI Engineer) с атрибуцией к идентичностям времени
 выполнения, всегда помеченные `approximate`. Вывод детектора оседает в
-**Security** как findings — сессия, которая перестаёт эмитировать, пока ядро всё
+**Безопасность** как findings — сессия, которая перестаёт эмитировать, пока ядро всё
 ещё видит активность, — это в точности тот случай, ради которого существует этот
 источник:
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Представление Security перечисляет findings от детективных источников estate." />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Представление Security перечисляет findings от детективных источников estate." />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Безопасность: что ограничивает каждую сессию, действующие остановки и проверки во время работы агентов." />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Безопасность: что ограничивает каждую сессию, действующие остановки и проверки во время работы агентов." />
 
 ## Ограничения
 

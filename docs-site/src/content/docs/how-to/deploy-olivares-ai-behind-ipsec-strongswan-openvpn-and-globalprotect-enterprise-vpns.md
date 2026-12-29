@@ -41,7 +41,7 @@ OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
 After enabling administrative step-up (authenticator code or passkey) under
-**Settings → Sign-in and security**, move the console port if desired and upload
+**Settings → Sign-in**, move the console port if desired and upload
 your corporate certificate chain whose Subject Alternative Name (SAN) includes
 `DNS:ai.corp.example`:
 

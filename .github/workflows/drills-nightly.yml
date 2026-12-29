@@ -13,29 +13,54 @@
 # nightly failures append a comment instead of spawning a new issue every night;
 # distinct drills get distinct issues; close the issue once the drill is green again.
 #
-# POSIX cron, UTC. Nightly 04:00 UTC — ahead of the weekly Scorecard/patch-velocity
-# cadence so a fresh drill signal is available each morning.
+# POSIX cron, UTC. Scheduled at 21:17 UTC so GitHub's measured 4-7h cron dispatch lag lands inside
+# the 01:00-04:30 UTC quiet window instead of starving daytime release trains.
 name: drills-nightly
 
 on:
   schedule:
-    - cron: "0 4 * * 1-6"
-    - cron: "0 4 * * 0" # Sunday also exercises real profile egress
+    - cron: "17 21 * * 1-6"
+    - cron: "17 21 * * 0" # Sunday also exercises real profile egress
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: drills-nightly
+  group: drills-nightly-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
+  quiet-window:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 5
+    outputs:
+      allow: ${{ steps.window.outputs.allow }}
+    steps:
+      - name: yield daytime self-hosted runners when GitHub delays schedule past 20:00-06:00 UTC
+        id: window
+        timeout-minutes: 2
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          ANYTIME: ${{ vars.CI_NIGHTLY_ANYTIME }}
+        run: |
+          set -euo pipefail
+          hour=$(date -u +%H)
+          if [[ "$EVENT_NAME" != "schedule" || "$REPO" == "olivaresai/olivares" || "$ANYTIME" == "true" ]] || (( 10#$hour >= 20 || 10#$hour < 6 )); then
+            echo "allow=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Scheduled drills-nightly started at $(date -u +%H:%M) UTC outside the 20:00-06:00 UTC quiet window; yielding self-hosted runners to daytime release trains."
+            echo "allow=false" >> "$GITHUB_OUTPUT"
+          fi
+
   drills:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true. The public
     # repository changes only at a release, so a schedule there re-tests unchanged code
     # (manual `gh workflow run <file>` always works).
-    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    needs: [quiet-window]
+    if: (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true') && needs.quiet-window.outputs.allow == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     # 20 -> 40: the console walk adds a Go build, the chromium install and 55
     # screens against a live engine. A limit that cuts mid-run does not give «findings», it gives a
@@ -306,7 +331,8 @@ jobs:
 
   profile-egress:
     # A real profile launch requires a user namespace. Only run trusted main on this runner.
-    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule == '0 4 * * 0'))
+    needs: [quiet-window]
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule == '17 21 * * 0')) && needs.quiet-window.outputs.allow == 'true'
     runs-on: ${{ vars.CI_RUNNER_USERNS }}
     timeout-minutes: 20
     steps:
@@ -317,7 +343,7 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - name: Check the real profile network and profile-scoped npm access
@@ -345,7 +371,8 @@ jobs:
   # job and the product cannot name two versions.
   opencode-real:
     # A confined launch requires a user namespace. Only run trusted main on this runner.
-    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true')
+    needs: [quiet-window]
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true') && needs.quiet-window.outputs.allow == 'true'
     runs-on: ${{ vars.CI_RUNNER_USERNS }}
     timeout-minutes: 25
     # The release that ran, for the failure report: a red night may be upstream's change.
@@ -425,7 +452,8 @@ jobs:
   # it was exercised nowhere. The test starts its own server per major from the
   # server binaries, so this job installs them and starts no service container.
   pitr:
-    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    needs: [quiet-window]
+    if: (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true') && needs.quiet-window.outputs.allow == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
     # Bound, not measured: four majors, each an initdb, a seeded estate, a base backup,
     # a WAL replay and two engine boots, plus the streaming replica and unrelated-cluster DR cells.
@@ -518,7 +546,8 @@ jobs:
   # tests (appliance/selinux) and the engine's start check under a stand-in policy do, in the required check.
   claude-code-real:
     # A confined launch requires a user namespace. Only run trusted main on this runner.
-    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event_name == 'schedule'))
+    needs: [quiet-window]
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event_name == 'schedule')) && needs.quiet-window.outputs.allow == 'true'
     runs-on: ${{ vars.CI_RUNNER_USERNS }}
     timeout-minutes: 45
     steps:

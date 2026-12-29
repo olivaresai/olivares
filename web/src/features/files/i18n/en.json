@@ -1,0 +1,83 @@
+{
+  "open": "Restore from backup",
+  "title": "Restore {{name}} from a backup",
+  "description": "The files come back in a new subfolder. Nothing that is in the folder now changes.",
+  "backups": "Backups that hold this folder",
+  "files": "Files: {{n}}",
+  "loading": "Reading the backups of this folder",
+  "loadFailed": "The backups of this folder could not be read.",
+  "empty": {
+    "title": "No backup holds this folder yet",
+    "description": "The backups that hold it are listed here once they are made."
+  },
+  "to": {
+    "label": "New subfolder (optional)",
+    "hint": "Left empty, the server names it {{name}}, or the next free name of the day."
+  },
+  "passphrase": {
+    "label": "Passphrase (optional)",
+    "hint": "Only for a backup made with a passphrase of its own. The server opens its scheduled backups by itself."
+  },
+  "submit": "Restore",
+  "working": {
+    "label": "Restoring the files",
+    "text": "Restoring. The server unpacks and checks the whole backup first, so a large one can take minutes. Keep this page open."
+  },
+  "done": {
+    "toast": "Files restored to a new subfolder",
+    "title": "The files are back",
+    "description": "They are in a new subfolder of this folder, beside what was there.",
+    "path": "Subfolder",
+    "files": "Files",
+    "size": "Size",
+    "links": "Symbolic links left out: {{n}}.",
+    "linksWhy": "A restore never writes links. Make again the ones you need.",
+    "linksNamed": "Named here: {{n}}.",
+    "linksUnnamed": "Where they lead is not shown: the folder is another person's own.",
+    "linksList": "Links left out and where they lead",
+    "entries": "Left out because this folder does not expose them: {{n}}",
+    "open": "Open the subfolder"
+  },
+  "failed": {
+    "to": {
+      "what": "That is not a new subfolder of this folder.",
+      "fix": "Nothing was written. Name one inside this folder, outside any Git directory."
+    },
+    "exists": {
+      "what": "That subfolder already exists, or another folder is being restored right now.",
+      "fix": "Nothing was written. Choose another name, or try again in a moment."
+    },
+    "busy": {
+      "what": "Another folder is being restored right now.",
+      "fix": "Nothing was written. Try again when it has finished."
+    },
+    "gone": {
+      "what": "That backup is gone, or it no longer holds this folder.",
+      "fix": "Nothing was written. Choose another backup."
+    },
+    "passphrase": {
+      "what": "The backup did not open: its passphrase is another one, or the backup is damaged.",
+      "fix": "Nothing was written. Type the passphrase it was made with, or choose another backup."
+    },
+    "copy": {
+      "what": "The server could not read the backup or write the copy.",
+      "fix": "Nothing was written. Try again, or choose another backup."
+    },
+    "none": {
+      "what": "This server keeps no backups to restore from.",
+      "fix": "Ask an administrator of this server."
+    },
+    "unrecorded": {
+      "what": "The server could not record the restore in its ledger, or could not read the folder.",
+      "fix": "Nothing was written. Try again in a moment."
+    },
+    "room": {
+      "what": "The server has no room for the copy, or to unpack the backup.",
+      "fix": "Nothing was written. Free some space on the server, then try again."
+    },
+    "unknown": {
+      "what": "The server's answer did not arrive, so it is not known whether the copy was made.",
+      "fix": "Look in the folder for the new subfolder before you try again."
+    }
+  }
+}

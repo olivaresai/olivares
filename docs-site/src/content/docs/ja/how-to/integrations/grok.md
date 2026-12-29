@@ -13,8 +13,8 @@ remote model を照会せず、provider secret も不要です。予防的な to
 
 このページは **コネクターと PEP hook** の経路です。公式 CLI のインストールや検証、
 プローブのレシートの記録、ガバナンス対象セッションの起動や停止には
-[Grok CLI をインストールする](/how-to/install-grok-cli/) を使います。運用経路は
-[プロバイダーセッションを運用する](/how-to/operate-provider-sessions/)
+[Grok CLI をインストールする](/ja/how-to/install-grok-cli/) を使います。運用経路は
+[プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)
 です（`OLIVARES_SESSION_RUNTIME_GROK_BIN` による明示的な選択、未設定なら最新の検証済み管理インストール、
 次にエンジンの `PATH` 上の `grok`、およびプロバイダープロファイル）。認証済み公式 Grok アカウントとの互換性はそこで
 主張しません。
@@ -34,15 +34,15 @@ remote model を照会せず、provider secret も不要です。予防的な to
 
 この source に xAI key を入力しないでください。secret field はなく、inference API call も行いません。
 
-1. **Administration**（`/console`）を開き、**Connectors** タブを選択します。
+1. **管理**（`/console`）を開き、**コネクタ** タブを選択します。
 2. 種別 `grok`、名前 `grok-demo`（または安定した host 名）、tenant、batch interval、有効状態を
    指定して source を追加します。`60` 秒であれば、ローカル file read を連続 loop にすることなく、
    pilot 中の posture change を確認できます。
-3. source を保存して **Test** を選択し、roster を再読み込みします。行は roster entry を確認する
+3. source を保存して **接続をテスト** を選択し、roster を再読み込みします。行は roster entry を確認する
    だけです。その後の最初の `Gather` が file を読み取り、finding を出力します。
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="誰がアクセスでき、何を管理できるかを設定します。ユーザーのオンボーディング、SSO の接続、ワークスペースとエージェントグループの構成を行います。">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="誰がアクセスでき、何を管理できるかを設定します。ユーザーのオンボーディング、SSO の接続、ワークスペースとエージェントグループの構成を行います。">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="「コネクタ」タブ：Claude Code、Codex、Grok Build のコネクタと、それぞれのモードと状態。その下に対応コネクタの一覧があります。">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="「コネクタ」タブ：Claude Code、Codex、Grok Build のコネクタと、それぞれのモードと状態。その下に対応コネクタの一覧があります。">
 
 ## Grok Build を設定する
 
@@ -69,7 +69,7 @@ profile = "strict"
 します。`~/.grok/config.toml` 内の同じ値は user preference にすぎません。command-line option と
 environment は設定に影響できますが、`requirements.toml` が制約層です。
 
-MCP を制限するには、fleet が使用できる `[mcp_servers.<nombre-aprobado>]` table だけを
+MCP を制限するには、fleet が使用できる `[mcp_servers.<approved-name>]` table だけを
 `requirements.toml` に宣言します。Olivares AI が inventory するのは名前であり、table 内の command、
 URL、credential ではありません。file がない場合、読めない場合、`[mcp_servers]` がない file がある
 場合は、それぞれ異なる状態になります。「未測定」が「なし」と表示されることはありません。
@@ -122,12 +122,12 @@ collection は trace を attribution、span 名、`session_id` に縮約し、co
 version では、次回の poll が span、session、drop count を含む aggregate finding を出力します。timeline
 と tool ごとの control には hook を使用します。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="コネクタを編集するダイアログ：コネクタの変更にはパスキーまたはセキュリティキーが必要です。">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="コネクタを編集するダイアログ：コネクタの変更にはパスキーまたはセキュリティキーが必要です。">
 
 ## CLI の使用方法
 
-次の例は 2026 年 8 月 30 日に worktree のバイナリで実行しました。一般的な startup message は
+次の例は 2026 年 8 月 30 日に実行しました。一般的な startup message は
 省略しています。
 
 ### ローカル source を登録する
@@ -172,7 +172,7 @@ sudo -u olivares olivares sources set \
 
 ### 接続テストと実際の file read
 
-2026 年 8 月 30 日にスクリーンショット用 host で行った再現可能な測定結果は次のとおりです。
+2026 年 8 月 30 日にテスト用サーバーで測定した command とその結果です。
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -220,20 +220,20 @@ exit code は `2` で、Grok は `pre_tool_use` の veto として解釈しま�
 
 | 場所 | 表示内容 | 運用上の制限 |
 |---|---|---|
-| **Administration > Connectors**（`/console`） | `grok` roster、設定済み path、interval、mode、Test/Save/Reload action。 | test はコネクターを開閉しますが、TOML file を読みません。 |
-| **Health > Connectors**（`/health`） | source 状態、message、傾向、最新 poll。 | process health は、欠落した file がガバナンスされていることを証明しません。 |
-| **Observability > Ingestion**（`/observability`） | `olivares.grok` が出力した finding、最初と最後の record、有効時の aggregate OTLP activity。 | 起動後の process 全体の counter です。リセットされ、tenant 固有ではありません。 |
-| **Security**（`/security`） | 観測・強制された sandbox profile、MCP 名、requirement の存在と妥当性、managed-settings compatibility、無効化 hook 名。 | 「読めない」は、欠落に変換されず unknown のままです。 |
-| **Sessions**（`/sessions`） | session、action、identity、permission mode、最新 activity、`enforced` または `observed` posture。 | hook event が必要です。local inventory は session を作りません。 |
-| **Audit**（`/audit`） | 帰属可能な PEP decision と chained evidence。 | PEP に到達した call にのみ存在します。無効化 hook は gap を残します。 |
+| **管理 > コネクタ**（`/console`） | `grok` roster、設定済み path、interval、mode、Test/Save/Reload action。 | test はコネクターを開閉しますが、TOML file を読みません。 |
+| **正常性 > コネクター**（`/health`） | source 状態、message、傾向、最新 poll。 | process health は、欠落した file がガバナンスされていることを証明しません。 |
+| **可観測性 > 取り込み健全性**（`/observability`） | `olivares.grok` が出力した finding、最初と最後の record、有効時の aggregate OTLP activity。 | 起動後の process 全体の counter です。リセットされ、tenant 固有ではありません。 |
+| **セキュリティ**（`/security`） | 観測・強制された sandbox profile、MCP 名、requirement の存在と妥当性、managed-settings compatibility、無効化 hook 名。 | 「読めない」は、欠落に変換されず unknown のままです。 |
+| **セッション**（`/sessions`） | session、action、identity、permission mode、最新 activity、`enforced` または `observed` posture。 | hook event が必要です。local inventory は session を作りません。 |
+| **監査台帳**（`/audit`） | 帰属可能な PEP decision と chained evidence。 | PEP に到達した call にのみ存在します。無効化 hook は gap を残します。 |
 
 model catalog、xAI spend、prompt は表示されません。この source は xAI API を使用せず、OTLP receiver は
 content を破棄します。
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="標準準拠の取り込み健全性と、台帳と相関させたトレースのドリルダウンです。数値はエンジン全体（プロセスグローバル）のものであり、テナント単位ではありません。標準は上流団体が宣言したバージョンと成熟度に固定されています。">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="標準準拠の取り込み健全性と、台帳と相関させたトレースのドリルダウンです。数値はエンジン全体（プロセスグローバル）のものであり、テナント単位ではありません。標準は上流団体が宣言したバージョンと成熟度に固定されています。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="ソース別の記録：各コネクタが送信した記録の数を、シグナルの種類ごとに表示。">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="ソース別の記録：各コネクタが送信した記録の数を、シグナルの種類ごとに表示。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。">
 
 ## 本番での使用
 

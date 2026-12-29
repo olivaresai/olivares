@@ -110,7 +110,7 @@ func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
 		return "", errTraversal // lexical escape (defense in depth)
 	}
 
-	resolved, err := filepath.EvalSymlinks(abs)
+	resolved, err := evalLinks(abs)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", errTraversal // unexpected lstat error → deny (never assume safe)
@@ -123,7 +123,7 @@ func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
 		if aerr != nil {
 			return "", errTraversal
 		}
-		ancReal, aerr := filepath.EvalSymlinks(anc)
+		ancReal, aerr := evalLinks(anc)
 		if aerr != nil || !within(rootReal, ancReal) {
 			return "", errTraversal
 		}
@@ -204,6 +204,9 @@ func (ws *resolvedWorkspace) openRegularForRead(abs string) (*os.File, fs.FileIn
 // deepestExistingAncestor walks up from abs's parent until an existing directory is
 // found, returning it (used to validate the create path of a not-yet-existing file).
 func deepestExistingAncestor(abs string) (string, error) {
+	if selinuxEngineConfined() {
+		return existingAncestor(abs)
+	}
 	dir := filepath.Dir(abs)
 	for {
 		if _, err := os.Lstat(dir); err == nil {

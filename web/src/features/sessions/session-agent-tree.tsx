@@ -2,44 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE AGENTS OF A SESSION AS A TREE, and one agent's own view. The tree is the
-// tool's: the engine reads each agent's parent from the tool's own records
-// (modules/sessions/session_activity.go, agentTree) and this file only draws it. An agent's
-// view says where it hangs (the session, its parents), what it holds in context, what it
-// was asked, did and answered, and the agents it spawned; each of them, and its parent, is
-// one click away. Where the tool keeps no transcript for each agent (Codex), one sentence
-// says so in place of the conversation.
+// THE AGENTS OF A SESSION AS A TREE. The tree is the tool's: the engine reads each agent's
+// parent from the tool's own records (modules/sessions/session_activity.go, agentTree) and
+// this file only draws it. A row opens its agent's page (agent-page.tsx).
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Bot, ChevronDown, ChevronRight } from 'lucide-react'
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react'
+import { Bot, ChevronDown, ChevronRight } from 'lucide-react'
+import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
-import { toolName } from '@/lib/api/sessions/engine-tools'
-import { useModelName } from '@/features/agentops/model-choices'
 import { modelName } from '@/features/agentops/model-name'
-import { readsAgentTranscripts } from '@/features/agentops/provider-contract'
 import type { ActivityAgentDTO, RunDTO } from '@/lib/api/sessions/types'
-import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt, formatPercent, formatTokens } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import {
-  ContextFacts,
-  StateGlyph,
-  elapsed,
-  stateWord,
-  summaryOf,
-} from './activity-parts'
+import { StateGlyph, elapsed, summaryOf } from './activity-parts'
 import './i18n'
 
 /** The agents by who spawned them. The engine sends only agents whose parents reach the
@@ -147,7 +123,6 @@ export function AgentTree({
   onOpen,
   label,
   itemTestId = 'agent-tree-item',
-  focusKey,
   compact = false,
 }: {
   agents: readonly ActivityAgentDTO[]
@@ -155,34 +130,18 @@ export function AgentTree({
   onOpen: (toolUseId: string) => void
   label: string
   itemTestId?: string
-  /** The agent whose row takes the focus when the tree is drawn (the one a person came back from). */
-  focusKey?: string
   /** One line for each agent, its state, name and time, where many trees share a screen (the
    * cockpit's cards); its result, not drawn, is the row's description. */
   compact?: boolean
 }) {
   const forest = useMemo(() => agentForest(agents), [agents])
   const top = under ? forest.children(under) : forest.roots
-  const [active, setActive] = useState<string | null>(focusKey ?? null)
+  const [active, setActive] = useState<string | null>(null)
   const tabStop =
     active && forest.byKey(active) ? active : (top[0]?.tool_use_id ?? '')
-  const ref = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (!focusKey) return
-    ref.current
-      ?.querySelector<HTMLElement>(
-        `[role="treeitem"][data-agent="${CSS.escape(focusKey)}"]`,
-      )
-      ?.focus()
-  }, [focusKey])
   if (!top.length) return null
   return (
-    <div
-      ref={ref}
-      role="tree"
-      aria-label={label}
-      className="flex min-w-0 flex-col"
-    >
+    <div role="tree" aria-label={label} className="flex min-w-0 flex-col">
       {top.map((agent, i) => (
         <AgentTreeItem
           key={agent.tool_use_id}
@@ -446,251 +405,9 @@ function AgentTreeItem({
 }
 
 /**
- * One agent's own view: where it hangs, its state and result, its own context, its
- * conversation (read again whenever its transcript moves, so a running agent is followed
- * without a reload) and the agents it spawned. `onOpen(undefined)` goes back to the session.
- */
-export function AgentView({
-  run,
-  agents,
-  agent,
-  onOpen,
-}: {
-  run: RunDTO
-  agents: readonly ActivityAgentDTO[]
-  agent: ActivityAgentDTO
-  onOpen: (toolUseId: string | undefined, from?: string) => void
-}) {
-  const { t } = useTranslation('sessions')
-  const forest = useMemo(() => agentForest(agents), [agents])
-  const path = agentPath(forest, agent)
-  const parent = path.length > 1 ? path[path.length - 2] : undefined
-  const name = agentName(t, agent)
-  const heading = useRef<HTMLHeadingElement | null>(null)
-  const ids = useId()
-  // A person who opens an agent is taken to it, by keyboard as by pointer.
-  useEffect(() => {
-    heading.current?.focus()
-  }, [agent.tool_use_id])
-  const summary = summaryOf(agent, agent.description ?? '')
-  const time = elapsed(agent)
-  const transcripts = readsAgentTranscripts(run)
-  const kids = forest.children(agent)
-  const stoppedBy = agent.stopped_with
-    ? agents.find((a) => a.agent_id === agent.stopped_with)
-    : undefined
-  return (
-    <section
-      data-testid="agent-view"
-      aria-labelledby={`${ids}-heading`}
-      className="flex min-w-0 flex-col gap-3"
-    >
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-1">
-          {/* The button may shrink (the primitive does not) so its long label truncates
-              inside the pane. */}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-w-0 shrink"
-            data-testid="agent-back"
-            onClick={() =>
-              onOpen(parent ? parent.tool_use_id : undefined, agent.tool_use_id)
-            }
-          >
-            <ArrowLeft aria-hidden className="size-3.5" />
-            <span className="truncate">
-              {parent
-                ? t('agentView.back', { name: agentName(t, parent) })
-                : t('agentView.backToSession')}
-            </span>
-          </Button>
-        </div>
-        <nav aria-label={t('agentView.path')} className="min-w-0">
-          <ol className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-muted-foreground">
-            <li>
-              <button
-                type="button"
-                onClick={() => onOpen(undefined, path[0]?.tool_use_id)}
-                className="rounded-sm underline-offset-2 hover:underline focus-ring"
-              >
-                {t('agentView.session')}
-              </button>
-            </li>
-            {path.map((step, i) => (
-              <li
-                key={step.tool_use_id}
-                className="flex min-w-0 items-center gap-x-1"
-              >
-                <ChevronRight aria-hidden className="size-3 shrink-0" />
-                {i === path.length - 1 ? (
-                  <span
-                    aria-current="page"
-                    className="min-w-0 truncate text-foreground"
-                  >
-                    {agentName(t, step)}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onOpen(step.tool_use_id)}
-                    className="min-w-0 truncate rounded-sm underline-offset-2 hover:underline focus-ring"
-                  >
-                    {agentName(t, step)}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <h3
-          ref={heading}
-          id={`${ids}-heading`}
-          tabIndex={-1}
-          className="flex min-w-0 items-center gap-1.5 text-body font-medium text-foreground outline-none focus-ring"
-        >
-          <StateGlyph state={agent.state} />
-          <span className="min-w-0 break-words">{name}</span>
-        </h3>
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-muted-foreground">
-          <span>{stateWord(t, agent.state)}</span>
-          {agent.type && agent.description ? (
-            <span className="rounded-sm bg-muted px-1 text-metadata">
-              {agent.type}
-            </span>
-          ) : null}
-          {time ? <span className="tabular-nums">{time}</span> : null}
-          {agent.tool_uses ? (
-            <span>
-              {t('activity.toolUses', {
-                count: agent.tool_uses,
-                n: formatInt(agent.tool_uses),
-              })}
-            </span>
-          ) : null}
-        </p>
-        {agent.stopped_with ? (
-          <p
-            data-testid="agent-stopped-with"
-            className="min-w-0 break-words text-caption text-muted-foreground"
-          >
-            {stoppedBy
-              ? t('agentView.stoppedWith', { name: agentName(t, stoppedBy) })
-              : t('agentView.stoppedWithParent')}
-          </p>
-        ) : null}
-        {summary ? (
-          <p
-            data-testid="agent-result"
-            className="min-w-0 break-words text-caption text-foreground"
-          >
-            {summary}
-          </p>
-        ) : null}
-      </div>
-
-      <section aria-labelledby={`${ids}-context`}>
-        <h4
-          id={`${ids}-context`}
-          className="text-caption font-medium text-foreground"
-        >
-          {t('activity.context')}
-        </h4>
-        <div data-testid="agent-context" className="mt-1">
-          {agent.context ? (
-            <ContextFacts run={run} context={agent.context} />
-          ) : transcripts ? (
-            <AgentFactsOnly run={run} agent={agent} />
-          ) : null}
-        </div>
-      </section>
-
-      {kids.length ? (
-        <section aria-labelledby={`${ids}-agents`}>
-          <h4
-            id={`${ids}-agents`}
-            className="text-caption font-medium text-foreground"
-          >
-            {t('agentView.agents')}
-          </h4>
-          <div className="mt-1">
-            <AgentTree
-              agents={agents}
-              under={agent}
-              onOpen={onOpen}
-              label={t('agentView.agentsOf', { name })}
-              itemTestId="agent-child"
-            />
-          </div>
-        </section>
-      ) : null}
-
-      <section aria-labelledby={`${ids}-conversation`}>
-        <h4
-          id={`${ids}-conversation`}
-          className="text-caption font-medium text-foreground"
-        >
-          {t('agentView.conversation')}
-        </h4>
-        {transcripts ? (
-          agent.awaiting_transcript ? (
-            <p
-              data-testid="agent-awaiting-transcript"
-              className="mt-1 text-caption text-muted-foreground"
-            >
-              {t('agentView.awaitingTranscript')}
-            </p>
-          ) : agent.agent_id ? (
-            <AgentConversation run={run} agent={agent} />
-          ) : (
-            <p
-              data-testid="agent-not-named"
-              className="mt-1 text-caption text-muted-foreground"
-            >
-              {t('agentView.notNamed')}
-            </p>
-          )
-        ) : (
-          <p
-            data-testid="agent-no-transcript"
-            className="mt-1 text-caption text-muted-foreground"
-          >
-            {t('agentView.noTranscript', {
-              tool: toolName(run.provider_driver ?? ''),
-            })}
-          </p>
-        )}
-      </section>
-    </section>
-  )
-}
-
-/** An agent whose transcript is not written yet: what its call's result reported. */
-function AgentFactsOnly({
-  run,
-  agent,
-}: {
-  run: RunDTO
-  agent: ActivityAgentDTO
-}) {
-  const { t } = useTranslation('sessions')
-  const modelName = useModelName(run.provider_profile_ref)
-  const facts = [
-    agent.model ? modelName(agent.model) : null,
-    agent.tokens
-      ? t('activity.agentTokens', { value: formatInt(agent.tokens) })
-      : null,
-  ].filter(Boolean)
-  return (
-    <p className="text-caption text-muted-foreground">
-      {facts.length ? facts.join(' · ') : t('agentView.contextPending')}
-    </p>
-  )
-}
-
-/**
  * One agent's transcript in plain turns, read again when the agent's state or its latest
- * record moves. Its view, and the Agents tab's card of it, share the one read.
+ * record moves: what the Agents tab's card says it was asked, did and answered. Its page
+ * follows the agent's own stream instead (subagent-stream.ts).
  */
 export function useAgentTranscript(
   run: RunDTO,
@@ -724,53 +441,4 @@ export function useAgentTranscript(
         ? previous
         : undefined,
   })
-}
-
-/** What one agent was asked, the tools it called and what it answered. */
-export function AgentConversation({
-  run,
-  agent,
-}: {
-  run: RunDTO
-  agent: ActivityAgentDTO
-}) {
-  const { t } = useTranslation('sessions')
-  const query = useAgentTranscript(run, agent)
-  return (
-    <div
-      data-testid="agent-conversation"
-      aria-busy={query.isFetching || undefined}
-      className="mt-1 flex min-w-0 flex-col gap-1.5 rounded-md border border-border bg-muted/40 p-2"
-    >
-      {query.isPending ? <Skeleton className="h-4 w-2/3" /> : null}
-      {query.isError ? (
-        <p role="alert" className="text-caption text-warning">
-          {query.error instanceof ApiError && query.error.status < 500
-            ? query.error.message
-            : t('activity.agentFailed')}
-        </p>
-      ) : null}
-      {query.data && !query.data.turns.length ? (
-        <p className="text-caption text-muted-foreground">
-          {t('agentView.noTurns')}
-        </p>
-      ) : null}
-      {query.data?.turns.map((turn, i) => (
-        <div key={i} className="flex min-w-0 flex-col text-caption">
-          <span className="text-overline text-muted-foreground uppercase">
-            {t(`activity.role.${turn.role}`, { defaultValue: turn.role })}
-          </span>
-          <span
-            className={cn(
-              'whitespace-pre-wrap break-words text-foreground',
-              (turn.role === 'tool' || turn.role === 'result') &&
-                'font-mono text-muted-foreground',
-            )}
-          >
-            {turn.text}
-          </span>
-        </div>
-      ))}
-    </div>
-  )
 }

@@ -22,7 +22,7 @@ mayor de auditoría continuo dentro de sus objetivos de RPO y RTO.
 
 ## Programar copias de seguridad y verificación automáticas
 
-Configure copias automáticas desde la pantalla **Backups** de la consola
+Configure copias automáticas desde la pantalla **Copias de seguridad** de la consola
 (`/backups`) o mediante `PUT /v1/console/dr/schedule` con un token de
 administrador del sistema (`system:admin`). El motor ejecuta un proceso
 periódico controlado por líder (`dr-backup-schedule`, regulado por
@@ -45,6 +45,22 @@ Consulte `GET /v1/console/dr/schedule` para supervisar `last_run`, `next_run`,
 `last_verify`, `last_verify_status`, `last_verify_rto_ms`, `rpo_exceeded`,
 `rto_exceeded` y `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` o `unknown`).
+
+Una copia o una prueba de restauración programada que se corta porque el servidor
+se detiene o se reinicia termina como `failed` con el motivo `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) y se ejecuta una vez
+más, pocos minutos después del siguiente arranque. Un servidor que terminó sin
+aviso (un fallo, un corte de luz) lo registra al volver a arrancar. Si el segundo
+intento también se corta, el siguiente se ejecuta a su hora programada. Con varios
+nodos sobre una misma base de datos PostgreSQL, solo la ejecuta el nodo activo. Un
+servidor restaurado desde una copia programada también arranca con esa copia
+marcada como `interrupted`, porque se hizo mientras se ejecutaba, y crea una nueva.
+
+Una prueba de restauración que toca antes de la primera copia programada todavía
+no tiene nada que probar. No registra ningún resultado, `olivares dr status` y la
+página de copias de seguridad lo indican, y se ejecuta después de esa copia. Si
+tocaba una copia y no hay ninguna, o si las copias programadas están desactivadas,
+la prueba termina como `failed`.
 
 ## Ejecutar simulacros de restauración no destructivos
 

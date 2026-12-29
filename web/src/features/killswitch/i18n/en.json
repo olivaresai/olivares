@@ -159,5 +159,9 @@
     "doneBody": "Tamper-evident incident pack {{file}}: timeline, proof of the two approvals, findings and rollback plan.",
     "truncated": "Evidence pack downloaded — but it is BOUNDED",
     "truncatedBody": "{{file}} is saved, and the engine capped its timeline or findings. It is not the whole incident: read the truncation flags at the head of the file before drawing conclusions from it."
+  },
+  "box": {
+    "more": "One agent, the history and what a stop does",
+    "startAgain": "Ask to start again"
   }
 }

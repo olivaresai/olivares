@@ -67,7 +67,8 @@ export function SelectTrigger({
         'flex h-[var(--density-control)] items-center justify-between gap-2 ps-[11px] pe-2 max-md:min-h-11',
         'data-[placeholder]:text-text-3',
         IN_ROW,
-        '[&>span]:line-clamp-1 [&_svg]:size-4 [&_svg]:shrink-0',
+        // A value that does not fit is cut at its end, on the side the value starts.
+        'text-start [&>span]:min-w-0 [&>span]:truncate [&_svg]:size-4 [&_svg]:shrink-0',
         className,
       )}
       {...props}
@@ -96,7 +97,7 @@ export function SelectContent({
         sideOffset={sideOffset}
         className={cn(
           'relative z-50 max-h-[var(--radix-select-content-available-height)] min-w-[8rem] overflow-hidden',
-          'rounded-card border border-line-strong bg-raised text-text shadow-[var(--shadow-pop)]',
+          'rounded-tile border border-line-strong bg-raised text-text shadow-[var(--shadow-pop)]',
           'transition-opacity duration-150 ease-out',
           'data-[state=closed]:opacity-0 data-[state=open]:opacity-100',
           position === 'popper' &&

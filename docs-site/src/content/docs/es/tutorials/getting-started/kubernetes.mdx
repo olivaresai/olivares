@@ -223,6 +223,14 @@ kubectl -n olivares exec statefulset/olivares-core -- \
 conserva al reiniciar el pod. Tras un `helm upgrade` a una versión nueva, el servidor descarga el build con licencia de
 esa versión antes de dar servicio. Hasta que esté disponible, ejecuta el build con licencia que ya tiene.
 
+El build con licencia se guarda en `ota/`, en el volumen de datos, y solo se ejecuta cuando `ota/` pertenece a la
+cuenta con la que se ejecuta el servidor (ID de usuario 65532 por defecto). En cada arranque, el servidor retira al
+grupo de `ota/` y a los demás el acceso de escritura a ese directorio, también en un volumen con `fsGroup`. Si el
+volumen no lo permite, o si `ota/` pertenece a otra cuenta, el pod registra el motivo y ejecuta el programa de la
+imagen; la imagen pública ejecuta entonces Olivares AI Community. [Docker y Compose](/es/how-to/install-a-license/#docker-y-compose)
+enumera los motivos y qué hacer. Usa un volumen persistente que conserve los propietarios y los permisos de los
+archivos, o la imagen con licencia desde tu propio registro de imágenes, como se explica más abajo.
+
 Una licencia está activa en un servidor a la vez. Todas las réplicas de una release son ese servidor: comparten una
 identidad, en el Secret `<release>-instance-id`, que el chart crea al instalar y conserva en las actualizaciones. Otra
 release con la misma clave se rechaza.

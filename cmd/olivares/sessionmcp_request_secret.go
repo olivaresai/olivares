@@ -558,10 +558,7 @@ func (s *sessionSecretRequests) requestSecret(ctx context.Context, w http.Respon
 		publishRefusal(w, http.StatusForbidden, "session_access_ended", "This session's launcher can no longer answer secret requests.")
 		return nil
 	}
-	launchedBy := launcher.Actor()
-	if !launcher.UserID.IsZero() {
-		launchedBy = "user:" + launcher.UserID.String()
-	}
+	launchedBy := managedMCPLauncher(launcher)
 
 	waitCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()

@@ -29,12 +29,16 @@ vi.mock('./api', async (importOriginal) => {
 // Decouple from i18n/toast/auth — exercise the component logic + the api call shape.
 vi.mock('@/lib/hooks/use-privileged-mutation', () => ({
   usePrivilegedMutation: (opts: {
-    mutationFn: () => Promise<unknown>
-    onDone?: (d: unknown) => void
+    mutationFn: (vars: unknown) => Promise<unknown>
+    onDone?: (d: unknown, vars: unknown) => void
+    onError?: (error: unknown, vars: unknown) => boolean
   }) => ({
-    mutate: async () => {
-      const d = await opts.mutationFn()
-      opts.onDone?.(d)
+    mutate: async (vars: unknown) => {
+      try {
+        opts.onDone?.(await opts.mutationFn(vars), vars)
+      } catch (error) {
+        if (!opts.onError?.(error, vars)) throw error
+      }
     },
     isPending: false,
   }),
@@ -103,9 +107,32 @@ describe('PendingRestores (dual-control queue)', () => {
   })
 })
 
+describe('BackupSchedule before the first backup', () => {
+  it('says the restore test has nothing to test yet, and not once a backup ran', async () => {
+    const fresh = {
+      enabled: true,
+      cron: '0 2 * * *',
+      retain_days: 30,
+      verify_cron: '0 3 * * 0',
+    }
+    api.getSchedule.mockResolvedValue(fresh)
+    const { unmount } = wrap(<BackupSchedule />)
+    expect(await screen.findByText(/nothing to test yet/i)).toBeVisible()
+    unmount()
+    api.getSchedule.mockResolvedValue({
+      ...fresh,
+      last_run: '2026-10-26T02:00:00Z',
+      last_run_status: 'completed',
+    })
+    wrap(<BackupSchedule />)
+    expect(await screen.findByText(/last verification/i)).toBeVisible()
+    expect(screen.queryByText(/nothing to test yet/i)).toBeNull()
+  })
+})
+
 describe('BackupSchedule dual-control toggle', () => {
   it.each([false, true])(
-    'refreshing backup age preserves drafts unless restore policy changed (%s)',
+    'a re-read preserves drafts, and takes over a restore gate somebody else set (%s)',
     async (policyChanged) => {
       const saved = {
         enabled: true,
@@ -138,19 +165,59 @@ describe('BackupSchedule dual-control toggle', () => {
         await qc.refetchQueries({ queryKey: drKeys.schedule() })
       })
       await screen.findByText(/2 hours old/)
-      expect(weekly).toHaveValue(policyChanged ? '0 3 * * 0' : '0 4 * * 0')
-      expect(bucket).toHaveValue(policyChanged ? '' : 'recovery')
-      const save = screen.getByRole('button', { name: /save schedule/i })
+      expect(weekly).toHaveValue('0 4 * * 0')
+      expect(bucket).toHaveValue('recovery')
       if (policyChanged) {
-        expect(save).toBeDisabled()
         expect(
           screen.getByLabelText(/require dual-control for restore/i),
         ).toBeChecked()
+        // The rest of their version is replaced only when the person says so.
+        expect(
+          screen.getByText(/A newer version was saved while you were editing/),
+        ).toBeVisible()
+        api.updateSchedule.mockResolvedValue({})
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Save mine over it' }),
+        )
+        await waitFor(() =>
+          expect(api.updateSchedule).toHaveBeenCalledWith(
+            expect.objectContaining({
+              verify_cron: '0 4 * * 0',
+              require_dual_control_restore: true,
+            }),
+          ),
+        )
       } else {
-        expect(save).toBeEnabled()
+        expect(
+          screen.getByRole('button', { name: /save schedule/i }),
+        ).toBeEnabled()
       }
     },
   )
+  it('writes nothing over a schedule somebody else saved behind the open page', async () => {
+    const saved = { enabled: true, cron: '0 2 * * *', retain_days: 30 }
+    api.getSchedule.mockResolvedValue(saved)
+    wrap(<BackupSchedule />)
+    const cron = await screen.findByLabelText(/cron expression/i)
+    await userEvent.clear(cron)
+    await userEvent.type(cron, '0 5 * * *')
+    api.updateSchedule.mockClear()
+    api.getSchedule.mockResolvedValue({ ...saved, retain_days: 90 })
+    await userEvent.click(
+      screen.getByRole('button', { name: /save schedule/i }),
+    )
+    expect(
+      await screen.findByText(
+        /A newer version was saved while you were editing/,
+      ),
+    ).toBeVisible()
+    expect(api.updateSchedule).not.toHaveBeenCalled()
+    expect(cron).toHaveValue('0 5 * * *')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Load the newer version' }),
+    )
+    expect(cron).toHaveValue('0 2 * * *')
+  })
   it('shows failed verification independently and saves weekly cadence and offsite references', async () => {
     api.getSchedule.mockResolvedValue({
       enabled: true,
@@ -494,6 +561,8 @@ describe('Backups: a read that failed', () => {
     expect(screen.getByLabelText(/cron expression/i)).toHaveValue('0 2 * * *')
     await userEvent.clear(retain)
     await userEvent.type(retain, '14')
+    // The save reads the stored version first.
+    api.getSchedule.mockResolvedValue(saved)
     await userEvent.click(
       screen.getByRole('button', { name: /save schedule/i }),
     )

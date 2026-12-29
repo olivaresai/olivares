@@ -51,7 +51,23 @@ import (
 // purpose, one predicate (auth.RouteMetadata.RequiresStepUp).
 func (s *Server) admit(ctx context.Context, req auth.Request, denial error, governed routeGovernance) (auth.RouteAuthorizationWitness, error) {
 	witness, err := s.decide(ctx, req, denial, governed)
+	if err == nil {
+		noteStandingAdmission(ctx, inCredentialWorkspace(req))
+	}
 	return witness, s.namedRefusal(ctx, req, err)
+}
+
+// inCredentialWorkspace is req as it is decided. Dedicated orchestration collection authority is the
+// immutable credential workspace. The work service checks its live profile and confines every row.
+func inCredentialWorkspace(req auth.Request) auth.Request {
+	p := req.Principal
+	if p.IsOrchestrationSessionCredential() && req.Resource.ID == "" && req.Resource.WorkspaceID.IsZero() {
+		switch req.Permission {
+		case "sessions:work:read", "sessions:work:write", "sessions:decision:read", "sessions:decision:write":
+			req.Resource.WorkspaceID = p.SessionWorkspaceID
+		}
+	}
+	return req
 }
 
 // decide is admit without the wording of its refusal: Admits asks it, because an
@@ -65,15 +81,8 @@ func (s *Server) decide(ctx context.Context, req auth.Request, denial error, gov
 		// the route chose it.
 		denial = forbiddenForRoute(req.Permission, req.Tenant.IsSystem(), req.Route)
 	}
+	req = inCredentialWorkspace(req)
 	p := req.Principal
-	// Dedicated orchestration collection authority is the immutable credential
-	// workspace. The work service checks its live profile and confines every row.
-	if p.IsOrchestrationSessionCredential() && req.Resource.ID == "" && req.Resource.WorkspaceID.IsZero() {
-		switch req.Permission {
-		case "sessions:work:read", "sessions:work:write", "sessions:decision:read", "sessions:decision:write":
-			req.Resource.WorkspaceID = p.SessionWorkspaceID
-		}
-	}
 	if req.Route.RequiresStepUp(ctx, p) {
 		s.authz.RecordStepUpRefusal(ctx, req)
 		return none, auth.StepUpRefusal(ctx, p)
@@ -201,6 +210,6 @@ func (s *Server) Admits(ctx context.Context, req auth.Request) bool {
 }
 
 // admitDecisionKey asks admit's ungoverned door to leave the engine's decision in the
-// *auth.Decision it carries (ModuleContext.RefusedForWantOfGrant). Nothing else sets it, and
+// *auth.Decision it carries (ModuleContext.RefusedForWantOfGrant, mayWriteEveryAgent). Nothing else sets it, and
 // a refusal before the engine decides (a step-up) leaves the zero decision.
 type admitDecisionKey struct{}

@@ -40,7 +40,8 @@ type secretPattern struct {
 
 // wholeMatchPatterns redact the entire match. They target high-precision secret
 // shapes (a fixed prefix + charset) so false positives are rare; order does not
-// matter because the shapes do not overlap in practice.
+// matter because the shapes do not overlap in practice. A private key is no single
+// run of characters: privateKeys finds it.
 var wholeMatchPatterns = []secretPattern{
 	{"olivares-token", regexp.MustCompile(`(?:olvsess_|olvs_|olvk_)[0-9A-Za-z._~+/=-]{8,}`)},
 	{"aws-access-key", regexp.MustCompile(`(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA)[0-9A-Z]{16}`)},
@@ -54,7 +55,6 @@ var wholeMatchPatterns = []secretPattern{
 	// the characters of a key end, or a long text would be read again for each match.
 	{"openai-key", regexp.MustCompile(`sk-(?:[0-9A-Za-z_-]{16,}T3BlbkFJ[0-9A-Za-z_-]{16,}|[0-9A-Za-z]{20}[0-9A-Za-z_-]*|(?:proj|svcacct|admin)-[0-9a-z_-]*[A-Z][0-9A-Za-z_-]{39,})`)},
 	{"jwt", regexp.MustCompile(`eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}`)},
-	{"private-key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----`)},
 	{"bearer-token", regexp.MustCompile(`(?i)bearer\s+[0-9A-Za-z._~+/=-]{8,}`)},
 }
 
@@ -75,19 +75,17 @@ var keyValueRe = regexp.MustCompile(
 	`(?i)(` + sensitiveKeyPattern + `["']?\s*[:=]\s*["']?)([^\s"'&;]{4,})`)
 
 // Scrub returns s with every recognized secret replaced by a labeled
-// placeholder, and reports whether anything was redacted. It removes URL userinfo, then applies the
+// placeholder, and reports whether anything was redacted. It removes private keys first, before
+// another rule can take a part of one for its own, then URL userinfo, then applies the
 // key=value rule (so a value that also looks like a token is removed once,
 // keeping its key) then the standalone shapes. It never returns the raw secret.
 func Scrub(s string) (string, bool) {
 	if s == "" {
 		return "", false
 	}
-	redacted := false
-
-	out := urlUserInfoRe.ReplaceAllString(s, "${1}"+Placeholder+"@")
-	if out != s {
-		redacted = true
-	}
+	out, _ := replaceOutsideGenerated(s, nil, privateKeys(s), privateKeyMark)
+	out = urlUserInfoRe.ReplaceAllString(out, "${1}"+Placeholder+"@")
+	redacted := out != s
 	out = keyValueRe.ReplaceAllStringFunc(out, func(m string) string {
 		sub := keyValueRe.FindStringSubmatch(m)
 		if len(sub) != 3 {
@@ -116,7 +114,7 @@ func Clean(s string) string {
 // ContainsSecret reports whether s contains a recognized secret shape. It is the
 // detection half of Scrub, used to flag (not just clean) a value.
 func ContainsSecret(s string) bool {
-	if urlUserInfoRe.MatchString(s) || keyValueRe.MatchString(s) {
+	if len(privateKeys(s)) > 0 || urlUserInfoRe.MatchString(s) || keyValueRe.MatchString(s) {
 		return true
 	}
 	for _, p := range wholeMatchPatterns {

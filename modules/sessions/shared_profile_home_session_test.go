@@ -113,6 +113,7 @@ func refuseReach(t *testing.T, who string, spec LaunchSpec, path string) {
 // attachSecret is a launch an administrator attached the secret to.
 func attachSecret(p *CreateRunParams) {
 	p.SecretEnv, p.MayUseSecretEnv = append([]SecretEnvRef(nil), githubSecretEnv...), true
+	p.asks.secretStepUp = stepUpMet.secretStepUp
 }
 
 // THE DEFECT. One person runs two sessions at once on the organization's profile, and an

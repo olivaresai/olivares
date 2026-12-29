@@ -220,11 +220,15 @@ const containerGroupTimeout = 10 * time.Second
 // path runs as name: the group of the process the runtime reports as the container's first
 // (inspect, {{.State.Pid}}, which podman and Docker answer alike), read from its
 // /proc/<pid>/cgroup. The run's origin calls it once, at the first request it needs it for.
-func containerGroupOf(runtime, name string) (string, error) {
+func containerGroupOf(runtime, name string, clientEnv []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), containerGroupTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, runtime, "inspect", "--format", "{{.State.Pid}}", name) // #nosec G204 -- the runtime the engine launched the container with, and the name it gave it
-	cmd.Env = containerClientEnviron()
+	if len(clientEnv) > 0 {
+		cmd.Env = clientEnv
+	} else {
+		cmd.Env = containerClientEnviron()
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("the runtime did not report the container's process: %w", err)

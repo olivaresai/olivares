@@ -175,15 +175,12 @@ describe('a long conversation', () => {
     expect(status).toBeEmptyDOMElement()
   })
 
-  it('keeps the page to a bounded number of rows with 2000 frames', () => {
+  it('keeps the page to a bounded number of rows with 2000 frames', async () => {
     const view = render(
       <QueryClientProvider client={createTestQueryClient()}>
         <SessionConversation run={run} composerId="composer" />
       </QueryClientProvider>,
     )
-    // A short list keeps the browser's scroll anchoring; the virtual list keeps the view in
-    // place itself, and both doing it moved the view every frame.
-    expect(screen.getByRole('log')).not.toHaveClass('[overflow-anchor:none]')
     act(() => {
       for (let i = 0; i < 2000; i++) push(i)
     })
@@ -193,7 +190,17 @@ describe('a long conversation', () => {
     expect(screen.getByRole('log')).toHaveAttribute('aria-live', 'off')
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.length).toBeLessThanOrEqual(120)
-    expect(screen.getByRole('log')).toHaveClass('[overflow-anchor:none]')
+    // A short list that is being read keeps the browser's scroll anchoring; the virtual list
+    // keeps the view in place itself, and both doing it moved the view every frame.
+    const log = screen.getByRole('log')
+    Object.defineProperty(log, 'scrollHeight', {
+      value: 90_000,
+      configurable: true,
+    })
+    log.scrollTop = 100
+    fireEvent.scroll(log)
+    await screen.findByRole('button', { name: 'Jump to latest' })
+    expect(log).toHaveClass('[overflow-anchor:none]')
   })
 
   // a conversation of 2,000 rows (a thought, a call with its 60-line result and

@@ -143,15 +143,17 @@ Déployez toujours l'image **par empreinte** (`@sha256:…`), jamais par un tag 
 Téléchargez l'ISO ainsi que `SHA256SUMS-server` de la **même release** depuis [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/)
 et placez les deux fichiers dans un même répertoire. Un fichier d'une release GitHub ne peut pas dépasser 2 Gio,
 c'est pourquoi les images sont servies depuis cette adresse. La page de la release sur
-[les releases Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) contient le même fichier de sommes de
-contrôle, les notes de version et un lien vers chaque image. Vérifiez l'image téléchargée par
+[les releases Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) contient les notes
+de version et un lien vers chaque image. Prenez `SHA256SUMS-server` sur downloads.olivares.ai : à partir de
+Server 1.0.5<!-- release-fixed -->, le fichier du même nom dans la release GitHub ne liste que les deux paquets Server (`.rpm`), pas
+les images. Vérifiez l'image téléchargée par
 rapport à `SHA256SUMS-server` :
 
 ```bash
 set -euo pipefail
 # Vérifier exactement l'ISO téléchargée et exiger sa présence dans la table de sommes de contrôle.
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

@@ -22,6 +22,7 @@ func CleanMasked(text string, generated []GeneratedMaskSpan) string {
 	apply := func(matches []maskReplacement, marker string) {
 		text, spans = replaceOutsideGenerated(text, spans, matches, marker)
 	}
+	apply(privateKeys(maskedPatternShadow(text, spans)), privateKeyMark)
 	var matches []maskReplacement
 	for _, at := range urlUserInfoRe.FindAllStringSubmatchIndex(maskedPatternShadow(text, spans), -1) {
 		matches = append(matches, maskReplacement{at[3], at[1] - 1})

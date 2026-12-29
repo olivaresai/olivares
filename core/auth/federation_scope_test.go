@@ -371,9 +371,9 @@ func TestSelectedProviderVouchesOnlyForItsOwnClaims(t *testing.T) {
 	ctx := context.Background()
 	svc, st := u8Svc(t)
 	tenant := model.NewTenantID()
-	mustPutIDP(t, svc, tenant, "legacy", oidcInput("idp-legacy", false))
+	mustPutIDP(t, svc, tenant, "legacy", oidcInput("https://idp-legacy", false))
 	activateAsStored(t, st, tenant, "legacy")
-	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "acme.com"))
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("https://idp-corp", true, "acme.com"))
 
 	for _, tc := range []struct {
 		alias, email string
@@ -425,24 +425,24 @@ func TestPutConfigIdPRefusesActivatingATenantProviderWithoutAClaimedDomain(t *te
 
 	svc := u4Svc(t, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcInput("idp-t", true)); !errors.Is(err, auth.ErrBadFederationConfig) {
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcInput("https://idp-t", true)); !errors.Is(err, auth.ErrBadFederationConfig) {
 		t.Fatalf("activating a tenant's provider with no claimed domain err = %v, want ErrBadFederationConfig", err)
 	}
 	if v, err := svc.GetConfigIdP(ctx, tenant, "default"); err != nil || v.Status == string(model.StatusActive) {
 		t.Fatalf("after the refusal the provider reads %+v (err %v), want it not active", v, err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcInput("idp-t", false)); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcInput("https://idp-t", false)); err != nil {
 		t.Fatalf("staging it inactive must stay allowed: %v", err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcDomains("idp-t", true, "t.test")); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "default", oidcDomains("https://idp-t", true, "t.test")); err != nil {
 		t.Fatalf("activating it with a claimed domain must be allowed: %v", err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, auth.GlobalFederationScope, "default", oidcInput("idp-g", true)); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, auth.GlobalFederationScope, "default", oidcInput("https://idp-g", true)); err != nil {
 		t.Fatalf("the deployment-wide provider needs no claimed domain: %v", err)
 	}
 
 	open := u4Svc(t, nil)
-	if _, err := open.PutConfigIdP(ctx, actor, model.NewTenantID(), "default", oidcInput("idp-o", true)); err != nil {
+	if _, err := open.PutConfigIdP(ctx, actor, model.NewTenantID(), "default", oidcInput("https://idp-o", true)); err != nil {
 		t.Fatalf("the open build's activation is unchanged: %v", err)
 	}
 }

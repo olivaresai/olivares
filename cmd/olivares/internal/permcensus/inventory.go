@@ -115,6 +115,12 @@ func (r recordingRegistrar) HandleSealed(method, pattern string, perm auth.Permi
 	r.HandlePolicy(method, pattern, perm, sealed.Metadata(), h)
 }
 
+// HandleSealedEntity records a governed route on one stored row as HandleSealed does. The
+// reference is dropped, as HandleEntity drops it.
+func (r recordingRegistrar) HandleSealedEntity(method, pattern string, perm auth.Permission, sealed api.SealedRoute, _ api.EntityRef, h api.ModuleHandler) {
+	r.HandleSealed(method, pattern, perm, sealed, h)
+}
+
 // Build inventories the modules supplied by the engine composition root.
 func Build(modules []api.Module) *Inventory {
 	inv := &Inventory{

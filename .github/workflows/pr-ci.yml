@@ -32,9 +32,10 @@ jobs:
   pr-lint:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -336,7 +337,7 @@ jobs:
       # Container package matrices stub systemd; this hosted runner starts the real unit.
       - name: package the candidate for the native service journey
         id: package-service
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: bash scripts/package-service-candidate.sh
       - uses: ./.github/actions/install-cosign
         timeout-minutes: 3
@@ -617,8 +618,9 @@ jobs:
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     # The gate pins these ceilings to ci/pr-suite-shards.txt. Hosted root-rest
     # exhausted 35m twice; allow the measured 1.8x variation over its 19.8m cmd group
-    # plus whole packages: 45m per Go binary, 55m per step, 65m per job.
-    timeout-minutes: 65
+    # plus whole packages: 45m per Go binary. The longest shard of 1.0.6 took 43m; the step and the job
+    # get four times that, 175m and 185m.
+    timeout-minutes: 185
     # `task test:functional` is fail-closed on the Postgres posture (scripts/pg-test-env.sh):
     # without the DSN pair it refuses rather than skipping. The first real run of this job on
     # the public repository (PR #31, 2026-09-17) died exactly there, because the job had no
@@ -753,7 +755,7 @@ jobs:
         # the tests run. A refused or unavailable namespace probe fails the job.
         run: bash scripts/ci-session-boundary.sh
       - name: one shard of the Go suite, without the race detector
-        timeout-minutes: 55
+        timeout-minutes: 175
         env:
           OLIVARES_TEST_SHARD: ${{ matrix.shard }}
         # Record the job's cgroup v2 figures (CPU used, memory peak, OOM events) after normal
@@ -1289,7 +1291,7 @@ jobs:
   pr-static:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 120
+    timeout-minutes: 155
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 10
@@ -1354,7 +1356,7 @@ jobs:
           bash scripts/test-tenant-bound-writes.sh
           bash scripts/check-tenant-bound-writes.sh
       - name: pure-Go build purity, Go toolchain alignment and actionlint
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           bash scripts/check-purego.sh
@@ -1373,13 +1375,14 @@ jobs:
             "${cfg[@]}" \
             -ignore "unexpected key .queue. for .concurrency. section" "${wf[@]}"
       - name: golangci-lint over every workspace module
-        timeout-minutes: 45
+        timeout-minutes: 70
         run: bash scripts/lint.sh
 
   pr-security:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 80
+    # Step ceilings add up to 136 minutes on pull_request; the job ceiling stays above them.
+    timeout-minutes: 145
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 10
@@ -1454,7 +1457,8 @@ jobs:
   pr-clients:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 15
+    # Step ceilings add up to 24 minutes; the job ceiling stays above them.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
@@ -1494,7 +1498,8 @@ jobs:
   pr-web-unit:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 45
+    # Shard 1 step ceilings add up to 61 minutes; the job ceiling stays above them.
+    timeout-minutes: 68
     strategy:
       fail-fast: false
       matrix:

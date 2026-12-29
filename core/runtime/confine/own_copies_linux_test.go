@@ -13,17 +13,24 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-// noMountOverEnv makes a child's helper, which is this test program too, one whose host refuses a mount
-// on a file, as SELinux does for a label it has no rule for.
-const noMountOverEnv = "OLIVARES_TEST_NO_MOUNT_OVER"
+// These make a child's helper, which is this test program too, one whose host refuses a mount on a
+// file, as SELinux does for a label it has no rule for, or a new tmpfs.
+const (
+	noMountOverEnv = "OLIVARES_TEST_NO_MOUNT_OVER"
+	noCoverEnv     = "OLIVARES_TEST_NO_COVER"
+)
 
 func init() {
 	if os.Getenv(noMountOverEnv) != "" {
 		bindFile = func(string, string) error { return unix.EACCES }
+	}
+	if os.Getenv(noCoverEnv) != "" {
+		mountCover = func(string, uintptr, string) error { return unix.EPERM }
 	}
 }
 
@@ -180,6 +187,9 @@ echo "left=$(ls -A)"
 	if left, ok := got["left"]; err != nil || got["mode"] != "refused" || !ok || left != "" {
 		t.Fatalf("got %v (%v), want the change of mode refused and nothing left: %s", got, err, out)
 	}
+	if !strings.Contains(out, f.program) || !strings.Contains(out, "host policy refused mounting over it") {
+		t.Errorf("log did not name %s and mount refusal reason: %s", f.program, out)
+	}
 }
 
 // A file larger than what one launch copies stays as it is, read-only, and the child starts.
@@ -197,5 +207,155 @@ w mode-large 'chmod 0750 ../kept/large'
 `, f.copyOf(t, f.program), f.copyOf(t, large))
 	if err != nil || got["mode"] != "done" || got["mode-large"] != "refused" {
 		t.Fatalf("got %v (%v), want the mode of the small one changed and the large one refused: %s", got, err, out)
+	}
+	if !strings.Contains(out, large) || !strings.Contains(out, "256 MiB launch copy limit") {
+		t.Errorf("log did not name %s and size limit reason: %s", large, out)
+	}
+}
+
+func createdEntryNamesFromInotify(t *testing.T, ifd int) []string {
+	t.Helper()
+	buf := make([]byte, 16<<10)
+	var names []string
+	for {
+		n, err := unix.Read(ifd, buf)
+		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EWOULDBLOCK) || n <= 0 {
+			break
+		}
+		if err != nil {
+			t.Fatalf("read inotify: %v", err)
+		}
+		off := 0
+		for off+unix.SizeofInotifyEvent <= n {
+			ev := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
+			off += unix.SizeofInotifyEvent
+			end := min(off+int(ev.Len), n)
+			rawName := strings.TrimRight(string(buf[off:end]), "\x00")
+			if rawName != "" {
+				names = append(names, rawName)
+			}
+			off = end
+		}
+	}
+	return names
+}
+
+// watchCreated watches dir for names made in it or moved there; what it returns lists them.
+func watchCreated(t *testing.T, dir string) func() []string {
+	t.Helper()
+	ifd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
+	if err != nil {
+		t.Fatalf("InotifyInit1: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Close(ifd) })
+	if _, err := unix.InotifyAddWatch(ifd, dir, unix.IN_CREATE|unix.IN_MOVED_TO); err != nil {
+		t.Fatalf("InotifyAddWatch: %v", err)
+	}
+	return func() []string { return createdEntryNamesFromInotify(t, ifd) }
+}
+
+// Another process that watches the folder the copies are made in, which the person's other sessions
+// write too, never sees a name of one.
+func TestAnOwnCopyNeverAppearsByNameInTheSharedFolder(t *testing.T) {
+	f := newOwnCopyFixture(t)
+	beside := filepath.Join(f.kept, "bin", "beside")
+	f.write(t, beside, "beside")
+	created := watchCreated(t, f.work)
+	got, out, err := f.run(t, `
+w mode 'chmod 0750 ../kept/bin/program ../kept/bin/beside'
+echo "ran=$(../kept/bin/program) $(../kept/bin/beside)"
+`, f.copyOf(t, f.program), f.copyOf(t, beside))
+	if err != nil || got["mode"] != "done" || got["ran"] != "judged beside" {
+		t.Fatalf("got %v (%v): %s", got, err, out)
+	}
+	if names := created(); len(names) != 0 {
+		t.Fatalf("the shared folder showed %v while the child started", names)
+	}
+}
+
+// The child reaches its own folder by its path: what covered it while the copy was made is gone. (The
+// child's working directory does not show it, being below any cover.)
+func TestTheFolderOfTheCopiesIsUncoveredBeforeTheChildStarts(t *testing.T) {
+	f := newOwnCopyFixture(t)
+	f.write(t, filepath.Join(f.work, "mine"), "mine")
+	f.env = []string{"WORK=" + f.work}
+	got, out, err := f.run(t, `
+w mode 'chmod 0750 ../kept/bin/program'
+echo "left=$(ls -A "$WORK")"
+echo "mine=$(sh "$WORK/mine")"
+w made 'echo made > "$WORK/made"'
+`, f.copyOf(t, f.program))
+	if err != nil || got["mode"] != "done" || got["left"] != "mine" || got["mine"] != "mine" || got["made"] != "done" {
+		t.Fatalf("got %v (%v): %s", got, err, out)
+	}
+	if made, err := os.ReadFile(filepath.Join(f.work, "made")); err != nil || string(made) != "made\n" {
+		t.Fatalf("what the child wrote in its folder is not there: %q (%v)", made, err)
+	}
+}
+
+// Where the host refuses the tmpfs, the copy is made in the folder itself, and its name is gone before
+// the child starts.
+func TestAnOwnCopyIsMadeInTheFolderWhereTheHostRefusesACover(t *testing.T) {
+	f := newOwnCopyFixture(t)
+	f.env = []string{noCoverEnv + "=1"}
+	created := watchCreated(t, f.work)
+	got, out, err := f.run(t, `
+w mode 'chmod 0750 ../kept/bin/program'
+echo "ran=$(../kept/bin/program)"
+echo "left=$(ls -A)"
+`, f.copyOf(t, f.program))
+	if left, ok := got["left"]; err != nil || got["mode"] != "done" || got["ran"] != "judged" || !ok || left != "" {
+		t.Fatalf("got %v (%v): %s", got, err, out)
+	}
+	if names := created(); len(names) != 1 || !strings.HasPrefix(names[0], ".own-") {
+		t.Fatalf("the folder showed %v, want the copy's name once", names)
+	}
+}
+
+// A copy keeps its file's noexec, and it can be bound again, as a sandbox of the child's own does.
+func TestAnOwnCopyKeepsNoexecAndCanBeBoundAgain(t *testing.T) {
+	RequireConfined(t, MountsUnavailable())
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOwnCopyMountChild$", "-test.v", "-test.count=1")
+	cmd.Env = append(os.Environ(), "OLV_OWN_COPY_DIR="+realPath(t.TempDir()))
+	enterMountNamespace(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestOwnCopyMountChild") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestOwnCopyMountChild is the test above in namespaces of its own.
+func TestOwnCopyMountChild(t *testing.T) {
+	dir := os.Getenv("OLV_OWN_COPY_DIR")
+	if dir == "" {
+		return
+	}
+	kept, work := filepath.Join(dir, "kept"), filepath.Join(dir, "work")
+	program := filepath.Join(kept, "program")
+	if err := errors.Join(os.Mkdir(kept, 0o755), os.Mkdir(work, 0o755), privateNamespace(),
+		unix.Mount("tmpfs", kept, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, "size=1m,mode=0755"),
+		os.WriteFile(program, []byte("judged"), 0o640)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := showOwnCopies([]OwnCopy{{File: ReadFileOf(program, before), In: work}}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Lstat(program)
+	if err != nil || os.SameFile(before, after) {
+		t.Fatalf("%s is no copy (%v)", program, err)
+	}
+	var on unix.Statfs_t
+	if err := unix.Statfs(program, &on); err != nil || on.Flags&unix.ST_NOEXEC == 0 || on.Flags&unix.ST_RDONLY != 0 {
+		t.Fatalf("the copy's mount has flags %#x (%v), want noexec and writable", on.Flags, err)
+	}
+	if err := bindFileReadOnly(program); err != nil {
+		t.Fatalf("the copy cannot be bound again: %v", err)
+	}
+	if text, err := os.ReadFile(program); err != nil || string(text) != "judged" {
+		t.Fatalf("the copy reads %q (%v)", text, err)
 	}
 }

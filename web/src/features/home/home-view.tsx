@@ -2,33 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// OVERVIEW (`/now`): what needs a person across the installation, what runs and
-// what ended, in two columns. The main one, in this order:
+// OVERVIEW (`/now`): the page a person opens first. Its first line greets them and says the day
+// in one sentence (day-sentence.tsx); under it, one grid of twelve columns with one kind of box
+// (home-box.tsx).
 //
-//  1. the strip: need you, running, failed today, cost today (the Sessions strip, with the
-//     same rules: a part with nothing to say, or not known, is left out);
-//  2. Needs you: the flagged request decided here in one click, then the others as rows;
-//  3. for an administrator of the licensed build, the organization: its license, its people,
-//     the sessions working and the cost of today (admin-figures.tsx);
-//  4. Running as tiles, Finished today with a PR tag, then Recent: one row per session with a
-//     chevron to it.
-//
-// Beside it, the Today column: the approvals waiting and the failed sessions, with the
-// budget where an edition tells it. It also holds the sessions and the cost of the day
-// wherever the organization's figures do not (a console without them), so each figure is
-// told once and none is dropped.
+// Seven columns are the work, in this order: what needs the person, decided here; what is at
+// work now; what finished today, with its pull request; the recent sessions; and the signed
+// record. Five are what stands around it: what other folders add (the month, in Usage), the day
+// against its budget, the person's own accounts and their limits, what protects this server, and
+// the organization's figures. The license is last while there is nothing to do about it, and
+// first when it is missing, not valid or about to expire. A person who was given folders meets
+// them right after the greeting. A side with nothing to say leaves its room to the other.
 //
 // The last-hour lanes are Usage › Timeline; the composer on Sessions starts a session.
 // Every figure is a read this page makes for its own regions: the runs Olivares operates
 // and the live sessions it observes (one page each) and the pending requests. A read the
 // role may not make is not made, and a source with no answer leaves its part out.
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { LayoutDashboard, Plus } from 'lucide-react'
+import { LayoutDashboard } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useNewSession } from '@/components/layout/new-session'
-import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { IntelPage } from '@/features/_intel'
+import { NewSessionButton } from '@/features/first-hour/new-session-button'
 import { currentAnswer } from '@/features/shared/current-answer'
 import { usePendingApprovals } from '@/features/governance/use-pending-approvals'
 import { useViewAccess } from '@/features/navigation/authorization'
@@ -39,19 +34,24 @@ import {
 } from '@/features/sessions/session-address'
 import { inSection } from '@/features/sessions/session-groups'
 import { useUsagePath } from '@/features/sessions/session-meter'
-import { SessionStrip } from '@/features/sessions/session-strip'
 import '@/features/sessions/i18n'
 import { useUrlStateNotice } from '@/features/shared'
 import { EDITION_SLOTS, type DailyBudgetFigure } from '@/features/edition-slots'
 import { useAuth } from '@/lib/auth/context'
 import { useValidatedUrlState } from '@/lib/hooks/use-url-state'
+import { useModuleEnabled } from '@/stores/modules'
 import { dayCost, failedToday, finishedToday } from './now-sessions'
-import { AdminFigures, useShowsAdminFigures } from './admin-figures'
+import { AdminFigures } from './admin-figures'
 import { NowQueue, useFlaggedRequest, useNeedsYouRows } from './now-queue'
 import { AccountLimits } from './account-limits'
+import { DayBudget } from './day-budget'
+import { DaySentence } from './day-sentence'
+import { LicenseBox, useLicenseAttention } from './license-box'
+import { OVERVIEW_BOXES } from './overview-figures'
+import { Protection } from './protection'
 import { RecentWork } from './recent-work'
 import { RunningTiles } from './running-tiles'
-import { TodayColumn } from './today-column'
+import { SignedRecord } from './signed-record'
 import { useBlocksToday } from './use-blocks-today'
 import { useSessionPulls } from './use-session-pulls'
 import { tileState } from './view-state'
@@ -106,16 +106,6 @@ export function HomeView() {
   const pendingApprovals = usePendingApprovals()
   const { navigable } = useViewAccess()
   const { can, principal } = useAuth()
-  // THE ORGANIZATION'S FIGURES stay in the main column where they are drawn (admin-figures.tsx,
-  // ruling A2 row 2.4): they tell the sessions working now and the cost of today. The Today
-  // strip then leaves the cost to them; on a console that draws none it holds the cost too, so
-  // each figure is told once and none is dropped. The sessions of today are not a figure of
-  // theirs (they tell the ones working now), so the strip holds them in every console: an
-  // administrator's strip has the four figures a member's has, not three and an empty cell.
-  const organizationFigures = useShowsAdminFigures()
-  // THE HOME'S ONE VERB: New session, the shell's own (the start composer on Sessions),
-  // for whoever may start a session.
-  const newSession = useNewSession()
   // The greeting names the person by their display name, never an address; an account
   // without one is greeted without a name.
   const name = principal?.display_name?.trim() ?? ''
@@ -141,7 +131,7 @@ export function HomeView() {
   // they are, so whoever may also add accounts meets them too.
   const showAccounts = can('sessions:own-account:write')
 
-  // Each session once: a working one is a Running row (the strip's own count), every
+  // Each session once: a working one is an At work row (the sentence's own count), every
   // other one, idle or waiting for a person included, a Recent row.
   const liveSessions = useMemo(
     () => (recentSessions ?? []).filter((s) => inSection(s, 'active')),
@@ -178,7 +168,7 @@ export function HomeView() {
     pendingApprovals.query,
   )
   const flag = useFlaggedRequest(approvals?.items)
-  // Needs you, read once: the strip's count and the section's are this one count.
+  // Needs you, read once: the sentence's count and the box's are this one count.
   const needs = useNeedsYouRows(
     liveAnswer?.items,
     canSessions,
@@ -188,51 +178,29 @@ export function HomeView() {
     pendingApprovals.permitted ? tileState(pendingApprovals.query) : 'ready',
   )
 
-  // THE STRIP (session-strip.tsx), by the Sessions strip's rules: without the run half
-  // what runs, failed and cost is not known, a page cut short leaves today's failures and
-  // cost out, and the cost is what today's sessions reported.
-  // ponytail: running counts the recent run page (30 runs), so past 30 sessions working at
-  // once it is a floor; read the Sessions page's working set when a fleet reaches it.
+  // THE DAY (day-sentence.tsx): without the run half what works, failed and cost is not known,
+  // a page cut short leaves today's failures and cost out, and the cost is what today's sessions
+  // reported.
+  // ponytail: the working count is the recent run page's (30 runs), so past 30 sessions working
+  // at once it is a floor; read the Sessions page's working set when a fleet reaches it.
   const exact = !!runsAnswer && !floor(0)
   const today = recentSessions && exact ? dayCost(recentSessions, now) : null
-  const sessionsView = viewById('sessions')
   // WHERE MONEY IS TOLD: only where the Usage place opens for the person, the one
-  // question every Sessions surface asks. The strip and every session row read it.
+  // question every Sessions surface asks. The sentence and every session row read it.
   const usagePath = useUsagePath()
-  // Each figure of the Today strip opens the page it comes from, where the person may.
+  // Each fact opens the page it comes from, where the person may.
   const openable = (id: string) => {
     const view = viewById(id)
     return view && navigable(view) ? view.path : undefined
   }
-  const todayLinks = {
-    sessions: openable('sessions'),
-    costMicroUsd: usagePath ?? undefined,
-    approvals: openable('permissions'),
-    blocks: openable('audit'),
-    failed: openable('sessions'),
-  }
-  // Today's spend is the organization's Spend figure where it is drawn (the Usage page's:
-  // ruling A2 row 2.4). The comparison of spend with the configured daily budget is the Today
-  // column's for everyone the edition draws it for, the administrator included:
-  // the Spend figure tells the amount, the column tells it against the limit, once.
   const dailyBudget = useDailyBudget()
   const blocks = useBlocksToday(now)
-  // The day's figures and their money are drawn for that person only; a person
-  // Usage does not open for meets the sections below and no strip.
-  const strip =
-    recentSessions && usagePath
-      ? {
-          needYou: needs.count,
-          // This list holds the sessions only; the count also holds approvals, so it is text.
-          needYouLinked: false,
-          running: runsAnswer ? liveSessions.length : null,
-          failed: exact ? failedToday(recentSessions, now) : null,
-          costMicroUsd: today?.costMicroUsd ?? null,
-          listPath:
-            sessionsView && navigable(sessionsView) ? sessionsView.path : null,
-          usagePath,
-        }
-      : null
+  const licenseFirst = useLicenseAttention()
+  // The boxes other folders add: each for a person its page opens for, where its module runs.
+  const on = useModuleEnabled()
+  const boxes = OVERVIEW_BOXES.filter(
+    (box) => can(box.permission) && on(box.permission) && openable(box.id),
+  )
 
   if (!readsSessions && !pendingApprovals.permitted && !showFolders) {
     return (
@@ -256,46 +224,35 @@ export function HomeView() {
       // sentence what it holds; the header offers the page's one verb.
       title={t('nav:places.now')}
       primaryAction={
-        can('sessions:run:write') ? (
-          <Button variant="primary" onClick={newSession}>
-            <Plus aria-hidden />
-            {t('sessions:launch')}
-          </Button>
-        ) : undefined
+        can('sessions:run:write') ? <NewSessionButton /> : undefined
       }
       className="gap-0"
     >
-      {/* THE FRONT DOOR, in three bands: who it greets, today's figures in one strip, then
-          the work that needs the person beside the AI tools they work with. */}
-      <div className="flex max-w-6xl flex-col gap-6">
+      <div className="flex max-w-6xl flex-col gap-4">
         {/* A line of the page, not a heading: the page's h1 is the place, its sections h2. */}
-        <div data-slot="home-greeting" className="flex flex-col gap-1">
+        <div data-slot="home-greeting" className="mb-2 flex flex-col gap-1">
           <p className="font-display text-title text-text">{greeting}</p>
-          <p className="text-body-l text-text-2">{t('overview.sentence')}</p>
-        </div>
-        {readsSessions || pendingApprovals.permitted ? (
-          <TodayColumn
-            budget={dailyBudget}
-            links={todayLinks}
-            figures={{
-              sessions: today?.sessions ?? null,
-              costMicroUsd:
-                usagePath && !organizationFigures
-                  ? (today?.costMicroUsd ?? null)
-                  : null,
-              approvals: approvals ? approvals.items.length : null,
-              blocks,
-              failed:
-                recentSessions && exact
-                  ? failedToday(recentSessions, now)
-                  : null,
+          <DaySentence
+            waiting={
+              canSessions || pendingApprovals.permitted ? needs.count : null
+            }
+            working={runsAnswer ? liveSessions.length : null}
+            costMicroUsd={usagePath ? (today?.costMicroUsd ?? null) : null}
+            failed={
+              recentSessions && exact ? failedToday(recentSessions, now) : null
+            }
+            refused={blocks}
+            links={{
+              sessions: openable('sessions'),
+              usage: usagePath ?? undefined,
+              audit: openable('audit'),
             }}
           />
-        ) : null}
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="flex min-w-0 flex-col gap-6">
-            {showFolders ? <YourFolders /> : null}
-            {strip ? <SessionStrip {...strip} className="px-0 pb-0" /> : null}
+        </div>
+        {showFolders ? <YourFolders /> : null}
+        {licenseFirst ? <LicenseBox /> : null}
+        <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 lg:has-[+aside:empty]:col-span-12">
             {canSessions || pendingApprovals.permitted ? (
               <NowQueue
                 needs={needs}
@@ -308,28 +265,9 @@ export function HomeView() {
                 }
               />
             ) : null}
-            <AdminFigures
-              sessions={
-                readsSessions
-                  ? {
-                      state: recentState,
-                      running: recentSessions ? liveSessions.length : null,
-                    }
-                  : undefined
-              }
-              spend={
-                readsSessions && usagePath
-                  ? {
-                      state: recentState,
-                      costMicroUsd: today?.costMicroUsd ?? null,
-                      path: usagePath,
-                    }
-                  : undefined
-              }
-            />
             {readsSessions && liveSessions.length > 0 ? (
               <RunningTiles
-                title={t('overview.running')}
+                title={t('overview.atWork')}
                 sessions={liveSessions}
                 openAll={!showRecent && finished.length === 0}
                 costs={!!usagePath}
@@ -338,7 +276,6 @@ export function HomeView() {
             ) : null}
             {readsSessions && finished.length > 0 ? (
               <RecentWork
-                titled
                 finished
                 title={t('overview.finishedToday')}
                 sessions={finished}
@@ -350,7 +287,6 @@ export function HomeView() {
             ) : null}
             {readsSessions && showRecent ? (
               <RecentWork
-                titled
                 title={t('overview.recent')}
                 sessions={earlier}
                 state={recentState}
@@ -358,12 +294,28 @@ export function HomeView() {
                 retry={() => void (canRuns ? runsQ : sessionsQ).refetch()}
               />
             ) : null}
+            {boxes
+              .filter((box) => box.side === 'main')
+              .map(({ id, Figure }) => (
+                <Figure key={id} />
+              ))}
+            <SignedRecord href={openable('audit')} />
           </div>
-          {/* The AI tools the person works with, and the limits of their accounts: beside the
-              work on a wide screen, under it on a narrow one. */}
-          <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-4 lg:self-start">
+          {/* What stands around the work: beside it on a wide screen, under it on a narrow one. */}
+          <aside className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-span-5">
+            {boxes
+              .filter((box) => box.side !== 'main')
+              .map(({ id, Figure }) => (
+                <Figure key={id} />
+              ))}
+            {dailyBudget ? <DayBudget budget={dailyBudget} /> : null}
             {showAccounts ? <YourAccounts /> : null}
             <AccountLimits />
+            <Protection
+              href={openable('security') ?? openable('securityPosture')}
+            />
+            <AdminFigures />
+            {licenseFirst ? null : <LicenseBox />}
           </aside>
         </div>
       </div>

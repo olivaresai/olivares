@@ -75,6 +75,12 @@ type images struct {
 	ctx       string
 }
 
+// TestTheGuideHasTheDockerBlock needs no Docker: a change of INSTALL.md that hides the block from
+// readmeBlock shows here at once, and not only after TestTheOfficialImage has built its images.
+func TestTheGuideHasTheDockerBlock(t *testing.T) {
+	readmeBlock(t, "olivares-image-test", "olivares-image-test-data", "127.0.0.1::8443", "127.0.0.1::8444")
+}
+
 func TestTheOfficialImage(t *testing.T) {
 	if os.Getenv("OLIVARES_TEST_CONTAINER_RUNTIME") != "docker" {
 		t.Skip("OLIVARES_TEST_CONTAINER_RUNTIME is not docker: this test needs a Docker daemon")
@@ -567,13 +573,16 @@ func (s *server) readPort(t *testing.T) {
 }
 
 // readmeBlock is INSTALL.md's Docker block from the profile extraction on, with the run's names.
+// The lines before it fetch and verify the published image, and this test has its own image: of
+// those, the line that pulls is compared whole, Docker Hub first and then ghcr.io.
 func readmeBlock(t *testing.T, name, volume, httpsPort, grpcPort string) string {
 	t.Helper()
 	body, err := os.ReadFile(installDoc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("(?s)```sh\n(?:set -e\n)?(?:tag=[^\n]*\n)?docker pull [^\n]*\n.*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json.*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
+	// A fence holds no backtick, so [^`] stays inside the one that pulls the image.
+	m := regexp.MustCompile("```sh\n[^`]*\nimg=docker\\.io/olivaresai/olivares:\\$tag && \\{ docker pull \\$img \\|\\| \\{ img=ghcr\\.io/olivaresai/olivares:\\$tag && docker pull \\$img; \\}; \\} &&\n[^`]*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json[^`]*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
 	if m == nil {
 		t.Fatal("INSTALL.md has no Docker block from the profile extraction to `serve`")
 	}

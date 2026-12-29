@@ -137,6 +137,7 @@ func (m *Module) Permissions() []auth.Permission {
 	perms = append(perms, workspacePermissions()...)
 	perms = append(perms, templatePermissions()...)
 	perms = append(perms, providerProfilePermissions()...)
+	perms = append(perms, ownVendorKeyPermissions()...)
 	perms = append(perms, permWorkRead, permWorkWrite, permWorkAdmin,
 		permDecisionRead, permDecisionWrite, permDecisionAdmin,
 		permLeaseRead, permLeaseWrite, permLeaseAdmin,
@@ -153,6 +154,8 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	m.runtimeRoutes(reg)
 	// The caller's own Web Push devices (push.go).
 	m.pushRoutes(reg)
+	// The prompts the caller saved for themselves (quick_commands.go).
+	m.quickCommandRoutes(reg)
 	m.mailRoutes(reg)
 	// Tool version rings: a candidate release tried on one agent group first.
 	// Business implementation; Community keeps the published 501 routes.
@@ -169,6 +172,7 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	m.restrictionRoutes(reg)
 	m.templateRoutes(reg)
 	m.providerProfileRoutes(reg)
+	m.ownVendorKeyRoutes(reg)
 	m.workRoutes(reg)
 	m.protocolBindingRoutes(reg)
 	m.communicationRoutes(reg)

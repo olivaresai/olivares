@@ -11,11 +11,11 @@ der API/dem CLI (und, später, dem Portal), **ohne SSH**. Diese Seite co-deployt
 Hälften auf einem Linux-Host in vier Topologien, secure by default.
 
 Für den Pfad des *kooperativen Beobachtens* (OTLP-Telemetrie → Access Map) siehe
-[Claude Code verbinden](/how-to/connect-claude-code/); für den *Govern*-Pfad (PreToolUse-Hooks
+[Claude Code verbinden](/de/how-to/connect-claude-code/); für den *Govern*-Pfad (PreToolUse-Hooks
 als PEP) siehe das [govern-claude-code-Beispiel](https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code).
 Diese Seite behandelt das **Co-Deployment**: die beiden Laufzeiten gemeinsam zum Laufen
 bringen. Claude, Codex oder Grok nach vorhandener Laufzeit unter einem
-Anbieterprofil zu starten: [Eine Anbieter-Session betreiben](/how-to/operate-provider-sessions/).
+Anbieterprofil zu starten: [Eine Anbieter-Session betreiben](/de/how-to/operate-provider-sessions/).
 
 :::note[Wie Governance die Session tatsächlich erreicht]
 Eine Session ist governt, weil **die Engine `claude`s stdin/stdout besitzt** — der
@@ -73,8 +73,8 @@ Pinnen Sie die Engine per Digest und verifizieren Sie sie zuerst:
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -91,6 +91,10 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 olivares tool install claude
 olivares tool login claude
 ```
+
+Der Befehl meldet mit einem Claude-Abonnement an. Für ein Konto der Anthropic Console, das
+nach Verbrauch abgerechnet wird, führen Sie `olivares tool login claude --method console` aus. In
+**KI-Werkzeuge** fragt **Anmelden**, welches der beiden Sie möchten.
 
 Das Tool liegt im Daten-Volume, und die Anmeldung gehört Ihrer Organisation; Sessions nutzen
 nie eine Anmeldung aus dem Home des Server-Kontos.
@@ -263,11 +267,17 @@ setzen Sie `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Starten Sie die Engine n
 `olivares doctor` zeigt die gefundene Laufzeit.
 
 **Rootless podman bei einer Paketinstallation.** Der Dienst aus dem Paket hat `NoNewPrivileges=true`. Rootless
-podman kann deshalb seinen Benutzer-Namespace nicht aus ihm heraus einrichten: Es antwortet mit
-`cannot set user namespace`, und die Container-Session startet nicht. Gemessen wurde das unter Debian 13.
-Behalten Sie die Einstellung bei, denn sie schützt den Server, und starten Sie die Session ohne
-`--isolation container`: Native Sessions sind nicht betroffen. Ein Olivares AI Server wird mit eingerichtetem
-podman geliefert.
+podman kann deshalb seinen Benutzer-Namespace nicht aus ihm heraus einrichten. Behalten Sie die Einstellung
+bei, denn sie schützt den Server, und schalten Sie einmal den podman-Dienst des Kontos `olivares` ein. Die
+Engine findet ihn und startet ihre Container darüber, unter demselben Konto:
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+Solange dieser Dienst aus ist, antwortet podman mit `cannot set user namespace`, und die Container-Session
+startet nicht. Native Sessions sind nicht betroffen. Ein Olivares AI Server wird mit eingerichtetem podman
+geliefert.
 
 **Wo Container-Sessions starten.** Der erste Prozess des Containers ist das eigene Programm
 der Engine: Es prüft, dass jeder im Container eingebundene Ordner der Ordner ist, den die
@@ -371,7 +381,7 @@ Standard-Image, bleibt der Standard.
 
 ## Siehe auch
 
-- [Claude Code verbinden](/how-to/connect-claude-code/) — der kooperative Beobachtungspfad.
-- [Sicherheit & Härtung](/how-to/security-hardening/) — die Baseline-Haltung der Engine.
-- [Ein Release verifizieren](/how-to/verify-a-release/) — cosign / SBOM / SLSA-Verifikation.
+- [Claude Code verbinden](/de/how-to/connect-claude-code/) — der kooperative Beobachtungspfad.
+- [Sicherheit & Härtung](/de/how-to/security-hardening/) — die Baseline-Haltung der Engine.
+- [Ein Release verifizieren](/de/how-to/verify-a-release/) — cosign / SBOM / SLSA-Verifikation.
 - [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — die Install-Matrix.

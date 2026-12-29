@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -81,7 +82,7 @@ type refusePerson model.ID
 
 func (r refusePerson) Evaluate(_ context.Context, req Request) (Decision, error) {
 	if req.Principal.UserID == model.ID(r) && req.Permission == approvePermission {
-		return Decision{Allow: false, Reason: "refused by the test"}, nil
+		return Decision{Allow: false, Reason: "refused by the test", Class: ClassPolicy}, nil
 	}
 	return Decision{Allow: true}, nil
 }
@@ -178,6 +179,57 @@ func TestNobodyBesidesDoubtsARuleThatFailed(t *testing.T) {
 		approvers := Approvers{Authenticator: f.a, Authorizer: tc.authorizer, Permission: approvePermission}
 		if got, err := approvers.NobodyBesides(f.ctx, f.tenant, f.user.ID); got != tc.want || (err != nil) != tc.doubt {
 			t.Errorf("%s: NobodyBesides = %t, %v; want %t, a doubt: %t", tc.name, got, err, tc.want, tc.doubt)
+		}
+	}
+}
+
+// Whoever a rule failed for is refused and may still be an approver, by their permission or by the
+// group that is asked, so the count takes them in: one that left them out would ask for fewer
+// approvals, or for none. Whoever a rule refuses is not counted.
+func TestAFailedRuleDoesNotLowerTheCount(t *testing.T) {
+	f := newPrincipalEvidenceFixture(t)
+	f.addGroup(f.tenant, "administrators", RoleAdmin, true) // the fixture's person
+	asked := f.addGroup(f.tenant, "On call", "", true).ID.String()
+	people := map[string]model.ID{}
+	for _, name := range []string{"holder", "in the group"} {
+		if err := f.raw.AuthMutate(f.ctx, func(as store.AuthScope) error {
+			u, err := as.Users().Create(f.ctx, model.User{Email: name[:2] + "@example.test", DisplayName: name, Status: model.StatusActive})
+			if err != nil {
+				return err
+			}
+			people[name] = u.ID
+			if _, err := as.Memberships().Create(f.ctx, model.Membership{UserID: u.ID, TargetTenantID: f.tenant, Role: RoleViewer}); err != nil {
+				return err
+			}
+			if name == "in the group" {
+				_, err = as.GroupMembers().Create(f.ctx, model.UserGroupMember{GroupID: model.ID(asked), UserID: u.ID})
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds := WithScopedGrants(grantTo{people["holder"]: true})
+	for _, tc := range []struct {
+		person, group string
+		class         DecisionClass
+		want          int64 // besides the fixture's person
+	}{
+		{"holder", "", ClassPolicy, 0},
+		{"holder", "", ClassInvariant, 1},
+		{"in the group", asked, ClassPolicy, 1},
+		{"in the group", asked, ClassInvariant, 2},
+	} {
+		approvers := Approvers{Authenticator: f.a, Authorizer: NewAuthorizer(refuseAs{people[tc.person], tc.class}, holds), Permission: approvePermission, Group: tc.group}
+		if n, err := approvers.Besides(f.ctx, f.tenant, f.user.ID); err != nil || n != tc.want {
+			t.Errorf("%s, class %d: besides = %d (%v), want %d", tc.person, tc.class, n, err, tc.want)
+		}
+		if n, err := approvers.Count(f.ctx, f.tenant); err != nil || n != tc.want+1 {
+			t.Errorf("%s, class %d: count = %d (%v), want %d", tc.person, tc.class, n, err, tc.want+1)
+		}
+		// They cannot approve while the rule fails, so nobody is told that they can.
+		if can, _, err := approvers.People(f.ctx, f.tenant); err != nil || slices.ContainsFunc(can, func(p Principal) bool { return p.UserID == people[tc.person] }) {
+			t.Errorf("%s, class %d: people = %v (%v), want them left out", tc.person, tc.class, can, err)
 		}
 	}
 }

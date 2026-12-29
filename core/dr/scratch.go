@@ -6,7 +6,9 @@ package dr
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,11 +46,16 @@ type Scratch struct {
 	// Dir is the folder.
 	Dir  string
 	lock *os.File
+	// madeIn is the data directory's tmp, when the folder's making made it (makeDataTmp).
+	madeIn string
 }
 
 // Remove removes the folder and gives its lock back.
 func (s *Scratch) Remove() {
 	_ = os.RemoveAll(s.Dir)
+	if s.madeIn != "" {
+		_ = os.Remove(s.madeIn) // only when it is empty: another command may use it by now
+	}
 	s.Keep()
 }
 
@@ -115,7 +122,9 @@ func (e *NoScratchError) Error() string {
 // MakeScratch makes a private folder (0700), named prefix followed by random digits, for a DR
 // command that writes about need bytes in it (0: not known); the caller removes it (Remove). It
 // is made in TMPDIR when that is set, else in the first of ScratchPlaces(dataDir) that is on
-// disk, can be written and has room. Before it makes one, it removes the folders of the same
+// disk, can be written and has room. The data directory's tmp is made for it when the data
+// directory is there and its tmp is not, as on a new volume no engine has started on, and is
+// removed with it. Before it makes one, it removes the folders of the same
 // prefix left there by a process that ended without its cleanup (killed, a lost terminal). A
 // *NoScratchError says that no place could take it.
 func MakeScratch(prefix string, need uint64, dataDir string) (*Scratch, error) {
@@ -128,13 +137,39 @@ func MakeScratch(prefix string, need uint64, dataDir string) (*Scratch, error) {
 	}
 	var tried []ScratchTried
 	for _, place := range ScratchPlaces(dataDir) {
+		made := false
+		if dataDir != "" && place == filepath.Join(dataDir, "tmp") {
+			var err error
+			if made, err = makeDataTmp(place); err != nil {
+				tried = append(tried, ScratchTried{place, err.Error()})
+				continue
+			}
+		}
 		s, why := makeScratchIn(place, prefix, need, false)
 		if why == "" {
+			if made {
+				s.madeIn = place
+			}
 			return s, nil
+		}
+		if made {
+			_ = os.Remove(place)
 		}
 		tried = append(tried, ScratchTried{place, why})
 	}
 	return nil, &NoScratchError{Need: need, Tried: tried}
+}
+
+// makeDataTmp makes tmp, the engine's own scratch in its data directory, private to the account
+// that runs the command, and says whether it did. It makes that folder alone, never the data
+// directory above it, and never through a link: one that is there already, whatever it is, is left
+// as it is for makeScratchIn to judge.
+func makeDataTmp(tmp string) (made bool, _ error) {
+	err := os.Mkdir(tmp, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // MakeEngineScratch is MakeScratch for the engine's own work (a restore from the console): in

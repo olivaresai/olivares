@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -525,7 +527,9 @@ func TestTheRegistrationDoorsAreAClosedSet(t *testing.T) {
 		"HandleEntity": "carries the whole EntityRef and forces metadata zero",
 		"HandlePolicy": "the LOOSE governed door: accepts a bare RouteMetadata, which is what " +
 			"R-629 phase 1b retires or seals once the module that calls it can compile",
-		"HandleSealed":     "the governed door that only accepts a SealedRoute",
+		"HandleSealed": "the governed door that only accepts a SealedRoute",
+		"HandleSealedEntity": "HandleSealed on one stored row of the module: it accepts only a SealedRoute, " +
+			"refuses one that names a row itself, and takes the row from an EntityRef that must carry its workspace",
 		"HandleSystem":     "system-scope door: accepts no route metadata; always requires system:admin and an explicit superadmin, supplies only SystemTenantID and no-store responses",
 		"HandleSystemPoll": "system-scope GET poll door: forwards to HandleSystem's implementation with RecordRefusalsOnly so polling does not flood the audit ledger, accepts no route metadata, and requires system:admin, an explicit superadmin, SystemTenantID and no-store responses",
 		"HandleNoStore": "the NoStoreRouteRegistrar capability: it does not accept metadata at " +
@@ -559,6 +563,53 @@ func TestTheRegistrationDoorsAreAClosedSet(t *testing.T) {
 				"in the same change — a map that outlives its subject is what makes the next "+
 				"reader trust a set that is no longer the set", n)
 		}
+	}
+}
+
+// The governed door on a stored row refuses at mount whatever would leave it deciding about
+// something else than that row: no seal, a seal that names a row of its own, and a reference
+// that cannot place the row in a workspace.
+func TestTheSealedEntityDoorRefusesWhatDoesNotNameItsRow(t *testing.T) {
+	seal := func(meta RouteMetadata) SealedRoute {
+		s, err := SealRoute(meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	plain := seal(RouteMetadata{})
+	row := EntityRef{Kind: "inv.thing", IDParam: "id", WorkspaceColumn: "workspace_id", ConcealDeniedAsNotFound: true}
+	without := func(change func(*EntityRef)) EntityRef {
+		ref := row
+		change(&ref)
+		return ref
+	}
+	for _, tc := range []struct {
+		name   string
+		seal   SealedRoute
+		ref    EntityRef
+		mounts bool
+	}{
+		{"a seal and its row", plain, row, true},
+		{"no seal", SealedRoute{}, row, false},
+		{"a seal that names a core row", seal(RouteMetadata{CoreKind: CoreKindSession, IDParam: "id"}), row, false},
+		{"no kind", plain, without(func(r *EntityRef) { r.Kind = "" }), false},
+		{"no workspace column", plain, without(func(r *EntityRef) { r.WorkspaceColumn = "" }), false},
+		{"no path parameter", plain, without(func(r *EntityRef) { r.IDParam, r.BodyIDField = "", "id" }), false},
+		{"a core row beside its own", plain, without(func(r *EntityRef) { r.CoreKind = CoreKindSession }), false},
+		{"a denial read without concealment", plain, without(func(r *EntityRef) {
+			r.ConcealDeniedAsNotFound, r.DeniedReadPermission = false, "inv:thing:read"
+		}), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if refused := recover(); (refused == nil) != tc.mounts {
+					t.Errorf("mounted = %v (%v), want %v", refused == nil, refused, tc.mounts)
+				}
+			}()
+			chiRegistrar{s: &Server{}, r: chi.NewRouter(), ns: "inv"}.HandleSealedEntity("POST", "/things/{id}", "inv:thing:write", tc.seal, tc.ref,
+				func(http.ResponseWriter, *http.Request, ModuleContext) {})
+		})
 	}
 }
 

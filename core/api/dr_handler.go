@@ -125,12 +125,17 @@ type drService struct {
 	smu          sync.Mutex
 	scheduleOpMu sync.Mutex
 	schedule     *drSchedule
+	// interruptedSeen is when this process last found a run nobody finished
+	// (settleInterruptedRuns); under scheduleOpMu.
+	interruptedSeen time.Time
 	// Pending approvals are process-local; restart requires a new restore request.
 	pmu     sync.Mutex
 	pending map[string]*pendingRestore
 	// pendingDeletes are backup deletes held by the dual-control gate, by backup id
 	// (under pmu). Process-local too: a restart asks for the delete again.
 	pendingDeletes map[string]*pendingDelete
+	// folderRestoreMu admits one folder copy at a time (RestoreFolderBackup).
+	folderRestoreMu sync.Mutex
 	// restoreBoundary, when set (tests only), is called at each step boundary of
 	// a console restore, so a test can stop it there.
 	restoreBoundary func(stage string)
@@ -162,7 +167,8 @@ type drSchedule struct {
 	NextRun          string  `json:"next_run,omitempty"`
 	// LastRunStatus/LastRunError record the outcome of the most recent SCHEDULED
 	// run ("completed"/"failed"), so the console shows a failing schedule honestly
-	// instead of a silent gap in the backup directory. When undeclared data-dir
+	// instead of a silent gap in the backup directory. A run cut short is "failed" with
+	// LastRunFailureReason "interrupted". When undeclared data-dir
 	// content was present, LastRunStatus is "failed", LastRunFailureReason is
 	// "unknown_content", and LastRunUnknownContent lists the omitted paths while
 	// keeping the written bundle.
@@ -170,6 +176,10 @@ type drSchedule struct {
 	LastRunError          string   `json:"last_run_error,omitempty"`
 	LastRunFailureReason  string   `json:"last_run_failure_reason,omitempty"`
 	LastRunUnknownContent []string `json:"last_run_unknown_content,omitempty"`
+	// LastRunRetry and LastVerifyRetry say that the last run was the second try of an
+	// interrupted one: there is no third (dr_interrupted.go).
+	LastRunRetry    bool `json:"-"`
+	LastVerifyRetry bool `json:"-"`
 	// OffsiteLock is the offsite bucket's S3 Object Lock as the last scheduled copy
 	// read it: "compliance", "governance", "no_default" (Object Lock without a
 	// default retention), "none" or "unknown" (not readable). The engine's puts
@@ -215,6 +225,37 @@ func (d drSchedule) firstDueAfter(now time.Time) time.Time {
 		return since
 	}
 	return time.Time{}
+}
+
+// waitsForFirstBackup reports that a restore test has nothing to test yet because no
+// scheduled backup was due so far. With a backup that was due and left no bundle, or with
+// the backups off, it is false: the test then fails and says so.
+func (d drSchedule) waitsForFirstBackup(now time.Time) bool {
+	return d.Enabled && d.LastRun == "" && d.LastBundle == "" && d.noBackupDueBy(now)
+}
+
+// failedBeforeFirstBackup reports that the stored restore test is the failure that releases
+// up to 1.0.5 recorded when waitsForFirstBackup holds. It is not a result: without it the
+// test is due again and gets its own.
+func (d drSchedule) failedBeforeFirstBackup() bool {
+	if !d.Enabled || d.LastVerifyStatus != drJobFailed || d.LastVerifyError != drNoBackupToVerify {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, d.LastVerify)
+	if err != nil {
+		return false
+	}
+	// A backup claimed at or before that test was due, whatever the cron says today.
+	if run, err := time.Parse(time.RFC3339, d.LastRun); d.LastRun != "" && (err != nil || !run.After(at)) {
+		return false
+	}
+	return d.noBackupDueBy(at)
+}
+
+// noBackupDueBy reports that a schedule that never ran had no backup due up to t.
+func (d drSchedule) noBackupDueBy(t time.Time) bool {
+	spec, err := cron.Parse(d.Cron)
+	return err == nil && !spec.DueSince(d.firstDueAfter(t), t)
 }
 
 // setOffsite applies a saved offsite target; an empty bucket disables the copy.
@@ -937,8 +978,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 			return
 		}
 		defer scr.Remove()
-		scratchDir := scr.Dir
-		scratch, err := openScratchSnapshot(ctx, snapshotPath, filepath.Join(scratchDir, "olivares.db"), s.signer, svc.cfg.RegisterSchema)
+		scratch, err := openScratchSnapshot(ctx, snapshotPath, scr.Dir, s.signer, svc.cfg.RegisterSchema)
 		if err != nil {
 			fail(fmt.Errorf("open snapshot to build manifest: %w", err))
 			return
@@ -1089,6 +1129,15 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	if err := f.Close(); err != nil {
 		fail(fmt.Errorf("close bundle: %w", err))
 		return
+	}
+
+	// A scheduled backup belongs to the leader. A node that was frozen and lost its leadership
+	// meanwhile learns it here, before it publishes one the new leader may already be taking.
+	if actor == drScheduleActor {
+		if err := s.stillLeading(ctx); err != nil {
+			fail(fmt.Errorf("no bundle was published: %w", err))
+			return
+		}
 	}
 
 	// A backup is one audited act: its entry names who took it, the bundle, and how many stored

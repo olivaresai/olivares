@@ -356,5 +356,53 @@
   "acpRegistry": "ACP-Verzeichnis",
   "compatibility": {
     "unsupported": "{{name}} {{version}} liegt außerhalb dessen, was diese Version unterstützt ({{from}} bis ausschließlich {{below}}). Sitzungen starten weiterhin damit, können aber fehlschlagen. Installieren Sie eine unterstützte Version."
+  },
+  "update": {
+    "title": "{{name}} aktualisieren",
+    "byOwner": "Das Installationsprogramm, das {{name}} auf diesen Server gebracht hat, aktualisiert es. Bis zum Ende startet keine neue Sitzung von {{name}}.",
+    "notFromHere": "{{name}} wird nicht von hier aktualisiert.",
+    "vendor": "Installationsprogramm des Herstellers",
+    "unknown": "Nicht bekannt",
+    "installedBy": "Installiert von",
+    "version": "Version auf diesem Server",
+    "program": "Programm",
+    "runs": "Der Befehl, den der Server ausführt",
+    "runYourself": "Diesen Befehl auf dem Server ausführen",
+    "inUse_one": "{{count}} laufende Sitzung verwendet {{name}}. Die Aktualisierung wartet, bis sie endet.",
+    "inUse_other": "{{count}} laufende Sitzungen verwenden {{name}}. Die Aktualisierung wartet, bis sie enden.",
+    "checking": "Es wird geprüft, wie es installiert wurde…",
+    "checkAgain": "Erneut prüfen",
+    "started": "Die Aktualisierung von {{name}} hat begonnen",
+    "state": {
+      "running": "Aktualisierung läuft…",
+      "succeeded": "Aktualisierung abgeschlossen",
+      "failed": "Aktualisierung fehlgeschlagen",
+      "interrupted": "Aktualisierung unterbrochen"
+    },
+    "job": "Letzte Aktualisierung",
+    "output": "Ausgabe des Installationsprogramms",
+    "keepsRunning": "Die Aktualisierung läuft weiter, wenn Sie dies schließen. Bis zum Ende startet keine Sitzung von {{name}}."
+  },
+  "devices": {
+    "title": "GPUs und Beschleuniger",
+    "hint": "Jede neue Sitzung dieses Profils erhält diese und öffnet keine anderen. Fehlt eine, startet sie nicht.",
+    "name": "GPU-Name",
+    "nameInvalid": "Verwenden Sie Kleinbuchstaben, Ziffern, - und _, höchstens 64 Zeichen.",
+    "nameTwice": "Eine andere GPU hier hat diesen Namen.",
+    "nodes": "Gerätepfade",
+    "nodesHint": "Für Sitzungen auf diesem Server, einer pro Zeile, etwa /dev/nvidia0.",
+    "nodeInvalid": "{{value}} ist nicht der Pfad einer GPU oder eines Beschleunigers.",
+    "cdi": "Gerätenamen für Container",
+    "cdiHint": "Für Sitzungen in einem Container, einer pro Zeile, etwa nvidia.com/gpu=0.",
+    "cdiInvalid": "{{value}} ist nicht als vendor/class=device geschrieben.",
+    "many": "Geben Sie höchstens {{max}} an.",
+    "empty": "Geben Sie einen Gerätepfad, einen Gerätenamen für Container oder beides an.",
+    "remove": "Entfernen",
+    "removeName": "{{name}} entfernen",
+    "add": "GPU hinzufügen",
+    "save": "GPUs speichern",
+    "saved": "GPUs gespeichert. Neue Sitzungen verwenden sie.",
+    "full": "Ein Profil nimmt höchstens {{max}} auf.",
+    "fix": "Korrigieren Sie die Liste, um sie zu speichern."
   }
 }

@@ -57,6 +57,8 @@
     "lostTouch": "서버와의 연결이 끊어졌습니다. 로그인이 계속 실행 중일 수 있습니다.",
     "method": "로그인 방법",
     "methods": {
+      "claudeai": "Claude 구독",
+      "console": "Anthropic Console (사용한 만큼 결제)",
       "opencode": "OpenCode Zen 및 무료 모델 (API 키)",
       "opencode-go": "OpenCode Go (API 키)",
       "chatgpt-headless": "ChatGPT Pro/Plus (브라우저 없음)",

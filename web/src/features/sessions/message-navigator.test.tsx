@@ -297,6 +297,18 @@ describe('MessageNavigator rail', () => {
     )
   })
 
+  it('stands its marks closer in a short conversation, never over the header or the composer', async () => {
+    show(transcript(60))
+    const [mark] = await screen.findAllByTestId('message-mark')
+    // jsdom lays nothing out: the list is as tall as the rail and no taller, and a mark
+    // gives way from its 24 px.
+    const row = mark!.closest('li')!
+    expect(row.parentElement).toHaveClass('h-full')
+    expect(row.parentElement).not.toHaveClass('min-h-full')
+    expect(row).toHaveClass('min-h-0', 'basis-6')
+    expect(mark).toHaveClass('h-full', 'max-h-5')
+  })
+
   it('previews a turn as words, without its Markdown markers, from a rail at the left edge', async () => {
     const user = userEvent.setup()
     const all = transcript(2)

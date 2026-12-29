@@ -68,7 +68,6 @@ import (
 	gcsaudit "github.com/olivaresai/olivares/connectors/gcs-audit"
 	"github.com/olivaresai/olivares/connectors/gdrive"
 	"github.com/olivaresai/olivares/connectors/gemini"
-	geminicli "github.com/olivaresai/olivares/connectors/gemini-cli"
 	gitbinding "github.com/olivaresai/olivares/connectors/gitbinding"
 	githubsrc "github.com/olivaresai/olivares/connectors/github"
 	gitlabsrc "github.com/olivaresai/olivares/connectors/gitlab"
@@ -406,7 +405,6 @@ var inProcSourceFactories = map[string]func() sdk.SourceConnector{
 	"gcp-kms":               func() sdk.SourceConnector { return gcpkms.New() },
 	"gcs-audit":             func() sdk.SourceConnector { return gcsaudit.New() },
 	"gemini":                func() sdk.SourceConnector { return gemini.New() },
-	"gemini-cli":            func() sdk.SourceConnector { return geminicli.New() },
 	"git":                   func() sdk.SourceConnector { return gitbinding.New() },
 	"gitea":                 func() sdk.SourceConnector { return gitbinding.NewForge("gitea") },
 	"github":                func() sdk.SourceConnector { return githubsrc.New() },
@@ -586,6 +584,17 @@ type modeContentSource struct {
 	mode      string
 	public    bool
 	maxDelete int
+	// baseACL leaves who reads the documents to the knowledge base: the permissions the
+	// source reports are not used (the "readers" setting).
+	baseACL bool
+}
+
+func (s modeContentSource) Fetch(ctx context.Context, docID string) (contentsource.Document, error) {
+	doc, err := s.Source.Fetch(ctx, docID)
+	if s.baseACL {
+		doc.ACL = nil
+	}
+	return doc, err
 }
 
 func (s modeContentSource) Mode() string { return normalizeContentSourceMode(s.mode) }
@@ -615,29 +624,35 @@ type modeLiveContentSource struct {
 	// onlyACL, when set, replaces the ACL the source reports for every document: what
 	// was read with one person's credential is stored for that person alone.
 	onlyACL string
+	baseACL bool // see modeContentSource.baseACL
 }
 
-// Fetch leaves out what the source reports when onlyACL is set: FetchACL then gives onlyACL
-// with the labels, which some sources do not put in the document.
+// Fetch leaves out the readers that the source reports when onlyACL or baseACL is set. FetchACL
+// then gives the ones in their place, with the labels, which some sources do not put in the
+// document.
 func (s modeLiveContentSource) Fetch(ctx context.Context, docID string) (contentsource.Document, error) {
 	doc, err := s.LiveSource.Fetch(ctx, docID)
-	if s.onlyACL != "" {
+	if s.onlyACL != "" || s.baseACL {
 		doc.ACL = nil
 	}
 	return doc, err
 }
 
-// FetchACL gives onlyACL whatever the source says about its readers. A label that the source
-// cannot read still keeps the document from everyone.
+// FetchACL gives onlyACL, or no readers with baseACL, whatever the source says about its
+// readers: a later look at them must not widen onlyACL nor bring back what baseACL leaves
+// out. A label that the source cannot read still keeps the document from everyone.
 func (s modeLiveContentSource) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
 	res, err := s.LiveSource.FetchACL(ctx, docID)
-	if s.onlyACL == "" {
-		return res, err
+	switch {
+	case s.onlyACL != "":
+		if errors.Is(err, contentsource.ErrNoPermissions) {
+			err = nil
+		}
+		return contentsource.WithReaders([]string{s.onlyACL}, res, err)
+	case s.baseACL:
+		return contentsource.WithReaders(nil, res, err)
 	}
-	if errors.Is(err, contentsource.ErrNoPermissions) {
-		err = nil
-	}
-	return contentsource.WithReaders([]string{s.onlyACL}, res, err)
+	return res, err
 }
 
 func (s modeLiveContentSource) Mode() string { return normalizeContentSourceMode(s.mode) }
@@ -710,26 +725,47 @@ func wrapContentSourceMode(src contentsource.Source, mode string) contentsource.
 // knowledge.source.public ledger entry. Any other value, or none, leaves such
 // documents denied. max_delete_percent (1-100; 0 or unset = off) caps the share of the source's
 // documents one sync may delete; above it the sync deletes none and says why.
+// readers says whose word decides who reads the documents: "source" (the default) stores
+// the permissions the source reports; "base" leaves them out, so every document takes the
+// knowledge base's default_acl. A source's groups and accounts mean something only where a
+// directory says who is in them.
 func wrapContentSourceConfig(src contentsource.Source, settings map[string]string) contentsource.Source {
 	wrapped := wrapContentSourceMode(src, settings["mode"])
 	public := strings.TrimSpace(settings["public"]) == "true"
 	maxDelete, _ := strconv.Atoi(strings.TrimSpace(settings["max_delete_percent"]))
+	baseACL, _ := sourceReaders(settings)
 	switch w := wrapped.(type) {
 	case modeLiveContentSource:
-		w.public, w.maxDelete = public, maxDelete
+		w.public, w.maxDelete, w.baseACL = public, maxDelete, baseACL
 		return w
 	case modeContentSource:
-		w.public, w.maxDelete = public, maxDelete
+		w.public, w.maxDelete, w.baseACL = public, maxDelete, baseACL
 		return w
 	}
 	return wrapped
 }
 
+// sourceReaders reads the "readers" setting: base reports "base". ok is false for a value that is
+// neither "source" nor "base"; the source's own permissions then stay.
+func sourceReaders(settings map[string]string) (base, ok bool) {
+	switch strings.TrimSpace(settings["readers"]) {
+	case "base":
+		return true, true
+	case "", "source":
+		return false, true
+	}
+	return false, false
+}
+
 // warnUnrecognizedPublic says why a source stays non-public when "public" is set
-// to anything but the literal "true": a typo must not deny without a word.
+// to anything but the literal "true", and why its own permissions stay when "readers"
+// is not a value it has: a typo must not deny without a word.
 func warnUnrecognizedPublic(log *slog.Logger, name string, settings map[string]string) {
 	if v := strings.TrimSpace(settings["public"]); v != "" && v != "true" {
 		log.Warn("knowledge: document source setting public must be the literal \"true\"; the source stays non-public and its documents without an ACL are denied", "name", name)
+	}
+	if _, ok := sourceReaders(settings); !ok {
+		log.Warn("knowledge: document source setting readers must be \"source\" or \"base\"; the permissions the source reports stay in use", "name", name)
 	}
 }
 
@@ -900,5 +936,14 @@ func wireSources(ctx context.Context, rt *runtime.Runtime, cfg sourcesConfig, em
 			continue
 		}
 		log.Info("ingest: wired source (in-process fast-path)", "name", s.Name, "kind", s.Kind, "tenant", s.Tenant, "poll_seconds", s.PollSeconds)
+	}
+}
+
+func retiredSourceKindReason(kind string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "gemini-cli":
+		return `source kind "gemini-cli" has been retired and has no replacement; remove this source with "olivares sources rm". Google's agent tool in Olivares AI is now Antigravity.`, true
+	default:
+		return "", false
 	}
 }

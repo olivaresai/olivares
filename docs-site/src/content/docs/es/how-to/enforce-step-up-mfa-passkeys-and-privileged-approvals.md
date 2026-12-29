@@ -27,7 +27,7 @@ Consulta en cualquier momento la política de step-up y el estado de cumplimient
 
 Los navegadores solo ejecutan passkeys WebAuthn en un **nombre de host** (nunca en una dirección IP sin formato). Coloca tu servidor detrás de un nombre de host TLS de confianza antes de exigir passkeys; consulta [self-hosting](/es/how-to/self-hosting/).
 
-1. Abre **Settings → Sign-in and security** (o llama a `POST /v1/auth/webauthn/register/options` seguido de `POST /v1/auth/webauthn/register`).
+1. Abre **Ajustes → Inicio de sesión** (o llama a `POST /v1/auth/webauthn/register/options` seguido de `POST /v1/auth/webauthn/register`).
 2. Registrar un **primer** passkey requiere una sesión que haya usado un segundo factor o confirmado la contraseña (`POST /v1/auth/confirm-password`); de lo contrario la API responde `403 password_confirmation_required`. Registrar passkeys **adicionales** requiere step-up.
 3. Lista o elimina passkeys registrados mediante `GET /v1/auth/webauthn/credentials` y `DELETE /v1/auth/webauthn/credentials/{id}` (requiere step-up).
 
@@ -41,7 +41,7 @@ Esto elimina los passkeys de la persona y cierra sus sesiones para que pueda ini
 
 ### Registrar TOTP y exigir política TOTP a administradores
 
-1. Inicia el registro desde **Settings → Sign-in and security** o `POST /v1/auth/totp/enrol` (devuelve el secreto y el código QR una sola vez).
+1. Inicia el registro desde **Ajustes → Inicio de sesión** o `POST /v1/auth/totp/enrol` (devuelve el secreto y el código QR una sola vez).
 2. Activa el factor con `POST /v1/auth/totp/activate`, que verifica el primer código y muestra **10 códigos de recuperación de un solo uso** una sola vez.
 3. Exige a todos los administradores registrar un factor TOTP antes de completar el inicio de sesión con contraseña mediante `PUT /v1/auth/totp/policy` (requiere autoridad de administración del sistema y una sesión `AAL3`). Lee la política actual con `GET /v1/auth/totp/policy`.
 4. Eliminar un factor TOTP (`DELETE /v1/auth/totp`) también requiere una sesión `AAL3`.
@@ -50,7 +50,7 @@ Para recuperación local de contraseña en el host, usa `olivares admin password
 
 ## 3. Exige step-up para acciones privilegiadas de consola
 
-El step-up administrativo se configura en **Settings → Sign-in and security** o mediante `GET /v1/auth/step-up-policy` y `PUT /v1/auth/step-up-policy`:
+El step-up administrativo se configura en **Ajustes → Inicio de sesión** o mediante `GET /v1/auth/step-up-policy` y `PUT /v1/auth/step-up-policy`:
 
 | Valor de política | Significado |
 |---|---|

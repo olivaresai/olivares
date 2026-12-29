@@ -310,9 +310,6 @@ export interface PanelExtensions {
    * default console has none.
    */
   readonly useStoredPanels?: (closed: readonly string[]) => readonly string[]
-  /** Governance: the ids of tabs offered below their edition, because what the organization
-   * stored there still holds and can be turned off. The default console has none. */
-  readonly useStoredGovernanceTabs?: () => readonly string[]
   readonly useDashboardRedteam?: () => DashboardRedteamPanels
   /** `models` is the model catalog page the dashboard read (typed by executive/dashboard-panels.ts). */
   readonly useDashboardCost?: (

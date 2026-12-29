@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -21,6 +22,7 @@ import (
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -171,14 +173,22 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 	// an account exists, setup is complete, whatever token file is on disk (a restore onto
 	// a machine whose own engine minted one leaves it there). Only a directory with no
 	// store at all, where no account can exist, is decided by the token alone.
-	hasAccount, haveStore, accountErr := storeHoldsAccount(context.Background(), dataDir)
-	if accountErr != nil {
+	hasAccount, haveStore, accountErr := storeHoldsAccount(context.Background(), dataDir, state)
+	var unread *postgresAccountsUnread
+	if accountErr != nil && !errors.As(accountErr, &unread) {
 		return exitcode.New(exitcode.Indeterminate, fmt.Errorf(
 			"cannot tell whether setup is pending: the store's accounts could not be read: %w. Run it as root or as the account that owns the data directory, for example:\n\n  sudo olivares first-boot --data-dir %s",
 			accountErr, shellQuote(dataDir)))
 	}
 	if haveStore {
 		pending = !hasAccount
+	}
+	if unread != nil {
+		// The token file still says whether this server waits for its first administrator, and the
+		// engine refuses a token when one exists, so the answer is worth giving, with its limit.
+		fmt.Fprintf(out, "The accounts of this server are in PostgreSQL and could not be read: %v.\n"+
+			"What follows about setup comes from the setup token alone. Run this command with the\n"+
+			"settings of the engine, as root or inside its container, to read the accounts.\n\n", unread)
 	}
 	// An unreadable record is reported and the rest of the report still runs: the
 	// setup state below comes from a different file and is the half that matters
@@ -440,23 +450,70 @@ func firstBootConsoleOrPlaceholder(state consoleState, stateErr error) string {
 	return "<console-url>"
 }
 
-// storeHoldsAccount reports whether the store dataDir holds has any account: setup's one
+// firstBootReader opens the accounts of a store read-only. A variable for tests.
+var firstBootReader = coreengine.OpenAuthReader
+
+// firstBootPostgresWait bounds how long first-boot waits for a database that does not answer.
+const firstBootPostgresWait = 10 * time.Second
+
+// postgresAccountsUnread is why the accounts of a server on PostgreSQL could not be read.
+type postgresAccountsUnread struct{ err error }
+
+func (e *postgresAccountsUnread) Error() string {
+	why, _ := sensitivity.RedactCredentials(e.err.Error())
+	return why
+}
+func (e *postgresAccountsUnread) Unwrap() error { return e.err }
+
+// storeHoldsAccount reports whether the store of the server at dataDir has any account: setup's one
 // truth, the one the engine's POST /v1/setup reads (any account means setup is complete).
-// It opens the store read-only (no migration, no leadership) and changes nothing. found
-// is false when the directory holds no store at all.
-func storeHoldsAccount(ctx context.Context, dataDir string) (exists, found bool, err error) {
+// The store is the one the engine runs on: the PostgreSQL store that the service's configuration
+// or the engine's last start names, else the one in the directory. A SQLite file of an earlier
+// start beside a PostgreSQL store says nothing. It opens the store read-only (no migration, no
+// leadership) and changes nothing. found is false when there is no store to ask.
+func storeHoldsAccount(ctx context.Context, dataDir string, state consoleState) (exists, found bool, err error) {
 	c := &cobra.Command{}
 	c.SetContext(ctx)
-	cfg, _, err := offlineStoreConfig(c, dataDir, string(store.EngineSQLite), "", "")
+	engineName, dsn, ownerDSN := string(store.EngineSQLite), "", ""
+	if _, flags, ok := serverPostgresStore(dataDir); ok {
+		engineName, dsn, ownerDSN = string(store.EnginePostgres), flags["dsn"], flags["owner-dsn"]
+	} else if state.Store == string(store.EnginePostgres) {
+		engineName, dsn = state.Store, state.StoreDSN
+	}
+	onPostgres := engineName == string(store.EnginePostgres)
+	if onPostgres {
+		// The reference may name a variable of the service's own configuration.
+		if err := useServerConfiguration(c, dataDir); err != nil {
+			return false, false, &postgresAccountsUnread{err}
+		}
+		limited, cancel := context.WithTimeout(ctx, firstBootPostgresWait)
+		defer cancel()
+		ctx = limited
+	}
+	cfg, _, err := offlineStoreConfig(c, dataDir, engineName, dsn, ownerDSN)
 	if err != nil {
+		if onPostgres {
+			return false, false, &postgresAccountsUnread{err}
+		}
 		if exitcode.From(err) == exitcode.NotFound {
 			return false, false, nil
 		}
 		return false, false, err
 	}
-	reader, err := coreengine.OpenAuthReader(ctx, cfg)
+	if onPostgres && cfg.DSN == "" {
+		return false, false, &postgresAccountsUnread{errors.New("the engine was started with its address on the command line, which is not recorded")}
+	}
+	exists, err = holdsAccount(ctx, cfg)
+	if err != nil && onPostgres {
+		return false, false, &postgresAccountsUnread{err}
+	}
+	return exists, true, err
+}
+
+func holdsAccount(ctx context.Context, cfg store.Config) (exists bool, err error) {
+	reader, err := firstBootReader(ctx, cfg)
 	if err != nil {
-		return false, true, err
+		return false, err
 	}
 	defer func() { _ = reader.Close() }()
 	err = reader.AuthView(ctx, func(as store.AuthScope) error {
@@ -464,5 +521,5 @@ func storeHoldsAccount(ctx context.Context, dataDir string) (exists, found bool,
 		exists = len(users) > 0
 		return err
 	})
-	return exists, true, err
+	return exists, err
 }

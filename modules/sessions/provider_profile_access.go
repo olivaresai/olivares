@@ -681,6 +681,7 @@ var errRunPersonRequired = errors.New("sessions: a person acts on a session; thi
 var launcherOnlyRoutes = map[string]bool{
 	http.MethodPost + " /runs/{ref}/handoff": true,
 	http.MethodPost + " /runs/{ref}/move":    true,
+	http.MethodPost + " /runs/{ref}/switch":  true,
 }
 
 // notOverseenRoutes are the run routes under sessions:run:read that the read of what sessions
@@ -734,9 +735,14 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 				err = store.ErrNotFound
 			}
 			// A session's content is its launcher's: oversight reaches another person's run for
-			// what it is, and a read of its words or output answers as for a run not reached,
-			// in the very envelope the engine conceals a run with (not this module's own 404).
+			// what it is, and a read of its words or output answers as for a run not reached.
 			if err == nil && content && !readsContent(rec, mc.Principal) {
+				err = store.ErrNotFound
+			}
+			// In the very envelope the engine answers an unknown run with (not this module's own
+			// 404): another code would tell the caller that the session exists.
+			if runMissing(err) {
+				o.logRefused(w, r, method, pattern, param, err)
 				status, body, _ := api.StoreErrorBodyForRequest(r.Context(), store.ErrNotFound)
 				writeJSON(w, status, body)
 				return
@@ -758,9 +764,7 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 				err = o.m.refuseActInLostFolder(r.Context(), mc, rec, changesFolder)
 			}
 			if err != nil {
-				if method == http.MethodPost && pattern == "/runs/{ref}/interrupt" {
-					o.m.logInterruptFailure(r.Context(), w, chi.URLParam(r, param), "authorization", err)
-				}
+				o.logRefused(w, r, method, pattern, param, err)
 				writeRunErr(w, r, err)
 				return
 			}
@@ -773,6 +777,13 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 		}
 	}
 	o.RouteRegistrar.HandleEntity(method, pattern, perm, ref, h)
+}
+
+// logRefused logs an interrupt that the gate refused; the other routes log nothing here.
+func (o ownedRunRoutes) logRefused(w http.ResponseWriter, r *http.Request, method, pattern, param string, err error) {
+	if method == http.MethodPost && pattern == "/runs/{ref}/interrupt" {
+		o.m.logInterruptFailure(r.Context(), w, chi.URLParam(r, param), "authorization", err)
+	}
 }
 
 // refuseAnotherPersonsInput is the owner gate of the input ports a channel or the Business

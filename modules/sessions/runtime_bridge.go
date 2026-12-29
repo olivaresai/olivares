@@ -650,8 +650,8 @@ func stopReasonOf(launcher, actor string) string {
 }
 
 // endUnrecordedDetail is the reason of a session whose end the database did not take when it ended
-// (finalize). It is not the engine's own reason (endedByTheEngine): what ended the session may have
-// been a stop, so a person resumes it.
+// (finalize), unless the engine ended it by itself (ownStop). It is not the engine's own reason
+// (endedByTheEngine): what ended the session may have been a stop, so a person resumes it.
 const endUnrecordedDetail = "the session ended while the server could not write to its database; resume the session to continue"
 
 // ended reports whether this handle is of launch and everything after its process's end is done.
@@ -671,6 +671,7 @@ func (lr *liveRun) ended(launch model.ID) bool {
 // A process killed by an operator stop (SIGTERM → non-zero exit) is recorded as
 // STOPPED (intentional), not FAILED — the stopRequested flag distinguishes them.
 func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
+	defer m.dropRunAgentStatus(lr)
 	if m.endAbandoned(lr, waitErr) {
 		return
 	}
@@ -698,6 +699,8 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	revoked := lr.revoked
 	launchFailed := lr.launchFailed
 	launchErr, failureDetail := lr.launchErr, lr.failureDetail
+	// The engine started it again after a restart and nothing was sent to it since.
+	restartUnused := lr.restartResume && !lr.driverInputStarted && lr.claudePendingTurns == 0 && lr.claudeTurnsEnded == 0
 	lr.mu.Unlock()
 	// The process is gone, so the template's duration ceiling has nothing left to
 	// end. Released here rather than at the timer's own expiry so a session that exits
@@ -819,6 +822,9 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 		if outputWasIncomplete(lr.proc, waitErr) {
 			detail += "; output incomplete"
 		}
+		if restartUnused && state == stateFailed && ioEvidenceFailure == "" {
+			detail = joinDetail(detail, engineResumeFailedDetail)
+		}
 		if !requested && exit != 0 {
 			m.warnf("sessions: the session's tool exited on its own",
 				"run_ref", lr.runRef, "exit", exit, "reason", detail)
@@ -840,6 +846,13 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 				rec[colStoppedAt] = model.NewTimestamp(m.now()).String()
 				rec[colPID] = nil
 				rec[colRuntimeLaunchID] = nil
+				if launchFailed {
+					rec[colRunResumeApprovalRef] = nil
+					rec[colRunPendingSwitch] = nil
+				}
+				rec[colRunAgentStatusLine] = nil
+				rec[colRunAgentPhase] = nil
+				rec[colRunAgentStatusAt] = nil
 				if lr.setupProcess && worktreeSetupCleanupUnconfirmed(lr.proc, exit) {
 					rec[colRunSetupCleanupFailed] = true
 				}
@@ -851,6 +864,9 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 				"run_ref", lr.runRef, "err", redactErr(err))
 		}
 		unrecorded = err
+		if launchFailed {
+			m.forgetPendingResumeIntent(lr.tenant, lr.runRef)
+		}
 		if err == nil {
 			m.agentRunSettled(lr.tenant, settled, requested, requestedReason, revoked)
 			m.notifyScheduledRunSettled(ctx, lr.tenant, settled)
@@ -879,13 +895,15 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 		m.rt.OnRunEnded(cleanupCtx, lr.tenant, lr.runRef)
 		cancelCleanup()
 	}
-	lr.cancel()
-	close(lr.finalizedCh)
 	if m.Data != nil && runtimeSettleWarrantsWarning(unrecorded) {
 		// The database did not take the end, for example because it was away. Its row would go on
-		// saying that the session runs, and nobody could resume it.
-		m.deferSettlement(deferredSettlement{tenant: lr.tenant, runRef: lr.runRef, detail: endUnrecordedDetail, launchID: lr.launchID})
+		// saying that the session runs, and nobody could resume it. Before finalizedCh closes:
+		// whoever waits for the end (a failed start, a stop, Module.Stop) then finds the deferred
+		// settlement in place and nothing of finalize still reading the store.
+		m.deferSettlement(deferredSettlement{tenant: lr.tenant, runRef: lr.runRef, ended: lr})
 	}
+	lr.cancel()
+	close(lr.finalizedCh)
 	// The handle stays in the registry with its CLOSED ring so a late attach can
 	// replay the buffered tail. reapClosed expires that tail only after confirmed
 	// collection; an unverified wait retains custody for stop/shutdown to report.

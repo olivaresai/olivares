@@ -447,8 +447,10 @@ would then work on the same files.
 
 If `olivares status` says that this server cannot lock the data directory, the storage answers with an error, or
 the lock file belongs to another user than the server. The server's log has the reason. No session starts until
-the server can lock it. If NFS storage does not answer at all, the server waits for it: no session starts, and
-`olivares status` does not give the reason.
+the server can lock it.
+
+If it says that the storage of the data directory does not answer, make sure that the storage server is on and
+that the new leader reaches it. There is no lock to delete then.
 
 If your servers have a license and no shared identity, the server on which you activated it renews the license
 for all of them. If that server is gone for good, run `sudo olivares activate --transfer` on another one

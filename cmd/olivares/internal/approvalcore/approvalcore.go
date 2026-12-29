@@ -736,6 +736,11 @@ func isChangeSystemOutage(err error) bool {
 // the exact plan hash. The returned boundHash is the plan hash this approval is bound
 // to (equal to planHash by construction on every reuse/create path).
 func (b *Bridge) ensureApproval(ctx context.Context, cred ServiceCred, action, subjectKind, subjectRef, planHash, reason, requestedBy string, mode Reuse, change Change) (ref, status, boundHash string, err error) {
+	// What a person asks for outside a session is theirs, whichever module asks: their approval
+	// policies govern it, and an approval opened for another person does not answer it.
+	if caller, ok := api.RequestPrincipal(ctx); ok && change.SessionRef == "" && governance.RequestPerson(ctx) == "" {
+		ctx = governance.WithRequestPerson(ctx, caller.Person())
+	}
 	encoded := EncodeSubjectRef(subjectRef, planHash)
 	key := idemKey(cred.Tenant, action, subjectKind, encoded)
 	unlock := b.locks.lock(key)
@@ -936,9 +941,11 @@ func (b *Bridge) createApproval(ctx context.Context, cred ServiceCred, action, s
 	// A service token cannot attest to a session, to the person who makes the request, or to the
 	// one behind it (governance.WithRequestPerson): separation of duty and their policies would
 	// not know them. Those proposals use the engine port. So does a classified change: the class
-	// is the engine's finding, never what a token sends.
+	// is the engine's finding, never what a token sends. While that port is not bound they are
+	// refused: the token would open an approval that anyone, its requester too, may grant.
 	caller, _ := api.RequestPrincipal(ctx)
-	if (b.localDefault || change.SessionRef != "" || change.Class != "" || governance.RequestPerson(ctx) != "" || !caller.UserID.IsZero()) && b.LocalProposer != nil {
+	engine := change.SessionRef != "" || change.Class != "" || governance.RequestPerson(ctx) != "" || !caller.Person().IsZero()
+	if (b.localDefault || engine) && b.LocalProposer != nil {
 		said := asker
 		// The engine records these itself: the session that asks, with who launched it, the
 		// person whose own request opened the approval and the one it verified behind it.
@@ -949,8 +956,8 @@ func (b *Bridge) createApproval(ctx context.Context, cred ServiceCred, action, s
 		out, err := b.LocalProposer.Request(ctx, cred.Tenant, auth.Principal{SessionIdentity: change.SessionRef}, governance.ApprovalRequest{SessionRef: change.SessionRef, Action: action, SubjectKind: subjectKind, SubjectRef: encodedSubjectRef, Reason: approvalWords(words, said), Review: review, ExpiresInSeconds: cred.ExpiresIn, EscalateInSeconds: cred.EscalateIn, LaunchedBy: change.LaunchedBy, ChangeClass: change.Class, ChangePaths: change.Paths})
 		return out.ID, out.Status, err
 	}
-	if change.Class != "" {
-		return "", "", errBridgeUnavailable // the request would be opened with no class
+	if engine {
+		return "", "", errBridgeUnavailable
 	}
 	body := map[string]any{
 		"session_ref":  change.SessionRef,

@@ -71,6 +71,7 @@ var sessionReadExceptions = map[string]string{
 	"/usage/secrets":            "the caller's own uses of the secrets the store opened for them, an administrator's included; pinned in runtime_usage_read_test.go (TestSecretUsageListsOnlyTheCallersOwnUses)",
 	"/usage/limits":             "each person's spend limits: their own for anyone, another person's only for an administrator; pinned in usage_limits_test.go (TestPersonLimits_OwnForEveryoneOthersForTheAdministratorAndTheirSpendAtBusiness)",
 	"/push/key":                 "the server's public Web Push key",
+	"/quick-commands":           "the prompts the caller saved for themselves; no session is read; pinned in quick_commands_test.go (TestAPersonKeepsTheirOwnCommands)",
 	"/email":                    "the caller's own account address for session mail; no session is read",
 	"/conversation-candidates":  "conversations stored in the tool accounts the caller may use; one a session of this server had is offered to that session's launcher only (TestColleagueCannotImportAnotherPersonsConversation)",
 	"/cockpit":                  "the caller's own sessions in work only, an administrator's included; the own-sessions rule is pinned in runs_in_work_test.go (TestTheCockpitListsOnlyThePersonsOwnSessionsInWork)",
@@ -213,7 +214,10 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 		"/runs/{ref}/activity/agents/{agent}/lines": "/runs/" + anaRun + "/activity/agents/a1/lines",
 	}
 	// Asked below as lists or streams.
-	asked := map[string]bool{"/runs": true, "/live": true, "/stream": true, "/runs/{ref}/attach": true}
+	asked := map[string]bool{
+		"/runs": true, "/live": true, "/stream": true, "/runs/{ref}/attach": true,
+		"/runs/{ref}/activity/agents/{agent}/stream": true,
+	}
 	for route := range points {
 		asked[route] = true
 	}
@@ -258,7 +262,7 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 				t.Errorf("%s: Luis GET %s (%s) on Ana's session = %d, want 404", who, route, path, code)
 			}
 		}
-		for _, path := range []string{"/runs/" + anaRun + "/attach", "/stream?run_ref=" + anaRun} {
+		for _, path := range []string{"/runs/" + anaRun + "/attach", "/runs/" + anaRun + "/activity/agents/a1/stream", "/stream?run_ref=" + anaRun} {
 			if code := status(path, luis); code != http.StatusNotFound {
 				t.Errorf("%s: Luis GET %s = %d, want 404", who, path, code)
 			}
@@ -294,7 +298,7 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 			t.Errorf("Ana GET %s (%s) on her own session = 404: the route does not reach her session", route, path)
 		}
 	}
-	for _, path := range []string{"/runs/" + anaRun + "/attach", "/stream?run_ref=" + anaRun} {
+	for _, path := range []string{"/runs/" + anaRun + "/attach", "/runs/" + anaRun + "/activity/agents/a1/stream", "/stream?run_ref=" + anaRun} {
 		if code := status(path, ana); code == http.StatusNotFound {
 			t.Errorf("Ana GET %s = 404", path)
 		}

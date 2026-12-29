@@ -21,11 +21,11 @@ El contenedor envuelve el **mismo binario único** que cualquier otra instalaci�
 difiere el empaquetado. Los comandos de abajo son los propios puntos de entrada
 documentados del stack (`deploy/compose/*.yml`), y el flujo de primer arranque que conducen
 es el mismo que se verifica de extremo a extremo contra el binario en el
-[tutorial de nodo único](/tutorials/getting-started/single-node/).
+[tutorial de nodo único](/es/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.6">
-Verifica las imágenes de contenedor y los digests publicados de Olivares AI `1.0.6` antes de desplegarlos en producción.
+<Aside type="note" title="Olivares AI 1.0.7">
+Verifica las imágenes de contenedor y los digests publicados de Olivares AI `1.0.7` antes de desplegarlos en producción.
 </Aside>
 {/* /release */}
 
@@ -67,7 +67,7 @@ Verifica las imágenes de contenedor y los digests publicados de Olivares AI `1.
    ```
 
 3. Crea el primer administrador, inicia sesión, y crea tu organización —
-   exactamente como en el [tutorial de nodo único](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)
+   exactamente como en el [tutorial de nodo único](/es/tutorials/getting-started/single-node/#3-reclama-el-token-de-configuración-de-un-solo-uso)
    (la API es la misma; el certificado TLS es autofirmado en el primer arranque, así que
    `curl -k` para el bootstrap):
 
@@ -129,7 +129,7 @@ motor dentro del contenedor.
 ## 2. Cablea fuentes
 
 Las fuentes se declaran en un único fichero de operador nombrado por `OLIVARES_SOURCES_CONFIG`
-([conectar una fuente](/how-to/connect-a-source/)). Para el contenedor, monta el
+([conectar una fuente](/es/how-to/connect-a-source/)). Para el contenedor, monta el
 fichero y establece la variable con un pequeño override:
 
 ```yaml
@@ -181,7 +181,7 @@ Envuelve ese comando en el cron del host para un RPO programado, y **espeja el
 volumen `olivares-backups` offsite** — una copia de seguridad en el mismo host no es
 recuperación ante desastres, y la passphrase debe viajar por separado de los bundles (3-2-1).
 El procedimiento completo, incluyendo el simulacro de restauración (`olivares dr verify`),
-está en [copia de seguridad y restauración](/how-to/backup-and-restore/).
+está en [copia de seguridad y restauración](/es/how-to/backup-and-restore/).
 
 ## 4. Opcional: el override multi-tenant con Postgres
 
@@ -212,7 +212,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 El override conecta con `sslmode=disable` dentro de la red de compose —
 correcto para evaluación, **no** para producción. Un despliegue de Postgres de producción
 usa TLS con `sslmode=verify-full` y un secreto DSN — esa es la
-[vía de Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
+[vía de Kubernetes/Helm](/es/tutorials/getting-started/kubernetes/).
 </Aside>
 
 ## 5. Olivares AI Engineer u Olivares AI Business
@@ -226,7 +226,7 @@ docker exec -it olivares olivares activate
 ```
 
 El contenedor ejecuta después el build con licencia de la misma versión y lo conserva tras un reinicio,
-tras recrearlo y tras una imagen nueva. [Instalar una licencia](/how-to/install-a-license/#docker-and-compose) explica los detalles, la forma sin
+tras recrearlo y tras una imagen nueva. [Instalar una licencia](/es/how-to/install-a-license/#docker-y-compose) explica los detalles, la forma sin
 preguntas y qué significa cada rechazo.
 
 ## Salud
@@ -239,8 +239,8 @@ curl -ks https://localhost:8443/metrics | grep olivares_store_up
 
 ## Próximos pasos
 
-- **Cablea señales reales:** las [guías de conectores](/how-to/connectors/pgaudit/).
-- **Programa y ensaya copias de seguridad:** [copia de seguridad y restauración](/how-to/backup-and-restore/).
-- **Monitorízalo:** [métricas de Prometheus, SLOs y alertas](/how-to/monitor-with-prometheus/).
-- **¿Pasando a multi-nodo?** [Kubernetes con Helm](/tutorials/getting-started/kubernetes/),
+- **Cablea señales reales:** las [guías de conectores](/es/how-to/connectors/pgaudit/).
+- **Programa y ensaya copias de seguridad:** [copia de seguridad y restauración](/es/how-to/backup-and-restore/).
+- **Monitorízalo:** [métricas de Prometheus, SLOs y alertas](/es/how-to/monitor-with-prometheus/).
+- **¿Pasando a multi-nodo?** [Kubernetes con Helm](/es/tutorials/getting-started/kubernetes/),
   incluyendo HA y el DaemonSet de colectores.

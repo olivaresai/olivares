@@ -84,7 +84,7 @@ func governanceAuthorizationResponses(method, pattern string) (map[string]any, b
 	case http.MethodGet + " /pdp/versions":
 		ok("A page of the policy revisions", governancePage(oas.SchemaFor[revisionDTO]()))
 	case http.MethodGet + " /pdp/versions/{revision}":
-		ok("The policy revision", oas.SchemaFor[revisionDTO]())
+		ok("The policy revision", oas.SchemaFor[pdpRevision]())
 	case http.MethodGet + " /pdp/active":
 		ok("The enforced policy: its authored, managed and adopted surfaces", oas.SchemaFor[pdpActivePolicy]())
 	case http.MethodDelete + " /pdp/active", http.MethodPost + " /pdp/publish":

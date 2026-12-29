@@ -71,7 +71,19 @@ func redactCredentialsOnce(s string, counts map[string]int) string {
 		}
 	}
 	out = redactWide(out, ruleURLUserinfo, "@", counts, every)
+	out = redactBasicAuth(out, counts)
 	return redactWide(out, ruleKeyValue, "", counts, every)
+}
+
+const ruleBasicAuth = "basic-auth"
+
+// redactBasicAuth removes the credentials that follow Basic in an Authorization header. Before
+// key=value, which would take the word Basic for the secret and leave the credential.
+func redactBasicAuth(s string, counts map[string]int) string {
+	if n := len(basicAuthRe.FindAllStringIndex(s, -1)); n > 0 {
+		counts[ruleBasicAuth] += n
+	}
+	return basicAuthRe.ReplaceAllString(s, "${1}"+redactionMarker(ruleBasicAuth))
 }
 
 // redactWrittenOnce is redactCredentialsOnce with the judgment of ClassifyWritten.
@@ -140,7 +152,7 @@ func ContainsSecretOrPII(s string) bool {
 	// RedactText implies this function returns true. The support-bundle writer uses
 	// that fixed-point guarantee as its fail-closed final guard.
 	candidate := strings.ReplaceAll(s, "[REDACTED]", "[redacted]")
-	if !MatchesSecretOrPII(candidate) {
+	if !MatchesSecretOrPII(candidate) && !basicAuthRe.MatchString(candidate) {
 		return false
 	}
 	return ScrubExcerpt(candidate) != candidate

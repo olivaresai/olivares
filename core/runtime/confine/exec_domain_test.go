@@ -42,12 +42,15 @@ func TestExecContext_TheEngineNamesItsOwnDomainForSystemdRun(t *testing.T) {
 	}
 }
 
-// A person's terminal shell names its own domain for the helper's exec of it; the helper names no other.
-func TestPolicy_TheHelperNamesOnlyTheTerminalDomain(t *testing.T) {
-	if err := (Policy{ExecDomain: TerminalDomain}).validate(); err != nil {
-		t.Fatalf("the terminal domain is refused: %v", err)
+// A person's terminal shell and a model server the engine runs each name a domain of their own for the helper's exec of
+// them; the helper names no other.
+func TestPolicy_TheHelperNamesOnlyTheTerminalAndModelServerDomains(t *testing.T) {
+	for _, domain := range []string{TerminalDomain, ModelServerDomain} {
+		if err := (Policy{ExecDomain: domain}).validate(); err != nil {
+			t.Fatalf("the domain %s is refused: %v", domain, err)
+		}
 	}
-	for _, domain := range []string{"olivares_t", "olivares_tool_t", "olivares_cmd_t", GitPublishDomain, "unconfined_t", "olivares_terminal_t:s0"} {
+	for _, domain := range []string{"olivares_t", "olivares_tool_t", "olivares_cmd_t", GitPublishDomain, "unconfined_t", "olivares_terminal_t:s0", "olivares_engine_cmd_t"} {
 		if err := (Policy{ExecDomain: domain}).validate(); err == nil {
 			t.Errorf("the helper may name %q for its exec", domain)
 		}

@@ -121,31 +121,31 @@ describe('the first screen before any session', () => {
     expect(await screen.findByText(INSTALL_SENTENCE)).toHaveClass('text-body-l')
   })
 
-  // The empty state's one action is a pill (CONCEPT 5, the state page's `btn pill`).
-  it('makes Start, its one primary, a pill once a tool is ready', async () => {
+  // The page's one next step is filled, in the shape every other button has.
+  it('makes Start its one primary once a tool is ready', async () => {
     vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
       readinessOf({ claude: 'own_login' }),
     )
     renderWithProviders(<WorkStart />)
     const start = await screen.findByRole('button', { name: 'Start session' })
-    expect(start).toHaveClass('rounded-full')
+    expect(start).toHaveClass('bg-accent', 'rounded-ctl')
   })
 
-  it('makes Install on the card, the one primary before a tool is installed, a pill', async () => {
+  it('makes Install on the card the one primary before a tool is installed', async () => {
     renderWithProviders(<WorkStart />)
     const card = await screen.findByTestId('tool-claude')
     expect(
       await within(card).findByRole('button', { name: 'Install' }),
-    ).toHaveClass('rounded-full')
+    ).toHaveClass('bg-accent', 'rounded-ctl')
   })
 
-  it('makes Sign in on the card, the one primary once the tool is installed, a pill', async () => {
+  it('makes Sign in on the card the one primary once the tool is installed', async () => {
     installed.claude = true
     renderWithProviders(<WorkStart />)
     const card = await screen.findByTestId('tool-claude')
     expect(
       await within(card).findByRole('button', { name: 'Sign in with Claude' }),
-    ).toHaveClass('rounded-full')
+    ).toHaveClass('bg-accent', 'rounded-ctl')
   })
 
   // The empty first screen asks one question, and its sentence names the two answers
@@ -543,15 +543,5 @@ describe('the New session dialog with no tool ready', () => {
     expect(
       await screen.findAllByRole('button', { name: 'Install' }),
     ).not.toHaveLength(0)
-  })
-
-  // The pill is the empty state's: a dialog's Start and its cards keep the button's shape.
-  it('keeps the button shape: no pill in the dialog', async () => {
-    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
-      readinessOf({ claude: 'own_login' }),
-    )
-    renderWithProviders(<NewSessionDialog open onOpenChange={() => {}} />)
-    const start = await screen.findByRole('button', { name: 'Start session' })
-    expect(start).not.toHaveClass('rounded-full')
   })
 })

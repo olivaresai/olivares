@@ -5,16 +5,22 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
@@ -1038,5 +1044,363 @@ func TestRecordACPFileWriteAuditFailsClosedWithoutData(t *testing.T) {
 				t.Fatalf("recordACPFileWriteAudit(%s) = nil, want fail-closed error", tc.name)
 			}
 		})
+	}
+}
+
+type enospcReader struct {
+	data  []byte
+	off   int
+	limit int
+}
+
+func (r *enospcReader) Read(p []byte) (int, error) {
+	if r.off >= r.limit {
+		return 0, syscall.ENOSPC
+	}
+	n := min(len(p), r.limit-r.off, len(r.data)-r.off)
+	copy(p, r.data[r.off:r.off+n])
+	r.off += n
+	if r.off >= r.limit {
+		return n, syscall.ENOSPC
+	}
+	return n, nil
+}
+
+type enospcContentFile struct {
+	*os.File
+	limit  int
+	failed bool
+}
+
+func (f *enospcContentFile) WriteAt(p []byte, off int64) (int, error) {
+	if !f.failed && len(p) > f.limit {
+		f.failed = true
+		n, err := f.File.WriteAt(p[:f.limit], off)
+		if err != nil {
+			return n, err
+		}
+		return n, syscall.ENOSPC
+	}
+	return f.File.WriteAt(p, off)
+}
+
+func assertNoTempFilesInDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s): %v", dir, err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".olivares-") || strings.HasSuffix(e.Name(), ".tmp") {
+			t.Fatalf("leftover temporary file in %s: %s", dir, e.Name())
+		}
+	}
+}
+
+// TestFileScopeMidWriteFailureKeepsExistingFileAndLeavesNoTempFile verifies that when
+// a replacement write fails mid-stream (e.g. ENOSPC on a full disk), the existing file
+// keeps every original byte and its inode, no .olivares-*.tmp file remains, and newly
+// created parent directories are rolled back on a failed new-file write.
+func TestFileScopeMidWriteFailureKeepsExistingFileAndLeavesNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "existing.txt")
+	original := strings.Repeat("original-20kb-line!\n", 1025) // 20,500 bytes
+	replacement := strings.Repeat("larger-replacement-64kb!\n", 2700)
+	writeFile(t, target, original)
+	beforeInfo, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var audited []ACPFileWriteAudit
+	var mu sync.Mutex
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		scope.stageReader = func(data []byte) io.Reader {
+			return &enospcReader{data: data, limit: 8192}
+		}
+		cfg.files = scope
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			return ProviderApprovalDecision{Allow: true, Granted: req.Requested}, nil
+		}
+		cfg.OnFileWrite = func(_ context.Context, ev ACPFileWriteAudit) error {
+			mu.Lock()
+			audited = append(audited, ev)
+			mu.Unlock()
+			return nil
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	liveTurn(t, peer)
+	peer.requestFromServer("w-enospc", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": target, "content": replacement,
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-enospc")); code != acpErrInternal {
+		t.Fatalf("code = %d, want %d", code, acpErrInternal)
+	}
+	if got := mustRead(t, target); got != original {
+		t.Fatalf("existing file was corrupted or truncated: len=%d, want %d", len(got), len(original))
+	}
+	afterInfo, err := os.Lstat(target)
+	if err != nil || !os.SameFile(beforeInfo, afterInfo) {
+		t.Fatalf("existing file inode changed after failed write (err=%v)", err)
+	}
+	assertNoTempFilesInDir(t, dir)
+
+	mu.Lock()
+	hasFailedAudit := slices.ContainsFunc(audited, func(a ACPFileWriteAudit) bool {
+		return a.Outcome == "failed" && strings.Contains(a.Reason, syscall.ENOSPC.Error())
+	})
+	mu.Unlock()
+	if !hasFailedAudit {
+		t.Fatalf("expected failed audit naming ENOSPC, got %+v", audited)
+	}
+
+	// Failed creation of a new file under missing subdirectories leaves neither temp file nor created folders.
+	newScope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+	newScope.stageReader = func(data []byte) io.Reader {
+		return &enospcReader{data: data, limit: 128}
+	}
+	if err := newScope.writeFile(filepath.Join(dir, "fresh", "nested", "new.txt"), replacement, nil); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("failed new write err = %v, want ENOSPC", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "fresh")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created directory fresh was not rolled back: %v", err)
+	}
+	assertNoTempFilesInDir(t, dir)
+}
+
+// TestFileScopeAtomicWritePreservesModeOwnerXattrsAndSELinuxLabel verifies that atomic
+// temp-file + rename replacement preserves file mode, uid/gid, extended attributes and
+// SELinux security context while leaving other hard links to the previous inode untouched.
+func TestFileScopeAtomicWritePreservesModeOwnerXattrsAndSELinuxLabel(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "script.sh")
+	hardLink := filepath.Join(dir, "script.prev")
+	writeFile(t, target, "#!/bin/sh\necho old\n")
+	if err := os.Chmod(target, 0o751); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(target, hardLink); err != nil {
+		t.Fatal(err)
+	}
+
+	userAttrSupported := unix.Setxattr(target, "user.olivares_test", []byte("kept-attr"), 0) == nil
+	selinuxBuf := make([]byte, 256)
+	selinuxLen, selinuxErr := unix.Getxattr(target, "security.selinux", selinuxBuf)
+
+	var beforeSt unix.Stat_t
+	if err := unix.Lstat(target, &beforeSt); err != nil {
+		t.Fatal(err)
+	}
+
+	scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+	if err := scope.writeFile(target, "#!/bin/sh\necho new-atomic\n", nil); err != nil {
+		t.Fatalf("writeFile: %v", err)
+	}
+
+	if got := mustRead(t, target); got != "#!/bin/sh\necho new-atomic\n" {
+		t.Fatalf("target content = %q", got)
+	}
+	if got := mustRead(t, hardLink); got != "#!/bin/sh\necho old\n" {
+		t.Fatalf("hard link content changed (not replaced via rename): %q", got)
+	}
+
+	var afterSt unix.Stat_t
+	if err := unix.Lstat(target, &afterSt); err != nil {
+		t.Fatal(err)
+	}
+	if afterSt.Ino == beforeSt.Ino {
+		t.Fatalf("atomic replacement reused old inode %d instead of renaming staged temp file", afterSt.Ino)
+	}
+	if gotPerm := os.FileMode(afterSt.Mode & 0o777); gotPerm != 0o751 {
+		t.Fatalf("mode = %04o, want 0751", gotPerm)
+	}
+	if afterSt.Uid != beforeSt.Uid || afterSt.Gid != beforeSt.Gid {
+		t.Fatalf("owner/group = %d:%d, want %d:%d", afterSt.Uid, afterSt.Gid, beforeSt.Uid, beforeSt.Gid)
+	}
+	if userAttrSupported {
+		buf := make([]byte, 64)
+		n, err := unix.Getxattr(target, "user.olivares_test", buf)
+		if err != nil || string(buf[:n]) != "kept-attr" {
+			t.Fatalf("user.olivares_test = %q (%v), want kept-attr", buf[:max(n, 0)], err)
+		}
+	}
+	if selinuxErr == nil && selinuxLen > 0 {
+		afterLabel := make([]byte, 256)
+		n, err := unix.Getxattr(target, "security.selinux", afterLabel)
+		if err != nil || !bytes.Equal(afterLabel[:n], selinuxBuf[:selinuxLen]) {
+			t.Fatalf("security.selinux = %q (%v), want %q", afterLabel[:max(n, 0)], err, selinuxBuf[:selinuxLen])
+		}
+	}
+	assertNoTempFilesInDir(t, dir)
+}
+
+// TestFileScopeNonRenamableFolderRestoresOldContentOnFailedWrite verifies that when
+// rename is disallowed (write-without-delete workspace or non-writable parent folder),
+// a mid-write ENOSPC failure restores the original content and byte length intact.
+func TestFileScopeNonRenamableFolderRestoresOldContentOnFailedWrite(t *testing.T) {
+	original := "kept-before-full-disk-in-place-overwrite\n"
+	larger := strings.Repeat("new-content-exceeding-free-blocks\n", 128)
+
+	t.Run("write-without-delete workspace", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "kept.txt")
+		writeFile(t, target, original)
+
+		ws := &resolvedWorkspace{mountMode: mountNoDelete}
+		scope := newFileScope(dir, false, PresetAsk, ws, nil, confine.Mounts{})
+		scope.inPlaceFile = func(f *os.File) contentFile {
+			return &enospcContentFile{File: f, limit: 16}
+		}
+		if err := scope.writeFile(target, larger, nil); !errors.Is(err, syscall.ENOSPC) {
+			t.Fatalf("err = %v, want ENOSPC", err)
+		}
+		if got := mustRead(t, target); got != original {
+			t.Fatalf("restored content = %q (len %d), want %q (len %d)", got, len(got), original, len(original))
+		}
+		assertNoTempFilesInDir(t, dir)
+	})
+
+	t.Run("read-only parent directory with writable file", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses 0555 directory write permission")
+		}
+		dir := t.TempDir()
+		lockedDir := filepath.Join(dir, "locked")
+		target := filepath.Join(lockedDir, "editable.txt")
+		writeFile(t, target, original)
+		if err := os.Chmod(lockedDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lockedDir, 0o755) })
+
+		scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		scope.inPlaceFile = func(f *os.File) contentFile {
+			return &enospcContentFile{File: f, limit: 12}
+		}
+		if err := scope.writeFile(target, larger, nil); !errors.Is(err, syscall.ENOSPC) {
+			t.Fatalf("err = %v, want ENOSPC", err)
+		}
+		if got := mustRead(t, target); got != original {
+			t.Fatalf("restored content in 0555 dir = %q, want %q", got, original)
+		}
+	})
+}
+
+// TestFileScopeLegalHoldRefusesOverwriteBeforeTouchingFile verifies that an active
+// legal hold refuses overwriting an existing file before any temp file or byte touches
+// it, while still permitting creation of a brand-new file in the same folder.
+func TestFileScopeLegalHoldRefusesOverwriteBeforeTouchingFile(t *testing.T) {
+	dir := t.TempDir()
+	held := filepath.Join(dir, "held.txt")
+	writeFile(t, held, "preserved-under-hold")
+	beforeInfo, err := os.Lstat(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeScope := func() *fileScope {
+		s := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		s.guardOverwrite = func(context.Context, *namedEntry, func(context.Context) error) error {
+			return &codedRunErr{
+				runErr: &runErr{
+					status: http.StatusLocked,
+					msg:    "this session is under a legal hold; existing files cannot be overwritten until the hold is released",
+				},
+				code: "legal_hold",
+			}
+		}
+		return s
+	}
+
+	scope := makeScope()
+	if err := scope.writeFile(held, "clobbered", nil); !isLegalHoldErr(err) {
+		t.Fatalf("overwrite under hold = %v, want legal_hold error", err)
+	}
+	if got := mustRead(t, held); got != "preserved-under-hold" {
+		t.Fatalf("held.txt = %q, want preserved-under-hold", got)
+	}
+	afterInfo, err := os.Lstat(held)
+	if err != nil || !os.SameFile(beforeInfo, afterInfo) {
+		t.Fatalf("held.txt inode changed under legal hold (err=%v)", err)
+	}
+	if err := scope.writeFile(filepath.Join(dir, "new-under-hold.txt"), "allowed-new", nil); err != nil {
+		t.Fatalf("creating new file under hold = %v, want nil", err)
+	}
+	assertNoTempFilesInDir(t, dir)
+
+	// Also verify the ACP fs/write_text_file RPC surfaces the legal-hold refusal cleanly.
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		cfg.files = makeScope()
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			return ProviderApprovalDecision{Allow: true, Granted: req.Requested}, nil
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	liveTurn(t, peer)
+	peer.requestFromServer("w-hold", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": held, "content": "clobbered",
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-hold")); code != acpErrInvalidParams {
+		t.Fatalf("RPC legal-hold code = %d, want %d", code, acpErrInvalidParams)
+	}
+	if got := mustRead(t, held); got != "preserved-under-hold" {
+		t.Fatalf("held.txt after RPC = %q", got)
+	}
+}
+
+// TestFileScopeSyncsOnlyWrittenParentDirsAndPropagatesSyncError verifies that directory
+// fsync runs only on the file's directory and each newly created directory's immediate
+// parent (not untouched higher ancestors), and propagates directory Sync errors.
+func TestFileScopeSyncsOnlyWrittenParentDirsAndPropagatesSyncError(t *testing.T) {
+	dir := t.TempDir()
+	already := filepath.Join(dir, "existing", "already")
+	if err := os.MkdirAll(already, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var syncedInodes []uint64
+	scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+	scope.syncDir = func(d *os.File) error {
+		var st unix.Stat_t
+		if err := unix.Fstat(int(d.Fd()), &st); err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+			t.Errorf("syncDir called on non-directory mode %#o", st.Mode)
+		}
+		syncedInodes = append(syncedInodes, st.Ino)
+		return nil
+	}
+
+	target := filepath.Join(already, "fresh1", "fresh2", "note.txt")
+	if err := scope.writeFile(target, "durable-notes", nil); err != nil {
+		t.Fatalf("writeFile: %v", err)
+	}
+
+	inoOf := func(p string) uint64 {
+		var st unix.Stat_t
+		if err := unix.Lstat(p, &st); err != nil {
+			t.Fatalf("Lstat(%s): %v", p, err)
+		}
+		return st.Ino
+	}
+	wantInodes := []uint64{
+		inoOf(filepath.Join(already, "fresh1", "fresh2")),
+		inoOf(filepath.Join(already, "fresh1")),
+		inoOf(already),
+	}
+	if !slices.Equal(syncedInodes, wantInodes) {
+		t.Fatalf("synced directory inodes = %v, want %v (untouched ancestors must not be synced)", syncedInodes, wantInodes)
+	}
+
+	scope.syncDir = func(*os.File) error { return syscall.EIO }
+	if err := scope.writeFile(filepath.Join(already, "fail-sync.txt"), "x", nil); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("directory Sync failure err = %v, want EIO", err)
 	}
 }

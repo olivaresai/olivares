@@ -124,6 +124,7 @@ func restartHTTPModule(t *testing.T, prev *harness, tenant model.TenantID, opts 
 	}
 	authorizer := auth.NewAuthorizer(nil)
 	WithWorkAuthorizer(authorizer)(m)
+	m.CommunicationAuthority = NewCommunicationRequestAuthority(issuer, authorizer) // as boot.go binds it
 	srv, err := api.New(api.Options{
 		Store:         prev.st,
 		Authenticator: issuer,

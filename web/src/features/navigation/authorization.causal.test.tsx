@@ -436,7 +436,8 @@ describe('the door into Sessions', () => {
     useModulesStore.setState({ off: new Set() })
   })
 
-  it('hides Channel administration and Cockpit from a Business member even with no workspace selected', () => {
+  // The engine's own member role (core/auth/permission.go memberModulePerms).
+  const asAMember = () => {
     auth.activeRole = 'member'
     auth.perms = new Set([
       'sessions:workspace:read',
@@ -453,12 +454,44 @@ describe('the door into Sessions', () => {
       activeWorkspace: null,
       activeWorkspaceName: null,
     })
+  }
+
+  it('hides Channel administration from a Business member even with no workspace selected', () => {
+    asAMember()
     const { listed } = projections()
     if (isRegistered(ADMIN_VIEW)) {
       expect(listed(view(ADMIN_VIEW))).toBe(false)
     }
-    if (isRegistered('sessionsInWork')) {
-      expect(listed(view('sessionsInWork'))).toBe(false)
+  })
+
+  // Its read answers the caller's own sessions and nobody else's, whatever their role
+  // (modules/sessions runs_in_work.go), so it is a member's page as much as Sessions is.
+  it('offers a member the Cockpit wherever it is listed, and opens it at its address', () => {
+    if (!isRegistered('sessionsInWork')) return
+    asAMember()
+    const { listed, navigable } = projections()
+    const cockpit = view('sessionsInWork')
+    expect(navigable(cockpit)).toBe(true)
+    expect(listed(cockpit)).toBe(true)
+    const index = buildNavSearchIndex(i18n.getFixedT(null, 'nav') as never)
+    expect(authorizedEntries(index, listed).map((e) => e.id)).toContain(
+      'sessionsInWork',
+    )
+    expect(routeAccess(cockpit).kind).toBe('permitted')
+    // The organization's own page asks for a permission of its own, which a member lacks.
+    const organization = FEATURE_VIEWS.find((v) => v.id === 'sessionCockpit')
+    if (organization) {
+      expect(listed(organization)).toBe(false)
+      expect(routeAccess(organization).kind).toBe('forbidden')
     }
+  })
+
+  it('keeps the Cockpit from a person who may not read sessions', () => {
+    if (!isRegistered('sessionsInWork')) return
+    asAMember()
+    auth.perms.delete('sessions:run:read')
+    const { listed } = projections()
+    expect(listed(view('sessionsInWork'))).toBe(false)
+    expect(routeAccess(view('sessionsInWork')).kind).toBe('forbidden')
   })
 })

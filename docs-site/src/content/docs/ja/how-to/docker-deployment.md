@@ -29,7 +29,7 @@ Olivares AI のコンテナーイメージと署名・チェックサム証明�
 :::
 
 すべてのデプロイ選択肢とそのデフォルトを俯瞰する判断ページについては、
-[Olivares AI をセルフホストする](/how-to/self-hosting/) を参照してください。
+[Olivares AI をセルフホストする](/ja/how-to/self-hosting/) を参照してください。
 切り離されたサイトについては
 [エアギャップ環境にインストールする](/how-to/air-gap-install/) を、
 スケールアウトについては下記の Kubernetes/Helm 経路を参照してください。
@@ -40,16 +40,17 @@ Olivares AI のコンテナーイメージと署名・チェックサム証明�
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 同じ内容は `ghcr.io/olivaresai/olivares` にも公開されています ── ダイジェストで同一であり、
 バックアップ兼ビルドレジストリとして使われます。Docker Hub は**匿名**プルにレート制限を課しますが、
 ghcr.io は公開イメージの匿名プルにレート制限を課しません。CI ノードや大規模なフリートが上限に達した
 場合は `docker login` するか、ghcr.io の座標に切り替えてください。タグには **先頭に `v` が付きません**:
-`:<version>` はリリースを固定し、`:latest` は浮動、`:<version>-fips` / `:<version>-stig` は
-堅牢化されたバリアントです。ベースと `:latest` タグはマルチアーキ
-（`linux/amd64`、`linux/arm64`）で、`fips`/`stig` は `amd64` 専用です。
+`:<version>` はリリースを固定し、`:latest` は両公開レジストリ上で浮動します
+（`linux/amd64`、`linux/arm64`）。堅牢化された FIPS 140-3 および STIG コンテナイメージは、
+公開レジストリタグではなく `licenses.olivares.ai` から署名済み `docker load` アーカイブ
+（`linux/amd64` 専用）として配布されます。
 
 Olivares AI は自分のホスト上で動くので、実行前に検証してください。署名は **キーレス**
 （Sigstore）で、プロジェクトの GitHub Actions アイデンティティに対して行われ、どちらの
@@ -59,7 +60,9 @@ Docker Hub にコピーされるため、ダイジェストは同じです:
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -71,7 +74,7 @@ cosign verify-attestation "$REF" --type spdxjson \
 ```
 
 完全なチェーン ── チェックサム署名、SBOM、OpenVEX、SLSA provenance ── は
-[ダウンロードしたものを検証する](/how-to/verify-a-release/) にあります。検証したら、
+[ダウンロードしたものを検証する](/ja/how-to/verify-a-release/) にあります。検証したら、
 可変タグではなく、検証した **ダイジェスト** でデプロイしてください
 （[§8](#8-本番ではダイジェストで固定する) を参照）。
 
@@ -85,10 +88,11 @@ cosign verify-attestation "$REF" --type spdxjson \
 非 root、読み取り専用、すべての capability を削除して実行してください:
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -286,7 +290,7 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 ```
 
 完全な RPO/RTO、鍵の保管、DR ドリルの手順はリポジトリの DR ランブックにあります。
-より上位のウォークスルーは [バックアップと復元](/how-to/backup-and-restore/) です。
+より上位のウォークスルーは [バックアップと復元](/ja/how-to/backup-and-restore/) です。
 
 ## 5. 運用上の注記
 
@@ -303,7 +307,7 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 ```
 
 `/readyz` の到達可能性が可用性シグナルです ── 外部監視に組み込んでください
-（[Prometheus で監視する](/how-to/monitor-with-prometheus/) を参照）。
+（[Prometheus で監視する](/ja/how-to/monitor-with-prometheus/) を参照）。
 
 **セットアップトークンはログに一度だけ現れる**（自分で決めた場合を除きます。
 [§2](#セットアップトークンを自分で決める) を参照）。初回起動時、コンテナ出力に使い切りの
@@ -316,6 +320,22 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 アイデンティティを失い、監査の連続性が壊れるため、ボリュームを保護しバックアップしてください ──
 ライブストアの場当たり的なコピーではなく、[§4](#4-ディザスタリカバリ用バックアップ) の DR プロファイルを
 使ってください。
+
+### コンソールをポート 443 で提供する
+
+コンソールはコンテナ内で 8443 をリッスンします。人がアクセスするポートを決めるのはホスト側のマッピングです。
+443 をそこに公開し、アドレスをポートなしで宣言すると、起動時のバナー、証明書、パスキーの relying party 名が
+443 になります。
+
+- `docker run`: `-p 443:8443` を追加し（または `-p 8443:8443` をこれに置き換え）、`-e OLIVARES_PUBLIC_URL=https://olivares.example.com` を付けます。
+- Compose: override ファイルの `ports:` の下に `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"` を追加し、
+  `.env` に `OLIVARES_PUBLIC_URL` を設定します（`deploy/compose/README.md` の「Serve the console on port 443」）。
+
+ホストのポートを開くのは Docker デーモンなので、`--cap-drop ALL` はそのままで構いません。コンソールのポート設定
+（設定 › サーバーのアドレス、`olivares port set`）はコンテナでは適用されません。内側のポートを動かすとマッピングの
+先に何もなくなるため、マッピングを変更するよう伝える文とともに `port_set_by_deployment` を返します。以前に保存した
+ポート（パッケージインストールから移したデータボリューム）は残りますが、使われません。パッケージは自分で 443 を
+開きます（[パッケージからインストール](/ja/how-to/install-from-packages/)）。
 
 ## 6. リバースプロキシ / TLS 終端
 
@@ -424,7 +444,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 引き継がれます。常に **アップグレード前にバックアップ** し、作り直す前に新しいイメージを
 再検証してください。
 
-Olivares AI Engineer または Olivares AI Business として有効化されたコンテナでは、追加の手順は不要です。新しいイメージの初回起動時に、サーバーは処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリュームにダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します（[ライセンスのインストール](/how-to/install-a-license/#docker-and-compose)）。
+Olivares AI Engineer または Olivares AI Business として有効化されたコンテナでは、追加の手順は不要です。新しいイメージの初回起動時に、サーバーは処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリュームにダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します（[ライセンスのインストール](/ja/how-to/install-a-license/#docker-と-compose)）。
 
 ## 8. 本番ではダイジェストで固定する
 
@@ -444,5 +464,5 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 スケールアウトとマルチノードには `./business-chart` の Helm チャートを使い、
 公開イメージを digest で固定してください。チャートの OCI 公開は未検証です（`publication-unverified`：このリポジトリから公開されたことはなく、レジストリ側は観測できません）。
 ソースからのコマンドについては
-[Olivares AI をセルフホストする](/how-to/self-hosting/) を、完全に切り離されたサイトについては
+[Olivares AI をセルフホストする](/ja/how-to/self-hosting/) を、完全に切り離されたサイトについては
 [エアギャップ環境にインストールする](/how-to/air-gap-install/) を参照してください。

@@ -108,8 +108,9 @@ func TestAnOpenSessionTakesNoTurnPastItsBudget(t *testing.T) {
 	}
 }
 
-// A stopped session keeps its own answer whatever the budget says, so its page offers the
-// resume it always offered; the resume is a launch and asks the budgets itself.
+// A non-resumable (cleaned) session keeps its own 409 answer before its budget, while a
+// resumable stopped session attempting wake-on-message checks its turn budget first and
+// refuses with 402 without spawning a child process.
 func TestAStoppedSessionAnswersItsStateBeforeItsBudget(t *testing.T) {
 	q := newQueueRun(t)
 	budget := &exhaustibleBudget{}
@@ -118,8 +119,18 @@ func TestAStoppedSessionAnswersItsStateBeforeItsBudget(t *testing.T) {
 	if r := q.h.doJSON("POST", q.path("/stop"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusOK {
 		t.Fatalf("stop = %d %s", r.code, r.raw)
 	}
+	procsBefore := len(q.fr.procs)
+	if r := q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": "again"}, tenantHdr(q.tenant)); r.code != http.StatusPaymentRequired {
+		t.Fatalf("message to a stopped session with exhausted budget = %d %s; want 402", r.code, r.raw)
+	}
+	if len(q.fr.procs) != procsBefore {
+		t.Fatalf("wake-on-message spawned a child process despite exhausted budget (%d -> %d)", procsBefore, len(q.fr.procs))
+	}
+	if r := q.h.doJSON("POST", q.path("/cleanup"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusOK {
+		t.Fatalf("cleanup = %d %s", r.code, r.raw)
+	}
 	if r := q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": "again"}, tenantHdr(q.tenant)); r.code != http.StatusConflict {
-		t.Fatalf("message to a stopped session = %d %s; want 409", r.code, r.raw)
+		t.Fatalf("message to a cleaned session = %d %s; want 409", r.code, r.raw)
 	}
 }
 

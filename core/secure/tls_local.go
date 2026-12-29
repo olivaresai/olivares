@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/big"
 	"net"
@@ -224,7 +225,24 @@ func ensureTLSCertSignedBy(certPath, keyPath, caPath, caKeyPath string, dns []st
 	return issueTLSCert(certPath, keyPath, caPath, caKeyPath, dns, ips)
 }
 
-// issueTLSCert makes or renews the managed pair. The local CA carries NameConstraints that
+// tlsStartTries is how many times a start looks at the TLS files when another server takes one away.
+const tlsStartTries = 10
+
+// issueTLSCert is issueTLSCertOnce for servers that share a data directory and start at the same
+// moment. A file that is gone between two steps was moved into place or removed by another server,
+// which has just finished the same work: the check starts again, on what that server left. The
+// number of tries has a limit, so a file that stays missing is still an error.
+func issueTLSCert(certPath, keyPath, caPath, caKeyPath string, dns []string, ips []net.IP) (created bool, fingerprint string, err error) {
+	for range tlsStartTries {
+		created, fingerprint, err = issueTLSCertOnce(certPath, keyPath, caPath, caKeyPath, dns, ips)
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+	return created, fingerprint, err
+}
+
+// issueTLSCertOnce makes or renews the managed pair. The local CA carries NameConstraints that
 // permit exactly the names it was made for (see localTLSConstraints); a new one is made only
 // when there is none (a fresh install, or after an administrator retired it). A CA that exists
 // is kept, whatever changed: every device trusts it, and a new authority would make every
@@ -237,7 +255,7 @@ func ensureTLSCertSignedBy(certPath, keyPath, caPath, caKeyPath string, dns []st
 // changed leaves those names out until an administrator renews the authority (RetireLocalCA,
 // POST /v1/server/ca/replace), and never takes the leaf down to loopback. A CA from before the
 // limit (no constraints) keeps issuing for any name.
-func issueTLSCert(certPath, keyPath, caPath, caKeyPath string, dns []string, ips []net.IP) (bool, string, error) {
+func issueTLSCertOnce(certPath, keyPath, caPath, caKeyPath string, dns []string, ips []net.IP) (bool, string, error) {
 	// A rotation or a retirement an earlier start did not finish is finished first.
 	if err := recoverTLSJournal(certPath, caPath, caKeyPath); err != nil {
 		return false, "", err
@@ -290,7 +308,7 @@ func issueTLSCert(certPath, keyPath, caPath, caKeyPath string, dns []string, ips
 	}
 	// Only the engine writes its authority; the Appliance Console reads it, maybe read-only.
 	if caPath == certPath+".ca" && excludesEmptyName(ca) {
-		if ca, caPEM, err = rewriteLocalTLSCA(certPath, caPath, caKeyPath, ca, caKey); err != nil {
+		if ca, caPEM, err = rewriteLocalTLSCA(certPath, caPath, ca, caKey); err != nil {
 			return false, "", err
 		}
 	}
@@ -331,7 +349,7 @@ func issueTLSCert(certPath, keyPath, caPath, caKeyPath string, dns []string, ips
 			return false, "", err
 		}
 		if !made { // another server of this data directory issued it in the meantime
-			return issueTLSCert(certPath, keyPath, caPath, caKeyPath, dns, ips)
+			return issueTLSCertOnce(certPath, keyPath, caPath, caKeyPath, dns, ips)
 		}
 	} else if err := writeTLSCertificate(certPath, bundle); err != nil {
 		return false, "", err
@@ -500,7 +518,7 @@ func localTLSCACert(key crypto.Signer, dns []string, ips []net.IP) (*x509.Certif
 	ca.PermittedDNSDomainsCritical = true
 	ca.PermittedDNSDomains, ca.PermittedIPRanges = localTLSConstraints(dns, ips)
 	permitNoOtherNames(ca)
-	return signTLSCA(ca, key)
+	return signTLSCA(rand.Reader, ca, key)
 }
 
 // permitNoOtherNames limits ca to no email address and no URI: the one it permits of each is
@@ -520,36 +538,44 @@ func excludesEmptyName(ca *x509.Certificate) bool {
 // rewriteLocalTLSCA writes the certificate of the server's own authority again, readable by Java,
 // and returns it. It is the same authority: its key, its name, the names it is limited to and its
 // dates are those of old, so a device that trusts old keeps trusting the server with nothing to
-// do, and the record of an earlier rotation follows it. The files are published with the
-// rotation's journal, so a start after an interruption finishes it.
-func rewriteLocalTLSCA(certPath, caPath, caKeyPath string, old *x509.Certificate, key crypto.Signer) (*x509.Certificate, []byte, error) {
-	base, err := localTLSTemplate(old.Subject)
-	if err != nil {
-		return nil, nil, err
-	}
+// do, and the record of an earlier rotation follows it.
+//
+// Several servers of one data directory can do it at the same moment, and no lock holds between
+// them on every filesystem (NFS locks no directory). So the new certificate depends on old alone,
+// its serial number and its signature too: every server writes the same bytes, each file is
+// replaced whole, and nothing is staged under a name that they share. The record goes first. It
+// names the new certificate, so a start that stops between the two files is finished by the next
+// one, which makes that same certificate.
+func rewriteLocalTLSCA(certPath, caPath string, old *x509.Certificate, key crypto.Signer) (*x509.Certificate, []byte, error) {
 	again := *old
-	again.SerialNumber = base.SerialNumber // two certificates of one issuer never share a number
+	sum := sha256.Sum256(old.Raw)
+	again.SerialNumber = new(big.Int).SetBytes(sum[:16]) // two certificates of one issuer never share a number
 	permitNoOtherNames(&again)
-	ca, data, err := signTLSCA(&again, key)
+	ca, data, err := signTLSCA(nil, &again, key)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := writeTLSCertificate(caPath+".new", data); err != nil {
+	if err := publishFault("rewrite-record"); err != nil {
 		return nil, nil, err
 	}
 	if r, ok := ReadCARotation(certPath); ok {
-		if err := writeCARotation(caRotationPath(certPath)+".new", r, ca); err != nil {
+		if err := writeCARotation(caRotationPath(certPath), r, ca); err != nil {
 			return nil, nil, err
 		}
 	}
-	if err := writeSecret(certPath+".rotate", []byte("rotate\n")); err != nil {
+	if err := publishFault("rewrite-ca"); err != nil {
 		return nil, nil, err
 	}
-	return ca, data, finishTLSRotation(certPath, caPath, caKeyPath)
+	if err := writeTLSCertificate(caPath, data); err != nil {
+		return nil, nil, err
+	}
+	return ca, data, publishFault("rewritten")
 }
 
-func signTLSCA(ca *x509.Certificate, key crypto.Signer) (*x509.Certificate, []byte, error) {
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, key.Public(), key)
+// signTLSCA signs ca with its own key. Without random the signature is the one RFC 6979 derives
+// from the key and the certificate, so the same certificate is signed the same way each time.
+func signTLSCA(random io.Reader, ca *x509.Certificate, key crypto.Signer) (*x509.Certificate, []byte, error) {
+	der, err := x509.CreateCertificate(random, ca, ca, key.Public(), key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -790,6 +816,7 @@ func finishTLSRotation(certPath, caPath, caKeyPath string) error {
 }
 
 // recoverTLSJournal finishes what an earlier start began, or discards what it never completed.
+// Version 1.0.6 also wrote an authority again for Java through this journal (rewriteLocalTLSCA).
 func recoverTLSJournal(certPath, caPath, caKeyPath string) error {
 	switch {
 	case fileExists(certPath + ".retire"):
@@ -830,6 +857,14 @@ func LocalCARewritten(before []byte, certPath string) bool {
 	old, err := x509.ParseCertificate(block.Bytes)
 	now := localCACertificate(certPath + ".ca")
 	return err == nil && sameAuthority(now, old) && !bytes.Equal(now.Raw, old.Raw)
+}
+
+// LocalCAToRewrite reports whether the server's next start writes the certificate of its own authority again
+// (rewriteLocalTLSCA): the one beside certPath is one that Java does not read, and it signed the certificate that the
+// server serves. With a company certificate the server leaves its unused authority as it is.
+func LocalCAToRewrite(certPath string) bool {
+	ca := localCACertificate(certPath + ".ca")
+	return ca != nil && excludesEmptyName(ca) && signedByLocalCA(certPath, certPath+".ca")
 }
 
 // signedByReplacedCA reports whether leaf was signed by the CA this engine replaced (.prev).
@@ -903,6 +938,24 @@ func CoverHostWithNewLocalCA(certPath, keyPath, host string) (r CAReplacement, r
 // replacing an older unlimited CA does. The removal is journaled: a start after an interruption
 // finishes it.
 func RetireLocalCA(certPath, keyPath string) error {
+	return retireLocalCA(certPath, keyPath, retireAuthority)
+}
+
+// RetireLocalCAAndServerKey is RetireLocalCA for an administrator who no longer trusts the keys of
+// this data directory: the server's own key goes too, so the next start makes a new one with the
+// new authority, and a pin on the old key does not survive.
+func RetireLocalCAAndServerKey(certPath, keyPath string) error {
+	return retireLocalCA(certPath, keyPath, retireAuthorityAndServerKey)
+}
+
+// What the marker of a retirement says is retired. A version that knows only the first keeps the
+// server's key.
+const (
+	retireAuthority             = "retire\n"
+	retireAuthorityAndServerKey = "retire with the server key\n"
+)
+
+func retireLocalCA(certPath, keyPath, what string) error {
 	defer lockTLSFiles(certPath)()
 	caPath, caKeyPath := certPath+".ca", keyPath+".ca"
 	// Under the same lock as an upload: a company certificate served now is not the server's own
@@ -915,7 +968,7 @@ func RetireLocalCA(certPath, keyPath string) error {
 			return err
 		}
 	}
-	if err := writeSecret(certPath+".retire", []byte("retire\n")); err != nil {
+	if err := writeSecret(certPath+".retire", []byte(what)); err != nil {
 		return err
 	}
 	if err := publishFault("retire-marker"); err != nil {
@@ -925,13 +978,28 @@ func RetireLocalCA(certPath, keyPath string) error {
 }
 
 func finishTLSRetirement(certPath, caPath, caKeyPath string) error {
-	for _, f := range []struct{ step, path string }{{"retire-leaf", certPath}, {"retire-ca", caPath}, {"retire-ca-key", caKeyPath}} {
+	what, err := os.ReadFile(certPath + ".retire")
+	if os.IsNotExist(err) { // another server of this data directory finished it, and may have made the new pair
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	retired := []struct{ step, path string }{{"retire-leaf", certPath}, {"retire-ca", caPath}, {"retire-ca-key", caKeyPath}}
+	if string(what) == retireAuthorityAndServerKey { // written only beside the server's own pair, whose authority's key is keyPath.ca
+		retired = append(retired, struct{ step, path string }{"retire-server-key", strings.TrimSuffix(caKeyPath, ".ca")})
+	}
+	for _, f := range retired {
 		if err := publishFault(f.step); err != nil {
 			return err
 		}
 		if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("secure: retire the local CA: %w", err)
 		}
+	}
+	// The removals reach the disk before the marker that would finish them goes.
+	if err := syncDirsOf(certPath, caKeyPath); err != nil {
+		return err
 	}
 	if err := publishFault("retire-remove-marker"); err != nil {
 		return err

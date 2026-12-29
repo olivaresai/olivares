@@ -401,6 +401,8 @@ func TestFamilyFor_LongestPrefix(t *testing.T) {
 		{"glm-4.7-flash", 0, true},
 		{"glm-4.7", 0.60, true},
 		{"glm-4.6v", 0.30, true},
+		{"glm-4.6v-flash", 0, true},
+		{"glm-4.6v-flashx", 0.04, true},
 		{"glm-4.6", 0.60, true},
 		{"glm-4.5-airx", 1.10, true},
 		{"glm-4.5-air", 0.20, true},

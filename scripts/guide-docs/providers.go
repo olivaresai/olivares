@@ -22,7 +22,7 @@ import (
 //
 // Every copy of the page carries the same region. Like the CLI reference, the region is
 // not translated: its cells are refs, URLs and tool names. Translated copies keep their
-// own prose, and a locale without the page is lint:docs-parity's finding, not this one.
+// own prose, and a locale without the page is not a finding here.
 const (
 	providersPageRel    = "docs-site/src/content/docs/reference/providers-and-tools.md"
 	providersLocaleGlob = "docs-site/src/content/docs/*/reference/providers-and-tools.md"

@@ -187,10 +187,44 @@ interface PanelProps {
   onElevated?: () => void
   onUnenrolled?: () => void
   isCurrentRequest?: () => boolean
+  /** The factor the engine's refusal asks this person for, whatever the deployment's extra
+   * check is and even in a session that already used one. 'totp' is the authenticator code:
+   * a passkey meets it too, and is offered beside it where this address can use one.
+   * 'passkey' is the ceremony, never a code. */
+  factor?: 'totp' | 'passkey'
 }
 export function StepUpPanel(props: PanelProps) {
+  const { t } = useTranslation('identity')
   const { principal } = useAuth()
   const revision = useStepUpStore((s) => s.contextRevision)
+  const [passkey, setPasskey] = useState(false)
+  if (props.factor === 'totp') {
+    const key = `${revision}:${stepUpPrincipal(principal)}`
+    return (
+      <div className={cn('flex flex-col items-start gap-3', props.className)}>
+        {passkey ? (
+          <CeremonyPanel key={key} {...props} className="w-full" />
+        ) : (
+          <CodeStepUpPanel
+            key={key}
+            action={props.action}
+            className="w-full"
+            onElevated={props.onElevated}
+            isCurrentRequest={props.isCurrentRequest}
+          />
+        )}
+        {!addressCannotBeRelyingParty() && (
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => setPasskey((shown) => !shown)}
+          >
+            {t(passkey ? 'assurance.code.title' : 'assurance.authenticate')}
+          </Button>
+        )}
+      </div>
+    )
+  }
   // Under the authenticator-code policy the remedy is the code, taken here, not a
   // passkey ceremony: the act then goes on in this session. Only to a session that
   // has neither: one signed in with its code that is still asked is asked for a
@@ -198,6 +232,7 @@ export function StepUpPanel(props: PanelProps) {
   // that used a passkey renews it with the passkey.
   const methods = principal?.amr ?? []
   if (
+    props.factor !== 'passkey' &&
     principal?.admin_step_up === 'totp' &&
     props.minAal >= AAL.HARDWARE &&
     !methods.includes('totp') &&
@@ -340,7 +375,8 @@ function CodeStepUpPanel({
   return (
     <Card
       data-trust-chrome=""
-      className={cn('border-warning/40 text-foreground', className)}
+      tone="warn"
+      className={cn('text-foreground', className)}
     >
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
@@ -454,6 +490,7 @@ type Status =
   | 'registered'
   | 'registrationUnknown'
   | 'authenticationUnknown'
+  | 'unreadDecision'
   | 'needsAuthentication'
   | 'pending'
   | 'unsupported'
@@ -484,6 +521,7 @@ function CeremonyPanel({
   const { principal: signedIn } = useAuth()
   const registerNeedsPassword = passkeyNeedsPassword(signedIn?.amr)
   const [status, setStatus] = useState<Status>('idle')
+  const [unreadMessage, setUnreadMessage] = useState<string | null>(null)
   const [enrollmentAvailable, setEnrollmentAvailable] = useState(false)
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -587,6 +625,9 @@ function CeremonyPanel({
       setStatus('registrationUnknown')
     } else if (isContractPending(err)) {
       setStatus('pending')
+    } else if (err instanceof ApiError && err.isUnreadDecision) {
+      setUnreadMessage(err.message || null)
+      setStatus('unreadDecision')
     } else if (finalPost && !(err instanceof ApiError && err.status < 500)) {
       setStatus('authenticationUnknown')
     } else if (
@@ -628,6 +669,7 @@ function CeremonyPanel({
     const attempt = owner.begin(isCurrentRequest)
     let finalPost = false
     let verifying = false
+    setUnreadMessage(null)
     setStatus(
       method === 'register'
         ? 'registering'
@@ -695,7 +737,8 @@ function CeremonyPanel({
   return (
     <Card
       data-trust-chrome=""
-      className={cn('border-warning/40 text-foreground', className)}
+      tone="warn"
+      className={cn('text-foreground', className)}
       aria-busy={busy}
     >
       <CardHeader>
@@ -850,9 +893,11 @@ function CeremonyPanel({
             role={status === 'registered' ? 'status' : 'alert'}
             className="text-body text-muted-foreground"
           >
-            {t(
-              `assurance.${status === 'unenrolled' && allowEnrollment ? 'unenrolledInline' : status}`,
-            )}
+            {status === 'unreadDecision'
+              ? unreadMessage || t('assurance.failed')
+              : t(
+                  `assurance.${status === 'unenrolled' && allowEnrollment ? 'unenrolledInline' : status}`,
+                )}
           </p>
         )}
         {(status === 'authenticationUnknown' ||

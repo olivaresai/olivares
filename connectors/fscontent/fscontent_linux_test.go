@@ -7,6 +7,7 @@ package fscontent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -89,5 +91,39 @@ func TestXattrClassificationAndLabels(t *testing.T) {
 	}
 	if len(doc.ExternalLabels) != 2 || doc.ExternalLabels[0] != "pii" {
 		t.Errorf("external labels = %v, want [pii secret]", doc.ExternalLabels)
+	}
+}
+
+// A label that the kernel does not give is not a label the file lacks: the default would open
+// what the file itself may restrict. The kernel refuses a name of more than 255 bytes for any
+// file, which needs no special filesystem or account.
+func TestALabelThatCannotBeReadIsNotAbsent(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "plan.txt"), []byte("body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused := "user." + strings.Repeat("a", 300)
+	for _, tc := range []struct {
+		setting, value string
+		unread         bool
+	}{{fClassXattr, refused, true}, {fLabelsXattr, refused, true}, {fClassXattr, "user.absent", false}, {fLabelsXattr, "user.absent", false}} {
+		s := New()
+		if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{fRoot: root, fClassifyDef: "public", tc.setting: tc.value}}); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Fetch(context.Background(), "plan.txt")
+		_ = s.Close(context.Background())
+		if !tc.unread {
+			if err != nil || doc.Classification != "public" || doc.Body != "body" {
+				t.Errorf("%s absent = %+v, %v; want the default", tc.setting, doc, err)
+			}
+			continue
+		}
+		if !errors.As(err, new(contentsource.LabelsUnknown)) || !errors.Is(err, contentsource.ErrSkipDocument) || !strings.Contains(err.Error(), tc.value) {
+			t.Errorf("%s refused: err = %v, want a LabelsUnknown that names it", tc.setting, err)
+		}
+		if doc.Body != "" || doc.Source != SourceFilesystem || doc.DocID != "plan.txt" {
+			t.Errorf("%s refused: %+v, want only the document's name", tc.setting, doc)
+		}
 	}
 }

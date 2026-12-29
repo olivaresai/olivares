@@ -129,6 +129,8 @@ type sqlStore struct {
 	// in memory; integrity is what the store knows about damage to that file (integrity.go).
 	sqliteFile string
 	integrity  integrityWatch
+	// openCalls is who has the SQLite connection, kept only in tests that ask for it (nested_call.go).
+	openCalls sync.Map
 	// dispositionGates holds each tenant's disposition lock on this node, on both engines:
 	// shared by destructions, exclusive to a change of the holds or retention they ask.
 	dispositionGatesMu sync.Mutex
@@ -333,6 +335,13 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 			return rerr
 		}
 		sqliteTarget = resolved
+		if admission == nil { // a boot's admission took it before it loaded or made a key
+			release, serr := lockSQLiteSetup(ctx, sqliteTarget)
+			if serr != nil {
+				return serr
+			}
+			b.releaseSetup = release
+		}
 		localFence, localReq, lerr := acquireLocalPublicationFence(sqliteTarget, admission)
 		if lerr != nil {
 			return lerr
@@ -1092,7 +1101,8 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 			coreAuthSessionIDPSessionMigration(dia), coreUserPasswordChangeMigration(dia),
 			coreWebAuthnRPIDMigration(dia), coreMCPReachMigration(dia), coreSecretLastUseMigration(dia),
 			coreSecretUseTallyMigration(dia), coreAuditActionTimeIndexMigration(dia), coreRecordingFrameReleaseMigration(dia, guardRolesForBoot),
-			coreRefusalTallyMigration(dia),
+			coreRefusalTallyMigration(dia), coreSignInProvenanceMigration(dia),
+			coreAgentExternalIDIndexMigration(dia),
 		}); err != nil {
 			return fmt.Errorf("sqlstore: core reconciliation migrations: %w", err)
 		}
@@ -2272,6 +2282,7 @@ func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(stor
 	if tenant.IsZero() {
 		return store.ErrNoTenant
 	}
+	defer s.enterCall()()
 	// A read with a budget (store.WithReadBudget) waits for its connection under the
 	// caller's context and is bounded from the moment it has it: a budget that ran out
 	// ends the read with context.DeadlineExceeded, as a deadline on ctx would have.
@@ -2406,6 +2417,8 @@ func (s *sqlStore) mutateOnce(
 			scope.dispositionRelease()
 		}
 	}()
+	leave := s.enterCall()
+	defer leave()
 	tx, err := s.db.BeginTx(ctx, directoryWriterTxOptions(s.dia))
 	if err != nil {
 		return dispositionNone, wrapBeginErr(err)
@@ -2454,6 +2467,7 @@ func (s *sqlStore) mutateOnce(
 			if rollbackErr := tx.Rollback(); rollbackErr != nil {
 				return dispositionNone, rollbackErr
 			}
+			leave()
 			if auditErr := s.auditDispositionRefusal(ctx, tenant, held); auditErr != nil {
 				return dispositionNone, auditErr
 			}
@@ -2512,6 +2526,7 @@ func (s *sqlStore) mutateOnce(
 		mutateBeforeCommitTestHook(tx)
 	}
 	err = mutateCommitOutcomeErr(withEndedTxContext(ctx, tx.Commit()))
+	leave()
 	if s.directoryChanged != nil {
 		if changed := scope.directoryWriter.changed(); len(changed) > 0 {
 			s.directoryChanged(changed)
@@ -2582,6 +2597,7 @@ func (s *sqlStore) System(ctx context.Context, fn func(store.SystemScope) error)
 	// rollback and the baseline restore below have joined their errors in.
 	defer func() { retErr = withEndedTxContext(ctx, retErr) }()
 	defer func() { s.noteDamage(retErr) }()
+	defer s.enterCall()()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return viewBeginErr(ctx, err)

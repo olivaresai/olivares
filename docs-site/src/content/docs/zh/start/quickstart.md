@@ -43,6 +43,9 @@ olivares quickstart
 
 打开**AI 工具**，安装你想用的工具，并用自己的账户登录。如需使用 API 密钥或本地模型，请选择**提供商**：参阅[添加提供商](/zh/how-to/add-a-provider/)。
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="登录 Claude Code 的对话框：一个按钮打开登录页面，一个输入框用于填写该页面给出的代码。">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="登录 Claude Code 的对话框：一个按钮打开登录页面，一个输入框用于填写该页面给出的代码。">
+
 ## 4. 开始会话
 
 1. 打开**会话**，选择**新建会话**。
@@ -50,6 +53,9 @@ olivares quickstart
 3. 按**启动**，写下你想完成的事情。
 
 智能体在服务器上工作，所以你可以关闭浏览器，稍后再回来。在会话中，**打开终端**会在同一文件夹中打开终端，**变更**会显示差异。
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="会话：对话、每条命令和每处更改，以及已更改的文件。">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="会话：对话、每条命令和每处更改，以及已更改的文件。">
 
 ## 如果遇到问题
 

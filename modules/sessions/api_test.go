@@ -20,7 +20,6 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
@@ -31,7 +30,7 @@ import (
 // openStore opens a real store with the module's schema registered: SQLite, or PostgreSQL in
 // bothStores' PostgreSQL leg (storeConfigFor).
 func openStore(ctx context.Context, t *testing.T, m *Module) (store.Store, error) {
-	return engine.Open(ctx, storeConfigFor(t), m.RegisterSchema)
+	return openSessionsTemplateStore(ctx, t, storeConfigFor(t), m.RegisterSchema)
 }
 
 // harnessStore opens the store a harness serves: SQLite in memory, unless a test runs the

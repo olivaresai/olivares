@@ -14,7 +14,7 @@ l'opérateur de « dois-je installer cette version ? » à « je dois récupére
 
 :::caution[Sauvegardez d'abord]
 Avant chaque mise à niveau, créez une sauvegarde DR avec le `dr backup` de la version installée.
-L'écran **Backups** (`/backups`) et [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/)
+L'écran **Sauvegardes** (`/backups`) et [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/)
 décrivent la procédure. **Après une avancée du schéma, la sauvegarde antérieure à la mise à
 niveau et sa phrase secrète privée ou sa KEK sont nécessaires pour revenir à la version précédente.**
 `olivares upgrade` conserve l'exécutable ; il ne sauvegarde pas la base de données.
@@ -30,7 +30,7 @@ Il existe cinq façons de faire avancer le binaire, et elles aboutissent au mêm
 | Un binaire sur un hôte, systemd (ne venant pas d'un paquet) | `olivares upgrade` — cette page |
 | Une build d'Olivares AI Engineer ou d'Olivares AI Business | Sur une installation deb ou rpm, le gestionnaire de paquets, depuis le canal de paquets sous licence que l'activation maintient renouvelé ([Passer à une version ultérieure](/fr/how-to/install-a-license/#passer-à-une-version-ultérieure)) ; `olivares upgrade` y refuse. Sur une installation par binaire ou par conteneur, `olivares upgrade --edition engineer` ou `--edition business`, avec une licence valide. Engineer et Business sont une seule build sous licence. Une build sous licence lit un simple `olivares upgrade` de la même façon : elle n'installe jamais depuis le canal public, qui ne porte que Community, car l'échange ferait perdre l'édition. [Installer une licence](/fr/how-to/install-a-license/) |
 | Un conteneur Docker ou Podman | Récupérez l'image de la nouvelle version et recréez le conteneur sur le même volume de données. Un conteneur activé pour Olivares AI Engineer ou Olivares AI Business télécharge le build sous licence de la nouvelle version dans son volume de données (`ota/` sous le répertoire de données) avant de servir ; tant que ce build n'est pas disponible, il exécute le build sous licence qu'il a déjà. `olivares upgrade` dans le conteneur installe aussi une version plus récente dans `ota/`, et chaque démarrage du binaire de l'image la lance tant qu'elle est plus récente que l'image ou de même version construite autrement. Supprimer `ota/` ramène le conteneur au binaire de son image. Le contenu de `ota/` ne s'exécute que si `ota/` appartient au compte du moteur. Le moteur retire au groupe de `ota/` et aux autres l'accès en écriture à ce répertoire ; si le volume ne le permet pas, ou si `ota/` appartient à un autre compte, chaque démarrage consigne la raison dans le journal et exécute le binaire de l'image, et `olivares upgrade` refuse le répertoire. Exécutez les commandes dans le conteneur avec le compte du moteur, pas avec un autre. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) |
-| Kubernetes / Helm (Olivares AI Business) | Définissez l'image et laissez l'opérateur effectuer le rolling update. N'exécutez pas `olivares upgrade` dans un pod : le déploiement est déclaratif et la prochaine réconciliation annulerait le changement. |
+| Kubernetes / Helm (Olivares AI Business) | Définissez l'image de la nouvelle version (`helm upgrade`, ou `spec.image` d'un `ControlPlane`) et laissez le déploiement se faire. Un moteur activé télécharge le build sous licence de cette version dans son volume de données avant de servir ([Premiers pas sur Kubernetes](/fr/tutorials/getting-started/kubernetes/), section 6). Ce build ne s'exécute que si `ota/` dans le volume appartient au compte du moteur et si le volume permet au moteur de retirer à son groupe et aux autres l'accès en écriture ; sinon, chaque démarrage consigne la raison dans le journal et exécute le binaire de l'image. N'exécutez pas `olivares upgrade` dans un pod : le déploiement est déclaratif et le suivant annulerait le changement. |
 
 ### Quand le gestionnaire de paquets ne propose pas la nouvelle version
 
@@ -208,7 +208,7 @@ olivares upgrade --check
 ```
 
 `--check` devrait maintenant indiquer `up to date`. Vérifiez ensuite que le service lui-même
-est sain : l'écran **Health** de la console (`/health`) ou l'endpoint de readiness du moteur
+est sain : l'écran **Santé** de la console (`/health`) ou l'endpoint de readiness du moteur
 décrit dans [Superviser avec Prometheus](/fr/how-to/monitor-with-prometheus/).
 
 ## Revenir en arrière
@@ -298,4 +298,4 @@ libéré son verrou avec elle, et l'exécution suivante le signale en une ligne 
 fichiers laissés à côté du binaire.
 
 Pour tout autre problème, [Résolution des problèmes](/fr/how-to/troubleshooting/) est la voie
-générale, et l'écran **Logs** de la console (`/logs`) diffuse le log du moteur.
+générale, et l'écran **Journaux** de la console (`/logs`) diffuse le log du moteur.

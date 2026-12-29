@@ -75,6 +75,22 @@ sudo olivares doctor \
 | `1` | Défaut mesuré : au moins un contrôle requis a échoué | Suivez la chaîne `remediation` affichée pour chaque contrôle en échec |
 | `2` | Indéterminé : un contrôle requis n'a pas pu être mesuré (par exemple `/var/lib/olivares` illisible sans privilèges root) | Relancez avec `sudo olivares doctor` ou fournissez `--engine`/`--dsn` |
 
+### Vérifier si ce serveur installe les versions de lui-même
+
+Le contrôle `automatic-updates`, et `automatic_updates` dans la sortie JSON, disent si ce serveur installe de lui-même
+les versions d'Olivares AI :
+
+| `answer` | Signification |
+|---|---|
+| `yes` | Chaque condition a été lue et est remplie. `tool` dit ce qui installe les versions et `next_run` la prochaine exécution. Le service redémarre lorsqu'une version est installée |
+| `no` | `reason` dit ce qui écarte les versions et `command` le change sur ce système |
+| `unknown` | `reason` dit ce qui n'a pas pu être lu |
+
+Pour cela, `doctor` lit des fichiers et des minuteurs locaux. Il ne demande rien sur le réseau et ne change rien. Un non
+est un choix valable : aucune réponse ne change le code de sortie. `GET /v1/console/health-summary` contient le même
+champ. Là où SELinux confine le moteur, celui-ci ne peut pas interroger rpm et répond `unknown` : lancez
+`sudo olivares doctor` sur ce serveur. Pour les activer, voir [Mises à jour automatiques](/fr/how-to/install-from-packages/#mises-à-jour-automatiques).
+
 ## Étape 2 : Vérifier les sondes en direct de santé, disponibilité et statut
 
 Avant d'assembler un bundle, vérifiez si le processus moteur est vivant, prêt à écrire et répond sur son statut :

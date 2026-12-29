@@ -130,26 +130,18 @@
     }
   },
   "overview": {
-    "running": "Läuft",
     "greetingMorning": "Guten Morgen, {{name}}",
     "greetingAfternoon": "Guten Tag, {{name}}",
     "greetingEvening": "Guten Abend, {{name}}",
     "greetingMorningAlone": "Guten Morgen",
     "greetingAfternoonAlone": "Guten Tag",
     "greetingEveningAlone": "Guten Abend",
-    "sentence": "Was Sie braucht und was von selbst vorankommt.",
     "recent": "Zuletzt",
     "wantsToRun": "{{session}} möchte ausführen:",
     "approvals": "Genehmigungen: {{approved}} von {{required}}",
     "finishedToday": "Heute beendet",
-    "today": "Heute"
-  },
-  "today": {
-    "sessions": "Sitzungen",
-    "cost": "Kosten",
-    "approvals": "Ausstehende Genehmigungen",
-    "blocks": "Blockierte Aufrufe",
-    "failed": "Fehlgeschlagen"
+    "today": "Heute",
+    "atWork": "Jetzt bei der Arbeit"
   },
   "limits": {
     "title": "Limits Ihrer Konten"
@@ -157,7 +149,10 @@
   "needs": {
     "reply": "Antworten",
     "replyTo": "Antworten an {{title}}",
-    "send": "Senden"
+    "send": "Senden",
+    "more_one": "{{count}} weitere",
+    "more_other": "{{count}} weitere",
+    "fewer": "Weniger anzeigen"
   },
   "admin": {
     "title": "Ihre Organisation",
@@ -170,24 +165,43 @@
       "expiring": "Läuft am {{date}} ab",
       "grace": "Kulanzzeit bis {{date}}",
       "expired": "Am {{date}} abgelaufen",
-      "invalid": "Ungültig: Einstellungen › Edition nennt den Grund."
+      "invalid": "Ungültig: Einstellungen › Edition nennt den Grund.",
+      "licensedTo": "Lizenziert für {{name}}",
+      "open": "Edition"
     },
     "people": {
       "label": "Personen",
       "caption": "Mitglieder dieser Organisation",
       "none": "Noch niemand: Laden Sie Personen unter Personen ein.",
       "error": "Die Mitgliederliste konnte nicht gelesen werden."
-    },
-    "sessions": {
-      "label": "Sitzungen",
-      "caption": "Arbeiten gerade",
-      "error": "Die Sitzungen konnten nicht gelesen werden."
-    },
-    "spend": {
-      "label": "Ausgaben",
-      "caption": "Heute durch Sitzungen ausgegeben",
-      "unknown": "Die Kosten von heute sind noch nicht bekannt.",
-      "error": "Die Ausgaben konnten nicht gelesen werden."
     }
+  },
+  "day": {
+    "waiting_one": "{{count}} Sache wartet auf Sie.",
+    "waiting_other": "{{count}} Sachen warten auf Sie.",
+    "nothingWaits": "Nichts wartet auf Sie.",
+    "working_one": "{{count}} Sitzung arbeitet.",
+    "working_other": "{{count}} Sitzungen arbeiten.",
+    "noneWorks": "Keine Sitzung arbeitet.",
+    "cost": "Die Sitzungen von heute kosten {{amount}}.",
+    "failed_one": "{{count}} Sitzung ist heute fehlgeschlagen.",
+    "failed_other": "{{count}} Sitzungen sind heute fehlgeschlagen.",
+    "refused_one": "Ihre Regeln haben heute {{count}} Werkzeugaufruf abgelehnt.",
+    "refused_other": "Ihre Regeln haben heute {{count}} Werkzeugaufrufe abgelehnt."
+  },
+  "atWork": {
+    "reaches": "Erreicht",
+    "more_one": "{{count}} weitere arbeitet",
+    "more_other": "{{count}} weitere arbeiten"
+  },
+  "protection": {
+    "title": "Was diesen Server schützt",
+    "open": "Sicherheit",
+    "unread": "Was diesen Server schützt, konnte nicht gelesen werden."
+  },
+  "record": {
+    "title": "Signiertes Protokoll",
+    "open": "Audit-Hauptbuch",
+    "unread": "Das signierte Protokoll konnte nicht gelesen werden."
   }
 }

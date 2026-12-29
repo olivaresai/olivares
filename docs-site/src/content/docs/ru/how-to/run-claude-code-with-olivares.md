@@ -11,12 +11,12 @@ description: "Совместно разверните Olivares AI и среду 
 топологиях, безопасно по умолчанию.
 
 Про путь *кооперативного наблюдения* (телеметрия OTLP → access map) см.
-[Подключение Claude Code](/how-to/connect-claude-code/); про путь *регулирования* (хуки
+[Подключение Claude Code](/ru/how-to/connect-claude-code/); про путь *регулирования* (хуки
 PreToolUse как PEP) см. [пример govern-claude-code](https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code).
 Эта страница — про **совместное развёртывание**: про совместный запуск двух сред выполнения.
 Чтобы запустить Claude, Codex или Grok под профилем провайдера, когда среды
 уже есть, см.
-[Управлять сессией провайдера](/how-to/operate-provider-sessions/).
+[Управлять сессией провайдера](/ru/how-to/operate-provider-sessions/).
 
 :::note[Как управление на самом деле достигает сессии]
 Сессия управляема, потому что **движок владеет stdin/stdout процесса `claude`** — это безголовый
@@ -71,8 +71,8 @@ procRunner) и мостит каждый кадр NDJSON. Это работае�
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -89,6 +89,10 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 olivares tool install claude
 olivares tool login claude
 ```
+
+Команда выполняет вход с подпиской Claude. Для учётной записи Anthropic Console с оплатой по
+использованию выполните `olivares tool login claude --method console`. В разделе
+**Инструменты ИИ** кнопка **Войти** спрашивает, какой из двух вариантов вам нужен.
 
 Инструмент хранится в томе данных, а вход принадлежит вашей организации; сессии никогда не
 используют вход, сохранённый в домашнем каталоге учётной записи сервера.
@@ -252,10 +256,16 @@ AlmaLinux и RHEL 10. `OLIVARES_SESSION_CONTAINER_RUNTIME` закрепляет 
 runtime.
 
 **Rootless podman при установке из пакета.** У службы из пакета задано `NoNewPrivileges=true`, поэтому rootless
-podman не может настроить своё пространство имён пользователя изнутри неё: он отвечает
-`cannot set user namespace`, и сессия в контейнере не запускается. Это измерено на Debian 13. Не меняйте эту
-настройку, она защищает сервер, и запускайте сессию без `--isolation container`: на нативные сессии это не
-влияет. В Olivares AI Server podman уже настроен.
+podman не может настроить своё пространство имён пользователя изнутри неё. Не меняйте эту настройку, она
+защищает сервер, и один раз включите службу podman учётной записи `olivares`. Движок находит её и запускает
+свои контейнеры через неё, от имени той же учётной записи:
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+Пока эта служба выключена, podman отвечает `cannot set user namespace`, и сессия в контейнере не запускается.
+На нативные сессии это не влияет. В Olivares AI Server podman уже настроен.
 
 **Где стартуют контейнерные сессии.** Первый процесс контейнера это собственная программа движка: она
 проверяет, что каждая папка, смонтированная в контейнер, это та папка, которую проверил движок (то же
@@ -347,7 +357,7 @@ podman build -f packaging/container/session/Containerfile -t localhost/olivares-
 
 ## Смотрите также
 
-- [Подключение Claude Code](/how-to/connect-claude-code/) — путь кооперативного наблюдения.
-- [Безопасность и укрепление](/how-to/security-hardening/) — базовая posture движка.
-- [Проверка релиза](/how-to/verify-a-release/) — проверка cosign / SBOM / SLSA.
+- [Подключение Claude Code](/ru/how-to/connect-claude-code/) — путь кооперативного наблюдения.
+- [Безопасность и укрепление](/ru/how-to/security-hardening/) — базовая posture движка.
+- [Проверка релиза](/ru/how-to/verify-a-release/) — проверка cosign / SBOM / SLSA.
 - [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — матрица установки.

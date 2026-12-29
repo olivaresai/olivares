@@ -24,6 +24,9 @@ launches it exactly as it launches the real tool and speaks the tool's own wire 
   mistral-vibe  `vibe-acp`, the ACP Registry's Mistral Vibe: its modes ask, accept-edits and auto-approve,
                 as measured on 3.1.1
 
+Three more play the MCP servers of the estate (github-mcp-server, postgres-mcp, sentry-mcp): each answers
+`initialize` and `tools/list` on stdio with the tools named in MCP_TOOLS, and runs none of them.
+
 Grok Build is pinned like the first four (OLIVARES_SESSION_RUNTIME_GROK_BIN); the three ACP Registry agents
 have no such variable, so the engine finds them as it finds a real install outside its managed tools: their
 program names (kimi, qwen, vibe-acp) on its PATH. DeepSeek has no tool of its own: the estate runs it as
@@ -57,6 +60,24 @@ VERSIONS = {"claude": "2.1.0 (Claude Code)", "codex": "codex-cli 0.153.4",
 # Registry agents carry the registry's program name, which is what the engine looks up on its PATH.
 PROGRAMS = {"claude": "claude", "antigravity": "antigravity", "opencode": "opencode", "kimi-code": "kimi",
             "codex": "codex", "grok": "grok", "qwen-code": "qwen", "mistral-vibe": "vibe-acp"}
+# The MCP servers of the estate (seed-demo-dataset.py MCP_SERVERS) and their tools: (name, what it does, only reads).
+MCP_TOOLS = {
+    "github-mcp-server": (
+        ("get_file_contents", "Read a file of a repository.", True),
+        ("list_pull_requests", "List the pull requests of a repository.", True),
+        ("search_code", "Search the code of the organization.", True),
+        ("create_pull_request", "Open a pull request.", False),
+        ("add_issue_comment", "Comment on an issue.", False)),
+    "postgres-mcp": (
+        ("list_schemas", "List the schemas of the database.", True),
+        ("get_object_details", "Describe a table or a view.", True),
+        ("execute_sql", "Run a read-only query.", True),
+        ("explain_query", "Show the plan of a query.", True)),
+    "sentry-mcp": (
+        ("find_issues", "List the issues of a project.", True),
+        ("get_issue_details", "Read an issue and its last event.", True),
+        ("update_issue", "Assign, resolve or ignore an issue.", False)),
+}
 
 
 def load_turns(tool):
@@ -81,6 +102,16 @@ def offered_models(tool):
         if s["tool"] == tool and model not in seen:
             seen.append(model)
     return seen
+
+
+def allowed_models(tool, models):
+    """The models left by the launch's configuration. OpenCode offers those of `enabled_providers` alone, and the
+    engine waits for that before it starts a session on a provider key (driver_opencode.go awaitLaunchConfiguration)."""
+    if tool != "opencode":
+        return models
+    config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    providers = config.get("enabled_providers")
+    return [m for m in models if m.split("/")[0] in providers] if providers else models
 
 
 def lookup(turns, prompt):
@@ -466,7 +497,10 @@ EFFORT_OPTION = ("opencode", "antigravity")
 
 def acp(kind, args):
     turns = load_turns(kind)
-    models = offered_models(kind)
+    models = allowed_models(kind, offered_models(kind))
+    if not models:
+        sys.stderr.write("demo tool: no recorded session uses a model that this launch allows\n")
+        sys.exit(3)
     current = {"model": models[0], "effort": "high" if kind == "antigravity" else "medium",
                "mode": SESSION_MODES[kind][0] if kind in SESSION_MODES else "default"}
     sid = "ses_%s" % uuid.uuid4().hex[:14]
@@ -559,6 +593,28 @@ def acp(kind, args):
             emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "not implemented: %s" % method}})
 
 
+def mcp(server):
+    """An MCP server on stdio that lists its tools. The engine asks nothing more to test it."""
+    for msg in lines():
+        if "id" not in msg:
+            continue
+        method, params, answer = msg.get("method"), msg.get("params") or {}, None
+        if method == "initialize":
+            answer = {"protocolVersion": params.get("protocolVersion"), "capabilities": {"tools": {}},
+                      "serverInfo": {"name": server, "version": "1.0.0"}}
+        elif method == "tools/list":
+            answer = {"tools": [
+                {"name": name, "description": text, "inputSchema": {"type": "object"},
+                 "annotations": {"readOnlyHint": reads}} for name, text, reads in MCP_TOOLS[server]]}
+        elif method == "ping":
+            answer = {}
+        if answer is None:
+            emit({"jsonrpc": "2.0", "id": msg["id"],
+                  "error": {"code": -32601, "message": "not implemented: %s" % method}})
+        else:
+            emit({"jsonrpc": "2.0", "id": msg["id"], "result": answer})
+
+
 def main():
     kind, args = sys.argv[1], sys.argv[2:]
     if args and args[0] in ("--version", "-v", "version"):
@@ -579,6 +635,8 @@ def main():
     elif kind == "grok":
         if args[:1] == ["agent"] and args[-1:] == ["stdio"]:
             acp(kind, args)  # the owned, non-leader stdio agent: the only form the engine launches
+    elif kind in MCP_TOOLS:
+        mcp(kind)
     elif kind in SESSION_MODES:
         acp(kind, args)  # the registry's command and arguments: an ACP server on stdio
     return 0

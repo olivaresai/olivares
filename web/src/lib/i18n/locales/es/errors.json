@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Cambia tu propia contraseña desde el menú Cuenta (Cambiar contraseña), con la que tienes ahora.",
     "certificate_address_required": "Guarda primero la dirección del servidor en Ajustes › Dirección del servidor.",
     "confirm_step_up": "Confirma con una llave de acceso o una llave de seguridad, o con el código de tu app de autenticación cuando el mensaje lo pida. Registra cualquiera de ellas en Ajustes › Inicio de sesión.",
+    "content_mismatch": "Corrige lo que indica el mensaje y vuelve a publicar. Si se trata de una rama del servidor Git, haz fetch y merge de esa rama en la carpeta de la sesión, o elige otra rama u otro destino de publicación.",
     "conversation_owner_unknown": "Pide a un administrador del servidor que copie el archivo de la transcripción de la conversación desde el directorio personal de la cuenta compartida al de tu propia cuenta de la herramienta y, después, impórtala desde tu propia cuenta.",
     "correct_and_resend": "Corrige lo que indica el mensaje y vuelve a enviar la solicitud.",
     "domain_claimed": "Elige el único proveedor de identidad o directorio con el que las personas inician sesión con este dominio; el mensaje indica cuál lo tiene ahora.",

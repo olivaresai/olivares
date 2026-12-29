@@ -618,6 +618,50 @@ func TestDBInitProvisionedTextUnchangedFrom26100(t *testing.T) {
 			"`olivares setup` writes these files and the env file for you.\n")
 }
 
+// Without --admin-role the first start on PostgreSQL stops and asks for --admin-dsn, so the help says
+// what the role is for and db init ends by saying that it made none. It says so on stderr and only
+// beside the text form: scripts read stdout and -o json.
+func TestDBInitSaysWhatTheAdminRoleIsFor(t *testing.T) {
+	const missing = "The server will ask for --admin-dsn at its start"
+	run := func(output, dataDir string, withAdmin, inventoryOnly bool) (string, string) {
+		spec, res := l3ProvisionFixture(true, withAdmin)
+		spec.InstallDirectoryInventory = inventoryOnly
+		return l3RunRenderer(t, output, func(cmd *cobra.Command) error {
+			return renderDBInitResult(cmd, spec, res, dataDir)
+		})
+	}
+	stdout, stderr := run("", "", false, false)
+	if strings.Count(stderr, missing) != 1 || strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "--admin-role") {
+		t.Errorf("db init without --admin-role must end with one line about it, stderr:\n%s", stderr)
+	}
+	if strings.Contains(stdout, missing) {
+		t.Errorf("stdout is read by scripts and must stay as it was:\n%s", stdout)
+	}
+	for name, got := range map[string]func() (string, string){
+		"with the admin role":     func() (string, string) { return run("", "", true, false) },
+		"-o json":                 func() (string, string) { return run("json", "", false, false) },
+		"only the inventory":      func() (string, string) { return run("", "", false, true) },
+		"quickstart's --data-dir": func() (string, string) { return run("", "/tmp/db-init-render-fixture", false, false) },
+	} {
+		if stdout, stderr := got(); strings.Contains(stdout+stderr, missing) {
+			t.Errorf("%s: db init must not say that the admin role is missing:\n%s%s", name, stdout, stderr)
+		}
+	}
+
+	cmd := dbInitCmd()
+	const need = "needs it at every start to list the tenants"
+	if long := strings.Join(strings.Fields(cmd.Long), " "); !strings.Contains(long, need) || strings.Contains(long, "optionally the cross-tenant admin role") {
+		t.Errorf("the help must say what the admin role is for:\n%s", cmd.Long)
+	}
+	flag := cmd.Flags().Lookup("admin-role")
+	if !strings.Contains(flag.Usage, "the server needs at every start") || flag.DefValue != "" {
+		t.Errorf("--admin-role: usage %q, default %q; it says what it is for and keeps its empty default", flag.Usage, flag.DefValue)
+	}
+	if !strings.Contains(cmd.Example, "--admin-role") {
+		t.Errorf("the example that provisions leaves the admin role out:\n%s", cmd.Example)
+	}
+}
+
 func TestDBInitProvisionedNextRunsQuickstartAndJSONMirrorsEveryVerification(t *testing.T) {
 	spec, res := l3ProvisionFixture(true, true)
 

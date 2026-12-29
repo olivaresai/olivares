@@ -65,16 +65,18 @@ describe('the frame from a keyboard', () => {
     ) as HTMLElement
     expect(sidebar.nextElementSibling).toBe(sheet)
     expect(sheet.contains(sidebar)).toBe(false)
-    // One raised sheet on the darker frame: 8 px from the window, its edge an inset hairline
-    // inside the raised shadow, not a border; flat and edge to edge on a phone.
+    // One sheet on the darker frame: 8 px from the window, inside the one line every panel
+    // has and with no shadow under it; flat and edge to edge on a phone.
     expect(sheet).toHaveClass(
       'rounded-panel',
       'my-2',
       'mr-2',
-      'border-0',
-      'shadow-[var(--shadow-raised),inset_0_0_0_1px_var(--line)]',
+      'shadow-[var(--shadow-card)]',
+      'max-[760px]:m-0',
+      'max-[760px]:rounded-none',
       'max-[760px]:shadow-none',
     )
+    expect(sheet.className).not.toMatch(/shadow-raised|(^|\s)border(-|\s|$)/)
     // No phone bar: below 761 px the same navigation is a drawer.
     expect(document.querySelector('[data-slot="phone-bar"]')).toBeNull()
   })

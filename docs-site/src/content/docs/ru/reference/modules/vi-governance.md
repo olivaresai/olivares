@@ -20,6 +20,9 @@ SSO через провайдера OIDC или SAML, SCIM, источники �
 (human-in-the-loop) и **бэкенды авторинга** политик/идентичностей. Это корень
 каждого *управляемого* действия в продукте.
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Разрешения в Olivares AI Business: что может каждая роль, сколько людей её имеют и какие правила требуют одобрения.">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Разрешения в Olivares AI Business: что может каждая роль, сколько людей её имеют и какие правила требуют одобрения.">
+
 ## Что это такое
 
 Модуль находится в слое управления (Management layer) и является авторитетом

@@ -45,7 +45,15 @@
 import Default from '@astrojs/starlight/components/Head.astro'
 import { Font } from 'astro:assets'
 import { SIDEBAR_LABELS } from '../sidebar-i18n.mjs'
-import { ARCHIVED_SLUGS, LOCALES, OG_CLASS_CARDS, PUBLISHED_LOCALES, isApiOperation } from '../site-locales.mjs'
+import { markdownAlternateHref } from '../llms.mjs'
+import {
+  ARCHIVED_SLUGS,
+  LOCALES,
+  OG_CLASS_CARDS,
+  PUBLISHED_LOCALES,
+  filterEnglishOnlyApiHead,
+  isApiOperation,
+} from '../site-locales.mjs'
 
 // The locale roots (`/es/`, `/ja/`…) are home pages too: they carry no breadcrumb.
 const DOCS_LOCALE_ROOTS = new Set(PUBLISHED_LOCALES.map((l) => `/${l}/`))
@@ -177,6 +185,10 @@ const route = Astro.locals.starlightRoute
 const SITE = 'https://docs.olivares.ai'
 const APEX_ORG = 'https://olivares.ai/#org'
 const pageTitle = route?.entry?.data?.title
+// English-only REST reference routes (/reference/api/*, /reference/api-beta/*) have no translated
+// copies; every /{locale}/reference/api* URL 301-redirects back to English. Strip those non-English
+// hreflang alternates so crawlers do not follow invalid hreflang targets into redirect loops.
+filterEnglishOnlyApiHead(route?.head, path)
 // The generator gives every operation page the site's description. Say which operation it is.
 if (isGeneratedApiOp && pageTitle) {
   for (const tag of route.head) {
@@ -217,10 +229,12 @@ const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': grap
 const CARDS = new Set(OG_CLASS_CARDS)
 const pageClass = classOf(path)
 const classCard = pageClass && CARDS.has(pageClass) ? `${SITE}/og/${pageClass}.png` : null
+const mdHref = !isArchived && !isGeneratedApiOp ? markdownAlternateHref(path) : null
 ---
 
 <Default><slot /></Default>
 <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLMs overview" />
+{mdHref && <link rel="alternate" type="text/markdown" href={mdHref} title="Markdown version" />}
 {(isArchived || isGeneratedApiOp) && <meta name="robots" content="noindex, follow" />}
 {/* Archived snapshots and generated OpenAPI operation pages are `noindex`: omit JSON-LD so engines are not asked to index excluded pages. */}
 {!isArchived && !isGeneratedApiOp && <script type="application/ld+json" set:html={jsonLd} />}

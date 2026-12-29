@@ -11,6 +11,11 @@ voraus. Sein Deskriptor ist `olivares.identity-console`; sein auswählbarer Name
 API-Namensraum sind `identity`. Dass es das Governance-Paket mitbenutzt, macht es nicht zum selben
 Modul wie die Governance.
 
+Die Seite **Personen** der Konsole zeigt jede Person, ihre Rolle und ihre letzte Aktivität:
+
+<img class="light:sl-hidden" src="/console/identity-dark.png" alt="Personen: jede Person mit ihrer Rolle, ihren Konten der KI-Werkzeuge und ihrer letzten Aktivität, daneben die Rechte jeder Rolle.">
+<img class="dark:sl-hidden" src="/console/identity-light.png" alt="Personen: jede Person mit ihrer Rolle, ihren Konten der KI-Werkzeuge und ihrer letzten Aktivität, daneben die Rechte jeder Rolle.">
+
 Jede Edition liefert den Verbindungsstatus der Anmeldung über den Identitätsanbieter einer Organisation unter `/v1/m/identity/sso`; diesen Anbieter zu konfigurieren gehört zu Olivares AI Business. Workload-Identity-Federation (WIF), die Lage externer Schlüssel und die Arbeitsbereichs-Residenz erfordern Olivares AI Business: Unterhalb von Olivares AI Business antworten ihre Routen (`/v1/m/identity/wif`, `/v1/m/identity/external-keys` und `/v1/m/identity/residency`) mit `403 edition_required` und nennen Olivares AI Business, und die Konsole blendet ihre Ansichten aus. Auch der Lebenszyklus verwalteter Identitäten, den die Governance bereitstellt, gehört zu Olivares AI Business; siehe das Ende dieser Seite. Die Auswahl von `identity` fügt einem Olivares AI Community-Build keine Olivares AI Business-Fähigkeit hinzu.
 
 In Olivares AI Business unterscheidet der WIF-Graph zwischen deklarierter und beobachteter

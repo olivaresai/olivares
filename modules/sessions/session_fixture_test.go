@@ -16,11 +16,11 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-func newSessionPeersFixture(t *testing.T, templated bool) (*orchestrationFixture, auth.Principal, string) {
+func newSessionPeersFixture(t *testing.T, templated bool, opts ...Option) (*orchestrationFixture, auth.Principal, string) {
 	t.Helper()
 	// The shared session credential carries the launcher's narrowed authority; these
 	// ordinary sessions need no orchestration grant, which only Business mints.
-	f := newOrchestrationFixture(t, nil)
+	f := newOrchestrationFixture(t, nil, opts...)
 	// Relaunch the sender in a registered folder so the peer choice matches the
 	// console's same-folder candidates; the initial fixture run had its own folder.
 	if _, err := f.h.m.stopRun(t.Context(), f.tenant, f.run, "fixture", model.ActorSystem); err != nil {
@@ -159,8 +159,8 @@ type orchestrationFixture struct {
 // profile carries an orchestrator session work grant of them (an orchestration credential,
 // Olivares AI Business); nil carries none, so the launch holds the worker's own
 // credential, as every edition issues.
-func newOrchestrationFixture(t *testing.T, capabilities []string) *orchestrationFixture {
-	return newOrchestrationFixtureInWorkspace(t, capabilities, false)
+func newOrchestrationFixture(t *testing.T, capabilities []string, opts ...Option) *orchestrationFixture {
+	return newOrchestrationFixtureInWorkspace(t, capabilities, false, opts...)
 }
 
 func (f *orchestrationFixture) patchGrant(t *testing.T, grant any) { //nolint:unused // used by modules/sessions/orchestration_work_test.go (//go:build enterprise)
@@ -171,10 +171,11 @@ func (f *orchestrationFixture) patchGrant(t *testing.T, grant any) { //nolint:un
 	}
 }
 
-func newOrchestrationFixtureInWorkspace(t *testing.T, capabilities []string, nondefault bool) *orchestrationFixture {
+func newOrchestrationFixtureInWorkspace(t *testing.T, capabilities []string, nondefault bool, opts ...Option) *orchestrationFixture {
 	t.Helper()
 	resolver := newK2WorkIdentity()
-	m := New(WithRunner(&fakeRunner{initSID: "orchestration-provider-fixture"}), WithCredentialSource(staticCred()), WithWorkIdentityResolver(resolver), WithWorkContentGuard(allowWorkContent{}))
+	baseOpts := []Option{WithRunner(&fakeRunner{initSID: "orchestration-provider-fixture"}), WithCredentialSource(staticCred()), WithWorkIdentityResolver(resolver), WithWorkContentGuard(allowWorkContent{})}
+	m := New(append(baseOpts, opts...)...)
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	m.UseSessionWorkspaceRoot(t.TempDir())
 	h := newHarness(t, m)

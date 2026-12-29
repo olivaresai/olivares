@@ -87,7 +87,11 @@ func writeDRStatus(out io.Writer, st drStatus) error {
 		p("  %s\n", line)
 	}
 	if st.VerifyCron != "" {
-		p("Restore test: %s (UTC); last %s\n", termSafe(st.VerifyCron), drOutcome(st.LastVerify, st.LastVerifyStatus, st.LastVerifyError))
+		last := drOutcome(st.LastVerify, st.LastVerifyStatus, st.LastVerifyError)
+		if st.Enabled && st.LastRun == "" && st.LastVerify == "" {
+			last += ": there is nothing to test until the first scheduled backup has run"
+		}
+		p("Restore test: %s (UTC); last %s\n", termSafe(st.VerifyCron), last)
 		if line := drUnknownContentLine(st.LastVerifyUnknownContent); line != "" {
 			p("  %s\n", line)
 		}

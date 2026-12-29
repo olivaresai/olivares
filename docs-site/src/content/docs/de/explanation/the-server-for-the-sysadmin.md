@@ -117,7 +117,7 @@ Secret. Der Schreibvorgang, der ein Secret versiegelt, prüft den Schlüssel au�
 in seiner eigenen Transaktion gegen den Prüfwert des Speichers, und die API meldet
 eine Ablehnung als `503 secret_store_key_mismatch`. `olivares doctor` nennt denselben
 Satz mit seiner Prüfung `secret-store-key` und ändert nichts. Ihre Statuswerte
-stehen in [Fehlerbehebung](/how-to/troubleshooting/#secret-store-key-check) (auf
+stehen in [Fehlerbehebung](/de/how-to/troubleshooting/#prüfung-secret-store-key) (auf
 Englisch).
 
 Um den Schlüssel zu wechseln, stoppen Sie den Server, erstellen Sie eine Sicherung
@@ -250,7 +250,7 @@ in denen er läuft (ein Compose- oder Bridge-Netzwerk), oder den Metadatendienst
 Cloud und jede andere Link-Local-Adresse. Eine Ablehnung nennt, was davon es war. Der Anbieterschlüssel der Organisation gelangt nie in eine Sitzung: Die
 Sitzung hält ein eigenes Token, das nur der Server an der Adresse des Anbieters in
 den Schlüssel umsetzt. Was jedes Werkzeug aufruft, für Ihre Firewall, steht unter
-[Network destinations per tool](/reference/network-destinations/) (englisch).
+[Network destinations per tool](/de/reference/network-destinations/) (englisch).
 
 Eine Sitzung behält ein eigenes Netzwerk, das pasta (Paket `passt`) oder, wo pasta
 fehlt oder einer Sitzung nicht beitreten kann (das ältere pasta von Debian 12),
@@ -410,7 +410,7 @@ sieht zudem unter den Kennzahlen oben die letzte Sicherung. Sie zeigt, wie lange
 „Älter als Ihr Sicherungsziel“, wenn das Wiederherstellungspunkt-Ziel des
 Zeitplans überschritten ist. Ein Klick darauf öffnet Backups.
 
-**Backups** (`/backups`). Die Liste zeigt jedes Bundle mit Datum, Größe, Dauer,
+**Sicherungen** (`/backups`). Die Liste zeigt jedes Bundle mit Datum, Größe, Dauer,
 Engine und ob es verifiziert wurde. Sie können ein Backup erstellen (die
 Passphrase, die Sie angeben, versiegelt das Bundle), eines herunterladen, sein
 Manifest ansehen, also was eine Wiederherstellung zurückbringen würde und was
@@ -426,7 +426,7 @@ getrenntes, leeres Ziel wiederhergestellt, und ein zweiter Administrator muss es
 freigeben. [Sichern und wiederherstellen](/de/how-to/backup-and-restore/) enthält die
 Befehle.
 
-**Updates** (`/updates`). Die Seite zeigt die laufende Version, das neueste
+**Aktualisierungen** (`/updates`). Die Seite zeigt die laufende Version, das neueste
 signierte Release im Kanal des Servers, ob seine Signatur verifiziert ist, und die
 ersten fünf Zeilen seiner Hinweise. **Erneut prüfen** fragt den Kanal über das
 Netzwerk ab. Die Seite rät, zuerst zu sichern. Ihre Installationsschaltfläche

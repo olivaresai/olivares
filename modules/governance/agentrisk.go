@@ -161,8 +161,8 @@ func suggestTier(s agentRiskSignals) string {
 }
 
 // gatherAgentRiskSignals collects the observable signals for one agent from the
-// live data. It reads access edges and findings; the autonomy signal comes from
-// the compliance AutonomySource seam (wired at construction).
+// live data: access edges and findings. The caller adds the autonomy signal, which it
+// asked for before it opened the store.
 func (m *Module) gatherAgentRiskSignals(ctx context.Context, sc store.Scope, agentID model.ID) (agentRiskSignals, error) {
 	var s agentRiskSignals
 
@@ -203,13 +203,6 @@ func (m *Module) gatherAgentRiskSignals(ctx context.Context, sc store.Scope, age
 	}
 	s.Truncated = edgeTrunc || findTrunc
 
-	if m.autonomy != nil {
-		as, aerr := m.autonomy.Autonomy(ctx, sc.Tenant(), agentID.String())
-		if aerr == nil {
-			s.Scheduled = as.Scheduled
-			s.Autonomous = as.Autonomous
-		}
-	}
 	return s, nil
 }
 
@@ -237,6 +230,14 @@ func (m *Module) handleClassifyAgentRisk(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Asked before the write opens: a source may read the store, and SQLite has one connection.
+	var autonomy AgentAutonomySignal
+	if m.autonomy != nil {
+		if signal, aerr := m.autonomy.Autonomy(r.Context(), mc.Tenant, agentID.String()); aerr == nil {
+			autonomy = signal
+		}
+	}
+
 	var out agentRiskProfileDTO
 	err := mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		agent, gerr := sc.Agents().Get(r.Context(), agentID)
@@ -248,6 +249,7 @@ func (m *Module) handleClassifyAgentRisk(w http.ResponseWriter, r *http.Request,
 		if serr != nil {
 			return serr
 		}
+		signals.Scheduled, signals.Autonomous = autonomy.Scheduled, autonomy.Autonomous
 		suggested := suggestTier(signals)
 
 		repo, err := sc.Ext(agentRiskProfileKind)
@@ -541,20 +543,29 @@ func tierRank(tier string) int {
 	}
 }
 
-// resolveAgent finds an agent by UUID or external_id.
+// resolveAgent finds an agent by UUID or external_id. An external_id is not unique in a
+// database from before 1.0.6. Where several agents carry it, the reference may mean any of
+// them, and both callers decide a stop by the tier: the answer is the one of the highest
+// tier, so an agent of a lower tier does not lift the floor of another.
 func resolveAgent(ctx context.Context, sc store.Scope, ref string) (model.Agent, error) {
 	if id, perr := model.ParseID(ref); perr == nil && !id.IsZero() {
 		return sc.Agents().Get(ctx, id)
 	}
-	agents, _, err := sc.Agents().List(ctx, model.Query{
-		Filters: []model.Filter{{Column: "external_id", Op: model.OpEq, Value: ref}},
-		Limit:   1,
+	var strictest model.Agent
+	q := model.Query{Filters: []model.Filter{eq("external_id", ref)}, Limit: listCap}
+	err := store.WalkPages(ctx, sc.Agents().List, q, store.UnboundedRows, func(agents []model.Agent) error {
+		for _, a := range agents {
+			if strictest.ID.IsZero() || tierRank(a.RiskTier) > tierRank(strictest.RiskTier) {
+				strictest = a
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return model.Agent{}, err
 	}
-	if len(agents) == 0 {
+	if strictest.ID.IsZero() {
 		return model.Agent{}, store.ErrNotFound
 	}
-	return agents[0], nil
+	return strictest, nil
 }

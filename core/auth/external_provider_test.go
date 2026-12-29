@@ -554,11 +554,11 @@ func TestExternalProviderSharesNativeCapsAndDomainOwnership(t *testing.T) {
 	f := newExternalFixture(t)
 	f.service = auth.NewFederationService(f.st, fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, nil).WithExternalProviderBuilder(f.builder)
 	f.activate(t)
-	if _, err := f.service.PutConfigIdP(context.Background(), f.super, model.NewTenantID(), "default", oidcDomains("other-provider", true, "other.example")); err == nil {
+	if _, err := f.service.PutConfigIdP(context.Background(), f.super, model.NewTenantID(), "default", oidcDomains("https://other-provider", true, "other.example")); err == nil {
 		t.Fatal("native second-provider cap ignored external slot")
 	}
 	f.service = auth.NewFederationService(f.st, fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, fedTestMultiIDP{}).WithExternalProviderBuilder(f.builder)
-	if _, err := f.service.PutConfigIdP(context.Background(), f.super, model.NewTenantID(), "default", oidcDomains("other-provider", false, "corp.example")); !errors.Is(err, auth.ErrDomainClaimed) {
+	if _, err := f.service.PutConfigIdP(context.Background(), f.super, model.NewTenantID(), "default", oidcDomains("https://other-provider", false, "corp.example")); !errors.Is(err, auth.ErrDomainClaimed) {
 		t.Fatalf("native domain ownership ignored external slot: %v", err)
 	}
 	if fed, err := f.service.Resolve(context.Background(), f.tenant); err != nil || fed.Protocol() != "" {

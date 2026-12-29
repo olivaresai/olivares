@@ -50,6 +50,10 @@ type ToolPinChange struct {
 	ExpectedVersion          int64
 	ExpectedDriftFingerprint string // from_drift CAS precondition ("" = not a from_drift approve)
 	EvidenceRef              string
+	// DesiredDefinition optionally carries the bounded canonical definition matching
+	// DesiredFingerprint (for example from a tools/list observation) so an explicit
+	// approval can persist the definition alongside the fingerprint.
+	DesiredDefinition *ToolDefinitionSnapshot
 }
 
 // ToolPinApplyResult is the durable applier's answer. AppliedState is the post-apply
@@ -97,12 +101,20 @@ func ToolFingerprint(t Tool) string {
 // change. A number is hashed as written (1.0 and 1 differ): a float64 cannot tell two long
 // ones apart. ToolFingerprint is kept separate for internal catalog findings.
 func ToolPinFingerprint(raw json.RawMessage) string {
+	h := sha256.New()
+	h.Write([]byte("toolpin-def-v1\n"))
+	h.Write(CanonicalToolPinPayload(raw))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// CanonicalToolPinPayload returns the canonical JSON bytes hashed by
+// ToolPinFingerprint: every top-level member except "icons", with keys sorted
+// recursively, JSON numbers preserved as written, and any top-level member
+// containing duplicate object keys kept verbatim.
+func CanonicalToolPinPayload(raw json.RawMessage) json.RawMessage {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		h := sha256.New()
-		h.Write([]byte("toolpin-def-v1\n"))
-		h.Write(canonicalPinJSON(raw))
-		return hex.EncodeToString(h.Sum(nil))
+		return append(json.RawMessage(nil), canonicalPinJSON(raw)...)
 	}
 	delete(obj, "icons")
 	keys := make([]string, 0, len(obj))
@@ -110,24 +122,67 @@ func ToolPinFingerprint(raw json.RawMessage) string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	h := sha256.New()
-	h.Write([]byte("toolpin-def-v1\n"))
-	h.Write([]byte{'{'})
+	var b bytes.Buffer
+	b.WriteByte('{')
 	for i, k := range keys {
 		if i > 0 {
-			h.Write([]byte{','})
+			b.WriteByte(',')
 		}
 		kb, _ := json.Marshal(k)
-		h.Write(kb)
-		h.Write([]byte{':'})
+		b.Write(kb)
+		b.WriteByte(':')
 		if repeatsKey(json.NewDecoder(bytes.NewReader(obj[k]))) {
-			h.Write(obj[k])
+			b.Write(obj[k])
 		} else {
-			h.Write(canonicalPinJSON(obj[k]))
+			b.Write(canonicalPinJSON(obj[k]))
 		}
 	}
-	h.Write([]byte{'}'})
-	return hex.EncodeToString(h.Sum(nil))
+	b.WriteByte('}')
+	return json.RawMessage(b.Bytes())
+}
+
+// ToolToPinRaw converts a parsed Tool struct into canonical pin JSON (excluding
+// icons and omitting empty optional fields) for callers that construct Tool
+// values directly without raw tools/list wire bytes.
+func ToolToPinRaw(t Tool) json.RawMessage {
+	obj := map[string]any{
+		"name": t.Name,
+	}
+	if t.Title != "" {
+		obj["title"] = t.Title
+	}
+	if t.Description != "" {
+		obj["description"] = t.Description
+	}
+	if len(t.InputSchema) > 0 {
+		if json.Valid(t.InputSchema) {
+			obj["inputSchema"] = t.InputSchema
+		} else {
+			obj["inputSchema"] = string(t.InputSchema)
+		}
+	}
+	if len(t.OutputSchema) > 0 {
+		if json.Valid(t.OutputSchema) {
+			obj["outputSchema"] = t.OutputSchema
+		} else {
+			obj["outputSchema"] = string(t.OutputSchema)
+		}
+	}
+	if ann := canonicalAnnotations(t.Annotations); len(ann) > 0 {
+		obj["annotations"] = json.RawMessage(ann)
+	}
+	if len(t.Meta) > 0 {
+		if json.Valid(t.Meta) {
+			obj["_meta"] = t.Meta
+		} else {
+			obj["_meta"] = string(t.Meta)
+		}
+	}
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return nil
+	}
+	return CanonicalToolPinPayload(raw)
 }
 
 // repeatsKey reports whether an object anywhere in the next value of dec has the same
@@ -359,6 +414,24 @@ type ToolPinVerifyAttestation struct {
 	Pin      ToolPinAttestation
 }
 
+// ToolPinDefinitionObserver is an optional ToolPinVerifier capability that
+// receives live raw MCP tool definitions observed during tools/list discovery
+// under the gateway's scoped pin key so drift detection and side-by-side
+// operator diffs store bounded canonical definitions (never logged or written
+// to the audit ledger).
+type ToolPinDefinitionObserver interface {
+	ObserveToolDefinition(ctx context.Context, server, toolName string, rawDefinition json.RawMessage) error
+}
+
+// ToolPinDefinitionVerifier is an optional ToolPinVerifier capability that
+// verifies a tools/call using the raw JSON tool definition observed from
+// tools/list under the gateway's scoped pin key (and optional pre-1.0.4 bare
+// legacyTool fallback), returning a typed refusal decision and capturing
+// bounded approved/live definitions durably.
+type ToolPinDefinitionVerifier interface {
+	VerifyToolDefinition(ctx context.Context, server, toolName, legacyTool string, rawDefinition json.RawMessage) (ToolPinDecision, error)
+}
+
 // ToolPinVerifyAttestor is an OPTIONAL ToolPinVerifier capability (round-3,
 // asserted like ToolPinAdmin): the atomic decision+attestation. It replaces the
 // removed two-step ApprovedPin/Pins() reads, which were a TOCTOU: a re-pin A→B
@@ -428,8 +501,10 @@ type PinSnapshot struct {
 	// Empty is equivalent to PinStateDefinition for in-memory or test verifiers.
 	PinState string
 	// DriftFingerprint is "" when the tool currently matches its pin.
-	DriftFingerprint string
-	DriftAt          time.Time // zero when no drift is recorded
+	DriftFingerprint   string
+	DriftAt            time.Time               // zero when no drift is recorded
+	ApprovedDefinition *ToolDefinitionSnapshot // nil on pre-1.0.5 pins or explicit hash-only pins
+	LiveDefinition     *ToolDefinitionSnapshot // nil when no drifted definition was captured
 }
 
 // Stored pin fingerprint states published on PinSnapshot and GET /toolpins.

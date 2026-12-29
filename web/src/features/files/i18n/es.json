@@ -1,0 +1,83 @@
+{
+  "open": "Restaurar desde copia",
+  "title": "Restaurar {{name}} desde una copia",
+  "description": "Los archivos vuelven en una subcarpeta nueva. No cambia nada de lo que hay ahora en la carpeta.",
+  "backups": "Copias que contienen esta carpeta",
+  "files": "Archivos: {{n}}",
+  "loading": "Leyendo las copias de esta carpeta",
+  "loadFailed": "No se pudieron leer las copias de esta carpeta.",
+  "empty": {
+    "title": "Ninguna copia contiene todavía esta carpeta",
+    "description": "Las copias que la contengan aparecerán aquí cuando se hagan."
+  },
+  "to": {
+    "label": "Subcarpeta nueva (opcional)",
+    "hint": "Si lo dejas vacío, el servidor la llama {{name}}, o el siguiente nombre libre del día."
+  },
+  "passphrase": {
+    "label": "Frase de paso (opcional)",
+    "hint": "Solo para una copia hecha con su propia frase de paso. El servidor abre por sí mismo sus copias programadas."
+  },
+  "submit": "Restaurar",
+  "working": {
+    "label": "Restaurando los archivos",
+    "text": "Restaurando. El servidor desempaqueta y comprueba antes toda la copia, así que una grande puede tardar minutos. No cierres esta página."
+  },
+  "done": {
+    "toast": "Archivos restaurados en una subcarpeta nueva",
+    "title": "Los archivos han vuelto",
+    "description": "Están en una subcarpeta nueva de esta carpeta, junto a lo que ya había.",
+    "path": "Subcarpeta",
+    "files": "Archivos",
+    "size": "Tamaño",
+    "links": "Enlaces simbólicos que no se han restaurado: {{n}}.",
+    "linksWhy": "Una restauración nunca escribe enlaces. Vuelve a crear los que necesites.",
+    "linksNamed": "Nombrados aquí: {{n}}.",
+    "linksUnnamed": "No se muestra adónde llevan: la carpeta es de otra persona.",
+    "linksList": "Enlaces no restaurados y adónde llevan",
+    "entries": "No restaurados porque esta carpeta no los expone: {{n}}",
+    "open": "Abrir la subcarpeta"
+  },
+  "failed": {
+    "to": {
+      "what": "Eso no es una subcarpeta nueva de esta carpeta.",
+      "fix": "No se ha escrito nada. Indica una dentro de esta carpeta y fuera de cualquier directorio de Git."
+    },
+    "exists": {
+      "what": "Esa subcarpeta ya existe, o se está restaurando otra carpeta ahora mismo.",
+      "fix": "No se ha escrito nada. Elige otro nombre o inténtalo de nuevo en un momento."
+    },
+    "busy": {
+      "what": "Se está restaurando otra carpeta ahora mismo.",
+      "fix": "No se ha escrito nada. Inténtalo de nuevo cuando termine."
+    },
+    "gone": {
+      "what": "Esa copia ya no está, o no contiene esta carpeta.",
+      "fix": "No se ha escrito nada. Elige otra copia."
+    },
+    "passphrase": {
+      "what": "La copia no se ha abierto: su frase de paso es otra, o la copia está dañada.",
+      "fix": "No se ha escrito nada. Escribe la frase de paso con la que se hizo o elige otra copia."
+    },
+    "copy": {
+      "what": "El servidor no pudo leer la copia de seguridad o escribir los archivos.",
+      "fix": "No se ha escrito nada. Inténtalo de nuevo o elige otra copia."
+    },
+    "none": {
+      "what": "Este servidor no guarda copias desde las que restaurar.",
+      "fix": "Pregunta a un administrador de este servidor."
+    },
+    "unrecorded": {
+      "what": "El servidor no pudo registrar la restauración o leer la carpeta.",
+      "fix": "No se ha escrito nada. Inténtalo de nuevo en un momento."
+    },
+    "room": {
+      "what": "El servidor no tiene sitio para los archivos o para desempaquetar la copia.",
+      "fix": "No se ha escrito nada. Libera espacio en el servidor e inténtalo de nuevo."
+    },
+    "unknown": {
+      "what": "No ha llegado la respuesta del servidor, así que no se sabe si se hizo la copia.",
+      "fix": "Mira si está la subcarpeta nueva antes de volver a intentarlo."
+    }
+  }
+}

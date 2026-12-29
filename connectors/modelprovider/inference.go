@@ -38,20 +38,9 @@ const maxInferenceErrBody = 4 << 10 // 4 KiB
 // must not be unbounded — protect memory against a hostile or runaway endpoint).
 const maxResultsBody = 64 << 20 // 64 MiB
 
-// applyAuth sets the credential header for the configured scheme. It mirrors
-// Client.applyAuth: a no-op for AuthNone or an empty credential.
+// applyAuth sets the credential header for the configured scheme using Client.applyAuth.
 func (c *InferenceClient) applyAuth(req *http.Request) {
-	if c.scheme == AuthNone || c.cred == "" {
-		return
-	}
-	switch c.scheme {
-	case AuthBearer:
-		req.Header.Set("Authorization", "Bearer "+c.cred)
-	case AuthAnthropicKey:
-		req.Header.Set("x-api-key", c.cred)
-	case AuthGoogleKey:
-		req.Header.Set("x-goog-api-key", c.cred)
-	}
+	(*Client)(c).applyAuth(req)
 }
 
 // setHeaders applies the static headers then the per-request extras and auth. Extra

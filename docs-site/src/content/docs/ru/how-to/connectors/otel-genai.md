@@ -1,11 +1,8 @@
 ---
 title: "OpenTelemetry GenAI (любой инструментированный агент)"
 description: >-
-  Наполняйте карту доступа и FinOps от ЛЮБОГО инструментированного через OTel
-  агента — LangChain, LangGraph, CrewAI, AutoGen, Google ADK и им подобных —
-  через вендор-нейтральный профиль приёма gen_ai.*: opt-in, привязанный к
-  semconv v1.41.1, нормализующий три диалекта GenAI, сосуществующие в реальных
-  парках.
+  OpenTelemetry GenAI для Claude Code и других агентов: приём gen_ai.* по OTLP
+  для карты доступа и FinOps (opt-in, semconv v1.41.1).
 sidebar:
   order: 4
 ---
@@ -90,13 +87,13 @@ OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
 
 ## Что вы увидите в консоли
 
-Инструментированные сессии появляются в **Sessions** как живая активность,
-атрибутированная эмитирующему агенту; их вызовы моделей питают **Budgets**;
-спаны MCP и инструментов добавляют рёбра в **Access map** (Olivares AI Engineer) как любой кооперативный
+Инструментированные сессии появляются в **Сессии** как живая активность,
+атрибутированная эмитирующему агенту; их вызовы моделей питают **Бюджеты**;
+спаны MCP и инструментов добавляют рёбра в **карту доступа** (Olivares AI Engineer) как любой кооперативный
 источник:
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Представление Sessions, показывающее живую активность сессий агентов из кооперативной телеметрии." />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Представление Sessions, показывающее живую активность сессий агентов из кооперативной телеметрии." />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Таблица сессий: состояние, модель, токены и стоимость каждой." />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Таблица сессий: состояние, модель, токены и стоимость каждой." />
 
 ## Честные ограничения
 

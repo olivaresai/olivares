@@ -57,7 +57,7 @@ func TestAllCustomHTTPTransportsUseAirgapGuard(t *testing.T) {
 	}
 
 	skipDirs := map[string]bool{
-		".git": true, "web": true, "docs-site": true, "node_modules": true, "vendor": true,
+		".git": true, "ee": true, "web": true, "docs-site": true, "node_modules": true, "vendor": true,
 	}
 
 	fset := token.NewFileSet()

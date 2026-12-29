@@ -167,6 +167,9 @@ aufgezeichneten Sitzungen. Olivares AI Engineer ergänzt die **Zugriffskarte**, 
 **Sicherheit** und den Zustand des Connectors unter **Zustand**. Olivares AI Business ergänzt Budgets
 und Kostenberichte unter **Kosten & FinOps**.
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Kosten & FinOps in Olivares AI Business: die Ausgaben des Monats, ihr Verlauf und wofür sie anfielen.">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Kosten & FinOps in Olivares AI Business: die Ausgaben des Monats, ihr Verlauf und wofür sie anfielen.">
+
 ## Grenzen
 
 - Der Hook sieht die Werkzeugaufrufe von Claude Code, nicht, was ein Programm tut, nachdem Claude

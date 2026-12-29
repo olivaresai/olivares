@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Ändern Sie Ihr eigenes Passwort im Menü Konto (Passwort ändern), mit dem Passwort, das Sie jetzt haben.",
     "certificate_address_required": "Speichern Sie zuerst die Serveradresse unter Einstellungen › Serveradresse.",
     "confirm_step_up": "Bestätigen Sie mit einem Passkey oder Sicherheitsschlüssel oder, wenn die Meldung danach fragt, mit dem Code Ihrer Authenticator-App. Beides richten Sie unter Einstellungen › Anmeldung ein.",
+    "content_mismatch": "Korrigieren Sie, was die Meldung nennt, und veröffentlichen Sie dann erneut. Geht es um einen Branch auf dem Git-Host, holen Sie diesen Branch im Ordner der Sitzung (fetch) und mergen Sie ihn, oder wählen Sie einen anderen Branch oder ein anderes Veröffentlichungsziel.",
     "conversation_owner_unknown": "Bitten Sie einen Administrator des Servers, die Transkriptdatei der Unterhaltung aus dem Home-Verzeichnis des gemeinsamen Kontos in das Home-Verzeichnis Ihres eigenen Kontos des Werkzeugs zu kopieren, und importieren Sie sie dann aus Ihrem eigenen Konto.",
     "correct_and_resend": "Korrigieren Sie, was die Meldung nennt, und senden Sie die Anfrage erneut.",
     "domain_claimed": "Wählen Sie den einen Identitätsanbieter oder das eine Verzeichnis, über das sich Personen mit dieser Domain anmelden; die Meldung nennt, wer sie derzeit hält.",

@@ -232,7 +232,7 @@ fi
 jq -e --arg sha "$(sha "$BIN")" --arg image "$IMAGE_REF" \
   '.binary_sha256 == $sha and .release_image == $image and .tree_dirty == false' "$receipt" >/dev/null ||
   { echo "Capture receipt does not identify the clean run of $IMAGE_REF" >&2; exit 1; }
-cmp -s "$receipt" "$ROOT/docs-site/public/console/manifest.json" ||
+jq '.commit = null' "$receipt" | cmp -s - "$ROOT/docs-site/public/console/manifest.json" ||
   { echo "The published manifest differs from the capture receipt" >&2; rc=1; }
 check_referenced_takes "$ROOT" "$run" "$receipt" || rc=1
 check_publications "$ROOT" "$run" || rc=1

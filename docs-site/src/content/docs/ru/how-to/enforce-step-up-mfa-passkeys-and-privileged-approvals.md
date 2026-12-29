@@ -27,7 +27,7 @@ Olivares AI отслеживает уровень гарантий сессии 
 
 Браузеры выполняют WebAuthn passkeys только на **имени хоста** (никогда на голом IP-адресе). Перед требованием ключей доступа разместите сервер за доверенным TLS-именем хоста; см. [самостоятельный хостинг](/ru/how-to/self-hosting/).
 
-1. Откройте **Settings → Sign-in and security** (или вызовите `POST /v1/auth/webauthn/register/options`, а затем `POST /v1/auth/webauthn/register`).
+1. Откройте **Настройки → Вход** (или вызовите `POST /v1/auth/webauthn/register/options`, а затем `POST /v1/auth/webauthn/register`).
 2. Регистрация **первого** ключа доступа требует сессии со вторым фактором или подтверждением пароля (`POST /v1/auth/confirm-password`); иначе API отвечает `403 password_confirmation_required`. Регистрация **дополнительных** ключей доступа требует step-up.
 3. Просматривайте или удаляйте зарегистрированные ключи доступа через `GET /v1/auth/webauthn/credentials` и `DELETE /v1/auth/webauthn/credentials/{id}` (требуется step-up).
 
@@ -41,7 +41,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ### Подключение TOTP и обязательная политика TOTP для администраторов
 
-1. Начните подключение через **Settings → Sign-in and security** или `POST /v1/auth/totp/enrol` (возвращает секрет и QR-код один раз).
+1. Начните подключение через **Настройки → Вход** или `POST /v1/auth/totp/enrol` (возвращает секрет и QR-код один раз).
 2. Активируйте фактор через `POST /v1/auth/totp/activate`: проверяется первый код и один раз показываются **10 одноразовых кодов восстановления**.
 3. Обязайте всех администраторов подключить TOTP до завершения входа по паролю через `PUT /v1/auth/totp/policy` (требуются права системного администратора и сессия `AAL3`). Текущая политика читается через `GET /v1/auth/totp/policy`.
 4. Удаление фактора TOTP (`DELETE /v1/auth/totp`) также требует сессии `AAL3`.
@@ -50,7 +50,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ## 3. Требование step-up для привилегированных действий в консоли
 
-Административный step-up настраивается в **Settings → Sign-in and security** или через `GET /v1/auth/step-up-policy` и `PUT /v1/auth/step-up-policy`:
+Административный step-up настраивается в **Настройки → Вход** или через `GET /v1/auth/step-up-policy` и `PUT /v1/auth/step-up-policy`:
 
 | Значение политики | Значение |
 |---|---|

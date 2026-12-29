@@ -237,7 +237,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		// The request is watched while it is served: a person who loses their access while
 		// it is still open (a stream) stops receiving on it (standing_watch.go).
 		tenant, _ := s.resolveTenant(r, p)
-		ctx, stop := s.watchStanding(r.Context(), p, token, tenant)
+		ctx, stop := s.watchStanding(r.Context(), p, token, tenant, r.Method == http.MethodGet || r.Method == http.MethodHead)
 		defer stop()
 		next.ServeHTTP(w, r.WithContext(s.withStepUpPolicy(withPrincipal(ctx, p))))
 	})
@@ -408,6 +408,12 @@ func (s *Server) prepareGovernedPrincipal(w http.ResponseWriter, r *http.Request
 		// remedies, and telling someone who must sign in again to «retry» is a wait that never ends.
 		if errors.Is(perr, auth.ErrUnauthenticated) {
 			s.writeError(w, r, auth.ErrUnauthenticated)
+			return r, false
+		}
+		// Nor is a global credential's: it never holds authority inside a tenant, so a retry
+		// would be answered the same.
+		if errors.Is(perr, auth.ErrPrincipalScopeAdmissionRequired) {
+			s.writeError(w, r, auth.ClientErrorf(errForbidden, "a system administrator's API token cannot do this in an organization; sign in, or use a token of the organization"))
 			return r, false
 		}
 		return undecided("the producer could not reconstruct the scope", perr)
@@ -875,7 +881,7 @@ const (
 	// ungovernedRoute declared no policy: RBAC and the tenant are the whole question, and the
 	// witness stays zero, which authorizes nothing by construction.
 	ungovernedRoute routeGovernance = false
-	// governedRoute was registered through HandlePolicy/HandleSealed and must produce a witness
+	// governedRoute was registered through HandlePolicy, HandleSealed or HandleSealedEntity and must produce a witness
 	// before any HTTP effect (invariant V).
 	governedRoute routeGovernance = true
 )
@@ -947,8 +953,8 @@ func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, p auth.Pr
 // address this request came to for a passkey step-up, and nothing more of anyone
 // else (auth.AdminChangeStepUp); every other gate keeps the deployment's answer.
 // The actions that API tokens may also do ask it of people only (KindUser): a token
-// keeps the role it was issued with, and the person who obtained one that
-// administers met this step-up then (requireTokenStepUp).
+// has no sign-in to strengthen, and the person who obtained one that administers met
+// this step-up then (requireTokenStepUp).
 func (s *Server) requireAdminChangeStepUp(w http.ResponseWriter, r *http.Request, p auth.Principal) bool {
 	if err := s.adminChangeStepUp(r, p); err != nil {
 		s.writeError(w, r, err)

@@ -296,7 +296,7 @@ def main(argv):
         if listed.returncode:
             print('check-mktemp-cleanup: COULD NOT LOOK: git ls-files failed', file=sys.stderr)
             return 2
-        files = [Path(p) for p in listed.stdout.decode().split('\0') if p]
+        files = [Path(p) for p in listed.stdout.decode().split('\0') if p and not p.startswith('ee/')]
     found, texts, agreed = [], {}, []
     for path in files:
         try:

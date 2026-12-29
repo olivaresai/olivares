@@ -448,7 +448,7 @@ export interface FeatureView {
    * How wide the document is when the view is framed as one: `doc` is the 920 px column
    * of a page that reads as a list (AI tools), `form` the 760 px column of a page that is
    * one form (the first run), `full` the width there is, for a board of cards (the cockpit);
-   * absent is the 1240 px page. Read by the shell (components/layout/page-frames.tsx) and
+   * absent is the whole sheet. Read by the shell (components/layout/page-frames.tsx) and
    * nowhere else.
    */
   readonly column?: 'doc' | 'form' | 'full'

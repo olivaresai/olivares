@@ -4,6 +4,7 @@
 //
 // Which word a run's state is said with: the rule, and the one read it may need.
 import { useQuery } from '@tanstack/react-query'
+import { isAsleepRun } from '@/features/sessions/provenance'
 import { limitLifted } from '@/features/sessions/session-limit-text'
 import { useTenantStore } from '@/stores/tenant'
 import { useAuth } from '@/lib/auth/context'
@@ -22,7 +23,10 @@ export type RunWordFacts = Pick<
   | 'resume_approval_ref'
   | 'start_queue'
 > &
-  Partial<Pick<RunDTO, 'acts_for'>>
+  Partial<Pick<RunDTO, 'acts_for'>> & {
+    /** The engine let the process go to free memory; the next message wakes it. */
+    hibernated?: unknown
+  }
 
 /**
  * Whether another person launched the run. Its ledger, transcript and output are theirs: the
@@ -75,6 +79,8 @@ export function runStateWord(
     (run.state === 'stopped' && run.resume_at)
   )
     return 'paused'
+  // The engine calls a run that sleeps stopped, which reads as cancelled.
+  if (isAsleepRun(run)) return 'asleep'
   if (run.state !== 'stopped' || run.exit_code !== 0 || run.reason !== 'exit 0')
     return String(run.state)
   if (!ledger) return 'ended'

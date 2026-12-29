@@ -221,6 +221,7 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 		Tenant: tenant, Principal: p,
 		Request: governance.ApprovalRequest{
 			SessionRef: p.SessionIdentity, Action: ActionCapability, SubjectKind: "claude.tool",
+			LaunchedBy:          ApprovalPerson(p),
 			SubjectRef:          d.SubjectRef(in.SessionID, in.PlanHash+":"+consumer),
 			Reason:              facts.reason,
 			ReasonMasks:         facts.reasonMasks,

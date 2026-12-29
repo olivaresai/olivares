@@ -19,6 +19,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Well } from '@/components/ui/well'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import {
   agentToolsApi,
@@ -98,6 +99,7 @@ export function InstallDetails({
     successMessage: t('probeComplete'),
   })
   const detection = probe.data ?? detect.data
+  const jobTitle = job?.kind === 'update' ? 'update.job' : 'job'
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full max-w-lg overflow-y-auto">
@@ -274,13 +276,16 @@ export function InstallDetails({
           ) : null}
           {job ? (
             <section
-              aria-label={t('job')}
+              aria-label={t(jobTitle)}
               className="flex flex-col gap-2 border-t border-line pt-4"
             >
-              <h3 className="text-body font-medium text-text">{t('job')}</h3>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-3 font-mono text-mono-s">
+              <h3 className="text-body font-medium text-text">{t(jobTitle)}</h3>
+              <Well
+                label={t(jobTitle)}
+                className="max-h-64 break-all whitespace-pre-wrap"
+              >
                 {job.progress}
-              </pre>
+              </Well>
             </section>
           ) : null}
         </div>

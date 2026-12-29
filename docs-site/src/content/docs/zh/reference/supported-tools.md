@@ -33,9 +33,17 @@ Olivares AI 可运行十二个 AI 工具。每个工具都是其厂商自己的�
 
 Claude Code 和 Codex 使用各自的协议连接，Claude Code 还会通过钩子询问 Olivares AI。其他工具使用 Agent Client Protocol（ACP）。
 
+Olivares AI Engineer 管理会话使用的 MCP 服务器：
+
+<img class="light:sl-hidden" src="/overview/11-integrations-dark.webp" alt="Olivares AI Engineer 中的“扩展”：会话使用的 MCP 服务器，以及无需批准即可运行的工具和需要先询问的工具。">
+<img class="dark:sl-hidden" src="/overview/11-integrations-light.webp" alt="Olivares AI Engineer 中的“扩展”：会话使用的 MCP 服务器，以及无需批准即可运行的工具和需要先询问的工具。">
+
 ## 账户和密钥
 
-会话使用你自己的工具账户，或使用保存在 **工具 > API 密钥** 中的密钥或本地模型。请在 **工具 > AI 工具** 中登录工具，或使用 `olivares tool login <工具>`。
+会话使用你自己的工具账户，或使用保存在 **工具 > 提供商** 中的密钥或本地模型。请在 **工具 > AI 工具** 中登录工具，或使用 `olivares tool login <工具>`。
+
+<img class="light:sl-hidden" src="/overview/04-ai-tools-dark.webp" alt="AI 工具：每个已安装的工具及其版本，以及它使用的账户和密钥。">
+<img class="dark:sl-hidden" src="/overview/04-ai-tools-light.webp" alt="AI 工具：每个已安装的工具及其版本，以及它使用的账户和密钥。">
 
 | 工具 | 你自己的账户 | 密钥或本地模型 |
 | --- | --- | --- |

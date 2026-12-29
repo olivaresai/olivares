@@ -170,7 +170,7 @@ func TestSourceLifecyclePaginationAndFetchP28(t *testing.T) {
 	}()
 
 	page1, next1, err := paged.List(context.Background(), "")
-	if err != nil || len(page1) != listPageSize || next1 != "100" {
+	if err != nil || len(page1) != listPageSize || next1 != "after:doc-099.txt" {
 		t.Fatalf("page1 = (len=%d, next=%q, err=%v)", len(page1), next1, err)
 	}
 	page2, next2, err := paged.List(context.Background(), next1)
@@ -180,11 +180,8 @@ func TestSourceLifecyclePaginationAndFetchP28(t *testing.T) {
 	if _, _, err := paged.List(context.Background(), "not-a-number"); err == nil {
 		t.Fatalf("expected error for invalid cursor")
 	}
-	if _, _, err := paged.List(context.Background(), "-1"); err == nil {
-		t.Fatalf("expected error for negative cursor")
-	}
-	if refs, next, err := paged.List(context.Background(), "9999"); err != nil || len(refs) != 0 || next != "" {
-		t.Fatalf("out-of-range cursor = (%v, %q, %v)", refs, next, err)
+	if refs, next, err := paged.List(context.Background(), "after:zzz"); err != nil || len(refs) != 0 || next != "" {
+		t.Fatalf("cursor past the last file = (%v, %q, %v)", refs, next, err)
 	}
 
 	doc, err := paged.Fetch(context.Background(), "doc-000.txt")

@@ -273,8 +273,9 @@ func TestAStackThatCannotAttachGivesWayToTheNext(t *testing.T) {
 	}
 }
 
-// Wrap asks for a route only for a session with a network and a host with a stack; the DNS relay's
-// port 53 is the only capability it adds, and only when the host's resolver is on its loopback.
+// Wrap asks for a route only for a session with a network and a host with a stack; the DNS relays'
+// port 53 is the only capability it adds, wherever the host's resolver is: the session's resolver
+// asks its own loopback once it cannot read the host's file.
 func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 	r, _ := fakeRouter(t, "pasta")
 	saved, savedConf := lookRouters, resolvConf
@@ -290,7 +291,7 @@ func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 		bindLow  bool
 	}{
 		{"online, resolver on the host's loopback", Policy{Providers: []string{"https://198.51.100.1"}}, "nameserver 127.0.0.53\n", true, true},
-		{"online, resolver on the network", Policy{Providers: []string{"https://198.51.100.1"}}, "nameserver 192.0.2.53\n", true, false},
+		{"online, resolver on the network", Policy{Providers: []string{"https://198.51.100.1"}}, "nameserver 192.0.2.53\n", true, true},
 		{"offline", Policy{Offline: true}, "nameserver 127.0.0.53\n", false, false},
 		{"held to its listed hosts", Policy{Providers: []string{"https://198.51.100.1"}, ListedOnly: true}, "nameserver 127.0.0.53\n", false, false},
 	} {
@@ -420,6 +421,8 @@ func TestTheSessionsDNSRelayPassesQueriesToTheStack(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
+	// A resolver that does not answer comes first: nothing listens on its port.
+	const silent = "127.0.0.1:1"
 	// The relay on a free loopback port (port 53 needs the capability the helper holds). The relay
 	// binds the port for UDP and for TCP, and a port free when probed can be taken in between by
 	// another test's connection: the relay is started again on a new port, a few times at most.
@@ -432,7 +435,7 @@ func TestTheSessionsDNSRelayPassesQueriesToTheStack(t *testing.T) {
 		}
 		relay = probe.Addr().String()
 		_ = probe.Close()
-		if stop, err = startDNSRelays([]string{relay}, upstream); err == nil {
+		if stop, err = startDNSRelays([]string{relay}, func() []string { return []string{silent, upstream} }); err == nil {
 			break
 		}
 		if !errors.Is(err, unix.EADDRINUSE) || attempt == 10 {
@@ -468,6 +471,32 @@ func TestTheSessionsDNSRelayPassesQueriesToTheStack(t *testing.T) {
 	}
 }
 
+// NetworkManager renames a new resolv.conf over the old one while a session runs, and the session may
+// not read the new file: its resolver then asks 127.0.0.1, where the helper sends each query to the
+// nameservers the file names at that moment, in the file's order.
+func TestTheFallbackNameserverFollowsTheHostsResolvConf(t *testing.T) {
+	conf := filepath.Join(t.TempDir(), "resolv.conf")
+	for _, tc := range []struct {
+		name, content string
+		want          []string
+	}{
+		{"at the start", "nameserver 192.0.2.1\n", []string{"192.0.2.1:53", "169.254.1.3:53"}},
+		{"new nameservers", "search example.com\nnameserver 192.0.2.2\nnameserver 2001:db8::2\n", []string{"192.0.2.2:53", "[2001:db8::2]:53", "169.254.1.3:53"}},
+		{"a loopback one first", "nameserver 127.0.0.53\nnameserver 192.0.2.3\nnameserver ::1\n", []string{"169.254.1.3:53", "192.0.2.3:53"}},
+		{"none", "search example.com\n", []string{"169.254.1.3:53"}},
+	} {
+		if err := os.WriteFile(conf+".new", []byte(tc.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(conf+".new", conf); err != nil {
+			t.Fatal(err)
+		}
+		if got := currentResolvers(conf); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: resolvers = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // The networks a session's route is refused: link-local and the metadata services, the server's own
 // addresses (not its loopback, which the session never shares) and its container networks.
 func TestTheRouteIsRefusedTheServersOwnNetworks(t *testing.T) {
@@ -485,7 +514,7 @@ func TestTheRouteIsRefusedTheServersOwnNetworks(t *testing.T) {
 	}
 	want := []string{"169.254.0.0/16", "fe80::/10",
 		"169.254.169.254/32", "fd00:ec2::254/128", "fd00:ec2::23/128", "fd20:ce::254/128",
-		"fd00:c1::a9fe:a9fe/128", "fd00:a9fe:a9fe::1/128", "fd00:42::42/128", "100.100.100.200/32", "168.63.129.16/32", "192.0.0.192/32",
+		"fd00:c1::a9fe:a9fe/128", "fd00:a9fe:a9fe::1/128", "fd00:42::42/128", "100.100.100.200/32", "100.96.0.96/32", "168.63.129.16/32", "192.0.0.192/32",
 		"192.0.2.7/32", "2001:db8::7/128", "fe80::7/128", "169.254.1.7/32", "172.18.0.0/16"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("refused networks %q, want %q", got, want)

@@ -36,7 +36,7 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| Latest published release (<!-- release -->`1.0.6`<!-- /release -->) | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.7`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
 
 **No release installs itself on a system as shipped, a security release included.**
@@ -68,7 +68,7 @@ What the boundary enforces on every non-offline native session and folder termin
   interfaces cannot be read) to: the server's own loopback (`127.0.0.0/8`, `::1`,
   unspecified addresses), cloud metadata services (`169.254.169.254`, `fd00:ec2::254`,
   `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`,
-  `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), all other
+  `100.100.100.200`, `100.96.0.96`, `168.63.129.16`, `192.0.0.192`), all other
   link-local addresses (`169.254.0.0/16`, `fe80::/10`), every address on the server's own
   interfaces, and container bridge or Compose networks attached to the engine. Where the
   server's `/etc/resolv.conf` names one of these metadata addresses as its DNS resolver,
@@ -233,6 +233,12 @@ namespaces.
   host's global restriction. Package removal unloads and removes this profile.
   Hosts without that kernel restriction keep their existing AppArmor policy, and so does
   a container, which has no AppArmor filesystem: the host's policy applies there.
+- On Debian and Ubuntu with AppArmor, `olivares-documents` loads the profile `olivares-documents`
+  (`/etc/apparmor.d/olivares-documents`) for the document converter, as the SELinux policy gives it
+  the domain `olivares_documents_t`: it reads its own Python, the system's libraries, fonts, file
+  types and time zones, and what the processors and the memory are, and nothing else. Where the
+  profile is not loaded, conversion works with its other limits, and `olivares doctor` warns under
+  `document-converter-confinement`.
 - Docker Compose uses `deploy/seccomp/olivares-sessions.json`: Docker's default
   profile plus those five namespace types (`clone` with a new UTS or cgroup namespace
   stays denied), the masked `setns`, `unshare`, `pivot_root` and `umount2(MNT_DETACH)`
@@ -491,11 +497,11 @@ Out of scope: third-party dependencies (report upstream; tell us so we can pin/p
 Olivares AI runs on your hosts, so build integrity is part of the trust model, not an afterthought:
 
 - **Signed releases** with cosign / Sigstore, published **SBOMs** (syft), and checksums.
-  Verify every Olivares AI <!-- release -->1.0.6<!-- /release --> artifact with `scripts/verify-release.sh` before use.
+  Verify every Olivares AI <!-- release -->1.0.7<!-- /release --> artifact with `scripts/verify-release.sh` before use.
 - **Minimal, non-root** container images on a digest-pinned AlmaLinux 10 base (the STIG image on UBI 9 minimal), and a single static, memory-safe Go binary, which removes whole classes of C memory-corruption CVEs.
 - **Minimal, pinned dependencies**; no `curl | bash` without checksums.
 - **CI gates:** secret scanning on every change; dependency scanning with `govulncheck` and the npm registry's advisories on every change to a dependency, on everything every night, and on what ships before a release.
-- **Code review:** the review policy for Olivares AI <!-- release -->1.0.6<!-- /release --> is one maintainer and an
+- **Code review:** the review policy for Olivares AI <!-- release -->1.0.7<!-- /release --> is one maintainer and an
   independent automated review, recorded as `ACCEPT <commit>` at a pull request's exact head before it merges.
   On the public repository, which receives release exports, OpenSSF Scorecard's Code-Review check counts only
   human approvals and its Branch-Protection check reads that repository's settings, so both score low there.
@@ -580,7 +586,7 @@ out-of-band security release, advisory-feed publishing, and rule-pack rollout) i
 
 For EU Cyber Resilience Act readiness, Article 14 reporting for actively
 exploited vulnerabilities and severe incidents applies from 2026-09-11, and
-from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.6<!-- /release -->,
+from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.7<!-- /release -->,
 Article 14 reporting follows the active EU market-placement schedule documented in
 [`docs/CRA-READINESS.md`](docs/CRA-READINESS.md), with the operational
 authority-reporting procedure (clocks, channel, records, drill) in

@@ -25,6 +25,9 @@ En Olivares AI Community y Olivares AI Engineer, las personas inician sesión co
 servidor. Si intentas añadir un proveedor de identidad, el servidor lo rechaza e indica la edición
 que lo incluye.
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="Personas en Olivares AI Business: cada persona con su rol, sus cuentas y su última actividad, junto a lo que puede hacer cada rol.">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="Personas en Olivares AI Business: cada persona con su rol, sus cuentas y su última actividad, junto a lo que puede hacer cada rol.">
+
 ## Agentes
 
 Las plataformas en la nube ya dan a cada agente su propia identidad. Con Identity & Scale, Olivares

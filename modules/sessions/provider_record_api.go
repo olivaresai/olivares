@@ -481,10 +481,11 @@ func (m *Module) handleRevokeProviderRecord(w http.ResponseWriter, r *http.Reque
 // default, so nothing changes until an operator turns it on. A token is not a person and passes,
 // as for a deployment (modules/deploy requireStepUp): automation that adds providers through the
 // API keeps working, under its own grant. It does not send a stored key to another address
-// (ProviderRecordPatch.AddressStepUp).
+// (ProviderRecordPatch.AddressStepUp). One that a person got from a session that owed the
+// step-up does not keep working: it is that session, asked the same (auth.TokenStepUpRefusal).
 func providerStepUp(r *http.Request, p auth.Principal) error {
 	if p.Kind != auth.KindUser {
-		return nil
+		return stepUpRefusalRunErr(auth.TokenStepUpRefusal(r.Context(), p))
 	}
 	return stepUpRunErr(r.Context(), p)
 }
@@ -495,7 +496,13 @@ func stepUpRunErr(ctx context.Context, p auth.Principal) error {
 	if auth.StepUpSatisfied(ctx, p) {
 		return nil
 	}
-	refusal := auth.StepUpRefusal(ctx, p)
+	return stepUpRefusalRunErr(auth.StepUpRefusal(ctx, p))
+}
+
+func stepUpRefusalRunErr(refusal error) error {
+	if refusal == nil {
+		return nil
+	}
 	if errors.Is(refusal, auth.ErrRightsDataStale) {
 		return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "rights_data_stale"}
 	}

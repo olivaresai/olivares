@@ -10,9 +10,15 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RunDTO } from '@/lib/api/sessions/types'
+import { FLAG_ARM_MS } from '@/features/governance/approval-preview'
 import type { ApprovalDTO } from '@/features/governance/types'
+import {
+  PageActionsProvider,
+  useDecisionOnPage,
+} from '@/components/ui/page-actions'
 import { useClientSettings } from '@/features/settings/preferences'
 import { setKeyOverride } from '@/lib/keybindings/effective'
 import {
@@ -114,6 +120,19 @@ function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
+
+/** The card in a page, beside a part of the page that asks whether a decision waits on it. */
+const Asks = () => (
+  <output data-testid="decision-on-page">{String(useDecisionOnPage())}</output>
+)
+const onPage = (ui: ReactNode) =>
+  wrap(
+    <PageActionsProvider>
+      <Asks />
+      {ui}
+    </PageActionsProvider>,
+  )
+const saysDecision = () => screen.getByTestId('decision-on-page').textContent
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
@@ -229,6 +248,71 @@ describe('ConversationApproval — the request, answered where it is read', () =
     expect(filled).toEqual([
       within(card).getByRole('button', { name: 'Approve once' }),
     ])
+  })
+
+  it('tells the page a decision waits on it, whatever part of the card is in view, until it is made', async () => {
+    const answered = { ...APPROVAL, status: 'approved' as const }
+    api.decide.mockImplementation(() => {
+      api.getApproval.mockResolvedValue(answered)
+      return Promise.resolve(answered)
+    })
+    const user = userEvent.setup()
+    onPage(<ConversationApproval run={RUN} />)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    expect(saysDecision()).toBe('true')
+    act(() => observed(0.2))
+    expect(saysDecision()).toBe('true')
+    await user.click(approve)
+    await waitFor(() => expect(saysDecision()).toBe('false'))
+  })
+
+  it('tells the page nothing of a request this person cannot answer', async () => {
+    api.getApproval.mockResolvedValue({ ...APPROVAL, may_decide: false })
+    onPage(<ConversationApproval run={RUN} />)
+    await screen.findByText('make migrate')
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(saysDecision()).toBe('false')
+  })
+
+  it('is grey and holds no key where another request leads, and still decides on a click', async () => {
+    const user = userEvent.setup()
+    api.decide.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+    onPage(<ConversationApproval run={RUN} lead={false} />)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    expect(approve).not.toHaveClass('bg-accent')
+    expect(approve).toHaveClass('bg-tile')
+    // No key is announced, drawn or taken: Alt+A is the leading request's.
+    expect(approve).not.toHaveAttribute('aria-keyshortcuts')
+    expect(approve.querySelector('kbd')).toBeNull()
+    expect(saysDecision()).toBe('false')
+    act(() => observed(1))
+    await user.keyboard('{Alt>}a{/Alt}')
+    expect(api.decide).not.toHaveBeenCalled()
+    await user.click(approve)
+    expect(api.decide).toHaveBeenCalledTimes(1)
+  })
+
+  it('draws the first of several answers grey where another request leads', async () => {
+    api.getApproval.mockResolvedValue({
+      ...APPROVAL,
+      review: {
+        ...APPROVAL.review,
+        options: [
+          { id: 'once', label: 'Run it once' },
+          { id: 'plan', label: 'Keep planning' },
+        ],
+      },
+    })
+    const { unmount } = onPage(<ConversationApproval run={RUN} />)
+    expect(
+      await screen.findByRole('button', { name: 'Run it once' }),
+    ).toHaveClass('bg-accent')
+    expect(saysDecision()).toBe('true')
+    unmount()
+    onPage(<ConversationApproval run={RUN} lead={false} />)
+    expect(
+      await screen.findByRole('button', { name: 'Run it once' }),
+    ).not.toHaveClass('bg-accent')
   })
 
   // The key is the person's own and it is said where it acts: announced on the button,
@@ -716,5 +800,131 @@ it('renders an inline masked secret request card, seals secret_value on submit, 
       { tenant: 't1' },
     ),
   )
-  expect(input).toHaveValue('')
+  await waitFor(() => expect(input).toHaveValue(''))
+})
+
+describe('the value of a secret request that the server did not take', () => {
+  const SECRET = {
+    ...APPROVAL,
+    action: 'session.request_secret',
+    subject_kind: 'session.secret_request',
+    review: {
+      tool: 'Request secret',
+      text: 'label: Staging API token',
+      secret_prompt: { label: 'Staging API token', delivery: 'secret_ref' },
+    },
+  } as ApprovalDTO
+  const send = async (user: ReturnType<typeof userEvent.setup>) => {
+    api.getApproval.mockResolvedValue(SECRET)
+    wrap(<ConversationApproval run={RUN} />)
+    const input = await screen.findByLabelText('Staging API token')
+    await user.type(input, 'tok_synthetic')
+    await user.click(screen.getByRole('button', { name: 'Show value' }))
+    await user.click(screen.getByTestId('secret-request-submit'))
+    await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(1))
+    return input
+  }
+
+  it('stays, hidden, when the server does not answer for a moment, and goes once it has it', async () => {
+    const user = userEvent.setup()
+    api.decide.mockRejectedValueOnce(
+      new ApiError(503, 'unavailable', 'Try again in a moment.'),
+    )
+    const input = await send(user)
+    const submit = screen.getByTestId('secret-request-submit')
+    await waitFor(() => expect(submit).toBeEnabled())
+    expect(input).toHaveValue('tok_synthetic')
+    expect(input).toHaveAttribute('type', 'password')
+
+    api.decide.mockResolvedValue({ ...SECRET, status: 'approved' })
+    await user.click(submit)
+    await waitFor(() => expect(input).toHaveValue(''))
+    expect(api.decide).toHaveBeenLastCalledWith(
+      'apr-1',
+      { decision: 'approve', secret_value: 'tok_synthetic' },
+      { tenant: 't1' },
+    )
+  })
+
+  it('goes when the request is over', async () => {
+    api.decide.mockRejectedValue(
+      new ApiError(409, 'approval_not_pending', 'It was answered already.'),
+    )
+    const input = await send(userEvent.setup())
+    await waitFor(() => expect(input).toHaveValue(''))
+  })
+})
+
+describe('a request under its session’s row in the list', () => {
+  const row = (at = 0) => ({
+    name: 'Reconcile invoice export',
+    at,
+    onOpen: vi.fn(),
+    onAnswers: vi.fn(),
+  })
+  /** The row ignores Approve until it has kept its place for FLAG_ARM_MS. */
+  const settle = () =>
+    act(() => new Promise((done) => setTimeout(done, FLAG_ARM_MS + 50)))
+
+  it('shows the whole command with Deny and Approve, and says that it can be answered', async () => {
+    const user = userEvent.setup()
+    api.decide.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+    const props = row()
+    onPage(<ConversationApproval run={RUN} lead row={props} />)
+    const request = await screen.findByTestId('rail-request')
+    expect(request).toHaveAccessibleName(
+      'Approval needed: Reconcile invoice export',
+    )
+    expect(request).toHaveTextContent('make migrate')
+    expect(within(request).getByRole('button', { name: 'Deny' })).toBeVisible()
+    expect(props.onAnswers).toHaveBeenLastCalledWith(true)
+    expect(saysDecision()).toBe('true')
+    const approve = within(request).getByRole('button', {
+      name: 'Approve once',
+    })
+    // It has just taken its place, perhaps under a click meant for the request before it.
+    await user.click(approve)
+    expect(api.decide).not.toHaveBeenCalled()
+    await settle()
+    await user.click(approve)
+    await waitFor(() =>
+      expect(api.decide).toHaveBeenCalledWith(
+        'apr-1',
+        { decision: 'approve' },
+        { tenant: 't1' },
+      ),
+    )
+  })
+
+  it('has no key and leaves the page’s decision to the request that leads', async () => {
+    onPage(<ConversationApproval run={RUN} lead={false} row={row()} />)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    expect(approve).not.toHaveAttribute('aria-keyshortcuts')
+    expect(saysDecision()).toBe('false')
+  })
+
+  it('sends a request that does not fit in a row to its session', async () => {
+    const user = userEvent.setup()
+    api.getApproval.mockResolvedValue({
+      ...APPROVAL,
+      review: { tool: 'Command', text: 'echo line\n'.repeat(60) },
+    })
+    const props = row()
+    onPage(<ConversationApproval run={RUN} lead row={props} />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Read it in the session' }),
+    )
+    expect(props.onOpen).toHaveBeenCalledOnce()
+    expect(props.onAnswers).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(saysDecision()).toBe('false')
+  })
+
+  it('leaves nothing behind once the request is decided', async () => {
+    api.getApproval.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+    const props = row()
+    onPage(<ConversationApproval run={RUN} lead row={props} />)
+    await waitFor(() => expect(props.onAnswers).toHaveBeenCalledWith(false))
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 })

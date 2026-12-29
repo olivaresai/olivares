@@ -7,7 +7,7 @@ import { railGroups } from '@/components/layout/session-rail-model'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions } from './provenance'
 import { sessionDisplayState } from './session-display-state'
-import { groupOf } from './session-groups'
+import { groupOf, isFinishedSession } from './session-groups'
 import { SessionStateBadge } from './session-state-badge'
 import { StateDot } from './session-state-dot'
 import { StateWord } from './session-state-word'
@@ -38,6 +38,57 @@ describe('what a person reads off a run', () => {
       status: 'failed',
       tone: 'failed',
       group: 'settled',
+    })
+  })
+
+  // The engine lets an idle session's process go to free memory and calls the run stopped;
+  // `hibernated` says it sleeps. It has not ended, and nobody needs the engine's word for it.
+  describe('while it sleeps', () => {
+    const asleep = (over: Partial<RunDTO> = {}) =>
+      ({
+        ...run({ state: 'stopped', reason: 'idle_policy', ...over }),
+        hibernated: true,
+      }) as RunDTO
+    const session = (over?: Partial<RunDTO>) =>
+      mergeSessions([], [asleep(over)])[0]!
+
+    it('is Asleep, at rest, and never counted as finished or working', () => {
+      expect(sessionDisplayState(session())).toMatchObject({
+        status: 'asleep',
+        tone: 'idle',
+        group: 'settled',
+        rail: 'ended',
+      })
+      expect(isFinishedSession(session())).toBe(false)
+    })
+
+    it('has the dot, the badge and the list say Asleep, with the moon', () => {
+      render(
+        <>
+          <StateDot session={session()} />
+          <SessionStateBadge run={asleep()} />
+          <StateWord session={session()} wordOnly />
+        </>,
+      )
+      expect(
+        screen
+          .getByRole('img', { name: 'Asleep' })
+          .querySelector('[data-shape]'),
+      ).toHaveAttribute('data-shape', 'moon')
+      expect(screen.getAllByText('Asleep')).toHaveLength(2)
+      expect(document.body.textContent).not.toMatch(/Stopped|hibernat|idle_/i)
+    })
+
+    it('needs a person when its wake waits for an approval', () => {
+      expect(
+        sessionDisplayState(session({ resume_approval_ref: 'apr_1' })).status,
+      ).toBe('needs-you')
+    })
+
+    it('is what an older engine said it was when the field is not there', () => {
+      expect(display({ state: 'stopped', reason: 'idle_policy' }).status).toBe(
+        'done',
+      )
     })
   })
 
@@ -345,6 +396,48 @@ describe('the rail, list and header read the same engine state', () => {
       group: 'settled',
     })
   })
+
+  // Its turn had ended, so only the reason says that the engine continues it.
+  it.each([
+    '',
+    '; a tool call was waiting for human approval: the request was cut and closed, not approved',
+    '; output incomplete',
+  ])(
+    'shows a session that ended while the emergency stop could not be read as paused, never done%s',
+    (cut) => {
+      const run: RunDTO = {
+        process_state: 'stopped',
+        peers: [],
+        reads_conversation: false,
+        reads_agent_transcripts: false,
+        run_ref: 'ended-by-an-outage',
+        state: 'stopped',
+        reason: `the server could not read the emergency stop and stopped the session; resume the session to continue${cut}`,
+        last_turn: {
+          ordinal: 1,
+          command_id: null,
+          state: 'completed',
+          source: 'opencode',
+          started_at: '2026-11-21T10:00:00Z',
+        },
+        transport: 'stream-json',
+        permission_mode: 'default',
+        isolation: 'native',
+        last_event_seq: 0,
+        pep_provisioned: true,
+        record_io: false,
+        critical: false,
+      }
+      const [session] = mergeSessions([], [run])
+      expect(sessionDisplayState(session)).toMatchObject({
+        status: 'paused',
+        tone: 'idle',
+        runState: 'stopped',
+        rail: 'ended',
+        group: 'settled',
+      })
+    },
+  )
 
   it.each([
     ['active', {}, 'live', 'active', 'working'],

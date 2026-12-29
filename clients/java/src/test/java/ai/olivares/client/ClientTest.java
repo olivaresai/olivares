@@ -3,6 +3,7 @@
 
 package ai.olivares.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -435,6 +436,40 @@ class ClientTest extends ClientTestSupport {
             "cost_center_code,cost_center_name,model,provider,agent,"
                     + "input_tokens,output_tokens,cost_micro_usd,sample_count\n"
                     + "ENG-01,Engineering,claude-opus-5,anthropic,,100,50,9007199254740993,1\n";
+
+    /** A file that is not text comes back whole from the method that returns bytes. */
+    @Test
+    void returnsTheBytesOfADownload() throws IOException {
+        byte[] file = {(byte) 0xff, (byte) 0xfe, 0x00, (byte) 0x80};
+        HttpServer s = start(ex -> {
+            record(ex);
+            ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
+            ex.sendResponseHeaders(200, file.length);
+            ex.getResponseBody().write(file);
+            ex.close();
+        });
+        try {
+            Client c = client(s);
+            assertArrayEquals(file, c.getV1ConsoleDrBackupsByIdDownloadBytes("backup-1"));
+            assertEquals("/v1/console/dr/backups/backup-1/download", seen.get(0).url());
+            assertNotEquals(file.length, c.getV1ConsoleDrBackupsByIdDownload("backup-1")
+                    .getBytes(StandardCharsets.UTF_8).length);
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    @Test
+    void aRefusedDownloadIsAnApiException() throws IOException {
+        HttpServer s = start(ex -> json(ex, 404, "{\"error\":{\"code\":\"not_found\",\"message\":\"no such backup\"}}"));
+        try {
+            OlivaresApiException e = assertThrows(OlivaresApiException.class,
+                    () -> client(s).getV1ConsoleDrBackupsByIdDownloadBytes("backup-1"));
+            assertEquals("not_found", e.getCode());
+        } finally {
+            s.stop(0);
+        }
+    }
 
     /**
      * A GENERATED raw operation reads a CSV 200 as text.

@@ -11,7 +11,7 @@ description: セッションツールのサーバー側およびブラウザー�
 
 `claude` は Claude Code、`codex` は Codex、`grok` は Grok Build、`opencode` は OpenCode、`gemini-cli` は Gemini CLI、`cursor` は Cursor CLI、`antigravity` は Antigravity、`muse-code` は Muse Code、`qwen-code` は Qwen Code、`mistral-vibe` は Mistral Vibe、`kimi-code` は Kimi Code、`glm-agent` は GLM Agent、`github-copilot` は GitHub Copilot を意味します。
 
-組織キーとはプロバイダーレコード内のキーのことです。ベンダーログインとはツール自身のアカウントログインのことです。OpenCode は各ログイン方式も個別に列挙します。生成されたブラウザー行はエンジンが認識するリンクホストの集合であり、ブラウザーのリダイレクト先の完全な一覧ではありません。バージョンが「不明」と記載されている項目は、情報源にその宛先の計測バージョンが記録されていません。
+組織キーとはプロバイダーレコード内のキーのことです。ベンダーログインとはツール自身のアカウントログインのことです。複数のログイン方式を持つツールは、各方式も個別に列挙します。生成されたブラウザー行はエンジンが認識するリンクホストの集合であり、ブラウザーのリダイレクト先の完全な一覧ではありません。バージョンが「不明」と記載されている項目は、情報源にその宛先の計測バージョンが記録されていません。
 
 プロバイダーのエンドポイントとプロファイルレジストリは環境によって異なります。`base_url` がないプロバイダーレコードでは表中のベンダー既定値を使用してください。カスタムまたはローカルのレコードではその `base_url` を参照してください（`recordEndpoint` は Ollama に対して `/v1` を付与します）。レジストリ URL についてはプロファイルの `session_registries` を確認してください。コードは既定のプロファイルレジストリ一覧を提供しません。ツールやパッケージが追加の宛先を必要とする場合があります。「不明」は、このページにその用途に対する情報源付きの一覧がないことを意味し、宛先が不要であることを意味するものではありません。
 
@@ -22,8 +22,12 @@ description: セッションツールのサーバー側およびブラウザー�
 | `claude` | `organization-key` | サーバー | プロバイダー API | 選択したプロバイダーレコードの `bound.Endpoint`; 環境固有 | 生成: `core/driverfacts.rows.Bindings; modules/sessions/child_launch.go: sessionNetworkPolicy`; ツールバージョン: 不明 |
 | `claude` | `organization-key` | サーバー | base_url が空の場合の `anthropic` の既定 API | `https://api.anthropic.com` | 生成: `modules/sessions/provider_record.go: providerVendorEndpoints and recordEndpoint`; ツールバージョン: 不明 |
 | `claude` | `organization-key` | サーバー | その他のサインイン、更新、およびカタログの宛先 | 不明 | 不明 |
-| `claude` | `vendor-login` | ブラウザー | 認識されるサインインリンクホスト（ツール全体）; リダイレクトと ID プロバイダーホストは不明 | `claude.com`, `claude.ai` | 生成: `core/driverfacts.rows.LoginHosts and LoginMethods`; ツールバージョン: `claude` 2.1.316 (claude.com); 旧 claude.ai バージョンは不明 |
+| `claude` | `vendor-login` | ブラウザー | 認識されるサインインリンクホスト（ツール全体）; リダイレクトと ID プロバイダーホストは不明 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成: `core/driverfacts.rows.LoginHosts and LoginMethods`; ツールバージョン: `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
 | `claude` | `vendor-login` | サーバー | API、アカウントサインイン、およびトークン更新: このログインを使うセッションが呼び出すホスト | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成: `core/driverfacts.rows.SessionHosts`; ツールバージョン: 不明; ベンダー文書記載の宛先、サインイン済みプロキシ計測なし |
+| `claude` | `claudeai` | ブラウザー | 認識されるサインインリンクホスト（ツール全体）; リダイレクトと ID プロバイダーホストは不明 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成: `core/driverfacts.rows.LoginHosts and LoginMethods`; ツールバージョン: `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
+| `claude` | `claudeai` | サーバー | API、アカウントサインイン、およびトークン更新: このログインを使うセッションが呼び出すホスト | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成: `core/driverfacts.rows.SessionHosts`; ツールバージョン: 不明; ベンダー文書記載の宛先、サインイン済みプロキシ計測なし |
+| `claude` | `console` | ブラウザー | 認識されるサインインリンクホスト（ツール全体）; リダイレクトと ID プロバイダーホストは不明 | `claude.com`, `claude.ai`, `platform.claude.com` | 生成: `core/driverfacts.rows.LoginHosts and LoginMethods`; ツールバージョン: `claude` 2.1.316 (claude.com), 2.1.353 (claude.ai, platform.claude.com) |
+| `claude` | `console` | サーバー | API、アカウントサインイン、およびトークン更新: このログインを使うセッションが呼び出すホスト | `https://api.anthropic.com`, `https://claude.ai`, `https://platform.claude.com` | 生成: `core/driverfacts.rows.SessionHosts`; ツールバージョン: 不明; ベンダー文書記載の宛先、サインイン済みプロキシ計測なし |
 | `claude` | `all methods` | サーバー | パッケージレジストリ | このプロファイルの `session_registries` 内の URL（`r.URL`）; 既定リストなし。パッケージのリダイレクトと推移的ダウンロードホスト: 不明 | 生成: `modules/sessions/provider_profile_packages.go: decodeProfilePackages and applyProfileRegistries`; ツールバージョン: 不明 |
 | `codex` | `organization-key` | サーバー | プロバイダー API | 選択したプロバイダーレコードの `bound.Endpoint`; 環境固有 | 生成: `core/driverfacts.rows.Bindings; modules/sessions/child_launch.go: sessionNetworkPolicy`; ツールバージョン: 不明 |
 | `codex` | `organization-key` | サーバー | base_url が空の場合の `openai` の既定 API | `https://api.openai.com/v1` | 生成: `modules/sessions/provider_record.go: providerVendorEndpoints and recordEndpoint`; ツールバージョン: 不明 |

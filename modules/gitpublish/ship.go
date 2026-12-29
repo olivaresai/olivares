@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -162,6 +163,14 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 		res.State, res.Approval, res.Secret = ShipAwaitingApproval, pushed.Approval, pushed.Secret
 		return res, nil
 	}
+	// A retry replays a push that was approved with its base: into another base it is a request that
+	// nobody approved. A push that recorded no base was sent on its own under this ship's operation
+	// id, or by an earlier release: what was asked for it stands for the target's first base only (planOf).
+	was := pushed.Intent
+	otherBase := withPR && cmp.Or(was.Requested.Base, tg.MergeBases[0]) != in.Base
+	if otherBase && (was.Proposal.Approval != "" || was.Requested.Base == "") {
+		return res, withIntent(refuse("operation_conflict", http.StatusConflict), was.ID)
+	}
 	res.Push, res.State = &pushed, ShipIncomplete
 	if !landed(pushed) {
 		return res, nil
@@ -176,9 +185,11 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	if e := pr.check(); e != nil {
 		err = e
 	} else {
-		// The ship was approved as one decision, at its push.
+		// The ship was approved as one decision, at its push. No policy asked for that push when it
+		// went for another base: the pull request into this one asks what the policy says now.
 		prs := pullRequestSpec(pr)
-		prs.approved, prs.launcher = true, pushed.Intent.SessionLauncher
+		prs.approved, prs.launcher = !otherBase, was.SessionLauncher
+		prs.reason = fmt.Sprintf("Open a pull request for commit %s into %s on publication target %s.", pr.Commit, pr.Base, tg.ID)
 		pull, err = m.publish(ctx, c, prs)
 	}
 	var refused *Error
@@ -188,6 +199,10 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	}
 	if err != nil {
 		return res, err
+	}
+	if pull.Answer == ShipAwaitingApproval {
+		res.State, res.Approval, res.Secret = ShipAwaitingApproval, pull.Approval, pull.Secret
+		return res, nil
 	}
 	res.PullRequest = &pull
 	if landed(pull) {
@@ -312,7 +327,7 @@ func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secre
 		reason += credentialReason(secrets)
 	}
 	req := GateRequest{Action: "gitpublish." + s.effect, SubjectKind: shipGateSubject, SubjectRef: tg.ID.String(),
-		PlanHash: planOf(c.Tenant, s, secrets), RequestedBy: c.Principal.Actor(), ConsumerID: consumer, Reason: reason, RequireApproval: len(secrets) > 0, Changes: changes}
+		PlanHash: planOf(c.Tenant, tg, s, secrets), RequestedBy: c.Principal.Actor(), ConsumerID: consumer, Reason: reason, RequireApproval: len(secrets) > 0, Changes: changes}
 	if !launcher.IsZero() {
 		req.LaunchedBy = auth.Principal{Kind: auth.KindUser, UserID: launcher}.Actor()
 	}
@@ -370,13 +385,19 @@ func credentialReason(found []FoundSecret) string {
 }
 
 // planOf binds an approval to the exact publication: a push's as shipPlan,
-// any other effect's by its request, with no operation id or subject. One that lets
+// any other effect's by its request, with no operation id or subject. A ship into another
+// base than the target's first is for that base; one into the first keeps the plan of the push
+// alone, which approvals given before a base was bound carry. One that lets
 // credentials out is for those it named: the same commit sends more of its history
 // once a branch of the remote is gone.
-func planOf(tenant model.TenantID, s spec, secrets []FoundSecret) string {
+func planOf(tenant model.TenantID, tg Target, s spec, secrets []FoundSecret) string {
 	var plan string
 	if s.effect == effectPush {
 		plan = shipPlan(PushInput{Target: s.target, Ref: s.req.Ref, ExpectedOld: s.req.ExpectedOld, Commit: s.req.Commit, Tree: s.req.Tree})
+		if s.pullBase != "" && slices.Index(tg.MergeBases, s.pullBase) != 0 {
+			sum := sha256.Sum256([]byte("olivares.gitpublish.ship-base.v1\x00" + plan + "\x00" + s.pullBase))
+			plan = hex.EncodeToString(sum[:])
+		}
 	} else {
 		s.op = ""
 		plan = digestOf(tenant, s, Subject{})

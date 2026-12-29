@@ -103,6 +103,7 @@
     "keep_last": "최소 사본 수",
     "lastBackup": "마지막 백업",
     "lastVerify": "마지막 검증",
+    "nothingToVerify": "아직 검증할 백업이 없습니다. 첫 번째 예약 백업 후에 실행됩니다.",
     "freeSpace": "대상 여유 공간",
     "notAvailable": "사용할 수 없음",
     "overdue": "복구 시점 목표 초과",

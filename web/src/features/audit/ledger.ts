@@ -12,11 +12,11 @@ import { readableAction } from '@/components/layout/bell-events'
 import { governanceApi, governanceKeys } from '@/features/governance/api'
 import { localTimeZone } from '@/features/settings/preferences'
 import {
-  shortRef,
   useMemberNames,
   useSessionNames,
   useWorkspaceNames,
 } from '@/features/shared'
+import { refTail } from '@/features/shared/entity-names'
 import { auditApi } from '@/lib/api/endpoints'
 import { queryKeys } from '@/lib/api/query'
 import type { AuditEventDTO } from '@/lib/api/types'
@@ -91,9 +91,10 @@ export function useEntryNames(entries: readonly AuditEventDTO[]) {
   })
   const person = (actor: string) =>
     mayReadMembers ? members.nameOf(actor) : null
+  // The end of the reference, as Sessions shows it: two sessions that start close together
+  // share the start, which is a clock.
   const session = (ref: string) =>
-    sessions.nameOf(ref) ??
-    t('ledger.session', { ref: shortRef(ref.replace(CANONICAL_SID, '')) })
+    sessions.nameOf(ref) ?? t('ledger.session', { ref: refTail(ref) })
   const who = (e: AuditEventDTO) =>
     (e.actor.startsWith(SESSION_ACTOR)
       ? session(e.actor.slice(SESSION_ACTOR.length))
@@ -111,16 +112,14 @@ export function useEntryNames(entries: readonly AuditEventDTO[]) {
         ? workspaces.nameOf(e.target_id)
         : e.target_kind === 'core.user'
           ? person(e.target_id ?? '')
-          : e.target_kind === SESSION_KIND
-            ? sessions.nameOf(e.target_id)
-            : e.target_kind === 'core.policy' && mayReadPolicies
-              ? (policies.data?.items.find((p) => p.id === e.target_id)?.name ??
-                null)
-              : null
+          : e.target_kind === 'core.policy' && mayReadPolicies
+            ? (policies.data?.items.find((p) => p.id === e.target_id)?.name ??
+              null)
+            : null
     return (
       named ??
       (e.target_kind === SESSION_KIND && e.target_id
-        ? t('ledger.session', { ref: shortRef(e.target_id) })
+        ? session(e.target_id)
         : t(`targets.${e.target_kind?.replaceAll('.', '_')}`, {
             defaultValue: readableAction(e.target_kind || t('detail.target')),
           }))
@@ -135,6 +134,7 @@ export function useEntryNames(entries: readonly AuditEventDTO[]) {
     sameSession: (ref: string) => sessions.sessionOf(ref) ?? ref,
     who,
     target,
+    what: (e: AuditEventDTO) => eventLabel(e.action, t),
     sentence: (e: AuditEventDTO) =>
       t('ledger.sentence', { what: eventLabel(e.action, t), who: who(e) }),
   }

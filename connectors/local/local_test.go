@@ -4,11 +4,15 @@
 package local
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -124,6 +128,7 @@ func TestSnapshot_OllamaDisabled(t *testing.T) {
 func TestGather_VLLMMetrics_NoRateZeroCost(t *testing.T) {
 	s, doer := open(t, map[string]string{"vllm_url": "http://localhost:8000"})
 	sink := &captureSink{}
+	s.vllmRead = map[string]modelTokens{} // an earlier reading, before any model was used
 	if err := s.Gather(context.Background(), sink); err != nil {
 		t.Fatalf("Gather: %v", err)
 	}
@@ -163,6 +168,7 @@ func TestGather_VLLMMetrics_NoRateZeroCost(t *testing.T) {
 func TestGather_VLLMMetrics_WithRateDerivesCost(t *testing.T) {
 	s, _ := open(t, map[string]string{"vllm_url": "http://localhost:8000", "cost_per_mtok_usd": "10"})
 	sink := &captureSink{}
+	s.vllmRead = map[string]modelTokens{} // an earlier reading, before any model was used
 	if err := s.Gather(context.Background(), sink); err != nil {
 		t.Fatalf("Gather: %v", err)
 	}
@@ -181,6 +187,83 @@ func TestGather_VLLMMetrics_WithRateDerivesCost(t *testing.T) {
 		t.Fatalf("llama cost = %d, want 154000", llama.CostMicroUSD)
 	}
 }
+
+// vLLM's counters only grow and FinOps adds every sample, so a total that is sent at each reading books
+// the same tokens again and again.
+func TestGather_VLLMSendsWhatWasUsedSinceTheLastReading(t *testing.T) {
+	s, _ := open(t, map[string]string{"ollama_url": "", "vllm_url": "http://localhost:8000"})
+	metrics := &metricsDoer{}
+	s.vllmClient = modelprovider.NewClient(s.vllmURL, metrics, modelprovider.AuthNone, "", nil)
+	count := func(modelRef string, prompt, generation int) string {
+		return fmt.Sprintf("vllm:prompt_tokens_total{model_name=%q} %d\nvllm:generation_tokens_total{model_name=%q} %d\n",
+			modelRef, prompt, modelRef, generation)
+	}
+	type used struct {
+		modelRef      string
+		input, output int64
+	}
+	for _, step := range []struct {
+		name, body string
+		refuse     bool
+		want       []used
+	}{
+		{name: "the first reading is the start of the count", body: count("a", 1000, 100), want: []used{{"a", 0, 0}}},
+		{name: "nothing was used", body: count("a", 1000, 100), want: []used{{"a", 0, 0}}},
+		{name: "used since the last reading", body: count("a", 1500, 130), want: []used{{"a", 500, 30}}},
+		{name: "a model that appears counts from its first token", body: count("a", 1500, 130) + count("b", 7, 3), want: []used{{"a", 0, 0}, {"b", 7, 3}}},
+		{name: "a sample that is not taken", body: count("a", 1600, 140) + count("b", 7, 3), refuse: true},
+		{name: "is sent with the next reading", body: count("a", 1700, 150) + count("b", 7, 3), want: []used{{"a", 200, 20}, {"b", 0, 0}}},
+		{name: "vLLM was started again", body: count("a", 40, 5), want: []used{{"a", 40, 5}}},
+	} {
+		metrics.body = step.body
+		sink := &captureSink{}
+		var to sdk.Sink = sink
+		if step.refuse {
+			to = refusingSink{}
+		}
+		if err := s.Gather(context.Background(), to); (err != nil) != step.refuse {
+			t.Fatalf("%s: Gather: %v", step.name, err)
+		}
+		var got []used
+		for _, o := range sink.obs {
+			cs := o.(model.CostSample)
+			got = append(got, used{cs.ModelRef, cs.InputTokens, cs.OutputTokens})
+		}
+		slices.SortFunc(got, func(a, b used) int { return strings.Compare(a.modelRef, b.modelRef) })
+		if !slices.Equal(got, step.want) {
+			t.Fatalf("%s: sent %v, want %v", step.name, got, step.want)
+		}
+	}
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"ollama_url": "", "vllm_url": "http://localhost:8000"}}); err != nil || s.vllmRead != nil {
+		t.Fatalf("a source that is opened again keeps the old count: %v, err %v", s.vllmRead, err)
+	}
+}
+
+// Ollama is on by default: on a host that has only vLLM it does not answer, and vLLM is read all the same.
+func TestGather_VLLMIsReadWhenOllamaDoesNotAnswer(t *testing.T) {
+	s, _ := open(t, map[string]string{"vllm_url": "http://localhost:8000"})
+	s.ollamaClient = modelprovider.NewClient(s.ollamaURL, &metricsDoer{status: http.StatusBadGateway}, modelprovider.AuthNone, "", nil)
+	sink := &captureSink{}
+	if err := s.Gather(context.Background(), sink); err == nil {
+		t.Error("the source does not say that Ollama did not answer")
+	}
+	if len(sink.obs) != 2 {
+		t.Errorf("sent %d samples, want one for each of the two vLLM models", len(sink.obs))
+	}
+}
+
+type metricsDoer struct {
+	body   string
+	status int // 0 is 200
+}
+
+func (d *metricsDoer) Do(*http.Request) (*http.Response, error) {
+	return textResponse(cmp.Or(d.status, http.StatusOK), d.body), nil
+}
+
+type refusingSink struct{}
+
+func (refusingSink) Emit(context.Context, model.Observation) error { return errors.New("refused") }
 
 func TestGather_NoVLLMEmitsNoCostSamples(t *testing.T) {
 	s, _ := open(t, map[string]string{}) // only ollama (default) enabled, no vllm

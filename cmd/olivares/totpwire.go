@@ -28,6 +28,9 @@ import (
 const (
 	totpSeedKeyEnv  = dr.TOTPSeedKeyEnv
 	totpSeedKeyFile = dr.TOTPSeedKeyFile
+	// totpSeedNextKeyFile is there only while `olivares keys rotate-totp` runs, or after it was
+	// interrupted, until the next start (totpkeyrotation.go).
+	totpSeedNextKeyFile = dr.TOTPSeedNextKeyFile
 )
 
 // newTOTPSeedSealer builds the AES-256-GCM TOTP seed sealer over the
@@ -49,6 +52,12 @@ func newTOTPSeedSealer(dataDir string, getenv func(string) string) (auth.TOTPSee
 		}
 		key = k
 	}
+	return totpSealerFromKey(key)
+}
+
+// totpSealerFromKey builds the sealer over one 32-byte key: the key in effect, or either key of
+// a rotation.
+func totpSealerFromKey(key []byte) (*totpSeedSealer, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("totp: sealer cipher: %w", err)

@@ -580,7 +580,8 @@ func openBundle(pathArg string) (dir string, cleanup func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if err := untarToDir(r, tmp); err != nil {
+	limits := airgap.ArchiveOptions{MaxTotalBytes: airgap.DefaultMaxTotalBytes, MaxEntries: airgap.DefaultMaxEntries}
+	if err := untarToDir(r, tmp, limits); err != nil {
 		_ = os.RemoveAll(tmp)
 		return "", nil, err
 	}
@@ -599,9 +600,12 @@ func resolveBundleOTADir(dir string) string {
 }
 
 // untarToDir extracts every regular file of a tar stream into dst, rejecting any member
-// path that would escape dst.
-func untarToDir(r io.Reader, dst string) error {
+// path that would escape dst and a stream that holds more than limits: its signature is
+// checked only after it is unpacked.
+func untarToDir(r io.Reader, dst string, limits airgap.ArchiveOptions) error {
 	tr := tar.NewReader(r)
+	var total int64
+	entries := 0
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -619,6 +623,10 @@ func untarToDir(r io.Reader, dst string) error {
 		}
 		if h.Size > maxArtifactBytes {
 			return fmt.Errorf("bundle entry %q is too large", h.Name)
+		}
+		entries++
+		if total += h.Size; total > limits.MaxTotalBytes || entries > limits.MaxEntries {
+			return fmt.Errorf("the bundle holds more than %d files or %d bytes", limits.MaxEntries, limits.MaxTotalBytes)
 		}
 		target := filepath.Join(dst, filepath.FromSlash(clean))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

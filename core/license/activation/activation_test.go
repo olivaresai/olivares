@@ -59,6 +59,7 @@ var answerRows = []struct {
 	{"refresh: 403 error and reason disagree", "/connect/v2/refresh", 403, "application/json", `{"error":"license_inactive","reason":"rate_limited"}`, ErrUnexpectedAnswer, ""},
 	{"refresh: 403 invalid_key", "/connect/v2/refresh", 403, "application/json", `{"error":"invalid_key"}`, ErrUnexpectedAnswer, ""},
 	{"refresh: 401 JSON", "/connect/v2/refresh", 401, "application/json", `{"error":"license_inactive"}`, ErrUnexpectedAnswer, ""},
+	{"refresh: renewal_unpaid", "/connect/v2/refresh", 402, "application/json", `{"error":"renewal_unpaid","message":"the renewal payment did not go through"}`, ErrUnexpectedAnswer, ""},
 	{"refresh: 429 rate limit", "/connect/v2/refresh", 429, "application/json", `{"error":"rate_limited"}`, ErrUnexpectedAnswer, ""},
 	{"refresh: 404 not_found", "/connect/v2/refresh", 404, "application/json", `{"error":"not_found"}`, ErrUnexpectedAnswer, ""},
 	{"refresh: 400 bad_request", "/connect/v2/refresh", 400, "application/json", `{"error":"bad_request","message":"valid instance_id is required"}`, ErrBadRequest, ""},

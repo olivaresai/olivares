@@ -66,7 +66,7 @@ Error: secret store key does not match the key in effect for this store: this no
 不是活动写入方的 PostgreSQL 服务器不记录任何内容，也不会因此被拒绝。给 `serve` 以外的命令一把不是该存储的密钥时，
 它会在机密存储关闭的状态下运行，因此既不打开也不保存任何机密。封存机密的写入也会在自己的事务中，用存储的校验值核对密钥，API 把拒绝报告为
 `503 secret_store_key_mismatch`。`olivares doctor` 用其检查项 `secret-store-key` 给出同一句话，并且不改变任何内容。
-它的状态见[故障排除](/how-to/troubleshooting/#secret-store-key-check)（英文）。
+它的状态见[故障排除](/zh/how-to/troubleshooting/#secret-store-key-检查)（英文）。
 
 要更换密钥，先停止服务器，做一次备份，然后轮换：
 
@@ -137,7 +137,7 @@ OpenCode 自身登录的会话只在使用 OpenCode Zen、OpenCode Go 或 ChatGP
 
 ## 网络的实际情况
 
-本服务器及其会话能访问哪些地址，由你所在组织的路由器、防火墙、DNS 和 Linux 决定；Olivares AI 只让会话远离一个地方：服务器本身。会话的工具和终端能访问你所在组织的网络和互联网，但绝不能访问服务器自身的回环地址或其自身地址、它所运行的容器网络（Compose 或网桥网络），以及云元数据服务和任何其他链路本地地址。拒绝时会说明是其中哪一种。组织的提供商密钥绝不会进入会话：会话持有自己的令牌，只有服务器会在提供商自己的地址上把它换成密钥。各工具会调用哪些地址，可在 [Network destinations per tool](/reference/network-destinations/)（英文）中查到，供配置防火墙使用。
+本服务器及其会话能访问哪些地址，由你所在组织的路由器、防火墙、DNS 和 Linux 决定；Olivares AI 只让会话远离一个地方：服务器本身。会话的工具和终端能访问你所在组织的网络和互联网，但绝不能访问服务器自身的回环地址或其自身地址、它所运行的容器网络（Compose 或网桥网络），以及云元数据服务和任何其他链路本地地址。拒绝时会说明是其中哪一种。组织的提供商密钥绝不会进入会话：会话持有自己的令牌，只有服务器会在提供商自己的地址上把它换成密钥。各工具会调用哪些地址，可在 [Network destinations per tool](/zh/reference/network-destinations/)（英文）中查到，供配置防火墙使用。
 
 会话保有自己的网络，由 pasta（软件包 `passt`）路由到服务器的网络；未安装 pasta 或 pasta 无法加入会话时（Debian 12 中较旧的 pasta）由 slirp4netns 完成，软件包要求两者之一。当引擎可见 `/dev/net/tun` 时（保留 `PrivateDevices=true` 并只挂入这一设备的软件包 systemd 单元、前台二进制、Alpine OpenRC 或带有 `--device /dev/net/tun` 的容器），任何协议都能出去：经 SSH 的 Git、你网络中的数据库、任意 TCP 或 UDP。服务器自身的回环地址（它的 API、本地数据库）不在会话可达范围内，服务器上的任何内容也不会转发进会话。没有 `/dev/net/tun` 时（没有该设备的主机，或未带 `--device /dev/net/tun` 运行的容器），原生会话和文件夹终端仅通过会话代理访问 HTTP 和 HTTPS。
 

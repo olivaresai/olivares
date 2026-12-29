@@ -43,7 +43,7 @@ var (
 	folderChange = regexp.MustCompile(`\s(?:-[am]\S*|--add|--modify)\s.*/`)
 	// folderLook is what stands before a command that labels a folder: it stops at a folder that another service has.
 	folderLook = regexp.MustCompile(`sudo stat -c %C (\S+) \| awk -F: '\$3 !~ /\^\(` + regexp.QuoteMeta(freeFolderTypes) +
-		`\|olivares_(?:workspace|\(tool_home\|var_lib\|workspace\))_t\)\$/ \{print; n=1\} END \{exit \(n \|\| !NR\)\}' && sudo $`)
+		`\|olivares_(?:workspace|model_server_var_lib|\(tool_home\|var_lib\|workspace\))_t\)\$/ \{print; n=1\} END \{exit \(n \|\| !NR\)\}' && sudo $`)
 )
 
 // uncheckedFolderLabels is each command in line that gives a folder a type, or the types of another folder, without a look

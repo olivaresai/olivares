@@ -253,7 +253,7 @@ describe('PeopleTab', () => {
     const user = userEvent.setup()
     wrap(<PeopleTab />)
 
-    const row = (await screen.findByText('two@acme.io')).closest('tr')!
+    const row = (await screen.findByText('two@acme.io')).closest('li')!
     await user.click(within(row).getByRole('button', { name: /disable/i }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: /disable/i }))
@@ -284,11 +284,11 @@ describe('PeopleTab', () => {
       has_more: false,
     })
     wrap(<PeopleTab />)
-    const last = (await screen.findByText('root@acme.io')).closest('tr')!
+    const last = (await screen.findByText('root@acme.io')).closest('li')!
     expect(
       within(last).queryByRole('button', { name: /disable/i }),
     ).not.toBeInTheDocument()
-    const off = screen.getByText('off@acme.io').closest('tr')!
+    const off = screen.getByText('off@acme.io').closest('li')!
     expect(
       within(off).getByRole('button', { name: /enable/i }),
     ).toBeInTheDocument()
@@ -296,8 +296,8 @@ describe('PeopleTab', () => {
 
   it('hides the superadmins section from non-superadmins', async () => {
     authState.can = (p: string) => !p.startsWith('user:')
-    // One invitation pending, so the invitations group is drawn (an empty one is not) and the
-    // page has settled before the superadmins section is looked for.
+    // One invitation pending, so the page has settled before the superadmins section is
+    // looked for.
     api.listInvites.mockResolvedValue({
       items: [
         {
@@ -312,7 +312,7 @@ describe('PeopleTab', () => {
       has_more: false,
     })
     wrap(<PeopleTab />)
-    await screen.findByRole('heading', { name: 'Pending invitations' })
+    await screen.findByText('sophia.reed@larkspur.example')
     expect(
       screen.queryByText(/^Installation administrators$/),
     ).not.toBeInTheDocument()

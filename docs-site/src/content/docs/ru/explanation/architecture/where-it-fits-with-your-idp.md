@@ -24,6 +24,9 @@ Olivares AI не является провайдером удостоверен�
 В Olivares AI Community и Olivares AI Engineer люди входят с учётными записями сервера. Если вы
 попробуете добавить провайдера удостоверений, сервер откажет и назовёт редакцию, в которой он есть.
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="Люди в Olivares AI Business: каждый человек с его ролью, учётными записями и последней активностью, а рядом описание возможностей каждой роли.">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="Люди в Olivares AI Business: каждый человек с его ролью, учётными записями и последней активностью, а рядом описание возможностей каждой роли.">
+
 ## Агенты
 
 Облачные платформы теперь дают каждому агенту свою личность. С Identity & Scale Olivares AI Business

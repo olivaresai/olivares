@@ -86,21 +86,21 @@ test.describe('the "/" menu lists what the session’s tool reports', () => {
       await field.fill('/')
       const list = page.getByRole('listbox', { name: 'Commands and skills' })
       await expect(list).toBeVisible()
-      // The tool's own entries, with the source its text carries, and the agent labelled.
-      await expect(list.getByRole('option')).toHaveCount(4)
-      const notes = list.getByRole('option', { name: /review-notes/ })
+      // The tool's own entries, each under where its text says it comes from. What an engine
+      // that saves prompts adds after them (saving one, managing them) is not counted.
+      const under = (group: string) =>
+        list.getByRole('group', { name: group }).getByRole('option')
+      const notes = under('Your skills')
+      await expect(notes).toHaveCount(1)
+      await expect(notes).toContainText('/review-notes')
       await expect(notes).toContainText('Review my notes')
-      await expect(notes).toContainText('User')
       await expect(notes).not.toContainText('(user)')
-      const check = list.getByRole('option', { name: /deploy-check/ })
+      const check = under('Skills of the project')
+      await expect(check).toHaveCount(1)
+      await expect(check).toContainText('/deploy-check')
       await expect(check).toContainText('<env>')
-      await expect(check).toContainText('Project')
-      await expect(list.getByRole('option', { name: /compact/ })).toContainText(
-        'Built-in',
-      )
-      await expect(
-        list.getByRole('option', { name: /@agent-Explore/ }),
-      ).toContainText('Agent')
+      await expect(under('Commands of Claude Code')).toContainText('/compact')
+      await expect(under('Agents')).toContainText('@agent-Explore')
 
       // The menu sits above the field inside the viewport, not cut by the pane.
       const box = await list.boundingBox()
@@ -134,10 +134,10 @@ test.describe('the "/" menu lists what the session’s tool reports', () => {
       await field.press('ArrowDown')
       await expect(field).toHaveAttribute('aria-activedescendant', /-option-1$/)
       await expect(page.getByTestId('slash-status')).toHaveText(
-        '/deploy-check, 2 of 4',
+        /^\/review-notes, 2 of \d+$/,
       )
       await field.press('Enter')
-      await expect(field).toHaveValue('/deploy-check ')
+      await expect(field).toHaveValue('/review-notes ')
       await expect(list).toBeHidden()
     })
   }

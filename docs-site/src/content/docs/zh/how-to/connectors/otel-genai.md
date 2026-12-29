@@ -1,9 +1,7 @@
 ---
 title: "OpenTelemetry GenAI（任意已插桩的 agent）"
 description: >-
-  通过厂商中立的 gen_ai.* 摄取 profile，从任意经过 OTel 插桩的 agent —— LangChain、
-  LangGraph、CrewAI、AutoGen、Google ADK 及同类 —— 馈送 access map 与 FinOps：
-  按需启用，固定到 semconv v1.41.1，并归一化真实机群中并存的三种 GenAI 方言。
+  将 Claude Code 等 OpenTelemetry GenAI 代理的 gen_ai.* 经 OTLP 接入访问映射与 FinOps（opt-in，semconv v1.41.1）。
 sidebar:
   order: 4
 ---
@@ -11,7 +9,7 @@ sidebar:
 Claude Code 是规范化的协作式来源，但它并不是你运行的唯一一个协作式 agent。接收
 Claude Code 遥测（`kind: claude`）的同一个 connector，还承载一个**按需启用、厂商中立的
 OpenTelemetry GenAI profile**：把任意经过 OTel 插桩的 agent 或框架指向同一个
-OTLP 接收端，它的 `gen_ai.*` 遥测就会馈送 access map（Olivares AI Engineer）与成本流水线 —— LangChain、
+OTLP 接收端，它的 `gen_ai.*` 遥测就会馈送访问映射（Olivares AI Engineer）与成本流水线 —— LangChain、
 LangGraph、CrewAI、AutoGen、Google ADK，以及任何在 span 或 log 事件上发出 GenAI
 语义约定（semantic conventions）的产物。
 
@@ -77,12 +75,12 @@ DANGEROUS）。处于异机的 agent 是内核 backstop 的职责，而非一个
 
 ## 你将在控制台看到什么
 
-已插桩的会话会作为实时活动出现在 **Sessions** 中，归属到发出遥测的 agent；它们的模型
-调用会馈送 **Budgets**；MCP 与工具 span 会像任何协作式来源一样为 **Access map**（Olivares AI Engineer）
+已插桩的会话会作为实时活动出现在 **会话** 中，归属到发出遥测的 agent；它们的模型
+调用会馈送 **预算**；MCP 与工具 span 会像任何协作式来源一样为**访问映射**（Olivares AI Engineer）
 贡献边（edge）：
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Sessions 视图，展示来自协作式遥测的实时 agent 会话活动。" />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Sessions 视图，展示来自协作式遥测的实时 agent 会话活动。" />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="会话表格：每个会话的状态、模型、token 数和费用。" />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="会话表格：每个会话的状态、模型、token 数和费用。" />
 
 ## 诚实的局限
 

@@ -156,6 +156,13 @@ type Authenticator struct {
 	// unmapped unless they inject one.
 	groupMapper GroupMapper
 
+	// adminGrant answers whether a group is the subject of an admin-capable scoped grant
+	// (SetAdminGrantProbe). nil asks nothing.
+	adminGrant func(ctx context.Context, tenant model.TenantID, groups []string) (bool, error)
+	// raisedPerson answers whether the policy, or a grant, lets a person do more than role
+	// (SetRaisedPersonProbe). nil asks nothing.
+	raisedPerson func(ctx context.Context, tenant model.TenantID, role string, person []Principal) (bool, error)
+
 	// retirementWake wakes the retirement pump after an offboard (retirement.go).
 	// nil means no pump is running in this process; the record still waits for one.
 	retirementWake func()
@@ -240,6 +247,8 @@ func (a *Authenticator) authSession(ctx context.Context, selector, secret string
 	var (
 		p           Principal
 		refusedUser model.ID
+		method      sessionLoginMethod
+		unconfirmed bool
 	)
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		sessions, _, err := as.Sessions().List(ctx, byEq("selector", selector, 1))
@@ -266,6 +275,11 @@ func (a *Authenticator) authSession(ctx context.Context, selector, secret string
 		if errors.Is(err, ErrUnauthenticated) && offboardedSessionAttempt(ctx, as, s) {
 			refusedUser = s.UserID
 		}
+		if method = sessionBeganWith(s); err != nil || a.raisedPerson == nil || method == passwordLogin {
+			return err
+		}
+		u, err := as.Users().Get(ctx, s.UserID)
+		unconfirmed = err == nil && signInUnconfirmed(u, method)
 		return err
 	})
 	if err != nil {
@@ -273,6 +287,13 @@ func (a *Authenticator) authSession(ctx context.Context, selector, secret string
 			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
 		}
 		return Principal{}, err
+	}
+	if unconfirmed {
+		if awaits, err := a.raisedAwaitsOwner(ctx, p.UserID, method); err != nil {
+			return Principal{}, err
+		} else if awaits {
+			return Principal{}, ErrUnauthenticated
+		}
 	}
 	p = a.withFreshness(ctx, p)
 	a.recordSessionUse(ctx, p.CredID, sessionClientKind(ctx))
@@ -334,7 +355,7 @@ func (a *Authenticator) principalFromSession(ctx context.Context, as store.AuthS
 	if err != nil {
 		return Principal{}, err
 	}
-	if standing.blocksSession(s, grants, u.IsSuperadmin) {
+	if standing.blocksSession(s, grants, u.IsSuperadmin) || signInAwaitsOwner(u, grants, sessionBeganWith(s)) {
 		return Principal{}, ErrUnauthenticated
 	}
 	p = newPrincipal(KindUser, u.ID, s.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
@@ -422,18 +443,7 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 				t.SessionFence != 0 {
 				return ErrUnauthenticated
 			}
-			role, ok, err := currentTokenRole(ctx, as, t)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return ErrUnauthenticated
-			}
-			grants := map[model.TenantID]string{}
-			if !t.IsSuperadmin {
-				grants[t.BoundTenantID] = role
-			}
-			p = newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, grants, nil)
+			p = newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, nil, nil)
 			if p, err = withTokenStanding(ctx, as, p, t); err != nil {
 				if errors.Is(err, ErrUnauthenticated) && !t.IsSuperadmin {
 					refusedUser = offboardedTokenAttempt(ctx, as, t)
@@ -447,6 +457,7 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 				p.audiences = strings.Split(t.Audience, "\n")
 			}
 			p.actAs = t.ActAsUserID
+			p.stepUpOwed = t.StepUpOwed
 			// Agent-OBO: the token acts as its agent; mirror the MCP AgentIdentity precedent.
 			if t.AgentRef != "" {
 				p = p.WithAgentIdentity(t.AgentRef)
@@ -638,10 +649,10 @@ func lookupAPITokenBySelector(
 // roster push can widen a role (or make a member a grant subject) only where a
 // tenant operator already admitted the user, and it can never widen the role
 // DOWN (a higher direct role wins). MappedRole elevation still requires a direct
-// membership, including for a superadmin. A token principal takes
-// no role and no group membership from here: authToken builds its single bound grant
-// itself — least privilege, ceiling-checked at issue time. It takes the groups of its
-// person only to be bound by them (membershipsOf).
+// membership, including for a superadmin. A token principal is given
+// nothing from here: its single bound grant is the one it was issued with, least
+// privilege, ceiling-checked at issue time. The roles and the groups of its person
+// only limit it (currentTokenRole, membershipsOf).
 func loadGrants(ctx context.Context, as store.AuthScope, userID model.ID, superadmin bool) (map[model.TenantID]string, map[model.TenantID][]string, map[model.TenantID]model.ID, error) {
 	ms, err := drainList(ctx, as.Memberships().List, byEq("user_id", userID.String(), 0))
 	if err != nil {
@@ -722,26 +733,29 @@ func loadGrants(ctx context.Context, as store.AuthScope, userID model.ID, supera
 }
 
 // membershipsOf reads, once, what the memberships of people say of them now, by tenant: the
-// groups they are in, for a credential that speaks for them without being in their groups
-// (Principal.RestrictingGroupsIn), and the workspace they are confined to. It answers for
-// tenant alone, or for every one when tenant is zero.
+// role each of them has, the groups they are in, for a credential that speaks for them
+// without being in their groups (Principal.RestrictingGroupsIn), and the workspace they are
+// confined to. The groups and the workspace are those of tenant alone, or of every one when
+// tenant is zero.
 //
 // The groups come from loadGrants as a session's do, nesting and departments included, but
 // whether a person is still a member is not asked: that gate keeps a group from granting to
 // an outsider, and what a group forbids must not lapse with a membership row while the
 // credential lives on. Two people confined to different workspaces of a tenant have no place
 // there to act together: ErrUnauthenticated.
-func membershipsOf(ctx context.Context, as store.AuthScope, tenant model.TenantID, people ...model.ID) (map[model.TenantID][]string, map[model.TenantID]model.ID, error) {
+func membershipsOf(ctx context.Context, as store.AuthScope, tenant model.TenantID, people ...model.ID) (map[model.ID]map[model.TenantID]string, map[model.TenantID][]string, map[model.TenantID]model.ID, error) {
+	roles := map[model.ID]map[model.TenantID]string{}
 	var groups map[model.TenantID][]string
 	confined := map[model.TenantID]model.ID{}
 	for i, person := range people {
 		if person.IsZero() || slices.Contains(people[:i], person) {
 			continue
 		}
-		_, theirs, places, err := loadGrants(ctx, as, person, true)
+		held, theirs, places, err := loadGrants(ctx, as, person, true)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
+		roles[person] = held
 		for at, ids := range theirs {
 			if !tenant.IsZero() && at != tenant {
 				continue
@@ -755,12 +769,12 @@ func membershipsOf(ctx context.Context, as store.AuthScope, tenant model.TenantI
 				continue
 			}
 			if other, placed := confined[at]; placed && other != workspace {
-				return nil, nil, ErrUnauthenticated
+				return nil, nil, nil, ErrUnauthenticated
 			}
 			confined[at] = workspace
 		}
 	}
-	return groups, confined, nil
+	return roles, groups, confined, nil
 }
 
 // A DEPARTMENT IS ALSO A SUBJECT BY ITS OWN ID. A grant may name a department directly
@@ -1004,37 +1018,46 @@ func loadStanding(ctx context.Context, as store.AuthScope, userID, session model
 	return st, nil
 }
 
-// currentTokenRole re-evaluates the owner's CURRENT effective role for an ordinary
-// bound token. The token never widens past its stored role, and it carries no group
-// subjects: removal of a group-derived elevation takes effect on the next request,
-// while a direct membership keeps its own role.
-func currentTokenRole(ctx context.Context, as store.AuthScope, t model.APIToken) (string, bool, error) {
-	if t.IsSuperadmin {
-		return t.Role, true, nil
+// currentTokenRole is the role an ordinary bound token acts with now: the one it was issued
+// with, and never above what each of its people, its owner and the person it acts for, has in
+// its tenant at this moment (roles, from membershipsOf). A token is a person's authority lent
+// to a program, so it ends where theirs does: whoever lowers them, and however (another
+// administrator, a group, the organization's directory), lowers the tokens they made before
+// with the next request. Raising them again gives a token back the role it was issued with and
+// no more.
+//
+// Nothing is left to a token whose person has no role in the tenant or no active account, nor
+// where neither of two roles covers the other (a member and a viewer): ErrUnauthenticated. A
+// superadmin account holds the owner's role in every tenant, with or without a membership. A
+// token that belongs to nobody (a system token) keeps the role it was issued with.
+func currentTokenRole(ctx context.Context, as store.AuthScope, t model.APIToken, roles map[model.ID]map[model.TenantID]string) (string, error) {
+	role := t.Role
+	if t.BoundTenantID.IsZero() || !IsRole(role) {
+		return "", ErrUnauthenticated
 	}
-	if t.BoundTenantID.IsZero() || !IsRole(t.Role) {
-		return "", false, nil
+	for person, held := range roles {
+		u, err := as.Users().Get(ctx, person)
+		if errors.Is(err, store.ErrNotFound) {
+			return "", ErrUnauthenticated
+		}
+		if err != nil {
+			return "", err
+		}
+		if u.Status != model.StatusActive || u.DeletedAt != nil {
+			return "", ErrUnauthenticated
+		}
+		if u.IsSuperadmin {
+			continue
+		}
+		if role = lowerRole(held[t.BoundTenantID], role); role == "" {
+			return "", ErrUnauthenticated
+		}
 	}
-	if !t.GroupDerivedRole {
-		return t.Role, true, nil
-	}
-	grants, _, _, err := loadGrants(ctx, as, t.UserID, false)
-	if err != nil {
-		return "", false, err
-	}
-	current, ok := grants[t.BoundTenantID]
-	if !ok {
-		return "", false, nil
-	}
-	// The lower of the two roles; a member and a viewer have none, which admits
-	// nothing rather than widening the token.
-	role := lowerRole(current, t.Role)
-	return role, role != "", nil
+	return role, nil
 }
 
 // directMembershipRole is the role a user holds directly in tenant, without any
-// directory-group elevation. Group-derived token roles fall back to it when the
-// group is removed; a direct token role does not depend on this lookup.
+// directory-group elevation. It decides APIToken.GroupDerivedRole at issue.
 func directMembershipRole(ctx context.Context, as store.AuthScope, userID model.ID, tenant model.TenantID) (string, bool, error) {
 	rows, err := drainList(ctx, as.Memberships().List, byEq("user_id", userID.String(), 0))
 	if err != nil {
@@ -1049,21 +1072,30 @@ func directMembershipRole(ctx context.Context, as store.AuthScope, userID model.
 }
 
 // withTokenMembership gives an ordinary token what the memberships of its people, its owner
-// and the person it acts for, say now: the workspace it is confined to (ConfinedWorkspaceIn)
-// and the groups that bind it (RestrictingGroupsIn), which it is not in. A bound token takes
-// them in its tenant, a superadmin's in every one. They are read at each use, so confining a
-// person, or a group the organization restricts, reaches the tokens issued before, and
-// undoing it gives them back as they were. Two people confined to different workspaces leave
-// the token no place to act, and it authenticates nothing. A token whose people cannot be
-// read is refused, not served without what limits them.
+// and the person it acts for, say now: the role it acts with (currentTokenRole), the workspace
+// it is confined to (ConfinedWorkspaceIn) and the groups that bind it (RestrictingGroupsIn),
+// which it is not in. It is the only place that gives an ordinary bound token a role, so one
+// that did not pass here has none. A bound token takes them in its tenant; a superadmin's
+// keeps the system role and takes the other two in every tenant. They are read at each use, so
+// lowering or confining a person, or a group the organization restricts, reaches the tokens
+// issued before, and undoing it gives them back as they were. Two people confined to different
+// workspaces leave the token no place to act, and it authenticates nothing. A token whose
+// people cannot be read is refused, not served without what limits them.
 func withTokenMembership(ctx context.Context, as store.AuthScope, p Principal, t model.APIToken) (Principal, error) {
 	tenant := t.BoundTenantID
 	if t.IsSuperadmin {
 		tenant = ""
 	}
-	groups, confined, err := membershipsOf(ctx, as, tenant, t.UserID, t.ActAsUserID)
+	roles, groups, confined, err := membershipsOf(ctx, as, tenant, t.UserID, t.ActAsUserID)
 	if err != nil {
 		return Principal{}, err
+	}
+	if !t.IsSuperadmin {
+		role, err := currentTokenRole(ctx, as, t, roles)
+		if err != nil {
+			return Principal{}, err
+		}
+		p.grants = map[model.TenantID]string{tenant: role}
 	}
 	return p.withConfinements(confined).withRestrictingGroups(groups), nil
 }
@@ -1443,6 +1475,10 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 	if err := a.requireFreshSignIn(ctx, user.ID, attempt.ip); err != nil {
 		return "", model.AuthSession{}, err
 	}
+	raised, err := a.raisedAwaitsOwner(ctx, user.ID, method)
+	if err != nil {
+		return "", model.AuthSession{}, err
+	}
 	var (
 		tok  string
 		sess model.AuthSession
@@ -1472,6 +1508,11 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 		}
 		if err := loginAdmitted(ctx, as, user, scope); err != nil {
 			return err
+		}
+		if awaits, err := userAwaitsOwner(ctx, as, user.ID, method); err != nil {
+			return err
+		} else if awaits || raised {
+			return signInAwaitsOwnerError{}
 		}
 		t, s, err := a.mintSessionTx(ctx, as, user, scope, ip, action, amr, attempt.idpSession)
 		if err != nil {

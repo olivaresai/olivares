@@ -149,6 +149,9 @@ brise la chaîne et est détectable. Au-dessus de la chaîne, le moteur produit 
 de contrôle **signés Ed25519**, afin que la fin ne puisse être réécrite sans la clé de
 signature.
 
+<img class="light:sl-hidden" src="/overview/10-audit-dark.webp" alt="Le registre, filtré sur les sessions de Codex : chaque enregistrement avec son heure, son auteur et son action.">
+<img class="dark:sl-hidden" src="/overview/10-audit-light.webp" alt="Le registre, filtré sur les sessions de Codex : chaque enregistrement avec son heure, son auteur et son action.">
+
 Le produit est honnête sur la limite d'un journal embarqué : un attaquant avec un
 contrôle total du répertoire de données et de la clé embarquée pourrait en principe
 re-signer une chaîne falsifiée. La signature par événement défend contre la compromission

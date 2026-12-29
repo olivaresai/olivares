@@ -26,7 +26,7 @@ description: >-
 
 引擎在每次令牌操作中均强制执行四项默认拒绝规则：
 
-1. **角色上限**：无法签发高于调用方自身在目标租户中所持角色的令牌。
+1. **角色上限**：无法签发高于调用方自身在目标租户中所持角色的令牌。签发之后上限依然有效：每次请求时，令牌以签发时的角色与签发者当时所持角色中较低的一个执行操作。
 2. **工作区限制**：受限于单个工作区的主体无法签发租户绑定 API 令牌，因为 API 令牌在其绑定租户内全局生效，不携带工作区限制。
 3. **跨租户存在性预言防护**：尝试轮换或吊销超出自身权限范围的令牌时返回 `404 Not Found` 而非 `403 Forbidden`，防止探测其他租户中是否存在某令牌 ID。
 4. **按工作负载分配专用身份**：为每个服务或采集器签发独立令牌，而非在代理池间共享同一凭证；共享凭证会破坏归属追踪并扩大吊销影响范围。
@@ -128,6 +128,8 @@ olivares tokens ls --tenant "<tenant-id>" --include-revoked
 | 丢失 API 令牌密钥 | 引擎仅存储选择器与哈希，密钥不可找回 | 通过 `olivares tokens issue` 签发新令牌并发布，然后吊销丢失的令牌 ID |
 | `tokens issue` 返回 `403 Forbidden` | 调用方缺少 `token:write`、请求的角色超出自身角色上限或调用方受限于工作区 | 由具有不低于目标角色且未受工作区限制的租户 `admin`/`owner` 执行签发 |
 | `tokens issue` 或 `tokens rotate` 返回 `403 step_up_required` | 该令牌具有管理权限，而当前会话尚未完成管理阶梯式认证 | 在控制台完成阶梯式认证并在那里创建令牌，或请求较低的角色 |
+| 令牌此前可以执行的调用返回 `403 Forbidden` | 签发该令牌的人员角色已被降低，令牌的权限不会超过该人员的角色 | 使用具有工作负载所需角色的账户签发新令牌，完成发布后吊销旧令牌 |
+| 令牌此前可以执行的调用返回 `401 Unauthorized` | 签发该令牌的人员在租户中已没有角色，或其角色在 `viewer` 与 `member`（Olivares AI Business）之间变更：这两个角色互不包含 | 使用具有工作负载所需角色的账户签发新令牌，完成发布后吊销旧令牌 |
 | `tokens rotate` 或 `tokens revoke` 返回 `404 Not Found` | 令牌 ID 不存在，或属于调用方无权访问的其他租户 | 使用 `olivares tokens ls --include-revoked` 核实令牌 ID 与当前租户上下文 |
 | `400 Bad Request`（`cannot rotate a revoked token`） | 尝试轮换已经吊销的令牌 ID | 改用 `olivares tokens issue` 签发全新令牌 |
 | 同时传入 `--superadmin` 与 `--tenant` 或 `--role` 报参数错误 | superadmin 令牌为跨租户未绑定令牌 | 使用 `--superadmin` 时省略 `--tenant` 和 `--role`；签发租户绑定令牌时省略 `--superadmin` |

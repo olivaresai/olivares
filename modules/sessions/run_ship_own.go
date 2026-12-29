@@ -496,7 +496,7 @@ func (m *Module) judgeOwnChanges(ctx context.Context, tenant model.TenantID, rec
 		if changed, ok := matchMemo[key]; ok {
 			return changed, nil
 		}
-		same, err := folderEntryMatches(held.root, path, wantEntry)
+		same, err := folderEntryMatches(ctx, held.root, path, wantEntry)
 		if err != nil {
 			return true, err
 		}
@@ -887,7 +887,7 @@ func windowOverlapsStore(from, to, aFrom, aTo time.Time) bool {
 
 // folderEntryMatches checks whether the folder held by root currently holds want at rel
 // (file mode and Git blob SHA-1, symlink target, gitlink commit, or absence for deletion).
-func folderEntryMatches(root *os.Root, rel string, want gitpublish.TreeEntry) (bool, error) {
+func folderEntryMatches(ctx context.Context, root *os.Root, rel string, want gitpublish.TreeEntry) (bool, error) {
 	if root == nil {
 		return false, errors.New("the session's folder is not held")
 	}
@@ -934,7 +934,7 @@ func folderEntryMatches(root *os.Root, rel string, want gitpublish.TreeEntry) (b
 		if info.Mode()&os.ModeSymlink == 0 {
 			return false, nil
 		}
-		target, err := root.Readlink(p)
+		target, err := readHeldLink(ctx, root, p)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return false, nil

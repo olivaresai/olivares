@@ -43,6 +43,9 @@ korroboriert, niemals allein für vertrauenswürdig gehalten.
 }
 ```
 
+Die Quelle fragt die Server einmal ab, bei jedem Start des Olivares-AI-Servers. Ergänze
+`poll_seconds` im Eintrag, um in einem Intervall erneut abzufragen.
+
 Richte sie auf beide Weisen auf Server aus:
 
 | Schlüssel | Bedeutung |
@@ -98,13 +101,13 @@ Shadow-Server, Nutzung deprecated Features, Registry-Drift.
 
 ## Was du in der Konsole siehst
 
-**MCP & skills** ist der Live-Capability-Katalog — Server, ihre Tools und
+**Werkzeuge > Erweiterungen** ist der Live-Capability-Katalog — Server, ihre Tools und
 deklarierten Hints, Skills und wie jedes in Agenten verdrahtet ist:
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Die MCP-&-skills-Ansicht: der Live-Capability-Katalog mit Servern, Tools, Verdrahtung und Managed Configs." />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Die MCP-&-skills-Ansicht: der Live-Capability-Katalog mit Servern, Tools, Verdrahtung und Managed Configs." />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Erweiterungen in Olivares AI Engineer: die MCP-Server der Sitzungen, mit den Werkzeugen, die ohne Genehmigung laufen, und denen, die vorher fragen." />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Erweiterungen in Olivares AI Engineer: die MCP-Server der Sitzungen, mit den Werkzeugen, die ohne Genehmigung laufen, und denen, die vorher fragen." />
 
-Die Hints tragen die *deklarierte* Surface zur **Access map** (Olivares AI Engineer) bei; das
+Die Hints tragen die *deklarierte* Surface zur **Zugriffskarte** (Olivares AI Engineer) bei; das
 Drift-Panel ist der Ort, an dem ein als read-only deklariertes Tool, das beim
 Schreiben beobachtet wird, aufhört, ein Hint-Problem zu sein, und zu einem
 Finding wird.

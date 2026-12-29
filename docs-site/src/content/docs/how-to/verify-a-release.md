@@ -149,15 +149,16 @@ Always deploy the image **by digest** (`@sha256:…`), never by a mutable tag.
 
 Download the ISO and `SHA256SUMS-server` of the **same release** from [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/).
 A file of a GitHub release cannot be larger than 2 GiB, so the images are served from there. The
-release's page in [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases) carries the same checksum file, the
-release notes and a link to each image. Keep both files in one directory and check the downloaded
-image against `SHA256SUMS-server`:
+release's page in [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases) carries the release
+notes and a link to each image. Take `SHA256SUMS-server` from downloads.olivares.ai: from Server 1.0.5<!-- release-fixed --> on, the
+file of that name on the GitHub release lists only the two Server packages (`.rpm`), not the images. Keep both
+files in one directory and check the downloaded image against `SHA256SUMS-server`:
 
 ```bash
 set -euo pipefail
 # Check the exact ISO you downloaded, and require it to be in the checksum table.
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

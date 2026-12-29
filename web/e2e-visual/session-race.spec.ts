@@ -89,17 +89,28 @@ test('compare racing sessions at desktop and phone widths', async ({
     ).toBeVisible()
     const choices = page.getByTestId('race-choice')
     await expect(choices).toHaveCount(2)
-    // A changed file opens in its own dialog, a modal: each is read there, then closed. Each
-    // racing session wrote its own greeting.
+    // A changed file opens under its own row, and larger in a dialog from there; closing the
+    // dialog comes back to the row. Each racing session wrote its own greeting.
     const greetings = ['Hello, everyone', 'Welcome, everyone']
     for (const [index, choice] of (await choices.all()).entries()) {
-      await choice.getByRole('button', { name: 'greeting.txt' }).click()
+      const row = choice
+        .getByRole('listitem')
+        .filter({ hasText: 'greeting.txt' })
+      const name = row.getByRole('button', { name: 'greeting.txt' })
+      await name.click()
+      await expect(name).toHaveAttribute('aria-expanded', 'true')
+      await expect(
+        row.getByText(greetings[index], { exact: false }).first(),
+      ).toBeVisible()
+      await row.getByRole('button', { name: 'Maximize' }).click()
       const file = page.getByRole('dialog', { name: 'greeting.txt' })
       await expect(
         file.getByText(greetings[index], { exact: false }).first(),
       ).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(file).toBeHidden()
+      await name.click()
+      await expect(name).toHaveAttribute('aria-expanded', 'false')
     }
     // File clicks may scroll the console's internal pane. Capture the screen
     // from its heading, rather than the last control the fixture clicked.

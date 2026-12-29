@@ -48,6 +48,17 @@ var ErrNotExtractable = fmt.Errorf("contentsource: document is not extractable: 
 // with errors.Is and continues to the next document.
 var ErrSkipDocument = errors.New("contentsource: skip this document")
 
+// LabelsUnknown is the error of a Fetch whose source could not say how the document is
+// classified or labeled, or does not let the engine read it: that can be what keeps it from a
+// reader, so the document is stored for nobody. The Document beside it names only its Source
+// and DocID. It is an ErrSkipDocument for a host that only counts documents; one that stores
+// them must also withhold the copy it has.
+type LabelsUnknown struct{ Err error }
+
+func (e LabelsUnknown) Error() string        { return e.Err.Error() }
+func (e LabelsUnknown) Unwrap() error        { return e.Err }
+func (e LabelsUnknown) Is(target error) bool { return target == ErrSkipDocument }
+
 // RichDocExtractor turns the raw bytes of a sniffed rich document into plain text.
 // The in-tree implementation runs an OUT-OF-PROCESS, resource-bounded subprocess (the
 // engine's `__extract` helper under plugin confinement). Environment SCOPING always

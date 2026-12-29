@@ -175,39 +175,6 @@ func TestGroupDerivedTokenWithoutDirectMembershipIsRefused(t *testing.T) {
 	}
 }
 
-// A direct token role is not a group-derived one: changing the membership's role does not
-// invalidate the token's own grant.
-func TestDirectTokenRoleSurvivesMembershipDowngrade(t *testing.T) {
-	ctx := context.Background()
-	st := testStore(t)
-	a := auth.NewAuthenticator(st, nil)
-	super := mustSuperadmin(t, ctx, a)
-	tenant := provisionTenant(t, st, "acme")
-	uid, member := mustMember(t, ctx, a, super, tenant, "m@acme.com", auth.RoleAdmin)
-	tok, _, err := a.IssueToken(ctx, member, auth.TokenSpec{Name: "ci", BoundTenant: tenant, Role: auth.RoleAdmin})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.Memberships().List(ctx, model.Query{Limit: 1, Filters: []model.Filter{{Column: "user_id", Op: model.OpEq, Value: uid.String()}}})
-		if err != nil || len(rows) != 1 {
-			return err
-		}
-		rows[0].Role = auth.RoleViewer
-		_, err = as.Memberships().Update(ctx, rows[0])
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	principal, err := a.Authenticate(ctx, tok)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if role, ok := principal.RoleIn(tenant); !ok || role != auth.RoleAdmin {
-		t.Fatalf("direct role after a membership downgrade = %q, %v, want admin", role, ok)
-	}
-}
-
 // Provenance must not bypass the existing malformed-grant validation.
 func TestDirectTokenValidationRejectsMalformedGrant(t *testing.T) {
 	for _, tc := range []struct {

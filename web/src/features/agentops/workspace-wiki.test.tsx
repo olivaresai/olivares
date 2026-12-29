@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 import { useSessionStore } from '@/stores/session'
+import { useStepUpStore } from '@/stores/step-up'
 
 const auth = vi.hoisted(() => ({
   tenant: 't1',
@@ -83,6 +84,7 @@ beforeEach(() => {
   auth.permissions.clear()
   auth.confinedWorkspace = null
   useTenantStore.getState().setActiveTenant('t1')
+  useStepUpStore.getState().clear()
   files = {
     'index.md': '# Research\n\n[Earth](wiki/earth.md)',
     'wiki/earth.md':
@@ -180,6 +182,34 @@ describe('Workspace Wiki', () => {
     await screen.findByRole('link', { name: 'Open session' })
     expect(api.writeFile).toHaveBeenCalledTimes(1)
     expect(launch).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers the step-up a session with secrets asks for, and then ingests the same upload once', async () => {
+    launch.mockRejectedValueOnce(
+      new ApiError(403, 'step_up_required', 'Complete the step-up first.'),
+    )
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole('button', { name: 'Ingest' }))
+    await user.upload(
+      screen.getByLabelText('Upload source'),
+      new File(['bytes'], 'source.md'),
+    )
+    await user.click(screen.getByRole('button', { name: 'Ingest source' }))
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request?.action).toBe('sessions'),
+    )
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Complete the step-up first.')).toBeNull()
+
+    await act(async () => {
+      useStepUpStore.getState().request?.retry?.()
+    })
+    await screen.findByRole('link', { name: 'Open session' })
+    expect(launch).toHaveBeenCalledTimes(2)
+    expect(launch.mock.calls[1]![0]).toEqual(launch.mock.calls[0]![0])
+    expect(api.writeFile).toHaveBeenCalledTimes(1)
+    expect(useStepUpStore.getState().request).toBeNull()
   })
 
   it('browses raw folders and pagination without submitting a selected source', async () => {

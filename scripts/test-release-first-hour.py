@@ -19,6 +19,8 @@ import unittest
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+# One call takes seconds; the limit only ends one that hangs, also on a machine that is busy with other jobs.
+CALL_LIMIT = 180
 # The locked harness: the script's pinned browser image must carry this version.
 HARNESS = re.search(r"^  '@playwright/test@([0-9.]+)':", (ROOT / 'web/pnpm-lock.yaml').read_text(), re.M)[1]
 TOOL = r'''#!/usr/bin/env python3
@@ -253,13 +255,14 @@ def role(kind: str, name: str) -> str:
 def end_before_resume_gap(source: str, words: dict[str, str]) -> str | None:
     """Why a session journey does not stop its session through the confirmation dialog before
     it resumes it, or None when it does: the end button alone never ends (the fresh-install
-    preference opens a dialog), and a resume that follows no confirmed stop proves nothing."""
+    preference opens a dialog), and a resume that follows no confirmed stop proves nothing.
+    Both are items of the session's menu, where the console's bar has them."""
     end, resume, title, confirm = words['end'], words['resume'], words['title'], words['confirm']
     flat = flat_source(source)
-    start = flat.find(f"await page{role('button', end)}.click()")
+    start = flat.find(f"await page{role('menuitem', end)}.click(")
     if start < 0:
         return f'the journey never clicks {end!r}, so it never stops its session before {resume!r}'
-    back = flat.find(role('button', resume), start)
+    back = flat.find(role('menuitem', resume), start)
     if back < 0:
         return f'the journey never reaches {resume!r} after it clicks {end!r}'
     if f"await page{role('dialog', title)}{role('button', confirm)}.click()" not in flat[start:back]:
@@ -375,7 +378,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, case, candidate, latest, previous, **overrides)
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
             self.assertIn(message, result.stderr)
             self.assertEqual((root / 'browser-ran').exists(), expected == 0 or case in ['browser', 'logs', 'rm-busy', 'browser-rm', 'browser-interrupted', 'engine-500', 'engine-log-empty', 'engine-log-missing'])
@@ -475,7 +478,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         if host_profile is not None:
             profile.write_text(host_profile)
         result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                env=env, capture_output=True, text=True, timeout=30)
+                                env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
         calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
         return result, profile, calls
 
@@ -515,7 +518,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         if host_profile is not None:
             profile.write_text(host_profile)
         result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                env=env, capture_output=True, text=True, timeout=30)
+                                env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
         return result, root, profile
 
     def test_a_host_whose_docker_uses_apparmor_without_sudo_or_a_profile_stops_before_up(self) -> None:
@@ -546,7 +549,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         shutil.copy(ROOT / 'scripts/install.sh', root / 'scripts')
         (root / 'userns-switch').write_text('1\n' if restricted else '0\n')
         result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                env=env, capture_output=True, text=True, timeout=30)
+                                env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
         calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
         return result, root, calls
 
@@ -583,7 +586,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, '')
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
             browsers = [call for call in calls if call[:2] == ['docker', 'create']]
@@ -611,7 +614,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, '', GITHUB_ACTIONS=None)
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertFalse((root / 'calls.jsonl').exists())
 
@@ -630,7 +633,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                         self.assertFalse((root / 'calls.jsonl').exists())
                     finally:
                         fcntl.flock(fd, fcntl.LOCK_UN)
-                    out, err = child.communicate(timeout=30)
+                    out, err = child.communicate(timeout=CALL_LIMIT)
                     self.assertEqual(child.returncode, 0, out + err)
                     self.assertTrue((root / 'browser-ran').exists())
             finally:
@@ -655,7 +658,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                         self.assertFalse((root / 'calls.jsonl').exists())
                     finally:
                         fcntl.flock(fd, fcntl.LOCK_UN)
-                    out, err = child.communicate(timeout=30)
+                    out, err = child.communicate(timeout=CALL_LIMIT)
                     self.assertEqual(child.returncode, 0, out + err)
                     self.assertTrue((root / 'browser-ran').exists())
             finally:
@@ -677,7 +680,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, '', FIRST_HOUR_PREBUILT_IMAGE=ref)
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
             self.assertFalse(any(call[0] == 'goreleaser' for call in calls), 'prebuilt mode must not rebuild')
@@ -694,7 +697,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, '', FIRST_HOUR_PREBUILT_IMAGE='ghcr.io/olivaresai/olivares:1.0.0')
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn('must be pinned by sha256 digest', result.stderr)
 
@@ -708,7 +711,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, 'config-public')
             result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                    env=env, capture_output=True, text=True, timeout=30)
+                                    env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn('not the run-private layer', result.stderr)
             calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
@@ -724,7 +727,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 config = root / '.goreleaser.yaml'
                 config.write_text(edit(config.read_text()))
                 result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
-                                        env=env, capture_output=True, text=True, timeout=30)
+                                        env=env, capture_output=True, text=True, timeout=CALL_LIMIT)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn('exactly one snapshot version_template', result.stderr)
                 calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
@@ -792,9 +795,9 @@ class ReleaseFirstHourTest(unittest.TestCase):
         # confirmed stop from the real journey is named, never read as a pass or a crash.
         words = console_words()
         flat = flat_source((ROOT / 'web/e2e-release/first-hour.spec.ts').read_text())
-        end = f"await page{role('button', words['end'])}.click()"
+        end = f"await page{role('menuitem', words['end'])}.click("
         confirm = f"await page{role('dialog', words['title'])}{role('button', words['confirm'])}.click()"
-        resume = f"await page{role('button', words['resume'])}.click("
+        resume = f"await page{role('menuitem', words['resume'])}.click("
         for needle in (end, confirm, resume):
             self.assertIn(needle, flat)
         first_end = flat.index(end)
@@ -803,7 +806,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         cases = {
             'no confirmation': flat.replace(confirm, ''),
             'no stop': flat.replace(end, ''),
-            'no resume': flat[:first_end] + flat[first_end:].replace(role('button', words['resume']), ''),
+            'no resume': flat[:first_end] + flat[first_end:].replace(role('menuitem', words['resume']), ''),
             'confirmation after the resume': f'{late[:at]}{resume}{confirm} {late[at + len(resume):]}',
         }
         for name, source in cases.items():

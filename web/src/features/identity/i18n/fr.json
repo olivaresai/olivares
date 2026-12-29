@@ -92,7 +92,7 @@
       "aal2": "Authentification unique avec second facteur",
       "aal3": "Clé d’accès ou clé de sécurité"
     },
-    "unenrolled": "Aucune clé d’accès n’est encore enregistrée pour votre compte. Enregistrez une clé d’accès sur votre appareil ou une clé de sécurité dans l’onglet Connexion privilégiée, puis authentifiez-vous.",
+    "unenrolled": "Aucune clé d’accès n’est encore enregistrée pour votre compte. Enregistrez une clé d’accès sur votre appareil ou une clé de sécurité dans Paramètres › Connexion, puis authentifiez-vous.",
     "unenrolledInline": "Aucune clé d’accès n’est encore enregistrée pour votre compte. Enregistrez-en une ci-dessous.",
     "enrollHint": "Enregistrez votre première clé d’accès sur cet appareil ou sur une clé de sécurité. L’enregistrement seul n’authentifie pas la session et ne termine pas l’action en attente.",
     "passkeyName": "Nom de la clé d’accès",
@@ -203,7 +203,13 @@
     "baseUrl": "URL de base SCIM",
     "issue": "Émettre un jeton pour votre fournisseur d'identité",
     "issueHint": "Un jeton lié à cette organisation avec le rôle Administrateur, nécessaire aux écritures d'utilisateurs et de groupes de SCIM. Il n'est affiché qu'une fois : collez-le, avec l'URL de base, dans les paramètres SCIM de votre fournisseur d'identité.",
-    "issueFailed": "Le jeton n'a pas pu être émis."
+    "issueFailed": "Le jeton n'a pas pu être émis.",
+    "copyUrl": "Copier l’URL de base SCIM",
+    "tokensTitle": "Jetons avec lesquels votre fournisseur d’identité se connecte",
+    "noTokens": "Aucun jeton SCIM actif : votre fournisseur d’identité ne peut pas encore se connecter.",
+    "neverUsed": "Jamais utilisé",
+    "revokeTitle": "Révoquer ce jeton SCIM ?",
+    "revokeBody": "Le fournisseur d’identité qui utilise {{name}} cesse aussitôt d’ajouter, de modifier et de retirer des personnes et des groupes. Ceux déjà présents restent."
   },
   "roster": {
     "label": "Identités non humaines et humaines",
@@ -414,7 +420,7 @@
     "loadFailed": "Ce paramètre n’a pas pu être lu. Actualisez la page pour réessayer.",
     "note": "Pour exiger une passkey, connectez-vous d’abord ici avec votre passkey. Pour exiger un code d’authentification, connectez-vous d’abord avec votre code. Pour la désactiver ou l’assouplir, passez d’abord la vérification actuelle. Une modification s’applique en quelques secondes sur chaque serveur.",
     "refused": {
-      "passkey_not_enrolled": "Ajoutez d’abord une passkey à votre compte (Identité et accès > Passkeys), puis activez-la.",
+      "passkey_not_enrolled": "Ajoutez d’abord une passkey à votre compte (Paramètres › Connexion), puis activez-la.",
       "totp_sign_in_required": "Configurez d’abord une application d’authentification et connectez-vous avec son code, puis activez-la."
     }
   },

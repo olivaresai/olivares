@@ -2038,12 +2038,14 @@ func approvalPolicySubject(rec model.Record) string {
 }
 
 // sessionLauncher is the audit actor of the person a session principal acts for: the session
-// credential keeps its launcher's user. A session with no person behind it names no one.
+// credential keeps its launcher's user, and the person that a delegated token acts for. A
+// session with no person behind it names no one.
 func sessionLauncher(p auth.Principal) string {
-	if p.UserID.IsZero() {
+	person := p.Person()
+	if person.IsZero() {
 		return ""
 	}
-	return "user:" + p.UserID.String()
+	return "user:" + person.String()
 }
 
 func (m *Module) approvalPolicies(ctx context.Context, sc store.Scope, userID string) ([]model.Policy, error) {

@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 // asSession runs one console route as the principal a session's credential resolves to, as the
@@ -99,7 +101,6 @@ func TestASessionNeverChangesTheFolderRegistry(t *testing.T) {
 		{"approving a folder's setup command", http.MethodPost, folders + "/" + other + "/setup-command/approve", map[string]any{"sha256": hexSHA("make setup")}},
 		{"making a folder a wiki", http.MethodPost, folders + "/" + other + "/wiki", map[string]any{}},
 		{"ending personal folders", http.MethodPut, personalFolders, map[string]any{"enabled": false}},
-		{"opening every restricted folder", http.MethodPost, "/v1/m/sessions/restrictions/folders/lift", map[string]any{"confirm": true}},
 	} {
 		code, raw := r.asSession(bearer, change.method, change.path, change.body)
 		refused(change.what, code, raw)
@@ -123,5 +124,21 @@ func TestASessionNeverChangesTheFolderRegistry(t *testing.T) {
 	}
 	if code, _, raw := r.console(r.owner, r.tenantID, http.MethodDelete, networkFolders+"/exports", nil); code != http.StatusOK {
 		t.Errorf("the person removing a network folder = %d %s", code, raw)
+	}
+}
+
+// What the organization closed is a person's to open: a session of its owner is refused every
+// lift, while the owner is told there is nothing to lift here.
+func TestASessionLiftsNoStoredRestriction(t *testing.T) {
+	r := newAgentBoundRig(t)
+	bearer := r.bearer(r.launch("default"))
+	for _, restriction := range []string{"folders", "providers", auth.ControlRecording, auth.ControlToolPins} {
+		path := "/v1/m/sessions/restrictions/" + restriction + "/lift"
+		if code, raw := r.asSession(bearer, http.MethodPost, path, map[string]any{"confirm": true}); code != http.StatusForbidden || !strings.Contains(raw, "lifts a stored restriction") {
+			t.Errorf("a session lifting %s = %d %s; want 403 saying who does it", restriction, code, raw)
+		}
+		if code, _, raw := r.console(r.owner, r.tenantID, http.MethodPost, path, map[string]any{"confirm": true}); code != http.StatusConflict {
+			t.Errorf("its person lifting %s = %d %s; want 409, nothing to lift", restriction, code, raw)
+		}
 	}
 }

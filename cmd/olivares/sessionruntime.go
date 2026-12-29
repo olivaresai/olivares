@@ -116,7 +116,7 @@ const (
 // their additive defaults here — Late-binds the real PEP/budget/kill-switch/
 // recording adapters.
 func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentialBroker, dataDir string, log *slog.Logger) []sessions.Option {
-	opts := sessionRunnerOption(getenv, exec.LookPath, log)
+	opts := sessionRunnerOption(getenv, exec.LookPath, dataDir, log)
 	// HC1: the host-tools read's adapter. It captures its locations here and
 	// detects nothing until a request asks (hosttools.go). It is given the ENGINE's
 	// own data directory, never the environment default: an official CLI installed
@@ -174,11 +174,11 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 		b := toolBinaries{detect: installer.Detect, root: obs.root, home: home, path: getenv("PATH")}
 		opts = append(opts, sessions.WithToolBinaries(b.list, b.probe))
 	}
-	// GET /tools carries the inventory's compatibility of the release a session runs. It
+	// GET /tools carries the compatibility of the release a session runs. It
 	// only informs: nothing above reads it, so a launch is never refused because of it.
 	if obs.rootErr == nil {
 		opts = append(opts, sessions.WithToolCompatibility(func(ctx context.Context, driver string) (string, string, string) {
-			return toolCompatibility(ctx, obs.root, driver)
+			return toolCompatibility(ctx, obs.root, driver, exec.LookPath)
 		}))
 	}
 	// Claude sessions get Olivares' tool-call hooks when the PEP is mounted.
@@ -603,7 +603,7 @@ var verifiedManagedProgram = func(obs *hostToolObserver, driver string) string {
 // some of them on a transport their own CLI refuses would be worse than
 // launching none, because the refusal is visible and the wrong transport is a
 // child that exits 1 before its first protocol frame.
-func sessionRunnerOption(getenv func(string) string, lookPath func(string) (string, error), log *slog.Logger) []sessions.Option {
+func sessionRunnerOption(getenv func(string) string, lookPath func(string) (string, error), dataDir string, log *slog.Logger) []sessions.Option {
 	runner, err := sessions.NewOfficialRunner(cliruntime.Kinds()...)
 	if err != nil {
 		if log != nil {
@@ -629,14 +629,14 @@ func sessionRunnerOption(getenv func(string) string, lookPath func(string) (stri
 			"why", "the owned operate forms are stdio protocols; Claude Code's --print form refuses a terminal on stdin",
 			"limit", "the OpenCode driver registered below is outside that declaration: its ACP child speaks the same standard streams, but nothing declares that here")
 	}
-	return []sessions.Option{sessions.WithRunner(withContainerIsolation(runner, getenv, lookPath, log))}
+	return []sessions.Option{sessions.WithRunner(withContainerIsolation(runner, getenv, lookPath, dataDir, log))}
 }
 
 // withContainerIsolation lets isolation=container run on this node when it has a
 // container runtime, and changes nothing when it has none: the native runner then
 // keeps refusing a container launch, as before. Native launches never reach the
 // container runner.
-func withContainerIsolation(native sessions.Runner, getenv func(string) string, lookPath func(string) (string, error), log *slog.Logger) sessions.Runner {
+func withContainerIsolation(native sessions.Runner, getenv func(string) string, lookPath func(string) (string, error), dataDir string, log *slog.Logger) sessions.Runner {
 	rt, err := sessions.DetectContainerRuntime(getenv, lookPath)
 	switch {
 	case errors.Is(err, sessions.ErrNoContainerRuntime), errors.Is(err, sessions.ErrContainerRuntimeOff):
@@ -658,6 +658,9 @@ func withContainerIsolation(native sessions.Runner, getenv func(string) string, 
 	if log != nil {
 		log.Info("session runtime: isolation=container is available",
 			"runtime", rt.Path, "image", rt.Image, "selinux_labels", rt.SELinux)
+	}
+	if dataDir != "" {
+		rt.ClientDir = filepath.Join(dataDir, "podman-client")
 	}
 	// A container the runner cannot remove after its session ended has no caller to tell:
 	// the log is where an operator finds it.

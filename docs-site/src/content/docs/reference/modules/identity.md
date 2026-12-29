@@ -11,6 +11,11 @@ Its descriptor is `olivares.identity-console`; its selectable name and API
 namespace are `identity`. Sharing the governance package does not make it the
 same module as governance.
 
+The **People** page of the console shows each person, their role and their last activity:
+
+<img class="light:sl-hidden" src="/console/identity-dark.png" alt="People: each person with their role, their accounts of the AI tools and their last activity, next to what each role can do.">
+<img class="dark:sl-hidden" src="/console/identity-light.png" alt="People: each person with their role, their accounts of the AI tools and their last activity, next to what each role can do.">
+
 Every edition serves the connection state of sign-in with an organization's
 identity provider at `/v1/m/identity/sso`; configuring that provider is
 Olivares AI Business. Workload identity

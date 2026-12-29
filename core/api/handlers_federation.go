@@ -41,6 +41,10 @@ const ssoFlowName = "olv_sso"
 // ssoFlowTTL bounds how long a login may sit between start and callback.
 const ssoFlowTTL = 10 * time.Minute
 
+// ssoFlowsMax bounds how many logins may sit between start and callback: a start needs no
+// sign-in. The oldest is dropped for a new one, and its person starts again.
+const ssoFlowsMax = 10_000
+
 // ssoFlow is the server-side state of one in-progress SSO login.
 type ssoFlow struct {
 	state       string
@@ -80,10 +84,16 @@ func (s *ssoFlowStore) put(id string, f ssoFlow) {
 	defer s.mu.Unlock()
 	// Opportunistic sweep so abandoned flows do not accumulate.
 	now := time.Now()
+	oldest := ""
 	for k, v := range s.flows {
 		if now.After(v.expires) {
 			delete(s.flows, k)
+		} else if oldest == "" || v.expires.Before(s.flows[oldest].expires) {
+			oldest = k
 		}
+	}
+	if len(s.flows) >= ssoFlowsMax {
+		delete(s.flows, oldest)
 	}
 	s.flows[id] = f
 }

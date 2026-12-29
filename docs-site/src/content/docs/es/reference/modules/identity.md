@@ -11,6 +11,11 @@ descriptor es `olivares.identity-console`; su nombre seleccionable y su espacio 
 son `identity`. Compartir el paquete de gobernanza no lo convierte en el mismo módulo que la
 gobernanza.
 
+La página **Personas** de la consola muestra cada persona, su rol y su última actividad:
+
+<img class="light:sl-hidden" src="/console/identity-dark.png" alt="Personas: cada persona con su rol, sus cuentas de las herramientas de IA y su última actividad, junto a lo que puede hacer cada rol.">
+<img class="dark:sl-hidden" src="/console/identity-light.png" alt="Personas: cada persona con su rol, sus cuentas de las herramientas de IA y su última actividad, junto a lo que puede hacer cada rol.">
+
 Todas las ediciones sirven el estado de conexión del inicio de sesión con el proveedor de identidad de una organización en `/v1/m/identity/sso`; configurar ese proveedor es de Olivares AI Business. La federación de identidad de cargas de trabajo (WIF), la postura de claves externas y la residencia del espacio de trabajo requieren Olivares AI Business: por debajo de Olivares AI Business, sus rutas (`/v1/m/identity/wif`, `/v1/m/identity/external-keys` y `/v1/m/identity/residency`) responden `403 edition_required` y nombran Olivares AI Business, y la consola oculta sus vistas. El ciclo de vida de identidades gestionadas, que sirve la gobernanza, también es de Olivares AI Business; véase el final de esta página. Seleccionar `identity` no añade una capacidad de Olivares AI Business a una compilación de Olivares AI Community.
 
 En Olivares AI Business, el grafo de WIF distingue la configuración declarada de la observada

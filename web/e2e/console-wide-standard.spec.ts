@@ -445,8 +445,8 @@ test.describe('the console-wide standard', () => {
     page,
   }) => {
     // It was the ONE view of 61 that wrote its own `<h1>`, at a smaller step than every
-    // other screen's. Since the A2 shell (fe6522a436) every screen's title is the top bar's
-    // one bold line, at the `body-l` step past a phone's width (page-actions.tsx).
+    // other screen's. Every screen's heading is in the top bar, at the bar's own step
+    // (page-actions.tsx), painted or not.
     await signIn(page)
     // ⚠ `domcontentloaded`, NOT the default. `/logs` holds a server-sent-events stream
     //   open, so the `load` event never fires and a plain `goto` times out at 30 s with
@@ -461,7 +461,7 @@ test.describe('the console-wide standard', () => {
       .first()
       .evaluate((el) => getComputedStyle(el).fontSize)
     expect(size, 'the page title step, like every management screen').toBe(
-      ladderPx('body-l'),
+      ladderPx('heading'),
     )
   })
 
@@ -563,7 +563,7 @@ test.describe('the console-wide standard', () => {
         .first()
         .evaluate((el) => getComputedStyle(el).fontSize)
       expect(heading, `${theme}: the heading is the page title step`).toBe(
-        ladderPx('body-l'),
+        ladderPx('heading'),
       )
       await context.close()
     }

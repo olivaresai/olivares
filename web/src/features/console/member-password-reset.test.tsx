@@ -94,6 +94,22 @@ afterEach(() => {
 })
 
 describe('MemberPasswordResetDialog', () => {
+  // The engine's reset is the whole way back in for a person: their passkeys, authenticator
+  // apps and recovery codes go with the password, so the administrator reads it before.
+  it('says before the reset what else it takes away', () => {
+    renderIntel(
+      <MemberPasswordResetDialog
+        member={noah}
+        tenant={TENANT}
+        onClose={vi.fn()}
+      />,
+      { auth },
+    )
+    const dialog = screen.getByRole('dialog')
+    for (const lost of ['passkeys', 'authenticator apps', 'recovery codes'])
+      expect(dialog).toHaveTextContent(lost)
+  })
+
   it('sends a typed temporary password once it is long enough, and closes', async () => {
     api.resetMemberPassword.mockResolvedValue(undefined)
     const onClose = vi.fn()

@@ -42,7 +42,8 @@ func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request,
 		writeRunErr(w, r, err)
 		return
 	}
-	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
+	ctx, _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -56,7 +57,7 @@ func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request,
 		writeRunErr(w, r, err)
 		return
 	}
-	dto, err := m.configureWorkspaceSetup(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), &command, "", mc.Principal.Actor(), mc.Principal.ActorKind())
+	dto, err := m.configureWorkspaceSetup(ctx, mc.Tenant, chi.URLParam(r, "ref"), &command, "", mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -70,7 +71,8 @@ func (m *Module) handleApproveWorkspaceSetup(w http.ResponseWriter, r *http.Requ
 		writeRunErr(w, r, err)
 		return
 	}
-	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
+	ctx, _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -89,7 +91,7 @@ func (m *Module) handleApproveWorkspaceSetup(w http.ResponseWriter, r *http.Requ
 		writeRunErr(w, r, forbiddenErr("a person must approve the setup command"))
 		return
 	}
-	dto, err := m.configureWorkspaceSetup(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), nil, body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
+	dto, err := m.configureWorkspaceSetup(ctx, mc.Tenant, chi.URLParam(r, "ref"), nil, body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -105,12 +107,8 @@ func (m *Module) configureWorkspaceSetup(ctx context.Context, tenant model.Tenan
 		return workspaceDTO{}, &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
 	}
 	var out workspaceDTO
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(workspaceKind)
-		if err != nil {
-			return err
-		}
-		rec, err := lockWorkspaceRec(ctx, repo, ref)
+	err := m.Data.Mutate(folderWriteContext(ctx), tenant, func(sc store.Scope) error {
+		repo, rec, err := lockAdmittedFolder(ctx, sc, ref)
 		if err != nil {
 			return err
 		}

@@ -57,6 +57,8 @@
     "lostTouch": "Perdeu-se o contacto com o servidor. O início de sessão pode ainda estar em curso.",
     "method": "Método de início de sessão",
     "methods": {
+      "claudeai": "Subscrição do Claude",
+      "console": "Anthropic Console (pagamento por utilização)",
       "opencode": "OpenCode Zen e modelos gratuitos (chave de API)",
       "opencode-go": "OpenCode Go (chave de API)",
       "chatgpt-headless": "ChatGPT Pro/Plus (sem interface gráfica)",

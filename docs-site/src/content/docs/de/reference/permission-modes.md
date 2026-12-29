@@ -35,7 +35,7 @@ Start selbst.
 <!-- permission-table:start -->
 | Berechtigung | Was sie bewirkt | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **Nur lesen**<br>`read-only` | Liest und plant. Jede Änderung wird abgelehnt. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **Nur lesen**<br>`read-only` | Liest und plant. Jede Änderung wird abgelehnt. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **Beaufsichtigt**<br>`supervised` | Fragt vor jeder Aktion, die kein Lesen ist. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Änderungen automatisch annehmen**<br>`auto-accept-edits` | Liest und bearbeitet Dateien ohne Nachfrage. Alles andere fragt nach. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Dateien bearbeiten und Befehle ausführen** (Standard)<br>`edits-and-commands` | Liest, bearbeitet Dateien und führt Befehle ohne Nachfrage aus. Andere Werkzeuge werden abgelehnt. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -65,3 +65,6 @@ Start selbst.
 - **Die Sandbox von Codex** ist die, die die Tabelle zeigt, auf einem Host, auf dem Codex sie
   ausführen kann. Auf einem Host, auf dem das nicht geht, begrenzt Olivares AI die Sitzung selbst und
   startet Codex ohne dessen eigene Sandbox; die Tabelle zeigt das nicht.
+- **Antigravity** hat keinen eigenen Nur-Lesen-Modus, daher zeigt seine Zelle auch bei „Nur lesen“
+  `mode default`. Olivares AI lehnt die Änderungen ab, um die es bittet, und die Sitzung kann nicht in
+  ihren Ordner schreiben.

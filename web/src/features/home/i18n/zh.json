@@ -128,26 +128,18 @@
     }
   },
   "overview": {
-    "running": "运行中",
     "greetingMorning": "早上好，{{name}}",
     "greetingAfternoon": "下午好，{{name}}",
     "greetingEvening": "晚上好，{{name}}",
     "greetingMorningAlone": "早上好",
     "greetingAfternoonAlone": "下午好",
     "greetingEveningAlone": "晚上好",
-    "sentence": "需要你处理的事，以及正在自行推进的事。",
     "recent": "近期",
     "wantsToRun": "{{session}} 想要运行",
     "approvals": "批准：{{required}} 个中的 {{approved}} 个",
     "finishedToday": "今日完成",
-    "today": "今天"
-  },
-  "today": {
-    "sessions": "会话",
-    "cost": "费用",
-    "approvals": "待处理的批准",
-    "blocks": "已拦截的调用",
-    "failed": "失败"
+    "today": "今天",
+    "atWork": "正在工作"
   },
   "limits": {
     "title": "账户限额"
@@ -155,7 +147,9 @@
   "needs": {
     "reply": "回复",
     "replyTo": "回复 {{title}}",
-    "send": "发送"
+    "send": "发送",
+    "more_other": "另外 {{count}} 项",
+    "fewer": "收起"
   },
   "admin": {
     "title": "你的组织",
@@ -168,24 +162,38 @@
       "expiring": "将于 {{date}} 到期",
       "grace": "宽限期至 {{date}}",
       "expired": "已于 {{date}} 到期",
-      "invalid": "无效：原因见 设置 › 版本。"
+      "invalid": "无效：原因见 设置 › 版本。",
+      "licensedTo": "授权给 {{name}}",
+      "open": "版本"
     },
     "people": {
       "label": "人员",
       "caption": "此组织的成员",
       "none": "还没有成员：从“人员”邀请。",
       "error": "无法读取成员列表。"
-    },
-    "sessions": {
-      "label": "会话",
-      "caption": "正在运行",
-      "error": "无法读取会话。"
-    },
-    "spend": {
-      "label": "支出",
-      "caption": "今天会话的支出",
-      "unknown": "今天的费用暂时未知。",
-      "error": "无法读取支出。"
     }
+  },
+  "day": {
+    "waiting_other": "有 {{count}} 件事等你处理。",
+    "nothingWaits": "没有等待你的事项。",
+    "working_other": "{{count}} 个会话正在工作。",
+    "noneWorks": "没有会话在工作。",
+    "cost": "今天的会话费用为 {{amount}}。",
+    "failed_other": "今天有 {{count}} 个会话失败。",
+    "refused_other": "今天你的规则拒绝了 {{count}} 次工具调用。"
+  },
+  "atWork": {
+    "reaches": "访问",
+    "more_other": "另有 {{count}} 个正在工作"
+  },
+  "protection": {
+    "title": "此服务器的防护",
+    "open": "安全",
+    "unread": "无法读取此服务器的防护状态。"
+  },
+  "record": {
+    "title": "签名记录",
+    "open": "审计账本",
+    "unread": "无法读取签名记录。"
   }
 }

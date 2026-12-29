@@ -12,6 +12,7 @@ import {
   DEFAULT_PANE,
   MAX_ADDRESS_LENGTH,
   addressOf,
+  agentInAddress,
   agentOfPanel,
   agentPanel,
   decodeSessionAddress,
@@ -227,6 +228,32 @@ describe('decodeSessionAddress — a bad value falls back AND says which', () =>
     expect(agentOfPanel(panel)).toBe('toolu_01JZpXJf9zTAJfcn6KepRbGH')
     expect(agentOfPanel('agents')).toBeUndefined()
     expect(agentOfPanel(undefined)).toBeUndefined()
+  })
+
+  // An agent's page stays open while another tab of the side pane is in front.
+  it('reads the agent whose page is open by its own key, and refuses what is no call id', () => {
+    const { value, issues } = decodeSessionAddress({
+      session: 'run:r1',
+      panel: 'changes',
+      agent: 'toolu_01AbC9xYz',
+    })
+    expect(issues).toEqual([])
+    expect(value.agent).toBe('toolu_01AbC9xYz')
+    expect(agentInAddress(value)).toBe('toolu_01AbC9xYz')
+    for (const bad of ['', 'a b', '../x', '<b>', 'x'.repeat(129)]) {
+      const refused = decodeSessionAddress({ session: 'run:r1', agent: bad })
+      expect(refused.issues, bad).toEqual(['agent'])
+      expect(refused.value.agent, bad).toBeUndefined()
+    }
+  })
+
+  it('says which agent’s page is open, by the Agents tab first', () => {
+    expect(agentInAddress({})).toBeUndefined()
+    expect(agentInAddress({ panel: 'changes' })).toBeUndefined()
+    expect(agentInAddress({ panel: agentPanel('toolu_a') })).toBe('toolu_a')
+    expect(
+      agentInAddress({ panel: agentPanel('toolu_a'), agent: 'toolu_b' }),
+    ).toBe('toolu_a')
   })
 
   it('an absent key is not an issue — it is the default', () => {

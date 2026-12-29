@@ -116,9 +116,9 @@ const WEB_VENDORED_REL = 'src/data/hub/brand-tokens.json'
 //     3.72, 3.97 and 4.02:1 there (tokens.test.ts holds 4.5:1).
 //   * the dark soft fills: opaque canvas tints in the console, which the site
 //     does not declare.
-//   * fonts: same families, but the console self-hosts the Variable builds via
-//     @fontsource-variable and the site ships static-weight woff2 — the strings
-//     legitimately differ.
+//   * fonts: same families, but the console self-hosts their variable files, in parts
+//     by script, and the site ships static-weight woff2 — the strings legitimately
+//     differ.
 //   * graphite-ramp coincidences (site --color-ink-soft == graphite-800 etc.):
 //     numeric accidents, not declared contracts.
 const BRAND_MAP = [

@@ -67,4 +67,11 @@ describe('a file write states its precondition when it has one', () => {
     })
     expect(sentHeaders().get('If-None-Match')).toBe('*')
   })
+
+  it('moves onto a free name only', async () => {
+    await agentOpsApi.moveFile('ws', 'a.md', 'b.md', {
+      tenant: 'active-tenant',
+    })
+    expect(sentHeaders().get('If-None-Match')).toBe('*')
+  })
 })

@@ -27,6 +27,16 @@ type toolRelease struct {
 	version string
 }
 
+// known is the line already read from the file info at path; ok is false when none was.
+func (r *toolReleases) known(path string, info fs.FileInfo) (version string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if read, held := r.byPath[path]; held && sameFile(read.info, info) {
+		return read.version, true
+	}
+	return "", false
+}
+
 // release is program's --version line, for a tool whose later releases change their
 // command line (driverfacts Facts.Later); "" for any other tool, and when the program does
 // not answer, which keeps the tool's first forms. It runs confined, in an empty home of its
@@ -43,31 +53,13 @@ func (m *Module) release(ctx context.Context, driver, program string) string {
 	if err != nil {
 		return ""
 	}
-	m.releases.mu.Lock()
-	known, ok := m.releases.byPath[path]
-	m.releases.mu.Unlock()
-	if ok && sameFile(known.info, before) {
-		return known.version
+	if version, ok := m.releases.known(path, before); ok {
+		return version
 	}
-	home, err := confine.ChildTempDir()
-	if err != nil {
+	version := m.reportedVersion(ctx, driver, path)
+	if version == "" {
 		return ""
 	}
-	defer confine.RemoveChildTemp(home)
-	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
-	defer cancel()
-	cmd, done, err := m.command(ctx, driver, path, home, []string{"HOME=" + home}, "--version")
-	if err != nil {
-		return ""
-	}
-	defer done()
-	cmd.Dir = home
-	out := &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
-	cmd.Stdout, cmd.Stderr = out, &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
-	if cmd.Run() != nil {
-		return ""
-	}
-	version := firstLine(ansiEscape.ReplaceAllString(out.buf.String(), ""))
 	if after, err := os.Stat(path); err != nil || !sameFile(before, after) {
 		return version
 	}
@@ -78,6 +70,30 @@ func (m *Module) release(ctx context.Context, driver, program string) string {
 	m.releases.byPath[path] = toolRelease{info: before, version: version}
 	m.releases.mu.Unlock()
 	return version
+}
+
+// reportedVersion is the first line path prints for --version, "" when it does not answer.
+// It runs confined, in an empty home of its own that is removed after it.
+func (m *Module) reportedVersion(ctx context.Context, driver, path string) string {
+	home, err := confine.ChildTempDir()
+	if err != nil {
+		return ""
+	}
+	defer confine.RemoveChildTemp(home)
+	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	cmd, done, err := m.confined(ctx, driver, path, home, []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}, "--version")
+	if err != nil {
+		return ""
+	}
+	defer done()
+	cmd.Dir = home
+	out := &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
+	cmd.Stdout, cmd.Stderr = out, &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
+	if cmd.Run() != nil {
+		return ""
+	}
+	return firstLine(ansiEscape.ReplaceAllString(out.buf.String(), ""))
 }
 
 // rememberRelease keeps version, read from program's --version by another read (the

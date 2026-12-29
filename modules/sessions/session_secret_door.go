@@ -81,8 +81,9 @@ const (
 // secretUseTimeout bounds the questions one use asks: the grant and the store.
 const secretUseTimeout = 10 * time.Second
 
-// secretHostLookupTimeout bounds the one lookup of a secret's address when a session starts.
-const secretHostLookupTimeout = 5 * time.Second
+// secretHostLookupTimeout bounds the one lookup of a secret's address when a session starts. It has
+// time for a second answer, as the lookup of the provider's name has.
+const secretHostLookupTimeout = egress.HostLookupTimeout
 
 // secretHostLookupFunc resolves the name in a secret's address to its addresses.
 type secretHostLookupFunc func(ctx context.Context, host string) ([]net.IP, error)

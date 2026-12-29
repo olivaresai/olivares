@@ -69,10 +69,10 @@ func entryDrivers(t *testing.T) map[string]entryDriver {
 					return errStatus(m.deleteFile(ctx, tenant, ref, rel, recursive, actorU, actorKindU))
 				},
 				move: func(from, to string) int {
-					return errStatus(m.moveFile(ctx, tenant, ref, from, to, "", actorU, actorKindU))
+					return errStatus(m.moveFile(ctx, tenant, ref, from, to, nil, actorU, actorKindU))
 				},
 				moveIf: func(from, to, ifMatch string) (int, string) {
-					err := m.moveFile(ctx, tenant, ref, from, to, ifMatch, actorU, actorKindU)
+					err := m.moveFile(ctx, tenant, ref, from, to, &writeCondition{ifMatch: ifMatch}, actorU, actorKindU)
 					var refused *versionErr
 					if errors.As(err, &refused) {
 						return refused.status, refused.etag
@@ -455,7 +455,7 @@ func TestWorkspaceEntryIsJudgedWhereItIs(t *testing.T) {
 	if err := m.deleteFile(ctx, tenant, ref, "denied/back", false, actorU, actorKindU); !isStatus(err, http.StatusForbidden) {
 		t.Errorf("delete of a link outside the allowed subpaths = %v, want 403", err)
 	}
-	if err := m.moveFile(ctx, tenant, ref, "allowed/note.txt", "denied/planted.txt", "", actorU, actorKindU); !isStatus(err, http.StatusForbidden) {
+	if err := m.moveFile(ctx, tenant, ref, "allowed/note.txt", "denied/planted.txt", nil, actorU, actorKindU); !isStatus(err, http.StatusForbidden) {
 		t.Errorf("move to outside the allowed subpaths = %v, want 403", err)
 	}
 	if err := m.deleteFile(ctx, tenant, ref, "allowed/peek", false, actorU, actorKindU); err != nil {
@@ -657,7 +657,7 @@ func TestWorkspaceMoveIntoItselfIsRefused(t *testing.T) {
 			return driver{
 				root: root,
 				move: func(from, to string) (int, string) {
-					err := m.moveFile(ctx, tenant, ref, from, to, "", actorU, actorKindU)
+					err := m.moveFile(ctx, tenant, ref, from, to, nil, actorU, actorKindU)
 					if err == nil {
 						return http.StatusOK, ""
 					}

@@ -10,15 +10,14 @@ account and no network (the tools are the stand-ins in scripts/demo-tools, answe
 transcripts) and carries nothing private: the people, folders and conversations are fictional.
 
 What it creates, all through the same HTTP routes the console and the CLI use:
-  providers and profiles               Anthropic, Google, OpenAI and DeepSeek team keys, the
+  providers and profiles               Anthropic, Google, OpenAI, DeepSeek, Qwen and Mistral team keys, the
                                        administrator's, and the local Ollama model service; each person's own
                                        login, made by that person: Claude Code for the administrator, Liam,
                                        Daniel, Sophia and Emma, Codex for Noah, and the administrator's Kimi
-                                       Code, Qwen Code and Mistral Vibe; Grok Build installed by the
-                                       administrator, its login a placeholder marker; Antigravity on the
-                                       Google team key, OpenCode on the Anthropic and the DeepSeek ones and
-                                       Codex for the nightly audit on the OpenAI one; each profile a named
-                                       account
+                                       Code and Grok Build (every login a placeholder marker); Antigravity on
+                                       the Google team key, OpenCode on the Anthropic and the DeepSeek ones,
+                                       Codex for the nightly audit on the OpenAI one, Qwen Code on the Qwen
+                                       one and Mistral Vibe on the Mistral one; each profile a named account
   folders and repositories             the five Larkspur folders, each a real git repository
                                        registered read-write with DLP off
   folder grants                        where the license grants folders to people (Engineer and up), each
@@ -60,8 +59,8 @@ while the session runs), and every call above lands in the signed audit ledger b
 harness no longer boots the engine's `--seed-demo`, whose ten synthetic sessions would join the canonical
 twenty-three, so the map shows only what the seeded estate and its connectors observe.
 
-Needs the sessions, governance and skills modules selected and the engine restarted since. It checks
-that and says what is missing instead of changing the engine.
+Needs the sessions and governance modules, and above Community the skills module, selected and the engine
+restarted since. It checks that and says what is missing instead of changing the engine.
 
 usage: seed-demo-dataset.py <base url> - <tenant> <work root> [--no-communications]
        [--verify-live-plane]
@@ -88,7 +87,9 @@ import uuid
 LABEL = "seed-demo-dataset"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO_PASSWORD = "olivares-demo-estate"  # the published demo login the harness sets at first boot
-DEMO_EMAIL = "demo@olivares.local"  # minted by first-boot setup (`POST /v1/setup`) or `serve --seed-demo`
+# The demo administrator: the capture harness names it at first-boot setup (`POST /v1/setup`), an address of the
+# demo company, so a page that lists the people shows it; `serve --seed-demo` makes demo@olivares.local.
+DEMO_EMAIL = os.environ.get("DEMO_EMAIL") or "demo@olivares.local"
 # The seven people of the Larkspur Freight estate (larkspur.example), one per role of the sample cast. The
 # capture harness runs this dataset before seed-demo-work.py and tells that seeder not to create people,
 # approvals or a run: this table is their one source.
@@ -112,9 +113,9 @@ PEOPLE = (
 # people. So each person makes their own login of a tool (POST .../provider-accounts/mine, the
 # engine makes its home) and launches their own sessions on it. The organization's team keys are the
 # administrators': ADMIN, the demo administrator the harness signs in as, launches the sessions on the
-# team keys (Antigravity on Google's, OpenCode on Anthropic's and DeepSeek's, Codex on OpenAI's) and on its
-# own logins of Claude Code, Kimi Code, Grok Build, Qwen Code and Mistral Vibe, and its Sessions screen shows
-# those. Nobody launches or reads a session for somebody else.
+# team keys (Antigravity on Google's, OpenCode on Anthropic's and DeepSeek's, Codex on OpenAI's, Qwen Code on
+# Qwen's and Mistral Vibe on Mistral's) and on its own logins of Claude Code, Kimi Code and Grok Build, and its
+# Sessions screen shows those. Nobody launches or reads a session for somebody else.
 # `account` is the engine name, a lowercase ASCII slug; `account_display` is the person or team
 # the capture shows. The engine refuses a spaces-and-accents name at adopt, so the human label is
 # patched into display_name once the account exists.
@@ -122,23 +123,31 @@ PEOPLE = (
 # a display-name PATCH writes the profile's display column), so the label is the sign-in the canonical
 # sheet names, not a second invented title. The console reads "Runs as Claude Code · Liam's Claude
 # account" from the driver and this label together.
+# `marker` is the file a tool keeps its own login in. The engine looks for it and never opens it (login_present on
+# the People page, and the sign-in of the tools with no status command), and the stand-in never reads it: a
+# placeholder, written where the real login writes its token.
 ADMIN = "Administrator"  # the demo administrator, DEMO_EMAIL; first-boot setup names it
 PROFILES = (
-    {"key": "claude-admin", "driver": "claude", "display": "Administrator's Claude account",
-     "account": "admin-claude", "account_display": "Administrator's Claude account",
-     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "claude-admin", "driver": "claude", "display": "Claude Team",
+     "account": "admin-claude", "account_display": "Claude Team",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True,
+     "marker": ".credentials.json"},
     {"key": "claude-liam", "driver": "claude", "display": "Liam's Claude account",
      "account": "liam-claude", "account_display": "Liam's Claude account",
-     "owner": "Liam Foster", "auth_source": "provider_account_home", "signed_in": True},
+     "owner": "Liam Foster", "auth_source": "provider_account_home", "signed_in": True,
+     "marker": ".credentials.json"},
     {"key": "claude-daniel", "driver": "claude", "display": "Daniel's Claude account",
      "account": "daniel-claude", "account_display": "Daniel's Claude account",
-     "owner": "Daniel Brooks", "auth_source": "provider_account_home", "signed_in": True},
+     "owner": "Daniel Brooks", "auth_source": "provider_account_home", "signed_in": True,
+     "marker": ".credentials.json"},
     {"key": "claude-sophia", "driver": "claude", "display": "Sophia's Claude account",
      "account": "sophia-claude", "account_display": "Sophia's Claude account",
-     "owner": "Sophia Reed", "auth_source": "provider_account_home", "signed_in": True},
+     "owner": "Sophia Reed", "auth_source": "provider_account_home", "signed_in": True,
+     "marker": ".credentials.json"},
     {"key": "claude-emma", "driver": "claude", "display": "Emma's Claude account",
      "account": "emma-claude", "account_display": "Emma's Claude account",
-     "owner": "Emma Carter", "auth_source": "provider_account_home", "signed_in": True},
+     "owner": "Emma Carter", "auth_source": "provider_account_home", "signed_in": True,
+     "marker": ".credentials.json"},
     # Antigravity on the organization's Google key (modules/sessions/provider_key_held.go binds a gemini
     # record to it), so it launches with no person's Google sign-in: its stand-in answers whatever key.
     {"key": "antigravity-team", "driver": "antigravity", "display": "Google team key",
@@ -149,37 +158,40 @@ PROFILES = (
      "account": "anthropic-team", "account_display": "Anthropic team key",
      "owner": ADMIN, "auth_source": "managed_injection",
      "provider": "anthropic", "signed_in": True},
-    # The ACP Registry's agents run on the login their home holds, made by the administrator
-    # (POST .../provider-accounts/mine): the engine binds no key from Providers to them (core/driverfacts).
-    {"key": "kimi-admin", "driver": "kimi-code", "display": "Administrator's Kimi account",
-     "account": "admin-kimi", "account_display": "Administrator's Kimi account",
-     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    # Kimi Code runs on the administrator's own login (POST .../provider-accounts/mine). Like Grok Build it has no
+    # status command: the engine looks for the token file that `kimi login` writes under credentials/
+    # (cmd/olivares/internal/agenttoolsapi/signin.go loginFileStatus). `marker` is that file.
+    {"key": "kimi-admin", "driver": "kimi-code", "display": "Kimi Team",
+     "account": "admin-kimi", "account_display": "Kimi Team",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True,
+     "marker": "credentials/kimi.json"},
     {"key": "codex-noah", "driver": "codex", "display": "Noah's ChatGPT account",
      "account": "noah-chatgpt", "account_display": "Noah's ChatGPT account",
-     "owner": "Noah Bennett", "auth_source": "provider_account_home", "signed_in": True},
+     "owner": "Noah Bennett", "auth_source": "provider_account_home", "signed_in": True,
+     "marker": "auth.json"},
     {"key": "codex-team", "driver": "codex", "display": "OpenAI team key",
      "account": "openai-team", "account_display": "OpenAI team key",
      "owner": ADMIN, "auth_source": "managed_injection",
      "provider": "openai", "signed_in": True},
-    # Grok Build has no status command: the engine reads its sign-in as the presence of the auth.json that
-    # `grok login` writes in its home (cmd/olivares/internal/agenttoolsapi/signin.go). Its profile is made on homes
-    # this script owns, then claimed by the administrator as its own seat, and `marker` is that file: a placeholder
-    # the engine never opens and the stand-in never reads, written where the real login writes its token.
-    {"key": "grok-admin", "driver": "grok", "display": "Administrator's Grok account",
-     "account": "admin-grok", "account_display": "Administrator's Grok account",
+    # Grok Build: the engine reads its sign-in as the presence of the auth.json that `grok login` writes in its home.
+    {"key": "grok-admin", "driver": "grok", "display": "Grok Team",
+     "account": "admin-grok", "account_display": "Grok Team",
      "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True, "marker": "auth.json"},
-    {"key": "qwen-admin", "driver": "qwen-code", "display": "Administrator's Qwen account",
-     "account": "admin-qwen", "account_display": "Administrator's Qwen account",
-     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    # Qwen Code and Mistral Vibe have no login the engine runs: each works on its vendor's API key.
+    {"key": "qwen-team", "driver": "qwen-code", "display": "Qwen team key",
+     "account": "qwen-team", "account_display": "Qwen team key",
+     "owner": ADMIN, "auth_source": "managed_injection",
+     "provider": "qwen", "signed_in": True},
     # DeepSeek has no tool of its own: OpenCode runs on a DeepSeek key at DeepSeek's documented address, which
     # the engine confines to OpenCode's own DeepSeek provider (driver_opencode.go openCodeConfineToKey).
     {"key": "opencode-deepseek", "driver": "opencode", "display": "DeepSeek team key",
      "account": "deepseek-team", "account_display": "DeepSeek team key",
      "owner": ADMIN, "auth_source": "managed_injection",
      "provider": "deepseek", "signed_in": True},
-    {"key": "mistral-admin", "driver": "mistral-vibe", "display": "Administrator's Mistral account",
-     "account": "admin-mistral", "account_display": "Administrator's Mistral account",
-     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "mistral-team", "driver": "mistral-vibe", "display": "Mistral team key",
+     "account": "mistral-team", "account_display": "Mistral team key",
+     "owner": ADMIN, "auth_source": "managed_injection",
+     "provider": "mistral", "signed_in": True},
 )
 # The order the estate shows its tools in: Claude Code and Antigravity first, then OpenCode, Kimi Code, Codex
 # (ChatGPT), Grok Build, Qwen Code, DeepSeek and Mistral Vibe. Each is played by a stand-in of scripts/demo-tools
@@ -192,11 +204,15 @@ TOOL_PRIORITY = ("claude", "antigravity", "opencode", "kimi-code", "codex", "gro
 # OpenAI-compatible key at DeepSeek's documented address, with no preset: the governed DeepSeek preset serves
 # the inference service, never a tool session (provider_record.go recordServesDriver).
 DEEPSEEK_URL = "https://api.deepseek.com"
+QWEN_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+MISTRAL_URL = "https://api.mistral.ai/v1"
 PROVIDERS = (
     ("anthropic", "anthropic", "Anthropic · team key", None),
     ("gemini", "gemini", "Google · team key", None),
     ("openai", "openai", "OpenAI · team key", None),
     ("deepseek", "openai_compatible", "DeepSeek · team key", DEEPSEEK_URL),
+    ("qwen", "openai_compatible", "Qwen · team key", QWEN_URL),
+    ("mistral", "openai_compatible", "Mistral · team key", MISTRAL_URL),
     ("ollama", "ollama", "Ollama · local models", None),
 )
 # A local model service holds no key: its record is the address the product's own Ollama listens on
@@ -319,10 +335,12 @@ DECIDED_APPROVALS = (
     ("evidence.export", "audit", "q3-access-review",
      "The access review needs the filtered ledger export.", "liam.foster@larkspur.example", "approve"),
 )
+# The MCP servers of the estate: name, the program the engine starts, its arguments. Each program is a stand-in of
+# scripts/demo-tools on the engine's PATH; it lists its tools and reaches no network.
 MCP_SERVERS = (
-    ("GitHub", "https://mcp.larkspur.example/github"),
-    ("Postgres analytics (read-only)", "https://mcp.larkspur.example/postgres-analytics"),
-    ("Sentry", "https://mcp.larkspur.example/sentry"),
+    ("GitHub", "github-mcp-server", ["stdio"]),
+    ("Postgres analytics (read-only)", "postgres-mcp", ["--access-mode=restricted"]),
+    ("Sentry", "sentry-mcp", []),
 )
 
 # Egress rules of the inference proxy: what may not leave the estate. One rule per class, and the
@@ -528,16 +546,20 @@ def choose_own_password(api, email):
 # PUT /v1/console/modules) that takes effect on a restart: a module started in place after the engine is up
 # is not wired to the sessions module, and importing a skills pack from a folder answers 503 until the engine
 # restarts. So this step checks and says what to do, and never switches a module itself.
-REQUIRED_MODULES = ("sessions", "governance", "skills")
+# The skills catalog is Olivares AI Engineer's (core/modulespec/modules.json): a Community build does not run it, and
+# its step is one that Community may refuse.
+def required_modules(edition):
+    return ("sessions", "governance") if edition == "community" else ("sessions", "governance", "skills")
 
 
 def step_modules(api, ctx):
+    required = required_modules(ctx.get("edition"))
     state = {m["name"]: m for m in api.ok("modules", "GET", "/v1/console/modules")["modules"]}
-    off = [m for m in REQUIRED_MODULES if not state.get(m, {}).get("running")]
+    off = [m for m in required if not state.get(m, {}).get("running")]
     if off:
         raise SeedError("modules: %s not running. Select them in Settings, Edition and modules, restart the "
                         "engine, then run this again" % ", ".join(off))
-    say("modules: %s running" % ", ".join(REQUIRED_MODULES))
+    say("modules: %s running" % ", ".join(required))
 
 
 # ------------------------------------------------------------------------------ providers and profiles
@@ -627,14 +649,15 @@ def owner_api(api, ctx, owner):
 
 
 def own_login(p):
-    """Whether the profile is a person's own login of a tool, which only its owner makes and uses. A profile with
-    a sign-in marker is the administrator's, on homes this script owns, so the marker can be written there."""
-    return p["auth_source"] == "provider_account_home" and p["signed_in"] and not p.get("marker")
+    """Whether the profile is a person's own login of a tool, which only its owner makes and uses. Every edition
+    serves it; a tool's sign-in that no person owns is a shared provider, which is Olivares AI Engineer's."""
+    return p["auth_source"] == "provider_account_home" and p["signed_in"]
 
 
 def write_marker(config, name):
     """The sign-in marker in the profile's configuration home, made once, readable by its owner only."""
     path = os.path.join(config, name)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     refuse_link(path)
     if not os.path.exists(path):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -657,11 +680,14 @@ def step_profiles(api, ctx):
                 as_owner.ok("account " + p["account"] + " label", "PATCH",
                             "/v1/m/sessions/provider-accounts/%s" % urllib.parse.quote(ref, safe=""),
                             {"name": p["account"], "display_name": p["account_display"]})
+            if p.get("marker"):
+                home = as_owner.ok("home of " + p["account"], "GET", "/v1/m/sessions/provider-profiles/%s/configuration"
+                                   % urllib.parse.quote(ref, safe=""))["config_home"]
+                os.makedirs(home, mode=0o700, exist_ok=True)
+                write_marker(home, p["marker"])
             profiles[p["key"]] = ref
             continue
         config, user = home_for(ctx, p["key"], p["driver"])
-        if p.get("marker"):
-            write_marker(config, p["marker"])
         body = {"driver": p["driver"], "config_home": config, "user_home": user,
                 "display_name": p["display"], "auth_source": p["auth_source"]}
         if p["auth_source"] == "managed_injection":
@@ -684,11 +710,6 @@ def step_profiles(api, ctx):
             if accounts[ref].get("display_name") != p["account_display"]:
                 as_owner.ok("account " + p["account"] + " label", "PATCH", "/v1/m/sessions/provider-accounts/%s" % ref,
                             {"display_name": p["account_display"]})
-            if p.get("marker") and not accounts[ref].get("owner_id"):
-                # A login on a tool's own sign-in is a subscription seat and runs for one person only
-                # (provider_profile_seat.go): the administrator claims this unused one as its own, keeping its home
-                # and the marker in it (provider_account_claim.go). A second run finds it claimed.
-                as_owner.ok("claim " + p["account"], "POST", "/v1/m/sessions/provider-accounts/%s/claim" % ref, {})
         profiles[p["key"]] = ref
     # Read everything back as each owner sees it: a person's own login exists for nobody else, the
     # administrator included, so no single list holds the estate. The union must be the canonical one.
@@ -910,7 +931,7 @@ def step_demo_estate(api, ctx):
     """Refuse to create the public-password estate outside a disposable tenant.
 
     The loopback guard in `main` stops a remote URL, not a tunnel or reverse proxy to a real
-    installation. `demo@olivares.local` exists only when the engine started with `--seed-demo` or
+    installation. DEMO_EMAIL exists only when the engine started with `--seed-demo` or
     when the capture harness created it through first-boot setup, so its presence in the roster is
     the operator's statement that this tenant is disposable; without it, this seeder would create
     seven accounts whose password is published.
@@ -1116,23 +1137,39 @@ def mcp_servers(gateway):
     return servers
 
 
+def mcp_server(gateway, name):
+    return next(s for s in mcp_servers(gateway) if s.get("name") == name)
+
+
 def step_mcp(api, ctx):
     gateway = api.ok("mcp gateway", "GET", "/v1/console/mcp-gateway")
     have = {s.get("name") for s in mcp_servers(gateway)}
-    version = gateway.get("version", 0)
-    for name, url in MCP_SERVERS:
+    for name, command, args in MCP_SERVERS:
         if name in have:
             continue
-        resp = api.ok("mcp " + name, "POST", "/v1/console/mcp-gateway/servers", {
-            "version": version,
-            "server": {"name": name, "transport": "streamable_http", "url": url, "enabled": False,
-                       "trust": {"issuer": "https://auth.larkspur.example", "resource": url}}})
-        version = resp.get("version", version + 1)
+        # As an administrator does it: save it off, test it, then turn it on with the tools in view. What the
+        # server says only reads runs without approval; the rest asks first.
+        server = {"name": name, "transport": "stdio", "command": command, "args": args, "trust": {},
+                  "enabled": False}
+        gateway = api.ok("mcp " + name, "POST", "/v1/console/mcp-gateway/servers",
+                         {"version": gateway.get("version", 0), "server": server})
+        ref = mcp_server(gateway, name)["id"]
+        gateway = api.ok("mcp test " + name, "POST", "/v1/console/mcp-gateway/servers/%s/test" % ref,
+                         {"version": gateway["version"]})
+        probe = mcp_server(gateway, name)["probe"]
+        if probe.get("state") != "ok":
+            raise SeedError("mcp: %s did not answer its test: %s %s"
+                            % (name, probe.get("state"), probe.get("detail") or probe.get("reason") or ""))
+        server.update(enabled=True, reach="everyone", allowed_tools=[
+            {"name": tool["name"], "required_scope": "tools:call", "destructive": not tool.get("read_only")}
+            for tool in probe["tools"]])
+        gateway = api.ok("mcp enable " + name, "PUT", "/v1/console/mcp-gateway/servers/" + ref,
+                         {"version": gateway["version"], "server": server})
     servers = mcp_servers(api.ok("mcp", "GET", "/v1/console/mcp-gateway"))
-    missing = [name for name, _ in MCP_SERVERS if name not in {s.get("name") for s in servers}]
-    if missing:
-        raise SeedError("mcp: %s missing from the gateway" % ", ".join(missing))
-    say("mcp: %d server(s) configured" % len(servers))
+    off = [name for name, _, _ in MCP_SERVERS if name not in {s.get("name") for s in servers if s.get("enabled")}]
+    if off:
+        raise SeedError("mcp: %s not on in the gateway" % ", ".join(off))
+    say("mcp: %d server(s) tested and on" % len(servers))
 
 
 # ------------------------------------------------------------------------------ recorded conversations

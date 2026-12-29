@@ -269,6 +269,9 @@ var moduleErrorMessage = map[string]string{
 	// role's base, a scoped grant) refuses it with auth.MemberRoleGiven, as core/api's own
 	// paths do: the same 501 role_unavailable and sentence, not the family's 500 fallback.
 	"role_unavailable": honestSeamMessage["role_unavailable"],
+	// A module route that gives authority refuses a token whose person no longer has its role
+	// (ModuleContext.RefuseRetainedTokenGrant): a refusal, not the family's 500 fallback.
+	"cannot_change_own_role": "nobody raises their own access, and an API token made before its person's role was lowered does not do it for them",
 	// There is deliberately NO "commit_outcome_unknown" entry, and this is a
 	// pinned contract, not an omission. The work plane words an undetermined
 	// commit itself (modules/sessions classifyWorkStoreError + writeWorkError,

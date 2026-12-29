@@ -5,12 +5,8 @@ description: "Cómo está construido Olivares AI: un motor, módulos y conectore
 
 Esta página explica cómo está estructurado Olivares AI y por qué. Es una *explicación*, no una guía paso a paso: te da el modelo mental que necesitas para razonar sobre el servidor antes de instalarlo, configurarlo o extenderlo. Para instrucciones paso a paso, sigue las [guías how-to](/es/how-to/self-hosting/); para los contratos exactos, consulta la [referencia de la API](/reference/api/) y la referencia de eventos (Olivares AI Engineer).
 
-:::note[Etapa de diseño]
-Buena parte de lo que sigue describe un sistema que está **en beta** y en partes en etapa de diseño. El modelo de plataforma, el modelo de datos, la ruta cooperativa de ingesta y el diferenciador del access map están especificados y se construyen de forma incremental; algunas capacidades a nivel de módulo están planificadas más que entregadas. Cuando una capacidad aún no está construida, esta página lo indica. Trátalo como la arquitectura prevista, no como una afirmación de que cada capa está hoy completa para producción.
-:::
-
-<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el servicio Cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
-<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el servicio Cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
+<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Arquitectura: las herramientas de IA oficiales, los modelos locales, los servidores MCP y las skills, y la identidad se conectan a un único servidor de Olivares AI en tu propia infraestructura. El servidor contiene la consola web, los módulos, la aplicación de políticas, el registro de auditoría firmado y la base de datos. Las personas lo usan desde un navegador, la API, las terminales del host, la CLI y Terraform. El SIEM y el servicio de licencias son opcionales." />
+<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Arquitectura: las herramientas de IA oficiales, los modelos locales, los servidores MCP y las skills, y la identidad se conectan a un único servidor de Olivares AI en tu propia infraestructura. El servidor contiene la consola web, los módulos, la aplicación de políticas, el registro de auditoría firmado y la base de datos. Las personas lo usan desde un navegador, la API, las terminales del host, la CLI y Terraform. El SIEM y el servicio de licencias son opcionales." />
 
 ## El modelo de plataforma: un motor, módulos, conectores
 
@@ -85,7 +81,7 @@ Tres propiedades adicionales hacen que el map sea fiable en lugar de ingenuo:
 - **La cobertura es por niveles, y el producto lo dice.** Algunos stores son **limpios** de observar pasivamente (bases de datos SQL, object stores, warehouses); algunos son **con pérdidas** (Mongo, bases de datos vectoriales); y algunos son **imposibles de observar pasivamente** (Redis, SQLite, D1). El map muestra niveles de confianza (atribuido frente a aproximado) en lugar de fingir una precisión que no tiene.
 
 :::caution[Una dependencia dura: identidad por agente]
-La auditoría nativa atribuye la actividad a una credencial o rol, no a un agente. Una cuenta de servicio compartida más un pool de conexiones colapsa la atribución — ya no puedes saber qué agente hizo qué. Resolver esto requiere emitir o forzar **identidad por agente**, que es el puente del access map al módulo de gobernanza. Esto está en etapa de diseño, y una prueba de concepto sobre la ruta cooperativa (Claude Code OTEL + MCP hacia Postgres pgAudit) es la puerta decisiva antes de desarrollar el módulo.
+La auditoría nativa atribuye la actividad a una credencial o rol, no a un agente. Una cuenta de servicio compartida más un pool de conexiones colapsa la atribución — ya no puedes saber qué agente hizo qué. Resolver esto requiere emitir o forzar **identidad por agente**, que es el puente del access map al módulo de gobernanza. Mientras varios agentes compartan una cuenta, el mapa marca esas aristas como `approximate`.
 :::
 
 ### Llegar al map
@@ -108,12 +104,12 @@ Para estates multi-host, a escala y multitenant: los collectors en el borde **em
 
 En esta topología todo corre localmente con **cero egress**: el store es local, y Olivares AI Community (sin licencia) o una licencia de contrato air-gapped de Olivares AI Enterprise (validada **offline**) no hace ninguna llamada saliente (las licencias self-serve de Engineer y Business requieren activación en línea y renovación del arrendamiento). `olivares upgrade` instala aquí desde un bundle transportado (`--bundle`) en vez de desde el canal de actualizaciones. Consulta [instalación air-gap](/es/how-to/air-gap-install/).
 
-### Gestionado (futuro)
+### Sin versión alojada
 
-Un servidor alojado está en el roadmap. Incluso entonces, la restricción se mantiene: **los collectors siguen corriendo en la infraestructura del cliente**, y solo el servidor está alojado. Esto está en etapa de diseño.
+No hay versión alojada. El servidor y los collectors corren en tu propia infraestructura.
 
 :::tip[La topología, en una línea]
-El servidor (el motor) puede self-hostearse como un binario o, en el futuro, gestionarse; el data plane (los collectors) está siempre en la infraestructura del cliente. La web es siempre una vista sobre la propia API del motor — nunca un servicio separado con su propia lógica.
+El servidor (el motor) es un binario que alojas tú; el data plane (los collectors) está siempre en la infraestructura del cliente. La web es siempre una vista sobre la propia API del motor — nunca un servicio separado con su propia lógica.
 :::
 
 ## Fronteras de confianza y licencia

@@ -253,7 +253,8 @@ func buildEgressEnvPrinter(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "envprinter")
-	cmd := exec.Command("go", "build", "-o", bin, ".")
+	// Static (CGO_ENABLED=0), so it cannot take the race sweep's GOFLAGS=-race, which needs cgo.
+	cmd := exec.Command("go", "build", "-race=false", "-o", bin, ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err != nil {

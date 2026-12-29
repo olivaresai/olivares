@@ -81,12 +81,12 @@ async function openDashboard(page: Page) {
   }
   if (PANEL_EXTENSIONS.complianceView) {
     await page
-      .getByText('Control coverage')
+      .getByText('Framework coverage')
       .first()
       .waitFor({ state: 'visible' })
   } else {
     await expect(
-      page.getByText('Control coverage', { exact: true }),
+      page.getByText('Framework coverage', { exact: true }),
     ).toHaveCount(0)
     expect(requests).not.toContain('/v1/m/compliance/summary')
     expect(requests).not.toContain('/v1/m/compliance/risk')

@@ -80,6 +80,10 @@ var (
 	// logBearerRe matches an Authorization bearer value in free text.
 	logBearerRe = regexp.MustCompile(`(?i)bearer\s+[0-9A-Za-z._~+/=-]{12,}`)
 
+	// logBasicRe matches the credential of an Authorization header, also as Go prints one, and
+	// keeps the header and the word Basic (submatch 1). A plain word after Basic is no credential.
+	logBasicRe = regexp.MustCompile(`(?i)(auth(?:orization)?["']?\s*[:=]\s*[\["']*basic\s+)(?-i:[0-9A-Za-z+/_-]+[0-9A-Z+/][0-9A-Za-z+/_-]*={0,2})`)
+
 	// logPEMRe matches a whole PEM private-key block, BEGIN to END.
 	logPEMRe = regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z ]+ )?PRIVATE KEY-----`)
 
@@ -140,6 +144,8 @@ func logRedactFloorOnce(s string) (string, int) {
 	whole(logPEMRe, "private-key")
 	whole(logJWTRe, "jwt")
 	whole(logBearerRe, "bearer-token")
+	n += len(logBasicRe.FindAllStringIndex(out, -1))
+	out = logBasicRe.ReplaceAllString(out, "${1}"+redactionMarker("basic-auth"))
 
 	// URL userinfo: keep the scheme and the host. The host is WHERE the failure
 	// happened and the operator needs it; the userinfo is the credential.

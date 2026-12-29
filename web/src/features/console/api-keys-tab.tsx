@@ -454,7 +454,7 @@ export function TokenRevealDialog({
             {t('console:apiKeys.revealHint')}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
+        <div className="flex items-center gap-2 rounded-tile border border-warning/40 bg-warning/5 p-3">
           <ShieldAlert className="size-4 shrink-0 text-warning" aria-hidden />
           <span className="text-body text-warning">
             {t('console:apiKeys.revealWarning')}

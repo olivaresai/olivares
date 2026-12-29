@@ -374,7 +374,7 @@ describe('NowQueue — what needs a person', () => {
     expect(within(card).getAllByText(reason)).toHaveLength(1)
   })
 
-  it('says each other request in one line: who wants to run what, and a count only with its noun when more than one person decides', async () => {
+  it('says a request this person only reads in one line: who wants to run what, and a count only with its noun when more than one person decides', async () => {
     vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
       items: [
         {
@@ -388,6 +388,11 @@ describe('NowQueue — what needs a person', () => {
       ],
       has_more: false,
     } as never)
+    // This person approved two of them already: each waits for a second person.
+    vi.spyOn(governanceApi, 'listDecisions').mockResolvedValue({
+      items: [{ decision: 'approve', decider: 'user:me' }],
+      has_more: false,
+    })
     const base = {
       requested_by: 'user:ada',
       status: 'pending',
@@ -416,8 +421,8 @@ describe('NowQueue — what needs a person', () => {
               tool: 'Command',
               text: 'gh pr create --fill --base main',
             },
-            required_approvals: 1,
-            approve_count: 0,
+            required_approvals: 2,
+            approve_count: 1,
           },
           {
             ...base,
@@ -430,6 +435,9 @@ describe('NowQueue — what needs a person', () => {
         ]}
       />,
     )
+    await waitFor(() =>
+      expect(screen.getAllByTestId('now-approval-row')).toHaveLength(2),
+    )
     const [command, two] = screen.getAllByTestId('now-approval-row')
     expect(
       await within(command!).findByText(
@@ -438,7 +446,7 @@ describe('NowQueue — what needs a person', () => {
     ).toBeInTheDocument()
     expect(command).toHaveTextContent('gh pr create --fill --base main')
     expect(command).not.toHaveTextContent('Command ·')
-    expect(command).not.toHaveTextContent('0 of 1')
+    expect(command).toHaveTextContent('Approvals: 1 of 2')
     expect(two).toHaveTextContent('Approvals: 1 of 2')
     expectNoRawI18nKeys(document.body)
   })
@@ -594,15 +602,17 @@ describe('NowQueue — what needs a person', () => {
         'Matched: Database migrations need a second person',
       ),
     ).toBeInTheDocument()
-    // The others are quiet rows, with no decision on them.
-    const rows = screen.getAllByTestId('now-approval-row')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toHaveTextContent('registry.terraform.io')
-    expect(within(rows[0]!).queryByRole('button')).toBeNull()
-    // A quiet row is a boxed row, in the page's boxed list.
-    const boxed = rows[0]!.closest('[role="listitem"]') as HTMLElement
-    expect(boxed).toHaveAttribute('data-slot', 'boxed-list-row')
-    expect(boxed.parentElement).toHaveAttribute('data-slot', 'boxed-list')
+    // The next one shows what will run and its own answers too; only the first is orange.
+    expect(screen.queryByTestId('now-approval-row')).toBeNull()
+    const next = screen.getByTestId('now-open-request')
+    expect(next).toHaveTextContent('registry.terraform.io')
+    expect(within(next).getByRole('button', { name: 'Deny' })).toBeVisible()
+    expect(
+      within(flagged).getByRole('button', { name: 'Approve once' }),
+    ).toHaveClass('bg-accent')
+    expect(
+      within(next).getByRole('button', { name: 'Approve once' }),
+    ).not.toHaveClass('bg-accent')
 
     await armed()
     await user.click(
@@ -773,10 +783,12 @@ describe('NowQueue — what needs a person', () => {
     expect(
       within(flagged).queryByRole('button', { name: 'Approve once' }),
     ).toBeNull()
-    expect(screen.getByTestId('now-approval-row')).toHaveTextContent(
-      'registry.terraform.io',
-    )
-    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    // The next one leads now, on its own card: nothing moved under the hand.
+    const next = screen.getByTestId('now-open-request')
+    expect(next).toHaveTextContent('registry.terraform.io')
+    expect(
+      within(next).getByRole('button', { name: 'Approve once' }),
+    ).toHaveClass('bg-accent')
     // The request itself still opens beside the queue.
     expect(
       within(flagged).getByRole('link', { name: 'Details' }),
@@ -1014,6 +1026,127 @@ describe('NowQueue — what needs a person', () => {
     expect(screen.getByTestId('now-approval-row')).toHaveTextContent('1 of 2')
   })
 })
+
+// Each request a person may decide is answered in the box, three of them at a time.
+describe('NowQueue — several requests', () => {
+  const ask = (n: number, over: Partial<ApprovalDTO> = {}): ApprovalDTO => ({
+    id: `ap-${n}`,
+    action: 'claude.hook.tool',
+    subject_kind: 'claude.tool',
+    requested_by: 'user:marc',
+    review: { tool: 'Command', text: `make step-${n}` },
+    status: 'pending',
+    required_approvals: 1,
+    approve_count: 0,
+    reject_count: 0,
+    escalated: false,
+    ...over,
+  })
+  const armed = () =>
+    act(() => new Promise((done) => setTimeout(done, FLAG_ARM_MS + 50)))
+
+  it('folds what is past the third under a count, and opens and closes it', async () => {
+    const user = userEvent.setup()
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[]}
+        approvals={[1, 2, 3, 4, 5].map((n) => ask(n))}
+      />,
+    )
+    const approves = () =>
+      screen.getAllByRole('button', { name: 'Approve once' })
+    expect(approves()).toHaveLength(3)
+    expect(screen.queryByText('make step-4')).toBeNull()
+    const more = screen.getByRole('button', { name: '2 more' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await user.click(more)
+    expect(approves()).toHaveLength(5)
+    // One orange button however many are open.
+    expect(
+      approves().filter((button) => button.classList.contains('bg-accent')),
+    ).toHaveLength(1)
+    const fewer = screen.getByRole('button', { name: 'Show fewer' })
+    expect(fewer).toHaveAttribute('aria-expanded', 'true')
+    await user.click(fewer)
+    expect(approves()).toHaveLength(3)
+    expectNoRawI18nKeys(document.body)
+  })
+
+  it('approves the request whose button is pressed, and that one only', async () => {
+    const decide = vi
+      .spyOn(governanceApi, 'decide')
+      .mockResolvedValue({ ...ask(2), status: 'approved' })
+    const user = userEvent.setup()
+    renderIntel(
+      <Queue state="ready" sessions={[]} approvals={[ask(1), ask(2)]} />,
+    )
+    await armed()
+    await user.click(
+      within(screen.getByTestId('now-open-request')).getByRole('button', {
+        name: 'Approve once',
+      }),
+    )
+    expect(decide).toHaveBeenCalledTimes(1)
+    expect(decide).toHaveBeenCalledWith(
+      'ap-2',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 'demo' }),
+    )
+  })
+
+  it('j and k walk the requests, and A decides the one that has the focus', async () => {
+    useClientSettings.setState({ keyOverrides: {} })
+    const decide = vi
+      .spyOn(governanceApi, 'decide')
+      .mockResolvedValue({ ...ask(2), status: 'approved' })
+    const user = userEvent.setup()
+    renderIntel(
+      <Queue state="ready" sessions={[]} approvals={[ask(1), ask(2)]} />,
+    )
+    await armed()
+    const first = screen.getByTestId('now-flagged-request')
+    const second = screen.getByTestId('now-open-request')
+    act(() => first.focus())
+    await user.keyboard('j')
+    expect(second).toHaveFocus()
+    await user.keyboard('k')
+    expect(first).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(second).toHaveFocus()
+    await user.keyboard('a')
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(1))
+    expect(decide.mock.calls[0]![0]).toBe('ap-2')
+  })
+
+  it('a click that lands on a request as it moves up does nothing', async () => {
+    const decide = vi.spyOn(governanceApi, 'decide')
+    const user = userEvent.setup()
+    const { rerender } = renderIntel(
+      <Queue
+        state="ready"
+        sessions={[]}
+        approvals={[ask(1), ask(2), ask(3)]}
+      />,
+    )
+    await armed()
+    // The second one was decided elsewhere: the third takes its place under the pointer.
+    rerender(<Queue state="ready" sessions={[]} approvals={[ask(1), ask(3)]} />)
+    const moved = screen.getByTestId('now-open-request')
+    expect(moved).toHaveTextContent('make step-3')
+    await user.click(
+      within(moved).getByRole('button', { name: 'Approve once' }),
+    )
+    expect(decide).not.toHaveBeenCalled()
+    await armed()
+    decide.mockResolvedValue({ ...ask(3), status: 'approved' })
+    await user.click(
+      within(moved).getByRole('button', { name: 'Approve once' }),
+    )
+    expect(decide).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('NowQueue — the person’s marks on a run take a session out', () => {
   const needsPerson = {
     code: 'repeated_policy_denials',
@@ -1194,9 +1327,10 @@ describe('NowQueue — the person’s marks on a run take a session out', () => 
         }))}
       />,
     )
-    // One approval leads as the flagged card; the other seven are quiet rows.
+    // Three requests are open, the first as the held one; the other five fold under a count.
     await screen.findByTestId('now-flagged-request')
-    expect(screen.getAllByTestId('now-approval-row')).toHaveLength(7)
+    expect(screen.getAllByTestId('now-open-request')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '5 more' })).toBeInTheDocument()
     expect(screen.getByTestId('now-needs-row')).toHaveTextContent(
       'still needs me after the cap',
     )

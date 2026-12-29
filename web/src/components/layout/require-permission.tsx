@@ -156,7 +156,7 @@ export function RequirePermission({
   const label = viewLabel(t, view.id)
   const titleHidden = label === topBarLabel(t, view.path)
   // A view the edition does not hold says so first: turning its module on cannot open it.
-  const body =
+  const standIn =
     !moduleOn && access.kind === 'permitted' && !editionNote ? (
       <ModuleOffPage view={view} titleHidden={titleHidden} />
     ) : notice ? (
@@ -173,6 +173,16 @@ export function RequirePermission({
         />
         {notice}
       </>
+    ) : null
+  // The work frame carries no padding and no scroller of its own (page-frames.tsx).
+  const work = frameFor(view.path) === 'work'
+  const body =
+    standIn && work ? (
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+        {standIn}
+      </div>
+    ) : standIn ? (
+      standIn
     ) : (
       <>
         {storedEdition ? (
@@ -184,11 +194,7 @@ export function RequirePermission({
             }}
             readsBelow
             whole
-            className={cn(
-              'shrink-0',
-              // The work frame carries no padding of its own (page-frames.tsx).
-              frameFor(view.path) === 'work' && 'px-4',
-            )}
+            className={cn('shrink-0', work && 'px-4')}
           />
         ) : member ? null : (
           <ReadOnlyNotice view={view} />

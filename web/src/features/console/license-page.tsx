@@ -32,7 +32,12 @@ import { LicenseBuildGuidance } from './license-build-guidance'
 import { EditionSummary } from './edition-summary'
 import { AppLink } from '@/components/ui/app-link'
 import { PLACED_MODULES } from '@/features/module-spec.gen'
-import { modulesApi, modulesKey } from '@/features/settings/modules-settings'
+import {
+  moduleRowState,
+  modulesApi,
+  modulesKey,
+  type ModuleState,
+} from '@/features/settings/modules-settings'
 import { currentLanguage } from '@/lib/i18n'
 import { editionCovers } from './commercial-edition'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
@@ -44,6 +49,7 @@ import {
 } from './license-renewal-notice'
 import { LicenseActivationNotice } from './license-activation-notice'
 import { LicenseChannelNotice } from './license-channel-notice'
+import { LicenseEventsNotice } from './license-events-notice'
 import {
   LicenseKeyActivation,
   LicenseKeyActivationState,
@@ -181,7 +187,7 @@ export function LicenseTab() {
         >
           {/* Renewal banner — the honest degradation prompt when expired. */}
           {licenseRead.license.status === 'expired' && (
-            <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+            <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
               <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               {t('console:license.notice.expired')}
             </p>
@@ -194,9 +200,11 @@ export function LicenseTab() {
           <LicenseRenewedNotice license={licenseRead.license} />
           {/* The Server's entitled package channel, when it cannot be read or renewed: since when and the command. */}
           <LicenseChannelNotice license={licenseRead.license} />
+          {/* NATS configured, and this server not delivering through it: why, and what to do. */}
+          <LicenseEventsNotice license={licenseRead.license} />
           {/* Managed-externally note: the data-dir install is shadowed by an override. */}
           {licenseRead.license.managed_externally && (
-            <p className="flex items-start gap-2 rounded-lg border border-line-strong bg-muted px-4 py-3 text-body text-text">
+            <p className="flex items-start gap-2 rounded-tile border border-line-strong bg-muted px-4 py-3 text-body text-text">
               <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               {t('console:license.managedExternally', {
                 source: licenseRead.license.source,
@@ -392,7 +400,7 @@ function RemoveForm({ onClose }: { onClose: () => void }) {
   return (
     <>
       {needsAck && (
-        <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+        <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {ackMessage || t('console:license.downgradeWarn')}
         </p>
@@ -445,7 +453,7 @@ function IncludedModulesOff({ license }: { license: LicenseStatusDTO }) {
     enabled: inEffect,
   })
   if (!inEffect || !modules.data) return null
-  const off = modules.data.modules.filter((m) => {
+  const stopped = modules.data.modules.filter((m) => {
     const edition = PLACED_MODULES[m.name]?.edition
     return (
       !!edition &&
@@ -454,27 +462,43 @@ function IncludedModulesOff({ license }: { license: LicenseStatusDTO }) {
       !m.always_on
     )
   })
-  if (off.length === 0) return null
-  const names = new Intl.ListFormat(currentLanguage(), {
-    type: 'conjunction',
-  }).format(
-    off.map((m) =>
-      t(`settings:modules.names.${m.name}`, { defaultValue: m.name }),
-    ),
-  )
+  // Turned on, and not running until the engine starts again: not off.
+  const waiting = stopped.filter((m) => moduleRowState(m) === 'needsRestart')
+  const off = stopped.filter((m) => !waiting.includes(m))
+  const namesOf = (list: ModuleState[]) =>
+    new Intl.ListFormat(currentLanguage(), { type: 'conjunction' }).format(
+      list.map((m) =>
+        t(`settings:modules.names.${m.name}`, { defaultValue: m.name }),
+      ),
+    )
   return (
-    <p
-      data-slot="included-modules-off"
-      className="text-body text-muted-foreground"
-    >
-      {t('console:license.modulesOff', { count: off.length, names })}{' '}
-      <AppLink
-        href="/settings?section=modules"
-        className="underline underline-offset-2"
-      >
-        {t('console:license.modulesOffLink')}
-      </AppLink>
-    </p>
+    <>
+      {off.length > 0 ? (
+        <p
+          data-slot="included-modules-off"
+          className="text-body text-muted-foreground"
+        >
+          {t('console:license.modulesOff', {
+            count: off.length,
+            names: namesOf(off),
+          })}{' '}
+          <AppLink
+            href="/settings?section=modules"
+            className="underline underline-offset-2"
+          >
+            {t('console:license.modulesOffLink')}
+          </AppLink>
+        </p>
+      ) : null}
+      {waiting.length > 0 ? (
+        <p
+          data-slot="included-modules-waiting"
+          className="text-body text-muted-foreground"
+        >
+          {t('console:license.modulesWaiting', { names: namesOf(waiting) })}
+        </p>
+      ) : null}
+    </>
   )
 }
 

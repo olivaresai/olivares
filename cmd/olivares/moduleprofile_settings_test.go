@@ -265,6 +265,74 @@ func TestModuleSelectionAppliesLiveAndNeverStopsRunningSessions(t *testing.T) {
 	}
 }
 
+// A change that turns a boot-bound module on together with others, while a session runs:
+// only the boot-bound one waits for the next start, the rest runs now, and nothing
+// restarts. If the running engine cannot follow even that part, the reply says so.
+func TestAChangeWithABootBoundModuleAppliesTheRestWhileASessionRuns(t *testing.T) {
+	_, p := bootForSettings(t)
+	ctx := context.Background()
+	if err := p.writeModules(ctx, operator(t), "test.modules", standardModuleSelection()); err != nil {
+		t.Fatal(err)
+	}
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	restarts := 0
+	want := append(standardModuleSelection(), "eventing", "siemforward", "finops", "skills")
+	svc := moduleSelectionService{settings: p, running: live.Load(), live: live, log: discardLogger(),
+		restart:  func(string) error { restarts++; return nil },
+		sessions: func() int { return 1 },
+		apply:    func(context.Context) error { return fmt.Errorf("%w: eventing", errBootBound) },
+		applyNow: func(context.Context) error {
+			now := followNow(live.Load(), mustProfile(t, recordedSelection(t, p)))
+			live.p.Store(&now)
+			return nil
+		}}
+	dto, err := svc.SelectModules(ctx, operator(t), want)
+	if err != nil || !dto.RestartRequired || dto.Restarting || dto.RunningSessions != 1 || restarts != 0 {
+		t.Fatalf("restart_required=%v restarting=%v running_sessions=%d restarts=%d err=%v, want the change taken, one part waiting and no restart",
+			dto.RestartRequired, dto.Restarting, dto.RunningSessions, restarts, err)
+	}
+	runs := map[string]bool{"finops": true, "skills": true, "eventing": false, "siemforward": false}
+	for _, m := range dto.Modules {
+		if want, asked := runs[m.Name]; asked && (!m.Selected || m.Running != want) {
+			t.Errorf("%s: selected=%v running=%v, want selected and running=%v", m.Name, m.Selected, m.Running, want)
+		}
+	}
+
+	svc.applyNow = func(context.Context) error { return errors.New("module refused to start") }
+	if _, err := svc.SelectModules(ctx, operator(t), append(want, "posture")); !errors.Is(err, api.ErrModulesRestartUnavailable) || restarts != 0 {
+		t.Fatalf("the part that needs no restart failed: err=%v restarts=%d, want ErrModulesRestartUnavailable and no restart", err, restarts)
+	}
+	if got := recordedSelection(t, p); !slices.Contains(got, "posture") {
+		t.Fatalf("the selection was not kept: %v", got)
+	}
+}
+
+// followNow keeps a boot-bound module as it runs, holds back only what needs it, and
+// follows everything else, in both directions.
+func TestFollowNowHoldsBackOnlyWhatNeedsTheBootBoundModule(t *testing.T) {
+	plain := slices.DeleteFunc(standardModuleSelection(), func(n string) bool { return n == "eventing" || n == "finops" })
+	off := mustProfile(t, plain)
+	on := mustProfile(t, append(slices.Clone(plain), "eventing", "siemforward", "finops"))
+	for _, tc := range []struct {
+		name       string
+		have, want moduleProfile
+		runs       map[string]bool
+	}{
+		{"turned on", off, on, map[string]bool{"eventing": false, "siemforward": false, "finops": true}},
+		{"turned off", on, off, map[string]bool{"eventing": true, "siemforward": false, "finops": false}},
+	} {
+		now := followNow(tc.have, tc.want)
+		for name, want := range tc.runs {
+			if now.Active(name) != want {
+				t.Errorf("%s: %s runs=%v, want %v", tc.name, name, now.Active(name), want)
+			}
+		}
+		if bound := bootBoundChange(tc.have, now); len(bound) != 0 {
+			t.Errorf("%s: the part to follow now still changes %v", tc.name, bound)
+		}
+	}
+}
+
 // A session that starts while Apply runs is never stopped by the restart fallback:
 // the count is read again just before the restart.
 func TestModuleSelectionRestartRereadsTheRunningSessions(t *testing.T) {
@@ -506,6 +574,12 @@ func TestAppliesLiveCountsTheModulesAChangeBringsWithIt(t *testing.T) {
 	}
 	if on := states(withEventing); !on["siemforward"] || on["eventing"] {
 		t.Fatalf("eventing on: applies_live siemforward=%v eventing=%v, want true, false", on["siemforward"], on["eventing"])
+	}
+	// Eventing selected and waiting for the next start holds back only what needs it.
+	running := mustProfile(t, without)
+	if appliesLive(withEventing, running, "siemforward") || !appliesLive(withEventing, running, "finops") {
+		t.Fatalf("eventing waiting: applies_live siemforward=%v finops=%v, want false, true",
+			appliesLive(withEventing, running, "siemforward"), appliesLive(withEventing, running, "finops"))
 	}
 }
 

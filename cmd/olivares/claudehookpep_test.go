@@ -102,6 +102,7 @@ func newHookPEPFixture(t *testing.T, h *harness, pol hookpep.PolicyDoc, requireF
 			t.Fatal("approval bridge should build")
 		}
 		br.UseHandler(h.h)
+		br.UseLocalProposer(h.set.gov.EngineApprovals()) // as boot binds every bridge
 		dec.Bridge = br
 	}
 	return &hookPEPFixture{

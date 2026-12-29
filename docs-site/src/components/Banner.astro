@@ -38,6 +38,14 @@ const LINK = {
   de: 'Auf Englisch ansehen',
   fr: 'Voir en anglais',
 }
+const LABEL = {
+  es: 'Aviso de traducción',
+  zh: '翻译说明',
+  ru: 'О переводе',
+  ja: '翻訳について',
+  de: 'Hinweis zur Übersetzung',
+  fr: 'À propos de la traduction',
+}
 // language-data-end
 
 type Locale = keyof typeof MT
@@ -45,16 +53,17 @@ const localeKey = typeof locale === 'string' && locale in MT ? (locale as Locale
 const notice = localeKey ? (isFallback ? FALLBACK[localeKey] : MT[localeKey]) : undefined
 const enHref = localeKey ? Astro.url.pathname.replace(new RegExp('^/' + localeKey + '/'), '/') : undefined
 const linkText = localeKey ? LINK[localeKey] : undefined
+const noticeLabel = localeKey ? LABEL[localeKey] : undefined
 ---
 
 {banner && <div class="sl-banner" set:html={banner.content} />}
 {
   notice && (
-    <aside class="sl-mt-banner" aria-label="translation notice">
-      <span>{notice}</span>
-      {enHref && linkText && !isFallback && (
-        <a href={enHref}>{linkText}</a>
-      )}
+    <aside class="sl-mt-banner" aria-label={noticeLabel}>
+      <p>
+        <span>{notice}</span>
+        {enHref && linkText && !isFallback && <a href={enHref}>{linkText}</a>}
+      </p>
     </aside>
   )
 }

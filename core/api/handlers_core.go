@@ -121,6 +121,13 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if origin := s.passkeyOrigin(r); origin != "" {
 		info["passkey_origin"] = origin
 	}
+	// How the edition's administrator made the console look: the sign-in page shows it, so it is
+	// public. Absent when the console keeps its own look.
+	if s.appearance != nil {
+		if look := s.appearance.Look(r.Context()); look != nil {
+			info["console_appearance"] = look
+		}
+	}
 	// Where each placed capability lives (the engine's route-gate table), so the console keeps no copy.
 	info["placement"] = s.editionPlacement()
 	// The pin of the certificate this engine serves, so the console can print the full
@@ -245,6 +252,10 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		s.writeError(w, r, errAgentBinding)
 		return
 	}
+	if !model.ID(in.WorkspaceID).IsZero() && mc.Resource.WorkspaceID.IsZero() && !s.mayFillDepartment(r.Context(), p, tenant, model.ID(in.WorkspaceID)) {
+		s.writeError(w, r, errAgentPlacement)
+		return
+	}
 	var dto AgentDTO
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
 		organization := sc
@@ -306,14 +317,27 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		s.writeError(w, r, errAgentBinding)
 		return
 	}
+	mayGroup := in.ExternalID != nil && s.mayGroupAgents(r.Context(), mc)
 	var dto AgentDTO
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
+		in := in
 		a, err := sc.Agents().Get(r.Context(), id)
 		if err != nil {
 			return err
 		}
 		if a.WorkspaceID != placed {
 			return agentMovedMeanwhile{}
+		}
+		if grouped, err := agentIsGrouped(r.Context(), sc, id); err != nil {
+			return err
+		} else if grouped {
+			if in.ExternalID == nil {
+				kept := a.ExternalID
+				in.ExternalID = &kept // as applyBinding keeps it for an agent that is bound
+			}
+			if *in.ExternalID != a.ExternalID && !mayGroup {
+				return agentGroupingRefusal{}
+			}
 		}
 		if in.rebinds(a) && !rebinding {
 			return agentReboundMeanwhile{}
@@ -377,6 +401,21 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		s.writeError(w, r, errAgentRemoval)
 		return
 	}
+	// An unconfined caller with tenant-wide agent:write but without membership:write
+	// (such as a tenant editor) cannot move a placed agent to another department or to
+	// the organization root by deleting it and recreating it there. A caller confined to
+	// the agent's own department stays bounded to that department on both delete and
+	// create, and a workspace-scoped delegate (holding no tenant-wide agent:write) only
+	// reaches departments explicitly granted to them.
+	placed := was.WorkspaceID
+	confinedWS, confined := p.ConfinedWorkspaceIn(tenant)
+	canPlaceAny := s.mayPlaceAgent(r.Context(), p, tenant)
+	if !placed.IsZero() && (!confined || placed != confinedWS) && !canPlaceAny &&
+		s.mayWriteEveryAgent(r.Context(), p, tenant) && !s.mayFillDepartment(r.Context(), p, tenant, placed) {
+		s.writeError(w, r, errAgentPlacement)
+		return
+	}
+	mayGroup := s.mayGroupAgents(r.Context(), mc)
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
 		a, err := sc.Agents().Get(r.Context(), id)
 		if err != nil {
@@ -385,6 +424,9 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		if was.IdentityID.IsZero() && !a.IdentityID.IsZero() {
 			return agentBoundMeanwhile{}
 		}
+		if a.WorkspaceID != placed && !canPlaceAny {
+			return agentMovedMeanwhile{} // the route admitted the caller for the department it was in
+		}
 		// The membership table has no foreign key to agents, so the agent's group rows
 		// would outlive it. Drop them in this same transaction, as handleDeleteAgentGroup
 		// drops a group's roster, so no group reader meets a member with no agent behind it.
@@ -392,6 +434,9 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		memberships, err := drainMemberRows(r, sc, model.Filter{Column: "agent_id", Op: model.OpEq, Value: id.String()})
 		if err != nil {
 			return err
+		}
+		if len(memberships) > 0 && !mayGroup {
+			return agentGroupingRefusal{}
 		}
 		for _, m := range memberships {
 			if err := sc.AgentGroupMembers().Delete(r.Context(), m.ID); err != nil {
@@ -821,7 +866,7 @@ func (s *Server) handleGrantMembership(w http.ResponseWriter, r *http.Request, m
 	}
 	// A person's role is authority: a signed-in administrator meets the deployment's
 	// administrative step-up first, or while none is saved the gate's default
-	// (requireAdminChangeStepUp). An API token keeps the grant it was issued with.
+	// (requireAdminChangeStepUp). An API token is not asked.
 	if p.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, p) {
 		return
 	}

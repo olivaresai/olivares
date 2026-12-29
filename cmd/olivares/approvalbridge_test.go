@@ -412,6 +412,46 @@ func TestConfiguredApprovalBridgeRecordsAClassifiedChangeThroughTheEngine(t *tes
 	}
 }
 
+// A service credential cannot say which session or which person a request comes from. While
+// nothing in the engine can record them the request is refused and nothing is opened: an
+// approval that names nobody could be granted by the very person who asked for it.
+func TestConfiguredApprovalBridgeOpensNoRequestItCannotAttribute(t *testing.T) {
+	h := newHarness(t)
+	b := buildBridge(t, h, h.mintBoundToken(t, auth.RoleEditor))
+	h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
+	person, _ := h.createApprover(t, "asks@bridge.test")
+	service, tenant, session := h.set.gov.EngineApprovals(), model.TenantID(h.tenantA), "osn_"+model.NewID().String()
+	for name, tc := range map[string]struct {
+		action string
+		ctx    context.Context
+		change approvalcore.Change
+	}{
+		"a person's":  {action: "bridge.test.person", ctx: governance.WithRequestPerson(t.Context(), model.ID(person))},
+		"a session's": {action: "bridge.test.session", ctx: t.Context(), change: approvalcore.Change{SessionRef: session, LaunchedBy: "user:" + person}},
+	} {
+		action := tc.action
+		ask := func() (string, string, error) {
+			ref, status, _, err := b.GateUnspentForChange(tc.ctx, tenant, action, "bridge.target", "target", "plan", "Run it.", "user:"+person, tc.change)
+			return ref, status, err
+		}
+		b.UseLocalProposer(nil)
+		if ref, status, err := ask(); err == nil || ref != "" || status != "" {
+			t.Fatalf("%s request nothing can record = %q %q %v, want it refused", name, ref, status, err)
+		}
+		if waiting, _, err := service.List(t.Context(), tenant, action, nbPending, ""); err != nil || len(waiting) != 0 {
+			t.Fatalf("%s refused request was opened all the same: %+v %v", name, waiting, err)
+		}
+		b.UseLocalProposer(service)
+		ref, status, err := ask()
+		if err != nil || status != nbPending {
+			t.Fatalf("%s request = %q %q %v, want it waiting", name, ref, status, err)
+		}
+		if got, err := service.Read(t.Context(), tenant, ref); err != nil || got.LaunchedBy != "user:"+person || got.SessionRef != tc.change.SessionRef {
+			t.Fatalf("%s request = %+v %v, want its person and its session", name, got, err)
+		}
+	}
+}
+
 // An approval is reused only for what it was opened for. Beside its subject that is the session,
 // who launched it, the class and the paths: one that differs in any of them is another request's,
 // which is neither answered with it nor kept from its own by it. It holds from the memo, from the

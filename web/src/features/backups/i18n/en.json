@@ -104,6 +104,7 @@
     "keep_last": "Minimum copies",
     "lastBackup": "Last backup",
     "lastVerify": "Last verification",
+    "nothingToVerify": "Nothing to test yet. It runs after the first scheduled backup.",
     "freeSpace": "Free space on target",
     "notAvailable": "Not available",
     "overdue": "Recovery point target exceeded",

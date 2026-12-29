@@ -130,7 +130,7 @@
     "escalatedTo": "{{group}}(으)로 에스컬레이션됨",
     "escalatedHint": "이 요청은 에스컬레이션 윈도를 지나 에스컬레이션되었습니다.",
     "filterStatus": "상태",
-    "statusAll": "모든 상태",
+    "statusAll": "모든 결정",
     "runSweep": "기한이 지난 요청 처리",
     "newRequest": "새 요청",
     "empty": "승인 요청 없음",
@@ -151,7 +151,12 @@
     "approving": "승인 중…",
     "deny": "거부",
     "noMatch": "검색과 일치하는 요청이 없습니다",
-    "noMatchHint": "검색어를 지우면 이 목록의 모든 요청을 볼 수 있습니다."
+    "noMatchHint": "검색어를 지우면 이 목록의 모든 요청을 볼 수 있습니다.",
+    "view": "요청",
+    "waiting": "대기 중",
+    "decided": "결정됨",
+    "moreWaiting": "{{shown}}개를 표시합니다. 대기 중인 요청이 더 있습니다.",
+    "moreDecided": "{{shown}}개를 표시합니다. 결정된 요청이 더 있습니다."
   },
   "status": {
     "pending": "대기 중",
@@ -193,10 +198,10 @@
     "body": "승인 대기열에 나타나며 작업을 진행하기 전에 구성된 수의 인간 승인이 필요합니다. 일치하는 승인 정책이 아래 값을 재정의합니다.",
     "action": "작업",
     "actionHint": "승인이 필요한 작업(필수).",
-    "subjectKind": "주체 종류",
-    "subjectKindHint": "작업이 대상으로 하는 것의 종류(선택 사항).",
-    "subjectRef": "주체 참조",
-    "subjectRefHint": "구체적인 주체(선택 사항, 불투명 참조).",
+    "subjectKind": "작업 대상",
+    "subjectKindHint": "작업이 변경하는 것의 종류. 예: deployment(선택 사항).",
+    "subjectRef": "구체적인 대상",
+    "subjectRefHint": "이름 또는 ID. 결정하는 사람이 어떤 것인지 알 수 있습니다(선택 사항).",
     "reason": "사유",
     "reasonHint": "검토자를 위한 컨텍스트(선택 사항).",
     "requiredApprovals": "필요한 승인 수",
@@ -211,8 +216,8 @@
     "title": "승인 요청",
     "overview": "개요",
     "action": "작업",
-    "subjectKind": "주체 종류",
-    "subjectRef": "주체",
+    "subjectKind": "작업 대상",
+    "subjectRef": "구체적인 대상",
     "requestedBy": "요청자",
     "status": "상태",
     "threshold": "임계값",
@@ -263,9 +268,10 @@
       "empty": "기본 제공 역할과 각 역할이 할 수 있는 일이 여기에 표시됩니다.",
       "does": {
         "owner": "테넌트 내의 모든 권한",
-        "admin": "위 권한에 더해 테넌트 IAM — 사용자, 멤버십, 토큰, 설정",
+        "admin": "위 권한에 더해 테넌트 IAM(사용자, 멤버십, 토큰, 설정), 감사 기록, 규칙, 보안 발견 사항, 지출",
         "editor": "위 권한에 더해 운영 데이터 쓰기",
-        "viewer": "운영 데이터와 감사 기록 읽기"
+        "member": "세션을 시작하고 배정된 폴더의 파일로 작업",
+        "viewer": "운영 데이터 읽기"
       }
     },
     "empty": "정책 없음",
@@ -277,8 +283,7 @@
     "enabledYes": "활성화됨",
     "enabledNo": "비활성화됨",
     "customPolicies": "사용자 지정 정책",
-    "newApproval": "새 승인 임계값",
-    "foldNote": "거부 규칙은 아래에서 사용자 지정 정책으로 작성합니다. 여기에 이미 저장된 규칙은 계속 적용되며 여기서 편집할 수 있습니다."
+    "foldNote": "새 규칙은 아래의 한 편집기에서 작성합니다. 허용되는 것, 허용되지 않는 것, 승인이 필요한 것을 정합니다. 여기에 이미 저장된 규칙은 계속 적용되며 여기서 편집할 수 있습니다."
   },
   "policyEditor": {
     "createTitle": "새 정책",
@@ -296,7 +301,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "동사",
     "ruleResource": "리소스",
-    "rulePrincipalKind": "주체 종류",
+    "rulePrincipalKind": "차단 대상",
     "ruleAny": "모두",
     "ruleMinAal": "최소 로그인",
     "ruleMinAalNone": "없음",
@@ -310,8 +315,8 @@
     "countError": "0에서 {{max}} 사이의 정수를 입력하십시오.",
     "matchAction": "작업 일치",
     "matchActionHint": "비어 있으면 모든 작업과 일치합니다.",
-    "matchSubjectKind": "주체 종류 일치",
-    "matchSubjectKindHint": "비어 있으면 모든 주체 종류와 일치합니다.",
+    "matchSubjectKind": "다음을 대상으로 하는 요청만",
+    "matchSubjectKindHint": "대상의 종류. 예: deployment. 비워 두면 모두 해당합니다.",
     "create": "정책 만들기",
     "save": "변경 사항 저장",
     "confirmCreateBody": "활성화된 ABAC 정책은 접근을 즉시 추가 제한하며 활성화된 승인 정책은 일치하는 작업에 인간 승인을 요구하기 시작합니다. 즉시 적용됩니다.",
@@ -321,6 +326,10 @@
     "credentialWarning": "자격 증명 값처럼 보입니다. 정책 규칙은 참조와 선택자만 담으며 비밀은 절대 담지 않습니다.",
     "expiresIn": "만료까지",
     "escalateIn": "에스컬레이션까지",
+    "callers": {
+      "user": "사용자",
+      "token": "API 토큰"
+    },
     "fallbackGroup": "그다음 요청할 그룹",
     "fallbackGroupHint": "이 시간이 지나면 이 그룹의 사람들에게 알림이 전송되고 결정할 수 있습니다.",
     "fallbackGroupNone": "다른 사람 없음"
@@ -649,7 +658,10 @@
       "unreadable": "읽을 수 없는 규칙",
       "unknown": "읽지 못한 규칙"
     },
-    "securityWarning": "도구의 보안 경고"
+    "securityWarning": "도구의 보안 경고",
+    "ruleLabel": "규칙",
+    "reachLabel": "접근 대상",
+    "approvedBy": "승인한 사람"
   },
   "list": {
     "loadedOnly": "검색은 지금까지 로드된 행만 대상으로 합니다; 더 읽으려면 더 불러오십시오."
@@ -672,5 +684,42 @@
     "empty": "오늘은 아직 결정된 요청이 없습니다.",
     "by": "결정자: {{names}}",
     "more": "최근 {{shown}}건을 표시합니다. 오늘 더 많은 요청이 결정되었습니다."
+  },
+  "rulesThatAsk": {
+    "title": "승인을 요청하는 규칙",
+    "none": "켜진 승인 규칙이 없습니다. 서버가 기본적으로 묻는 경우에만 요청이 대기합니다.",
+    "actionOn": "{{target}}에 대한 {{action}}",
+    "anythingOn": "{{target}}에 대한 모든 작업",
+    "everything": "모든 요청",
+    "all": "규칙 보기 및 변경",
+    "approvals": "승인 {{count}}건",
+    "approvals_other": "승인 {{count}}건"
+  },
+  "rulesElsewhere": {
+    "title": "다른 페이지에 있는 규칙"
+  },
+  "ruleCheck": {
+    "run": "이 규칙 테스트",
+    "title": "이 규칙이 하는 일",
+    "matchesNothing": "규칙 {{n}}은(는) 이 서버의 어떤 권한과도 일치하지 않으므로 아무것도 차단하지 않습니다.",
+    "andMore": "외 {{more}}개",
+    "locksRules": "규칙을 변경할 권한도 제거되므로, 여기로 돌아와 되돌릴 수 없게 됩니다.",
+    "requests": "읽은 요청 {{total}}개(대기 중인 요청과 최근 결정된 요청) 중 {{matched}}개와 일치합니다.",
+    "noRequests": "아직 테스트할 요청이 없습니다.",
+    "cannotReadQueue": "요청을 읽을 수 없으므로 테스트할 대상이 없습니다.",
+    "noteDeny": "이 서버의 권한을 읽은 결과입니다. 규칙을 저장할 때까지 아무것도 저장되지 않습니다.",
+    "noteApproval": "다른 승인 규칙이 같은 요청과 일치하면 어떤 규칙을 적용할지 서버가 결정합니다. 규칙을 저장할 때까지 아무것도 저장되지 않습니다.",
+    "who": {
+      "everyone": "규칙 {{n}}은(는) 모두(사용자와 API 토큰)에게서 권한 {{count}}개를 제거합니다:",
+      "everyone_other": "규칙 {{n}}은(는) 모두(사용자와 API 토큰)에게서 권한 {{count}}개를 제거합니다:",
+      "people": "규칙 {{n}}은(는) 사용자에게서 권한 {{count}}개를 제거합니다(API 토큰은 제외):",
+      "people_other": "규칙 {{n}}은(는) 사용자에게서 권한 {{count}}개를 제거합니다(API 토큰은 제외):",
+      "tokens": "규칙 {{n}}은(는) API 토큰에서 권한 {{count}}개를 제거합니다(사용자는 제외):",
+      "tokens_other": "규칙 {{n}}은(는) API 토큰에서 권한 {{count}}개를 제거합니다(사용자는 제외):",
+      "below": "규칙 {{n}}은(는) AAL{{level}} 미만으로 로그인한 사람과 모든 API 토큰에서 권한 {{count}}개를 제거합니다:",
+      "below_other": "규칙 {{n}}은(는) AAL{{level}} 미만으로 로그인한 사람과 모든 API 토큰에서 권한 {{count}}개를 제거합니다:",
+      "peopleBelow": "규칙 {{n}}은(는) AAL{{level}} 미만으로 로그인한 사용자에게서 권한 {{count}}개를 제거합니다:",
+      "peopleBelow_other": "규칙 {{n}}은(는) AAL{{level}} 미만으로 로그인한 사용자에게서 권한 {{count}}개를 제거합니다:"
+    }
   }
 }

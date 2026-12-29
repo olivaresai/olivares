@@ -11,7 +11,9 @@
     "container": "As sessões correm como processos deste anfitrião por predefinição, e num contentor próprio quando uma sessão o pede.",
     "mountsRefused": "Este anfitrião recusa as montagens só de leitura de uma sessão ({{reason}}), por isso só o Landlock a impede de alterar o que não pode escrever. Com duas ou mais pessoas neste servidor, nenhuma sessão é iniciada.",
     "mountsUnanswered": "O motor não conseguiu experimentar as montagens só de leitura de uma sessão ({{reason}}): até conseguir, nenhuma sessão começa.",
-    "processViewRefused": "Este anfitrião não dá a uma sessão uma vista apenas dos seus próprios processos ({{reason}}): com duas ou mais pessoas neste servidor, nenhuma sessão, terminal ou sessão SFTP começa."
+    "processViewRefused": "Este anfitrião não dá a uma sessão uma vista apenas dos seus próprios processos ({{reason}}): com duas ou mais pessoas neste servidor, nenhuma sessão, terminal ou sessão SFTP começa.",
+    "mountsGiven": "O que uma sessão não pode escrever está montado para ela só de leitura.",
+    "processViewGiven": "Com duas ou mais pessoas neste servidor, uma sessão só vê os seus próprios processos."
   },
   "ceilings": {
     "name": "Limites das sessões",
@@ -36,7 +38,7 @@
     }
   },
   "audit": {
-    "name": "Registo de auditoria",
+    "name": "Registo assinado",
     "unknown": "Este nó não disse se o seu registo de auditoria está íntegro.",
     "pending_one": "A cadeia mantém-se no seu {{count}} evento; ainda sem ponto de controlo assinado, que chega com o tempo.",
     "pending_other": "A cadeia mantém-se nos seus {{count}} eventos; ainda sem ponto de controlo assinado, que chega com o tempo.",
@@ -44,7 +46,9 @@
     "attested_other": "A cadeia mantém-se nos seus {{count}} eventos, assinada até ao evento {{seq}}.",
     "broken": "A cadeia ou um ponto de controlo assinado não se verifica. Abra a página de auditoria para ver onde.",
     "pending_many": "A cadeia mantém-se nos seus {{count}} eventos; ainda sem ponto de controlo assinado, que chega com o tempo.",
-    "attested_many": "A cadeia mantém-se nos seus {{count}} eventos, assinada até ao evento {{seq}}."
+    "attested_many": "A cadeia mantém-se nos seus {{count}} eventos, assinada até ao evento {{seq}}.",
+    "description": "Cada entrada leva o hash da anterior.",
+    "open": "Abrir a página de auditoria"
   },
   "state": {
     "unknown": "Desconhecido",
@@ -64,7 +68,10 @@
       "shared": "Partilhados",
       "off": "Desativados",
       "unknown": "Desconhecido"
-    }
+    },
+    "refusedByHost": "Recusado por este anfitrião",
+    "onRequest": "Quando uma sessão pede",
+    "notAvailable": "Não disponível aqui"
   },
   "pageDescription": "Como esta instalação confina as sessões, identifica as pessoas e guarda as suas provas.",
   "figures": {
@@ -110,5 +117,31 @@
     "secondPersonTitle": "Com duas ou mais pessoas, nenhuma sessão começa neste servidor",
     "secondPerson": "O seu anfitrião recusa o que separa os programas de uma pessoa dos de outra ({{reason}}), por isso nenhuma sessão, terminal ou sessão SFTP começa.",
     "remedy": "Para o permitir: {{remedy}}."
+  },
+  "walls": {
+    "title": "O que segura cada sessão",
+    "description": "O que este servidor põe à volta de uma sessão antes de a sua ferramenta arrancar, tal como o motor o encontrou.",
+    "folder": "A sua própria pasta",
+    "readOnly": "Ficheiros que não pode alterar",
+    "processes": "Os seus próprios processos",
+    "container": "Um contentor próprio"
+  },
+  "checks": {
+    "title": "Verificações enquanto os agentes trabalham"
+  },
+  "installed": {
+    "title": "O que está instalado",
+    "description": "O veredito do motor sobre a prova assinada de cada parte.",
+    "open": "Ver as provas",
+    "verified": "{{n}} de {{total}} verificados",
+    "tool_one": "{{count}} ferramenta de IA",
+    "tool_many": "{{count}} de ferramentas de IA",
+    "tool_other": "{{count}} ferramentas de IA",
+    "connector_one": "{{count}} conector",
+    "connector_many": "{{count}} de conectores",
+    "connector_other": "{{count}} conectores",
+    "mcp_server_one": "{{count}} servidor MCP",
+    "mcp_server_many": "{{count}} de servidores MCP",
+    "mcp_server_other": "{{count}} servidores MCP"
   }
 }

@@ -52,10 +52,10 @@ func currentAuthDescriptors() []model.EntityDescriptor {
 			ds[i] = authSessionDescriptorV30
 		}
 		if d.Kind == apiTokenDescriptor.Kind {
-			ds[i] = apiTokenDescriptorV29
+			ds[i] = apiTokenDescriptorV39
 		}
 		if d.Kind == userDescriptor.Kind {
-			ds[i] = userDescriptorV31
+			ds[i] = userDescriptorV39
 		}
 		if d.Kind == webauthnCredentialDescriptor.Kind {
 			ds[i] = webauthnCredentialDescriptorV32
@@ -163,11 +163,20 @@ var userDescriptor = model.EntityDescriptor{
 }
 
 // userDescriptorV31 adds the mark an administrator-typed password leaves on the
-// account. Runtime repositories use it; historical migrations keep
-// userDescriptor frozen.
+// account. Historical migrations keep userDescriptor frozen.
 var userDescriptorV31 = func() model.EntityDescriptor {
 	d := userDescriptor
 	d.Fields = append(slices.Clone(d.Fields), field("password_change_required", model.KindBool, true))
+	return d
+}()
+
+// userDescriptorV39 adds the marks an administrator's change of an address leaves on
+// the account. Runtime repositories use it.
+var userDescriptorV39 = func() model.EntityDescriptor {
+	d := userDescriptorV31
+	d.Fields = append(slices.Clone(d.Fields),
+		field("address_unconfirmed", model.KindBool, true),
+		field("sso_link_unconfirmed", model.KindBool, true))
 	return d
 }()
 
@@ -192,6 +201,8 @@ var userCodec = model.Codec[model.User]{
 			"credential_custody":       encOptStr(string(u.CredentialCustody)),
 			"custody_tenant_id":        encOptTenant(u.CustodyTenantID),
 			"password_change_required": u.PasswordChangeRequired,
+			"address_unconfirmed":      u.AddressUnconfirmed,
+			"sso_link_unconfirmed":     u.SsoLinkUnconfirmed,
 		}, nil
 	},
 	Decode: func(b model.BaseFields, r model.Record) (model.User, error) {
@@ -202,7 +213,9 @@ var userCodec = model.Codec[model.User]{
 			SsoSubject:             r.String("sso_subject"),
 			CredentialCustody:      model.CredentialCustody(r.String("credential_custody")),
 			CustodyTenantID:        decTenant(r, "custody_tenant_id"),
-			PasswordChangeRequired: r.Bool("password_change_required")}, nil
+			PasswordChangeRequired: r.Bool("password_change_required"),
+			AddressUnconfirmed:     r.Bool("address_unconfirmed"),
+			SsoLinkUnconfirmed:     r.Bool("sso_link_unconfirmed")}, nil
 	},
 }
 
@@ -711,12 +724,19 @@ var apiTokenDescriptor = model.EntityDescriptor{
 	},
 }
 
-// apiTokenDescriptorV29 is the current API-token schema. Historical migrations
-// keep apiTokenDescriptor frozen; v29 and runtime repositories use this descriptor
-// for issue-time role provenance.
+// apiTokenDescriptorV29 adds the issue-time role provenance. Historical migrations
+// keep apiTokenDescriptor frozen.
 var apiTokenDescriptorV29 = func() model.EntityDescriptor {
 	d := apiTokenDescriptor
 	d.Fields = append(slices.Clone(d.Fields), field("group_derived_role", model.KindBool, false))
+	return d
+}()
+
+// apiTokenDescriptorV39 is the current API-token schema: it adds the step-up the
+// token's person still owed when they obtained it. Runtime repositories use it.
+var apiTokenDescriptorV39 = func() model.EntityDescriptor {
+	d := apiTokenDescriptorV29
+	d.Fields = append(slices.Clone(d.Fields), field("step_up_owed", model.KindBool, true))
 	return d
 }()
 
@@ -726,7 +746,7 @@ var apiTokenCodec = model.Codec[model.APIToken]{
 		return model.Record{
 			"name": t.Name, "user_id": encOptID(t.UserID), "selector": t.Selector,
 			"secret_hash": encBytes(t.SecretHash), "bound_tenant_id": encOptTenant(t.BoundTenantID),
-			"role": t.Role, "group_derived_role": t.GroupDerivedRole, "is_superadmin": t.IsSuperadmin, "expires_at": encOptTS(t.ExpiresAt),
+			"role": t.Role, "group_derived_role": t.GroupDerivedRole, "step_up_owed": t.StepUpOwed, "is_superadmin": t.IsSuperadmin, "expires_at": encOptTS(t.ExpiresAt),
 			"revoked": t.Revoked, "last_used_at": encOptTS(t.LastUsedAt),
 			"audience": t.Audience, "act_as_user_id": encOptID(t.ActAsUserID),
 			"parent_token_id": encOptID(t.ParentTokenID), "scope": t.Scope,
@@ -747,6 +767,7 @@ var apiTokenCodec = model.Codec[model.APIToken]{
 		return model.APIToken{BaseFields: b, Name: r.String("name"), UserID: decID(r, "user_id"),
 			Selector: r.String("selector"), SecretHash: r.Bytes("secret_hash"),
 			BoundTenantID: decTenant(r, "bound_tenant_id"), Role: r.String("role"), GroupDerivedRole: r.Bool("group_derived_role"),
+			StepUpOwed:   r.Bool("step_up_owed"),
 			IsSuperadmin: r.Bool("is_superadmin"), ExpiresAt: exp, Revoked: r.Bool("revoked"),
 			LastUsedAt: used, Audience: r.String("audience"), ActAsUserID: decID(r, "act_as_user_id"),
 			ParentTokenID: decID(r, "parent_token_id"), Scope: r.String("scope"),

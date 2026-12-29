@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -110,7 +111,14 @@ func newModulesCmd() *cobra.Command {
 					if state.Restarting {
 						message += " The engine is restarting once to apply it; then run olivares modules ls."
 					} else if state.RestartRequired {
-						message += " It applies the next time the engine starts; no session was stopped."
+						// Only what is not yet as chosen waits: another module may be the one that does.
+						if slices.ContainsFunc(state.Modules, func(m api.ModuleStateDTO) bool {
+							return m.Name == args[0] && m.Selected == m.Running
+						}) {
+							message += " It applies now; a module changed before still waits for the next start of the engine. No session was stopped."
+						} else {
+							message += " It applies the next time the engine starts; no session was stopped."
+						}
 					}
 					_, err := fmt.Fprintln(out, message)
 					return err

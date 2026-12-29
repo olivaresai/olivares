@@ -14,9 +14,9 @@ ne nécessite aucun secret du fournisseur. Le contrôle préventif des outils ut
 
 Cette page est le chemin **connecteur et hook PEP**. Pour installer ou vérifier la
 CLI officielle, enregistrer un reçu de sonde et lancer ou arrêter une session
-gouvernée, utilisez [Installer la CLI Grok](/how-to/install-grok-cli/). Le chemin
+gouvernée, utilisez [Installer la CLI Grok](/fr/how-to/install-grok-cli/). Le chemin
 d’exploitation est
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/)
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_GROK_BIN` pour choisir explicitement un exécutable ; sinon l’installation
 gérée vérifiée la plus récente, puis `grok` dans le `PATH` du moteur,
 plus un profil fournisseur). La compatibilité avec un compte Grok officiel
@@ -38,15 +38,15 @@ authentifié n’y est pas affirmée.
 Ne saisissez pas de clé xAI pour cette source. Elle n'a aucun champ secret et n'effectue aucun
 appel à l'API d'inférence.
 
-1. Ouvrez **Administration** (`/console`) et sélectionnez l'onglet **Connectors**.
+1. Ouvrez **Administration** (`/console`) et sélectionnez l'onglet **Connecteurs**.
 2. Ajoutez une source de type `grok` avec le nom `grok-demo` — ou un nom d'hôte stable —, le
    tenant, un intervalle par lot et l'état activé. `60` secondes permettent de voir les changements
    de posture pendant un pilote sans transformer les lectures locales de fichiers en boucle continue.
-3. Enregistrez la source, sélectionnez **Test** et rechargez le roster. La ligne confirme l'entrée
+3. Enregistrez la source, sélectionnez **Tester la connexion** et rechargez le roster. La ligne confirme l'entrée
    du roster ; le premier `Gather` qui suit est ce qui lit les fichiers et émet les constats.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configurez qui accède et ce qu'il peut administrer : intégrez des utilisateurs, connectez le SSO et façonnez les espaces de travail et les groupes d'agents.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configurez qui accède et ce qu'il peut administrer : intégrez des utilisateurs, connectez le SSO et façonnez les espaces de travail et les groupes d'agents.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="L’onglet des connecteurs : les connecteurs de Claude Code, Codex et Grok Build, chacun avec son mode et son état, au-dessus de la liste des connecteurs pris en charge.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="L’onglet des connecteurs : les connecteurs de Claude Code, Codex et Grok Build, chacun avec son mode et son état, au-dessus de la liste des connecteurs pris en charge.">
 
 ## Configurer Grok Build
 
@@ -75,7 +75,7 @@ préférence utilisateur : les options de ligne de commande et l'environnement p
 la configuration, tandis que `requirements.toml` est la couche contraignante.
 
 Pour restreindre MCP, ne déclarez dans `requirements.toml` que les tables
-`[mcp_servers.<nombre-aprobado>]` que la flotte peut utiliser. Olivares AI inventorie les noms, et non
+`[mcp_servers.<nom-approuvé>]` que la flotte peut utiliser. Olivares AI inventorie les noms, et non
 les commandes, URL ou identifiants contenus dans ces tables. Un fichier absent, un fichier illisible
 et un fichier présent sans `[mcp_servers]` produisent des états différents ; « non mesuré » n'est
 jamais affiché comme « aucun ».
@@ -129,12 +129,12 @@ La collecte réduit les traces à l'attribution, au nom du span et à `session_i
 aucun contenu. Dans cette version, le poll suivant émet un constat agrégé avec les nombres de spans,
 de sessions et d'abandons. Utilisez le hook pour la chronologie et le contrôle par outil.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="La boîte de dialogue de modification d’un connecteur : une modification exige une clé d’accès (passkey) ou une clé de sécurité.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="La boîte de dialogue de modification d’un connecteur : une modification exige une clé d’accès (passkey) ou une clé de sécurité.">
 
 ## Utilisation de la CLI
 
-Les exemples suivants ont été exécutés avec le binaire du worktree le 30 août 2026. Les messages
+Les exemples suivants ont été exécutés le 30 août 2026. Les messages
 généraux de démarrage sont omis.
 
 ### Enregistrer la source locale
@@ -179,7 +179,7 @@ sudo -u olivares olivares sources set \
 
 ### Test de connectivité et lecture effective des fichiers
 
-La mesure reproductible effectuée sur l'hôte des captures le 30 août 2026 a donné ce résultat :
+La commande et son résultat, mesurés le 30 août 2026 sur un serveur de test :
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -229,20 +229,20 @@ stderr au lieu de prétendre à un enforcement.
 
 | Emplacement | Ce qui est affiché | Limite opérationnelle |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Roster `grok`, chemins configurés, intervalle, mode et actions Test/Save/Reload. | Le test ouvre et ferme le connecteur ; il ne lit pas les fichiers TOML. |
-| **Health > Connectors** (`/health`) | État de la source, message, tendance et dernier poll. | La santé du processus ne prouve pas qu'un fichier absent est gouverné. |
-| **Observability > Ingestion** (`/observability`) | Constats émis par `olivares.grok`, premier/dernier enregistrement et, si activée, activité OTLP agrégée. | Compteurs couvrant tout le processus depuis le démarrage ; ils sont remis à zéro et ne sont pas propres au tenant. |
-| **Security** (`/security`) | Profil sandbox observé et appliqué, noms MCP, présence/validité des exigences, compatibilité des managed settings et noms des hooks désactivés. | « Illisible » reste inconnu au lieu de devenir absent. |
+| **Administration > Connecteurs** (`/console`) | Roster `grok`, chemins configurés, intervalle, mode et actions Test/Save/Reload. | Le test ouvre et ferme le connecteur ; il ne lit pas les fichiers TOML. |
+| **Santé > Connecteurs** (`/health`) | État de la source, message, tendance et dernier poll. | La santé du processus ne prouve pas qu'un fichier absent est gouverné. |
+| **Observabilité > Santé d’ingestion** (`/observability`) | Constats émis par `olivares.grok`, premier/dernier enregistrement et, si activée, activité OTLP agrégée. | Compteurs couvrant tout le processus depuis le démarrage ; ils sont remis à zéro et ne sont pas propres au tenant. |
+| **Sécurité** (`/security`) | Profil sandbox observé et appliqué, noms MCP, présence/validité des exigences, compatibilité des managed settings et noms des hooks désactivés. | « Illisible » reste inconnu au lieu de devenir absent. |
 | **Sessions** (`/sessions`) | Session, action, identité, mode d'autorisation, dernière activité et posture `enforced` ou `observed`. | Nécessite des événements de hook. L'inventaire local ne crée pas de session. |
-| **Audit** (`/audit`) | Décisions PEP attribuables et preuves chaînées. | N'existe que pour les appels ayant atteint le PEP ; un hook désactivé laisse une lacune. |
+| **Registre d’audit** (`/audit`) | Décisions PEP attribuables et preuves chaînées. | N'existe que pour les appels ayant atteint le PEP ; un hook désactivé laisse une lacune. |
 
 N'attendez ni catalogue de modèles, ni dépenses xAI, ni prompts : cette source n'utilise pas l'API
 xAI et le récepteur OTLP élimine le contenu.
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Santé d’ingestion fondée sur les standards et exploration des traces corrélées au registre. Les chiffres concernent l’ensemble du moteur (globaux au processus), et non chaque locataire ; les standards sont épinglés aux versions et niveaux de maturité déclarés par les organismes en amont.">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Santé d’ingestion fondée sur les standards et exploration des traces corrélées au registre. Les chiffres concernent l’ensemble du moteur (globaux au processus), et non chaque locataire ; les standards sont épinglés aux versions et niveaux de maturité déclarés par les organismes en amont.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Enregistrements par source : combien d’enregistrements chaque connecteur a envoyés, par signal.">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Enregistrements par source : combien d’enregistrements chaque connecteur a envoyés, par signal.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent.">
 
 ## Utilisation en production
 

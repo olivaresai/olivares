@@ -57,9 +57,11 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Tag } from '@/components/ui/tag'
 import { useMinWidth } from '@/lib/hooks/use-min-width'
 import { StateBlock } from '@/components/ui/state-block'
+import { Tile } from '@/components/ui/tile'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { runFolder } from './folder'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { workLine } from '@/features/home/work-line'
 import { humanDurationSeconds } from '@/features/shared'
 import { resolveBinding } from '@/lib/keybindings/model'
@@ -84,6 +86,9 @@ import {
 } from './session-state-word'
 import {
   primaryRun,
+  restartEndedRun,
+  runAwaitedApproval,
+  sessionDriver,
   sessionFolder,
   sessionNaming,
   sessionPlace,
@@ -92,13 +97,19 @@ import {
   sharedNames,
   type UnifiedSession,
 } from './provenance'
+import { RowContext, RowLines, rowReadsRecord } from './row-facts'
+import { runNow } from './run-now'
+import type { SessionVerb } from './session-menu'
 import { sessionUsage } from './session-usage'
 import { addressOf } from './session-address'
 import { SessionIdentity } from './session-identity'
+import { SessionToolMark } from './session-tool-mark'
 import { isPinnable } from './session-pins'
 import {
+  awaitingRun,
   finishedCount,
   groupSessions,
+  isMarkedDone,
   isUnread,
   railOrder,
   WORK_GROUPS,
@@ -120,34 +131,54 @@ export interface WorkRailProps {
   /** The items of a row's actions menu; absent, a row has no menu and a right-click is
    * the browser's. */
   rowMenu?: (session: UnifiedSession) => ReactNode
+  /** The one next step of a session at rest (Wake), when its menu offers it. */
+  rowStep?: (
+    session: UnifiedSession,
+  ) => Pick<SessionVerb, 'label' | 'icon' | 'run'> | undefined
   /** Why the estate could not be read. With no session listed it replaces the empty state:
    * "no sessions yet" over an engine that failed to answer is false. */
   error?: unknown
   onRetry?: () => void
   loading?: boolean
+  /** The person reading: another person's session never says what it is doing. */
+  viewerId?: string
+  /** The request a session waits on, drawn under its row; null when this person may not read
+   * it. `lead` is true for the oldest request that can be answered here, the one Alt+A
+   * approves, and `onAnswers` says whether this one can. */
+  renderRequest?: (
+    session: UnifiedSession,
+    request: {
+      name: string
+      /** Its place among the requests drawn, from 0. */
+      at: number
+      lead: boolean
+      onAnswers: (answers: boolean) => void
+    },
+  ) => ReactNode
   /** Two-line rows, or the Sessions table with its column header. Left out, the list is a
    * table from TABLE_MIN_WIDTH up and rows below it. */
   layout?: 'rows' | 'table'
 }
 
 /**
- * THE SESSIONS PAGE IS ONE TABLE ON A WIDE SCREEN (the console concept, 4.1): Session (the
- * title and one line of what the session is doing now), Tool, Folder, State, Duration, Cost
- * and Activity. Every column but the first has a fixed width, so a row nested under its
- * workspace or worktree keeps its cells under their headers; the first column takes the
- * rest. Below this width (a laptop with the sidebar open, a tablet, a phone) the six fixed
- * columns would leave the title too little room, and the list keeps its two-line rows.
+ * THE SESSIONS PAGE ON A WIDE SCREEN IS THE COCKPIT'S ROW, under one header: the tool's mark in
+ * its tile with the name, and under it the tool, model, effort and account; what the session is
+ * doing now; its folder with the branch and the lines it changed; its cost with the context it
+ * has used; its state; and when it last did something with how long it ran. Every column but
+ * the first two has a fixed width, so a row nested under its workspace or worktree keeps its
+ * cells under their headers, and the state's holds the longest word of the eleven languages.
+ * Below this width (a laptop with the sidebar open, a tablet, a phone) the fixed columns would
+ * leave the name too little room, and the list keeps its two-line rows.
  */
 const TABLE_MIN_WIDTH = 1280
 const TABLE_GRID =
-  'grid grid-cols-[minmax(0,1fr)_13rem_8rem_7.5rem_4.5rem_4.5rem_5rem] items-center gap-x-3'
+  'grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_10rem_6.5rem_9.5rem_5rem] items-center gap-x-3'
 const TABLE_COLUMNS = [
   'session',
-  'tool',
+  'doing',
   'folder',
-  'state',
-  'duration',
   'cost',
+  'state',
   'activity',
 ] as const
 /** The cells holding a figure are read against their right edge, as numbers are. */
@@ -185,6 +216,7 @@ function RailRow({
   registerRef,
   shared,
   onOpenBeside,
+  step,
   menu,
   menuOpen,
   onMenuOpenChange,
@@ -194,6 +226,7 @@ function RailRow({
   showBranch,
   table,
   workspaceNames,
+  viewerId,
 }: {
   session: UnifiedSession
   selected: boolean
@@ -204,6 +237,8 @@ function RailRow({
   /** Names another row of this rail also carries: those rows show their tail. */
   shared: ReadonlySet<string>
   onOpenBeside?: (session: UnifiedSession) => void
+  /** The one next step of a session at rest: a verb of its menu, drawn on the row as well. */
+  step?: Pick<SessionVerb, 'label' | 'icon' | 'run'>
   /** The row's actions menu items; absent, the row has no menu. */
   menu?: (session: UnifiedSession) => ReactNode
   menuOpen: boolean
@@ -221,6 +256,7 @@ function RailRow({
   /** The registered folders' names by workspace ref: a folder is called by its name, never
    * by the directory its owner's id names. */
   workspaceNames?: ReadonlyMap<string, string>
+  viewerId?: string
 }) {
   const { t } = useTranslation('sessions')
   const density = usePreferencesStore((s) => s.density)
@@ -230,7 +266,9 @@ function RailRow({
   // The clause comes from the OBSERVED half, through that same ladder. With no observed
   // half there is no sentence to tell — a launched run whose telemetry has not arrived
   // is a real state, and saying so beats printing its reference twice.
-  const line = session.live ? workLine(session.live).text : null
+  // Another person's session shows facts and none of its words, whatever the engine sent.
+  const theirs = launchedByAnother(run, viewerId)
+  const line = session.live && !theirs ? workLine(session.live).text : null
   const seconds = session.live?.duration_seconds ?? 0
   // What the session cost, as the engine reported it: nothing when it reported none, and
   // never a printed $0. A subtotal of runs that did not all report one is said to be partial,
@@ -264,6 +302,8 @@ function RailRow({
   // empty string when there is none: a tooltip that says nothing is worse than no tooltip.
   const place = sessionPlace(session, workspaceNames)
   const folder = sessionFolder(session, workspaceNames)
+  const driver = sessionDriver(session)
+  const readsRecord = table && rowReadsRecord(run, viewerId)
   const rowTitle =
     [
       place && place !== naming.name ? place : null,
@@ -320,7 +360,7 @@ function RailRow({
         </>
       ) : null}
       <span>{naming.name}</span>
-      {branch ? (
+      {branch && !table ? (
         <span className="font-normal text-caption text-text-3">
           {' '}
           <GitBranch
@@ -344,9 +384,11 @@ function RailRow({
       ) : null}
     </span>
   )
-  // What the session is doing now, for the table's second line: the observed clause when
-  // the title is not already it, else the action the tool is on.
+  // WHAT THE SESSION IS DOING NOW: the line its agent wrote, else the observed clause when the
+  // title is not already it, else the action the tool is on.
+  const said = theirs ? null : runNow(run)
   const nowLine = (() => {
+    if (theirs || said) return said
     const action = session.live?.current_action?.trim()
     const resource = session.live?.current_resource?.trim()
     const acting = action
@@ -356,6 +398,17 @@ function RailRow({
       : null
     return line && line !== naming.name ? line : acting
   })()
+  // Why a session that a restart ended sits still: its state alone (Paused, Failed) does not
+  // say it. The person's own mark of done ends the matter.
+  const restartLine =
+    run && restartEndedRun(run) && !isMarkedDone(session) ? (
+      <span
+        data-testid="rail-row-restart"
+        className="truncate text-caption text-text-2"
+      >
+        {t('list.restartEnded')}
+      </span>
+    ) : null
   // How long the session ran: what the engine observed, else its run's own times. A run still
   // going is measured against a clock that ticks every 30 s, read by a hook, never in render.
   const nowMs = useClock(table && !!run?.started_at && !run.stopped_at, {
@@ -428,64 +481,109 @@ function RailRow({
       >
         {table ? (
           <>
-            <span className="flex min-w-0 flex-col justify-center gap-0.5">
-              <span className="flex min-w-0">{nameEl}</span>
-              {nowLine ? (
-                <span
-                  data-testid="rail-row-now"
-                  className="truncate text-caption text-text-3"
-                >
-                  {nowLine}
+            <span className="flex min-w-0 items-center gap-3">
+              {driver ? (
+                <SessionToolMark driver={driver} size="base" />
+              ) : (
+                <Tile size="row">
+                  <SquareTerminal />
+                </Tile>
+              )}
+              <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+                <span className="flex min-w-0">{nameEl}</span>
+                <span data-testid="rail-cell-tool" className="flex min-w-0">
+                  <SessionIdentity
+                    session={session}
+                    run={run}
+                    form="cell"
+                    className="max-w-full"
+                    account={
+                      <AccountBadge
+                        profileRef={session.profileRef}
+                        className="min-w-0 shrink"
+                      />
+                    }
+                  />
                 </span>
-              ) : null}
+              </span>
             </span>
             <span
-              data-testid="rail-cell-tool"
+              data-testid="rail-cell-now"
+              className="line-clamp-2 min-w-0 text-caption [overflow-wrap:anywhere] text-text-2"
+            >
+              {restartLine ??
+                (nowLine ? (
+                  <span data-testid="rail-row-now">{nowLine}</span>
+                ) : null)}
+            </span>
+            <span
+              data-testid="rail-cell-folder"
               className="flex min-w-0 flex-col items-start gap-0.5"
             >
-              <SessionIdentity
-                session={session}
-                run={run}
-                form="cell"
-                className="max-w-full"
-                account={
-                  <AccountBadge
-                    profileRef={session.profileRef}
-                    className="min-w-0 shrink"
-                  />
-                }
-              />
-            </span>
-            <span data-testid="rail-cell-folder" className="flex min-w-0">
               {folder ? (
                 <Tag className="min-w-0">
                   <span className="truncate">{folder}</span>
                 </Tag>
               ) : null}
+              {branch || readsRecord ? (
+                <span className="flex max-w-full min-w-0 items-center gap-1.5 text-caption text-text-3 empty:hidden">
+                  {branch ? (
+                    <span className="flex min-w-0 items-center gap-1">
+                      <GitBranch
+                        className="size-3 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <PathText
+                        value={branch}
+                        size="small"
+                        tone="muted"
+                        copy={false}
+                      />
+                    </span>
+                  ) : null}
+                  {readsRecord ? <RowLines run={run} /> : null}
+                </span>
+              ) : null}
+            </span>
+            <span
+              className={cn(
+                FIGURE,
+                'flex min-w-0 flex-col items-end text-caption text-text-3',
+              )}
+            >
+              <span
+                data-testid="rail-cell-cost"
+                className="font-medium text-text-2"
+              >
+                {costText}
+              </span>
+              {readsRecord ? <RowContext run={run} /> : null}
             </span>
             <span
               data-testid="rail-cell-state"
-              className="flex min-w-0 items-center"
+              className="flex min-w-0 flex-col items-start justify-center"
             >
               <StateWord session={session} wordOnly />
             </span>
             <span
-              data-testid="rail-cell-duration"
-              className={cn(FIGURE, 'text-overline text-text-2')}
+              className={cn(
+                FIGURE,
+                'flex min-w-0 flex-col items-end text-caption text-text-3',
+                fade,
+              )}
             >
-              {ranSeconds > 0 ? humanDurationSeconds(ranSeconds) : null}
-            </span>
-            <span
-              data-testid="rail-cell-cost"
-              className={cn(FIGURE, 'text-overline text-text-2')}
-            >
-              {costText}
-            </span>
-            <span
-              data-testid="rail-cell-activity"
-              className={cn(FIGURE, 'text-overline text-text-3', fade)}
-            >
-              <ActivityWhen session={session} />
+              <span data-testid="rail-cell-activity">
+                <ActivityWhen session={session} />
+              </span>
+              {ranSeconds > 0 ? (
+                <span
+                  data-testid="rail-cell-duration"
+                  title={t('list.table.duration')}
+                >
+                  <span className="sr-only">{t('list.table.duration')} </span>
+                  {humanDurationSeconds(ranSeconds)}
+                </span>
+              ) : null}
             </span>
           </>
         ) : (
@@ -502,6 +600,15 @@ function RailRow({
                 className="max-w-[45%] shrink"
               />
             </span>
+            {restartLine ??
+              (said ? (
+                <span
+                  data-testid="rail-row-now"
+                  className="truncate text-caption text-text-2"
+                >
+                  {said}
+                </span>
+              ) : null)}
             {/* Under the name, small: the folder, and the state and its time at the right.
             The folder and the account give up room together, by their length, and the
             folder keeps six characters; the state word never gives up any. A folder left to
@@ -537,6 +644,27 @@ function RailRow({
           </span>
         )}
       </div>
+      {step ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          // Another of the row's pointer shortcuts, painted on hover beside them: the menu says
+          // it to a keyboard, a coarse pointer and a phone. The keyboard stays on the row,
+          // since the button goes with the state it was for.
+          aria-hidden="true"
+          tabIndex={-1}
+          data-testid="rail-row-step"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={step.run}
+          className={cn(
+            'pointer-events-none absolute top-1/2 -translate-y-1/2 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 max-[760px]:hidden pointer-coarse:hidden',
+            onOpenBeside && menu ? 'right-21' : 'right-11',
+          )}
+        >
+          <step.icon aria-hidden="true" />
+          {step.label}
+        </Button>
+      ) : null}
       {onOpenBeside ? (
         <IconTip label={t('surface.openBeside')} command="surface.openBeside">
           <Button
@@ -618,7 +746,10 @@ export function WorkRail({
   loading,
   onOpenBeside,
   rowMenu,
+  rowStep,
   layout,
+  viewerId,
+  renderRequest,
 }: WorkRailProps) {
   const { t } = useTranslation('sessions')
   const wide = useMinWidth(TABLE_MIN_WIDTH)
@@ -662,6 +793,10 @@ export function WorkRail({
   const showFolder = !sharedByAll(
     sessions.map((s) => sessionFolder(s, workspaceNames)),
   )
+  // Which requests, by their own ids, can be answered from their rows.
+  const [answerable, setAnswerable] = useState<
+    Readonly<Record<string, boolean>>
+  >({})
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
 
   // WHICH ROW THE KEYBOARD IS ON. It is NOT the selection: moving focus down a rail of
@@ -844,6 +979,7 @@ export function WorkRail({
         onOpenBeside={addressOf(s) !== selected ? onOpenBeside : undefined}
         registerRef={registerRef}
         shared={shared}
+        step={rowStep?.(s)}
         menu={rowMenu}
         menuOpen={menuAddress === addressOf(s)}
         onMenuOpenChange={(open) => {
@@ -858,8 +994,89 @@ export function WorkRail({
         showBranch={showBranch}
         table={table}
         workspaceNames={workspaceNames}
+        viewerId={viewerId}
       />
     ))
+  const requestId = (s: UnifiedSession) => {
+    const run = awaitingRun(s)
+    return run && runAwaitedApproval(run)
+  }
+  // ONE REQUEST LEADS: the oldest on screen that can be answered here has the orange button and
+  // Alt+A. A session that waits does nothing else, so a request that arrives later is behind.
+  const asking = above
+    .flatMap((group) => group.sessions)
+    .filter((s) => !!requestId(s))
+  const lead = asking
+    .filter((s) => answerable[requestId(s)!])
+    .sort((a, b) => a.lastActivityMs - b.lastActivityMs)[0]
+  const requestOf = (s: UnifiedSession) => {
+    const id = requestId(s)
+    return id && renderRequest
+      ? renderRequest(s, {
+          name: sessionNaming(s, t('untitled'), shared, workspaceNames).name,
+          at: asking.indexOf(s),
+          lead: s === lead,
+          onAnswers: (answers) =>
+            setAnswerable((was) =>
+              !!was[id] === answers ? was : { ...was, [id]: answers },
+            ),
+        })
+      : null
+  }
+  const heading = (group: WorkGroup) => (
+    <p
+      className="sticky top-0 z-10 bg-canvas px-3 pt-4 pb-1 text-overline font-medium text-text-3"
+      id={`rail-group-${group.id}`}
+    >
+      {/* THE SPACE IS NOT DECORATION. This paragraph is the group's accessible
+          name (`aria-labelledby`), and without it the name is the two run
+          together: "Working1". A group with no rows is not drawn, and no
+          sentence stands in for it. */}
+      {t(`list.group.${group.id}`)}{' '}
+      <span className="tabular-nums">{group.sessions.length}</span>
+    </p>
+  )
+  // A REQUEST IS NOT A CHILD OF A LISTBOX: its Deny and Approve are controls with tab stops of
+  // their own, right after the row that asks. So a section where sessions can ask is a run of
+  // listboxes, each under the section's name, with a request between two of them; the arrow
+  // keys walk the rows across all of them, as they do across the sections.
+  const askingSection = (group: WorkGroup) => {
+    const parts: { key: string; rows: UnifiedSession[]; request: ReactNode }[] =
+      []
+    for (const s of group.sessions) {
+      const request = requestOf(s)
+      const last = parts[parts.length - 1]
+      if (!request && last && !last.request) last.rows.push(s)
+      else
+        parts.push({
+          // A run of plain rows is known by its place, so the first of them can leave it.
+          key: request ? s.key : `rows:${parts.length}`,
+          rows: [s],
+          request,
+        })
+    }
+    return (
+      <div
+        key={group.id}
+        role="group"
+        aria-labelledby={`rail-group-${group.id}`}
+      >
+        {heading(group)}
+        {parts.map(({ key, rows, request }) => (
+          <div key={key}>
+            <div
+              role="listbox"
+              aria-labelledby={`rail-group-${group.id}`}
+              aria-busy={loading ? true : undefined}
+            >
+              {rowsOf(rows)}
+            </div>
+            {request}
+          </div>
+        ))}
+      </div>
+    )
+  }
   const sections = (list: WorkGroup[]) =>
     list.map((group) => (
       <div
@@ -867,17 +1084,7 @@ export function WorkRail({
         role="group"
         aria-labelledby={`rail-group-${group.id}`}
       >
-        <p
-          className="sticky top-0 z-10 bg-canvas px-3 pt-4 pb-1 text-overline font-medium text-text-3"
-          id={`rail-group-${group.id}`}
-        >
-          {/* THE SPACE IS NOT DECORATION. This paragraph is the group's accessible
-          name (`aria-labelledby`), and without it the name is the two run
-          together: "Working1". A group with no rows is not drawn, and no
-          sentence stands in for it. */}
-          {t(`list.group.${group.id}`)}{' '}
-          <span className="tabular-nums">{group.sessions.length}</span>
-        </p>
+        {heading(group)}
         {rowsOf(group.sessions)}
       </div>
     ))
@@ -924,9 +1131,7 @@ export function WorkRail({
                   data-testid="rail-column"
                   className={cn(
                     'truncate',
-                    (column === 'duration' ||
-                      column === 'cost' ||
-                      column === 'activity') &&
+                    (column === 'cost' || column === 'activity') &&
                       'text-right',
                   )}
                 >
@@ -935,7 +1140,9 @@ export function WorkRail({
               ))}
             </div>
           ) : null}
-          {above.length > 0 ? (
+          {renderRequest ? (
+            above.map(askingSection)
+          ) : above.length > 0 ? (
             <div
               role="listbox"
               aria-label={t('rail.label')}

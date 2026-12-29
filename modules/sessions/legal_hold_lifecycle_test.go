@@ -18,7 +18,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -72,7 +71,7 @@ func newLegalHoldEnv(t *testing.T, postgres bool) *legalHoldEnv {
 		pg := enginetest.IsolatedPostgres(t)
 		cfg = store.Config{Engine: store.EnginePostgres, DSN: pg.App, MaxConns: 8}
 	}
-	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
+	st, err := openSessionsComplianceTemplateStore(ctx, t, cfg, func(reg store.ExtensionRegistry) error {
 		if err := complianceschema.Register(reg); err != nil {
 			return err
 		}
@@ -1272,7 +1271,7 @@ func newLegalHoldEnvWithOpts(t *testing.T, postgres bool, extra ...Option) *lega
 		pg := enginetest.IsolatedPostgres(t)
 		cfg = store.Config{Engine: store.EnginePostgres, DSN: pg.App, MaxConns: 8}
 	}
-	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
+	st, err := openSessionsComplianceTemplateStore(ctx, t, cfg, func(reg store.ExtensionRegistry) error {
 		if err := complianceschema.Register(reg); err != nil {
 			return err
 		}

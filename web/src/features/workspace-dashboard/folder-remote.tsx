@@ -28,6 +28,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { StateBlock } from '@/components/ui/state-block'
 import { gitpublishKeys } from '@/features/gitpublish/api'
+import { isRefusal } from '@/lib/api/query'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type {
   FolderRemoteDTO,
@@ -132,7 +133,7 @@ function FolderRemoteContent({
       </DialogHeader>
       {remote.isPending ? (
         <StateBlock state="loading" label={t('folderRemote.loading')} />
-      ) : remote.isError ? (
+      ) : remote.isError && (!remote.data || isRefusal(remote.error)) ? (
         <QueryErrorState
           error={remote.error}
           description={t('folderRemote.loadFailed')}

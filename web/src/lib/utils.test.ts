@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cn, TYPE_SCALE_STEPS, slugify } from './utils'
+import { cn, RADIUS_NAMES, TYPE_SCALE_STEPS, slugify } from './utils'
 
 describe('cn and the type scale', () => {
   it('keeps a ladder step when a text colour follows it — the measured defect', () => {
@@ -76,6 +76,35 @@ describe('cn and the type scale', () => {
       .map((k) => k.slice('text-'.length))
       .sort()
     expect([...TYPE_SCALE_STEPS].sort()).toEqual(emitted)
+  })
+})
+
+describe('cn and the corners', () => {
+  it('resolves two corners to the last one, whichever family each comes from', () => {
+    for (const name of RADIUS_NAMES) {
+      expect(cn(`rounded-${name}`, 'rounded-none')).toBe('rounded-none')
+      expect(cn('rounded-[6px]', `rounded-${name}`)).toBe(`rounded-${name}`)
+    }
+    expect(cn('rounded-tile', 'rounded-lg')).toBe('rounded-lg')
+    // One side of a corner is its own decision, and a variant another.
+    expect(cn('rounded-panel', 'rounded-b-none')).toBe(
+      'rounded-panel rounded-b-none',
+    )
+  })
+
+  it('lists exactly the corners the token source names', () => {
+    const tokens = JSON.parse(
+      readFileSync(
+        resolve(__dirname, '../../tokens/console/primitives.tokens.json'),
+        'utf8',
+      ),
+    ) as { radius: Record<string, unknown> }
+    const named = Object.keys(tokens.radius)
+      .filter((k) => k.startsWith('radius-'))
+      .map((k) => k.slice('radius-'.length))
+      // Tailwind's own step names, which tailwind-merge knows.
+      .filter((k) => !/^(?:xs|sm|md|lg|\d?xl)$/.test(k))
+    expect([...RADIUS_NAMES].sort()).toEqual(named.sort())
   })
 })
 

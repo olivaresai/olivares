@@ -684,10 +684,10 @@ func TestBuildInProcSourceS156(t *testing.T) {
 // inference at all. A package present in the tree is not an integration.
 //
 // The kinds are deliberately distinct from their neighbors and the test says so,
-// because "gemini" vs "gemini-cli" vs "vertex" and "openai" vs "azure-openai" are the
-// pairs an operator (or a future edit) is most likely to collapse:
+// because "gemini" vs "vertex" and "openai" vs "azure-openai" are the pairs an operator
+// (or a future edit) is most likely to collapse:
 //   - openai      speaks OpenAI-org paths; azure-openai speaks the real Azure surfaces.
-//   - gemini      speaks the Gemini API; gemini-cli observes LOCAL CLI settings/posture.
+//   - gemini      speaks the Gemini API; retired gemini-cli is no longer wired (Google's official tool is Antigravity).
 //   - local       is Ollama + vLLM, which the canon requires to be always present.
 //
 // The non-firing direction is covered by the unknown-kind control above: a switch that
@@ -710,5 +710,11 @@ func TestBuildInProcSourceBaseProviders(t *testing.T) {
 		if got := conn.Descriptor().Name; got != tc.want {
 			t.Errorf("kind %q: Descriptor.Name = %q, want %q", tc.kind, got, tc.want)
 		}
+	}
+	if _, ok := buildInProcSource("gemini-cli"); ok {
+		t.Error("retired gemini-cli connector must not resolve as an active in-process source")
+	}
+	if reason := unsupportedSourceKindReason("gemini-cli"); !strings.Contains(reason, "retired") || !strings.Contains(reason, "olivares sources rm") || !strings.Contains(reason, "Antigravity") {
+		t.Errorf("unsupportedSourceKindReason(gemini-cli) = %q, want retirement message naming olivares sources rm and Antigravity", reason)
 	}
 }

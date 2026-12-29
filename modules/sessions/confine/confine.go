@@ -40,6 +40,10 @@ const HelperArg = coreconfine.HelperArg
 // (CommandWithExecDomain).
 const TerminalDomain = coreconfine.TerminalDomain
 
+// ModelServerDomain is the SELinux domain of a llama.cpp or vLLM the engine runs on the Olivares Server
+// (WithExecDomain).
+const ModelServerDomain = coreconfine.ModelServerDomain
+
 // CheckpointGitDomain is the SELinux domain of a session's checkpoint git on the Olivares Server (StartInDomain).
 const CheckpointGitDomain = coreconfine.CheckpointGitDomain
 
@@ -220,6 +224,10 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 	if err := p.sealedConflict(defaultWritable()); err != nil {
 		return nil, state, err
 	}
+	devices := devicesOf(ctx)
+	if err := checkDevices(devices); err != nil {
+		return nil, state, err
+	}
 	resolved, err := exec.LookPath(program)
 	if err != nil {
 		return nil, state, err
@@ -243,6 +251,9 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 			policyArgs = append([]string{ownTempArg, source, dirs[i]}, policyArgs...)
 		}
 	}
+	for i := len(devices) - 1; i >= 0; i-- {
+		policyArgs = append([]string{deviceArg, devices[i]}, policyArgs...)
+	}
 	if required {
 		policyArgs = append([]string{"--require-truncate-protection"}, policyArgs...)
 	}
@@ -258,6 +269,7 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 	q := sessionPolicy(p, resolved)
 	q.OwnTempSource, _ = ownTempOf(ctx)
 	q.SealedFileTrees = trees
+	q.Devices = append(q.Devices, deviceRules(devices)...)
 	limit, err := coreconfine.KeepRestReadOnly(cmd, q)
 	if err != nil {
 		return nil, state, err
@@ -303,6 +315,20 @@ func ManagedToolsRoot(ctx context.Context) string {
 	}
 	root, _ := ctx.Value(managedToolsRootKey{}).(string)
 	return root
+}
+
+type execDomainKey struct{}
+
+// WithExecDomain returns ctx naming the SELinux domain the program of a tool child built with it enters on the
+// Olivares Server (CommandWithExecDomain): ModelServerDomain for a model server.
+func WithExecDomain(ctx context.Context, domain string) context.Context {
+	return context.WithValue(ctx, execDomainKey{}, domain)
+}
+
+// ExecDomain returns the domain stored on ctx, or "" for the policy's own transitions.
+func ExecDomain(ctx context.Context) string {
+	domain, _ := ctx.Value(execDomainKey{}).(string)
+	return domain
 }
 
 // SealFileByFile returns ctx naming trees, paths of a launch's Sealed, that the command built
@@ -525,12 +551,16 @@ func decode(args []string) (Policy, []string, error) {
 }
 
 // decodeSessionArgs reads the session helper's own policy arguments, once the mount layer and the
-// socket filter in front of them are taken: the truncation requirement, the sealed trees bound
-// file by file, the policy flags and the program's argv.
-func decodeSessionArgs(args []string) (required bool, ownSource string, ownDirs []string, managedRoot string, trees []string, p Policy, argv []string, err error) {
+// socket filter in front of them are taken: the truncation requirement, the launch's devices, the
+// sealed trees bound file by file, the policy flags and the program's argv.
+func decodeSessionArgs(args []string) (required bool, devices []string, ownSource string, ownDirs []string, managedRoot string, trees []string, p Policy, argv []string, err error) {
 	required = len(args) != 0 && args[0] == "--require-truncate-protection"
 	if required {
 		args = args[1:]
+	}
+	for len(args) >= 2 && args[0] == deviceArg {
+		devices = append(devices, args[1])
+		args = args[2:]
 	}
 	for len(args) >= 3 && args[0] == ownTempArg {
 		ownSource = args[1]
@@ -546,7 +576,7 @@ func decodeSessionArgs(args []string) (required bool, ownSource string, ownDirs 
 		args = args[2:]
 	}
 	p, argv, err = decode(args)
-	return required, ownSource, ownDirs, managedRoot, trees, p, argv, err
+	return required, devices, ownSource, ownDirs, managedRoot, trees, p, argv, err
 }
 
 // RunHelper applies the policy encoded in args and execs the program. It
@@ -576,9 +606,12 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 		}
 		return coreconfine.RunHelperWithReady(args, ready)
 	}
-	required, ownSource, ownDirs, managedRoot, trees, p, argv, err := decodeSessionArgs(args)
+	required, devices, ownSource, ownDirs, managedRoot, trees, p, argv, err := decodeSessionArgs(args)
 	if err == nil {
 		err = p.validate()
+	}
+	if err == nil {
+		err = checkDevices(devices)
 	}
 	if err == nil {
 		if state := Probe(); state.Mode != ModeLandlock {
@@ -591,6 +624,7 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 			} else {
 				policy := sessionPolicy(p, argv[0])
 				policy.OwnTemp, policy.OwnTempSource = ownDirs, ownSource
+				policy.Devices = append(policy.Devices, deviceRules(devices)...)
 				policy.Ready = ready
 				policy.NoUnixSockets = noUnixSockets
 				policy.ManagedToolsRoot = managedRoot

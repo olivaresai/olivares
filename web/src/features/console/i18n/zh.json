@@ -178,6 +178,7 @@
     },
     "modulesOff_other": "你的套餐包含 {{names}}，在此服务器上已关闭。",
     "modulesOffLink": "在 设置 › 模块 中开启",
+    "modulesWaiting": "已开启，将在引擎下次启动时运行：{{names}}。",
     "key": {
       "title": "使用激活密钥激活",
       "description": "粘贴来自许可证邮件或客户门户的激活密钥。一键验证许可证并将此服务器切换到已购版本。",
@@ -227,6 +228,12 @@
           "failed": "版本切换失败。"
         }
       }
+    },
+    "events": {
+      "title": "事件在此服务器内部传递，而不是通过 NATS",
+      "expired": "已配置 NATS，但此服务器上的许可证已过期。请续订许可证，然后重启服务器。",
+      "none": "已配置 NATS，但此服务器上没有许可证。请安装许可证，然后重启服务器。",
+      "restart": "已配置 NATS，但此服务器未使用它。请重启服务器，以便通过 NATS 传递事件。"
     }
   },
   "people": {
@@ -235,7 +242,6 @@
     "pendingCaption": "等待接受的邀请。一次性链接用于设置密码并激活账户。",
     "email": "电子邮件",
     "role": "角色",
-    "expires": "过期时间",
     "revoke": "吊销",
     "revokeTitle": "吊销邀请",
     "revokeBody": "{{email}} 的邀请链接将立即失效。",
@@ -245,7 +251,8 @@
     "resendFailed": "邀请未能送达。",
     "newLink": "新链接",
     "newLinkTitle": "新的邀请链接",
-    "newLinkNote": "之前创建的链接已失效。"
+    "newLinkNote": "之前创建的链接已失效。",
+    "until": "链接有效期至 {{date}}"
   },
   "members": {
     "title": "活动成员",
@@ -255,31 +262,25 @@
     "noneHint": "你添加的成员，或首次通过身份提供商登录的成员会显示在这里。",
     "user": "用户",
     "groups": "组",
-    "status": "状态",
     "action": "操作",
     "ssoOnly": "单点登录",
     "ssoAccountPassword": "此人通过组织的单点登录进行登录，因此无法为其设置密码。",
     "ownCredentialsPassword": "此人已有自己的登录方式，因此无法为其设置密码。请改为邀请此人。",
     "alreadyMemberPassword": "此人已是成员，因此无法在这里为其设置密码。如需给他新密码，请在“人员”中其所在行重置密码。",
-    "signIn": "登录方式",
-    "sessions": "会话",
     "lastActive": "最近活跃",
     "neverActive": "从未登录",
     "password": "密码",
-    "invited": "待接受邀请",
     "externalManagedNotice": "由 IdP 预置的账户在本地启用或禁用后，可能会被身份提供商再次协调回来。",
     "idpManagedConfirm": "此账户由 IdP 预置。IdP 可能会在下一次同步时重新协调 active 状态。",
     "noGroups": "无组",
     "rolesSummary": {
       "title": "角色",
       "caption": "每个角色能做什么。",
-      "role": "角色",
-      "can": "可以做什么",
       "sentences": {
         "owner": "管理员能做的一切，并且可以更改或移除其他所有者。",
         "admin": "添加和移除成员，更改他们的角色，并更改本组织的设置。",
         "editor": "启动会话，并使用工具和文件夹工作。",
-        "member": "通过会话和文件浏览器，在分配给自己的文件夹中工作。没有终端、没有 Git，也不能读取整个组织的数据。",
+        "member": "通过会话和文件浏览器，在分配给自己的文件夹中工作。没有终端、没有 Git，也不能读取整个组织的数据。可以为已知提供商添加自己的 API 密钥。",
         "viewer": "只能读取，不能更改任何内容。"
       }
     },
@@ -335,13 +336,13 @@
     "passwordReset": "重置密码",
     "passwordResetLabel": "重置 {{email}} 的密码",
     "passwordResetTitle": "要重置该成员的密码吗？",
-    "passwordResetBody": "{{email}} 用你交给他的临时密码登录，并立即设置自己的密码。其当前所有会话都会结束。",
+    "passwordResetBody": "{{email}} 用你交给他的临时密码登录，并立即设置自己的密码。重置还会移除其通行密钥、身份验证器应用和恢复代码（需要重新设置），并结束其当前所有会话。",
     "passwordResetField": "临时密码",
     "passwordResetHint": "至少 {{n}} 个字符。请亲自交给本人。",
     "passwordResetShownOnce": "仅此时显示：请复制并交给本人。",
     "passwordResetGenerate": "生成",
     "passwordResetCopy": "复制",
-    "passwordResetDone": "密码已重置。{{email}} 将在下次登录时设置自己的密码。",
+    "passwordResetDone": "密码已重置，通行密钥、身份验证器应用和恢复代码已移除。{{email}} 将在下次登录时设置自己的密码。",
     "passwordResetSso": "此人通过组织的单点登录登录，其密码应在那里重置，而不是这里。",
     "passwordResetOwnCredentials": "此人的登录属于本人，而不属于本组织，因此无法在这里重置其密码。",
     "passwordResetOwn": "你自己的密码请在 账户 菜单中通过 更改密码 修改。",
@@ -367,13 +368,12 @@
     "reactivatedToast": "已恢复：{{n}}",
     "footTotal": "成员：{{n}}",
     "footState": "{{state}}：{{n}}",
-    "footShown": "显示：{{n}}"
+    "footShown": "显示：{{n}}",
+    "signIns_other": "当前 {{count}} 个登录"
   },
   "superadmins": {
     "title": "安装管理员",
     "caption": "管理整个安装的账户。停用后会将其登出并撤销其令牌；不会删除任何内容，最后一个无法停用。",
-    "statusHeader": "状态",
-    "active": "活动",
     "inactive": "已禁用",
     "enable": "启用",
     "disable": "禁用",
@@ -1076,7 +1076,8 @@
       "write": "写入",
       "admin": "管理",
       "notDeclared": "没有已挂载的模块声明此权限：{{perm}}",
-      "excludeAria": "排除 {{perm}}"
+      "excludeAria": "排除 {{perm}}",
+      "ownVendorKey": "已知提供商的个人 API 密钥"
     }
   },
   "granular": {

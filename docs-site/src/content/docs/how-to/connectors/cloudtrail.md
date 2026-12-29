@@ -61,6 +61,9 @@ processed: management-plane events belong to the
 | `path` | yes | one CloudTrail file, or a directory of `*.json` / `*.json.gz` files |
 | `shared_accounts` | no | comma-separated role ARNs that many callers share: their edges are `approximate` |
 
+The source reads all the files each time the server starts, and with `poll_seconds` again at each
+interval. Every read counts all the entries again, also the one after a restart.
+
 (`s3-cloudtrail` is accepted as an alias for the `kind`.)
 
 ## 3. What you'll see in the console

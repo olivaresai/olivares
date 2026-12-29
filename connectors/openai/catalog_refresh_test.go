@@ -52,7 +52,7 @@ func TestL4B2PrefixNeighborAndUnknown(t *testing.T) {
 		t.Fatalf("gpt-5.6-sol = %+v ctx %d out %d ok %v", p, ctx, out, ok)
 	}
 	terra, _, _, _, ok := pricingFor("gpt-5.6-terra")
-	if !ok || terra.InputPerMTokUSD != 2.50 || terra.OutputPerMTokUSD != 15 {
+	if !ok || terra.InputPerMTokUSD != 2 || terra.OutputPerMTokUSD != 12 {
 		t.Fatalf("gpt-5.6-terra = %+v ok %v", terra, ok)
 	}
 	gpt55 := buildModel(modelprovider.ProviderOpenAI, "gpt-5.5", "GPT-5.5")

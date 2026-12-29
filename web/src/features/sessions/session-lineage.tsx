@@ -45,7 +45,6 @@ import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
 import { PathText } from '@/components/ui/path-text'
 import { Skeleton } from '@/components/ui/skeleton'
-import { StatusChip, type StatusTone } from '@/components/ui/status-chip'
 import { Tag } from '@/components/ui/tag'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
@@ -69,7 +68,6 @@ import { toolCallFromText } from './conversation-frames'
 import { callWords } from './conversation-work'
 import { addressOf, SESSION_PARAM } from './session-address'
 import {
-  AgentConversation,
   agentForest,
   agentName,
   agentPath,
@@ -77,12 +75,14 @@ import {
   type AgentForest,
 } from './session-agent-tree'
 import { identityOf } from './session-identity'
+import { folderNamesOf, useFolderWords } from './folder-names'
+import { namedByTheirPerson } from './overseen-name'
 import { PaneNote } from './pane-note'
 import {
   sessionDisplayState,
   type SessionStatus,
 } from './session-display-state'
-import { useStatusWord } from './session-status'
+import { SessionStatusChip, useStatusWord } from './session-status'
 import { SessionToolMark } from './session-tool-mark'
 import { StateWord } from './session-state-word'
 import {
@@ -108,23 +108,6 @@ const AGENT_STATUS: Record<ActivityAgentDTO['state'], SessionStatus> = {
   failed: 'failed',
   stopped: 'paused',
   scheduled: 'idle',
-}
-
-const AGENT_TONE: Record<ActivityAgentDTO['state'], StatusTone> = {
-  running: 'ok',
-  completed: 'neutral',
-  failed: 'bad',
-  stopped: 'neutral',
-  scheduled: 'neutral',
-}
-
-const SESSION_STATUS_TONE: Record<SessionStatus, StatusTone> = {
-  working: 'ok',
-  'needs-you': 'need',
-  done: 'neutral',
-  failed: 'bad',
-  paused: 'neutral',
-  idle: 'neutral',
 }
 
 /** Optional delegation fields emitted on run DTOs when one session delegates another. */
@@ -267,10 +250,12 @@ function collectCachedRuns(
 export function useLoadedRuns(
   explicitRuns?: readonly RunDTO[],
 ): readonly RunDTO[] {
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const boundary = useAuthBoundary()
   const queryClient = useContext(QueryClientContext)
   const allowed = can('sessions:run:read')
+  const viewer = principal?.user_id
+  const { words } = useFolderWords()
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       if (explicitRuns || !allowed || !queryClient) return () => {}
@@ -315,7 +300,11 @@ export function useLoadedRuns(
       return Array.from(seen.values())
     }
     if (!allowed || !queryClient || revision < 0) return []
-    return collectCachedRuns(queryClient, activeTenant, boundary.epoch)
+    return namedByTheirPerson(
+      collectCachedRuns(queryClient, activeTenant, boundary.epoch),
+      viewer,
+      folderNamesOf([], viewer, words),
+    )
   }, [
     explicitRuns,
     allowed,
@@ -323,6 +312,8 @@ export function useLoadedRuns(
     activeTenant,
     boundary.epoch,
     revision,
+    viewer,
+    words,
   ])
 }
 
@@ -331,6 +322,67 @@ interface DelegatedParentLink {
   title: string
   address?: string
   href?: string
+}
+
+/** The session a delegated one was asked by: its name where the list holds it, the end of its
+ * reference where it does not. */
+function delegatedParentLink(
+  run: RunDTO,
+  parentRef: string,
+  byId: ReadonlyMap<string, RunDTO>,
+): DelegatedParentLink {
+  const parentRun = byId.get(parentRef)
+  if (parentRun && parentRun.run_ref !== run.run_ref) {
+    const address = runAddress(parentRun)
+    return {
+      label: runLabel(parentRun),
+      title:
+        parentRun.name?.trim() || parentRun.title?.trim() || parentRun.run_ref,
+      address,
+      href: sessionHref(address),
+    }
+  }
+  const directRunRef =
+    (run as RunDTO & DelegatedRunFields).parent_run_ref?.trim() ||
+    (!parentRef.startsWith('osn_') ? parentRef : undefined)
+  const address = directRunRef ? `run:${directRunRef}` : undefined
+  return {
+    label: refTail(parentRef) || parentRef,
+    title: parentRef,
+    address,
+    href: address ? sessionHref(address) : undefined,
+  }
+}
+
+function runsById(runs: readonly RunDTO[]): Map<string, RunDTO> {
+  const byId = new Map<string, RunDTO>()
+  for (const candidate of runs) {
+    for (const id of runIdentitySet(candidate)) {
+      if (!byId.has(id)) byId.set(id, candidate)
+    }
+  }
+  return byId
+}
+
+/** The sessions above a delegated one, the first that asked first; none for a session a
+ * person started. */
+export function useDelegatedPath(run: RunDTO): DelegatedParentLink[] {
+  const loaded = useLoadedRuns()
+  return useMemo(() => {
+    const byId = runsById(loaded)
+    const path: DelegatedParentLink[] = []
+    const seen = runIdentitySet(run)
+    let at: RunDTO | undefined = run
+    while (at) {
+      const parentRef = delegatedParentOf(at)
+      if (!parentRef || seen.has(parentRef)) break
+      path.unshift(delegatedParentLink(at, parentRef, byId))
+      at = byId.get(parentRef)
+      seen.add(parentRef)
+      for (const id of runIdentitySet(at)) seen.add(id)
+    }
+    return path
+  }, [run, loaded])
 }
 
 interface DelegatedLineage {
@@ -351,46 +403,16 @@ function buildDelegatedLineage(
     for (const id of runIdentitySet(r)) selfIds.add(id)
   }
 
-  const byId = new Map<string, RunDTO>()
-  for (const candidate of loadedRuns) {
-    for (const id of runIdentitySet(candidate)) {
-      if (!byId.has(id)) byId.set(id, candidate)
-    }
-  }
-
+  const byId = runsById(loadedRuns)
   const sourceRun =
     run && delegatedParentOf(run)
       ? run
       : session.runs.find((r) => delegatedParentOf(r))
   const parentRef = delegatedParentOf(sourceRun)
-  let parent: DelegatedParentLink | null = null
-  if (parentRef && !selfIds.has(parentRef)) {
-    const parentRun = byId.get(parentRef)
-    if (parentRun && parentRun.run_ref !== sourceRun?.run_ref) {
-      const address = runAddress(parentRun)
-      parent = {
-        label: runLabel(parentRun),
-        title:
-          parentRun.name?.trim() ||
-          parentRun.title?.trim() ||
-          parentRun.run_ref,
-        address,
-        href: sessionHref(address),
-      }
-    } else {
-      const meta = sourceRun as (RunDTO & DelegatedRunFields) | undefined
-      const directRunRef =
-        meta?.parent_run_ref?.trim() ||
-        (!parentRef.startsWith('osn_') ? parentRef : undefined)
-      const address = directRunRef ? `run:${directRunRef}` : undefined
-      parent = {
-        label: refTail(parentRef) || parentRef,
-        title: parentRef,
-        address,
-        href: address ? sessionHref(address) : undefined,
-      }
-    }
-  }
+  const parent =
+    sourceRun && parentRef && !selfIds.has(parentRef)
+      ? delegatedParentLink(sourceRun, parentRef, byId)
+      : null
 
   const childrenForIds = (
     parentIds: ReadonlySet<string>,
@@ -586,15 +608,16 @@ function Fold({
   )
 }
 
-/** The look of a card in the tree, chosen or not. */
+/** The look of a card in the tree, chosen or not. Its line is a border, not the panel's: it
+ * strengthens under the pointer and when the card is chosen. */
 const CARD = cn(
-  'group/node relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border bg-surface px-2.5 py-2 text-caption outline-none',
-  'border-line shadow-[var(--shadow-card)] transition-[border-color,background-color] duration-150 ease-out motion-reduce:transition-none',
+  'group/node relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-tile border bg-surface px-2.5 py-2 text-caption outline-none',
+  'border-line transition-[border-color,background-color] duration-150 ease-out motion-reduce:transition-none',
   'hover:border-line-strong focus-ring',
 )
 
 /** Chosen, a card is told apart as a selected tab is: the neutral fill and the strong line. */
-const CHOSEN = 'border-line-strong bg-active shadow-none'
+const CHOSEN = 'border-line-strong bg-active'
 
 interface BranchItem {
   key: string
@@ -739,7 +762,7 @@ function AgentNode({
         className={cn(CARD, chosen && CHOSEN)}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <SessionToolMark driver={driver} status={AGENT_STATUS[agent.state]} />
+          <SessionToolMark driver={driver} size="base" />
           <span
             id={`${ids}-name`}
             title={name}
@@ -789,13 +812,9 @@ function AgentNode({
           <span className="sr-only">
             {[word(agent.state), ...facts].join(', ')}
           </span>
-          <StatusChip
-            aria-hidden
-            tone={AGENT_TONE[agent.state]}
-            ring={agent.state === 'running'}
-          >
+          <SessionStatusChip aria-hidden status={AGENT_STATUS[agent.state]}>
             {word(agent.state)}
-          </StatusChip>
+          </SessionStatusChip>
           {facts.map((fact) => (
             <Fragment key={fact}>
               {' '}
@@ -882,10 +901,7 @@ function DelegatedSessionNode({
       .filter(Boolean)
       .join(' · ') || null
   const branch = child.worktree_branch?.trim() || null
-  const statusLabel =
-    display.runState === 'pending'
-      ? t('agentops:state.pending')
-      : statusWord(display.status)
+  const statusLabel = statusWord(display.status, display.runState)
   const roleLabel = delegationText(t, 'delegated', {
     defaultValue: 'Delegated',
   })
@@ -929,7 +945,7 @@ function DelegatedSessionNode({
         className={CARD}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <SessionToolMark driver={driver} status={display.status} />
+          <SessionToolMark driver={driver} size="base" />
           <span
             id={`${ids}-name`}
             title={name}
@@ -975,13 +991,9 @@ function DelegatedSessionNode({
           <span className="sr-only">
             {[statusLabel, branch].filter(Boolean).join(', ')}
           </span>
-          <StatusChip
-            aria-hidden="true"
-            tone={SESSION_STATUS_TONE[display.status]}
-            ring={display.status === 'working'}
-          >
+          <SessionStatusChip aria-hidden="true" status={display.status}>
             {statusLabel}
-          </StatusChip>
+          </SessionStatusChip>
           {branch ? (
             <>
               {' '}
@@ -1242,7 +1254,7 @@ export function SessionLineage({
       {delegated.parent ? (
         <div
           data-testid="lineage-delegated-from"
-          className="flex min-w-0 items-center gap-1.5 rounded-card border border-line bg-surface px-2.5 py-1.5 text-caption text-text"
+          className="flex min-w-0 items-center gap-1.5 rounded-tile border border-line bg-surface px-2.5 py-1.5 text-caption text-text"
         >
           <CornerDownRight
             aria-hidden="true"
@@ -1322,7 +1334,7 @@ export function SessionLineage({
           className={cn(CARD, 'gap-2 px-3 py-2.5', rootChosen && CHOSEN)}
         >
           <span className="flex min-w-0 items-center gap-2.5">
-            <SessionStatusOnMark session={session} driver={driver} />
+            <SessionToolMark driver={driver} size="lg" />
             <span className="flex min-w-0 flex-1 flex-col">
               <span
                 id={`${ids}-root-name`}
@@ -1455,27 +1467,10 @@ export function SessionLineage({
   )
 }
 
-/** The session's tool mark with the session's own status on its corner, as every list
- * reads that status. */
-function SessionStatusOnMark({
-  session,
-  driver,
-}: {
-  session: UnifiedSession
-  driver: string | null
-}) {
-  return (
-    <SessionToolMark
-      driver={driver}
-      status={sessionDisplayState(session).status}
-      size="lg"
-    />
-  )
-}
-
 /**
- * The card of one agent, under the tree: what it was asked, the tools it called and what it
- * answered, with its figures, its context and its conversation one fold away.
+ * The card of one agent, under the tree: what it was asked, the tools it called, what it
+ * answered, its figures and what its context holds. Its conversation is its page, where the
+ * session's was (agent-page.tsx).
  */
 function AgentCard({
   run,
@@ -1524,14 +1519,10 @@ function AgentCard({
     <section
       data-testid="lineage-card"
       aria-labelledby={`${ids}-heading`}
-      className="flex min-w-0 flex-col rounded-card border border-line bg-surface shadow-[var(--shadow-card)]"
+      className="flex min-w-0 flex-col rounded-card bg-surface shadow-[var(--shadow-card)]"
     >
       <div className="flex min-w-0 items-start gap-2.5 border-b border-line px-3 py-2.5">
-        <SessionToolMark
-          driver={driver}
-          status={AGENT_STATUS[agent.state]}
-          size="base"
-        />
+        <SessionToolMark driver={driver} size="lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h4
             id={`${ids}-heading`}
@@ -1557,12 +1548,9 @@ function AgentCard({
 
       <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 px-3 py-2.5">
         <Fact label={t('context.facts.state')}>
-          <StatusChip
-            tone={AGENT_TONE[agent.state]}
-            ring={agent.state === 'running'}
-          >
+          <SessionStatusChip status={AGENT_STATUS[agent.state]}>
             {word(agent.state)}
-          </StatusChip>
+          </SessionStatusChip>
         </Fact>
         {time ? (
           <Fact label={t('lineage.duration')}>
@@ -1685,21 +1673,11 @@ function AgentCard({
         ) : null}
       </div>
 
-      {agent.context || readable ? (
-        <div className="flex min-w-0 flex-col border-t border-line">
-          {agent.context ? (
-            <Disclosure title={t('activity.context')} testId="lineage-context">
-              <ContextFacts run={run} context={agent.context} />
-            </Disclosure>
-          ) : null}
-          {readable ? (
-            <Disclosure
-              title={t('agentView.conversation')}
-              testId="lineage-conversation"
-            >
-              <AgentConversation run={run} agent={agent} />
-            </Disclosure>
-          ) : null}
+      {agent.context ? (
+        <div className="flex min-w-0 flex-col gap-1 border-t border-line px-3 py-2.5">
+          <CardPart title={t('activity.context')} testId="lineage-context">
+            <ContextFacts run={run} context={agent.context} />
+          </CardPart>
         </div>
       ) : null}
     </section>
@@ -1721,33 +1699,6 @@ function CardPart({
       <h5 className="text-metadata font-medium text-text-3">{title}</h5>
       {children}
     </div>
-  )
-}
-
-/** A fold of the agent's card, closed until it is asked for. */
-function Disclosure({
-  title,
-  testId,
-  children,
-}: {
-  title: string
-  testId: string
-  children: ReactNode
-}) {
-  return (
-    <details
-      data-testid={testId}
-      className="group/fold border-t border-line first:border-t-0"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-caption font-medium text-text outline-none hover:bg-hover focus-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden
-          className="size-3.5 text-text-3 transition-transform group-open/fold:rotate-90 motion-reduce:transition-none"
-        />
-        {title}
-      </summary>
-      <div className="min-w-0 px-3 pb-2.5">{children}</div>
-    </details>
   )
 }
 

@@ -172,8 +172,7 @@ test.describe('the navigation and the Overview header @nav3121', () => {
     }) => {
       await prefer(page, theme)
       await signIn(page)
-      // The bar paints the page's h1; its fallback place name is hidden while the h1 is there,
-      // so the bar is read through the h1, never through the slot's whole text.
+      // The bar paints the place's name; the page's h1 repeats it for assistive technology only.
       const bar = page.locator('[data-slot="topbar-title"]')
       const title = bar.getByRole('heading', { level: 1 })
       const greeting = page.locator('[data-slot="home-greeting"]')
@@ -192,6 +191,7 @@ test.describe('the navigation and the Overview header @nav3121', () => {
         await page.setViewportSize({ width, height })
         await page.goto('/now')
         await expect(title).toHaveText('Overview')
+        await expect(bar.locator('[data-place-name]')).toHaveText('Overview')
         await expect(bar).not.toContainText('Good ')
         await expect(greeting).toBeVisible()
         if ((await nav.getAttribute('data-folded')) === 'true')

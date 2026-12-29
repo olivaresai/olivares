@@ -19,6 +19,9 @@ agente↔identidad** que hace firme la atribución, un motor **ABAC** solo-deny,
 gate de aprobación **human-in-the-loop** y los **backends de autoría** de
 política/identidad. Esta es la raíz de toda acción *gobernada* del producto.
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Permisos en Olivares AI Business: qué puede hacer cada rol, cuántas personas lo tienen y las reglas que piden una aprobación.">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Permisos en Olivares AI Business: qué puede hacer cada rol, cuántas personas lo tienen y las reglas que piden una aprobación.">
+
 ## Qué es
 
 El módulo se sitúa en la capa de gestión y es la autoridad de **decisión** del

@@ -155,32 +155,18 @@ describe('RailGlyph', () => {
     },
   )
 
-  it('draws a solid dot for the working state, never a spinner', () => {
-    // A status is a solid dot plus a word (C2-DESIGN §3); the working glyph
-    // must not reintroduce a spinning decoration under another name.
-    render(<RailGlyph state="live" />)
-    const glyph = screen.getByRole('img', { name: 'Working' })
-    // Any variant counts: the old glyph spun as `motion-safe:animate-spin`.
-    expect(glyph.className).not.toMatch(/animate-/)
-    expect(glyph).toHaveClass('rounded-full')
-  })
-
-  it('draws the working state with the static ring, and no other state with one', () => {
-    const { unmount } = render(<RailGlyph state="live" />)
-    expect(screen.getByRole('img', { name: 'Working' })).toHaveAttribute(
-      'data-ring',
-      'static',
-    )
-    unmount()
-    for (const [state, word] of [
-      ['need', 'Needs you'],
-      ['ended', 'Done'],
-      ['idle', 'Idle'],
+  it('draws each state by its own shape, and the working one stands still', () => {
+    for (const [state, word, shape] of [
+      ['live', 'Working', 'ring'],
+      ['need', 'Needs you', 'hand'],
+      ['ended', 'Done', 'check'],
+      ['idle', 'Idle', 'pause'],
     ] as const) {
       const view = render(<RailGlyph state={state} />)
-      expect(screen.getByRole('img', { name: word })).not.toHaveAttribute(
-        'data-ring',
-      )
+      const glyph = screen.getByRole('img', { name: word })
+      expect(glyph).toHaveAttribute('data-shape', shape)
+      // Any variant counts: the old glyph spun as `motion-safe:animate-spin`.
+      expect(glyph.getAttribute('class')).not.toMatch(/animate-/)
       view.unmount()
     }
   })

@@ -39,6 +39,11 @@ func (m *Module) SearchKinds() []api.SearchKind {
 func (m *Module) searchRuns(ctx context.Context, mc api.ModuleContext, q string, limit int) ([]api.SearchResult, error) {
 	var out []api.SearchResult
 	var recs []model.Record
+	// The search lists only the runs the caller may list (GET /runs): their own,
+	// unless they read other people's runs. Asked before the view: for a person of a
+	// department the admission seam reads the store, which a store of one connection
+	// cannot do from inside it.
+	own, ownOnly := m.readableRuns(auth.WithAuthorizationRecording(ctx, nil), mc)
 	err := mc.Data.View(ctx, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
@@ -48,9 +53,7 @@ func (m *Module) searchRuns(ctx context.Context, mc api.ModuleContext, q string,
 			Limit: searchScanRuns,
 			Sort:  []model.Sort{{Column: model.ColCreatedAt, Desc: true}},
 		}
-		// The search lists only the runs the caller may list (GET /runs): their own,
-		// unless they read other people's runs.
-		if own, ownOnly := m.readableRuns(auth.WithAuthorizationRecording(ctx, nil), mc); ownOnly {
+		if ownOnly {
 			query.Filters = storeFilters(own)
 		}
 		recs, _, err = repo.List(ctx, query)

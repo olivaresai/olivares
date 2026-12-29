@@ -3,19 +3,16 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { Tile } from './tile'
 /**
- * THE STATE PAGE, as direction A2 draws it (a status page): a 48 px icon tile or a large
- * symbolic icon, a real title at 22/800, one sentence at 15 px, one action. One source
- * for every state that draws it: EmptyState, ErrorState, ForbiddenState, StateBlock, the
- * module-off page and the page that names the edition.
+ * THE STATE PAGE: a 56 px icon tile, a real title at 22/600, one sentence at 15 px, one
+ * action. One source for every state that draws it: EmptyState, ErrorState, ForbiddenState,
+ * StateBlock, the module-off page and the page that names the edition.
  */
 export const STATE_PAGE =
   'mx-auto flex w-full max-w-120 flex-col items-center justify-center gap-2 px-6 pt-26 pb-24 text-center'
-/** The large symbolic icon: 72 px with a 2.6 px stroke; its color is the state's. */
-export const STATE_ICON =
-  'mb-[18px] flex [&_svg]:size-18 [&_svg]:shrink-0 [&_svg]:stroke-[0.875]'
 export const STATE_TITLE =
-  'm-0 text-[1.375rem]/7 font-extrabold tracking-[-0.006em] text-balance text-text'
+  'm-0 font-display text-[1.375rem]/7 font-extrabold tracking-[-0.02em] text-balance text-text'
 export const STATE_SENTENCE =
   'm-0 max-w-[42ch] text-body-l text-pretty text-text-2'
 export const STATE_ACTIONS =
@@ -23,19 +20,18 @@ export const STATE_ACTIONS =
 
 /**
  * `panel` is the same page inside a side panel, a sheet, a card or a table body: 32 px
- * above and below, a 40 px face (the icon or the mark) and the title at the heading step.
+ * above and below, the 38 px tile and the title at the heading step.
  */
 export type StateSize = 'page' | 'panel'
 export const STATE_PANEL = {
   page: 'py-8',
-  icon: '[&_svg]:size-10',
-  title: 'text-heading',
+  title: 'text-heading tracking-[-0.015em]',
 } as const
 
 /**
- * The face of an empty page, of a failed read and of the page that names the edition: a
- * 48 px rounded tile (40 px in a panel) that holds the place's own icon. Quiet for what is
- * not wrong, red-tinted for a failure. Decoration: the title says it.
+ * The face of a state page: the tile that holds the place's own icon, or the lock of a page the
+ * person may not open. Quiet for what is not wrong, red-tinted for a failure. Decoration: the
+ * title says it.
  */
 export function StateTile({
   icon,
@@ -48,22 +44,17 @@ export function StateTile({
   size?: StateSize
   className?: string
 }) {
-  const panel = size === 'panel'
   return (
-    <span
+    <Tile
+      size={size === 'panel' ? 'card' : 'page'}
       data-slot={tone === 'bad' ? 'state-icon' : 'state-tile'}
-      aria-hidden="true"
       className={cn(
-        'mb-[18px] flex shrink-0 items-center justify-center',
-        panel
-          ? 'size-10 rounded-xl [&_svg]:size-5'
-          : 'size-12 rounded-[14px] [&_svg]:size-6',
-        '[&_svg]:shrink-0',
-        tone === 'bad' ? 'bg-bad-soft text-bad' : 'bg-active text-text-2',
+        'mb-[18px]',
+        tone === 'bad' && 'border-transparent bg-bad-soft text-bad',
         className,
       )}
     >
       {icon}
-    </span>
+    </Tile>
   )
 }

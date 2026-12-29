@@ -1,0 +1,55 @@
+---
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// The top of the home page: what the product is, where to start, and the two commands that install it.
+// A page without the `install` data shows the text alone. The 404 page adds the map, so a wrong address is not a
+// dead end.
+import { Code, LinkButton } from '@astrojs/starlight/components'
+import DocsMap from './DocsMap.astro'
+import { INSTALL_COMMANDS, OTHER_INSTALLS, sidebarLinks } from '../docs-map.mjs'
+
+const { entry, sidebar } = Astro.locals.starlightRoute
+const { hero, install, title: pageTitle } = entry.data
+const { title = pageTitle, tagline, actions = [] } = hero ?? {}
+const others = install ? OTHER_INSTALLS.map(sidebarLinks(sidebar)) : []
+---
+
+<div class:list={['olv-hero', { 'olv-hero-split': install }]}>
+	<div class="olv-hero-copy">
+		<h1 id="_top" data-page-title set:html={title} />
+		{tagline && <p class="olv-hero-tagline" set:html={tagline} />}
+		{
+			actions.length > 0 && (
+				<div class="olv-hero-actions">
+					{actions.map(({ link, text, variant }) => (
+						<LinkButton href={link} variant={variant}>
+							{text}
+						</LinkButton>
+					))}
+				</div>
+			)
+		}
+	</div>
+	{
+		install && (
+			<section class="olv-install" aria-labelledby="olv-install">
+				<header>
+					<h2 id="olv-install">{install.title}</h2>
+					<p>{install.description}</p>
+				</header>
+				<Code code={INSTALL_COMMANDS.join('\n')} lang="sh" frame="none" wrap hangingIndent={2} />
+				<p class="olv-install-note">{install.note}</p>
+				<ul>
+					{others.map(({ label, href }) => (
+						<li>
+							<a href={href}>{label}</a>
+						</li>
+					))}
+				</ul>
+			</section>
+		)
+	}
+</div>
+{entry.id === '404' && <DocsMap />}

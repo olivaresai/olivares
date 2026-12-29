@@ -237,6 +237,15 @@ func PolicyActions() []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
+// ModuleActions returns every action the mounted modules declare, sorted.
+func ModuleActions() []CedarAction {
+	names := map[CedarAction]struct{}{}
+	for _, declared := range loadModuleCatalog().actions {
+		maps.Copy(names, declared)
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
 // isModulePermKind reports whether kind is exactly "<namespace>:<resource>" with both
 // segments non-empty. It rejects "ns:" and ":res" (which an empty-segment substring test
 // misses) and any deeper nesting, so the registry can never carry a kind the authoring

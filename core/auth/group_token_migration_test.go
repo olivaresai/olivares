@@ -128,6 +128,11 @@ const groupDerivedTokenRoleVersion = 29
 // absent to run its upgrade path again. A version without an entry reapplies over its schema
 // as it is (it keeps a relation or column that is already there).
 var coreVersionUndo = map[int][]string{
+	39: {
+		"ALTER TABLE users DROP COLUMN address_unconfirmed",
+		"ALTER TABLE users DROP COLUMN sso_link_unconfirmed",
+		"ALTER TABLE api_tokens DROP COLUMN step_up_owed",
+	},
 	34: {
 		"ALTER TABLE secret_entries DROP COLUMN last_used_at",
 		"ALTER TABLE secret_entries DROP COLUMN last_used_kind",

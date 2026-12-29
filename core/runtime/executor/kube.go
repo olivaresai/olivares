@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -35,7 +37,7 @@ import (
 // one namespace this unit lives in.
 //
 // IDEMPOTENCY. plan GETs the Deployment: 404 => create; present but
-// image/replicas/command differ => update; equal => an EMPTY diff (a no-op).
+// image/replicas/command/resources differ => update; equal => an EMPTY diff (a no-op).
 // apply is Server-Side Apply (PATCH, fieldManager=olivares-deploy, force=true,
 // content-type application/apply-patch+yaml), which is idempotent by construction:
 // re-applying the same manifest converges to the same object with no error.
@@ -67,6 +69,9 @@ type KubeConfig struct {
 	// DefaultNamespace is used only when Desired.Target carries no namespace. Empty
 	// => a target without a namespace is refused (fail-closed, no implicit "default").
 	DefaultNamespace string
+	// AllowRoot leaves runAsNonRoot out of the Deployments created from now on, for images that run
+	// as root. One that exists follows at its next change.
+	AllowRoot bool
 	// Timeout bounds a single API call (default 30s).
 	Timeout time.Duration
 }
@@ -216,14 +221,24 @@ type kubePodTemplateSpec struct {
 }
 
 type kubePodSpec struct {
-	Containers []kubeContainer `json:"containers"`
+	SecurityContext *kubePodSecurity `json:"securityContext,omitempty"`
+	Containers      []kubeContainer  `json:"containers"`
+}
+
+type kubePodSecurity struct {
+	RunAsNonRoot bool `json:"runAsNonRoot"`
 }
 
 type kubeContainer struct {
-	Name    string       `json:"name"`
-	Image   string       `json:"image"`
-	Command []string     `json:"command,omitempty"`
-	Env     []kubeEnvVar `json:"env,omitempty"`
+	Name      string         `json:"name"`
+	Image     string         `json:"image"`
+	Command   []string       `json:"command,omitempty"`
+	Resources *kubeResources `json:"resources,omitempty"`
+	Env       []kubeEnvVar   `json:"env,omitempty"`
+}
+
+type kubeResources struct {
+	Requests map[string]string `json:"requests"`
 }
 
 // kubeEnvVar references a value by secretKeyRef ONLY — never a cleartext value.
@@ -247,6 +262,36 @@ func kubeDesiredReplicas(d Desired) int {
 		return kubeDefaultReplicas
 	}
 	return d.Replicas
+}
+
+// kubeRequests are the compute requests of d under the names that Kubernetes has for them: it
+// refuses "mem", which the deployment's own description uses, and a request without a quantity.
+func kubeRequests(d Desired) map[string]string {
+	requests := maps.Clone(d.Resources)
+	if mem := requests["mem"]; mem != "" && requests["memory"] == "" {
+		requests["memory"] = mem
+	}
+	maps.DeleteFunc(requests, func(name, quantity string) bool { return name == "mem" || quantity == "" })
+	return requests
+}
+
+var kubeQuantityScale = map[string]float64{"n": 1e-9, "u": 1e-6, "m": 1e-3, "": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "P": 1e15, "E": 1e18,
+	"Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40, "Pi": 1 << 50, "Ei": 1 << 60}
+
+// kubeQuantity reads a quantity such as "500m" or "1.5Gi".
+func kubeQuantity(s string) (float64, bool) {
+	number := strings.TrimRight(s, "numkMGTPEKi")
+	scale, known := kubeQuantityScale[s[len(number):]]
+	n, err := strconv.ParseFloat(number, 64)
+	return n * scale, known && err == nil
+}
+
+// kubeSameQuantity reports whether a and b are one quantity. Kubernetes writes it its own way:
+// it answers "500m" for "0.5" and "1Gi" for "1024Mi".
+func kubeSameQuantity(a, b string) bool {
+	x, okX := kubeQuantity(a)
+	y, okY := kubeQuantity(b)
+	return a == b || okX && okY && math.Abs(x-y) <= 1e-9*math.Max(math.Abs(x), math.Abs(y))
 }
 
 // kubeParseSecretRef splits a "<scheme>:<locator>" secret reference into the k8s
@@ -282,6 +327,33 @@ func kubeParseSecretRef(envName, secretRef string) (name, key string, ok bool) {
 	return name, key, true
 }
 
+// The labels that the policies in deploy/policy ask of every Deployment: whose it is and what it
+// runs. They are for people and policies and prove nothing, because anybody who may change the
+// Deployment may write them.
+const (
+	kubeTenantLabel   = dockerTenantLabel
+	kubeIdentityLabel = "olivares.ai/identity"
+)
+
+// kubeIdentity is the label value of what a Deployment runs, such as "agent.support".
+func kubeIdentity(d Desired) string {
+	return kubeLabelValue(d.SubjectKind + "." + kubeDeploymentName(d))
+}
+
+// kubeLabelValue turns s into a value that a label may have: up to 63 letters, digits, '-', '_'
+// and '.', with a letter or a digit at each end.
+func kubeLabelValue(s string) string {
+	const ends = "-_."
+	s = strings.Trim(strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune(ends, r):
+			return r
+		}
+		return '-'
+	}, s), ends)
+	return strings.TrimRight(s[:min(len(s), 63)], ends)
+}
+
 // buildManifest assembles the desired Deployment manifest. Env values are bound by
 // secretKeyRef references only; an env binding whose ref does not resolve to a
 // Secret name is skipped (it is never injected as cleartext — fail-safe, not
@@ -293,6 +365,15 @@ func (k *KubeBackend) buildManifest(d Desired, c kubeConn) kubeManifest {
 	}
 	if d.Tenant != "" {
 		labels[ownerMark] = d.Tenant
+	}
+	for label, value := range map[string]string{kubeTenantLabel: kubeLabelValue(d.Tenant), kubeIdentityLabel: kubeIdentity(d)} {
+		if value != "" {
+			labels[label] = value
+		}
+	}
+	pod := kubePodSpec{}
+	if !k.cfg.AllowRoot {
+		pod.SecurityContext = &kubePodSecurity{RunAsNonRoot: true}
 	}
 	var env []kubeEnvVar
 	for _, b := range d.EnvRefs {
@@ -311,6 +392,10 @@ func (k *KubeBackend) buildManifest(d Desired, c kubeConn) kubeManifest {
 	if cmd := strings.TrimSpace(d.Command); cmd != "" {
 		container.Command = strings.Fields(cmd)
 	}
+	if requests := kubeRequests(d); len(requests) > 0 {
+		container.Resources = &kubeResources{Requests: requests}
+	}
+	pod.Containers = []kubeContainer{container}
 	return kubeManifest{
 		APIVersion: "apps/v1",
 		Kind:       "Deployment",
@@ -320,9 +405,22 @@ func (k *KubeBackend) buildManifest(d Desired, c kubeConn) kubeManifest {
 			Selector: kubeLabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": c.name}},
 			Template: kubePodTemplateSpec{
 				Metadata: kubeMetadata{Labels: map[string]string{"app.kubernetes.io/name": c.name}},
-				Spec:     kubePodSpec{Containers: []kubeContainer{container}},
+				Spec:     pod,
 			},
 		},
+	}
+}
+
+// changes makes m a change of the Deployment that is there. It keeps the labels an operator gave
+// it, and one whose pods may run as root goes on so: its image may need it.
+func (m *kubeManifest) changes(live kubeLiveDeployment) {
+	for _, label := range []string{kubeTenantLabel, kubeIdentityLabel} {
+		if value := live.Metadata.Labels[label]; value != "" {
+			m.Metadata.Labels[label] = value
+		}
+	}
+	if sc := live.Spec.Template.Spec.SecurityContext; sc == nil || !sc.RunAsNonRoot {
+		m.Spec.Template.Spec.SecurityContext = nil
 	}
 }
 
@@ -350,9 +448,11 @@ type kubeLiveDeployment struct {
 		Replicas *int `json:"replicas"`
 		Template struct {
 			Spec struct {
-				Containers []struct {
-					Image   string   `json:"image"`
-					Command []string `json:"command"`
+				SecurityContext *kubePodSecurity `json:"securityContext"`
+				Containers      []struct {
+					Image     string        `json:"image"`
+					Command   []string      `json:"command"`
+					Resources kubeResources `json:"resources"`
 				} `json:"containers"`
 			} `json:"spec"`
 		} `json:"template"`
@@ -383,6 +483,21 @@ func (l kubeLiveDeployment) kubeLiveReplicas() int {
 	return *l.Spec.Replicas
 }
 
+// hasRequests reports whether the live Deployment asks for the compute that d declares. What d
+// does not declare may be set by somebody else, and is no difference.
+func (l kubeLiveDeployment) hasRequests(d Desired) bool {
+	var live map[string]string
+	if len(l.Spec.Template.Spec.Containers) != 0 {
+		live = l.Spec.Template.Spec.Containers[0].Resources.Requests
+	}
+	for name, want := range kubeRequests(d) {
+		if !kubeSameQuantity(live[name], want) {
+			return false
+		}
+	}
+	return true
+}
+
 // kubeStringSlicesEqual compares two command slices for equality.
 func kubeStringSlicesEqual(a, b []string) bool {
 	if len(a) != len(b) {
@@ -409,6 +524,9 @@ func kubeDriftDetail(d Desired, c kubeConn, live kubeLiveDeployment) string {
 	if !kubeStringSlicesEqual(live.kubeLiveCommand(), wantCmd) {
 		diffs = append(diffs, "command change")
 	}
+	if !live.hasRequests(d) {
+		diffs = append(diffs, "resources change")
+	}
 	if len(diffs) == 0 {
 		return "update deployment " + c.kubeRef()
 	}
@@ -424,7 +542,7 @@ func kubeWantCommand(d Desired) []string {
 }
 
 // kubeDiffers reports whether the live Deployment diverges from the desired spec on
-// the fields this backend owns (image, replicas, command).
+// the fields this backend owns (image, replicas, command, resource requests).
 func kubeDiffers(d Desired, live kubeLiveDeployment) bool {
 	if live.kubeLiveImage() != d.Image {
 		return true
@@ -435,7 +553,7 @@ func kubeDiffers(d Desired, live kubeLiveDeployment) bool {
 	if !kubeStringSlicesEqual(live.kubeLiveCommand(), kubeWantCommand(d)) {
 		return true
 	}
-	return false
+	return !live.hasRequests(d)
 }
 
 // --- API calls -------------------------------------------------------------------
@@ -489,7 +607,10 @@ func (k *KubeBackend) Plan(ctx context.Context, d Desired, cred Credential) (Pla
 		return Plan{}, err
 	}
 	manifest := k.buildManifest(d, c)
-	manifest.Metadata.UID = live.Metadata.UID
+	if found {
+		manifest.Metadata.UID = live.Metadata.UID
+		manifest.changes(live)
+	}
 	handle, err := kubeManifestHandle(manifest)
 	if err != nil {
 		return Plan{}, err

@@ -53,18 +53,14 @@
  * thing. Inside `no-preference` a reduced-motion visitor gets no transition at all — the hover
  * still changes colour, it just changes instantly, which is what the preference asks for. */
 @media (prefers-reduced-motion: no-preference) {
-/* Cards lift their hairline to the accent and raise the ink; no shadow, no scale — the console
- * does not bounce and neither does this. */
+/* A card takes the accent on its hairline and a deeper shadow; it does not move or grow. The
+ * resting and hover styles are in content.css. */
 .sl-link-card,
-.card {
+.card,
+.pagination-links a {
   transition:
     border-color 160ms var(--olv-ease-out, ease-out),
-    background-color 160ms var(--olv-ease-out, ease-out);
-}
-.sl-link-card:hover,
-.card:hover {
-  border-color: var(--sl-color-accent);
-  background-color: var(--sl-color-gray-6);
+    box-shadow 160ms var(--olv-ease-out, ease-out);
 }
 /* The card's arrow is the only thing that travels, and only 2px. */
 .sl-link-card .icon {
@@ -78,7 +74,9 @@
  * in them reads as a glitch rather than as feedback. */
 .sidebar-content a,
 starlight-toc a {
-  transition: color 120ms var(--olv-ease-out, ease-out);
+  transition:
+    color 120ms var(--olv-ease-out, ease-out),
+    background-color 120ms var(--olv-ease-out, ease-out);
 }
 
 }

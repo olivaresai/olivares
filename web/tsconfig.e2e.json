@@ -49,6 +49,12 @@
   /* Every `e2e*` directory (e2e, e2e-communications, e2e-intel, e2e-visual and any
    * suite added beside them) plus every Playwright config. JSON reports under
    * e2e-visual/__at__ and the `.mjs` build/probe scripts are not TypeScript and are
-   * not matched. */
-  "include": ["e2e*/**/*", "playwright*.config.ts", "src/types/*.d.ts"]
+   * not matched. `edition-summaries.d.ts` declares what vite.config.ts defines, for a
+   * console whose extensions reach the card that shows those summaries. */
+  "include": [
+    "e2e*/**/*",
+    "playwright*.config.ts",
+    "src/types/*.d.ts",
+    "src/edition-summaries.d.ts"
+  ]
 }

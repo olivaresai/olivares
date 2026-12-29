@@ -23,6 +23,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // TestFakeModelServerProcess is not a test: it is the fake `llama-server` / `vllm serve` the
@@ -438,10 +439,11 @@ func TestModelServerChildIsConfinedToItsDirectoriesAndTheModel(t *testing.T) {
 	addr := freeAddr(t)
 	var mu sync.Mutex
 	var rw, ro []string
+	var domain string
 	f := newModelServerFixture(t, map[string]string{"llama-cpp": addr})
 	f.mod.SetChildCommand(func(ctx context.Context, w, r []string, program string, args ...string) (*exec.Cmd, error) {
 		mu.Lock()
-		rw, ro = w, r
+		rw, ro, domain = w, r, confine.ExecDomain(ctx)
 		mu.Unlock()
 		return toolCommand(ctx, program, args...), nil
 	})
@@ -456,6 +458,10 @@ func TestModelServerChildIsConfinedToItsDirectoriesAndTheModel(t *testing.T) {
 	}
 	if !containsDir(ro, filepath.Dir(f.modelFile)) {
 		t.Fatalf("readable = %v, want the model's directory", ro)
+	}
+	// The engine's other generic programs, the MCP stdio servers among them, name none: they may not listen.
+	if domain != confine.ModelServerDomain {
+		t.Fatalf("SELinux domain = %q, want %q", domain, confine.ModelServerDomain)
 	}
 }
 

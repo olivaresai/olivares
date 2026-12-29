@@ -231,7 +231,7 @@ func exportSelection(t *testing.T, root string) (ships func(string) bool, export
 // list every code of every edition, so the exported tree finds exactly these many rows in them
 // that its own table does not hold. The development tree computes the number from the export's
 // selection and fails when it changes.
-const exportedWithheldRemedyRows = 29
+const exportedWithheldRemedyRows = 30
 
 // remedyRowsDeclaredIn reads the core/api files keep admits for the rows of errorRemedy: the
 // keys of its map literal and every errorRemedy["code"] = … assignment, each with its file.
@@ -294,12 +294,13 @@ func remedyRowsDeclaredIn(t *testing.T, root string, keep func(string) bool) map
 }
 
 // errorCarriers are the typed errors whose code a handler later writes into the
-// envelope: "<dir> <constructor>" with the code's argument index, or -1 for the last
-// positional field of a composite literal.
+// envelope: "<dir> <constructor>" with the code's argument index, or, for the positional
+// fields of a composite literal, its place counted from the end: -1 is the last field.
 var errorCarriers = map[string]int{
-	"modules/gitpublish refuse":    0,
-	"modules/skills refuse":        0,
-	"modules/sessions codedRunErr": -1,
+	"cmd/olivares/internal/agenttoolsapi callbackRefusal": -2,
+	"modules/gitpublish refuse":                           0,
+	"modules/skills refuse":                               0,
+	"modules/sessions codedRunErr":                        -1,
 }
 
 func errorCodeCensus(t *testing.T, root string) map[string]string {
@@ -504,9 +505,9 @@ func errorCodeCensusOf(t *testing.T, root string, keep func(string) bool) map[st
 					add(pf.dir, x.Args[at])
 				}
 			case *ast.CompositeLit:
-				if id, ok := x.Type.(*ast.Ident); ok && len(x.Elts) > 0 {
-					if at, ok := errorCarriers[pf.dir+" "+id.Name]; ok && at < 0 {
-						add(pf.dir, x.Elts[len(x.Elts)-1])
+				if id, ok := x.Type.(*ast.Ident); ok {
+					if at, ok := errorCarriers[pf.dir+" "+id.Name]; ok && at < 0 && len(x.Elts)+at >= 0 {
+						add(pf.dir, x.Elts[len(x.Elts)+at])
 					}
 				}
 			case *ast.KeyValueExpr:

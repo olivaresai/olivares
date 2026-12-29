@@ -4,10 +4,11 @@
 import { runStateWord } from '@/features/agentops/run-state-word'
 import type { RunState } from '@/lib/api/sessions/types'
 import {
+  isAsleepRun,
   isLiveRun,
   isWorkingRun,
-  isEngineStoppedRun,
   primaryRun,
+  restartEndedRun,
   runWantsAPerson,
   type UnifiedSession,
 } from './provenance'
@@ -21,11 +22,12 @@ export type StateTone = 'needs' | 'working' | 'idle' | 'failed'
  * THE STATES A PERSON READS, each with one glyph (`SessionStatusMark`) and one word.
  * Working: a process is at work. Needs you: it waits for a person. Done: the turn or the
  * run finished. Failed: the run failed, or the provider refused its last turn. Paused: a
- * provider limit stopped it until the reset. Idle: an observed session at rest.
+ * provider limit stopped it until the reset. Asleep: its process was let go to free memory,
+ * and the next message wakes it. Idle: an observed session at rest.
  * Every list that says a session's state (Sessions, Now, the palette) reads this one.
  */
 export type SessionStatus =
-  'working' | 'needs-you' | 'done' | 'failed' | 'paused' | 'idle'
+  'working' | 'needs-you' | 'done' | 'failed' | 'paused' | 'asleep' | 'idle'
 
 interface SessionDisplayState {
   runState?: RunState
@@ -72,7 +74,8 @@ export function sessionDisplayState(
             ? 'failed'
             : 'idle'
   // A run that answered its turn, stopped or ended is Done; only an observed session at
-  // rest, or one the engine said nothing of, is Idle. A limit is Paused, in grey.
+  // rest, or one the engine said nothing of, is Idle. A limit is Paused, in grey. A run that
+  // sleeps is Asleep whatever let its process go, an idle hour or a restart of the engine.
   const status: SessionStatus =
     tone === 'failed'
       ? 'failed'
@@ -80,13 +83,14 @@ export function sessionDisplayState(
         ? 'needs-you'
         : tone === 'working'
           ? 'working'
-          : word === 'paused' ||
-              (run?.state === 'stopped' &&
-                (isEngineStoppedRun(run) || run.last_turn?.state === 'cut'))
-            ? 'paused'
-            : run || live?.cc_state === 'ended'
-              ? 'done'
-              : 'idle'
+          : run && word !== 'paused' && isAsleepRun(run)
+            ? 'asleep'
+            : word === 'paused' ||
+                (run?.state === 'stopped' && restartEndedRun(run))
+              ? 'paused'
+              : run || live?.cc_state === 'ended'
+                ? 'done'
+                : 'idle'
   return {
     runState: run?.state,
     observedState: run ? undefined : live?.cc_state,

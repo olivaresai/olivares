@@ -4,7 +4,7 @@
 
 // Package enginetest is the PUBLIC seam for Postgres test isolation, so suites
 // outside the core module (the `modules` module's cross-backend tests) can
-// provision a private database per test.
+// provision a private database per test, and for the check of nested store calls.
 //
 // It re-exports core/internal/pgtest exactly the way core/engine re-exports the
 // store and provisioning implementation: it adds no behavior, only visibility.
@@ -17,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/internal/pgtest"
+	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
 )
 
 // Environment variables the Postgres-backed suites are gated on.
@@ -85,3 +86,9 @@ func IsolatedPostgresSplitOwner(tb testing.TB) DSNs {
 func convert(d pgtest.DSNs) DSNs {
 	return DSNs{Database: d.Database, App: d.App, Owner: d.Owner, Admin: d.Admin, Superuser: d.Superuser}
 }
+
+// FailNestedStoreCalls makes every SQLite store of this test binary panic as soon as a store call
+// opens inside another one of the same goroutine, and names both places: SQLite has one
+// connection, so the inner call would wait for itself. A package asks for it with
+// `func init() { enginetest.FailNestedStoreCalls() }` in one of its test files.
+func FailNestedStoreCalls() { sqlstore.FailNestedCalls() }

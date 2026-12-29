@@ -27,7 +27,7 @@ Non-interactive workloads, CI pipelines, telemetry collectors, and internal gove
 
 The engine applies four deny-closed rules on every token operation:
 
-1. **Role ceiling**: You cannot mint a token with a role higher than your own role in the target tenant.
+1. **Role ceiling**: You cannot mint a token with a role higher than your own role in the target tenant. The ceiling holds afterwards too: at each request the token acts with the role it was issued with or with the role you have at that moment, whichever is lower.
 2. **Workspace confinement**: A workspace-confined principal cannot mint a tenant-bound API token, because API tokens are tenant-wide in their bound tenant and do not carry workspace confinement.
 3. **Cross-tenant oracle prevention**: Attempting to rotate or revoke a token outside your authority returns `404 Not Found` rather than `403 Forbidden`, preventing callers from probing whether a token ID exists in another tenant.
 4. **Dedicated workload identity**: Issue one token per service or collector rather than sharing a single credential across agent pools; shared credentials collapse attribution and widen revocation blast radius.
@@ -129,6 +129,8 @@ Listing tokens (`GET /v1/tokens`) and querying audit logs (`GET /v1/audit`) are 
 | Lost API token secret | Engine stores only selector and hash; secrets are never recoverable | Issue a new token (`olivares tokens issue`), roll it out, and revoke the lost token ID |
 | `403 Forbidden` on `tokens issue` | Caller lacks `token:write`, requested role exceeds caller's role ceiling, or caller is workspace-confined | Request issuance from a tenant `admin`/`owner` with an unconfined membership at or above the target role |
 | `403 step_up_required` on `tokens issue` or `tokens rotate` | The token can administer and your session has not completed the administrative step-up | Complete the step-up in the console and create the token there, or request a lower role |
+| `403 Forbidden` on calls that a token used to make | The role of the person who issued the token was lowered, and the token acts with no more than that person's role | Issue a new token from an account that holds the role the workload needs, roll it out, and revoke the old one |
+| `401 Unauthorized` on calls that a token used to make | The person who issued the token has no role in the tenant any more, or changed between `viewer` and `member` (Olivares AI Business): neither of these two roles includes the other | Issue a new token from an account that holds the role the workload needs, roll it out, and revoke the old one |
 | `404 Not Found` on `tokens rotate` or `tokens revoke` | Token ID does not exist, or belongs to a tenant outside the caller's authority | Verify the token ID and active tenant context with `olivares tokens ls --include-revoked` |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Attempted to rotate an already-revoked token ID | Issue a new token with `olivares tokens issue` instead |
 | Usage error combining `--superadmin` with `--tenant` or `--role` | Superadmin tokens are cross-tenant and unbound | Omit `--tenant` and `--role` when using `--superadmin`, or omit `--superadmin` for a tenant-bound token |

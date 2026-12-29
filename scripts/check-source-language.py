@@ -17,6 +17,8 @@ separate change lowers.
 
 import argparse
 import ast
+import difflib
+import fnmatch
 import functools
 import hashlib
 import json
@@ -91,8 +93,8 @@ DATA_VALUE = re.compile(r"^\s*(?P<declaration>(?:export\s+)?(?:const|let|var)\s+
                         + r"\s*(?P<operator>:=|=)\s*(?P<value>" + LITERAL + r")\s*;?\s*$")
 
 
-def git(*args):
-    result = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True,
+def git(*args, stdin=None):
+    result = subprocess.run(["git", "--literal-pathspecs", *args], input=stdin, capture_output=True,
                             env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     if result.returncode:
         raise ValueError("cannot read repository inputs")
@@ -119,23 +121,30 @@ def data_block_lines(name, lines):
     return inside
 
 
-# export-closure: absent-by-design .github/ci/source-language-private.json — development-only recorded-fixture prefixes; withheld from the Community export
+# export-closure: absent-by-design .github/ci/source-language-private.json — development-only recorded-fixture prefixes, locale data paths and imported folder; withheld from the Community export
 PRIVATE_CONFIG = ".github/ci/source-language-private.json"
 
 
 @functools.lru_cache(maxsize=1)
-def _private_record_prefixes():
+def _private_config():
+    """What only the development tree has, each key optional: record_prefixes, folders of recorded vendor responses;
+    data_paths, globs of files that hold every locale; imported_subtree, the folder (with its slash) of a repository
+    imported with its history."""
     cfg = Path(PRIVATE_CONFIG)
-    if not cfg.is_file():
-        return ()
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    return tuple(data.get("record_prefixes", ()))
+    return json.loads(cfg.read_text(encoding="utf-8")) if cfg.is_file() else {}
+
+
+def in_imported_subtree(path):
+    subtree = _private_config().get("imported_subtree")
+    return bool(subtree) and path.startswith(subtree)
 
 
 def is_source(path):
     # Locale JSON and generated locale bundles are data; check authored source instead.
     path = os.path.relpath(path)
-    if re.search(r"(?:^|/)(?:i18n|locales)/(?:es|fr|de|it|ru|ja|zh|ko|uk|pt)(?:\.json|/.*\.json)$", path):
+    if re.search(r"(?:^|/)(?:(?:[\w-]+-)?i18n|locales)/(?:es|fr|de|it|ru|ja|zh|ko|uk|pt)(?:\.json|/.*\.json)$", path):
+        return False
+    if any(fnmatch.fnmatchcase(path, pattern) for pattern in _private_config().get("data_paths", ())):
         return False
     if path.startswith("core/internal/webui/dist/") or "testdata" in Path(path).parts:
         return False
@@ -144,7 +153,7 @@ def is_source(path):
     if path == "core/emailtemplate/templates.generated.json":
         return False
     # Recorded vendor responses are data captured byte for byte, not authored text.
-    if any(path.startswith(prefix) for prefix in _private_record_prefixes()) and any(
+    if any(path.startswith(prefix) for prefix in _private_config().get("record_prefixes", ())) and any(
         p.startswith("records") for p in Path(path).parts
     ):
         return False
@@ -180,7 +189,7 @@ def path_facts(path):
     name = source.name
     fixture = (name.startswith(("test-", "test_")) or name.endswith("_test.go")
                or ".test." in name or ".spec." in name
-               or bool({"i18n", "locales"}.intersection(source.parts))
+               or any(part in {"i18n", "locales"} or part.endswith("-i18n") for part in source.parts)
                or source.resolve() == Path(__file__).resolve())
     return source.suffix, name, source.parts, fixture
 
@@ -322,6 +331,50 @@ def added_lines_by_path(base, paths, batch_size=500):
 
 def added_lines(base, path):
     return _single_added_lines(base, path)
+
+
+def _import_blobs(base):
+    """{path: blob} of the imported subtree as its own history has it, when base..HEAD imports it; else {}.
+
+    An unchanged imported file then passes, and every line added on top of the import, or in a new file, is checked.
+    The import is the merge that brings the folder in: its tree holds the folder and no parent of it does. So neither
+    the merge commit a pull request is checked out at, nor a merge of main into an older branch, nor a later merge of
+    the same repository into the folder is taken for it."""
+    subtree = _private_config()["imported_subtree"]
+    folder = subtree.rstrip("/")
+    if git("ls-tree", "--name-only", base, "--", folder).strip():
+        return {}
+    merges = [row.split() for row in
+              git("rev-list", "--merges", "--parents", f"{base}..HEAD").decode("ascii").splitlines()]
+    commits = sorted({commit for row in merges for commit in row})
+    answers = git("cat-file", "--batch-check", stdin="".join(f"{c}:{folder}\n" for c in commits).encode())
+    holds = {c for c, answer in zip(commits, answers.splitlines(), strict=True) if b" tree " in answer}
+    imported = next((parents[1] for commit, *parents in merges
+                     if commit in holds and holds.isdisjoint(parents)), None)
+    if imported is None:
+        return {}
+    blobs = {}
+    for entry in git("ls-tree", "-rz", imported).split(b"\0"):
+        meta, _, name = entry.partition(b"\t")
+        fields = meta.decode("ascii").split()
+        if len(fields) == 3 and fields[1] == "blob":
+            blobs[subtree + os.fsdecode(name)] = fields[2]
+    return blobs
+
+
+def _git_blob_oid(payload, oid_len):
+    algo = hashlib.sha256 if oid_len == 64 else hashlib.sha1
+    return algo(f"blob {len(payload)}\0".encode("ascii") + payload).hexdigest()
+
+
+def _diff_added_lines(old_text, new_text):
+    old_lines = old_text.split("\n")
+    new_lines = new_text.split("\n")
+    added = set()
+    for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+        if tag in ("insert", "replace"):
+            added.update(range(j1 + 1, j2 + 1))
+    return added
 
 
 def public_docs(root):
@@ -699,14 +752,21 @@ def main():
                          "--no-renames", base, "--")
             paths = [os.fsdecode(p) for p in inputs.split(b"\0") if p]
         else:
-            paths = args.paths or [os.fsdecode(p) for p in git("ls-files", "-z").split(b"\0") if p]
+            # The whole-tree scans, --ratchet included, read this repository's own files. An imported subtree
+            # keeps its old text; --base, --compare and explicit paths check it.
+            paths = args.paths or [p for p in map(os.fsdecode, git("ls-files", "-z").split(b"\0"))
+                                   if p and not in_imported_subtree(p)]
             if not paths:
                 raise ValueError("no source inputs were selected")
         batched_added = None
         batched_binary = set()
+        import_blobs = {}
         if revision is not None:
             source_paths = [n for n in paths if args.public_docs is not None or is_source(n)]
-            batched_added, batched_binary = added_lines_by_path(base, source_paths)
+            if any(map(in_imported_subtree, source_paths)):
+                import_blobs = _import_blobs(base)
+            batched_added, batched_binary = added_lines_by_path(
+                base, [n for n in source_paths if n not in import_blobs])
         checked = failures = 0
         for name in paths:
             path = Path(name)
@@ -729,7 +789,14 @@ def main():
             if revision is not None:
                 if name in batched_binary:
                     raise ValueError("cannot check a binary source diff")
-                selected = batched_added.get(name, set())
+                if name in import_blobs:
+                    imported_oid = import_blobs[name]
+                    if not path.is_symlink() and _git_blob_oid(payload, len(imported_oid)) == imported_oid:
+                        continue
+                    old_text = git("cat-file", "blob", imported_oid).decode("utf-8")
+                    selected = _diff_added_lines(old_text, text)
+                else:
+                    selected = batched_added.get(name, set())
                 if not selected:
                     continue
             else:

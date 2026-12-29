@@ -1,5 +1,5 @@
 ---
-title: Scanned documents (OCR)
+title: スキャン文書（OCR）
 description: "ドキュメントモジュール用の任意のローカルエンジン Unlimited-OCR 2。スキャンした文書を自分のサーバーで読み取ります。"
 ---
 

@@ -164,6 +164,9 @@ administrators. Olivares AI Engineer adds the **Access map**, the findings in **
 of the connector in **Health**. Olivares AI Business adds budgets and cost reports in
 **Cost & FinOps**.
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Cost & FinOps in Olivares AI Business: the spend of the month, its trend, and what it went to.">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Cost & FinOps in Olivares AI Business: the spend of the month, its trend, and what it went to.">
+
 ## Limits
 
 - The hook sees the tool calls of Claude Code, not what a program does after Claude Code starts it.

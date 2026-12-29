@@ -61,6 +61,11 @@ func loadAgentGatewayConfig(_ *slog.Logger) (mcpgateway.Config, error) {
 // A2A push receiver) on its own socket, or nil when neither is configured. The MCP
 // tools/call HITL gate bridges to the SAME approval bridge the rest of Phase K
 // uses; the upstream forwarder uses a SEPARATE credential (no token passthrough).
+//
+// When cfg.SessionTools is enabled, this listener mounts both /session/mcp (strictly
+// issued session bearers) and /mcp/sessions (the first path on the agent gateway
+// listener that accepts accountable user and agent API bearer tokens, enforcing full
+// engine authorization and audit gates).
 func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error) {
 	var cfg mcpgateway.Config
 	if eng != nil && eng.gatewayConfig != nil {
@@ -91,6 +96,10 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 			checkOrchestration: func(ctx context.Context, p auth.Principal, tenant model.TenantID) error {
 				return scope.WithScope(ctx, p, tenant, false, func(store.Scope) error { return nil })
 			}})
+		// Mount /mcp/sessions on the agent gateway listener alongside /session/mcp when
+		// file configuration enables session tools; unlike /session/mcp, /mcp/sessions
+		// accepts accountable user and agent API bearer tokens under full engine authz.
+		mux.Handle(agentOrchestrationMCPPath, newAgentOrchestrationMCPHandler(eng))
 		mounted = true
 		log.Info("agent-gateway: private session MCP tools mounted", "path", "/session/mcp")
 	}

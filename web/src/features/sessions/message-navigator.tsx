@@ -41,13 +41,15 @@ export function MessageRail({ nav }: { nav: MessageNavigator }) {
     <nav
       aria-label={t('messages.rail')}
       data-testid="message-rail"
-      // No overflow: at most 24 marks fit, and a scrolling rail would also clip each
-      // mark's preview, which is wider than the rail.
+      // The marks share the height there is, 24 px each where they fit: in a short
+      // conversation (a phone, a pane of the cockpit) they stand closer, never over the
+      // header or the composer. No scroll: it would clip each mark's preview, which is
+      // wider than the rail.
       className="absolute inset-y-2 left-0 z-10 flex w-4 flex-col"
     >
-      <ul className="m-0 flex min-h-full list-none flex-col justify-center gap-1 p-0">
+      <ul className="m-0 flex h-full list-none flex-col justify-center p-0">
         {nav.marks.map((m) => (
-          <li key={m.id} className="relative">
+          <li key={m.id} className="relative flex min-h-0 basis-6 items-center">
             <button
               type="button"
               data-testid="message-mark"
@@ -61,7 +63,7 @@ export function MessageRail({ nav }: { nav: MessageNavigator }) {
               onMouseLeave={() => setShown(null)}
               onFocus={() => setShown(m.id)}
               onBlur={() => setShown(null)}
-              className="group flex h-5 w-4 items-center rounded-ctl ps-1 outline-none focus-ring"
+              className="group flex h-full max-h-5 w-4 items-center rounded-ctl ps-1 outline-none focus-ring"
             >
               <span
                 aria-hidden

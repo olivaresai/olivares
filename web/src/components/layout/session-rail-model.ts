@@ -23,6 +23,7 @@ import {
 import { addressOf, SESSION_PARAM } from '@/features/sessions/session-address'
 import type { LiveDTO } from '@/features/sessions/types'
 import { identityOf } from '@/features/sessions/session-identity'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { toolName } from '@/lib/api/sessions/engine-tools'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import type { FolderNames } from '@/features/sessions/folder'
@@ -77,6 +78,8 @@ export interface RailRow {
   /** The registered folder the session works in, when a run names one: the folders whose
    * names a caller reads are the ones its rows show. */
   workspaceRef?: string
+  /** The person marked it done: it is under Earlier whatever it is doing. */
+  markedDone?: true
   /** The sender of a handoff. */
   from?: string
   /** Whole minutes since the row last changed (a running session: since it started). */
@@ -107,6 +110,28 @@ export interface RailSources {
   /** The registered folders' names (`useFolderNames`): a row calls its folder by the name it
    * was registered under, never by the directory its owner's id names. */
   folderNames?: FolderNames
+}
+
+/** What the shell lists and counts: `sources` without the sessions another person launched,
+ * which whoever holds oversight is sent in the same read. A session is of whom its run is
+ * (`primaryRun`, the one its row and its card show), and it leaves whole, with what was
+ * observed of it. One that no person launched stays. */
+export function ownSources(
+  sources: RailSources,
+  userId: string | undefined,
+): RailSources {
+  if (!sources.runs?.some((run) => launchedByAnother(run, userId)))
+    return sources
+  const theirs = new Set<unknown>(
+    mergeSessions([...sources.live], [...sources.runs])
+      .filter((s) => launchedByAnother(primaryRun(s.runs), userId))
+      .flatMap((s) => [s.live, ...(s.echoes ?? []), ...s.runs]),
+  )
+  return {
+    ...sources,
+    live: sources.live.filter((l) => !theirs.has(l)),
+    runs: sources.runs.filter((r) => !theirs.has(r)),
+  }
 }
 
 interface RailDestinations {
@@ -244,7 +269,7 @@ export function activeSessions(sources: RailSources): number {
 
 /** The sessions open as the list shows them: alive, and not folded away (archived or
  * snoozed, which the list keeps under its own folds). The one total the list, the
- * Sessions badge and "N sessions open" print, so an archive and its Undo move all three. */
+ * sidebar's "N more" and "N sessions open" count by, so an archive and its Undo move all. */
 export function openSessions(sources: RailSources): number {
   return aliveSessions(sources, (s) => !isArchived(s) && !isSnoozed(s))
 }
@@ -292,7 +317,7 @@ export function railGroups(
     const row = sessionRow(s, now, shared, destinations, names)
     if (isArchived(s)) archived.push(row)
     else if (isSnoozed(s)) snoozed.push(row)
-    else if (isMarkedDone(s)) earlier.push(row)
+    else if (isMarkedDone(s)) earlier.push({ ...row, markedDone: true })
     // Before the cap: a row the caller drops must not take one of the eight places.
     else if (row.state === 'need') {
       if (destinations.keepNeeds?.(row, s) ?? true) needs.push(row)

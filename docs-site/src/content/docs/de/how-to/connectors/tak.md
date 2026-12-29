@@ -67,8 +67,8 @@ statt anonym abzufragen und eine nicht authentifizierte Posture zu melden.
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }
@@ -117,7 +117,8 @@ Verbindung zum Server auf, um Daten abzurufen.
 | `feed_ref` | string | `tak` | nein | Stabile Referenz für diesen CoT-Feed — die `source_ref`, auf die eine Sourcescope-Bindung (`source_type=data`) den Scope beschränkt |
 | `cot_udp_listen` | string | — | nein | UDP-Listen-Adresse für CoT (z. B. `127.0.0.1:6969`). Leer deaktiviert die UDP-Ingestion |
 | `cot_tcp_listen` | string | — | nein | TCP-Listen-Adresse für CoT open-squirt-close (z. B. `127.0.0.1:8087`). Leer deaktiviert die TCP-Ingestion |
-| `cot_multicast_group` | string | — | nein | Optionale Multicast-Gruppe, der der UDP-Listener beitritt (TAKs SA-Standard ist `239.2.3.1`) |
+| `cot_multicast_group` | string | — | nein | Optionale Multicast-Gruppe, der der UDP-Listener beitritt (TAKs SA-Standard ist `239.2.3.1`). Wer einer Gruppe beitritt, empfängt von ANDEREN HOSTS, daher ist `allow_public_bind` nötig |
+| `allow_public_bind` | bool | `false` | nein | **GEFÄHRLICH.** Erlaubt, die CoT-Listener an eine Adresse außerhalb von Loopback zu binden und einer Multicast-Gruppe beizutreten. CoT wird im KLARTEXT übertragen, und ein CoT-Ereignis ist eine Positionsmeldung mit einer Geräte-UID: Wer den Host erreicht, kann lesen, wo die Träger sind, und kann gefälschte Positionen in den gesteuerten Feed einspeisen. Lassen Sie es aus und die Listener auf Loopback, außer das Deployment braucht den Empfang aus dem LAN wirklich |
 | `cot_max_event_bytes` | int | `65536` | nein | Maximale Bytezahl eines CoT-Ereignisses |
 | `cot_max_detail_bytes` | int | `32768` | nein | Maximale Bytezahl des undurchsichtigen `<detail>`-Bereichs eines CoT-Ereignisses |
 | `cot_rate_limit_eps` | int | `500` | nein | Höchstens akzeptierte CoT-Ereignisse pro Sekunde über alle Listener; Überschuss wird verworfen und gezählt |

@@ -15,8 +15,8 @@ authentifizierte Session gewährt für sich allein keinen Zugriff auf die Enterp
 Diese Seite ist der **Konnektor- und PEP-Hook-Pfad**. Um die offizielle CLI zu
 installieren oder zu verifizieren, eine Probe-Quittung aufzuzeichnen und eine
 gesteuerte Session zu starten oder zu stoppen, verwenden Sie
-[Die Codex-CLI installieren](/how-to/install-codex-cli/). Der Betriebspfad ist
-[Eine Anbieter-Session betreiben](/how-to/operate-provider-sessions/)
+[Die Codex-CLI installieren](/de/how-to/install-codex-cli/). Der Betriebspfad ist
+[Eine Anbieter-Session betreiben](/de/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_CODEX_BIN` als explizite Auswahl; sonst die neueste verifizierte verwaltete
 Installation, danach `codex` im `PATH` der Engine, plus ein Anbieterprofil).
 
@@ -36,7 +36,7 @@ Installation, danach `codex` im `PATH` der Engine, plus ein Anbieterprofil).
   verwenden Sie ihn nicht gemeinsam mit Claude oder Grok, da jeder Agent ein anderes
   Antwortformat erwartet.
 
-1. Öffnen Sie **Administration** (`/console`) und wählen Sie **Connectors**.
+1. Öffnen Sie **Verwaltung** (`/console`) und wählen Sie **Anbindungen**.
 2. Fügen Sie eine Quelle vom Typ `codex` mit einem stabilen Namen, dem Tenant und einem
    Batch-Intervall hinzu. `300` Sekunden sind ein sinnvoller Ausgangspunkt für einen Pilotbetrieb;
    passen Sie die Häufigkeit an das API-Budget und das Aktualitätsziel an.
@@ -49,8 +49,8 @@ Sie können `codex` auch ohne Zugangsdaten für ein lokales Kataloginventar hinz
 Modus fragt weder Analytics, Compliance, Audit Logs noch Costs ab, und `Gather` gibt keine
 entfernten Beobachtungen aus.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Konfigurieren Sie, wer Zugang erhält und was verwaltet werden darf: Onboarding von Benutzern, Anbindung von SSO sowie Gestaltung von Arbeitsbereichen und Agent-Gruppen.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Konfigurieren Sie, wer Zugang erhält und was verwaltet werden darf: Onboarding von Benutzern, Anbindung von SSO sowie Gestaltung von Arbeitsbereichen und Agent-Gruppen.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Der Tab der Konnektoren: die Konnektoren von Claude Code, Codex und Grok Build, jeder mit Modus und Status, über der Liste der unterstützten Konnektoren.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Der Tab der Konnektoren: die Konnektoren von Claude Code, Codex und Grok Build, jeder mit Modus und Status, über der Liste der unterstützten Konnektoren.">
 
 ## Codex konfigurieren
 
@@ -202,8 +202,8 @@ Prozess und den Secrets Manager bereit; betten Sie sie nicht in `hooks.json` ein
 werden darf. Ohne erzwungenes Vertrauen kann Codex einen Hook auslassen, ohne ein Event oder eine
 Warnung zu erzeugen; eine stille Installation ist keine Enforcement-Evidenz.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Der Dialog zum Bearbeiten eines Konnektors: eine Änderung verlangt einen Passkey oder einen Sicherheitsschlüssel.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Der Dialog zum Bearbeiten eines Konnektors: eine Änderung verlangt einen Passkey oder einen Sicherheitsschlüssel.">
 
 ## CLI-Nutzung
 
@@ -237,7 +237,7 @@ Die Konsole ist der empfohlene Weg für Live-Änderungen.
 
 ### Konnektivitätstest und seine Grenzen
 
-Die reproduzierbare Messung auf dem Screenshot-Host am 30. August 2026 ergab folgendes Ergebnis:
+Der Befehl und sein Ergebnis, gemessen am 30. August 2026 auf einem Testserver:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -293,22 +293,22 @@ als vertrauenswürdig markiert ist.
 
 | Ort | Anzeige | Bedingung für die Anzeige |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Quelle, Modus, Häufigkeit, nicht geheime Konfiguration sowie Test/Save/Reload-Aktionen. | Die persistierte Quelle erscheint sofort, ihre Daten nicht. |
-| **Health > Connectors** (`/health`) | Connector-Status, Meldung, Trend und letzte Aktivität. | Nachdem das Roster neu geladen wurde. |
-| **Observability > Ingestion** (`/observability`) | Zähler für `olivares.codex`, Beobachtungstypen und erster/letzter Empfang. | Nachdem `Gather` Daten ausgegeben hat. Diese prozessweiten Zähler beginnen beim Start und werden bei einem Neustart zurückgesetzt. |
+| **Verwaltung > Anbindungen** (`/console`) | Quelle, Modus, Häufigkeit, nicht geheime Konfiguration sowie Test/Save/Reload-Aktionen. | Die persistierte Quelle erscheint sofort, ihre Daten nicht. |
+| **Zustand > Konnektoren** (`/health`) | Connector-Status, Meldung, Trend und letzte Aktivität. | Nachdem das Roster neu geladen wurde. |
+| **Beobachtbarkeit > Erfassungszustand** (`/observability`) | Zähler für `olivares.codex`, Beobachtungstypen und erster/letzter Empfang. | Nachdem `Gather` Daten ausgegeben hat. Diese prozessweiten Zähler beginnen beim Start und werden bei einem Neustart zurückgesetzt. |
 | **Budgets** (`/stored-budgets`) | Verbrauch gegenüber jedem gespeicherten Budgetlimit, berechnet aus der geschätzten Analytics-Nutzung und, wenn aktiviert, den täglich abgerechneten Kosten. | Gültige Zugangsdaten, `workspace_id` und autorisierte APIs; `costs` erfordert explizites Opt-in. |
-| **Security** (`/security`) | Adoptions-Findings, nicht verfügbare Enterprise-Oberflächen und opt-in strukturierte Analyse von Compliance-Daten. | Nach der Erfassung; 403/404-Antworten von Enterprise-Oberflächen werden zu Haltungsevidenz und nicht zu Erfolg. |
-| **Sessions** (`/sessions`) | Sessions und Timeline mit Aktion, Modell, Identität, Kosten und Haltung. | Stammt aus dem verwalteten Hook. Die Batch-Quelle allein erzeugt keine Live-Session. |
-| **Audit** (`/audit`) | Importierte Aktivitätsevidenz und im Ledger verankerte PEP-Entscheidungen. | Nachdem zuordenbare Logs oder Entscheidungen empfangen wurden. |
+| **Sicherheit** (`/security`) | Adoptions-Findings, nicht verfügbare Enterprise-Oberflächen und opt-in strukturierte Analyse von Compliance-Daten. | Nach der Erfassung; 403/404-Antworten von Enterprise-Oberflächen werden zu Haltungsevidenz und nicht zu Erfolg. |
+| **Sitzungen** (`/sessions`) | Sessions und Timeline mit Aktion, Modell, Identität, Kosten und Haltung. | Stammt aus dem verwalteten Hook. Die Batch-Quelle allein erzeugt keine Live-Session. |
+| **Audit-Hauptbuch** (`/audit`) | Importierte Aktivitätsevidenz und im Ledger verankerte PEP-Entscheidungen. | Nachdem zuordenbare Logs oder Entscheidungen empfangen wurden. |
 
 Behandeln Sie den Offline-Katalog nicht als Beweis dafür, dass das Modellpanel entferntes
 Inventar enthält. Der Connector stellt dem Runtime einen Katalog bereit, aber kein
-Modul-Consumer in diesem Baum veröffentlicht ihn auf dieser Ansicht.
+Modul zeigt ihn auf dieser Ansicht.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand, abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand, abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Zustand: wie viele Agenten in Ordnung, beeinträchtigt oder ausgefallen sind, und der Status jedes einzelnen.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Zustand: wie viele Agenten in Ordnung, beeinträchtigt oder ausgefallen sind, und der Status jedes einzelnen.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten.">
 
 ## Produktionseinsatz
 

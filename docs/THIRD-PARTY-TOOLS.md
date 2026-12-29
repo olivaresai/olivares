@@ -140,6 +140,71 @@ resolve, or resolves to a loopback, private or other reserved address, does not
 start, and the error names the host. A profile that declares hosts starts
 native sessions only: a container launch on it is refused by name.
 
+## Give sessions a GPU
+
+A confined session reaches no GPU or accelerator until a tenant administrator
+declares it on the provider profile, under a name of your choice. `olivares
+doctor` lists what the server has (`gpu-devices`):
+
+```sh
+olivares agent profile update <profile-ref> \
+  --device name=gpu0,node=/dev/nvidia0,node=/dev/nvidiactl,node=/dev/nvidia-uvm,cdi=nvidia.com/gpu=0
+olivares agent profile update <profile-ref> --device ""   # withdraw them
+```
+
+`node=` is a device node, for native sessions: the session may open exactly the
+listed ones, read, write and send them ioctl calls. `cdi=` is a Container Device
+Interface name, for container sessions, which the container runtime gets as
+`--device`. An allowance that serves both kinds of session has both. A session on
+a profile without the allowance is refused the device (EACCES).
+
+Only GPU and accelerator nodes can be declared: `/dev/nvidia*`, `/dev/dri/card*`
+and `/dev/dri/renderD*`, `/dev/kfd`, `/dev/accel/accel*` and `/dev/dxg`. A launch
+is refused, and says why, when a declared node is not on the server, when the
+allowance has nothing for that kind of session, or when the session runs on
+another host. REST uses `session_devices` on
+`PATCH /v1/m/sessions/provider-profiles/{ref}`. `olivares audit` records each
+change (`sessions.provider_profile.devices`), and each launch names the
+allowances and devices it gave.
+
+The Linux permissions of the node still apply: the account the engine runs as
+has to be in the group that owns it, often `render` or `video`. The installed
+systemd service has a `/dev` of its own without the GPU. `olivares doctor` says
+so and gives the lines to add; for one device they are:
+
+```ini
+# sudo systemctl edit olivares
+[Service]
+BindPaths=-/dev/nvidia0
+DeviceAllow=/dev/nvidia0 rw
+```
+
+## Update a tool with the installer that owns it
+
+`olivares tool update <tool>` asks the server which installer put the tool there and updates it
+with that installer. The owner is proven from the executable's real path:
+
+| Owner | Proof | What runs |
+|---|---|---|
+| Olivares AI | a release in the managed tools directory with a verified receipt | the verified installer; the new release goes beside the old one |
+| npm | a package in `<prefix>/lib/node_modules` that the prefix links | `npm install -g <package>@latest` for that prefix |
+| Homebrew | a keg or cask with its receipt, in a prefix with its own `brew` | `brew upgrade <name>` |
+| The vendor | the vendor's own installation directory in the server account's home | the tool's own update command |
+
+An update in place runs confined to that installer's directories. On a host that cannot confine it
+(no Landlock) it is refused when the server has two or more people, and runs with the rights of the
+server's account when it has one. It is refused while a session uses the tool, and a new session of
+that tool is refused until it ends. It succeeds only when the tool reports another version
+afterwards; otherwise the command shows the installer's output and the version still
+in use. Requests and results are in the audit log.
+
+The command does not update a tool whose owner cannot be proven, one the server's configuration
+pins (`OLIVARES_SESSION_RUNTIME_*_BIN`), one `brew pin` holds, or one the server's account cannot
+write. It says why and prints the command to run on the server. Until the owner is proven and the
+program's file is one no other account can rewrite, the server does not run it, not even for its
+version; a read-only server runs none. It never installs a second copy
+beside another installer's. To run Olivares AI's own copy instead, use `olivares tool install`.
+
 ## Use an installed MCP server in sessions
 
 Add the installed release as a local MCP server, pinned to its version:

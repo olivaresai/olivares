@@ -76,7 +76,6 @@ describe('the frames themselves', () => {
     expect(frame.className).toContain('min-h-0')
     const inner = frame.firstElementChild as HTMLElement
     expect(inner.className).toContain('py-4')
-    expect(inner.className).toContain('max-w-page')
   })
 
   it('home pads its top like every document page, so nothing sits under the header bar', () => {
@@ -176,7 +175,7 @@ describe('the document column of AI tools', () => {
     }
   })
 
-  it('leaves every other page at the page width, Providers included', () => {
+  it('leaves every other page at the width of the window, Providers included', () => {
     for (const path of ['/', '/providers', '/models', '/work']) {
       expect(columnFor(path)).toBe('page')
     }
@@ -184,7 +183,7 @@ describe('the document column of AI tools', () => {
     expect(columnFor('/agent-tools-archive')).toBe('page')
   })
 
-  it('sets the AI tools body to max-w-doc and every other body to max-w-page', () => {
+  it('sets the AI tools body to max-w-doc and gives every other body no limit', () => {
     const body = (pathname: string) => {
       const { container, unmount } = render(
         <RouteFrame pathname={pathname}>page</RouteFrame>,
@@ -198,17 +197,18 @@ describe('the document column of AI tools', () => {
     }
     const tools = body('/agent-tools')
     expect(tools).toMatch(/\bmax-w-doc\b/)
-    expect(tools).not.toMatch(/\bmax-w-page\b/)
     // The column stays centred and keeps its gutters, so a phone is not cut.
     expect(tools).toMatch(/\bmx-auto\b/)
     expect(tools).toMatch(/\bw-full\b/)
     expect(tools).toMatch(/\bpx-4\b/)
+    // Lists and figures take the whole sheet, inside the same gutters.
     const providers = body('/providers')
-    expect(providers).toMatch(/\bmax-w-page\b/)
-    expect(providers).not.toMatch(/\bmax-w-doc\b/)
+    expect(providers).not.toMatch(/(^|\s)max-w-/)
+    expect(providers).toMatch(/\bw-full\b/)
+    expect(providers).toMatch(/\bpx-4\b/)
   })
 
-  it('ConsolePage takes the column from its caller and defaults to the page width', () => {
+  it('ConsolePage takes the column from its caller and defaults to the whole width', () => {
     const body = (column?: 'page' | 'doc' | 'full') => {
       const { container, unmount } = render(
         <ConsolePage column={column}>content</ConsolePage>,
@@ -219,11 +219,10 @@ describe('the document column of AI tools', () => {
       unmount()
       return el.className
     }
-    expect(body()).toMatch(/\bmax-w-page\b/)
+    expect(body()).not.toMatch(/(^|\s)max-w-/)
     expect(body('doc')).toMatch(/\bmax-w-doc\b/)
     // A board of cards takes the width there is, with the gutters a document has.
-    expect(body('full')).toMatch(/(^| )max-w-none\b/)
-    expect(body('full')).not.toMatch(/\bmax-w-page\b/)
+    expect(body('full')).not.toMatch(/(^|\s)max-w-/)
     expect(body('full')).toMatch(/\bpx-4\b/)
   })
 
@@ -243,8 +242,8 @@ describe('the document column of AI tools', () => {
   })
 })
 
-// V13 (CONCEPT §3.1): content is 1240 px wide for lists and dashboards, 920 or 760 for
-// settings and forms, and full bleed for the thread. Settings is set in the 920 column, the
+// Lists and figures take the width of the window, settings and forms 920 or 760 px, a sentence
+// about 72 characters, and the thread is full bleed. Settings is set in the 920 column, the
 // guided first run (a form) in the 760 one; the session thread keeps the workbench.
 describe('the content widths of the concept', () => {
   const root = resolve(__dirname, '../../../tokens')
@@ -257,16 +256,16 @@ describe('the content widths of the concept', () => {
   const css = () =>
     readFileSync(resolve(__dirname, '../../styles/tokens.css'), 'utf8')
 
-  it('names 1240, 920 and 760 px in the token source and the stylesheet built from it', () => {
+  it('names 920 and 760 px in the token source and the stylesheet built from it, and no page width', () => {
     const tokens = layout()
-    expect(tokens['container-page']?.$value).toBe('77.5rem')
+    expect(tokens['container-page']).toBeUndefined()
     expect(tokens['container-doc']?.$value).toBe('57.5rem')
     expect(tokens['container-form']?.$value).toBe('47.5rem')
-    expect([77.5 * 16, 57.5 * 16, 47.5 * 16]).toEqual([1240, 920, 760])
+    expect([57.5 * 16, 47.5 * 16]).toEqual([920, 760])
     expect(readFileSync(resolve(root, 'build.mjs'), 'utf8')).toContain(
       "'container-form',",
     )
-    expect(css()).toContain('--container-page: 77.5rem;')
+    expect(css()).not.toContain('--container-page')
     expect(css()).toContain('--container-doc: 57.5rem;')
     expect(css()).toContain('--container-form: 47.5rem;')
   })
@@ -283,7 +282,41 @@ describe('the content widths of the concept', () => {
       '[data-slot="console-page-body"]',
     ) as HTMLElement
     expect(body.className).toMatch(/\bmax-w-form\b/)
-    expect(body.className).not.toMatch(/\bmax-w-page\b/)
+  })
+
+  it('stops a sentence of a page near 72 characters, and leaves a row, a box and a centered line whole', () => {
+    // jsdom applies no layer and no width, so what is held is which paragraphs the one rule
+    // of the stylesheet takes, asked of the browser's own selector matching.
+    const sheet = readFileSync(resolve(__dirname, '../../index.css'), 'utf8')
+    const rule =
+      /@media screen \{\s*(\[data-slot='console-page-body'\][^{]*?)\s*\{\s*max-width: 72ch;\s*\}/.exec(
+        sheet,
+      )
+    expect(rule).not.toBeNull()
+    const selector = rule![1]
+    const { container } = render(
+      <>
+        <RouteFrame pathname="/providers">
+          <p data-testid="takes" className="text-caption text-text-2">
+            sentence
+          </p>
+          <p className="flex items-center gap-2">row</p>
+          <p className="border-t border-line py-3">under a line</p>
+          <p className="rounded-md bg-muted px-3">box</p>
+          <p className="truncate font-mono">path</p>
+          <p className="py-6 text-center">nothing yet</p>
+          <div className="px-6 py-12 text-center">
+            <p className="text-body">centered by its block</p>
+          </div>
+        </RouteFrame>
+        <p>outside a page</p>
+      </>,
+    )
+    expect(
+      [...container.querySelectorAll('p')]
+        .filter((p) => p.matches(selector))
+        .map((p) => p.textContent),
+    ).toEqual(['sentence'])
   })
 
   it('keeps the thread full bleed: the session routes own the viewport', () => {

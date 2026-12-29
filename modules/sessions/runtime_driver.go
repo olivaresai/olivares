@@ -68,6 +68,9 @@ const providerDriverCodex = "codex"
 type BoundProvider struct {
 	Kind     string
 	Endpoint string
+	// OffServer is a person's own record that may not reach this server itself
+	// (ProviderReach): the session's proxy refuses it there.
+	OffServer bool
 }
 
 // DriverLaunch is the non-secret launch context a driver turns into argv. It
@@ -302,6 +305,38 @@ type DriverSession interface {
 type imageInputSession interface {
 	InputImages(ctx context.Context, text string, images []turnImage) (attempted bool, err error)
 }
+
+// LiveSettingsRequest describes a mid-session model and/or effort update applied directly
+// to a running protocol session without restarting its child process (Tier 1 hot switch).
+type LiveSettingsRequest struct {
+	Model  string
+	Effort string
+}
+
+// LiveSettingsCapabilities reports which settings a running protocol session can switch
+// in-place without restarting its child process.
+type LiveSettingsCapabilities struct {
+	Model  bool
+	Effort bool
+}
+
+// LiveSettingsSession is the optional half of a DriverSession that supports hot
+// mid-session model and/or effort switching.
+type LiveSettingsSession interface {
+	LiveSettingsCapabilities() LiveSettingsCapabilities
+	ApplyLiveSettings(ctx context.Context, req LiveSettingsRequest) error
+}
+
+// partialLiveSwitchErr reports that a combined model+effort live switch applied the
+// model on the provider wire, then failed on effort and could not roll the model back,
+// so the caller must persist and audit the applied model before returning cause.
+type partialLiveSwitchErr struct {
+	appliedModel string
+	cause        error
+}
+
+func (e *partialLiveSwitchErr) Error() string { return e.cause.Error() }
+func (e *partialLiveSwitchErr) Unwrap() error { return e.cause }
 
 // ProviderDriver is the extensible internal driver interface. Registering one is
 // what makes its profiles LAUNCHABLE on this node: readiness is per driver, never

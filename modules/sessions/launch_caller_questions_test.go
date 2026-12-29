@@ -36,6 +36,7 @@ const permTenantAdmin = auth.Permission("tenant:admin")
 var answeredYes = callerAsks{
 	runUnrestricted: func() bool { return true },
 	secretEnv:       func() bool { return true },
+	secretStepUp:    func() error { return nil },
 }
 
 // B4.10c: a launch or a resume asks the authorizer "is this caller a run
@@ -389,7 +390,7 @@ func TestResumeAsksTenantAdministrationOnlyForASessionWithSecrets(t *testing.T) 
 	vault := newFakeVault()
 	m, tenant, fr, az := callerQuestionsHarness(t, nil, WithProviderSecretVault(vault))
 	vault.values[tenant.String()+"|env/github"] = secretCanary
-	withSecrets := stoppedRun(t, m, tenant, CreateRunParams{PermissionMode: "default", SecretEnv: githubSecretEnv, MayUseSecretEnv: true})
+	withSecrets := stoppedRun(t, m, tenant, CreateRunParams{PermissionMode: "default", SecretEnv: githubSecretEnv, MayUseSecretEnv: true, asks: stepUpMet})
 	fr.initSID = "sess-plain"
 	plain := stoppedRun(t, m, tenant, CreateRunParams{PermissionMode: "default"})
 	before := launchCount(fr)
@@ -428,7 +429,7 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 					principal := mc.Principal
 					ref := ensureRuntimeTestProfileRef(t, m, tenant)
 					m.rt.ProfileAccess = fixtureToolAssignment{tenant: tenant, drivers: []string{"claude"}, profiles: []string{ref}, users: []model.ID{principal.UserID}}
-					p := CreateRunParams{PermissionMode: "default", MayRunUnrestricted: true, MayUseSecretEnv: true}
+					p := CreateRunParams{PermissionMode: "default", MayRunUnrestricted: true, MayUseSecretEnv: true, asks: stepUpMet}
 					body := map[string]any{"transport": "stream-json", "isolation": "native", "permission_mode": "default", "provider_profile_ref": ref}
 					var permission auth.Permission
 					switch kind {

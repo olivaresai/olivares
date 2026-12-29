@@ -10,7 +10,7 @@
 // element on every change, so a switch the operator sets is one the tokens can see.
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { applyAppearance, usePreferencesStore } from './preferences'
 
@@ -19,10 +19,14 @@ const root = () => document.documentElement
 afterEach(() => {
   usePreferencesStore.setState({
     density: 'comfortable',
+    densityChosen: false,
+    defaultDensity: 'comfortable',
     reduceMotion: false,
+    font: 'default',
     fontSize: 'default',
     moreContrast: false,
   })
+  delete root().dataset.defaultDensity
 })
 
 describe('the appearance switches reach the root element', () => {
@@ -33,6 +37,87 @@ describe('the appearance switches reach the root element', () => {
     expect(root().dataset.density).toBe('compact')
     usePreferencesStore.getState().setDensity('comfortable')
     expect(root().dataset.density).toBe('comfortable')
+  })
+
+  it("follows the server's own default density until the operator chooses one", () => {
+    const { setDefaultDensity, setDensity, resetDensity } =
+      usePreferencesStore.getState()
+    setDefaultDensity('compact')
+    expect(root().dataset.density).toBe('compact')
+    expect(usePreferencesStore.getState().densityChosen).toBe(false)
+    setDensity('comfortable')
+    expect(root().dataset.density).toBe('comfortable')
+    // The choice holds whatever the server's default becomes, and a reset drops it.
+    setDefaultDensity(undefined)
+    setDefaultDensity('compact')
+    expect(root().dataset.density).toBe('comfortable')
+    resetDensity()
+    expect(root().dataset.density).toBe('compact')
+    setDefaultDensity(undefined)
+    expect(root().dataset.density).toBe('comfortable')
+  })
+
+  it("starts from the default the document came with, and never saves it as the operator's", async () => {
+    root().dataset.defaultDensity = 'compact'
+    vi.resetModules()
+    try {
+      const { usePreferencesStore: fresh } = await import('./preferences')
+      expect(fresh.getState()).toMatchObject({
+        density: 'compact',
+        densityChosen: false,
+        defaultDensity: 'compact',
+      })
+    } finally {
+      delete root().dataset.defaultDensity
+      vi.resetModules()
+    }
+    usePreferencesStore.getState().setDefaultDensity('compact')
+    const saved = JSON.parse(
+      preferenceStorage.getItem('olivares.prefs') ?? '{}',
+    )
+    expect(saved.state).toMatchObject({ densityChosen: false })
+    expect(saved.state).not.toHaveProperty('defaultDensity')
+    // The same default again is no change, so the operator's row is not written.
+    const write = vi.spyOn(preferenceStorage, 'setItem')
+    usePreferencesStore.getState().setDefaultDensity('compact')
+    expect(write).not.toHaveBeenCalled()
+    write.mockRestore()
+  })
+
+  it('reads a density saved before the choice was marked', () => {
+    const merge = usePreferencesStore.persist.getOptions().merge!
+    // The default is the document's of now, not the one the store began with.
+    root().dataset.defaultDensity = 'compact'
+    const read = (blob: unknown) => {
+      const { density, densityChosen } = merge(
+        blob,
+        usePreferencesStore.getState(),
+      ) as ReturnType<typeof usePreferencesStore.getState>
+      return [density, densityChosen]
+    }
+    // Comfortable was everyone's, so it chose nothing; compact was a choice.
+    expect(read({ density: 'comfortable' })).toEqual(['compact', false])
+    expect(read({ density: 'compact' })).toEqual(['compact', true])
+    expect(read({})).toEqual(['compact', false])
+    expect(read(undefined)).toEqual(['compact', false])
+    // With the mark, the operator's own.
+    expect(read({ density: 'comfortable', densityChosen: true })).toEqual([
+      'comfortable',
+      true,
+    ])
+    expect(read({ density: 'huge', densityChosen: true })).toEqual([
+      'comfortable',
+      true,
+    ])
+    expect(read({ density: 'compact', densityChosen: 'yes' })).toEqual([
+      'compact',
+      false,
+    ])
+    delete root().dataset.defaultDensity
+    expect(read({ density: 'compact', densityChosen: false })).toEqual([
+      'comfortable',
+      false,
+    ])
   })
 
   it('marks reduced motion only while the operator asks for it', () => {
@@ -61,6 +146,32 @@ describe('the appearance switches reach the root element', () => {
     ) as ReturnType<typeof usePreferencesStore.getState>
     expect(merged.reduceMotion).toBe(false)
     expect(merged.density).toBe('compact')
+  })
+
+  it("writes the font the operator chose, the console's own by default", () => {
+    expect(usePreferencesStore.getState().font).toBe('default')
+    for (const font of ['system', 'mono', 'default'] as const) {
+      usePreferencesStore.getState().setFont(font)
+      expect(root().dataset.font).toBe(font)
+    }
+  })
+
+  it('keeps the font over a reload, and takes no font it does not know', async () => {
+    usePreferencesStore.getState().setFont('mono')
+    const saved = preferenceStorage.getItem('olivares.prefs')!
+    expect(JSON.parse(saved).state).toMatchObject({ font: 'mono' })
+    // A new page: the store and the document start from nothing and read the saved row.
+    usePreferencesStore.setState({ font: 'default' })
+    root().removeAttribute('data-font')
+    preferenceStorage.setItem('olivares.prefs', saved)
+    await usePreferencesStore.persist.rehydrate()
+    expect(root().dataset.font).toBe('mono')
+    // A row from before the setting, or a value no font names: the console's own.
+    const merge = usePreferencesStore.persist.getOptions().merge!
+    for (const blob of [{}, { font: 'comic' }, { font: 1 }])
+      expect(merge(blob, usePreferencesStore.getState())).toMatchObject({
+        font: 'default',
+      })
   })
 
   it('writes the font size the operator chose, the browser size by default', () => {

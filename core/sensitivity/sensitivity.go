@@ -58,7 +58,9 @@ func Classes() []string {
 //
 // v3 adds to openai-key the keys that OpenAI issues for a project, a service account and an
 // administrator, which v2 matched only after a label.
-const CatalogVersion = "s27-pii.v3"
+//
+// v4 adds the tokens of the engine itself, of GitLab, of Hugging Face and of npm.
+const CatalogVersion = "s27-pii.v4"
 
 // Hit is one classified rule family found in a text: the sensitivity
 // class, the named rule (explainability — the same stable rule ids the guardrail
@@ -230,6 +232,7 @@ func redactOnce(s string, counts map[string]int) string {
 		counts["url-userinfo"]++
 		return sub[1] + redactionMarker("url-userinfo") + "@"
 	})
+	out = redactBasicAuth(out, counts)
 	// key=value keeps submatch 1 (the key and separator) and drops the value —
 	// unless the value is ALREADY a marker a shape left behind, which would
 	// relabel a precisely-identified secret as a generic one and count it twice.
@@ -328,7 +331,7 @@ func severityForRule(rule string) sdkmodel.Severity {
 		}
 	}
 	switch rule {
-	case "key-value-secret", "url-userinfo", "credit-card":
+	case "key-value-secret", "url-userinfo", ruleBasicAuth, "credit-card":
 		return sdkmodel.SeverityHigh
 	default:
 		return sdkmodel.SeverityMedium

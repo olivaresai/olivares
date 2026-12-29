@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClientProvider } from '@tanstack/react-query'
+import i18n from 'i18next'
 import {
+  Component,
   Fragment,
   lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
   useState,
+  type ErrorInfo,
   type ReactNode,
 } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { Toaster } from '@/components/ui/toaster'
+import { toast, Toaster } from '@/components/ui/toaster'
 import { TenantMovedNotice } from '@/components/layout/tenant-moved-notice'
 import { apiFetch, configureApiClient } from '@/lib/api/client'
 import { createQueryClient } from '@/lib/api/query'
@@ -28,6 +31,12 @@ import {
   syncPrincipalAcrossTabs,
 } from '@/lib/auth/principal-sync'
 import { AuthBoundaryCustody } from '@/lib/api/sessions/auth-boundary'
+import {
+  createBoundaryErrorId,
+  isChunkLoadError,
+  rememberComponentStack,
+  reportBoundaryError,
+} from '@/lib/errors/report-boundary-error'
 import { useSyncModulesNotEnabled } from '@/stores/modules'
 import { useSessionStore } from '@/stores/session'
 import { useStepUpStore } from '@/stores/step-up'
@@ -35,19 +44,51 @@ import { useTenantStore } from '@/stores/tenant'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { ReloadNotice } from './reload-notice'
 
-const StepUpHost = lazy(() =>
-  import('@/components/layout/step-up-host').then((m) => ({
-    default: m.StepUpHost,
-  })),
-)
+const loadStepUpHost = () =>
+  lazy(() =>
+    import('@/components/layout/step-up-host').then((m) => ({
+      default: m.StepUpHost,
+    })),
+  )
+let StepUpHost = loadStepUpHost()
+
+/** The step-up dialog stands outside every route, so no route's boundary holds its failure: a
+ * chunk that could not be fetched took the whole console off the screen, with what the person
+ * had typed. Here the request ends unmet, as when the dialog is closed, and the page stays. */
+class StepUpBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    rememberComponentStack(error, info)
+    reportBoundaryError(createBoundaryErrorId(), error)
+    // React.lazy keeps a failed import: the next request fetches it again.
+    StepUpHost = loadStepUpHost()
+    const said = isChunkLoadError(error) ? 'network' : 'serverError'
+    toast.error(i18n.t(`errors:${said}.title`), {
+      description: i18n.t(`errors:${said}.description`),
+    })
+    // Without a request this boundary is not drawn either: the next one starts afresh.
+    useStepUpStore.getState().clear()
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
 
 function LazyStepUpHost() {
   const request = useStepUpStore((s) => s.request)
   if (!request || request.enrollment === 'connector-add') return null
   return (
-    <Suspense fallback={null}>
-      <StepUpHost />
-    </Suspense>
+    <StepUpBoundary>
+      <Suspense fallback={null}>
+        <StepUpHost />
+      </Suspense>
+    </StepUpBoundary>
   )
 }
 

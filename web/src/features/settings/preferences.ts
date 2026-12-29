@@ -43,6 +43,8 @@ export const START_PAGE_IDS = [
   'workspaceDashboard',
   'providers',
   'deploy',
+  // The Cockpit (Engineer): offered, as every other one, only where it opens.
+  'sessionsInWork',
 ] as const
 
 export type StartPageId = (typeof START_PAGE_IDS)[number]

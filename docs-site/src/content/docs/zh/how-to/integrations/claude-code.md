@@ -132,6 +132,9 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_inpu
 
 签名记录包含服务器的每一次答复，**会话** 向管理员显示已记录的会话。Olivares AI Engineer 增加 **访问映射**、**安全** 中的发现项，以及 **健康** 中的连接器状态。Olivares AI Business 在 **成本与 FinOps** 中增加预算和成本报告。
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Olivares AI Business 中的“成本与 FinOps”：本月支出、支出趋势以及支出去向。">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Olivares AI Business 中的“成本与 FinOps”：本月支出、支出趋势以及支出去向。">
+
 ## 限制
 
 - 钩子能看到 Claude Code 的工具调用，但看不到 Claude Code 启动某个程序之后该程序做了什么。要让智能体留在某个文件夹内，请在 Olivares AI 中启动会话。请参阅[每个工具的隔离取决于什么](/zh/reference/supported-tools/#隔离取决于连接方式)。

@@ -29,7 +29,7 @@ func (a *Authenticator) LauncherNow(ctx context.Context, tenant model.TenantID, 
 		var groups map[model.TenantID][]string
 		if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 			var err error
-			groups, _, err = membershipsOf(ctx, as, tenant, p.UserID, p.actAs)
+			_, groups, _, err = membershipsOf(ctx, as, tenant, p.UserID, p.actAs)
 			return err
 		}); err != nil {
 			return Principal{}, err

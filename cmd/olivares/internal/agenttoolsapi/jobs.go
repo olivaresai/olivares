@@ -210,33 +210,41 @@ func (m *Module) run(j *savedJob, p *Plan, mc api.ModuleContext) {
 			outcome.State = "interrupted"
 		}
 	}
-	outcome.UpdatedAt = time.Now().UTC()
-	auditCtx, done := context.WithTimeout(context.WithoutCancel(m.ctx), 5*time.Second)
-	defer done()
-	if ae := audit(auditCtx, mc, "install."+outcome.State, outcome.ID, map[string]any{"driver": outcome.Driver, "version": outcome.Version, "plan_digest": outcome.Digest}); ae != nil {
-		outcome.AuditError = "The installation outcome could not be appended to the audit ledger."
-	}
-	if se := m.save(&outcome); se != nil {
-		outcome.Error = "The final installation outcome could not be retained. Check inventory before retrying."
-	}
+	m.settle(j, outcome, mc, "install", map[string]any{"driver": outcome.Driver, "version": outcome.Version, "plan_digest": outcome.Digest})
 	m.mu.Lock()
-	j.Job = outcome.Job
-	m.active = false
-	for key := range m.statusReads {
-		if key.driver == p.Driver {
-			delete(m.statusReads, key)
-		}
-	}
-	for key := range m.providerEntries {
-		if strings.HasPrefix(key, p.Driver+"\x00") {
-			delete(m.providerEntries, key)
-		}
-	}
 	sessionsMod := m.sessions
 	m.mu.Unlock()
 	if outcome.State == "succeeded" && sessionsMod != nil {
 		prepCtx, prepDone := context.WithTimeout(context.WithoutCancel(m.ctx), 10*time.Second)
 		sessionsMod.PrepareAssignedToolProfiles(prepCtx, p.Driver)
 		prepDone()
+	}
+}
+
+// settle audits and journals a job's outcome, then publishes it, admits the next job and
+// forgets what was read from the tool's previous release.
+func (m *Module) settle(j *savedJob, outcome savedJob, mc api.ModuleContext, action string, meta map[string]any) {
+	outcome.UpdatedAt = time.Now().UTC()
+	auditCtx, done := context.WithTimeout(context.WithoutCancel(m.ctx), 5*time.Second)
+	defer done()
+	if ae := audit(auditCtx, mc, action+"."+outcome.State, outcome.ID, meta); ae != nil {
+		outcome.AuditError = "The installation outcome could not be appended to the audit ledger."
+	}
+	if se := m.save(&outcome); se != nil {
+		outcome.Error = "The final installation outcome could not be retained. Check inventory before retrying."
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j.Job = outcome.Job
+	m.active = false
+	for key := range m.statusReads {
+		if key.driver == outcome.Driver {
+			delete(m.statusReads, key)
+		}
+	}
+	for key := range m.providerEntries {
+		if strings.HasPrefix(key, outcome.Driver+"\x00") {
+			delete(m.providerEntries, key)
+		}
 	}
 }

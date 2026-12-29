@@ -347,9 +347,9 @@ func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 			t.Errorf("%s: account config_dir = %q, sees %v", tc.who, dir, tc.sees)
 		}
 	}
-	// An editor without profile administration still gets 403 on an ownerless profile's configuration.
-	if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+shared+"/configuration", elena, hdr); r.code != http.StatusForbidden {
-		t.Errorf("editor, nobody's login: configuration = %d %s, want 403", r.code, r.raw)
+	// Nobody gave the editor the ownerless profile, so it answers as one that does not exist.
+	if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+shared+"/configuration", elena, hdr); r.code != http.StatusNotFound {
+		t.Errorf("editor, nobody's login: configuration = %d %s, want 404", r.code, r.raw)
 	}
 	// Another person's own login returns 404 on /configuration for both a profile admin and a superadmin.
 	for who, token := range map[string]string{"profile admin": luis, "superadmin": root} {

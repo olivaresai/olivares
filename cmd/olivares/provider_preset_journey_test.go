@@ -39,6 +39,9 @@ func (r presetJourneyRunner) Launch(ctx context.Context, spec sessions.LaunchSpe
 	if spec.NetworkPolicy == nil || len(spec.NetworkPolicy.Providers) != 1 || spec.NetworkPolicy.Providers[0] != r.row.BaseURL || spec.NetworkPolicy.CredentialSHA256 == ([32]byte{}) {
 		return nil, fmt.Errorf("missing catalog network binding")
 	}
+	if !spec.NetworkPolicy.ProviderOffServer {
+		return nil, fmt.Errorf("a provider that a person added for themselves may reach this server itself")
+	}
 	found := false
 	for i, env := range spec.Env {
 		if env.Name == "ANTHROPIC_BASE_URL" {
@@ -52,7 +55,9 @@ func (r presetJourneyRunner) Launch(ctx context.Context, spec sessions.LaunchSpe
 	if !found {
 		return nil, fmt.Errorf("missing catalog launch endpoint")
 	}
+	// The stand-in for the provider runs on this server, where the rule checked above lets no such provider be.
 	spec.NetworkPolicy.Providers = []string{r.endpoint}
+	spec.NetworkPolicy.ProviderOffServer = false
 	return r.Runner.Launch(ctx, spec)
 }
 

@@ -102,7 +102,7 @@ olivares doctor
 ```
 
 2. Verifica que el límite seccomp y de red de sesión esté activo:
-   - Cada sesión nativa y terminal de carpeta se ejecuta detrás de un proxy por sesión que bloquea loopback del host (`127.0.0.0/8`, `::1`), rangos link-local (`169.254.0.0/16`, `fe80::/10`), endpoints de metadatos en la nube (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`), direcciones de interfaces del servidor y puentes de contenedores adjuntos.
+   - Cada sesión nativa y terminal de carpeta se ejecuta detrás de un proxy por sesión que bloquea loopback del host (`127.0.0.0/8`, `::1`), rangos link-local (`169.254.0.0/16`, `fe80::/10`), endpoints de metadatos en la nube (`169.254.169.254`, `fd00:ec2::254`, `fd00:ec2::23`, `fd20:ce::254`, `fd00:c1::a9fe:a9fe`, `fd00:a9fe:a9fe::1`, `fd00:42::42`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`), direcciones de interfaces del servidor y puentes de contenedores adjuntos.
    - El filtro seccomp de sesión bloquea la creación de `socket` `AF_UNIX`, `setns`, `unshare`, `clone`/`clone3` de namespaces, `ptrace`, `process_vm_readv`/`process_vm_writev`, `pidfd_getfd` e `io_uring`.
 
 ### SELinux (RHEL, Fedora, Rocky, AlmaLinux, openSUSE Leap)

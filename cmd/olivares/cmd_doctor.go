@@ -106,12 +106,16 @@ type doctorReport struct {
 	Build        doctorBuild   `json:"build"`
 	Paths        doctorPaths   `json:"paths"`
 	Checks       []doctorCheck `json:"checks"`
+	// AutomaticUpdates is whether this server takes releases by itself, as the health summary says it.
+	// Absent for a client host, which runs no server.
+	AutomaticUpdates *api.AutomaticUpdates `json:"automatic_updates,omitempty"`
 }
 
 type doctorDeps struct {
 	confinement func() confine.State
 	stat        func(string) (fs.FileInfo, error)
 	readFile    func(string) ([]byte, error)
+	readDir     func(string) ([]fs.DirEntry, error)
 	lookPath    func(string) (string, error)
 	run         func(context.Context, string, ...string) (int, error)
 	runOutput   func(context.Context, string, ...string) (int, []byte, error)
@@ -119,8 +123,11 @@ type doctorDeps struct {
 	getenv      func(string) string
 	euid        func() int
 	lookupUID   func(string) (int, error)
-	homeDir     func() (string, error)
-	goos        string
+	// accountOf is the account of a user number, whose podman doctor asks when it runs as root on a packaged
+	// server. nil means doctor asks as the user that runs it.
+	accountOf func(uid int) (*user.User, error)
+	homeDir   func() (string, error)
+	goos      string
 	// userBusUnhideable says why a confined child cannot be kept away from the engine
 	// user's user manager on this host; nil means it can (or there is none). A nil seam
 	// means doctor does not ask.
@@ -134,6 +141,8 @@ type doctorDeps struct {
 	// rootAlone says why an account other than root could change what runs at a path, or nil
 	// when none can: an AppArmor profile is offered only for such a path.
 	rootAlone func(string) error
+	// selinuxLabel is the SELinux label of the file a path leads to. nil means doctor does not ask.
+	selinuxLabel func(string) (string, error)
 	// processViewUnavailable says why a confined child cannot get a private view of
 	// processes on this host; nil means it can. A nil seam means doctor does not ask.
 	processViewUnavailable func() error
@@ -166,6 +175,12 @@ type doctorDeps struct {
 	// namedHomes lists the stored provider profiles whose homes someone named by path
 	// (doctorNamedProfileHomes). nil means doctor does not ask.
 	namedHomes func(context.Context, string) doctorCheck
+	// hostDevices lists the GPU and accelerator devices of this host (doctorGPUDevices). nil
+	// means doctor does not ask.
+	hostDevices func() sessions.HostDevices
+	// automaticUpdates says whether the installation of a binary takes releases by itself. nil means
+	// doctor does not ask.
+	automaticUpdates func(binary string) api.AutomaticUpdates
 }
 
 // doctorCommands is the CLOSED SET of external programs `doctor` may run by NAME, and it exists
@@ -207,11 +222,14 @@ func defaultDoctorDeps() doctorDeps {
 		sharedHomes:            doctorSharedHomesInFolders,
 		overlapHomes:           doctorHomesOverPeoplesHomes,
 		namedHomes:             doctorNamedProfileHomes,
+		hostDevices:            sessions.DetectHostDevices,
+		automaticUpdates:       automaticUpdates,
 		confinement:            confine.Probe,
 		userBusUnhideable:      confine.UserBusUnhideable,
 		executable:             os.Executable,
 		truncateUnprotected:    confine.TruncateProtectionUnavailable,
 		rootAlone:              rootAlonePath,
+		selinuxLabel:           selinuxFileLabel,
 		processViewUnavailable: confine.ProcessViewUnavailable,
 		tempDirNoExec:          confine.DirNoExec,
 		containerImage: func(ctx context.Context, rt sessions.ContainerRuntime) (sessions.RunnerImageState, error) {
@@ -221,7 +239,7 @@ func defaultDoctorDeps() doctorDeps {
 			return rt.CheckImage(ctx)
 		},
 
-		stat: os.Stat, readFile: os.ReadFile, lookPath: exec.LookPath,
+		stat: os.Stat, readFile: os.ReadFile, readDir: os.ReadDir, lookPath: exec.LookPath,
 		run: func(ctx context.Context, name string, args ...string) (int, error) {
 			if err := doctorExecutable(name); err != nil {
 				return -1, err
@@ -270,8 +288,9 @@ func defaultDoctorDeps() doctorDeps {
 			}
 			return strconv.Atoi(u.Uid)
 		},
-		homeDir: os.UserHomeDir,
-		goos:    runtime.GOOS,
+		accountOf: func(uid int) (*user.User, error) { return user.LookupId(strconv.Itoa(uid)) },
+		homeDir:   os.UserHomeDir,
+		goos:      runtime.GOOS,
 	}
 }
 
@@ -370,7 +389,9 @@ func newDoctorCmd() *cobra.Command {
 		Long: "doctor checks the installed binary and verification anchors, local paths and modes,\n" +
 			"service account and init state, TLS live/ready probes, store status, what the\n" +
 			"server's last check of its database file found, license, and\n" +
-			"optional audit/update checks. It also reports first-hour readiness: whether an\n" +
+			"optional audit/update checks. It says whether this server takes Olivares AI\n" +
+			"releases by itself, read from local files and timers, and never as a fault.\n" +
+			"It also reports first-hour readiness: whether an\n" +
 			"official coding agent is on PATH, whether the hook PEP env is set, and the next\n" +
 			"first-hour step. Those first-hour checks are optional and never fail a healthy\n" +
 			"install. Values from the env file and hook PEP URLs are never read into output.\n\n" +
@@ -431,7 +452,7 @@ func newDoctorCmd() *cobra.Command {
 	f.BoolVar(&o.checkUpdates, "check-updates", false, "also run the signed channel check (network; may record fresh CRL observations)")
 	f.BoolVar(&o.airgapCheck, "airgap", false, "verify air-gap zero-egress posture (fail-closed mode, allowlist syntax, offline repos)")
 	f.StringVar(&o.engine, "engine", "sqlite", "store engine, as serve is given it: sqlite or postgres")
-	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store the data directory records")
+	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store of the service, else the one the data directory records")
 	_ = cmd.RegisterFlagCompletionFunc("engine", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"sqlite", "postgres"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -492,6 +513,10 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		}
 	}
 	add := func(c doctorCheck) { report.Checks = append(report.Checks, c) }
+	if deps.automaticUpdates != nil {
+		answer := deps.automaticUpdates(o.binary)
+		report.AutomaticUpdates = &answer
+	}
 
 	add(doctorBuildCheck(licKey, otaKey))
 	add(doctorFileCheck(deps, "binary", o.binary, true, []fs.FileMode{0o755, 0o750, 0o700}))
@@ -510,6 +535,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 			Remediation: "run the other checks as root: " + doctorAsRootCommand(*raw, o, deps)})
 		add(doctorServiceUnitCheck(deps, o, unitModes))
 		add(doctorInitCheck(ctx, deps, o))
+		if report.AutomaticUpdates != nil {
+			add(doctorAutomaticUpdatesCheck(*report.AutomaticUpdates))
+		}
 		return report, doctorVerdict(&report), nil
 	}
 	dataModes := []fs.FileMode{0o700}
@@ -547,7 +575,11 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(store)
 	if deps.storeKey != nil {
 		keyCtx, cancel := context.WithTimeout(ctx, o.timeout)
-		add(deps.storeKey(keyCtx, o.dataDir, o.engine, o.dsn, deps.getenv))
+		engine := o.engine
+		if !o.engineExplicit && o.dsn == "" {
+			engine = "" // the flag's default names no store
+		}
+		add(deps.storeKey(keyCtx, o.dataDir, engine, o.dsn, deps.getenv))
 		cancel()
 	}
 	if deps.sealerKeys != nil {
@@ -593,7 +625,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	for _, check := range doctorToolVersionOverrides(deps.getenv) {
 		add(check)
 	}
-	for _, check := range doctorToolCompatibility(ctx, o.dataDir, deps.getenv) {
+	for _, check := range doctorToolCompatibility(ctx, o.dataDir, deps.getenv, deps.lookPath) {
 		add(check)
 	}
 	add(doctorBackgroundJobsCheck(ctx, deps, o, ca))
@@ -607,6 +639,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorPasswordlessCheck(ctx, deps, o))
 	add(doctorDecoysCheck(ctx, o))
 	add(doctorChannelCheck(ctx, deps, o))
+	if report.AutomaticUpdates != nil {
+		add(doctorAutomaticUpdatesCheck(*report.AutomaticUpdates))
+	}
 	if o.airgapCheck || airgap.EnabledFrom(deps.getenv) {
 		add(doctorAirgapCheck(deps, o))
 	}
@@ -620,12 +655,17 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorInferenceRouting(deps))
 	add(doctorSessionLaunchGate(deps))
 	add(doctorSessionConfinement(deps, o.dataDir))
-	add(doctorSELinuxConfinement(deps, o.dataDir))
+	engineDomain := doctorSELinuxConfinement(deps, o.dataDir)
+	add(engineDomain)
+	add(doctorDocumentsConfinement(deps, engineDomain))
 	add(doctorSELinuxPolicy(ctx, deps))
 	add(doctorSELinuxNamedHomes(ctx, deps, o.dataDir))
 	add(doctorToolHomeCheck(deps, o.dataDir))
 	add(doctorSessionCeilings(deps, o.dataDir))
-	add(doctorContainerRuntime(ctx, deps))
+	add(doctorContainerRuntimeForInstall(ctx, deps, o, accountUID))
+	if deps.hostDevices != nil {
+		add(doctorGPUDevices(ctx, deps, o, deps.hostDevices()))
+	}
 	add(doctorFirstHourNextStep(deps, agentHour, pepHour))
 
 	// The required set depends on HOW this installation was made, and the relaxation
@@ -1100,13 +1140,27 @@ func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 // runtime runs native sessions as always. Finding the runtime is a lookup and the image
 // is one query of the runtime's image store; nothing is started.
 func doctorContainerRuntime(ctx context.Context, deps doctorDeps) doctorCheck {
+	return doctorContainerRuntimeForInstall(ctx, deps, doctorOptions{}, -1)
+}
+
+func doctorContainerRuntimeForInstall(ctx context.Context, deps doctorDeps, o doctorOptions, accountUID int) doctorCheck {
 	c := doctorCheck{Name: "container-runtime", Status: "pass", Required: false}
 	if deps.getenv == nil || deps.lookPath == nil {
 		c.Status, c.Detail = "unknown", "the container runtime on this host was not checked"
 		c.Remediation = "run olivares doctor on the engine host to check it"
 		return c
 	}
-	rt, err := sessions.DetectContainerRuntime(deps.getenv, deps.lookPath)
+	// Root asks for the service's account, with the service's settings: its sessions are the ones that use them.
+	getenv := deps.getenv
+	account := doctorContainerAccount(deps, o, accountUID)
+	if account != nil && deps.readFile != nil {
+		if raw, err := deps.readFile(o.config); err == nil {
+			if set, err := parseServerEnv(bytes.NewReader(raw)); err == nil {
+				getenv = func(name string) string { return cmp.Or(deps.getenv(name), set[name]) }
+			}
+		}
+	}
+	rt, err := sessions.DetectContainerRuntime(getenv, deps.lookPath)
 	switch {
 	case errors.Is(err, sessions.ErrNoContainerRuntime):
 		c.Detail = "no podman or docker is installed; isolation=container is not available and sessions run natively"
@@ -1116,24 +1170,36 @@ func doctorContainerRuntime(ctx context.Context, deps doctorDeps) doctorCheck {
 		c.Status, c.Detail = "warn", err.Error()
 		c.Remediation = "fix the setting, or unset it to let the engine find podman, then docker"
 	default:
+		if o.dataDir != "" {
+			rt.ClientDir = filepath.Join(o.dataDir, "podman-client")
+		}
 		c.Detail = filepath.Base(rt.Path) + " at " + rt.Path + ", image " + rt.Image
+		// Podman keeps images by account and Docker by host: only podman is asked as another account.
+		who, asUser := "the user running doctor", ""
+		if account != nil && strings.HasPrefix(filepath.Base(rt.Path), "podman") {
+			rt.As = account
+			who, asUser = "the service's account "+account.Username, "cd / && sudo -u "+account.Username+" "
+		}
 		image := sessions.RunnerImageUnknown
 		var askErr error
 		if deps.containerImage != nil {
 			image, askErr = deps.containerImage(ctx, rt)
 		}
-		// Image stores belong to a user: this asks as the user running doctor, which is
-		// the engine's only when doctor runs as that user.
+		// Image stores belong to a user: without an account to ask for, this asks as the user running
+		// doctor, which is the engine's only when doctor runs as that user.
 		switch {
 		case askErr != nil:
 			c.Status = "warn"
 			c.Detail += "; could not tell whether " + rt.Image + " is on this host: " + askErr.Error()
 			c.Remediation = "run `" + filepath.Base(rt.Path) + " images` as the user the engine runs as, to see why"
+			if asUser != "" {
+				c.Remediation = "run `" + asUser + filepath.Base(rt.Path) + " images` to see why"
+			}
 		case image == sessions.RunnerImagePresent:
-			c.Detail += "; " + rt.Image + " is on this host for the user running doctor (looked up, not started: the first container session shows whether the daemon works)"
+			c.Detail += "; " + rt.Image + " is on this host for " + who + " (looked up, not started: the first container session shows whether the daemon works)"
 		case image == sessions.RunnerImageMissing:
 			c.Status = "warn"
-			c.Detail += "; " + rt.Image + " is not on this host for the user running doctor, so a session started by that user is refused until it is built"
+			c.Detail += "; " + rt.Image + " is not on this host for " + who + ", so a session started by that user is refused until it is built"
 			if rt.Image == sessions.DefaultContainerImage {
 				// The packages install the recipe; a binary or source install does not,
 				// so name the command that works where doctor is running.
@@ -1141,7 +1207,10 @@ func doctorContainerRuntime(ctx context.Context, deps doctorDeps) doctorCheck {
 				if deps.stat != nil {
 					const installed = "/usr/share/olivares/session-image"
 					if _, err := deps.stat(installed + "/Containerfile"); err == nil {
-						c.Remediation = filepath.Base(rt.Path) + " build -f " + installed + "/Containerfile -t " + rt.Image + " " + installed + " (as the user the engine runs as)"
+						c.Remediation = asUser + filepath.Base(rt.Path) + " build -f " + installed + "/Containerfile -t " + rt.Image + " " + installed
+						if asUser == "" {
+							c.Remediation += " (as the user the engine runs as)"
+						}
 					}
 				}
 			} else {
@@ -1153,8 +1222,181 @@ func doctorContainerRuntime(ctx context.Context, deps doctorDeps) doctorCheck {
 		if rt.SELinux {
 			c.Detail += "; SELinux enforces, so mounts are labeled"
 		}
+		doctorCheckPackagedPodmanService(&c, rt, deps, o, accountUID)
 	}
 	return c
+}
+
+// doctorContainerAccount is the account whose podman the container sessions of a packaged server use, when this doctor
+// is root and may ask for it; otherwise nil.
+func doctorContainerAccount(deps doctorDeps, o doctorOptions, accountUID int) *user.User {
+	if o.mode != "system" || accountUID <= 0 || deps.accountOf == nil || deps.euid == nil || deps.euid() != 0 {
+		return nil
+	}
+	account, err := deps.accountOf(accountUID)
+	if err != nil {
+		return nil
+	}
+	return account
+}
+
+// doctorCheckPackagedPodmanService checks whether rootless Podman under a systemd system unit
+// with NoNewPrivileges=true has the account's podman.socket active. Doctor itself runs without
+// NoNewPrivileges, so CheckImage can find the image even when the service cannot start a container.
+func doctorCheckPackagedPodmanService(c *doctorCheck, rt sessions.ContainerRuntime, deps doctorDeps, o doctorOptions, accountUID int) {
+	if !strings.HasPrefix(filepath.Base(rt.Path), "podman") || o.mode != "system" || o.init != "systemd" || o.unit == "" || accountUID <= 0 {
+		return
+	}
+	if deps.readFile == nil || deps.stat == nil {
+		return
+	}
+	if deps.getenv("CONTAINER_HOST") != "" || deps.getenv("CONTAINER_CONNECTION") != "" {
+		return
+	}
+	unitRaw, err := deps.readFile(o.unit)
+	if err != nil {
+		return
+	}
+	combinedUnit := doctorCombinedSystemdUnitText(string(unitRaw), o.unit, deps)
+	if !doctorUnitSetsNoNewPrivileges(combinedUnit) || doctorTextSetsContainerEndpoint(combinedUnit) {
+		return
+	}
+	if o.config != "" {
+		if cfgRaw, cerr := deps.readFile(o.config); cerr == nil && doctorTextSetsContainerEndpoint(string(cfgRaw)) {
+			return
+		}
+	}
+	account := "olivares"
+	if named := doctorUnitServiceUser(combinedUnit); named != "" {
+		account = named
+	}
+	sock := fmt.Sprintf("/run/user/%d/podman/podman.sock", accountUID)
+	info, serr := deps.stat(sock)
+	switch {
+	case serr == nil && info != nil && info.Mode()&os.ModeSocket != 0:
+		c.Detail += "; account podman.socket is active at " + sock
+	case errors.Is(serr, fs.ErrPermission):
+		c.Detail += "; could not inspect " + sock + " without root"
+	default:
+		c.Status = "warn"
+		c.Detail += "; service unit sets NoNewPrivileges=true and " + sock + " is not active, so rootless podman cannot start container sessions until the account's podman service is turned on"
+		cmd := "sudo systemctl --user -M " + account + "@ enable --now podman.socket"
+		if c.Remediation == "" {
+			c.Remediation = cmd
+		} else if !strings.Contains(c.Remediation, "podman.socket") {
+			c.Remediation = cmd + "; then " + c.Remediation
+		}
+	}
+}
+
+func doctorCombinedSystemdUnitText(baseUnit, unitPath string, deps doctorDeps) string {
+	if deps.readDir == nil || deps.readFile == nil {
+		return baseUnit
+	}
+	baseName := filepath.Base(unitPath)
+	// Low to high precedence: a file in /etc overrides one of the same name in /run or /usr/lib,
+	// and systemd applies the winning *.conf files sorted by file name across the directories.
+	var dirs []string
+	for _, d := range []string{
+		filepath.Join("/usr/lib/systemd/system", baseName+".d"),
+		filepath.Join("/run/systemd/system", baseName+".d"),
+		filepath.Join("/etc/systemd/system", baseName+".d"),
+		unitPath + ".d",
+	} {
+		if !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	byName := make(map[string]string)
+	for _, dir := range dirs {
+		entries, err := deps.readDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".conf") {
+				byName[entry.Name()] = filepath.Join(dir, entry.Name())
+			}
+		}
+	}
+	names := make([]string, 0, len(byName))
+	for name := range byName {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var out strings.Builder
+	out.WriteString(baseUnit)
+	for _, name := range names {
+		if raw, rerr := deps.readFile(byName[name]); rerr == nil {
+			out.WriteByte('\n')
+			out.Write(raw)
+		}
+	}
+	return out.String()
+}
+
+func doctorUnitSetsNoNewPrivileges(unit string) bool {
+	inService := false
+	set := false
+	for _, raw := range strings.Split(unit, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inService = strings.EqualFold(line, "[Service]")
+			continue
+		}
+		if !inService {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "NoNewPrivileges") {
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "true", "yes", "1", "on":
+				set = true
+			case "false", "no", "0", "off":
+				set = false
+			}
+		}
+	}
+	return set
+}
+
+func doctorUnitServiceUser(unit string) string {
+	inService := false
+	user := ""
+	for _, raw := range strings.Split(unit, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inService = strings.EqualFold(line, "[Service]")
+			continue
+		}
+		if inService {
+			if k, v, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(k), "User") {
+				user = strings.TrimSpace(v)
+			}
+		}
+	}
+	return user
+}
+
+func doctorTextSetsContainerEndpoint(text string) bool {
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		for _, key := range []string{"CONTAINER_HOST=", "CONTAINER_CONNECTION="} {
+			if strings.Contains(line, key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func doctorUsage(message string) error {
@@ -2086,10 +2328,13 @@ func doctorSharedDataDirectory(ctx context.Context, deps doctorDeps, o doctorOpt
 	}
 	c := doctorCheck{Name: "shared-data-directory", Status: "warn", Required: false, Detail: status.Components[i].Reason,
 		Remediation: "keep one data directory for all servers of the database, and copy into it what the others hold: " + dataDirectoryGuide}
-	switch lock := filepath.Join(o.dataDir, "tool-tmp.lock"); status.Components[i].Status {
-	case statusNotConfigured:
-	case statusOutage:
+	lock := filepath.Join(o.dataDir, "tool-tmp.lock")
+	switch row := status.Components[i]; {
+	case row.Status == statusNotConfigured:
+	case row.Status == statusOutage:
 		c.Remediation = "make sure that the storage of the data directory answers and that " + lock + " belongs to the user the server runs as"
+	case strings.Contains(row.Reason, "storage of the data directory does not answer"):
+		c.Remediation = "check the mount and network of " + o.dataDir + " (for NFS, the server and its lock service); once the storage answers, if no other server runs, delete " + lock
 	default:
 		c.Remediation = "make sure the server that led before is off; if the storage still keeps its lock, delete " + lock
 	}
@@ -2398,6 +2643,28 @@ func doctorChannelCheck(ctx context.Context, deps doctorDeps, o doctorOptions) d
 		if c.Status == "pass" {
 			c.Detail = fmt.Sprintf("current=%s available=%s status=%s", result.Current, result.Available, result.Status)
 		}
+	}
+	return c
+}
+
+// doctorAutomaticUpdatesCheck shows whether this server takes releases by itself. A no is the administrator's
+// choice, so it is neither a fault nor a warning, and nothing here is required: the exit code stays as it was.
+func doctorAutomaticUpdatesCheck(a api.AutomaticUpdates) doctorCheck {
+	c := doctorCheck{Name: "automatic-updates", Detail: a.Answer + ": " + a.Reason}
+	switch a.Answer {
+	case api.AutomaticUpdatesYes:
+		c.Status = "pass"
+	case api.AutomaticUpdatesNo:
+		c.Status = "not_applicable"
+	default:
+		c.Status = "unknown"
+		c.Remediation = "rerun as sudo olivares doctor, which may read more of this host; if the answer stays the same, repair what it could not read"
+	}
+	if a.NextRun != "" {
+		c.Detail += " Next run: " + a.NextRun + "."
+	}
+	if a.Command != "" {
+		c.Detail += " To change it: " + a.Command
 	}
 	return c
 }

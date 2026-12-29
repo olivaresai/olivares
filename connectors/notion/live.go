@@ -45,10 +45,14 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if baseURL == "" {
 		baseURL = "https://api.notion.com/v1"
 	}
+	validatedURL, err := content.ValidateBaseURL(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("notion: invalid base_url: %w", err)
+	}
 	token := strings.TrimSpace(cfg.Get("credential_ref"))
 	return &liveClient{
 		http:    content.NewLiveHTTPClient(0),
-		baseURL: strings.TrimRight(baseURL, "/"),
+		baseURL: validatedURL,
 		token:   token,
 	}, nil
 }
@@ -501,8 +505,9 @@ func blockPlainText(block notionAPIBlock) string {
 // │ workspace level through /users, which does not map to a per-document        │
 // │ group ACL.                                                                  │
 // │                                                                             │
-// │ We return a single placeholder entry "workspace:shared". Retrieval policy   │
-// │ will fall back to the knowledge base's default ACL for any Notion document. │
+// │ We return a single placeholder entry "workspace:shared". The knowledge      │
+// │ module reads it as "the source does not say": the knowledge base's default  │
+// │ ACL applies, then the source's public setting, else nobody reads the page.  │
 // │                                                                             │
 // │ ExternalLabels is empty because Notion has no native sensitivity-label API. │
 // │ Classification is empty for the same reason.                                │

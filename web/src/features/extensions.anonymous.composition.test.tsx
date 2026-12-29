@@ -31,6 +31,7 @@ vi.mock('./extensions', async () => {
     'Acceder con ejemplo',
   )
   return {
+    CONSOLE_LOOK: undefined,
     LAUNCH_IDENTITY_EXTENSION: undefined,
     PANEL_EXTENSIONS: {
       identityTabs: [],

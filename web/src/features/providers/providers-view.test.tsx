@@ -1510,6 +1510,36 @@ describe('ApiKeys', () => {
     )
   })
 
+  // In a container 127.0.0.1 is the container itself: the row of an Ollama that did not answer
+  // there says which address to give. At another address that sentence would be wrong.
+  it.each([
+    ['http://127.0.0.1:11434', true],
+    ['http://localhost:11434', true],
+    ['http://[::1]:11434', true],
+    ['http://192.168.1.20:11434', false],
+  ])(
+    'says what to do about an Ollama that does not answer at %s',
+    async (base_url, own) => {
+      providersApi.list.mockResolvedValue({
+        items: [
+          {
+            ...registered,
+            kind: 'ollama',
+            base_url,
+            probe_state: 'unreachable',
+          },
+        ],
+      })
+      wrap(<ApiKeys />)
+      expect(await screen.findByText('Unreachable')).toBeVisible()
+      const hint = screen.queryByText(
+        /that address is the container itself\. Add the provider again with the private network address/,
+      )
+      if (own) expect(hint).toBeVisible()
+      else expect(hint).not.toBeInTheDocument()
+    },
+  )
+
   it("opens the form on the provider ?add= names, and on nothing it doesn't know", async () => {
     fakeRouter.reset('/providers?add=openai')
     const first = wrap(<ApiKeys />)

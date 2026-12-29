@@ -9,7 +9,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { useEffect, useState } from 'react'
 import { isEngineEmail } from '@/lib/email'
-import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
 import { AppLink } from '@/components/ui/app-link'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -207,9 +207,7 @@ export function SetupPage() {
       <AuthShell>
         <AuthSheet>
           <div className="flex flex-col gap-1">
-            <h1 className="font-display text-title text-foreground">
-              {t('serverTrust:setup.personTitle')}
-            </h1>
+            <AuthTitle>{t('serverTrust:setup.personTitle')}</AuthTitle>
             <p className="text-body text-muted-foreground">
               {t('serverTrust:setup.personBody')}
             </p>
@@ -233,9 +231,7 @@ export function SetupPage() {
       <AuthShell>
         <AuthSheet>
           <div className="flex flex-col gap-1">
-            <h1 className="font-display text-title text-foreground">
-              {t('serverTrust:setup.title')}
-            </h1>
+            <AuthTitle>{t('serverTrust:setup.title')}</AuthTitle>
             <p className="text-body text-muted-foreground">
               {t('serverTrust:setup.body', { url: window.location.origin })}
             </p>
@@ -342,9 +338,7 @@ export function SetupPage() {
     <AuthShell>
       <AuthSheet>
         <div className="flex flex-col gap-1">
-          <h1 className="font-display text-title text-foreground">
-            {t('setup.title')}
-          </h1>
+          <AuthTitle>{t('setup.title')}</AuthTitle>
           <p className="text-body text-muted-foreground">
             {t('setup.subtitle')}
           </p>

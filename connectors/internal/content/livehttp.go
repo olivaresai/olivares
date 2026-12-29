@@ -185,6 +185,23 @@ func ValidateRFC3339(raw string) (time.Time, string, error) {
 	return utc, utc.Format(time.RFC3339Nano), nil
 }
 
+// CredentialOrigin refuses target unless it is on the origin of one of the endpoints its
+// credential is for, so a link in an answer never takes the credential to another server.
+// Unlike ValidateSameOriginURL it takes an endpoint as the operator configured it, plain
+// HTTP on a private network included.
+func CredentialOrigin(target string, endpoints ...string) error {
+	u, err := url.Parse(target)
+	if err != nil {
+		return errors.New("content: invalid link URL")
+	}
+	for _, endpoint := range endpoints {
+		if e, err := url.Parse(strings.TrimSpace(endpoint)); err == nil && e.Host != "" && OriginEqual(u, e) {
+			return nil
+		}
+	}
+	return fmt.Errorf("content: refusing to send the credential to %q: it is not the configured endpoint", u.Host)
+}
+
 // OriginEqual reports whether a and b share the same RFC 6454 origin (scheme,
 // case-insensitive hostname, and effective port).
 func OriginEqual(a, b *url.URL) bool {

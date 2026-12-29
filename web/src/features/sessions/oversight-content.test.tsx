@@ -19,9 +19,12 @@ import { ApiError } from '@/lib/api/errors'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { useRunQueue } from '@/features/agentops/run-queue'
 import { useRunModelName } from '@/features/agentops/model-choices'
-import { mergeSessions } from './provenance'
+import { mergeSessions, sessionLabel } from './provenance'
 import type { LiveDTO } from './types'
-import type { SessionResolution } from './use-session-resolution'
+import {
+  useSessionResolution,
+  type SessionResolution,
+} from './use-session-resolution'
 import { WorkSurface } from './work-surface'
 import { usePreferencesStore } from '@/stores/preferences'
 import './i18n'
@@ -263,6 +266,41 @@ describe('the reads a session view shares', () => {
       </AuthContext.Provider>
     </QueryClientProvider>
   )
+
+  // The engine sends the title it cut from their first message: the list replaces it with
+  // the person and the folder, and the open session is called the same.
+  it("calls another person's open session by them and its folder, and one's own by its title", async () => {
+    const folder = vi
+      .spyOn(agentOpsApi, 'getWorkspace')
+      .mockResolvedValue({ workspace_ref: 'ws-ana', name: 'web-app' } as never)
+    const run = vi.spyOn(agentOpsApi, 'getRun')
+    const opened = (acts_for: RunDTO['acts_for'], runRef: string) => {
+      run.mockResolvedValue({
+        ...RUN,
+        run_ref: runRef,
+        name: '',
+        live_ref: undefined,
+        provider_profile_ref: undefined,
+        title: 'the words of their first message',
+        acts_for,
+      })
+      return renderHook(() => useSessionResolution({ runRef }), { wrapper })
+        .result
+    }
+    const theirs = opened(by('ana'), 'run-a')
+    await waitFor(() =>
+      expect(sessionLabel(theirs.current.session)).toBe('ana, web-app'),
+    )
+    expect(JSON.stringify(theirs.current)).not.toContain('the words of')
+    folder.mockClear()
+    const own = opened(by('lena'), 'run-own')
+    await waitFor(() =>
+      expect(sessionLabel(own.current.session)).toBe(
+        'the words of their first message',
+      ),
+    )
+    expect(folder).not.toHaveBeenCalled()
+  })
 
   it("does not read another person's queue, and reads one's own", async () => {
     const spy = reads()

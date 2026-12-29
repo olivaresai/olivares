@@ -24,6 +24,9 @@ people sign in, in each edition, and what the server reads from your directory.
 In Olivares AI Community and Olivares AI Engineer, people sign in with the accounts of the server.
 If you try to add an identity provider, the server refuses and names the edition that has it.
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="People in Olivares AI Business: each person with their role, their accounts and their last activity, next to what each role can do.">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="People in Olivares AI Business: each person with their role, their accounts and their last activity, next to what each role can do.">
+
 ## Agents
 
 Cloud platforms now give each agent its own identity. With Identity & Scale, Olivares AI Business

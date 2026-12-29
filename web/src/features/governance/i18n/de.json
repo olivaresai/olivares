@@ -131,7 +131,7 @@
     "escalatedTo": "Eskaliert an {{group}}",
     "escalatedHint": "Diese Anfrage hat ihr Eskalationsfenster überschritten und wurde eskaliert.",
     "filterStatus": "Status",
-    "statusAll": "Alle Status",
+    "statusAll": "Jede Entscheidung",
     "runSweep": "Überfällige Anfragen bearbeiten",
     "newRequest": "Neue Anfrage",
     "empty": "Keine Genehmigungsanfragen",
@@ -152,7 +152,12 @@
     "approving": "Wird genehmigt…",
     "deny": "Ablehnen",
     "noMatch": "Keine Anfrage passt zur Suche",
-    "noMatchHint": "Leeren Sie die Suche, um alle Anfragen dieser Liste zu sehen."
+    "noMatchHint": "Leeren Sie die Suche, um alle Anfragen dieser Liste zu sehen.",
+    "view": "Anfragen",
+    "waiting": "Wartend",
+    "decided": "Entschieden",
+    "moreWaiting": "{{shown}} werden angezeigt. Weitere warten.",
+    "moreDecided": "{{shown}} werden angezeigt. Weitere wurden entschieden."
   },
   "status": {
     "pending": "Ausstehend",
@@ -194,10 +199,10 @@
     "body": "Sie erscheint in der Genehmigungswarteschlange und erfordert die konfigurierte Anzahl menschlicher Genehmigungen, bevor die Aktion fortgesetzt werden kann. Eine passende Genehmigungsrichtlinie setzt die folgenden Werte außer Kraft.",
     "action": "Aktion",
     "actionHint": "Die Aktion, die eine Genehmigung benötigt (erforderlich).",
-    "subjectKind": "Gegenstandsart",
-    "subjectKindHint": "Welche Klasse von Objekten die Aktion betrifft (optional).",
-    "subjectRef": "Gegenstandsreferenz",
-    "subjectRefHint": "Welcher spezifische Gegenstand (optional, opake Referenz).",
+    "subjectKind": "Worauf es wirkt",
+    "subjectKindHint": "Die Art von Objekt, die die Aktion ändert, zum Beispiel deployment (optional).",
+    "subjectRef": "Welches genau",
+    "subjectRefHint": "Name oder ID, damit alle, die entscheiden, wissen, um welches es geht (optional).",
     "reason": "Grund",
     "reasonHint": "Kontext für die Prüfer (optional).",
     "requiredApprovals": "Erforderliche Genehmigungen",
@@ -212,8 +217,8 @@
     "title": "Genehmigungsanfrage",
     "overview": "Übersicht",
     "action": "Aktion",
-    "subjectKind": "Gegenstandsart",
-    "subjectRef": "Gegenstand",
+    "subjectKind": "Worauf es wirkt",
+    "subjectRef": "Welches genau",
     "requestedBy": "Angefragt von",
     "status": "Status",
     "threshold": "Schwellenwert",
@@ -264,9 +269,10 @@
       "empty": "Hier stehen die integrierten Rollen, jede mit dem, was sie darf.",
       "does": {
         "owner": "Alle Berechtigungen innerhalb des Tenants",
-        "admin": "Das Obige, plus Tenant-IAM — Benutzer, Mitgliedschaften, Tokens, Einstellungen",
+        "admin": "Das Obige, plus Tenant-IAM (Benutzer, Mitgliedschaften, Tokens, Einstellungen), Audit-Trail, Regeln, Sicherheitsbefunde und Ausgaben",
         "editor": "Das Obige, plus operative Daten schreiben",
-        "viewer": "Operative Daten und den Audit-Trail lesen"
+        "member": "Sitzungen starten und mit den Dateien der zugewiesenen Ordner arbeiten",
+        "viewer": "Operative Daten lesen"
       }
     },
     "empty": "Keine Richtlinien",
@@ -279,8 +285,7 @@
     "enabledYes": "Aktiviert",
     "enabledNo": "Deaktiviert",
     "customPolicies": "Eigene Richtlinien",
-    "newApproval": "Neue Genehmigungsschwelle",
-    "foldNote": "Sperrregeln werden unten als eigene Richtlinien geschrieben. Die hier bereits gespeicherten Regeln gelten weiter und bleiben hier bearbeitbar."
+    "foldNote": "Neue Regeln werden unten in einem einzigen Editor geschrieben: was erlaubt ist, was nicht und was eine Genehmigung braucht. Die hier bereits gespeicherten Regeln gelten weiter und bleiben hier bearbeitbar."
   },
   "policyEditor": {
     "createTitle": "Neue Richtlinie",
@@ -298,7 +303,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "Verb",
     "ruleResource": "Ressource",
-    "rulePrincipalKind": "Prinzipalart",
+    "rulePrincipalKind": "Wen sie stoppt",
     "ruleAny": "Beliebig",
     "ruleMinAal": "Mindestanmeldung",
     "ruleMinAalNone": "Keine",
@@ -312,8 +317,8 @@
     "countError": "Geben Sie eine ganze Zahl von 0 bis {{max}} ein.",
     "matchAction": "Aktion abgleichen",
     "matchActionHint": "Leer = passt auf jede Aktion.",
-    "matchSubjectKind": "Gegenstandsart abgleichen",
-    "matchSubjectKindHint": "Leer = passt auf jede Gegenstandsart.",
+    "matchSubjectKind": "Nur für Anfragen, die wirken auf",
+    "matchSubjectKindHint": "Die Art von Objekt, zum Beispiel deployment. Leer lassen für alle.",
     "create": "Richtlinie erstellen",
     "save": "Änderungen speichern",
     "confirmCreateBody": "Eine aktivierte ABAC-Richtlinie schränkt den Zugriff sofort weiter ein; eine aktivierte Genehmigungsrichtlinie beginnt, für passende Aktionen menschliche Genehmigungen zu verlangen. Wird sofort wirksam.",
@@ -323,6 +328,10 @@
     "credentialWarning": "Das sieht nach einem Anmeldedaten-Wert aus. Richtlinienregeln tragen ausschließlich Referenzen und Selektoren — niemals ein Geheimnis.",
     "expiresIn": "Läuft ab in",
     "escalateIn": "Eskaliert in",
+    "callers": {
+      "user": "Personen",
+      "token": "API-Token"
+    },
     "fallbackGroup": "Dann diese Gruppe fragen",
     "fallbackGroupHint": "Nach Ablauf dieser Zeit werden die Personen dieser Gruppe benachrichtigt und dürfen entscheiden.",
     "fallbackGroupNone": "Niemand sonst"
@@ -652,7 +661,10 @@
       "unreadable": "Eine Regel, die Sie nicht lesen dürfen",
       "unknown": "Eine Regel, die nicht gelesen werden konnte"
     },
-    "securityWarning": "Sicherheitswarnung des Werkzeugs"
+    "securityWarning": "Sicherheitswarnung des Werkzeugs",
+    "ruleLabel": "Regel",
+    "reachLabel": "Erreicht",
+    "approvedBy": "Genehmigt von"
   },
   "list": {
     "loadedOnly": "Die Suche umfasst nur die bisher geladenen Zeilen; weitere Zeilen lassen sich nachladen."
@@ -675,5 +687,48 @@
     "empty": "Heute wurde noch nichts entschieden.",
     "by": "von {{names}}",
     "more": "Die neuesten {{shown}} werden angezeigt. Heute wurde über weitere entschieden."
+  },
+  "rulesThatAsk": {
+    "title": "Regeln, die fragen",
+    "none": "Keine Genehmigungsregel ist aktiv. Eine Anfrage wartet nur dort, wo der Server standardmäßig fragt.",
+    "actionOn": "{{action}}, auf {{target}}",
+    "anythingOn": "Alles auf {{target}}",
+    "everything": "Jede Anfrage",
+    "all": "Regeln ansehen und ändern",
+    "approvals": "{{count}} Genehmigungen",
+    "approvals_one": "{{count}} Genehmigung",
+    "approvals_other": "{{count}} Genehmigungen"
+  },
+  "rulesElsewhere": {
+    "title": "Regeln auf anderen Seiten"
+  },
+  "ruleCheck": {
+    "run": "Diese Regel testen",
+    "title": "Was diese Regel bewirken würde",
+    "matchesNothing": "Regel {{n}} passt auf keine Berechtigung dieses Servers und würde daher nichts stoppen.",
+    "andMore": "und {{more}} weitere",
+    "locksRules": "Sie entzieht auch die Berechtigung, Regeln zu ändern; niemand könnte sie hier wieder rückgängig machen.",
+    "requests": "Sie passt auf {{matched}} von {{total}} gelesenen Anfragen: die wartenden und die zuletzt entschiedenen.",
+    "noRequests": "Es gibt noch keine Anfrage, an der sie sich testen ließe.",
+    "cannotReadQueue": "Sie können die Anfragen nicht lesen, daher gibt es nichts, woran sie sich testen ließe.",
+    "noteDeny": "Gelesen aus den Berechtigungen dieses Servers. Gespeichert wird erst, wenn Sie die Regel speichern.",
+    "noteApproval": "Passt eine andere Genehmigungsregel auf dieselbe Anfrage, entscheidet der Server, welche gilt. Gespeichert wird erst, wenn Sie die Regel speichern.",
+    "who": {
+      "everyone": "Regel {{n}} entzieht {{count}} Berechtigungen, allen Personen und API-Token:",
+      "everyone_one": "Regel {{n}} entzieht {{count}} Berechtigung, allen Personen und API-Token:",
+      "everyone_other": "Regel {{n}} entzieht {{count}} Berechtigungen, allen Personen und API-Token:",
+      "people": "Regel {{n}} entzieht Personen {{count}} Berechtigungen, API-Token nicht:",
+      "people_one": "Regel {{n}} entzieht Personen {{count}} Berechtigung, API-Token nicht:",
+      "people_other": "Regel {{n}} entzieht Personen {{count}} Berechtigungen, API-Token nicht:",
+      "tokens": "Regel {{n}} entzieht API-Token {{count}} Berechtigungen, Personen nicht:",
+      "tokens_one": "Regel {{n}} entzieht API-Token {{count}} Berechtigung, Personen nicht:",
+      "tokens_other": "Regel {{n}} entzieht API-Token {{count}} Berechtigungen, Personen nicht:",
+      "below": "Regel {{n}} entzieht {{count}} Berechtigungen allen, die unter AAL{{level}} angemeldet sind, und jedem API-Token:",
+      "below_one": "Regel {{n}} entzieht {{count}} Berechtigung allen, die unter AAL{{level}} angemeldet sind, und jedem API-Token:",
+      "below_other": "Regel {{n}} entzieht {{count}} Berechtigungen allen, die unter AAL{{level}} angemeldet sind, und jedem API-Token:",
+      "peopleBelow": "Regel {{n}} entzieht Personen, die unter AAL{{level}} angemeldet sind, {{count}} Berechtigungen:",
+      "peopleBelow_one": "Regel {{n}} entzieht Personen, die unter AAL{{level}} angemeldet sind, {{count}} Berechtigung:",
+      "peopleBelow_other": "Regel {{n}} entzieht Personen, die unter AAL{{level}} angemeldet sind, {{count}} Berechtigungen:"
+    }
   }
 }

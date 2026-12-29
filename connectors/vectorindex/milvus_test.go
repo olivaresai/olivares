@@ -5,12 +5,20 @@ package vectorindex
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 func newMilvus(t *testing.T, fn func(method, path string, body map[string]any) (int, any)) (*milvus, *fakeDoer) {
@@ -212,5 +220,53 @@ func TestMilvusDefaultAndInjectedClientHardening(t *testing.T) {
 	}
 	if injected.Timeout != 0 || injected.CheckRedirect != nil || injected.Transport != nil {
 		t.Fatal("caller's injected *http.Client was mutated")
+	}
+}
+
+// ownDoer is a doer that is no *http.Client.
+type ownDoer func(*http.Request) (*http.Response, error)
+
+func (d ownDoer) Do(req *http.Request) (*http.Response, error) { return d(req) }
+
+// The index is never sent a private key, whichever client it was opened with.
+func TestMilvusRefusesAPrivateKeyWhicheverDoerItHas(t *testing.T) {
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(der)
+
+	var received atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received.Add(1)
+		_, _ = w.Write([]byte(`{"code":0}`))
+	}))
+	defer server.Close()
+	complete := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	for name, doer := range map[string]Doer{"none": nil, "a complete client": complete, "a doer of its own": ownDoer(complete.Do)} {
+		open := func(apiKey string) *milvus {
+			b, err := openMilvus(Config{Kind: "milvus", DSN: server.URL, Namespace: DefaultNamespace, APIKey: apiKey, Doer: doer})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b.(*milvus)
+		}
+		err := open(key).call(context.Background(), http.MethodPost, "/v2/vectordb/entities/get", struct{}{}, nil)
+		if !errors.Is(err, keyguard.ErrPrivateKey) || strings.Contains(err.Error(), key[:16]) {
+			t.Errorf("%s: a key as the API key = %v; want it refused, saying nothing of the key", name, err)
+		}
+		if received.Load() != 0 {
+			t.Fatalf("%s: the index received %d requests that carry the key", name, received.Load())
+		}
+		if err := open("token").call(context.Background(), http.MethodPost, "/v2/vectordb/entities/get", struct{}{}, nil); err != nil {
+			t.Errorf("%s: a token = %v; want it sent", name, err)
+		}
+		received.Store(0)
 	}
 }

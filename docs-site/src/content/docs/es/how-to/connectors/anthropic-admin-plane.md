@@ -35,6 +35,7 @@ fabricado.
     "name": "anthropic-org",
     "kind": "claude-api",
     "tenant": "<tenant-id>",
+    "poll_seconds": 3600,
     "config": {
       "admin_key": "<admin-api-key-reference>",
       "cost_report": "true",
@@ -43,6 +44,9 @@ fabricado.
   }]
 }
 ```
+
+Las dos fuentes de esta página leen una vez, cada vez que arranca el servidor. `poll_seconds`
+repite la lectura: aquí, cada hora.
 
 Las claves que importan (del descriptor publicado; valores por defecto entre
 paréntesis):
@@ -122,9 +126,9 @@ connector de lectura nunca lo posee.
 
 Gasto facturado y estimado, segmentado por las dimensiones que transporta la
 telemetría (las etiquetas de team y project pasan a ser de primer nivel), en
-**Budgets**; miembros de la organización, identidades no humanas y sus
-scopes en **Identity & NHI**; findings de postura (shadow auth, degradación de
-superficie, footguns de WIF) en **Security**.
+**Presupuestos**; miembros de la organización, identidades no humanas y sus
+scopes en **Personas**; findings de postura (shadow auth, degradación de
+superficie, footguns de WIF) en **Seguridad**.
 
 ## Límites honestos
 

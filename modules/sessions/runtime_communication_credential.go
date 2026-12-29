@@ -1134,10 +1134,7 @@ func (m *Module) terminateForRuntimeAccessFailure(lr *liveRun, reason string, ac
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*m.rt.waitDelay+30*time.Second)
 		defer cancel()
-		var stopErr error
-		if lr.proc != nil {
-			stopErr = secretSafeCredentialError("session process stop after credential failure", lr.proc.Stop(ctx))
-		}
+		stopErr := secretSafeCredentialError("session process stop after credential failure", lr.stopProcess(ctx))
 		lr.cancel()
 		revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)
 		if stopErr != nil || revokeErr != nil {
@@ -1167,7 +1164,7 @@ func (m *Module) recoverLocalRuntimeProcess(ctx context.Context, lr *liveRun) er
 	m.stopRuntimeCredentialHeartbeat(lr)
 	stopErr := secretSafeCredentialError(
 		"session process promotion-recovery stop",
-		lr.proc.Stop(context.WithoutCancel(ctx)),
+		lr.stopProcess(context.WithoutCancel(ctx)),
 	)
 	// Revocation is independent of Stop success and always follows the attempt.
 	revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)
@@ -1251,7 +1248,7 @@ func (m *Module) RecoverRuntimeCredentials(ctx context.Context, tenant model.Ten
 				// the old process. Recovery is a process boundary too: remove it from
 				// attach visibility, stop/cancel it, and only then revoke authority.
 				if live, ok := m.rt.getLive(tenant, record.String(colRunRef)); ok {
-					detail = orphanedDetail
+					detail = live.lostEnd(orphanedDetail)
 					recoveryErr = m.recoverLocalRuntimeProcess(ctx, live)
 					if recoveryErr != nil {
 						recoveryErrs = append(recoveryErrs, fmt.Errorf(
@@ -1416,24 +1413,42 @@ func (m *Module) sweepDeferredSettlements(ctx context.Context) int {
 		if ctx.Err() != nil {
 			break
 		}
-		if lr, held := m.rt.getLive(item.tenant, item.runRef); held && !lr.ended(item.launchID) {
+		detail, launch := item.detail, model.ID("")
+		if item.ended != nil {
+			detail, launch = item.ended.lostEnd(endUnrecordedDetail), item.ended.launchID
+		}
+		lr, held := m.rt.getLive(item.tenant, item.runRef)
+		if held && item.ended != nil && lr != item.ended {
+			m.clearDeferredSettlement(item.tenant, item.runRef) // somebody started the session again
 			continue
+		}
+		if held && !lr.ended(launch) {
+			continue
+		}
+		if held && item.ended != nil {
+			if _, asked := lr.replacedStop(); asked {
+				m.settleDeferredStop(rctx, lr)
+				continue
+			}
 		}
 		rec, err := m.loadRun(rctx, item.tenant, item.runRef)
 		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
+			if runMissing(err) {
 				m.clearDeferredSettlement(item.tenant, item.runRef)
 			}
 			continue
 		}
 		state := rec.String(colState)
-		another := !item.launchID.IsZero() && rec.String(colRuntimeLaunchID) != item.launchID.String()
+		another := !launch.IsZero() && rec.String(colRuntimeLaunchID) != launch.String()
 		if state != statePending && state != stateRunning || another {
 			m.clearDeferredSettlement(item.tenant, item.runRef)
 			continue
 		}
-		if _, err := m.reconcileTerminal(rctx, item.tenant, item.runRef, rec, model.ActorSystem, model.ActorSystem, item.detail); err == nil {
+		if _, err := m.reconcileTerminal(rctx, item.tenant, item.runRef, rec, model.ActorSystem, model.ActorSystem, detail); err == nil {
 			m.clearDeferredSettlement(item.tenant, item.runRef)
+			if item.ended != nil {
+				m.stopAgentsBelowLate(rctx, item.ended)
+			}
 		}
 	}
 	m.rt.mu.Lock()
@@ -1443,6 +1458,25 @@ func (m *Module) sweepDeferredSettlements(ctx context.Context) int {
 	}
 	m.rt.mu.Unlock()
 	return remaining
+}
+
+// settleDeferredStop records the stop that replaced the engine's own of lr and that could not be recorded
+// when it was asked for (holdStop). It does not wait long for the run: what holds it, for example a start
+// that waits for its turn, would keep the other sessions from being settled. The next pass asks again.
+func (m *Module) settleDeferredStop(ctx context.Context, lr *liveRun) {
+	lctx, cancel := context.WithTimeout(ctx, m.rt.waitDelay)
+	defer cancel()
+	release, err := m.lockRunControl(lctx, lr.tenant, lr.runRef)
+	if err != nil {
+		return
+	}
+	defer release()
+	if last, ok := m.rt.getLive(lr.tenant, lr.runRef); !ok || last != lr {
+		return // somebody started the session again while this waited
+	}
+	if err := m.holdStop(ctx, lr); err != nil && ctx.Err() == nil {
+		m.debugf("sessions: a stop of a session that the server had ended is not recorded yet", "run_ref", lr.runRef, "err", redactErr(err))
+	}
 }
 
 func (m *Module) clearDeferredSettlement(tenant model.TenantID, runRef string) {

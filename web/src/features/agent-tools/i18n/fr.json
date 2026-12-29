@@ -356,5 +356,54 @@
   "acpRegistry": "Registre ACP",
   "compatibility": {
     "unsupported": "{{name}} {{version}} est hors de ce que cette version prend en charge (de {{from}} jusqu’à {{below}}, non inclus). Les sessions démarrent toujours avec elle mais peuvent échouer. Installez une version prise en charge."
+  },
+  "update": {
+    "title": "Mettre à jour {{name}}",
+    "byOwner": "L’installateur qui a mis {{name}} sur ce serveur le met à jour. Aucune nouvelle session de {{name}} ne démarre avant la fin.",
+    "notFromHere": "{{name}} ne se met pas à jour depuis ici.",
+    "vendor": "L’installateur de son éditeur",
+    "unknown": "Inconnu",
+    "installedBy": "Installé par",
+    "version": "Version sur ce serveur",
+    "program": "Programme",
+    "runs": "La commande que le serveur exécute",
+    "runYourself": "À exécuter sur le serveur",
+    "inUse_one": "{{count}} session en cours utilise {{name}}. La mise à jour attend qu’elle se termine.",
+    "inUse_many": "{{count}} de sessions en cours utilisent {{name}}. La mise à jour attend qu’elles se terminent.",
+    "inUse_other": "{{count}} sessions en cours utilisent {{name}}. La mise à jour attend qu’elles se terminent.",
+    "checking": "Vérification de son mode d’installation…",
+    "checkAgain": "Vérifier à nouveau",
+    "started": "La mise à jour de {{name}} a commencé",
+    "state": {
+      "running": "Mise à jour en cours…",
+      "succeeded": "Mise à jour terminée",
+      "failed": "Échec de la mise à jour",
+      "interrupted": "Mise à jour interrompue"
+    },
+    "job": "Dernière mise à jour",
+    "output": "Ce qu’écrit l’installateur",
+    "keepsRunning": "La mise à jour continue si vous fermez ceci. Aucune session de {{name}} ne démarre avant la fin."
+  },
+  "devices": {
+    "title": "GPU et accélérateurs",
+    "hint": "Chaque nouvelle session de ce profil les reçoit et n’en ouvre aucun autre. S’il en manque un, elle ne démarre pas.",
+    "name": "Nom du GPU",
+    "nameInvalid": "Utilisez des minuscules, des chiffres, - et _, 64 caractères au plus.",
+    "nameTwice": "Un autre GPU porte déjà ce nom ici.",
+    "nodes": "Chemins des périphériques",
+    "nodesHint": "Pour les sessions sur ce serveur, un par ligne, comme /dev/nvidia0.",
+    "nodeInvalid": "{{value}} n’est pas le chemin d’un GPU ou d’un accélérateur.",
+    "cdi": "Noms de périphérique pour conteneurs",
+    "cdiHint": "Pour les sessions dans un conteneur, un par ligne, comme nvidia.com/gpu=0.",
+    "cdiInvalid": "{{value}} n’est pas écrit sous la forme vendor/class=device.",
+    "many": "Indiquez-en {{max}} au plus.",
+    "empty": "Ajoutez un chemin de périphérique, un nom pour conteneurs ou les deux.",
+    "remove": "Retirer",
+    "removeName": "Retirer {{name}}",
+    "add": "Ajouter un GPU",
+    "save": "Enregistrer les GPU",
+    "saved": "GPU enregistrés. Les nouvelles sessions les utilisent.",
+    "full": "Un profil en accepte {{max}} au plus.",
+    "fix": "Corrigez la liste pour l’enregistrer."
   }
 }

@@ -43,6 +43,9 @@ olivares quickstart
 
 Öffnen Sie **KI-Werkzeuge**, installieren Sie das gewünschte Tool und melden Sie sich mit Ihrem eigenen Konto an. Für einen API-Schlüssel oder ein lokales Modell wählen Sie **Anbieter**: siehe [einen Anbieter hinzufügen](/de/how-to/add-a-provider/).
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="Der Dialog zur Anmeldung bei Claude Code: eine Schaltfläche öffnet die Anmeldeseite, und ein Feld nimmt den Code von dieser Seite auf.">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="Der Dialog zur Anmeldung bei Claude Code: eine Schaltfläche öffnet die Anmeldeseite, und ein Feld nimmt den Code von dieser Seite auf.">
+
 ## 4. Eine Sitzung starten
 
 1. Öffnen Sie **Sitzungen** und wählen Sie **Neue Sitzung**.
@@ -50,6 +53,9 @@ olivares quickstart
 3. Drücken Sie **Starten** und schreiben Sie, was erledigt werden soll.
 
 Der Agent arbeitet auf dem Server. Sie können den Browser schließen und später zurückkommen. In der Sitzung öffnet **Terminal öffnen** ein Terminal im selben Ordner, und **Änderungen** zeigt den Diff.
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="Eine Sitzung: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien.">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="Eine Sitzung: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien.">
 
 ## Wenn es nicht weitergeht
 

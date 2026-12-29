@@ -132,24 +132,7 @@ func TestAdmitRecordsTheQuestionItAsked(t *testing.T) {
 func TestAdmitSeedsTheOrchestrationCredentialWorkspace(t *testing.T) {
 	st, tenant, workspace, other := confineTestFixture(t)
 	ctx := t.Context()
-	authr := auth.NewAuthenticator(st, nil)
-	actor, err := auth.NewSystemOperator("test:admission", "exercise the orchestration workspace seeding")
-	if err != nil {
-		t.Fatal(err)
-	}
-	issued, err := authr.IssueOrchestrationSessionCredential(ctx, actor, auth.OrchestrationSessionCredentialSpec{
-		Tenant: tenant, WorkspaceID: workspace, SessionRef: "osn_" + model.NewID().String(),
-		RunRef: model.NewID().String(), AgentRef: "agent:" + model.NewID().String(), ClaimFence: 1,
-		ProfileRef: "ppf_" + model.NewID().String(), GrantID: model.NewID(),
-		Capabilities: []string{"work.create", "work.read"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	orchestrator, err := authr.Authenticate(ctx, issued.Token)
-	if err != nil || !orchestrator.IsOrchestrationSessionCredential() {
-		t.Fatalf("fixture: the bearer did not authenticate as an orchestration credential (%v)", err)
-	}
+	orchestrator := orchestrationPrincipal(t, st, tenant, workspace)
 	// A session workspace alone is not an orchestration credential: the control must carry one,
 	// or seeding it would be a no-op whichever principal the seam accepted.
 	viewer := auth.ScopedPrincipal(model.NewID(), "viewer", tenant, auth.RoleViewer)
@@ -189,6 +172,31 @@ func TestAdmitSeedsTheOrchestrationCredentialWorkspace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// orchestrationPrincipal is a dedicated orchestration credential of workspace, authenticated.
+func orchestrationPrincipal(t *testing.T, st store.Store, tenant model.TenantID, workspace model.ID) auth.Principal {
+	t.Helper()
+	ctx := t.Context()
+	authr := auth.NewAuthenticator(st, nil)
+	actor, err := auth.NewSystemOperator("test:admission", "exercise the orchestration workspace seeding")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := authr.IssueOrchestrationSessionCredential(ctx, actor, auth.OrchestrationSessionCredentialSpec{
+		Tenant: tenant, WorkspaceID: workspace, SessionRef: "osn_" + model.NewID().String(),
+		RunRef: model.NewID().String(), AgentRef: "agent:" + model.NewID().String(), ClaimFence: 1,
+		ProfileRef: "ppf_" + model.NewID().String(), GrantID: model.NewID(),
+		Capabilities: []string{"work.create", "work.read"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orchestrator, err := authr.Authenticate(ctx, issued.Token)
+	if err != nil || !orchestrator.IsOrchestrationSessionCredential() {
+		t.Fatalf("fixture: the bearer did not authenticate as an orchestration credential (%v)", err)
+	}
+	return orchestrator
 }
 
 // denyEveryQuestion is a policy overlay that refuses whatever reaches it.

@@ -132,7 +132,7 @@
     "escalatedTo": "Escalado para {{group}}",
     "escalatedHint": "Este pedido ultrapassou a sua janela de escalamento e foi escalado.",
     "filterStatus": "Estado",
-    "statusAll": "Todos os estados",
+    "statusAll": "Qualquer decisão",
     "runSweep": "Tratar pedidos em atraso",
     "newRequest": "Novo pedido",
     "empty": "Sem pedidos de aprovação",
@@ -153,7 +153,12 @@
     "approving": "A aprovar…",
     "deny": "Negar",
     "noMatch": "Nenhum pedido corresponde à pesquisa",
-    "noMatchHint": "Limpe a pesquisa para ver todos os pedidos desta lista."
+    "noMatchHint": "Limpe a pesquisa para ver todos os pedidos desta lista.",
+    "view": "Pedidos",
+    "waiting": "À espera",
+    "decided": "Decididos",
+    "moreWaiting": "A mostrar {{shown}}. Há mais à espera.",
+    "moreDecided": "A mostrar {{shown}}. Foram decididos mais."
   },
   "status": {
     "pending": "Pendente",
@@ -195,10 +200,10 @@
     "body": "Aparecerá na fila de aprovações e exigirá o número configurado de aprovações humanas antes de a ação poder avançar. Uma política de aprovação correspondente substitui os valores abaixo.",
     "action": "Ação",
     "actionHint": "A ação que precisa de aprovação (obrigatório).",
-    "subjectKind": "Tipo de alvo",
-    "subjectKindHint": "Que classe de coisa a ação tem como alvo (opcional).",
-    "subjectRef": "Referência do alvo",
-    "subjectRefHint": "Que alvo específico (opcional, referência opaca).",
+    "subjectKind": "Sobre o que atua",
+    "subjectKindHint": "O tipo de coisa que a ação altera, por exemplo deployment (opcional).",
+    "subjectRef": "Qual em concreto",
+    "subjectRefHint": "O nome ou ID, para que quem decide saiba qual é (opcional).",
     "reason": "Motivo",
     "reasonHint": "Contexto para os revisores (opcional).",
     "requiredApprovals": "Aprovações necessárias",
@@ -213,8 +218,8 @@
     "title": "Pedido de aprovação",
     "overview": "Resumo",
     "action": "Ação",
-    "subjectKind": "Tipo de alvo",
-    "subjectRef": "Alvo",
+    "subjectKind": "Sobre o que atua",
+    "subjectRef": "Qual em concreto",
     "requestedBy": "Pedido por",
     "status": "Estado",
     "threshold": "Limiar",
@@ -265,9 +270,10 @@
       "empty": "As funções incluídas aparecem aqui, cada uma com o que pode fazer.",
       "does": {
         "owner": "Todas as permissões dentro do tenant",
-        "admin": "O acima, mais o IAM do tenant — utilizadores, membros, tokens, definições",
+        "admin": "O acima, mais o IAM do tenant (utilizadores, membros, tokens, definições), o registo de auditoria, as regras, as constatações de segurança e a despesa",
         "editor": "O acima, mais escrever dados operacionais",
-        "viewer": "Ler dados operacionais e o registo de auditoria"
+        "member": "Iniciar sessões e trabalhar com os ficheiros das pastas atribuídas",
+        "viewer": "Ler dados operacionais"
       }
     },
     "empty": "Sem políticas",
@@ -281,8 +287,7 @@
     "enabledYes": "Ativada",
     "enabledNo": "Desativada",
     "customPolicies": "Políticas personalizadas",
-    "newApproval": "Novo limite de aprovação",
-    "foldNote": "As regras de negação escrevem-se abaixo, como políticas personalizadas. As regras já guardadas aqui continuam a aplicar-se e editam-se aqui."
+    "foldNote": "As novas regras escrevem-se abaixo, num só editor: o que é permitido, o que não é e o que precisa de aprovação. As regras já guardadas aqui continuam a aplicar-se e editam-se aqui."
   },
   "policyEditor": {
     "createTitle": "Nova política",
@@ -300,7 +305,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "Verbo",
     "ruleResource": "Recurso",
-    "rulePrincipalKind": "Tipo de principal",
+    "rulePrincipalKind": "Quem impede",
     "ruleAny": "Qualquer",
     "ruleMinAal": "Início de sessão mínimo",
     "ruleMinAalNone": "Nenhum",
@@ -314,8 +319,8 @@
     "countError": "Introduza um número inteiro de 0 a {{max}}.",
     "matchAction": "Ação correspondente",
     "matchActionHint": "Vazio = corresponde a qualquer ação.",
-    "matchSubjectKind": "Tipo de alvo correspondente",
-    "matchSubjectKindHint": "Vazio = corresponde a qualquer tipo de alvo.",
+    "matchSubjectKind": "Só para pedidos que atuam sobre",
+    "matchSubjectKindHint": "O tipo de coisa, por exemplo deployment. Deixe vazio para qualquer um.",
     "create": "Criar política",
     "save": "Guardar alterações",
     "confirmCreateBody": "Uma política ABAC ativada restringe o acesso de imediato; uma política de aprovação ativada passa a exigir aprovações humanas para as ações correspondentes. Produz efeito de imediato.",
@@ -325,6 +330,10 @@
     "credentialWarning": "Isto parece um valor de credencial. As regras de política só contêm referências e seletores — nunca um segredo.",
     "expiresIn": "Expira em",
     "escalateIn": "Escala em",
+    "callers": {
+      "user": "Pessoas",
+      "token": "Tokens de API"
+    },
     "fallbackGroup": "Depois, perguntar a este grupo",
     "fallbackGroupHint": "Passado esse tempo, as pessoas deste grupo são avisadas e podem decidir.",
     "fallbackGroupNone": "A mais ninguém"
@@ -655,7 +664,10 @@
       "unreadable": "Uma regra que não pode ler",
       "unknown": "Uma regra que não foi possível ler"
     },
-    "securityWarning": "Aviso de segurança da ferramenta"
+    "securityWarning": "Aviso de segurança da ferramenta",
+    "ruleLabel": "Regra",
+    "reachLabel": "Acede a",
+    "approvedBy": "Aprovado por"
   },
   "list": {
     "loadedOnly": "A pesquisa abrange apenas as linhas carregadas até agora; carregue mais para ler mais."
@@ -678,5 +690,54 @@
     "empty": "Nada foi decidido hoje.",
     "by": "por {{names}}",
     "more": "A mostrar as {{shown}} mais recentes. Hoje foram decididas mais."
+  },
+  "rulesThatAsk": {
+    "title": "Regras que perguntam",
+    "none": "Nenhuma regra de aprovação está ativa. Um pedido só espera onde o servidor pergunta por predefinição.",
+    "actionOn": "{{action}}, sobre {{target}}",
+    "anythingOn": "Qualquer ação sobre {{target}}",
+    "everything": "Todos os pedidos",
+    "all": "Ver e alterar as regras",
+    "approvals": "{{count}} aprovações",
+    "approvals_one": "{{count}} aprovação",
+    "approvals_many": "{{count}} aprovações",
+    "approvals_other": "{{count}} aprovações"
+  },
+  "rulesElsewhere": {
+    "title": "Regras noutras páginas"
+  },
+  "ruleCheck": {
+    "run": "Testar esta regra",
+    "title": "O que esta regra faria",
+    "matchesNothing": "A regra {{n}} não corresponde a nenhuma permissão deste servidor, pelo que não impediria nada.",
+    "andMore": "e mais {{more}}",
+    "locksRules": "Também retira a permissão para alterar regras, pelo que ninguém poderia voltar aqui para a desfazer.",
+    "requests": "Corresponde a {{matched}} dos {{total}} pedidos lidos: os que esperam e os últimos decididos.",
+    "noRequests": "Ainda não há nenhum pedido para a testar.",
+    "cannotReadQueue": "Não pode ler os pedidos, pelo que não há nada para a testar.",
+    "noteDeny": "Lido das permissões deste servidor. Nada é guardado até guardar a regra.",
+    "noteApproval": "Se outra regra de aprovação corresponder ao mesmo pedido, o servidor decide qual se aplica. Nada é guardado até guardar a regra.",
+    "who": {
+      "everyone": "A regra {{n}} retira {{count}} permissões a todos, pessoas e tokens de API:",
+      "everyone_one": "A regra {{n}} retira {{count}} permissão a todos, pessoas e tokens de API:",
+      "everyone_many": "A regra {{n}} retira {{count}} permissões a todos, pessoas e tokens de API:",
+      "everyone_other": "A regra {{n}} retira {{count}} permissões a todos, pessoas e tokens de API:",
+      "people": "A regra {{n}} retira {{count}} permissões às pessoas, não aos tokens de API:",
+      "people_one": "A regra {{n}} retira {{count}} permissão às pessoas, não aos tokens de API:",
+      "people_many": "A regra {{n}} retira {{count}} permissões às pessoas, não aos tokens de API:",
+      "people_other": "A regra {{n}} retira {{count}} permissões às pessoas, não aos tokens de API:",
+      "tokens": "A regra {{n}} retira {{count}} permissões aos tokens de API, não às pessoas:",
+      "tokens_one": "A regra {{n}} retira {{count}} permissão aos tokens de API, não às pessoas:",
+      "tokens_many": "A regra {{n}} retira {{count}} permissões aos tokens de API, não às pessoas:",
+      "tokens_other": "A regra {{n}} retira {{count}} permissões aos tokens de API, não às pessoas:",
+      "below": "A regra {{n}} retira {{count}} permissões a quem iniciou sessão abaixo de AAL{{level}} e a todos os tokens de API:",
+      "below_one": "A regra {{n}} retira {{count}} permissão a quem iniciou sessão abaixo de AAL{{level}} e a todos os tokens de API:",
+      "below_many": "A regra {{n}} retira {{count}} permissões a quem iniciou sessão abaixo de AAL{{level}} e a todos os tokens de API:",
+      "below_other": "A regra {{n}} retira {{count}} permissões a quem iniciou sessão abaixo de AAL{{level}} e a todos os tokens de API:",
+      "peopleBelow": "A regra {{n}} retira {{count}} permissões às pessoas que iniciaram sessão abaixo de AAL{{level}}:",
+      "peopleBelow_one": "A regra {{n}} retira {{count}} permissão às pessoas que iniciaram sessão abaixo de AAL{{level}}:",
+      "peopleBelow_many": "A regra {{n}} retira {{count}} permissões às pessoas que iniciaram sessão abaixo de AAL{{level}}:",
+      "peopleBelow_other": "A regra {{n}} retira {{count}} permissões às pessoas que iniciaram sessão abaixo de AAL{{level}}:"
+    }
   }
 }

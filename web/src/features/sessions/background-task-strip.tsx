@@ -10,7 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Square } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { LIVE_RING } from '@/components/ui/status-chip'
+import { StatusShape } from '@/components/ui/status-chip'
 import { toast } from '@/components/ui/toaster'
 import {
   Tooltip,
@@ -22,7 +22,6 @@ import type { ActivityTaskDTO, RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatDuration } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import { useConversationTasks } from './use-conversation-tasks'
 import { useClock } from '@/features/shared/clock'
 import './i18n'
@@ -78,11 +77,7 @@ export function BackgroundTaskStrip({ run }: { run: RunDTO }) {
             key={task.task_id}
             className="flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-muted py-0.5 ps-2.5 pe-0.5 text-caption text-text-2"
           >
-            <span
-              aria-hidden
-              data-ring="static"
-              className={cn('size-1.5 shrink-0 rounded-full bg-ok', LIVE_RING)}
-            />
+            <StatusShape status="working" />
             <Tooltip delayDuration={150}>
               <TooltipTrigger asChild>
                 <span className="min-w-0 max-w-64 truncate text-text">

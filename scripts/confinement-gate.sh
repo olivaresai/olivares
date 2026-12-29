@@ -299,6 +299,15 @@ if [[ ${1:-} == guest ]]; then
 fi
 
 # ---------------------------------------------------------------------------------------------------- on the host
+# This script runs git beside a temporary directory: it isolates from the ambient git environment first
+# (scripts/lib/git-env.sh; lint:git-env). Here and not above: the guest runs this file alone, without scripts/lib.
+_olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
+# shellcheck source=/dev/null
+. "$_olivares_git_env" || {
+	echo "FATAL: cannot source $_olivares_git_env (git-env isolation)" >&2
+	exit 2
+}
+unset _olivares_git_env
 usage() { sed -n '/^# usage:/,/^# Answers:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 system='' packages='' from='' walk_extra='' steps='' evidence='' with=() from_steps='' upgrade_names='' route=files rollback='' no_userns=''
 while (($#)); do
@@ -325,7 +334,8 @@ declare -A IMG=(
   [ubuntu-24.04]="04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94 https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img"
   [rocky-10]="68eae06d402c8b19e7dca06e85bdc43a3476089afa3ee20d93d0d43cf9871e9e https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud-Base-10.3-20261112.0.x86_64.qcow2"
   [fedora-44]="28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2"
-  [opensuse-leap-16]="c17a6429e8d4b89c2f2ce633e7dcea47d624c2b673e2ddfc154e141f5d0a958c https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.x86_64-Cloud-Build18.109.qcow2"
+  # openSUSE keeps only its current build: when this URL answers 404, pin the new one from its signed .sha256.
+  [opensuse-leap-16]="9a019f9a1204b1eac8c0779dae5e0ee7a697238cfafd1833325e467e60da3e8b https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.x86_64-Cloud-Build18.126.qcow2"
 )
 [[ -n ${IMG[$system]+set} && -d $packages && $route =~ ^(files|repository)$ ]] || usage
 [[ $route == files || $system != opensuse-leap-16 ]] || { echo "confinement-gate: the install guide gives zypper no repository route" >&2; exit 2; }

@@ -26,10 +26,10 @@ const SRC = resolve(__dirname, '..')
  * Main reached 477 and 472 when tests merged beside this census met it (cc1994f2); the four
  * session and passage-notes test files now take createTestQueryClient (27 hand-built clients
  * fewer: 451, and 450 once approval-detail's case renders through renderWithProviders), and two
- * files sign in through renderIntel's auth (470). */
+ * files sign in through renderIntel's auth (470). The Cockpit's page does too (469). */
 const CEILING = {
   queryClient: 447,
-  authModuleMock: 470,
+  authModuleMock: 469,
 }
 
 const TESTS = walk(SRC, ['.test.ts', '.test.tsx'])

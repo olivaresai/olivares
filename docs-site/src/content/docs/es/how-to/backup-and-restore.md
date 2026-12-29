@@ -154,6 +154,8 @@ seguridad (o copia un bundle con `olivares dr push`) y guarda la clave de
 recuperación fuera del host. Para verificar manualmente un bundle programado,
 pasa esa clave a `olivares dr verify`:
 `--passphrase-file /var/lib/olivares/dr-recovery.key`.
+Si alguien pudo leer esa clave o un
+bundle, [reemplaza las claves del servidor](/es/how-to/replace-the-keys-of-a-server/).
 
 Para tu propia cadencia o destino, el stack de Compose también incluye un
 [perfil de backup](/es/tutorials/getting-started/docker-compose/#3-copias-de-seguridad-dr-cifradas-el-perfil-backup),
@@ -284,10 +286,18 @@ restaurados sin nada más que hacer. Lo que root ya tenía allí conserva su
 propietario. Con `--force`, el store y las claves anteriores quedan junto a los
 restaurados como `*.pre-restore-*`; elimínalos cuando estés conforme.
 
-Con las carpetas registradas fuera del directorio de datos no ocurre lo mismo: sus
-archivos conservan los números de propietario y grupo que tenían en el primer servidor. Si
+En las carpetas registradas fuera del directorio de datos, los archivos que eran de
+`olivares` en el primer servidor pasan a `olivares` en este, sea cual sea su número aquí, y
+también las entradas ACL que lo nombraban. La restauración muestra cuántos archivos y
+carpetas cambió, con un ejemplo. Los archivos de otras cuentas conservan sus números.
+Cuando uno de esos números es el que `olivares` tiene en este servidor, las últimas líneas
+de la restauración lo avisan y nombran hasta cinco de los archivos: comprueba de quién son.
+
+Una restauración hecha con una versión anterior no lo hace: los archivos de esas carpetas
+conservan los números de propietario y grupo que tenían en el primer servidor. Si
 `olivares` tiene otro número en este servidor, el servicio no puede abrir esa carpeta y
-responde `workspace root is not a directory on this node`. Ocurre cuando el primer servidor se
+responde que no tiene permiso para abrirla. Una versión anterior responde
+`workspace root is not a directory on this node`. Ocurre cuando el primer servidor se
 instaló con la 1.0.0<!-- release-fixed --> o la 1.0.1<!-- release-fixed --> y este con una versión
 posterior, o cuando la cuenta recibió otro número por cualquier otro motivo. Después de
 restaurar, compara los números, con la ruta de tu carpeta:
@@ -392,6 +402,22 @@ El stack de Compose tiene su propio
 | **La DR KEK** (passphrase o clave en bruto) | sin ella todo bundle es ruido. Guárdala en un sistema distinto al de los bundles; perder ambas a la vez es el modo de fallo |
 | **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | el servidor firma su ledger con esta clave del operador, y un bundle la nombra sin llevarla. Guarda una copia con tus bundles, en otro lugar que la DR KEK: una restauración en otra máquina necesita la misma clave |
 | **`audit-signing.key`** (en el directorio de datos) | haz una copia fuera de banda en el aprovisionamiento — el motor solo **advierte** en el primer arranque, no hay escrow obligatorio, y una clave perdida deja el ledger permanentemente inverificable. Fija también la clave pública fuera de banda (`GET /v1/audit/pubkey`) |
+
+## Las claves de sellado
+
+Otras cuatro claves del directorio de datos sellan lo que guarda el servidor: `secret-store.key` (los
+secretos guardados), `totp-seed.key` (registros de la aplicación de autenticación), `sso-secret.key`
+(secretos del inicio de sesión único) y `eventing-secret.key` (secretos de las suscripciones a eventos).
+El motor las crea en su primer arranque y cada bundle las lleva selladas, así que una restauración las
+devuelve junto con lo que sellaron. Una clave que da el entorno (`OLIVARES_SECRET_STORE_KEY` y las
+variables equivalentes) es del despliegue: guárdala como guardas la DR KEK.
+
+Haz la primera copia en cuanto termine la configuración inicial. Si se pierde el archivo, una copia hecha
+con la clave es la única forma de recuperar lo que se selló con ella: hasta la 1.0.5<!-- release-fixed -->,
+un corte de luz en los primeros segundos tras el primer arranque podía dejar esos archivos vacíos. En las
+versiones posteriores, el motor escribe cada clave en el disco antes de usarla, y un arranque que encuentra
+un archivo de clave vacío dice qué había sellado con ella y cómo recuperarse
+([tras un corte de luz](/es/how-to/troubleshooting/#tras-un-corte-de-luz-un-archivo-de-clave-de-sellado-está-vacío)).
 
 Para la custodia basada en KMS de las propias claves de firma (envelopes BYOK, ceremonias
 de rotación, `olivares keys`), consulta la

@@ -30,6 +30,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -614,7 +615,8 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 			return abort(fmt.Errorf("the engine could not keep this start, so %s would not come back after a restart: %w", spec.name, err))
 		}
 	}
-	cmd, releaseCmd, err := m.build()(ctx, []string{dir}, readable, program, args...)
+	// On the Olivares Server it runs in the model servers' own SELinux domain, which alone may listen.
+	cmd, releaseCmd, err := m.build()(confine.WithExecDomain(ctx, confine.ModelServerDomain), []string{dir}, readable, program, args...)
 	if err != nil {
 		return abort(fmt.Errorf("%s could not be prepared on this node: %w", spec.name, err))
 	}

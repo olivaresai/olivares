@@ -93,7 +93,7 @@ func (a *authScope) ReadDirectoryEpochFact(
 // interface — would not fail to compile against every caller, because a
 // Repository's method set is a superset; it would defeat the control silently.
 func (a *authScope) Users() store.MutableRepository[model.User] {
-	inner := &typedRepo[model.User]{g: a.ts.repo(userDescriptorV31), codec: userCodec}
+	inner := &typedRepo[model.User]{g: a.ts.repo(userDescriptorV39), codec: userCodec}
 	return &userAuthorityUsers{ts: a.ts, inner: inner}
 }
 
@@ -126,7 +126,7 @@ func (a *authScope) Sessions() store.Repository[model.AuthSession] {
 }
 
 func (a *authScope) Tokens() store.Repository[model.APIToken] {
-	inner := newTypedRepo(a.ts.repo(apiTokenDescriptorV29), apiTokenCodec)
+	inner := newTypedRepo(a.ts.repo(apiTokenDescriptorV39), apiTokenCodec)
 	return authTokenAuthorityRepo(a.ts, inner)
 }
 
@@ -405,7 +405,7 @@ func (a *authScope) EvaluationUserID(ctx context.Context, tenant model.TenantID,
 		return "", false, store.ErrDirectoryUnavailable
 	}
 	sc := a.ts
-	users := directoryWriterRelation(sc.s.dia, userDescriptorV31.Table)
+	users := directoryWriterRelation(sc.s.dia, userDescriptorV39.Table)
 	memberships := directoryWriterRelation(sc.s.dia, membershipDescriptor.Table)
 	ids := "SELECT user_id FROM " + memberships + " WHERE tenant_id = ? AND target_tenant_id = ?"
 	args := []any{model.SystemTenantID.String(), tenant.String()}
@@ -422,7 +422,7 @@ func (a *authScope) EvaluationUserID(ctx context.Context, tenant model.TenantID,
 	query := "WITH members(id) AS (" + ids + "), visible AS MATERIALIZED (" +
 		"SELECT u.id, u." + column + " AS ref FROM members JOIN " + users + " u ON u.id = members.id " +
 		"WHERE u.tenant_id = ? AND u.status = ?"
-	if userDescriptorV31.SoftDelete {
+	if userDescriptorV39.SoftDelete {
 		query += " AND u.deleted_at IS NULL"
 	}
 	query += ") SELECT id FROM visible WHERE ref = ? LIMIT 2"
@@ -449,9 +449,9 @@ func (a *authScope) EvaluationUserID(ctx context.Context, tenant model.TenantID,
 // the ID column is materialized, so a miss cannot load any credential or owner.
 func (a *authScope) EvaluationTokenID(ctx context.Context, tenant model.TenantID, id model.ID) (bool, error) {
 	sc := a.ts
-	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV29.Table)
+	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV39.Table)
 	query := "WITH visible AS MATERIALIZED (SELECT id FROM " + table + " WHERE tenant_id = ? AND bound_tenant_id = ?"
-	if apiTokenDescriptorV29.SoftDelete {
+	if apiTokenDescriptorV39.SoftDelete {
 		query += " AND deleted_at IS NULL"
 	}
 	query += ") SELECT 1 FROM visible WHERE id = ?"
@@ -470,7 +470,7 @@ func (a *authScope) EvaluationTokenID(ctx context.Context, tenant model.TenantID
 // take the same plan.
 func (a *authScope) EffectiveRightsUserID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
 	sc := a.ts
-	users := directoryWriterRelation(sc.s.dia, userDescriptorV31.Table)
+	users := directoryWriterRelation(sc.s.dia, userDescriptorV39.Table)
 	memberships := directoryWriterRelation(sc.s.dia, membershipDescriptor.Table)
 	ids := "SELECT user_id FROM " + memberships + " WHERE tenant_id = ? AND target_tenant_id = ?"
 	args := []any{model.SystemTenantID.String(), tenant.String()}
@@ -484,7 +484,7 @@ func (a *authScope) EffectiveRightsUserID(ctx context.Context, tenant model.Tena
 	query := "WITH members(id) AS (" + ids + "), visible AS MATERIALIZED (" +
 		"SELECT u.id FROM members JOIN " + users + " u ON u.id = members.id " +
 		"WHERE u.tenant_id = ? AND u.status = ?"
-	if userDescriptorV31.SoftDelete {
+	if userDescriptorV39.SoftDelete {
 		query += " AND u.deleted_at IS NULL"
 	}
 	query += ") SELECT 1 FROM visible WHERE id = ?"
@@ -501,14 +501,14 @@ func (a *authScope) EffectiveRightsUserID(ctx context.Context, tenant model.Tena
 // the tenant and, for a deployment administrator, the unbound account-wide tokens.
 func (a *authScope) EffectiveRightsTokenID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
 	sc := a.ts
-	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV29.Table)
+	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV39.Table)
 	where := "tenant_id = ? AND (bound_tenant_id = ?"
 	args := []any{model.SystemTenantID.String(), tenant.String()}
 	if deployment {
 		where += " OR is_superadmin = TRUE"
 	}
 	where += ")"
-	if apiTokenDescriptorV29.SoftDelete {
+	if apiTokenDescriptorV39.SoftDelete {
 		where += " AND deleted_at IS NULL"
 	}
 	query := "WITH visible AS MATERIALIZED (SELECT id FROM " + table + " WHERE " + where + ") SELECT 1 FROM visible WHERE id = ?"

@@ -84,10 +84,16 @@ func openProfileModule(t *testing.T, be profileBackend, register func(store.Exte
 	m := New()
 	m.clock = &testClock{now: baseTime}
 	m.UseExecutionEnvironmentRef(testEnvRef)
+	cfg := store.Config{Engine: be.engine, DSN: be.dsn, Debug: true}
+	var (
+		st  store.Store
+		err error
+	)
 	if register == nil {
-		register = m.RegisterSchema
+		st, err = openSessionsTemplateStore(context.Background(), t, cfg, m.RegisterSchema)
+	} else {
+		st, err = engine.Open(context.Background(), cfg, register)
 	}
-	st, err := engine.Open(context.Background(), store.Config{Engine: be.engine, DSN: be.dsn, Debug: true}, register)
 	if err != nil {
 		t.Fatalf("open %s: %v", be.name, err)
 	}

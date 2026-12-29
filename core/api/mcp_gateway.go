@@ -31,6 +31,12 @@ type MCPGatewayRuntime interface {
 	ServeSessionHTTP(http.ResponseWriter, *http.Request)
 }
 
+// SessionsOrchestrationRuntime is the optional capability of an MCPGatewayRuntime
+// that also serves the governed agent-facing sessions orchestration MCP endpoint.
+type SessionsOrchestrationRuntime interface {
+	ServeSessionsOrchestrationHTTP(http.ResponseWriter, *http.Request)
+}
+
 // Protocol credentials are resolved by the mounted protocol PEP, as the metrics
 // endpoint resolves its own scrape bearer. This exception names only exact owned
 // leaves with canonical tenant/server IDs; it cannot exempt a management route.
@@ -40,6 +46,10 @@ func (s *Server) isMCPProtocolRequest(r *http.Request) bool {
 	}
 	if r.URL.Path == "/session/mcp" {
 		return true
+	}
+	if r.URL.Path == "/mcp/sessions" {
+		_, ok := s.mcpGatewayRuntime.(SessionsOrchestrationRuntime)
+		return ok
 	}
 	path := r.URL.Path
 	path = strings.TrimPrefix(path, "/.well-known/oauth-protected-resource")

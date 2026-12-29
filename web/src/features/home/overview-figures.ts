@@ -11,11 +11,14 @@ import type { ComponentType } from 'react'
 
 export interface OverviewFigure {
   id: string
-  /** Its place in the strip: License 10, Health 20, People 30, Sessions 40, Spend 50, Findings 60. */
+  /** Its place among the others: Health 20, People 30, Findings 60. */
   order: number
+  /** For a box: beside the work (`aside`, the default), or in the wide column under it. */
+  side?: 'main' | 'aside'
   /** The read it makes: the figure is drawn, and the read made, only for a role that holds it. */
   permission: string
-  /** One cell of the strip (MetricStat), with its own loading, empty and error states. */
+  /** One cell of the strip (MetricStat), or one whole box (`home-box.tsx`), with its own
+   *  loading, empty and error states. */
   Figure: ComponentType
 }
 
@@ -25,3 +28,14 @@ export const OVERVIEW_FIGURES: readonly OverviewFigure[] = Object.values(
     import: 'OVERVIEW_FIGURES',
   }),
 ).flat()
+
+/** The boxes a folder adds to the page itself (Usage's month, Access map's reach): the same
+ * rule as the figures, from `<folder>/overview-box.tsx`. */
+export const OVERVIEW_BOXES: readonly OverviewFigure[] = Object.values(
+  import.meta.glob<readonly OverviewFigure[]>('../*/overview-box.tsx', {
+    eager: true,
+    import: 'OVERVIEW_BOXES',
+  }),
+)
+  .flat()
+  .sort((a, b) => a.order - b.order)

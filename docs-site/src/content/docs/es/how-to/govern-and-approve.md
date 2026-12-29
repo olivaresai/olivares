@@ -42,6 +42,7 @@ Los roles integrados forman una escalera de capacidad creciente:
 | Rol | Qué puede hacer |
 |---|---|
 | `viewer` | leer datos operativos |
+| `member` | iniciar sesiones y trabajar con los archivos de las carpetas que se le dan (Olivares AI Business) |
 | `editor` | lo anterior, más escribir datos operativos |
 | `admin` | lo anterior, más IAM del tenant — usuarios, pertenencias, tokens, ajustes — y el rastro de auditoría, las reglas, los hallazgos de seguridad y el gasto |
 | `owner` | todos los permisos dentro del tenant |

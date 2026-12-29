@@ -243,6 +243,13 @@ type LaunchSpec struct {
 	// from or move one out of (workspace mount_mode write_no_delete). They are not in
 	// Confinement.ReadWrite: a writable grant over one would give the rights back.
 	ConfinementNoDelete []string `json:"-"`
+	// ConfinementDevices are the device nodes of the profile's device allowances
+	// (provider_profile_devices.go): a confined native child may open, read, write and send
+	// ioctl to exactly these beside the ordinary ones every child has.
+	ConfinementDevices []string `json:"-"`
+	// CDIDevices are the Container Device Interface names of the same allowances
+	// (nvidia.com/gpu=0): the container runtime is given each with --device.
+	CDIDevices []string `json:"-"`
 	// ConfinementMounts name paths of a writable grant the child sees read-only
 	// (a mount namespace of its own; Landlock cannot deny inside a grant). A host
 	// without namespaces starts the child without them and says so in the state.
@@ -324,6 +331,8 @@ type LaunchSpec struct {
 	// of the run's container (--cidfile), and removes it when the container ends: the run's
 	// origin reads it to tell the container's processes (run_origin.go).
 	ContainerIDFile string `json:"-"`
+	// engineProgram is the engine's own program for this launch, set by the container runner.
+	engineProgram engineProgram
 	// OnContainer, when set, is called once by the container runner when it has started the
 	// run's container, with how to name that container's control group (from the pid the
 	// runtime reports for it): the run's origin names it at the first request it needs it for
@@ -407,6 +416,12 @@ type ContainerBind struct {
 	// Held is what the engine holds open for HostPath, when HostPath lies in a folder it
 	// judged; the container's first process compares the mounted target with it.
 	Held *HeldDirectory
+}
+
+// engineProgram is the engine's own program in a container: path is where the container sees it, and
+// source the file the runtime mounts there (the same file, or a private copy of the running image).
+type engineProgram struct {
+	path, source string
 }
 
 // OutputFrame is one chunk of the process's output stream, tagged with which
@@ -832,6 +847,15 @@ type LaunchIntent struct {
 	// ProviderRef is the provider the spend ledger records the run under, which a budget on
 	// a provider names. Every launch computes it again, so no approval's terms carry it.
 	ProviderRef string `json:"-"`
+
+	// KeepLiveBearer asks the launch gate to evaluate all governance controls for an
+	// already-running session (such as a live_hot model/effort switch) WITHOUT minting a
+	// new session bearer, so the live child's active credential is never revoked.
+	KeepLiveBearer bool `json:"-"`
+	// DryRun asks the launch gate to evaluate governance controls read-only without
+	// writing FinOps admission rows, opening or spending HITL approvals, or minting a
+	// session bearer.
+	DryRun bool `json:"-"`
 }
 
 // LaunchDecision is the gate's verdict AND the governance instructions the module

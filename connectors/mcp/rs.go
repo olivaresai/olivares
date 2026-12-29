@@ -3936,14 +3936,20 @@ func (rs *ResourceServer) filterToolsList(ctx context.Context, result json.RawMe
 		}
 	}
 	checker, _ := rs.pinVerifier.(ToolPinStatusChecker)
+	obs, hasObserver := rs.pinVerifier.(ToolPinDefinitionObserver)
 	kept := make([]json.RawMessage, 0, len(parsed.valid))
 	for _, entry := range parsed.valid {
 		if _, ok := allowed[entry.tool.Name]; !ok {
 			continue
 		}
+		pinTool := rs.pinToolName(entry.tool.Name)
+		var obsErr error
+		if hasObserver && obs != nil {
+			obsErr = obs.ObserveToolDefinition(ctx, rs.tenant, pinTool, entry.raw)
+		}
 		if checker != nil {
-			action, newlyRecorded, err := checker.CheckToolPinForList(ctx, rs.tenant, rs.pinToolName(entry.tool.Name), entry.pinFP)
-			if err != nil {
+			action, newlyRecorded, err := checker.CheckToolPinForList(ctx, rs.tenant, pinTool, entry.pinFP)
+			if err != nil || obsErr != nil {
 				action = PinListDropLoadError
 			}
 			if action != PinListKeep {
@@ -3954,6 +3960,12 @@ func (rs *ResourceServer) filterToolsList(ctx context.Context, result json.RawMe
 				continue
 			}
 			rs.clearListDropAudit(entry.tool.Name)
+		} else if obsErr != nil {
+			if rs.shouldAuditListDrop(entry.tool.Name, string(PinListDropLoadError)+":"+entry.pinFP) {
+				rs.auditTraced(ctx, tok, "tools/list", "", false,
+					listDropAuditMessage(PinListDropLoadError, entry.tool.Name, entry.pinFP), "", "MCP04", trace)
+			}
+			continue
 		}
 		kept = append(kept, entry.raw)
 	}
@@ -4040,8 +4052,11 @@ var (
 
 // observedTool is what the gateway remembers of one tool of its toolset.
 type observedTool struct {
-	pinFP  string
-	reject string // when set, no single definition can be named and calls are refused
+	pinFP   string
+	tool    Tool
+	raw     json.RawMessage
+	hasTool bool
+	reject  string // when set, no single definition can be named and calls are refused
 	// listing numbers the listing (a first page and the pages after it) it came in.
 	listing uint64
 	// at orders the records of this process; see observationMark.
@@ -4330,7 +4345,14 @@ func (rs *ResourceServer) observeListed(parsed parsedToolsList, hasCursor bool) 
 				continue
 			}
 		}
-		rs.rememberLocked(name, observedTool{pinFP: entry.pinFP, listing: rs.observedListing, at: now})
+		rs.rememberLocked(name, observedTool{
+			pinFP:   entry.pinFP,
+			tool:    entry.tool,
+			raw:     append(json.RawMessage(nil), entry.raw...),
+			hasTool: true,
+			listing: rs.observedListing,
+			at:      now,
+		})
 	}
 }
 
@@ -4354,7 +4376,12 @@ func (rs *ResourceServer) observeFetched(parsed parsedToolsList, asked uint64) {
 		rs.rememberLocked(name, obs)
 	}
 	for _, entry := range parsed.valid {
-		remember(entry.tool.Name, observedTool{pinFP: entry.pinFP})
+		remember(entry.tool.Name, observedTool{
+			pinFP:   entry.pinFP,
+			tool:    entry.tool,
+			raw:     append(json.RawMessage(nil), entry.raw...),
+			hasTool: true,
+		})
 	}
 	for name, reason := range parsed.rejected {
 		remember(name, observedTool{reject: reason})

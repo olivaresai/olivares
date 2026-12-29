@@ -18,7 +18,7 @@ Olivares AI uses PostgreSQL for multi-tenant scale, row-level security (`FORCE R
 - **Least-privilege role model:**
   - `--dsn` (application role, e.g., `olivares_app`): must be `NOSUPERUSER NOBYPASSRLS`. The engine refuses to start against a superuser or `BYPASSRLS` role.
   - `--owner-dsn` (optional owner/app split, e.g., `olivares_owner`): must be `NOSUPERUSER NOBYPASSRLS`; owns tables and runs DDL migrations.
-  - `--admin-dsn` (optional cross-tenant admin role, e.g., `olivares_admin`): must be `NOSUPERUSER BYPASSRLS`; used for DR backups, tenant inventory, and cross-tenant operations.
+  - `--admin-dsn` (cross-tenant admin role, e.g., `olivares_admin`; Olivares AI Community needs it or the tenant inventory routine to start): must be `NOSUPERUSER BYPASSRLS`; used for DR backups, tenant inventory, and cross-tenant operations.
 - **Secret-safe DSN references:** Pass DSNs via `file:/etc/olivares/secrets/app.dsn` (`0600`) or `env:DATABASE_URL`, never as raw credentials in process arguments.
 
 ## 1. Size PostgreSQL connection pools
@@ -29,7 +29,7 @@ Each Olivares AI node opens more than just its application pool. Size PostgreSQL
 | --- | --- | --- | --- |
 | Application pool | `OLIVARES_DB_MAX_CONNS` (default `20`) | Up to `OLIVARES_DB_MAX_CONNS` | Tenant-scoped runtime reads and writes under RLS |
 | HA leader lock | Dedicated keepalive session | `1` persistent connection | Holds session-level advisory lock `olivares.leader.v1` |
-| Cross-tenant admin pool | `--admin-dsn` (optional) | Bounded admin pool | Background tenant inventory, DR dumps, cross-tenant jobs |
+| Cross-tenant admin pool | `--admin-dsn` | Bounded admin pool | Background tenant inventory, DR dumps, cross-tenant jobs |
 | DDL / migration session | `--owner-dsn` (or `--dsn` in single-role mode) | Transient at boot or `migrate apply` | Runs expand-contract migrations under an advisory lock |
 | DR coordination lock | Dedicated single session | Transient during `olivares dr` | Serializes backup/restore operations without competing with the app pool |
 

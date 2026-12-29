@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
+  act,
   renderIntel,
   screen,
   testUserPrincipal,
@@ -10,6 +11,7 @@ import {
   waitFor,
 } from '@/test/intel'
 import { ApiError } from '@/lib/api/errors'
+import { useStepUpStore } from '@/stores/step-up'
 import { gitpublishApi } from './api'
 import { TargetFormDialog } from './target-form'
 import type { PublicationTarget } from './types'
@@ -132,4 +134,61 @@ it('lets the administrator choose the workspace of a new target', async () => {
   expect(
     await screen.findByText(/No Git host is approved for this workspace/),
   ).toBeVisible()
+})
+
+// The target is read again while the administrator confirms it is them. The save still names the
+// version it was pressed on, so the engine refuses it instead of losing what somebody else saved.
+it('sends the version that was pressed when the extra check ends after another save', async () => {
+  vi.spyOn(gitpublishApi, 'bindings').mockResolvedValue({ items: [] })
+  const update = vi
+    .spyOn(gitpublishApi, 'updateTarget')
+    .mockRejectedValueOnce(new ApiError(403, 'step_up_required', 'Confirm.'))
+    .mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict'))
+  const user = userEvent.setup()
+  const form = renderIntel(
+    <TargetFormDialog target={made} onClose={() => {}} />,
+    { auth },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(useStepUpStore.getState().request?.retry).toBeTypeOf('function'),
+  )
+  form.rerender(
+    <TargetFormDialog
+      target={{ ...made, merge_bases: ['main', 'release'], version: 2 }}
+      onClose={() => {}}
+    />,
+  )
+  act(() => useStepUpStore.getState().request?.retry?.())
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update.mock.calls.map(([, body]) => body.expected_version)).toEqual([
+    1, 1,
+  ])
+})
+
+// Somebody else saved while the form was open and the sheet behind has read it. The fields are
+// still the older ones, so the save names the version they came from and the engine refuses it.
+it('sends the version the form was opened with, not a newer one read behind it', async () => {
+  vi.spyOn(gitpublishApi, 'bindings').mockResolvedValue({ items: [] })
+  const update = vi
+    .spyOn(gitpublishApi, 'updateTarget')
+    .mockRejectedValue(new ApiError(409, 'conflict', 'conflict'))
+  const user = userEvent.setup()
+  const form = renderIntel(
+    <TargetFormDialog target={made} onClose={() => {}} />,
+    { auth },
+  )
+  await screen.findByRole('button', { name: 'Save changes' })
+  form.rerender(
+    <TargetFormDialog
+      target={{ ...made, merge_bases: ['main', 'release'], version: 2 }}
+      onClose={() => {}}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+  expect(update.mock.calls[0]![1]).toMatchObject({
+    expected_version: 1,
+    merge_bases: ['main'],
+  })
 })

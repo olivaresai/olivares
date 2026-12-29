@@ -249,6 +249,30 @@ func TestTierFloorCriticalStopsOnFirst(t *testing.T) {
 	}
 }
 
+// Where two agents carry one external id (a database from before 1.0.6), a finding about it
+// may be about either. The floor is that of the highest tier among them, whichever was
+// stored first.
+func TestTierFloorOfASharedExternalIDIsTheHighest(t *testing.T) {
+	for name, tiers := range map[string][2]ActionRiskTier{
+		"the lower tier first":  {RiskTierLow, RiskTierCritical},
+		"the higher tier first": {RiskTierCritical, RiskTierLow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTierFloorFixture(t)
+			f.createAgent(f.tenant, "first-bot", "shared-agent", string(tiers[0]))
+			f.createAgent(f.tenant, "second-bot", "shared-agent", string(tiers[1]))
+			got, err := f.m.AgentEffectiveTier(context.Background(), f.tenant, "shared-agent")
+			if err != nil || got != string(RiskTierCritical) {
+				t.Errorf("tier of the shared external id = %q (%v), want %q", got, err, RiskTierCritical)
+			}
+			f.fire(f.tenant, sdkmodel.SeverityHigh, "shared-agent", "d-1")
+			if got := f.stops(f.tenant); len(got) != 2 {
+				t.Fatalf("stops after one high finding = %d, want one for each agent", len(got))
+			}
+		})
+	}
+}
+
 // A re-delivered finding (same fingerprint) does NOT double-count: two deliveries
 // of the SAME finding leave a high-tier agent below the stop threshold.
 func TestTierFloorReDeliveredFindingIdempotent(t *testing.T) {

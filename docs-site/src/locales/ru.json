@@ -20,6 +20,9 @@
   "Back up and restore": {
     "ru": "Резервное копирование и восстановление"
   },
+  "Replace the keys of a server": {
+    "ru": "Замена ключей сервера"
+  },
   "Build and ship a connector": {
     "ru": "Создание и публикация коннектора"
   },
@@ -206,8 +209,8 @@
   "Overview": {
     "ru": "Обзор"
   },
-  "Overview — the 37 selectable modules": {
-    "ru": "Обзор — 37 выбираемых модулей"
+  "Overview: the 37 selectable modules": {
+    "ru": "Обзор: 37 выбираемых модулей"
   },
   "Skills catalog & assignments": {
     "ru": "Каталог навыков и закрепления"
@@ -313,5 +316,35 @@
   },
   "The server, for the sysadmin": {
     "ru": "Сервер: для системного администратора"
+  },
+  "Install on Windows": {
+    "ru": "Установка на Windows"
+  },
+  "Install a license": {
+    "ru": "Установка лицензии"
+  },
+  "Integration guides": {
+    "ru": "Руководства по интеграции"
+  },
+  "API errors": {
+    "ru": "Ошибки API"
+  },
+  "Supported tools": {
+    "ru": "Поддерживаемые инструменты"
+  },
+  "Session permissions": {
+    "ru": "Разрешения сессии"
+  },
+  "Providers & tools": {
+    "ru": "Провайдеры и инструменты"
+  },
+  "Network destinations per tool": {
+    "ru": "Сетевые назначения по инструментам"
+  },
+  "Identity": {
+    "ru": "Идентичность"
+  },
+  "Claude agent confirmations": {
+    "ru": "Подтверждения агентов Claude"
   }
 }

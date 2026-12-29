@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -267,6 +268,7 @@ func dockerMayChange(name string, c dockerContainer) error {
 //   - absent          => create (additive)
 //   - present, image differs => replace (Destructive: stop+remove+recreate)
 //   - present, image matches, not running => update (start it; nothing is removed)
+//   - present, image matches, other compute than declared => update (in place)
 //   - present, image matches, running => empty Diff (idempotent noop)
 //
 // A replace or an update of a container Olivares AI did not create is refused.
@@ -280,10 +282,18 @@ func (b *DockerBackend) Plan(ctx context.Context, d Desired, cred Credential) (P
 		return Plan{}, err
 	}
 	item := ChangeItem{Kind: dockerKind, Ref: name, Detail: d.Image}
+	note := dockerLeavesOut(d)
 	// In sync iff the image matches AND the recorded spec-hash matches. A command/env
 	// change moves the spec-hash and is correctly detected as drift.
-	inSync := dockerSpecMatches(cur.image, cur.specHash, dockerApplyFor(d))
-	if cur.found && (!inSync || !dockerRunning(cur.state)) {
+	spec := dockerApplyFor(d)
+	inSync := dockerSpecMatches(cur.image, cur.specHash, spec)
+	compute := false // whether the container that stays needs other compute settings
+	if cur.found && inSync {
+		if compute, err = b.dockerComputeDiffers(ctx, cur, spec.compute, cred); err != nil {
+			return Plan{}, err
+		}
+	}
+	if cur.found && (!inSync || !dockerRunning(cur.state) || compute) {
 		if err := dockerMayChange(name, cur); err != nil {
 			return Plan{}, err
 		}
@@ -293,8 +303,8 @@ func (b *DockerBackend) Plan(ctx context.Context, d Desired, cred Credential) (P
 		item.Action = "create"
 		diff := NewDiff([]ChangeItem{item}, nil, nil, true,
 			"reverse by retiring (stop+remove) the created container",
-			fmt.Sprintf("create container %q", name))
-		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
+			fmt.Sprintf("create container %q%s", name, note))
+		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: spec}, nil
 
 	case inSync && !dockerRunning(cur.state):
 		// The right container, but it is not running: a deployment is up only when its
@@ -302,21 +312,28 @@ func (b *DockerBackend) Plan(ctx context.Context, d Desired, cred Credential) (P
 		item.Action, item.Detail = "update", dockerStoppedDetail(cur.state)
 		diff := NewDiff(nil, []ChangeItem{item}, nil, false,
 			"stop the container on the Docker host to undo the start",
-			fmt.Sprintf("start container %q (it is %s)", name, cur.state))
-		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
+			fmt.Sprintf("start container %q (it is %s)%s", name, cur.state, note))
+		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: spec}, nil
+
+	case compute:
+		item.Action, item.Detail = "update", spec.compute.String()
+		diff := NewDiff(nil, []ChangeItem{item}, nil, false,
+			"apply the compute of the prior revision to undo it",
+			fmt.Sprintf("set %s on container %q, which keeps running%s", spec.compute, name, note))
+		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: spec}, nil
 
 	case inSync:
 		// Already in desired state — idempotent noop.
 		return Plan{Runtime: dockerKind, Intent: IntentApply,
-			Diff: NewDiff(nil, nil, nil, true, "", fmt.Sprintf("container %q already at desired spec", name))}, nil
+			Diff: NewDiff(nil, nil, nil, true, "", fmt.Sprintf("container %q already at desired spec%s", name, note))}, nil
 
 	default:
 		// Image drift => replace (stop+remove old, create+start new). Destructive.
 		item.Action, item.Destructive = "replace", true
 		diff := NewDiff(nil, []ChangeItem{item}, nil, false,
 			"replace is not auto-reversible without the prior revision (deploy module revision history)",
-			fmt.Sprintf("replace container %q (image or command/env change)", name))
-		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: dockerApplyFor(d)}, nil
+			fmt.Sprintf("replace container %q (image or command/env change)%s", name, note))
+		return Plan{Runtime: dockerKind, Intent: IntentApply, Diff: diff, Handle: name, payload: spec}, nil
 	}
 }
 
@@ -427,10 +444,13 @@ func (b *DockerBackend) applyForward(ctx context.Context, p Plan, cred Credentia
 		return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
 
 	case "update":
-		// Start the container that is already there. Anything else at this name by now
-		// needs a fresh plan, which the blast-radius gate can judge.
+		// Start the container that is already there, or give it its compute. Anything else at
+		// this name by now needs a fresh plan, which the blast-radius gate can judge.
 		if !cur.found || !dockerSpecMatches(cur.image, cur.specHash, spec) {
 			return Result{}, errors.New("executor: docker start conflict — the container changed since the plan; plan again")
+		}
+		if err := b.dockerSetCompute(ctx, cur, spec.compute, cred); err != nil {
+			return Result{}, err
 		}
 		if err := b.dockerEnsureRunning(ctx, name, cur, cred); err != nil {
 			return Result{}, err
@@ -524,7 +544,8 @@ func (b *DockerBackend) Observe(ctx context.Context, d Desired, cred Credential)
 			Image  string            `json:"Image"`
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
-		State struct {
+		HostConfig dockerCompute `json:"HostConfig"`
+		State      struct {
 			Status string `json:"Status"`
 		} `json:"State"`
 	}
@@ -540,8 +561,13 @@ func (b *DockerBackend) Observe(ctx context.Context, d Desired, cred Credential)
 				Drift:  []ChangeItem{{Action: "update", Kind: dockerKind, Ref: name, Detail: dockerStoppedDetail(insp.State.Status)}},
 				Detail: fmt.Sprintf("container %q is %s, not running", name, insp.State.Status)}, nil
 		}
+		if want := dockerComputeFor(d); want.differs(insp.HostConfig) {
+			return RealState{Exists: true, Observable: true, InSync: false,
+				Drift:  []ChangeItem{{Action: "update", Kind: dockerKind, Ref: name, Detail: want.String()}},
+				Detail: fmt.Sprintf("container %q has other compute settings than the deployment declares", name)}, nil
+		}
 		return RealState{Exists: true, Observable: true, InSync: true,
-			Detail: fmt.Sprintf("container %q matches desired spec", name)}, nil
+			Detail: fmt.Sprintf("container %q matches desired spec%s", name, dockerLeavesOut(d))}, nil
 	}
 	return RealState{
 		Exists: true, Observable: true, InSync: false,
@@ -626,6 +652,48 @@ func (b *DockerBackend) dockerFindOwn(ctx context.Context, name string, p Plan, 
 	return cur, err
 }
 
+// dockerComputeDiffers reports whether the container cur misses compute settings of want. It asks
+// the daemon only when the deployment declares some.
+func (b *DockerBackend) dockerComputeDiffers(ctx context.Context, cur dockerContainer, want dockerCompute, cred Credential) (bool, error) {
+	if want == (dockerCompute{}) {
+		return false, nil
+	}
+	status, body, err := b.dockerCall(ctx, http.MethodGet, "/containers/"+cur.id+"/json", cred, nil)
+	if err != nil {
+		return false, fmt.Errorf("executor: docker inspect failed: %w", err)
+	}
+	if !ok2xx(status) {
+		return false, fmt.Errorf("executor: docker inspect returned status %d%s", status, dockerReason(body))
+	}
+	var insp struct {
+		HostConfig dockerCompute `json:"HostConfig"`
+	}
+	if json.Unmarshal(body, &insp) != nil {
+		return false, errors.New("executor: docker inspect response malformed")
+	}
+	return want.differs(insp.HostConfig), nil
+}
+
+// dockerSetCompute gives the container cur the compute settings of want, without a restart.
+func (b *DockerBackend) dockerSetCompute(ctx context.Context, cur dockerContainer, want dockerCompute, cred Credential) error {
+	differs, err := b.dockerComputeDiffers(ctx, cur, want, cred)
+	if err != nil || !differs {
+		return err
+	}
+	body, err := json.Marshal(want)
+	if err != nil {
+		return errors.New("executor: docker update body could not be encoded")
+	}
+	status, answer, err := b.dockerCall(ctx, http.MethodPost, "/containers/"+cur.id+"/update", cred, body)
+	if err != nil {
+		return fmt.Errorf("executor: docker update failed: %w", err)
+	}
+	if !ok2xx(status) {
+		return fmt.Errorf("executor: docker update returned status %d%s", status, dockerReason(answer))
+	}
+	return nil
+}
+
 // dockerApply is the backend-specific apply data carried on a docker Plan's payload:
 // the image, the optional command override, and the env-by-REFERENCE bindings a
 // create/replace needs (the neutral Diff carries none of these). It holds references
@@ -645,6 +713,9 @@ type dockerApply struct {
 	tmpfs          []string
 	user           string
 	workdir        string
+	// compute is not part of dockerSpecHash either: a container that has other settings gets
+	// them in place (dockerSetCompute) and is not replaced for them.
+	compute dockerCompute
 }
 
 // dockerApplyFor builds the apply payload from a Desired (references only).
@@ -653,7 +724,77 @@ func dockerApplyFor(d Desired) dockerApply {
 		image: d.Image, command: d.Command, envRefs: d.EnvRefs, tenant: d.Tenant, appliedBefore: d.AppliedBefore,
 		mounts: d.Mounts, readonlyRootfs: d.ReadonlyRootfs, tmpfs: d.TmpfsMounts,
 		user: strings.TrimSpace(d.RunAsUser), workdir: strings.TrimSpace(d.WorkingDir),
+		compute: dockerComputeFor(d),
 	}
+}
+
+// dockerCompute is what a deployment's declared compute is on Docker. They are requests, as on
+// Kubernetes, whose kubelet makes the same of them: a share of the CPU and of the memory when the
+// host has not enough for everybody, and no limit. 0 is not declared.
+type dockerCompute struct {
+	CPUShares         int64 `json:"CpuShares,omitempty"`
+	MemoryReservation int64 `json:"MemoryReservation,omitempty"`
+}
+
+// dockerComputeFor reads d's compute requests. dockerLeavesOut names what this does not read.
+func dockerComputeFor(d Desired) dockerCompute {
+	var c dockerCompute
+	for name, quantity := range kubeRequests(d) {
+		n, ok := dockerQuantity(quantity)
+		if !ok {
+			continue
+		}
+		// The bounds are Docker's own: it refuses a request outside them.
+		switch name {
+		case "cpu":
+			c.CPUShares = int64(min(max(math.Round(n*1024), 2), 262144))
+		case "memory":
+			c.MemoryReservation = int64(min(max(n, 6<<20), 1<<62))
+		}
+	}
+	return c
+}
+
+// dockerQuantity reads a request that asks for something.
+func dockerQuantity(s string) (float64, bool) {
+	n, ok := kubeQuantity(s)
+	return n, ok && n > 0
+}
+
+// differs reports whether a container with the settings have misses one that c declares.
+func (c dockerCompute) differs(have dockerCompute) bool {
+	return c.CPUShares != 0 && c.CPUShares != have.CPUShares ||
+		c.MemoryReservation != 0 && c.MemoryReservation != have.MemoryReservation
+}
+
+func (c dockerCompute) String() string {
+	var parts []string
+	if c.CPUShares != 0 {
+		parts = append(parts, fmt.Sprintf("%d CPU shares", c.CPUShares))
+	}
+	if c.MemoryReservation != 0 {
+		parts = append(parts, fmt.Sprintf("a memory reservation of %d bytes", c.MemoryReservation))
+	}
+	return strings.Join(parts, " and ")
+}
+
+// dockerLeavesOut says, for whoever approves or checks a deployment, what Docker does not do of
+// what it declares: "" when that is nothing.
+func dockerLeavesOut(d Desired) string {
+	var out []string
+	if d.Replicas > 1 {
+		out = append(out, fmt.Sprintf("%d replicas", d.Replicas))
+	}
+	requests := kubeRequests(d)
+	for _, name := range slices.Sorted(maps.Keys(requests)) {
+		if _, ok := dockerQuantity(requests[name]); !ok || name != "cpu" && name != "memory" {
+			out = append(out, name+" "+requests[name])
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "; a deployment on Docker is one container, so this is left out: " + strings.Join(out, ", ")
 }
 
 // dockerSpecFrom recovers the create spec from a saved plan's payload, falling back to
@@ -790,17 +931,18 @@ type dockerCreateBody struct {
 	Labels     map[string]string `json:"Labels,omitempty"`
 	User       string            `json:"User,omitempty"`       // non-root identity, e.g. "65532:65532"
 	WorkingDir string            `json:"WorkingDir,omitempty"` // container working dir
-	HostConfig *dockerHostConfig `json:"HostConfig,omitempty"` // bind mounts + read-only rootfs + tmpfs
+	HostConfig *dockerHostConfig `json:"HostConfig,omitempty"` // bind mounts + read-only rootfs + tmpfs + compute
 }
 
 // dockerHostConfig is the subset of the Docker create HostConfig needs for a
 // hardened workspace mount: bind mounts, a read-only root filesystem, and writable
-// tmpfs scratch. It is omitted entirely when no hardening is requested, so a
+// tmpfs scratch, and the declared compute. It is omitted entirely when none is requested, so a
 // pre create body is byte-identical.
 type dockerHostConfig struct {
 	Binds          []string          `json:"Binds,omitempty"`          // "src:dst" or "src:dst:ro"
 	ReadonlyRootfs bool              `json:"ReadonlyRootfs,omitempty"` // mount the rest of the box read-only
 	Tmpfs          map[string]string `json:"Tmpfs,omitempty"`          // writable scratch, e.g. {"/tmp": ""}
+	dockerCompute
 }
 
 // applyDockerHardening populates the create body's mount/hardening fields from the
@@ -811,8 +953,8 @@ type dockerHostConfig struct {
 func applyDockerHardening(cb *dockerCreateBody, spec dockerApply) {
 	cb.User = spec.user
 	cb.WorkingDir = spec.workdir
-	var hc dockerHostConfig
-	used := false
+	hc := dockerHostConfig{dockerCompute: spec.compute}
+	used := spec.compute != dockerCompute{}
 	for _, m := range spec.mounts {
 		src, dst := strings.TrimSpace(m.Source), strings.TrimSpace(m.Target)
 		if src == "" || dst == "" {

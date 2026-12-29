@@ -1,58 +1,46 @@
 ---
-title: Olivares AI Dokumentation
+title: Olivares AI-Dokumentation
 description: >-
   Installieren Sie Olivares AI auf einem Linux-Server, starten Sie die erste Sitzung mit Claude Code oder einem anderen KI-Tool und richten Sie es für ein Team ein.
 template: splash
 hero:
   tagline: "Olivares AI ist ein KI-Server für mehrere Personen: eine Familie, ein kleines Team oder ein Unternehmen. Sie installieren ihn einmal auf einem Linux-Rechner, und jede Person arbeitet im Browser mit Claude Code, Antigravity, OpenCode, Codex oder einem lokalen Modell."
+  actions:
+    - text: "Schnellstart"
+      link: /de/start/quickstart/
+    - text: "Was ist Olivares AI?"
+      link: /de/start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "Installieren"
+  description: "Zwei Befehle auf einem Linux-Server."
+  note: "Der erste Befehl installiert das signierte Paket und startet den Dienst. Der zweite gibt ein einmaliges Einrichtungstoken aus."
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../../components/DocsMap.astro'
+import Shot from '../../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="Installieren" href="/de/start/quickstart/" description="Zwei Befehle auf einem Linux-Server." />
   <LinkCard title="Erste Sitzung" href="/de/start/quickstart/#3-bei-einem-tool-anmelden" description="Bei einem Tool anmelden, einen Ordner wählen und starten." />
   <LinkCard title="Für ein Team" href="/de/how-to/install-on-your-network/" description="Der Name, das Zertifikat und die ersten Personen." />
+  <LinkCard title="Was jedes Tool kann" href="/de/reference/supported-tools/" description="Die Konten und Schlüssel, die jedes annimmt." />
 </div>
-
-## Etwas nachschlagen
-
-- [Was Olivares AI ist](/de/start/what-is-olivares-ai/)
-- [Was jedes Tool kann](/de/reference/supported-tools/)
-- [Kommandozeile, API und Konfiguration](/de/reference/)
-- [Funktionsweise und Sicherheit](/de/explanation/)
-- [Editionen und Lizenzen](/de/explanation/open-core-and-licensing/)
-- [Grenzen](/de/start/honesty-and-limits/)
-- [Alle Anleitungen](/de/how-to/)
 
 ## So sieht die Konsole aus
 
 Das ist die echte Konsole mit Beispieldaten. Die Personen, die Zahlen und die Antworten der Werkzeuge sind erfunden.
 
-{/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="Eine Sitzung: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien."><strong>Eine Sitzung</strong>: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien.</Shot>
+<Shot name="01-hero-now" alt="Übersicht: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten."><strong>Übersicht</strong>: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten.</Shot>
+<Shot name="04-ai-tools" alt="KI-Werkzeuge: jede Person meldet sich mit ihrem eigenen Konto an. Ein Abonnement wird nie von mehreren Personen geteilt."><strong>KI-Werkzeuge</strong>: jede Person meldet sich mit ihrem eigenen Konto an. Ein Abonnement wird nie von mehreren Personen geteilt.</Shot>
+<Shot name="13-cockpit-parallel" alt="Cockpit (Olivares AI Engineer): mehrere Sitzungen nebeneinander, jede mit ihrem eigenen Gespräch."><strong>Cockpit (Olivares AI Engineer)</strong>: mehrere Sitzungen nebeneinander, jede mit ihrem eigenen Gespräch.</Shot>
+<Shot name="08-access-map" alt="Zugriffskarte (Olivares AI Engineer): wer an einem Ordner arbeitet und was jede Sitzung liest oder schreibt."><strong>Zugriffskarte (Olivares AI Engineer)</strong>: wer an einem Ordner arbeitet und was jede Sitzung liest oder schreibt.</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="Eine Sitzung: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Eine Sitzung</strong>: das Gespräch, jeder Befehl und jede Änderung und die geänderten Dateien.</figcaption>
-</figure>
+## Etwas nachschlagen
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="Übersicht: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Übersicht</strong>: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten.</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="KI-Werkzeuge: jede Person meldet sich mit ihrem eigenen Konto an. Ein Abonnement wird nie von mehreren Personen geteilt." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>KI-Werkzeuge</strong>: jede Person meldet sich mit ihrem eigenen Konto an. Ein Abonnement wird nie von mehreren Personen geteilt.</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[Alle Anleitungen](/de/how-to/)

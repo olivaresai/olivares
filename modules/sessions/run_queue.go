@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -373,15 +375,98 @@ func (m *Module) forgetQueuedPrincipal(id string) {
 	m.rt.queuedAuthMu.Unlock()
 }
 
+// errQueuedBeforeRestart is why a message whose person cannot be checked stays in the queue. Who
+// queued a message is held in memory only (queuedRefs), so a restart of the server forgets it: that
+// says nothing against the person, and the message is what they wrote.
+var errQueuedBeforeRestart = conflictErr("the server restarted after this message was queued: it goes when the person who queued it resumes the session or writes to it")
+
+// queuedPersonKnown says whether authorizeQueuedDispatch can ask for the person who queued row, or
+// needs none.
+func (m *Module) queuedPersonKnown(row model.Record) bool {
+	if queuedByEngine(row.String(colRunQueueBy)) || !m.CommunicationAuthority.bound() {
+		return true
+	}
+	_, known := m.lookupQueuedPrincipal(row.String(model.ColID))
+	return known
+}
+
+// queuedByEngine reports a channel's wake pointer or a delegated session's notice: the engine wrote
+// it, no person did.
+func queuedByEngine(queuedBy string) bool {
+	return strings.HasPrefix(queuedBy, "channel:") || strings.HasPrefix(queuedBy, "session:")
+}
+
+// adoptQueued lets the messages that p queued on the run before a restart of the server go again:
+// p acts on the session now, so its credential is the one to check. authorizeQueuedDispatch still
+// asks it before each send. Another person's messages wait for that person.
+func (m *Module) adoptQueued(ctx context.Context, tenant model.TenantID, runRef string, p auth.Principal) {
+	ref, ok := p.Ref()
+	if !ok || m.Data == nil {
+		return
+	}
+	var rows []model.Record
+	if err := m.Data.View(ctx, tenant, func(sc store.Scope) (err error) {
+		rows, err = queueRows(ctx, sc, runRef)
+		return err
+	}); err != nil {
+		m.warnf("sessions: the messages queued before a restart could not be read; they stay queued", "run_ref", runRef, "error", err)
+		return
+	}
+	for _, row := range rows {
+		id := row.String(model.ColID)
+		if _, known := m.lookupQueuedPrincipal(id); !known && row.String(colRunQueueBy) == p.Actor() {
+			m.rememberQueuedPrincipal(id, ref)
+		}
+	}
+}
+
+// cancelQueuedOfWhoLeft cancels, among rows, the messages that a restart left with nobody to check
+// (errQueuedBeforeRestart) and whose person left the organization since: that person does not come
+// back to let them go. A message of a person who still works there stays. The caller holds the queue
+// lock and no transaction.
+func (m *Module) cancelQueuedOfWhoLeft(ctx context.Context, tenant model.TenantID, rec model.Record, rows []model.Record) {
+	if m.peopleWhoLeft == nil {
+		return
+	}
+	waiting := map[model.ID][]model.Record{}
+	for _, row := range rows {
+		user, person := strings.CutPrefix(row.String(colRunQueueBy), "user:")
+		if id, err := model.ParseID(user); person && err == nil && !m.queuedPersonKnown(row) {
+			waiting[id] = append(waiting[id], row)
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	runRef := rec.String(colRunRef)
+	left, err := m.peopleWhoLeft(ctx, tenant, slices.Collect(maps.Keys(waiting)))
+	if err != nil {
+		m.warnf("sessions: who queued messages before a restart could not be read; they stay queued", "run_ref", runRef, "error", err)
+		return
+	}
+	for id := range left {
+		for _, row := range waiting[id] {
+			if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+				_, err := claimQueued(ctx, sc, runRef, row.String(model.ColID), nil, m.now())
+				return err
+			}); err != nil {
+				m.warnf("sessions: a queued message of a person who left could not be canceled", "run_ref", runRef, "error", err)
+				continue
+			}
+			denied := &queuedDispatchDeniedError{msg: "queued message canceled: the person who queued it is no longer in this organization"}
+			m.auditQueuedDispatchDenied(ctx, tenant, rec, row, denied)
+			m.noteQueueSend(tenant, runRef, denied)
+		}
+	}
+}
+
 // authorizeQueuedDispatch re-verifies that the person who queued claimed still holds
 // write permission on the session and its workspace immediately before engine-initiated
 // dispatch. A proven revocation returns *queuedDispatchDeniedError so the item is
 // canceled and audited instead of executed; a transient store/evidence error returns a
 // regular error so the item stays queued for retry.
 func (m *Module) authorizeQueuedDispatch(ctx context.Context, tenant model.TenantID, rec, claimed model.Record) error {
-	queuedBy := claimed.String(colRunQueueBy)
-	// Channel wake pointers and delegated-session notices are engine-generated, not user follow-ups.
-	if strings.HasPrefix(queuedBy, "channel:") || strings.HasPrefix(queuedBy, "session:") {
+	if queuedByEngine(claimed.String(colRunQueueBy)) {
 		return nil
 	}
 	if !m.CommunicationAuthority.bound() {
@@ -389,7 +474,7 @@ func (m *Module) authorizeQueuedDispatch(ctx context.Context, tenant model.Tenan
 	}
 	ref, hasRef := m.lookupQueuedPrincipal(claimed.String(model.ColID))
 	if !hasRef {
-		return &queuedDispatchDeniedError{msg: "queued message canceled: queuing user authorization could not be re-verified"}
+		return errQueuedBeforeRestart
 	}
 	resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -524,9 +609,10 @@ func queueLockKey(tenant model.TenantID, runRef string) string {
 }
 
 // claimQueued takes a message out of the queue before it is sent, so that no second send
-// can pick it: the one with this id, or the first when id is empty (nil when the queue
-// is empty). A message queued under a command stays as its receipt, marked as left.
-func claimQueued(ctx context.Context, sc store.Scope, runRef, id string, now time.Time) (model.Record, error) {
+// can pick it: the one with this id, or the first that is ready when id is empty (nil when
+// the queue is empty, errQueuedBeforeRestart when none is ready; one that is not keeps its
+// place). A message queued under a command stays as its receipt, marked as left.
+func claimQueued(ctx context.Context, sc store.Scope, runRef, id string, ready func(model.Record) bool, now time.Time) (model.Record, error) {
 	rows, err := queueRows(ctx, sc, runRef)
 	if err != nil {
 		return nil, err
@@ -537,10 +623,14 @@ func claimQueued(ctx context.Context, sc store.Scope, runRef, id string, now tim
 		if pick, err = queueItem(rows, id); err != nil {
 			return nil, err
 		}
-	case len(rows) > 0:
-		pick = rows[0]
-	default:
+	case len(rows) == 0:
 		return nil, nil
+	default:
+		first := slices.IndexFunc(rows, ready)
+		if first < 0 {
+			return nil, errQueuedBeforeRestart
+		}
+		pick = rows[first]
 	}
 	repo, err := sc.Ext(runQueueKind)
 	if err != nil {
@@ -659,7 +749,7 @@ func (m *Module) validateQueuedAttachments(tenant model.TenantID, runRef string,
 func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, id string, recheckAuthz bool) (bool, error) {
 	var claimed model.Record
 	if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
-		claimed, err = claimQueued(ctx, sc, runRef, id, m.now())
+		claimed, err = claimQueued(ctx, sc, runRef, id, m.queuedPersonKnown, m.now())
 		return err
 	}); err != nil || claimed == nil {
 		if err != nil {
@@ -752,12 +842,11 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 	if ctx == nil || m.Data == nil {
 		return
 	}
-	var queued bool
-	if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
-		rows, err := queueRows(ctx, sc, runRef)
-		queued = len(rows) > 0
+	var rows []model.Record
+	if err := m.Data.View(ctx, tenant, func(sc store.Scope) (err error) {
+		rows, err = queueRows(ctx, sc, runRef)
 		return err
-	}); err != nil || !queued {
+	}); err != nil || len(rows) == 0 {
 		if err != nil {
 			m.noteQueueSend(tenant, runRef, err)
 		}
@@ -776,6 +865,7 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 	if runHasWorkBinding(rec) || m.queueHold(rec) != "" {
 		return
 	}
+	m.cancelQueuedOfWhoLeft(ctx, tenant, rec, rows)
 	for i := 0; i <= maxQueuedMessages; i++ {
 		found, err := m.sendQueued(ctx, tenant, runRef, "", true)
 		if err == nil {
@@ -977,6 +1067,7 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 	if commandID != "" {
 		command = newRunCommand(mc.Principal.Actor(), commandID, queueCommandInput(body.Text, body.Attachments))
 	}
+	m.adoptQueued(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), mc.Principal) // before this one, so that they keep their order
 	var created model.Record
 	retried := false
 	rememberedID := ""
@@ -1168,7 +1259,7 @@ func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc
 	canReadOutput := mc.Admits(r.Context(), permRunOutput, mc.Resource)
 	var out runQueueDTO
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
-		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id"), m.now()); err != nil {
+		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id"), nil, m.now()); err != nil {
 			return err
 		}
 		m.forgetQueuedPrincipal(chi.URLParam(r, "id"))

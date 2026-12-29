@@ -21,11 +21,11 @@ override для **мультиарендного Postgres** и профиль **
 различается лишь упаковка. Команды ниже — это собственные задокументированные точки
 входа стека (`deploy/compose/*.yml`), а поток первого запуска, который они приводят в
 действие, — тот же, что проверен от начала до конца против бинарника в
-[туториале по одному узлу](/tutorials/getting-started/single-node/).
+[туториале по одному узлу](/ru/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.6">
-Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.6` перед развёртыванием в продакшене.
+<Aside type="note" title="Olivares AI 1.0.7">
+Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.7` перед развёртыванием в продакшене.
 </Aside>
 {/* /release */}
 
@@ -67,7 +67,7 @@ override для **мультиарендного Postgres** и профиль **
    ```
 
 3. Создайте первого администратора, войдите в систему и создайте свою организацию —
-   ровно так, как в [туториале по одному узлу](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)
+   ровно так, как в [туториале по одному узлу](/ru/tutorials/getting-started/single-node/#3-получите-одноразовый-токен-настройки)
    (API тот же; сертификат TLS самоподписан при первом запуске, поэтому используйте
    `curl -k` для бутстрапа):
 
@@ -129,7 +129,7 @@ TLS терминирует обратный прокси в контейнере
 ## 2. Подключите источники
 
 Источники объявляются в одном файле оператора, именованном через
-`OLIVARES_SOURCES_CONFIG` ([подключите источник](/how-to/connect-a-source/)). Для
+`OLIVARES_SOURCES_CONFIG` ([подключите источник](/ru/how-to/connect-a-source/)). Для
 контейнера смонтируйте файл и задайте переменную небольшим override:
 
 ```yaml
@@ -181,7 +181,7 @@ YAML
 `olivares-backups` на офсайт** — резервная копия на том же хосте не является аварийным
 восстановлением, а парольная фраза должна перемещаться отдельно от bundle-ов (3-2-1).
 Полная процедура, включая учения по восстановлению (`olivares dr verify`), описана в
-[резервном копировании и восстановлении](/how-to/backup-and-restore/).
+[резервном копировании и восстановлении](/ru/how-to/backup-and-restore/).
 
 ## 4. Опционально: override для мультиарендного Postgres
 
@@ -210,7 +210,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 Override подключается с `sslmode=disable` внутри сети compose — нормально для оценки,
 **не** для продакшена. Продакшен-развёртывание Postgres использует TLS с
 `sslmode=verify-full` и секрет DSN — это
-[путь Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
+[путь Kubernetes/Helm](/ru/tutorials/getting-started/kubernetes/).
 </Aside>
 
 ## 5. Olivares AI Engineer или Olivares AI Business
@@ -224,7 +224,7 @@ docker exec -it olivares olivares activate
 ```
 
 После этого контейнер выполняет лицензированную сборку той же версии и сохраняет её после перезапуска,
-пересоздания и нового образа. [Установка лицензии](/how-to/install-a-license/#docker-and-compose) описывает подробности, запуск без запроса и
+пересоздания и нового образа. [Установка лицензии](/ru/how-to/install-a-license/#docker-и-compose) описывает подробности, запуск без запроса и
 значение каждого отказа.
 
 ## Здоровье
@@ -237,8 +237,8 @@ curl -ks https://localhost:8443/metrics | grep olivares_store_up
 
 ## Дальнейшие шаги
 
-- **Подключите реальные сигналы:** [руководства по коннекторам](/how-to/connectors/pgaudit/).
-- **Планируйте и отрабатывайте резервные копии:** [резервное копирование и восстановление](/how-to/backup-and-restore/).
-- **Мониторьте его:** [метрики Prometheus, SLO и алерты](/how-to/monitor-with-prometheus/).
-- **Переходите на несколько узлов?** [Kubernetes с Helm](/tutorials/getting-started/kubernetes/),
+- **Подключите реальные сигналы:** [руководства по коннекторам](/ru/how-to/connectors/pgaudit/).
+- **Планируйте и отрабатывайте резервные копии:** [резервное копирование и восстановление](/ru/how-to/backup-and-restore/).
+- **Мониторьте его:** [метрики Prometheus, SLO и алерты](/ru/how-to/monitor-with-prometheus/).
+- **Переходите на несколько узлов?** [Kubernetes с Helm](/ru/tutorials/getting-started/kubernetes/),
   включая HA и DaemonSet коллекторов.

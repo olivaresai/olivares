@@ -373,6 +373,8 @@ func TestSecondPostgreSQLNodeWithAnotherStoreKeyDoesNotStart(t *testing.T) {
 func TestDoctorSaysTheStoreKeyIsNotTheKeyInEffect(t *testing.T) {
 	t.Run("DoctorReadsAStoreGivenOnlyByDSN", doctorReadsAStoreGivenOnlyByDSN)
 	t.Run("DoctorPassesItsStoreFlagsToTheStoreKeyCheck", doctorPassesItsStoreFlagsToTheStoreKeyCheck)
+	t.Run("DoctorReadsTheKeyOfTheServiceConfiguration", doctorReadsTheKeyOfTheServiceConfiguration)
+	t.Run("DoctorReadsTheStoreOfTheServiceConfiguration", doctorReadsTheStoreOfTheServiceConfiguration)
 	e := newRotateEstate(t, false)
 	key := e.keyFile(t, rotateStoreKeyFileName)
 	getenv := func(string) string { return "" }

@@ -14,6 +14,8 @@ export type ComponentStatus =
 
 export interface ComponentStatusDTO {
   name: string
+  /** The engine's own words for what is wrong, where it has any. */
+  reason?: string
   status: ComponentStatus
   /** Set on what the server watches (the agents, the MCP servers), and not on its own parts. */
   open_incidents?: number

@@ -162,5 +162,9 @@
     "doneBody": "Lot d’incident inviolable {{file}} : chronologie, preuve des deux approbations, constats et plan de retour arrière.",
     "truncated": "Dossier de preuves téléchargé — mais il est BORNÉ",
     "truncatedBody": "{{file}} est enregistré, et le moteur a plafonné sa chronologie ou ses constats. Ce n’est pas tout l’incident : lisez les indicateurs de troncature en tête de fichier avant d’en tirer des conclusions."
+  },
+  "box": {
+    "more": "Un seul agent, l’historique et l’effet d’un arrêt",
+    "startAgain": "Demander la reprise"
   }
 }

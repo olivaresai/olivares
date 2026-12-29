@@ -6,24 +6,19 @@
 // Providers list with a title and a sentence and no action inside it: the verb sat in the
 // page header. While the list is empty its state carries the verb as the screen's one
 // primary, and the header's copy is secondary; with keys, the header's is the primary.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentOpsApi } from '@/lib/api/sessions/api'
+import { fakeRouter } from '@/test/fake-router'
+import { renderWithProviders } from '@/test/intel'
 import './i18n'
 
 const { providersApi } = vi.hoisted(() => ({
   providersApi: { list: vi.fn() },
 }))
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    can: () => true,
-    activeTenant: 't1',
-    principal: null,
-  }),
-}))
 vi.mock('@/lib/hooks/use-is-phone', () => ({ useIsPhone: () => false }))
 vi.mock('@/features/identity/assurance', () => ({
   AAL: { PASSWORD: 1, MFA: 2, HARDWARE: 3 },
@@ -46,22 +41,21 @@ vi.mock('./api', async (importOriginal) => {
 vi.mock('./key-references', () => ({
   ProviderKeyReferences: () => null,
 }))
+vi.mock('./my-vendor-keys', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./my-vendor-keys')>()),
+  MyVendorKeys: () => <p>the keys of this person</p>,
+}))
 
 import { ProvidersPage } from './providers-page'
 
 const PRIMARY = 'bg-accent'
 
-function page() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <ProvidersPage />
-    </QueryClientProvider>,
-  )
-}
+const page = () =>
+  renderWithProviders(<ProvidersPage />, { auth: { activeTenant: 't1' } })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fakeRouter.reset('/providers')
   vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
     items: [],
     has_more: false,
@@ -110,5 +104,16 @@ describe('Providers: the empty state has its one action', () => {
     expect(
       screen.queryByRole('button', { name: 'Add your first provider' }),
     ).toBeNull()
+  })
+
+  it('keeps a person’s own keys in a tab of their own, without the list’s verb', async () => {
+    providersApi.list.mockResolvedValue({ items: [] })
+    page()
+    await screen.findByRole('button', { name: 'Add your first provider' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Your own keys' }))
+    expect(
+      await screen.findByText('the keys of this person'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add an API key' })).toBeNull()
   })
 })

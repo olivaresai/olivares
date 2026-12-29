@@ -200,7 +200,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 			cmd.SysProcAttr.AmbientCaps = append(cmd.SysProcAttr.AmbientCaps, capability)
 		}
 	}
-	bindLow := req.Route != "" && len(loopbackNameservers(resolvConf)) > 0 // the DNS relay's port 53 (route_dns_linux.go)
+	bindLow := req.Route != "" // the DNS relays' port 53 (route_dns_linux.go)
 	for _, d := range ds {
 		ip := net.ParseIP(d.host)
 		port, err := strconv.Atoi(d.port) // destinations has validated and normalized the port.
@@ -488,7 +488,7 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 		}
 		_ = conn.SetReadDeadline(time.Time{})
 		go followEngine(lines, refused)
-		stopDNS, err := startDNSRelays(loopbackNameservers(resolvConf), net.JoinHostPort(routeDNS, "53"))
+		stopDNS, err := startSessionDNS(resolvConf)
 		if err != nil {
 			return 126, fmt.Errorf("session DNS relay: %w", err)
 		}

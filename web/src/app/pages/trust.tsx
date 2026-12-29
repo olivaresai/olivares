@@ -3,11 +3,10 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { CopyStatus } from '@/components/ui/copy-button'
 import { useCopy } from '@/components/ui/use-copy'
 import { Field } from '@/components/ui/field'
@@ -84,110 +83,108 @@ export function TrustPage() {
     steps.splice(checkAt, 0, t(CHECK_KEY[system] ?? 'trust.check'))
   return (
     <AuthShell>
-      <Card>
-        <div className="flex flex-col gap-4 p-6">
-          <div className="flex flex-col gap-1">
-            <h1 className="font-display text-title text-foreground">
-              {t(info.isSuccess && !sha256 ? 'trust.noneTitle' : 'trust.title')}
-            </h1>
-            {info.isSuccess ? (
-              <>
-                <p className="text-body text-muted-foreground">
-                  {t(
-                    sha256
-                      ? 'trust.expected'
-                      : window.location.protocol === 'http:'
-                        ? 'trust.noneHttp'
-                        : 'trust.noneBody',
-                  )}
-                </p>
-                {sha256 ? (
-                  <p className="text-body text-muted-foreground">
-                    {t('trust.what')}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-          {info.isPending ? (
-            <StateBlock state="loading" rows={3} />
-          ) : info.isError ? (
-            <QueryErrorState
-              error={info.error}
-              retry={() => void info.refetch()}
-            />
-          ) : sha256 ? (
+      <AuthSheet>
+        <div className="flex flex-col gap-1">
+          <AuthTitle>
+            {t(info.isSuccess && !sha256 ? 'trust.noneTitle' : 'trust.title')}
+          </AuthTitle>
+          {info.isSuccess ? (
             <>
-              <div className="flex flex-col gap-1.5">
+              <p className="text-body text-muted-foreground">
+                {t(
+                  sha256
+                    ? 'trust.expected'
+                    : window.location.protocol === 'http:'
+                      ? 'trust.noneHttp'
+                      : 'trust.noneBody',
+                )}
+              </p>
+              {sha256 ? (
                 <p className="text-body text-muted-foreground">
-                  {t('trust.compare')}
+                  {t('trust.what')}
                 </p>
-                <KvList>
-                  <Fingerprint label="SHA-256" value={sha256} />
-                  {sha1 ? <Fingerprint label="SHA-1" value={sha1} /> : null}
-                </KvList>
-                <p className="text-body">
-                  {limitedTo
-                    ? t('trust.limited', {
-                        names: limitedTo.length
-                          ? limitedTo.join(', ')
-                          : 'localhost',
-                      })
-                    : t('trust.unlimited')}
-                </p>
-              </div>
-              <Button asChild variant="primary" size="lg" className="w-full">
-                <a href="/v1/server/ca.crt" download="olivares-ca.crt">
-                  {t('trust.download')}
-                </a>
-              </Button>
-              <Field label={t('trust.system')} htmlFor="trust-system">
-                <Select
-                  value={system}
-                  onValueChange={(next) => setSystem(next as System)}
-                >
-                  <SelectTrigger id="trust-system">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SYSTEMS.map((id) => (
-                      <SelectItem key={id} value={id}>
-                        {t(`trust.systems.${id}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <ol
-                aria-label={t('trust.stepsLabel')}
-                className="flex list-decimal flex-col gap-1.5 pl-5 text-body"
-              >
-                {steps.map((step, i) => (
-                  <li key={`${system}-${i}`}>{step}</li>
-                ))}
-              </ol>
-              <p className="text-body">{t('trust.reload')}</p>
-              <details className="text-body">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted-foreground">
-                  {t('trust.itTitle')}
-                </summary>
-                <div className="mt-2 flex flex-col gap-1.5">
-                  {COMMANDS.includes(system) ? (
-                    <p>{withInlineCommands(t(`trust.it.${system}`))}</p>
-                  ) : null}
-                  <p>{t('trust.itCompany')}</p>
-                </div>
-              </details>
+              ) : null}
             </>
           ) : null}
-          <AppLink
-            href="/login"
-            className="inline-flex min-h-11 items-center underline underline-offset-2"
-          >
-            {t('trust.signIn')}
-          </AppLink>
         </div>
-      </Card>
+        {info.isPending ? (
+          <StateBlock state="loading" rows={3} />
+        ) : info.isError ? (
+          <QueryErrorState
+            error={info.error}
+            retry={() => void info.refetch()}
+          />
+        ) : sha256 ? (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-body text-muted-foreground">
+                {t('trust.compare')}
+              </p>
+              <KvList>
+                <Fingerprint label="SHA-256" value={sha256} />
+                {sha1 ? <Fingerprint label="SHA-1" value={sha1} /> : null}
+              </KvList>
+              <p className="text-body">
+                {limitedTo
+                  ? t('trust.limited', {
+                      names: limitedTo.length
+                        ? limitedTo.join(', ')
+                        : 'localhost',
+                    })
+                  : t('trust.unlimited')}
+              </p>
+            </div>
+            <Button asChild variant="primary" size="lg" className="w-full">
+              <a href="/v1/server/ca.crt" download="olivares-ca.crt">
+                {t('trust.download')}
+              </a>
+            </Button>
+            <Field label={t('trust.system')} htmlFor="trust-system">
+              <Select
+                value={system}
+                onValueChange={(next) => setSystem(next as System)}
+              >
+                <SelectTrigger id="trust-system">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SYSTEMS.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {t(`trust.systems.${id}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <ol
+              aria-label={t('trust.stepsLabel')}
+              className="flex list-decimal flex-col gap-1.5 pl-5 text-body"
+            >
+              {steps.map((step, i) => (
+                <li key={`${system}-${i}`}>{step}</li>
+              ))}
+            </ol>
+            <p className="text-body">{t('trust.reload')}</p>
+            <details className="text-body">
+              <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted-foreground">
+                {t('trust.itTitle')}
+              </summary>
+              <div className="mt-2 flex flex-col gap-1.5">
+                {COMMANDS.includes(system) ? (
+                  <p>{withInlineCommands(t(`trust.it.${system}`))}</p>
+                ) : null}
+                <p>{t('trust.itCompany')}</p>
+              </div>
+            </details>
+          </>
+        ) : null}
+        <AppLink
+          href="/login"
+          className="inline-flex min-h-11 items-center underline underline-offset-2"
+        >
+          {t('trust.signIn')}
+        </AppLink>
+      </AuthSheet>
     </AuthShell>
   )
 }

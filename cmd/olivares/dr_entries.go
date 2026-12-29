@@ -45,8 +45,8 @@ var drFileRules = map[string]drEntryRule{
 	"operator.db":  {leftOut: "a name the engine keeps for itself so no folder is registered there; no version of the engine writes it"},
 	"postgres":     {leftOut: "a local PostgreSQL's own files; the backup of a PostgreSQL server carries its database through pg_dump"},
 	"*.key": {carried: "sealed in the bundle: the signing, secret-store, TOTP, SSO, eventing, memory portability and local communication keys, the TLS keys and the ACME account key (custodyKeyFiles), and the license (dr_license.go); " +
-		"left out on purpose: erasure-tombstone.key, which never leaves the data directory (erasurewiring.go), dr-recovery.key, the passphrase of the console's own backups, which no bundle holds, " +
-		"and secret-store-next.key, a key rotation not finished, which the backup names"},
+		"left out on purpose: erasure-tombstone.key and erasure-tombstone-next.key, which never leave the data directory (erasurewiring.go), dr-recovery.key, the passphrase of the console's own backups, which no bundle holds, " +
+		"secret-store-next.key, a key rotation not finished, which the backup names, and totp-seed-next.key, one that the next start settles before any backup"},
 	"*.key.lost":                        {leftOut: "the mark a start leaves beside a missing sealer key file while the store keeps, or may keep, values sealed under it; the start of a restored server weighs its keys again (sealerkeys.go)"},
 	"*.key.unusable-*":                  {leftOut: "a sealer key file that held no whole key, set aside when a new key took its place (sealerkeys.go)"},
 	"*.sealed":                          {leftOut: "no version of the engine writes one in the data directory; the operator's own is left out by the variable that names it (drExternalCustodyReason)"},
@@ -113,7 +113,10 @@ var drFileRules = map[string]drEntryRule{
 	".gitignore":                                 {leftOut: "the marker the engine writes so that Git never takes the data directory in, which it writes again at its start"},
 	"dr-recovery.key":                            {leftOut: "the passphrase of the server's own scheduled backups, which no bundle holds: a bundle sealed under it cannot carry it"},
 	"erasure-tombstone.key":                      {leftOut: "the key of the erasure tombstones, which never leaves the data directory (erasurewiring.go)"},
+	"erasure-tombstone-next.key":                 {leftOut: "a rotation of the key of the erasure tombstones not finished, which the next start settles (cmd_keys_rotate_erasure.go)"},
+	"erasure-tombstones-next.jsonl":              {leftOut: "a rotation of the key of the erasure tombstones not finished, which the next start settles (cmd_keys_rotate_erasure.go)"},
 	"secret-store-next.key":                      {leftOut: "a key rotation not finished, which the backup names"},
+	"totp-seed-next.key":                         {leftOut: "a key rotation not finished: a backup is refused until the next start settles it (totpkeyrotation.go)"},
 	"*.ca.uncovered":                             {leftOut: "the names this server serves that its own authority does not permit, which it works out again at each start (secure.TLSWorkFiles)"},
 	".*":                                         {leftOut: "a hidden name, where a tool keeps its own login when the data directory is the engine account's home; the tools' sign-ins are carried (tool-logins)"},
 }

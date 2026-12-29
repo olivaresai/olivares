@@ -584,6 +584,7 @@ PY
 # The units earlier releases rendered are kept byte for byte so the installer can tell
 # an unedited install from an edited one; any change strands the installs it recognizes.
 for pin in \
+  'packaging/service/systemd-1.0.6.service c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24' \
   'packaging/service/systemd-1.0.5.service b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4' \
   'packaging/service/systemd-1.0.1.service 9dc04dd62f5ee8dd0f7b638585ec22ba901a13baa82b38b78dd11cbee3ee717f' \
   'packaging/service/systemd-1.0.service 422ca02ffa4b9725cc7839246fa78462462944db46acea791bca000011f06445' \
@@ -762,8 +763,8 @@ python3 -I - "$root" <<'PY' || census_rc=$?
 import hashlib, json, pathlib, re, sys
 
 root = pathlib.Path(sys.argv[1])
-current_pin = "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
-manifest_list_pin = "3409929b2aae7fc28dd653247ebd1206fbb012aaf8d117ba93b451a72ce9702e"
+current_pin = "9bb8c70c0fc090c865f4c41dce440d6abb4016a7f1ff6f4921dd2093c256ad05"
+manifest_list_pin = "6ee21dae848484fb0e36bc013c6bbfb915ba615d953f120342733534731a2c97"
 
 svc_dir = root / "packaging/service"
 manifest_path = svc_dir / "published-systemd-units.json"

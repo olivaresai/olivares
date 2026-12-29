@@ -1,26 +1,22 @@
 ---
-title: ライセンスをインストールして Olivares AI Engineer または Olivares AI Business へ移行する
+title: Olivares AI Engineer または Olivares AI Business を有効化する
 description: >-
-  購入した Olivares AI Engineer または Olivares AI Business のライセンスをアクティベーションキーで有効化する方法、
-  ライセンスを更新するもの、更新・ライセンスの移動や解放・Olivares AI Community への復帰の方法、そして
-  Olivares AI Enterprise 契約と olivares activate のない以前のサーバー向けのライセンスファイルによる方法。署名は Ed25519 でローカル検証され、セルフサービスライセンスは 1 台ずつアクティブ化してオンラインリースを更新します。
+  アクティベーションキーを使い、コンソールまたはコマンドラインからサーバーを Olivares AI Community から
+  Olivares AI Engineer または Olivares AI Business へ切り替え、正しく動作したことを確認する方法。変わるものと残るもの、
+  ライセンスを更新するもの、アップデート、ライセンスの移動や解放、Olivares AI Community への戻り方も説明します。続いて、
+  Olivares AI Enterprise 契約向けのライセンスファイルによる方法を説明します。
 ---
 
-プランを購入し、アクティベーションキーを受け取りました。このページでは、それを使ってサーバーを有効化する方法、
-その後サーバーが実行するビルド、ライセンスを更新するものと、そのために決して行う必要がないこと、後のバージョンの
-入れ方、ライセンスを別のサーバーへ移す方法や解放する方法、Olivares AI Community に戻る方法を説明します。続いて、
-Olivares AI Enterprise 契約や 1.0.1<!-- release-fixed --> 以下のバージョンで導入したサーバー向けのライセンスファイルによる方法を説明します。
+サーバーでは Olivares AI Community が動いていて、そこで Olivares AI Engineer または Olivares AI Business を使いたいとします。
+サーバーもデータもそのままです。アクティベーションキーを入力すると、サーバーがライセンス版ビルドをインストールし、
+そのビルドで再起動します。
 
-:::note[商用機能を有効にするのはバイナリではなくライセンスです]
-**ライセンス版ビルド（Olivares AI Engineer と Olivares AI Business は同じビルド）は、その機能を権利に含む有効なライセンスがインストールされている間だけ
-商用機能を実行します。** ライセンス署名はマシン上でローカルに検証され、セルフサービスの Olivares AI Engineer および Olivares AI Business サーバーはさらに約 12 時間ごと、およびエンジンの起動時に `licenses.olivares.ai` と 72 時間のオンラインアクティベーションリースを更新します（[ライセンスを更新するもの](#ライセンスを更新するもの)）。また、`olivares activate`、`olivares deactivate`、`olivares upgrade`、`apt-refresh`、`dnf-refresh` も実行時にサービスへ通信します。Olivares AI への外向き通信を行わずに有料機能を実行するには、オフラインの Olivares AI Enterprise 契約ライセンスを使用してください。
-ライセンスがない場合、または期限切れや失効したライセンスの場合、その機能の新しい処理は
-`403 edition_required` を返します。データの読み取り、検証、エクスポートは引き続き動作し、
-どのライセンスもユーザーアカウント数を制限しません。セルフホストのユーザー数はどのティアでも
-無制限です。Olivares AI Community バイナリは、何かを有効または無効にするためにライセンスを読むことはありません。
+1. [料金ページ](https://olivares.ai/pricing)でプランを購入します。アクティベーションキー（`OAI-…`）がメールで届きます。
+2. コンソールで **設定 › エディション** を開き、キーを貼り付けて **有効化して切り替え** を選びます。または、サーバーで
+   `sudo olivares activate` を実行します。
+3. Olivares AI Engineer または Olivares AI Business がこのサーバーで有効になったとページに表示されるまで待ちます。
 
-**有効なライセンスは商用成果物へのアクセスを許可します。** オフラインインストール（`olivares upgrade --bundle`）には Olivares AI Enterprise バイナリが必要です。Olivares AI Enterprise は署名済み Olivares AI Community バンドルをライセンスなしでインストールできます。商用バンドルには、オフラインで検証される有効なライセンスが必要です。Olivares AI Community、Olivares AI Engineer、Olivares AI Business は、ライセンスの読み取りやインストールを行わずに `--bundle --check` を実行できます。
-:::
+このページでは各手順を示し、その後で、変わるもの、ライセンスを更新するもの、アップデートの方法、元に戻す方法を説明します。
 
 ## 受け取ったもの
 
@@ -37,11 +33,54 @@ activation key** を選びます。ポータルは新しいキーを一度だけ
 
 ## キーで有効化する
 
-`olivares activate` は Olivares AI Community 1.0.2<!-- release-fixed --> から使えます。1.0.0<!-- release-fixed --> を含む、それより古いバージョンのサーバーでは
-[ライセンスファイルによる方法](#ライセンスファイルによる方法)を使います。お使いのパッケージリポジトリがすでに 1.0.2<!-- release-fixed --> 以降を
-提供している場合は、先に Olivares AI Community を更新し
-（[パッケージからインストール](/ja/how-to/install-from-packages/#6-アップグレード)）、キーで有効化できます。サーバーには `licenses.olivares.ai` への外向き
-HTTPS が必要です。ライセンス版パッケージチャネルもここから提供されます。
+### 始める前に
+
+- サーバーがバージョン 1.0.2<!-- release-fixed --> 以降を実行していること。`olivares version` で確認できます。
+  [古いサーバーは先に更新](/ja/how-to/install-from-packages/#6-アップグレード)するか、
+  [ライセンスファイルによる方法](#ライセンスファイルによる方法)を使ってください。
+- サーバーが HTTPS で `licenses.olivares.ai` に接続できること。ライセンス版パッケージも同じアドレスから届きます。
+- コンソールのシステム管理者であるか、サーバーで `sudo` を使えること。どちらか一方で十分です。
+- 長い作業の途中のセッションがないこと。サービスは一度再起動し、セッションが実行中のコマンドはそこで止まります。
+
+この手順は、deb または rpm パッケージでインストールしたサーバー（Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL、
+Fedora、openSUSE Leap）向けです。Docker、Kubernetes、Olivares AI Server、Alpine、Arch Linux、または自分でインストールした
+バイナリについては、[その他のインストール形態](#その他のインストール形態)を参照してください。
+
+### コンソールから
+
+1. システム管理者としてサインインし、**設定 › エディション** を開きます。
+2. **アクティベーションキーで有効化** にキーを貼り付け、**有効化して切り替え** を選びます。組織がステップアップ確認を
+   求める場合は、ここでコンソールが確認を求めます。
+
+   <img class="light:sl-hidden" src="/console/activation-key-dark.png" alt="Olivares AI Community サーバーのエディションページ。アクティベーションキーが入力欄に貼り付けられ、点で隠されている。隣に Activate and switch ボタンがある。">
+   <img class="dark:sl-hidden" src="/console/activation-key-light.png" alt="Olivares AI Community サーバーのエディションページ。アクティベーションキーが入力欄に貼り付けられ、点で隠されている。隣に Activate and switch ボタンがある。">
+
+3. ページを開いたままにします。サーバーがライセンスを検証し、パッケージをインストールし、サービスを再起動する間、
+   ページは各段階を表示し、自動的に再接続します。最初の起動は、サーバーがストアを準備する間、数分かかることがあります。
+   サービスを再起動せずに待ってください。
+
+   <img class="light:sl-hidden" src="/console/activation-progress-dark.png" alt="切り替え中の同じページ。サービスを再起動して再接続中で、サーバーが応答するとページが続行すると説明している。">
+   <img class="dark:sl-hidden" src="/console/activation-progress-light.png" alt="切り替え中の同じページ。サービスを再起動して再接続中で、サーバーが応答するとページが続行すると説明している。">
+
+4. このサーバーで有効なエディションと、ライセンスの次回の更新日時がページに表示されます。
+
+   <img class="light:sl-hidden" src="/console/activation-done-dark.png" alt="切り替え後のエディションページ。Olivares AI Engineer がこのサーバーで有効で、ライセンスは有効かつ自動更新され、プランに含まれるものが一覧で表示されている。">
+   <img class="dark:sl-hidden" src="/console/activation-done-light.png" alt="切り替え後のエディションページ。Olivares AI Engineer がこのサーバーで有効で、ライセンスは有効かつ自動更新され、プランに含まれるものが一覧で表示されている。">
+
+5. プランに含まれる機能の一部がこのサーバーでオフになっているとページに表示された場合は、**設定 › モジュール でオンにする**
+   を選択し、必要なものをオンにして **適用** を選択します。それぞれがいつ起動するかは
+   [有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)で説明しています。
+6. Olivares AI Business の場合は、同じページで **含まれる機能を有効にする** を選択し、一覧を確認して **適用** を選択します。
+   シークレットなど、起動前に入力が必要な機能には、その後ページに印が付きます。
+
+進行状況の代わりにコマンドが表示された場合は、そのサーバーで `olivares-edition-switch` サービスが有効になっていません。
+サーバーでそのコマンドを実行してください。このときキーは不要です:
+
+```sh
+sudo olivares activate
+```
+
+### コマンドラインから
 
 サーバー上で:
 
@@ -49,163 +88,78 @@ HTTPS が必要です。ライセンス版パッケージチャネルもここ�
 sudo olivares activate
 ```
 
-このコマンドはエコーなしでアクティベーションキーを尋ね（`--key-file <path>` でファイルから、`-` で標準入力から
-読み取ります）、このマシンのホスト名、バージョン、フィンガープリントをライセンスサービスへ送り、受け取った署名済み
-ライセンスとパッケージチャネルの資格情報を何かを書き込む前に検証してから、このインストールをライセンス版ビルドへ
-切り替えます。
+コマンドがキーを尋ねたら貼り付けます。キーは画面に表示されません。切り替えに成功すると、次の行が表示されます:
 
-- **deb と rpm パッケージ**（Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL、Fedora、`zypper` を使う openSUSE
-  Leap）: ライセンス版パッケージチャネルを書き込み、実行中のエンジンと同じかそれより新しいバージョンの
-  `olivares-business` をインストールし（古いバージョンは決してインストールしません）、それでサービスを起動します。
-  最後に `Olivares AI Business is active on this server.`（または Engineer）と表示します。切り替え後の最初の起動は、
-  サーバーがストアを準備する間、数分かかることがあります。サービスを再起動せずに待ってください。チャネルにまだ
-  お使いのバージョンの `olivares-business` がない場合は何も変わらず、Olivares AI Community が動き続けます。その
-  リリースが公開されたら `sudo olivares edition-switch`（キー不要）を実行するか、ライセンス更新時のサーバーによる
-  再試行を待ってください。
-- **Alpine (apk) と Arch Linux のパッケージ**: どちらにもライセンス版パッケージはありません。`sudo olivares activate`
-  はライセンスを保存した後に `No supported package manager (apt, dnf, zypper) detected.` で停止し、`olivares`
-  パッケージが `/usr/bin/olivares` を所有している間は `olivares upgrade` も `--target` の有無にかかわらず拒否されます
-  （終了コード 2）。ライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）に含まれるのは
-  `olivares` バイナリとライセンス・ドキュメント類のみです（`scripts/install-service.sh` は含まれません）。パッケージを
-  削除し、残したデータディレクトリ（`/var/lib/olivares`、モード `0750`、所有者 `olivares:olivares`、内部のすべての
-  データ・鍵・ライセンスファイルも `olivares:olivares` 所有）と設定ファイル（`/etc/olivares/olivares.env`、モード
-  `0640`、所有者 `root:olivares`）を開けるよう、`olivares:olivares` で動くシステムサービスのもと、どのパッケージにも
-  属さないパスでライセンス版バイナリを実行します。
-  1. 事前準備をしてパッケージを削除します。
-     - **Alpine**（root、またはインストール済みなら `sudo`）: `apk del olivares` は `olivares` のためだけに入った
-       実行時依存パッケージも削除するため、先に明示的にインストール済みとしてマークしてからパッケージを削除します。
-       `apk add git passt bubblewrap nodejs && apk del olivares`。これによりサービスが停止して `default` ランレベルから
-       外れ、`/usr/bin/olivares`、`/etc/init.d/olivares`、`/usr/lib/olivares/openrc-load-env.sh` が削除されます。
-     - **Arch Linux**: `olivares` を削除する前に、パッケージ同梱の強化済み systemd ユニットを書き換えて退避します
-       （`pacman -R` は `git`、`passt`、`bubblewrap` を残します）。
-       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`。
-       これにより `olivares.service` が停止・無効化され、`/usr/bin/olivares` と
-       `/usr/lib/systemd/system/olivares.service` が削除されます。
-     どちらも `/var/lib/olivares`（`0750`、`olivares:olivares`）、`/etc/olivares/olivares.env`（`0640`、
-     `root:olivares`）、`/var/lib/olivares/install-manifest.json`（`0640`、`root:olivares`）、`olivares` サービス
-     アカウント、および（Alpine では）`/var/log/olivares.log`（`0640`、`olivares:olivares`）が残ります。
-  2. 顧客ポータルの **Downloads** ページからライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）を
-     ダウンロードして展開し、`olivares` バイナリを `/usr/local/bin/olivares`（`0755`、`root:root`）に配置します。
-     `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares`（Alpine では root で実行）。
-  3. `olivares:olivares` で実行されるシステムサービスを作成し直し、`/var/lib/olivares/install-manifest.json` を
-     更新します（`olivares doctor` が新しいパスを認識できるよう、モード `0640`、所有者 `root:olivares` を維持します）。
-     - **Alpine (OpenRC)**: `/etc/init.d/olivares`（`0755`、`root:root`）を作成します。
+```text
+Activation key:
+Contacting https://licenses.olivares.ai...
+License verified for Olivares AI Engineer (instance inst_…).
+Switching package to olivares-business...
+Olivares AI Engineer is active on this server.
+```
 
-       ```sh
-       #!/sbin/openrc-run
-       name="Olivares AI"
-       description="Olivares AI server"
-       olivares_config="/etc/olivares/olivares.env"
-       command="/usr/local/bin/olivares"
-       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
-       command_args="$command_args_base"
-       command_user="olivares:olivares"
-       command_background=true
-       pidfile="/run/olivares.pid"
-       output_log="/var/log/olivares.log"
-       error_log="/var/log/olivares.log"
+`olivares-business` は両方のエディションのパッケージで、サーバーがどちらを実行するかはライセンスが決めます。コマンドは、
+実行中のバージョンと同じかそれより新しいものをインストールし、古いバージョンは決してインストールしません。
 
-       depend() {
-         use net
-         after firewall
-       }
+キーを入力せずに渡すには、`--key-file <path>` でファイルから、`-` で標準入力から読み取ります。コマンドは、このマシンの
+ホスト名、バージョン、フィンガープリントをライセンスサービスへ送り、受け取った署名済みライセンスとパッケージチャネルの
+資格情報を、何かを書き込む前に検証します。
 
-       start_pre() {
-         command_args="$command_args_base"
-         olivares_extra_args=
-         if [ -r "$olivares_config" ]; then
-           while IFS= read -r line || [ -n "$line" ]; do
-             case "$line" in
-               ""|"#"*) continue ;;
-               *=*)
-                 key=${line%%=*}
-                 val=${line#*=}
-                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
-                 case "$val" in
-                   \"*\") val=${val#\"}; val=${val%\"} ;;
-                   \'*\') val=${val#\'}; val=${val%\'} ;;
-                 esac
-                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
-                   olivares_extra_args=$val
-                 else
-                   export "${key}=${val}" || return 1
-                 fi
-                 ;;
-               *) return 1 ;;
-             esac
-           done <"$olivares_config"
-         fi
-         set -f
-         command_args="$command_args_base $olivares_extra_args"
-         set +f
-         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
-         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
-         export RUNTIME_DIRECTORY=/run/olivares
-         return 0
-       }
-       ```
-
-       続けて権限を設定し、インストールマニフェストを更新します（root で実行）。
-       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`。
-     - **Arch Linux (systemd)**: 退避したユニット（`User=olivares`、`Group=olivares`、およびすべての強化設定を維持）を
-       配置し、インストールマニフェストを更新して systemd を再読み込みします。
-
-       ```sh
-       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
-       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
-       sudo systemctl daemon-reload
-       ```
-
-       Arch Linux でユニットを退避する前に `olivares` を削除済みの場合は、検証済みの Community Linux アーカイブ
-       （GitHub Releases の `olivares_<version>_linux_amd64.tar.gz`、`checksums.txt` で検証）から
-       `scripts/install-service.sh` と `packaging/service/` を取り出し、
-       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares` を実行します。
-  4. まだこのサーバーを有効化していない場合は、
-     `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares` を実行します（`sudo` のない Alpine では
-     root で実行）。`--data-dir /var/lib/olivares` を指定すると残したディレクトリを再利用し、書き込まれたライセンス
-     ファイルの所有権を `olivares:olivares` に渡します。
-  5. 自動起動を有効化してサービスを起動します。Alpine では `rc-update add olivares default && rc-service olivares start`
-     （root または `sudo` で実行。`apk del olivares` が `default` ランレベルから外したため `rc-update add` が必要です）、
-     Arch Linux では `sudo systemctl enable --now olivares` を実行します。サービスは `/usr/local/bin/olivares` を
-     `olivares:olivares` で実行し、再起動後も自動的に起動します。
-- **自分でインストールしたバイナリ**（`install.sh`）: ライセンス版ビルドをダウンロードし、署名を検証してその場で
-  置き換えます。その後サービスを再起動してください（`sudo systemctl restart olivares`）。
-- **Docker と Compose**: コンテナ内で実行します
-  （`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate` または
-  `docker exec -it olivares olivares activate`）。コンテナの再起動は不要です。コマンドがコンテナ内のサーバーを
-  自動的にライセンス版ビルドで再起動します（サーバープロセスが動いていない場合は次回起動時にライセンス版ビルドで
-  起動します）。リリースは [Docker と Compose](#docker-と-compose) のとおりデータボリュームに保持されます。
-- **Kubernetes**（Olivares AI Business の Helm チャート）: `olivares activate` は実行しません。キーを Secret に入れ、
-  `license.activationKeySecret` に指定します。サーバーは初回起動時にアクティベートします。手順は
-  [Kubernetes で始める](/ja/tutorials/getting-started/kubernetes/) にあります。
-- **Olivares AI Server**: ライセンス用パッケージチャネルを更新し、`olivares-business` をインストールする
-  `olivares-edition.service` を起動します。最後に `Olivares AI Business is active on this Olivares AI Server.`
-  （または Engineer）と表示します。チャネルがまだパッケージを提供していない場合は、サーバーが Olivares AI Community の
-  まま動作していること、その理由、次のコマンドを表示します。ライセンスは入っており、サーバーは 6 時間ごとに再試行します。
-
-終了コード `0` は、このサーバーにライセンスが入ったことを意味します。ライセンス版ビルドへの切り替えが残っている場合は、
-出力が次の手順を示します。切り替えに失敗すると、別の終了コードで終わり、理由を表示します。ライセンスは入ったままなので、
-次回の `sudo olivares activate` にキーは不要です。
-
-コンソールからも行えます。システム管理者としてサインインし、**設定 › エディション** を開き、**ライセンスキーで
-有効化** にキーを貼り付けて **有効化して切り替え** を選びます（組織が求める場合はステップアップ確認を伴います）。
-deb または rpm のインストールでは `olivares-edition-switch` サービスがパッケージを切り替え、ページはサーバーが
-戻るまで切り替えを追跡します。そのサービスが有効でない場合、ページは実行するコマンド
-`sudo olivares edition-switch` を表示します。
-
-その後、確認します:
+### 正しく動作したことを確認する
 
 ```sh
 sudo olivares license status --data-dir /var/lib/olivares
 ```
 
-ライセンスとそのエディション、`renewed_by: service`、そして `key_activation` の下に現在のリースの終了時刻と次回の
-更新が表示されます。**設定 › エディション** にも同じ内容が **このサーバーでアクティブ** とともに表示されます。
-Olivares AI Business ライセンスでは、モジュールを有効にします（`starter`、`regulated`、または `full`。
-[Business モジュールを有効にする](#business-モジュールを有効にする)を参照）。
+次の 3 行を探します:
+
+```text
+"licensed_edition": "engineer",
+"renewed_by": "service",
+"status": "valid",
+```
+
+`key_activation` の下には、現在のリースの終了時刻と次回の更新も表示されます。**設定 › エディション** にもエディションと
+次回の更新が表示されます。
+
+### 切り替えが完了しない場合
+
+終了コード `0` は、このサーバーにライセンスが入ったことを意味します。ライセンス版ビルドへの切り替えが残っている場合は、
+出力が次の手順を示します。切り替えに失敗すると、別の終了コードで終わり、理由を表示します。ライセンスは入ったままなので、
+次回の `sudo olivares activate` にキーは不要です。
+
+次の 2 つの応答では、サーバーは元のままです:
+
+| コマンドの表示 | 終了コード | 対処 |
+|---|---|---|
+| `The license service refused the key (invalid_key)` | `2` | メールからキー全体を `OAI-` も含めてもう一度コピーします。キーがローテーションされている場合は、カスタマーポータルの新しいキーを使います。 |
+| `Could not reach https://licenses.olivares.ai` | `6` | サーバーからこのアドレスへの HTTPS 接続を許可し、コマンドをもう一度実行します。 |
 
 ライセンスがすでに別のサーバーで有効な場合、`activate` は何も変更せず、その旨を表示します。そのサーバーで解放するか、
 `--transfer` でこのサーバーへ移してください（[ライセンスを別のサーバーへ移す](#ライセンスを別のサーバーへ移す)）。
+
+## 変わるものと残るもの
+
+| | 切り替え後 |
+|---|---|
+| ユーザー、ロール、サインイン | 残ります。サインインし直す必要はありません。 |
+| セッション | メッセージとともに一覧に残ります。作業中だったセッションはコマンドを停止します。続けるにはメッセージを送ってください。 |
+| フォルダー、ファイル、プロバイダー、設定 | 残ります。データディレクトリは引き続き `/var/lib/olivares`、構成は `/etc/olivares/olivares.env` です。 |
+| 機能 | Olivares AI Engineer では、コックピット、アクセスマップ、ガードレール、スキル、ナレッジ、管理対象の MCP サーバー、使用量と上限、Webhook などが加わります。Olivares AI Business では、さらにディレクトリとシングルサインオン、部門、コンプライアンスとレポート、フリートへのデプロイが加わります。完全な一覧は[料金ページ](https://olivares.ai/pricing)にあります。 |
+| プログラム | パッケージ `olivares-business` が `olivares` に置き換わります。コマンドとサービスの名前は `olivares` のままです。 |
+| アップデート | 同じパッケージマネージャーで、ライセンス版パッケージチャネルから届きます。 |
+| 切り替えの前 | サーバーが SQLite データベースのコピーを `/var/lib/olivares/backups/pre-upgrade/` に保存します。 |
+
+:::note[商用機能を有効にするのはバイナリではなくライセンスです]
+**ライセンス版ビルド（Olivares AI Engineer と Olivares AI Business は同じビルド）は、その機能を権利に含む有効なライセンスがインストールされている間だけ
+商用機能を実行します。** ライセンス署名はマシン上でローカルに検証され、セルフサービスの Olivares AI Engineer および Olivares AI Business サーバーはさらに約 12 時間ごと、およびエンジンの起動時に `licenses.olivares.ai` と 72 時間のオンラインアクティベーションリースを更新します（[ライセンスを更新するもの](#ライセンスを更新するもの)）。また、`olivares activate`、`olivares deactivate`、`olivares upgrade`、`apt-refresh`、`dnf-refresh` も実行時にサービスへ通信します。Olivares AI への外向き通信を行わずに有料機能を実行するには、オフラインの Olivares AI Enterprise 契約ライセンスを使用してください。
+ライセンスがない場合、または期限切れや失効したライセンスの場合、その機能の新しい処理は
+`403 edition_required` を返します。データの読み取り、検証、エクスポートは引き続き動作し、
+どのライセンスもユーザーアカウント数を制限しません。セルフホストのユーザー数はどのティアでも
+無制限です。Olivares AI Community バイナリは、何かを有効または無効にするためにライセンスを読むことはありません。
+
+**有効なライセンスは商用成果物へのアクセスを許可します。** オフラインインストール（`olivares upgrade --bundle`）には Olivares AI Enterprise バイナリが必要です。Olivares AI Enterprise は署名済み Olivares AI Community バンドルをライセンスなしでインストールできます。商用バンドルには、オフラインで検証される有効なライセンスが必要です。Olivares AI Community、Olivares AI Engineer、Olivares AI Business は、ライセンスの読み取りやインストールを行わずに `--bundle --check` を実行できます。
+:::
 
 最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルについて[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
 
@@ -342,6 +296,50 @@ sudo olivares activate --transfer
 
 ## Olivares AI Community に戻る
 
+サーバーで次の順に行います。データは削除されません。
+
+1. ライセンスを解放します。コマンドはアクティベーションキーを尋ねます:
+
+   ```sh
+   sudo olivares deactivate
+   ```
+
+2. Olivares AI Business の場合は、自分で有効にしたアドオンを無効にします。**含まれる機能を有効にする** で有効にしたものも
+   含みます。1 つでも有効なままだと Olivares AI Community は起動しません。このコマンドにライセンスは不要です:
+
+   ```sh
+   sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes
+   ```
+
+3. サーバーをインストールした公開パッケージリポジトリから、同じバージョンの Olivares AI Community パッケージを
+   インストールします。パッケージマネージャーは `olivares-business` を削除して `olivares` をインストールすると表示します。
+   これが入れ替えなので、確認して続行してください。その後、`olivares version` は `Community` と表示します。
+
+   Debian と Ubuntu:
+
+   ```sh
+   sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+   AlmaLinux、Rocky Linux、RHEL、Fedora:
+
+   ```sh
+   sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+   openSUSE Leap:
+
+   ```sh
+   sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+   ```
+
+リリースファイルからインストールし、公開リポジトリを設定していない openSUSE Leap サーバーでは、
+`sudo zypper remove olivares-business` で有料パッケージを削除してから、同じバージョンの検証済み `olivares` リリース `.rpm` を
+インストールします（[パッケージからインストールする](/ja/how-to/install-from-packages/)）。データディレクトリと設定は残ります。
+openSUSE Leap では、変更した `/etc/olivares/olivares.env` を `zypper` がいったん `/etc/olivares/olivares.env.rpmsave` として
+保存し、`olivares` パッケージが元の場所に戻します。その後もこのファイルが残っている場合は、そこから設定をコピーしてください。
+後で再び有効化するには `sudo olivares activate` を実行すると、ライセンスの既定アドオンも再び有効になります。
+
 上記の `sudo olivares deactivate`（ライセンスファイルによる方法では
 `sudo olivares license uninstall --data-dir /var/lib/olivares --yes`）が戻る方法です。サーバーは Olivares AI Community の
 機能で動き続け、有料のルートは作成と変更に `403 edition_required` を返します。データはそのまま残ります。どちらのコマンドも、
@@ -366,23 +364,6 @@ Olivares AI Server では、ライセンスを外した後に `sudo systemctl st
 `/etc/olivares/olivares.env` にライセンス変数が残っている場合、手動で有効にしたアドオンが残っている場合、または公開リポジトリ
 に古い Community 版しかない場合は、`olivares-business` を置き換える前に拒否します。
 
-パッケージインストールでは、サーバーをインストールした公開パッケージリポジトリから Olivares AI Community のパッケージを同じ
-バージョンへ戻します:
-
-```sh
-sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
-sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
-sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
-```
-
-1 行目は Debian と Ubuntu、2 行目は AlmaLinux、Rocky Linux、RHEL、Fedora、3 行目は openSUSE Leap 用です。
-リリースファイルからインストールし、公開リポジトリを設定していない openSUSE Leap サーバーでは、
-`sudo zypper remove olivares-business` で有料パッケージを削除してから、同じバージョンの検証済み `olivares` リリース `.rpm` を
-インストールします（[パッケージからインストールする](/ja/how-to/install-from-packages/)）。データディレクトリと設定は残ります。
-openSUSE Leap では、変更した `/etc/olivares/olivares.env` を `zypper` がいったん `/etc/olivares/olivares.env.rpmsave` として
-保存し、`olivares` パッケージが元の場所に戻します。その後もこのファイルが残っている場合は、そこから設定をコピーしてください。
-後で再び有効化するには `sudo olivares activate` を実行すると、ライセンスの既定アドオンも再び有効になります。
-
 ## アンインストールする
 
 まずライセンスを解放します（`sudo olivares deactivate`、ライセンスファイルによる方法では
@@ -399,6 +380,131 @@ openSUSE Leap では、変更した `/etc/olivares/olivares.env` を `zypper` �
 として残ります。後でパッケージを再インストールすると、パッケージはこのファイルを元の場所に戻し、初回インストールと同じく、
 残したデータのままサービスを有効にして起動します。Debian と Ubuntu では、無効にしていたサービスは、パッケージを purge するまで無効のままです。
 実行中でなかった場合は停止したままです。rpm 系のシステムでは、ほかのパッケージと同じく、削除するとこの設定は失われます。
+
+## その他のインストール形態
+
+キーとライセンスはどこでも同じです。違うのは、ライセンス版ビルドがサーバーに届く方法です。
+
+- **Alpine (apk) と Arch Linux のパッケージ**: どちらにもライセンス版パッケージはありません。`sudo olivares activate`
+  はライセンスを保存した後に `No supported package manager (apt, dnf, zypper) detected.` で停止し、`olivares`
+  パッケージが `/usr/bin/olivares` を所有している間は `olivares upgrade` も `--target` の有無にかかわらず拒否されます
+  （終了コード 2）。ライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）に含まれるのは
+  `olivares` バイナリとライセンス・ドキュメント類のみです（`scripts/install-service.sh` は含まれません）。パッケージを
+  削除し、残したデータディレクトリ（`/var/lib/olivares`、モード `0750`、所有者 `olivares:olivares`、内部のすべての
+  データ・鍵・ライセンスファイルも `olivares:olivares` 所有）と設定ファイル（`/etc/olivares/olivares.env`、モード
+  `0640`、所有者 `root:olivares`）を開けるよう、`olivares:olivares` で動くシステムサービスのもと、どのパッケージにも
+  属さないパスでライセンス版バイナリを実行します。
+  1. 事前準備をしてパッケージを削除します。
+     - **Alpine**（root、またはインストール済みなら `sudo`）: `apk del olivares` は `olivares` のためだけに入った
+       実行時依存パッケージも削除するため、先に明示的にインストール済みとしてマークしてからパッケージを削除します。
+       `apk add git passt bubblewrap nodejs && apk del olivares`。これによりサービスが停止して `default` ランレベルから
+       外れ、`/usr/bin/olivares`、`/etc/init.d/olivares`、`/usr/lib/olivares/openrc-load-env.sh` が削除されます。
+     - **Arch Linux**: `olivares` を削除する前に、パッケージ同梱の強化済み systemd ユニットを書き換えて退避します
+       （`pacman -R` は `git`、`passt`、`bubblewrap` を残します）。
+       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`。
+       これにより `olivares.service` が停止・無効化され、`/usr/bin/olivares` と
+       `/usr/lib/systemd/system/olivares.service` が削除されます。
+     どちらも `/var/lib/olivares`（`0750`、`olivares:olivares`）、`/etc/olivares/olivares.env`（`0640`、
+     `root:olivares`）、`/var/lib/olivares/install-manifest.json`（`0640`、`root:olivares`）、`olivares` サービス
+     アカウント、および（Alpine では）`/var/log/olivares.log`（`0640`、`olivares:olivares`）が残ります。
+  2. 顧客ポータルの **Downloads** ページからライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）を
+     ダウンロードして展開し、`olivares` バイナリを `/usr/local/bin/olivares`（`0755`、`root:root`）に配置します。
+     `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares`（Alpine では root で実行）。
+  3. `olivares:olivares` で実行されるシステムサービスを作成し直し、`/var/lib/olivares/install-manifest.json` を
+     更新します（`olivares doctor` が新しいパスを認識できるよう、モード `0640`、所有者 `root:olivares` を維持します）。
+     - **Alpine (OpenRC)**: `/etc/init.d/olivares`（`0755`、`root:root`）を作成します。
+
+       ```sh
+       #!/sbin/openrc-run
+       name="Olivares AI"
+       description="Olivares AI server"
+       olivares_config="/etc/olivares/olivares.env"
+       command="/usr/local/bin/olivares"
+       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
+       command_args="$command_args_base"
+       command_user="olivares:olivares"
+       command_background=true
+       pidfile="/run/olivares.pid"
+       output_log="/var/log/olivares.log"
+       error_log="/var/log/olivares.log"
+
+       depend() {
+         use net
+         after firewall
+       }
+
+       start_pre() {
+         command_args="$command_args_base"
+         olivares_extra_args=
+         if [ -r "$olivares_config" ]; then
+           while IFS= read -r line || [ -n "$line" ]; do
+             case "$line" in
+               ""|"#"*) continue ;;
+               *=*)
+                 key=${line%%=*}
+                 val=${line#*=}
+                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
+                 case "$val" in
+                   \"*\") val=${val#\"}; val=${val%\"} ;;
+                   \'*\') val=${val#\'}; val=${val%\'} ;;
+                 esac
+                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
+                   olivares_extra_args=$val
+                 else
+                   export "${key}=${val}" || return 1
+                 fi
+                 ;;
+               *) return 1 ;;
+             esac
+           done <"$olivares_config"
+         fi
+         set -f
+         command_args="$command_args_base $olivares_extra_args"
+         set +f
+         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
+         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
+         export RUNTIME_DIRECTORY=/run/olivares
+         return 0
+       }
+       ```
+
+       続けて権限を設定し、インストールマニフェストを更新します（root で実行）。
+       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`。
+     - **Arch Linux (systemd)**: 退避したユニット（`User=olivares`、`Group=olivares`、およびすべての強化設定を維持）を
+       配置し、インストールマニフェストを更新して systemd を再読み込みします。
+
+       ```sh
+       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
+       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
+       sudo systemctl daemon-reload
+       ```
+
+       Arch Linux でユニットを退避する前に `olivares` を削除済みの場合は、検証済みの Community Linux アーカイブ
+       （GitHub Releases の `olivares_<version>_linux_amd64.tar.gz`、`checksums.txt` で検証）から
+       `scripts/install-service.sh` と `packaging/service/` を取り出し、
+       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares` を実行します。
+  4. まだこのサーバーを有効化していない場合は、
+     `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares` を実行します（`sudo` のない Alpine では
+     root で実行）。`--data-dir /var/lib/olivares` を指定すると残したディレクトリを再利用し、書き込まれたライセンス
+     ファイルの所有権を `olivares:olivares` に渡します。
+  5. 自動起動を有効化してサービスを起動します。Alpine では `rc-update add olivares default && rc-service olivares start`
+     （root または `sudo` で実行。`apk del olivares` が `default` ランレベルから外したため `rc-update add` が必要です）、
+     Arch Linux では `sudo systemctl enable --now olivares` を実行します。サービスは `/usr/local/bin/olivares` を
+     `olivares:olivares` で実行し、再起動後も自動的に起動します。
+- **自分でインストールしたバイナリ**（`install.sh`）: ライセンス版ビルドをダウンロードし、署名を検証してその場で
+  置き換えます。その後サービスを再起動してください（`sudo systemctl restart olivares`）。
+- **Docker と Compose**: コンテナ内で実行します
+  （`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate` または
+  `docker exec -it olivares olivares activate`）。コンテナの再起動は不要です。コマンドがコンテナ内のサーバーを
+  自動的にライセンス版ビルドで再起動します（サーバープロセスが動いていない場合は次回起動時にライセンス版ビルドで
+  起動します）。リリースは [Docker と Compose](#docker-と-compose) のとおりデータボリュームに保持されます。
+- **Kubernetes**（Olivares AI Business の Helm チャート）: `olivares activate` は実行しません。キーを Secret に入れ、
+  `license.activationKeySecret` に指定します。サーバーは初回起動時にアクティベートします。手順は
+  [Kubernetes で始める](/ja/tutorials/getting-started/kubernetes/) にあります。
+- **Olivares AI Server**: ライセンス用パッケージチャネルを更新し、`olivares-business` をインストールする
+  `olivares-edition.service` を起動します。最後に `Olivares AI Business is active on this Olivares AI Server.`
+  （または Engineer）と表示します。チャネルがまだパッケージを提供していない場合は、サーバーが Olivares AI Community の
+  まま動作していること、その理由、次のコマンドを表示します。ライセンスは入っており、サーバーは 6 時間ごとに再試行します。
 
 ## ライセンスファイルによる方法
 
@@ -522,10 +628,10 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 リースが動作していない間、有料ページとルートはリクエストを拒否します。ライセンスサービスが更新を拒否した場合は `license_renewal_refused`、それ以外は `license_not_renewed` を返し、更新が成功するまで拒否し続けます。
 
-`status` はまた、次の有料期間がこのサーバーにどう届くかを `renewed_by` フィールドと `renewal_note` の文で示します。**設定 › エディション** にも **Renewal** として同じ内容が表示されます。
+`status` はまた、次の有料期間がこのサーバーにどう届くかを `renewed_by` フィールドと `renewal_note` の文で示します。**設定 › エディション** にも **更新** として同じ内容が表示されます。
 
 - `service`: このサーバー自身がライセンスサービスでライセンスを更新します。更新されたサブスクリプションは新しいファイルも再インストールも再起動もなしに反映されるため、作業は不要です。
-- `file`: このサーバー上では何もライセンスを更新しません。ライセンスサービスに接続していないか、データディレクトリ外の override からライセンスが渡されています。インストール済みファイルは **Expires** の日付で終了します。オンラインで購入したライセンスの更新メールにファイルは付きません。その日付より前に[このサーバーをキーで有効化](#キーで有効化する)すれば、以後はサーバー自身がライセンスを更新します。契約ライセンスでは、新しい期間ごとに新しいライセンスファイルが発行されます。その日付より前にインストールしてください。30 日前からはすべての管理者に通知が表示されます。
+- `file`: このサーバー上では何もライセンスを更新しません。ライセンスサービスに接続していないか、データディレクトリ外の override からライセンスが渡されています。インストール済みファイルは **有効期限** の日付で終了します。オンラインで購入したライセンスの更新メールにファイルは付きません。その日付より前に[このサーバーをキーで有効化](#キーで有効化する)すれば、以後はサーバー自身がライセンスを更新します。契約ライセンスでは、新しい期間ごとに新しいライセンスファイルが発行されます。その日付より前にインストールしてください。30 日前からはすべての管理者に通知が表示されます。
 
 ## 3 · Community → Business、インプレース
 
@@ -535,8 +641,8 @@ sudo olivares license status --data-dir /var/lib/olivares
 Olivares AI Community ビルドに有効な Olivares AI Engineer、Olivares AI Business、Olivares AI Enterprise のいずれかのライセンスをインストールしても、そのビルドは
 そのまま動作し続けます。セッションコックピットとその他の商用ページは、このインストールを
 ライセンス版ビルドに切り替えて初めて表示されます。コックピットには Olivares AI Engineer、Olivares AI Business のページには Olivares AI Business が必要です。コンソールの **設定 › エディション** ビューには、
-インストール済みのライセンスがビルドとは別に表示されます。**Expires** は有料の期間で、
-**Lease until** は、表示される場合、それとは別の暫定的なインスタンスリースです。
+インストール済みのライセンスがビルドとは別に表示されます。**有効期限** は有料の期間で、
+**暫定期間の終了日** は、表示される場合、それとは別の暫定的なインスタンスリースです。
 Docker で実行している場合は、下の [Docker と Compose](#docker-と-compose) に進んでください。
 
 :::note[Olivares AI Business と商用アーティファクトチャネル]
@@ -730,13 +836,13 @@ docker exec -it olivares olivares activate
 2. イメージと同じバージョンのライセンス版ビルドをダウンロードし、イメージが持つ鍵で署名を検証して、データボリュームの `ota/` に保存します。
 3. コンテナ内のサーバーをライセンス版ビルドで再起動します。コンテナの ID、データ、設定はそのまま残ります。
 
-その後、**Settings › Edition** にエディションと **Active on this server** が表示されます。サーバーは実行中、12 時間ごとにライセンスサービスでライセンスを更新します（リースの有効期間は 72 時間です）。
+その後、**設定 › エディション** にエディションと **このサーバーでアクティブ** が表示されます。サーバーは実行中、12 時間ごとにライセンスサービスでライセンスを更新します（リースの有効期間は 72 時間です）。
 
-ライセンス版ビルドは、再起動、再作成、新しいイメージ（Compose の `pull` と `up -d`、または同じボリュームでの新しい `docker run`）の後も維持されます。起動のたびに、イメージはボリューム内のライセンス版ビルドを再検証して起動します。イメージの方が新しい場合、サーバーはまず新しいバージョンのライセンス版ビルドをダウンロードします。ダウンロードできない場合（ネットワークがない、またはそのライセンス版ビルドがまだ公開されていない場合）は、すでに持っている旧バージョンのライセンス版ビルドを起動し、ログと **Settings › Edition** にその旨が表示されます。新しいバージョンが利用可能になると、サーバーは自動でそれに切り替えます。起動できるライセンス版ビルドが `ota/` にある間は、有効なライセンスを持つコンテナが Olivares AI Community として起動することはありません。
+ライセンス版ビルドは、再起動、再作成、新しいイメージ（Compose の `pull` と `up -d`、または同じボリュームでの新しい `docker run`）の後も維持されます。起動のたびに、イメージはボリューム内のライセンス版ビルドを再検証して起動します。イメージの方が新しい場合、サーバーはまず新しいバージョンのライセンス版ビルドをダウンロードします。ダウンロードできない場合（ネットワークがない、またはそのライセンス版ビルドがまだ公開されていない場合）は、すでに持っている旧バージョンのライセンス版ビルドを起動し、ログと **設定 › エディション** にその旨が表示されます。新しいバージョンが利用可能になると、サーバーは自動でそれに切り替えます。起動できるライセンス版ビルドが `ota/` にある間は、有効なライセンスを持つコンテナが Olivares AI Community として起動することはありません。
 
-ライセンス版ビルドが起動するのは、`ota/` がエンジンを実行するアカウント（別の ID を設定していなければユーザー ID 65532）の所有である場合だけです。エンジンは起動のたびに、`ota/` への書き込み権限をグループとその他のユーザーから取り除きます。ボリュームがそれを許さない場合、または `ota/` が別のアカウントの所有である場合、コンテナはライセンスが有効でも公開イメージのプログラム、つまり Olivares AI Community を起動します。このときログには、`olivares: ignoring the applied release in` で始まり理由で終わる行が記録されます。
+ライセンス版ビルドが起動するのは、`ota/` がエンジンを実行するアカウント（別の ID を設定していなければユーザー ID 65532）の所有である場合だけです。エンジンは起動のたびに、`ota/` への書き込み権限をグループとその他のユーザーから取り除きます。ボリュームがそれを許さない場合、または `ota/` が別のアカウントの所有である場合、コンテナはライセンスが有効でも公開イメージのプログラム、つまり Olivares AI Community を起動します。このときログには、`olivares: ignoring the applied release in` で始まり、理由を示す行が記録されます。
 
-- `it belongs to user id` または `permission denied`: `ota/` は別のアカウントの所有です。`ota/` とその中のすべての所有者を、エンジンを実行するアカウントに変更するか、`ota/` を削除して、コンテナを起動し直してください。削除した場合、サーバーはライセンス版ビルドをもう一度ダウンロードします。すべてのファイルに同じ所有者を表示するボリュームでは、代わりに所有者を保持するデータボリュームを使用してください。
+- `it belongs to user id` または `permission denied`: `ota/` が別のアカウントの所有であるか、エンジンがその内容を読み取れません。`ota/` とその中のすべての所有者を、エンジンを実行するアカウントに変更してフルアクセスを与えるか、`ota/` を削除して、コンテナを起動し直してください。削除した場合、サーバーはライセンス版ビルドをもう一度ダウンロードします。すべてのファイルに同じ所有者を表示するボリュームでは、代わりに所有者を保持するデータボリュームを使用してください。
 - `it is writable by its group or by others`: ボリュームがファイルのモードを保持しません。モードを保持するデータボリュームを使用するか、ライセンス版イメージを自分のレジストリから実行してください。
 
 プロンプトなしで有効化するには（新しいデプロイの初回起動時など）、`OLIVARES_ACTIVATION_KEY_FILE` に、アクティベーションキーを含むコンテナ内のファイル（Compose のシークレットなど）を設定します。データボリュームにアクティベーションがない状態で起動すると、サーバーはそのキーで有効化してから処理を開始します。以後の起動ではこのファイルは使用されません。

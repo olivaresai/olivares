@@ -20,6 +20,7 @@ import (
 	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // Provider AUTHENTICATION source and readiness (CORRECTED-CONTRACT §5).
@@ -529,6 +530,26 @@ func localEndpointFault(ctx context.Context, baseURL, start string) string {
 // localEndpointDialTimeout bounds that connection attempt.
 const localEndpointDialTimeout = time.Second
 
+// onThisServer says why endpoint is this server itself (egress.GrantRefused), or "". A name
+// that does not resolve is not known to be: the session's proxy refuses it with its own words.
+func (m *Module) onThisServer(ctx context.Context, endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	lookup := net.DefaultResolver.LookupIP
+	if m.egressResolver != nil {
+		lookup = m.egressResolver.LookupIP
+	}
+	ctx, cancel := context.WithTimeout(ctx, secretHostLookupTimeout)
+	defer cancel()
+	ips, err := lookup(ctx, "ip", u.Hostname())
+	if err != nil {
+		return ""
+	}
+	return egress.GrantRefused(ips)
+}
+
 func (m *Module) mintFromProviderRecord(
 	ctx context.Context,
 	tenant model.TenantID,
@@ -641,7 +662,24 @@ func (m *Module) mintFromProviderRecordWithReach(
 		return Credential{}, nil, &runErr{http.StatusConflict,
 			"the provider " + strconv.Quote(name) + " has no address this session can be held to; set its base_url in Providers"}
 	}
-	bound := BoundProvider{Kind: rec.Kind, Endpoint: endpoint}
+	// The caller is asked, as the connection test asks: an administrator's own record of a
+	// local model server may be on this server, another person's own record never is. A launch
+	// with no caller to ask has the reach of the record alone, so a person's own record is off
+	// this server there too.
+	reach := reachOf(rec)
+	bound := BoundProvider{Kind: rec.Kind, Endpoint: endpoint, OffServer: reach.Owned && !reach.Internal}
+	if bound.OffServer && localModelServer(rec) {
+		// Before anything below connects to the address. The session's proxy decides again on
+		// the addresses it pins.
+		if why := m.onThisServer(ctx, endpoint); why != "" {
+			name := rec.DisplayName
+			if name == "" {
+				name = rec.Kind
+			}
+			return Credential{}, nil, &runErr{http.StatusConflict,
+				"the provider " + strconv.Quote(name) + " does not start a session: " + why + ", and " + egress.OffServerRule}
+		}
+	}
 	if driver == providerDriverOpenCode {
 		if path, present := openCodeManagedConfigPresent(); present {
 			// OpenCode merges the host's managed configuration after the launch's own, so
@@ -653,7 +691,7 @@ func (m *Module) mintFromProviderRecordWithReach(
 		}
 	}
 	if rec.Kind == ProviderKindOllama {
-		live, listed, err := m.localModelAnswers(ctx, rec, reachOf(rec))
+		live, listed, err := m.localModelAnswers(ctx, rec, reach)
 		if err != nil {
 			return Credential{}, nil, err
 		}

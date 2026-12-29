@@ -4,8 +4,9 @@
 //
 // acceptance (refresh 05, real Claude Code 2.1.287): `olivares session interrupt` ended a
 // running 60 s command at once and the session stayed open, but the console offered
-// only Stop, which ends the session. The interrupt lived in the drawer's Live tab. The
-// session header now offers it beside Stop, from the same capability answer.
+// only Stop, which ends the session. The interrupt lived in the drawer's Live tab. Where a
+// session has no composer to stop its turn from, its header's menu offers both, each named
+// for what it does, from the same capability answer.
 import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -143,10 +144,18 @@ beforeEach(() => {
   ops.interrupt.mockResolvedValue({ accepted: true })
 })
 
+/** Opens the header's menu, where the session's actions are. */
+async function openMenu() {
+  await userEvent.click(screen.getByTestId('narrative-menu'))
+  await screen.findByRole('menu')
+}
+const item = (name: string) => screen.queryByRole('menuitem', { name })
+
 describe('session header — Stop stops the turn and keeps the session', () => {
   it('Stop interrupts the running turn and never ends the session', async () => {
     renderHeader(run())
-    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await openMenu()
+    await userEvent.click(item('Stop')!)
     await waitFor(() =>
       expect(ops.interrupt).toHaveBeenCalledWith('run-1', undefined, {
         tenant: 'tnt-demo',
@@ -162,9 +171,10 @@ describe('session header — Stop stops the turn and keeps the session', () => {
   // sent rather than the interrupt landing in the other organization.
   it('sends no paused interrupt into the tenant switched to', async () => {
     const { rerender, qc } = renderHeader(run())
+    await openMenu()
     onlineManager.setOnline(false)
     try {
-      await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+      await userEvent.click(item('Stop')!)
       expect(ops.interrupt).not.toHaveBeenCalled()
       // The click left the write paused, waiting for the network.
       expect(qc.getMutationCache().findAll({ status: 'pending' })).not.toEqual(
@@ -196,14 +206,16 @@ describe('session header — Stop stops the turn and keeps the session', () => {
 
   it('ending the session is its own control, named for what it does', async () => {
     renderHeader(run())
-    await userEvent.click(screen.getByRole('button', { name: 'End session' }))
+    await openMenu()
+    await userEvent.click(item('End session')!)
     expect(ops.interrupt).not.toHaveBeenCalled()
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
   it('presents the work fence of a work-bound run', async () => {
     renderHeader(run({ work_item_id: 'work-a', work_lease_fence: 7 }))
-    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await openMenu()
+    await userEvent.click(item('Stop')!)
     await waitFor(() =>
       expect(ops.interrupt).toHaveBeenCalledWith('run-1', 7, {
         tenant: 'tnt-demo',
@@ -214,19 +226,19 @@ describe('session header — Stop stops the turn and keeps the session', () => {
   it.each([
     ['an idle run', run({ state: 'idle' })],
     ['a relayed run', run({ transport: 'remote-control' })],
-  ])('offers no Stop for %s: only End session', (_, r) => {
+  ])('offers no Stop for %s: only End session', async (_, r) => {
     renderHeader(r)
-    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
-    expect(
-      screen.getByRole('button', { name: 'End session' }),
-    ).toBeInTheDocument()
+    await openMenu()
+    expect(item('Stop')).toBeNull()
+    expect(item('End session')).toBeInTheDocument()
   })
 
-  it('offers neither to a person who may not write to the run', () => {
+  it('offers neither to a person who may not write to the run', async () => {
     auth.can = () => false
     renderHeader(run(), false)
-    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'End session' })).toBeNull()
+    await openMenu()
+    expect(item('Stop')).toBeNull()
+    expect(item('End session')).toBeNull()
   })
 })
 

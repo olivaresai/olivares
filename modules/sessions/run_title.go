@@ -257,7 +257,8 @@ func inputLineText(line []byte) string {
 func (m *Module) showContent(ctx context.Context, mc api.ModuleContext, rec model.Record, dto *runDTO) {
 	m.showLineage(ctx, mc, rec, dto)
 	title := rec.String(colRunTitle)
-	if title == "" && !dto.ReadsConversation && !dto.ReadsAgentTranscripts {
+	st := RunAgentStatusFromRecord(rec)
+	if title == "" && st.StatusLine == "" && !dto.ReadsConversation && !dto.ReadsAgentTranscripts {
 		return
 	}
 	if !titleReadable(ctx, mc, rec) {
@@ -266,6 +267,11 @@ func (m *Module) showContent(ctx context.Context, mc api.ModuleContext, rec mode
 	}
 	if title != "" {
 		dto.Title = title
+	}
+	if st.StatusLine != "" {
+		dto.StatusLine = st.StatusLine
+		dto.Phase = st.Phase
+		dto.StatusUpdatedAt = st.UpdatedAt
 	}
 }
 

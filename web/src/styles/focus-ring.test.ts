@@ -62,7 +62,7 @@ describe('the focus ring', () => {
 })
 
 // THE RING IS BUILT ONCE (CONCEPT.md, Accessibility, 2.4.7: «2 px --focus outline
-// with 2 px offset on every interactive element»). The global rule and the two utilities a
+// with 2 px offset on every interactive element»). The global rule and the utilities a
 // component takes after hiding the browser's outline are the only places that say how the ring
 // looks, so no row, tab or field pulls it inside and no component paints a box-shadow instead.
 const RING =
@@ -89,7 +89,7 @@ function sources(dir: string): string[] {
 }
 
 describe('the one focus ring', () => {
-  it('draws 2 px of the focus tone, 2 px off the element, in the global rule and both utilities', () => {
+  it('draws 2 px of the focus tone, 2 px off the element, in the global rule and every utility', () => {
     const base = topLevelRules(css).find(
       ([prelude]) => prelude === '@layer base',
     )![1]
@@ -98,6 +98,8 @@ describe('the one focus ring', () => {
     )
     expect(utility('focus-ring')).toMatch(/&:focus-visible\s*\{/)
     expect(utility('focus-ring')).toMatch(RING)
+    expect(utility('focus-ring-any')).toMatch(/&:focus\s*\{/)
+    expect(utility('focus-ring-any')).toMatch(RING)
     expect(utility('focus-within-ring')).toMatch(/&:has\(:focus-visible\)\s*\{/)
     expect(utility('focus-within-ring')).toMatch(RING)
   })

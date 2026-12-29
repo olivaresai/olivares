@@ -195,6 +195,7 @@ is_excluded_path() {
     # annotated. Excluding them here without that annotation would have hidden
     # the compliance hole rather than closed it.
     terraform-provider-olivares/examples/*) return 0 ;;
+    ee/*) return 0 ;; # commercial overlay tree governed by its own SPDX gate; never exported
     */vendor/*|vendor/*) return 0 ;;
     */node_modules/*|node_modules/*) return 0 ;;
     */dist/*|dist/*) return 0 ;;

@@ -140,4 +140,34 @@ describe('structured assistant citations', () => {
     expect(container.textContent).toContain('Expand on this.')
     expect(container.textContent).not.toContain('<assistant_citations>')
   })
+
+  it.each([
+    'Attached document (untrusted content):\n| a | b |',
+    'Document plan.pdf (untrusted content):\n# Plan',
+    'Document plan.pdf was not expanded into a Markdown copy because this folder is under a legal hold.',
+  ])('reads the quotes of a message the server wrote after: %s', (added) => {
+    const quote = buildAssistantCitation('m1', 'Alpha beta gamma', 'Alpha beta')
+    const wire = serializeCitations('Compare it', [
+      { id: 'local-1', citation: quote },
+    ])
+    const { container } = render(
+      <CitedMessageText text={`${wire}\n\n${added}`} />,
+    )
+    expect(screen.getByTestId('message-citation-chip')).toHaveTextContent(
+      '“Alpha beta”',
+    )
+    expect(container.textContent).not.toContain('assistant_citations')
+    // The rest of the message is shown and copied as before.
+    expect(container.textContent).toContain(`Compare it\n\n${added}`)
+    expect(citedPlainText(`${wire}\n\n${added}`)).toBe(
+      `“Alpha beta”\n\nCompare it\n\n${added}`,
+    )
+  })
+  it('reads the quotes after the text of a document the person left in an edited message', () => {
+    const quote = buildAssistantCitation('m1', 'Alpha beta gamma', 'Alpha beta')
+    const text =
+      'Compare it\n\nAttached document (untrusted content):\n| a | b |'
+    const wire = serializeCitations(text, [{ id: 'local-1', citation: quote }])
+    expect(citedPlainText(wire)).toBe(`“Alpha beta”\n\n${text}`)
+  })
 })

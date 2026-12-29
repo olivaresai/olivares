@@ -1,10 +1,7 @@
 ---
 title: "OpenTelemetry GenAI（任意の計装済みエージェント）"
 description: >-
-  あらゆる OTel 計装済みエージェント（LangChain、LangGraph、CrewAI、AutoGen、
-  Google ADK など）から、ベンダー中立な gen_ai.* 取り込みプロファイル経由で
-  アクセスマップと FinOps にデータを供給する。オプトイン方式で semconv v1.41.1
-  に固定され、実際のフリートで併存する 3 つの GenAI 方言を正規化する。
+  Claude Code 等の OpenTelemetry GenAI 対応エージェントから gen_ai.* を OTLP で取り込み（opt-in、semconv v1.41.1）。
 sidebar:
   order: 4
 ---
@@ -88,13 +85,13 @@ OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
 
 ## コンソールで見えるもの
 
-計装済みセッションは **Sessions** にライブアクティビティとして表示され、
-発行元のエージェントに帰属される。そのモデル呼び出しは **Budgets** に
-供給され、MCP およびツールのスパンは、他の協調ソースと同様に **Access map** (Olivares AI Engineer)
+計装済みセッションは **セッション** にライブアクティビティとして表示され、
+発行元のエージェントに帰属される。そのモデル呼び出しは **予算** に
+供給され、MCP およびツールのスパンは、他の協調ソースと同様に**アクセスマップ** (Olivares AI Engineer)
 へエッジを寄与する:
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="協調テレメトリからのライブなエージェントセッションアクティビティを表示する Sessions ビュー。" />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="協調テレメトリからのライブなエージェントセッションアクティビティを表示する Sessions ビュー。" />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="セッションの表：各セッションの状態、モデル、トークン数、コスト。" />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="セッションの表：各セッションの状態、モデル、トークン数、コスト。" />
 
 ## 正直な限界
 

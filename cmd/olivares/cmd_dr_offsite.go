@@ -463,16 +463,17 @@ func drPullCmd() *cobra.Command {
 				return fmt.Errorf("offsite pull: %w", err)
 			}
 			defer func() { _ = rc.Close() }()
-			f, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+			// As dr backup writes one: a download that breaks off leaves an earlier bundle whole.
+			f, commit, abort, err := openBundleOutput(out)
 			if err != nil {
 				return err
 			}
 			written, err := io.Copy(f, rc)
 			if err != nil {
-				_ = f.Close()
-				return err
+				abort()
+				return fmt.Errorf("offsite pull: %w", err)
 			}
-			if err := f.Close(); err != nil {
+			if err := commit(); err != nil {
 				return err
 			}
 			return renderOut(cmd, func(w io.Writer) error {

@@ -41,7 +41,7 @@ import {
   type ScopedGrantDTO,
 } from './api'
 import { AccessReviewSection } from './roles-access-review-section'
-import { scopeLabel } from './roles-shared'
+import { permissionKindName, scopeLabel } from './roles-shared'
 import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import {
@@ -491,14 +491,21 @@ function DelegationAuthorityCard({
                     {t('roles.authority.exactPermissions')}
                   </summary>
                   <div className="mt-1 flex flex-wrap gap-1">
-                    {d.permissions.map((p) => (
-                      <code
-                        key={p}
-                        className="rounded bg-muted px-1.5 py-0.5 font-mono"
-                      >
-                        {p}
-                      </code>
-                    ))}
+                    {d.permissions.map((p) => {
+                      const name = permissionKindName(
+                        t,
+                        p.slice(0, p.lastIndexOf(':')),
+                      )
+                      return (
+                        <span
+                          key={p}
+                          className="rounded bg-muted px-1.5 py-0.5"
+                        >
+                          {name ? `${name} ` : null}
+                          <code className="font-mono">{p}</code>
+                        </span>
+                      )
+                    })}
                   </div>
                 </details>
               </li>

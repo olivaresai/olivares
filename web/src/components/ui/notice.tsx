@@ -54,7 +54,7 @@ export function Notice({
       data-tone={tone}
       role={tone === 'bad' ? 'alert' : undefined}
       className={cn(
-        'flex items-start gap-3 rounded-card px-3.5 py-3 text-start text-caption leading-5',
+        'flex items-start gap-3 rounded-tile px-3.5 py-3 text-start text-caption leading-5',
         FILL[tone],
         EDGE[tone],
         action != null && '@container/notice',
@@ -70,16 +70,16 @@ export function Notice({
       </span>
       {action != null ? (
         <div className="flex min-w-0 flex-1 items-start gap-3 @max-[420px]/notice:flex-col @max-[420px]/notice:gap-2">
-          <div className="min-w-0 flex-1">{children}</div>
+          <div className="min-w-0 max-w-[72ch]">{children}</div>
           <div
             data-slot="notice-action"
-            className="shrink-0 self-center @max-[420px]/notice:self-start"
+            className="ms-auto shrink-0 self-center @max-[420px]/notice:ms-0 @max-[420px]/notice:self-start"
           >
             {action}
           </div>
         </div>
       ) : (
-        <div className="min-w-0">{children}</div>
+        <div className="min-w-0 max-w-[72ch]">{children}</div>
       )}
     </div>
   )

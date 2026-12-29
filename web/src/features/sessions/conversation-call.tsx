@@ -19,6 +19,8 @@ import {
   FileQuestion,
 } from 'lucide-react'
 import {
+  useContext,
+  useMemo,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -30,6 +32,7 @@ import { useTranslation } from 'react-i18next'
 import { PathText } from '@/components/ui/path-text'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
+import { Well } from '@/components/ui/well'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import { toolName } from '@/lib/api/sessions/engine-tools'
 import { useEngineToolsComing } from '@/lib/api/sessions/engine-tools-coming'
@@ -42,10 +45,16 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useTenantStore } from '@/stores/tenant'
-import type { ConversationItem, ToolTodo } from './conversation-frames'
+import {
+  wholeDiff,
+  type ConversationItem,
+  type ToolTodo,
+} from './conversation-frames'
 import { useRowOpen } from './conversation-open'
+import { DiffCounts, DiffLines } from './diff-lines'
 import { parseMarkdown, plainText } from './markdown'
 import { MarkdownText } from './markdown-text'
+import { ReadsAgentContext } from './open-agent'
 import './i18n'
 
 /** A long result is cut at this many lines until the person asks for all of it. */
@@ -265,12 +274,13 @@ export function RawRow({ item }: { item: ConversationItem }) {
           <span className="min-w-0 truncate">{item.summary}</span>
         </summary>
         {open ? (
-          <pre
+          <Well
             data-testid="call-raw"
-            className="mx-8 mb-2 max-h-96 max-w-full overflow-auto rounded-ctl bg-[var(--well)] p-2 font-mono text-mono whitespace-pre text-text-2"
+            label={item.summary}
+            className="mx-8 mb-2 max-h-96"
           >
             {item.raw.join('\n')}
-          </pre>
+          </Well>
         ) : null}
       </details>
     </li>
@@ -458,8 +468,8 @@ function useCallResult(
 }
 
 /**
- * AN OPENED CALL: what it was sent, readable (the command, or each argument by
- * name) with «Raw» one click away; what came back, in a block that scrolls inside itself, cut
+ * AN OPENED CALL: what it was sent, readable (the command, an edit's file and its lines, or
+ * each argument by name) with «Raw» one click away; what came back, in a block that scrolls inside itself, cut
  * at RESULT_LINES lines with «Show all» and its count, an error marked with its exit code;
  * how long it took and when it ran.
  */
@@ -467,23 +477,31 @@ export function CallDetails({
   item,
   runRef,
   driver,
-  agent,
   extra,
 }: {
   item: ConversationItem
   runRef: string
   driver?: string
-  agent?: string
   extra?: ReactNode
 }) {
   const { t, i18n } = useTranslation('sessions')
+  const agent = useContext(ReadsAgentContext)
   const [raw, setRaw] = useState(false)
   const [resultRaw, setResultRaw] = useState(false)
   const [all, setAll] = useState(false)
+  const [allLines, setAllLines] = useState(false)
   const reads = readsResult(item, driver)
   const read = useCallResult(runRef, item, agent, reads)
   const input = item.toolInput
+  // An edit that went through is its lines: the texts it was sent are one click away, raw. A
+  // failed one changed nothing, so it says what it was sent.
+  const diff = useMemo(
+    () => (item.toolFailed ? undefined : wholeDiff(item)),
+    [item],
+  )
+  const changed = diff?.lines.length ? diff : undefined
   const fields =
+    !changed &&
     input !== null &&
     typeof input === 'object' &&
     !Array.isArray(input) &&
@@ -504,7 +522,14 @@ export function CallDetails({
   const failed = item.toolFailed || pages[0]?.state === 'failed'
   const lines = displayText?.replace(/\n$/, '').split('\n') ?? []
   const cut = !all && lines.length > RESULT_LINES
-  const shown = cut ? lines.slice(0, RESULT_LINES).join('\n') : displayText
+  // Codex answers an edit with its patch, which its lines above already are.
+  const shown =
+    changed && text?.trimStart().startsWith('@@')
+      ? undefined
+      : cut
+        ? lines.slice(0, RESULT_LINES).join('\n')
+        : displayText
+  const diffCut = !allLines && !!changed && changed.lines.length > RESULT_LINES
   const end = item.toolEndAt ?? pages[0]?.ended_at
   const ms = item.at && end ? Date.parse(end) - Date.parse(item.at) : Number.NaN
   const at = item.at ? Date.parse(item.at) : Number.NaN
@@ -514,12 +539,22 @@ export function CallDetails({
       {item.toolKind === 'tasks' && item.taskChange ? (
         <TaskChangeList item={item} />
       ) : null}
-      {sent !== undefined || fields.length > 0 ? (
+      {sent !== undefined || fields.length > 0 || changed ? (
         <section data-testid="call-input" className="space-y-1">
           <div className="flex items-center gap-1">
-            <span className="text-overline uppercase text-text-3">
-              {t('conversation.call.sent')}
-            </span>
+            {changed ? (
+              // The file and what changed in it, over its lines.
+              <span className="flex min-w-0 items-center gap-2">
+                {item.toolPath ? (
+                  <PathText value={item.toolPath} copy={false} size="small" />
+                ) : null}
+                <DiffCounts diff={changed} />
+              </span>
+            ) : (
+              <span className="text-overline uppercase text-text-3">
+                {t('conversation.call.sent')}
+              </span>
+            )}
             {input !== undefined ? (
               <Button
                 variant="ghost"
@@ -540,12 +575,42 @@ export function CallDetails({
             ) : null}
           </div>
           {raw && input !== undefined ? (
-            <pre
+            <Well
               data-testid="call-raw"
-              className="max-h-96 max-w-full overflow-auto rounded-ctl bg-[var(--well)] p-2 font-mono text-mono whitespace-pre"
+              label={t('conversation.call.sent')}
+              className="max-h-96"
             >
               {JSON.stringify(input, null, 2)}
-            </pre>
+            </Well>
+          ) : changed ? (
+            <>
+              <DiffLines
+                data-testid="call-diff"
+                whole
+                label={t('conversation.call.lines')}
+                className="max-h-96"
+                diff={
+                  diffCut
+                    ? {
+                        ...changed,
+                        lines: changed.lines.slice(0, RESULT_LINES),
+                      }
+                    : changed
+                }
+              />
+              {diffCut ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAllLines(true)}
+                >
+                  {t('conversation.call.showAll', {
+                    count: changed.lines.length,
+                    lines: formatInt(changed.lines.length),
+                  })}
+                </Button>
+              ) : null}
+            </>
           ) : item.toolCommand ? (
             <>
               <pre
@@ -606,15 +671,14 @@ export function CallDetails({
               />
             ) : null}
           </div>
-          <pre
+          <Well
             data-testid="call-result"
-            className={cn(
-              'max-h-96 max-w-full overflow-auto rounded-ctl bg-[var(--well)] p-2 font-mono text-mono whitespace-pre',
-              failed ? 'text-danger' : 'text-text-2',
-            )}
+            label={t('conversation.call.result')}
+            tone={failed ? 'bad' : undefined}
+            className="max-h-96"
           >
             {shown}
-          </pre>
+          </Well>
           {cut ? (
             <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
               {t('conversation.call.showAll', {

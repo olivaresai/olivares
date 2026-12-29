@@ -764,6 +764,9 @@ var folderRouteRequests = map[string]struct {
 	"POST /workspaces/{ref}/files/dir":              {"?path=sub", nil},
 	"POST /workspaces/{ref}/files/move":             {"", map[string]any{"from": "a.txt", "to": "b.txt"}},
 	"DELETE /workspaces/{ref}/files":                {"?path=a.txt", nil},
+	"POST /workspaces/{ref}/restore":                {"", map[string]any{"backup": "x.drbundle"}},
+	"POST /workspaces/{ref}/quick-commands":         {"", map[string]any{"name": "Review", "prompt": "Review the changes."}},
+	"PATCH /workspaces/{ref}/quick-commands/{id}":   {"", map[string]any{"name": "Review"}},
 	"PUT /workspaces/{ref}/remote":                  {"", map[string]any{"remote": "https://github.com/a/b", "kind": "github", "credential": "tok"}},
 	"PUT /workspaces/{ref}/setup-command":           {"", map[string]any{"command": "echo parity"}},
 	"POST /workspaces/{ref}/setup-command/approve":  {"", map[string]any{"sha256": sha256Hex([]byte("echo parity"))}},
@@ -923,6 +926,17 @@ func newDepartmentFolders(t *testing.T, cfg store.Config, configure ...func(*api
 	}
 	f.m.rt.ProfileAccess = toolForPeople(t, f.harness, d.tenant, "claude", people...).withProfiles(d.profile)
 	return d
+}
+
+// adminToken signs the superadmin of newDepartmentFolders in again.
+func (d *departmentFolders) adminToken(t *testing.T) string {
+	t.Helper()
+	r := d.doJSON(http.MethodPost, "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
+	token, _ := r.body["token"].(string)
+	if r.code != http.StatusOK || token == "" {
+		t.Fatalf("login = %d %s", r.code, r.raw)
+	}
+	return token
 }
 
 // start is POST /runs of a session in the folder ref names in the body.
@@ -1219,32 +1233,35 @@ func sameTime(t *testing.T, name string, call func(string) resp, ref, missing st
 // timeBoth is one measurement of sameTime: the medians of call on ref and on missing.
 func timeBoth(t *testing.T, name string, call func(string) resp, ref, missing string, settle func()) (time.Duration, time.Duration) {
 	t.Helper()
+	took := timeEach(t, name, call, settle, ref, missing)
+	return took[0], took[1]
+}
+
+// timeEach returns the median time of call on each of refs, called by turns.
+func timeEach(t *testing.T, name string, call func(string) resp, settle func(), refs ...string) []time.Duration {
+	t.Helper()
 	const rounds = 150
-	var target, absent []time.Duration
-	for i := 0; i < rounds+10; i++ {
-		first, second := ref, missing
-		if i%2 == 1 {
-			first, second = missing, ref
-		}
-		for _, r := range []string{first, second} {
+	took := make([][]time.Duration, len(refs))
+	for i := range rounds + 10 {
+		for k := range refs {
+			at := (i + k) % len(refs)
 			start := time.Now()
-			got := call(r)
-			took := time.Since(start)
+			got := call(refs[at])
+			d := time.Since(start)
 			settle()
 			if got.code/100 != 4 {
-				t.Fatalf("%s on %s = %d %s, want the refusal of an unknown reference", name, r, got.code, got.raw)
+				t.Fatalf("%s on %s = %d %s, want the refusal of an unknown reference", name, refs[at], got.code, got.raw)
 			}
-			if i < 10 {
-				continue // warm-up
-			}
-			if r == missing {
-				absent = append(absent, took)
-			} else {
-				target = append(target, took)
+			if i >= 10 { // after a warm-up
+				took[at] = append(took[at], d)
 			}
 		}
 	}
-	return medianDuration(target), medianDuration(absent)
+	medians := make([]time.Duration, len(refs))
+	for i := range took {
+		medians[i] = medianDuration(took[i])
+	}
+	return medians
 }
 
 func medianDuration(ds []time.Duration) time.Duration {

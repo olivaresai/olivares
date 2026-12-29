@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -22,13 +23,21 @@ import (
 )
 
 // ErrPrivateKey is the refusal of a request that carries a private key.
-var ErrPrivateKey error = &contentsource.PublicError{
+var ErrPrivateKey error = refusal{&contentsource.PublicError{
 	Text: "a private key is never sent: this setting takes a token, a password or an API key",
-}
+}}
 
-// Transport returns base, refusing the requests that carry a private key in a header or in
-// the URL. A body is not looked at: it can be a person's own document. A nil base is
-// http.DefaultTransport, read at each call.
+type refusal struct{ *contentsource.PublicError }
+
+func (r refusal) Unwrap() error { return r.PublicError }
+
+// CredentialRefused tells a caller that asks a sign-in's failure for it that the credential is
+// what has to change, not the network.
+func (refusal) CredentialRefused() bool { return true }
+
+// Transport returns base, refusing the requests that carry a private key in a header, in the
+// URL or as the client secret of a sign-in form. Nothing else of a body is looked at: it can
+// be a person's own document. A nil base is http.DefaultTransport, read at each call.
 func Transport(base http.RoundTripper) http.RoundTripper { return transport{base: base} }
 
 // DefaultClient is http.DefaultClient behind Transport.
@@ -50,7 +59,8 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return base.RoundTrip(req)
 }
 
-// Check returns ErrPrivateKey when a header or the URL of req carries a private key.
+// Check returns ErrPrivateKey when a header, the URL or the client secret of a sign-in form of
+// req carries a private key. It leaves the body of req unread.
 func Check(req *http.Request) error {
 	for _, values := range req.Header {
 		for _, value := range values {
@@ -59,8 +69,15 @@ func Check(req *http.Request) error {
 			}
 		}
 	}
+	if IsPrivateKey(formSecret(req)) {
+		return ErrPrivateKey
+	}
 	if req.URL == nil {
 		return nil
+	}
+	// net/http makes the Basic header of these two, after a caller that asks here has asked.
+	if password, _ := req.URL.User.Password(); IsPrivateKey(req.URL.User.Username()) || IsPrivateKey(password) {
+		return ErrPrivateKey
 	}
 	for _, segment := range strings.Split(req.URL.EscapedPath(), "/") {
 		if name, err := url.PathUnescape(segment); err == nil && isKey(name, hasPEMLine) {
@@ -101,19 +118,43 @@ func headerHasKey(value string) bool {
 		return false
 	}
 	user, password, _ := strings.Cut(string(pair), ":")
-	return IsPrivateKey(user) || IsPrivateKey(password)
+	if IsPrivateKey(user) || IsPrivateKey(password) {
+		return true
+	}
+	// An OAuth client writes both as a form does (RFC 6749, section 2.3.1).
+	password, err = url.QueryUnescape(password)
+	return err == nil && IsPrivateKey(password)
 }
 
-// IsPrivateKey reports whether s is or holds a private key: a PEM block, one with its line
-// breaks lost, or the base64 text of either form on one line.
+// maxFormBytes bounds what is read of a form. A sign-in's is far shorter.
+const maxFormBytes = 64 << 10
+
+// formSecret is the client_secret of an OAuth sign-in form (RFC 6749, section 2.3.1), read from
+// a second copy of the body. It is "" for every other request.
+func formSecret(req *http.Request) string {
+	if req.GetBody == nil || !strings.HasPrefix(strings.ToLower(req.Header.Get("Content-Type")), "application/x-www-form-urlencoded") {
+		return ""
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = body.Close() }()
+	text, _ := io.ReadAll(io.LimitReader(body, maxFormBytes))
+	form, _ := url.ParseQuery(string(text)) // what could be read of it
+	return form.Get("client_secret")
+}
+
+// IsPrivateKey reports whether s is or holds a private key: a PEM block, also one with its
+// line breaks lost, one of the forms of unarmored, or the base64 text of either.
 func IsPrivateKey(s string) bool { return isKey(s, hasMarker) }
 
 func isKey(s string, marked func(string) bool) bool {
-	if marked(s) {
+	if marked(s) || unarmored(s) {
 		return true
 	}
-	der, ok := decodeBase64(s)
-	return ok && (marked(string(der)) || parseDER(der) != nil)
+	decoded, ok := decodeBase64(s)
+	return ok && (marked(string(decoded)) || unarmored(string(decoded)))
 }
 
 // hasMarker is for a credential, which never holds these words unless it is a key.

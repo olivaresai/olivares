@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// The Session changes pane against git HEAD: a changed file opens as its
-// current text, with a Changes view of what differs from HEAD when HEAD has the file.
+// The Session changes pane against git HEAD: a changed file opens under its row, on the lines
+// that differ from HEAD when HEAD has the file, else as its current text; Maximize and View
+// diff read it large, over the thread.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
@@ -85,6 +86,13 @@ function show(shown: RunDTO = run) {
 const settled = (qc: QueryClient) =>
   waitFor(() => expect(qc.isFetching()).toBe(0))
 
+// The lines of the file open under its row: its text alone stands there until what it is
+// compared with is read.
+const linesRead = (text: string) =>
+  waitFor(() =>
+    expect(screen.getByTestId('changes-file')).toHaveTextContent(text),
+  )
+
 function notFound() {
   return new ApiError(404, 'not_found', 'the file is not in HEAD')
 }
@@ -127,6 +135,11 @@ describe('SessionChanges — against git HEAD', () => {
     const user = userEvent.setup()
     show()
     await user.click(await screen.findByText('README.md'))
+    // Under its row: what HEAD holds, then what the agent wrote.
+    await linesRead('# Title+changed by the agent')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Large, the two texts side by side.
+    await user.click(screen.getByRole('button', { name: 'Maximize' }))
     expect(
       screen.getByRole('button', { name: 'Copy README.md' }),
     ).toBeInTheDocument()
@@ -208,7 +221,6 @@ describe('SessionChanges — against git HEAD', () => {
     await user.click(await screen.findByText('README.md'))
     await screen.findByTestId('changes-file')
     await settled(qc)
-    await user.click(screen.getByRole('button', { name: 'All changes' }))
     await user.click(await screen.findByText('new.txt'))
     await screen.findByText(/binary/i)
     await settled(qc)
@@ -219,7 +231,7 @@ describe('SessionChanges — against git HEAD', () => {
     )
   })
 
-  it('opens each file directly on its diff', async () => {
+  it('opens each file under its row on its diff, one at a time, and large from there', async () => {
     vi.mocked(agentOpsApi.changedFile).mockImplementation(
       async (_run, path, opts) =>
         file(path, opts?.rev === 'HEAD' ? 'before\n' : 'after\n'),
@@ -227,12 +239,69 @@ describe('SessionChanges — against git HEAD', () => {
     const user = userEvent.setup()
     show()
     const opener = await screen.findByRole('button', { name: /README.md/ })
+    expect(opener).toHaveAttribute('aria-expanded', 'false')
     await user.click(opener)
+    await linesRead('-before+after')
+    expect(opener).toHaveAttribute('aria-expanded', 'true')
+    const place = document.getElementById(
+      opener.getAttribute('aria-controls') ?? '',
+    )
+    expect(place).toContainElement(screen.getByTestId('changes-file'))
+    // Large, and back: the file is still open under its row, which has the focus.
+    await user.click(screen.getByRole('button', { name: 'Maximize' }))
     expect(await screen.findByTestId('code-diff')).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(opener).toHaveFocus())
-    await user.click(await screen.findByText('new.txt'))
-    expect(await screen.findByTestId('code-diff')).toBeInTheDocument()
+    expect(screen.queryByTestId('code-diff')).toBeNull()
+    await linesRead('-before+after')
+    // Another file takes its place; a second click on it folds it.
+    const other = screen.getByRole('button', { name: /new.txt/ })
+    await user.click(other)
+    expect(other).toHaveAttribute('aria-expanded', 'true')
+    expect(opener).toHaveAttribute('aria-expanded', 'false')
+    await linesRead('-before+after')
+    await user.click(other)
+    expect(screen.queryByTestId('changes-file')).toBeNull()
+  })
+
+  it('says a file reads the same as before when no line of it changed', async () => {
+    vi.mocked(agentOpsApi.changedFile).mockImplementation(async (_run, path) =>
+      file(path, 'the same\n'),
+    )
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByText('README.md'))
+    expect(
+      await screen.findByText('The file reads the same as before.'),
+    ).toBeVisible()
+  })
+
+  it('draws the first lines of a long diff, says how many there are and opens it large', async () => {
+    vi.mocked(agentOpsApi.changedFile).mockImplementation(
+      async (_run, path, opts) =>
+        file(
+          path,
+          opts?.rev === 'HEAD'
+            ? ''
+            : Array.from({ length: 1204 }, (_, i) => `line ${i + 1}\n`).join(
+                '',
+              ),
+        ),
+    )
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByText('README.md'))
+    const all = await screen.findByRole('button', {
+      name: 'Show all · 1,204 lines',
+    })
+    const lines = screen.getByTestId('changes-file')
+    expect(lines.children).toHaveLength(200)
+    expect(lines).toHaveTextContent('+line 200')
+    expect(lines).not.toHaveTextContent('+line 201')
+    await user.click(all)
+    expect(
+      await screen.findByRole('dialog', { name: 'README.md' }),
+    ).toBeInTheDocument()
   })
 
   it('offers no diff against a truncated side, which would compare cut texts', async () => {
@@ -361,10 +430,7 @@ it('opens a file diff and scopes two edits to the latest or a chosen turn', asyn
       'README.md',
     ),
   )
-  expect(await screen.findByTestId('diff-original')).toHaveTextContent(
-    'initial',
-  )
-  expect(screen.getByTestId('diff-modified')).toHaveTextContent('second edit')
+  await linesRead('-initial+second edit')
   await user.selectOptions(
     screen.getByRole('combobox', { name: 'Changes scope' }),
     'latest',
@@ -374,10 +440,7 @@ it('opens a file diff and scopes two edits to the latest or a chosen turn', asyn
       'README.md',
     ),
   )
-  expect(await screen.findByTestId('diff-original')).toHaveTextContent(
-    'first edit',
-  )
-  expect(screen.getByTestId('diff-modified')).toHaveTextContent('second edit')
+  await linesRead('-first edit+second edit')
   await user.selectOptions(
     screen.getByRole('combobox', { name: 'Changes scope' }),
     '1',
@@ -387,10 +450,7 @@ it('opens a file diff and scopes two edits to the latest or a chosen turn', asyn
       'README.md',
     ),
   )
-  expect(await screen.findByTestId('diff-original')).toHaveTextContent(
-    'initial',
-  )
-  expect(screen.getByTestId('diff-modified')).toHaveTextContent('first edit')
+  await linesRead('-initial+first edit')
 })
 
 it('reviews turn 2 in a wide dialog and sends its line and version to the session', async () => {
@@ -428,6 +488,8 @@ it('reviews turn 2 in a wide dialog and sends its line and version to the sessio
   )
   expect(screen.queryByText('one.txt')).toBeNull()
   await user.click(await screen.findByText('two.txt'))
+  await linesRead('-before+after')
+  await user.click(screen.getByRole('button', { name: 'Maximize' }))
   expect(
     await screen.findByRole('dialog', { name: 'two.txt' }),
   ).toBeInTheDocument()
@@ -468,9 +530,7 @@ it('reviews turn 2 in a wide dialog and sends its line and version to the sessio
   const two = listed.getByRole('button', { name: /two\.txt/ })
   expect(within(two).getByText('Reviewed')).toBeInTheDocument()
   await user.click(await screen.findByText('two.txt'))
-  await screen.findByTestId('code-diff')
-  expect(screen.getByLabelText('Reviewed')).toBeChecked()
-  await user.click(screen.getByRole('button', { name: 'All changes' }))
+  expect(await screen.findByLabelText('Reviewed')).toBeChecked()
   vi.mocked(agentOpsApi.gitStatus).mockResolvedValue({
     branch: 'main',
     branches: ['main'],
@@ -496,14 +556,11 @@ it('reviews turn 2 in a wide dialog and sends its line and version to the sessio
     'working',
   )
   await user.click(await screen.findByText('deleted.txt'))
-  expect(await screen.findByTestId('diff-original')).toHaveTextContent(
-    'removed text',
-  )
-  expect(screen.getByTestId('diff-modified')).toBeEmptyDOMElement()
-  await user.click(screen.getByRole('button', { name: 'All changes' }))
+  await linesRead('-removed text')
+  expect(screen.getByTestId('changes-file').children).toHaveLength(1)
   await user.click(await screen.findByText('untracked.txt'))
-  expect(await screen.findByTestId('diff-original')).toBeEmptyDOMElement()
-  expect(screen.getByTestId('diff-modified')).toHaveTextContent('new text')
+  await linesRead('+new text')
+  expect(screen.getByTestId('changes-file').children).toHaveLength(1)
 })
 
 it('keeps a file marked reviewed after a reload until its content changes', async () => {
@@ -523,7 +580,7 @@ it('keeps a file marked reviewed after a reload until its content changes', asyn
       </QueryClientProvider>,
     )
     await user.click(await screen.findByText('README.md'))
-    await screen.findByTestId('code-diff')
+    await screen.findByLabelText('Reviewed')
     return view
   }
   let view = await open()
@@ -572,9 +629,7 @@ describe('SessionChanges — reviewed files in the list', () => {
     expect(within(await row(/README\.md/)).queryByText('Reviewed')).toBeNull()
 
     await user.click(await row(/README\.md/))
-    await screen.findByTestId('code-diff')
-    await user.click(screen.getByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All changes' }))
+    await user.click(await screen.findByLabelText('Reviewed'))
 
     expect(within(await row(/README\.md/)).getByText('Reviewed')).toBeVisible()
     expect(within(await row(/new\.txt/)).queryByText('Reviewed')).toBeNull()
@@ -617,9 +672,7 @@ describe('SessionChanges — reviewed files in the list', () => {
     )
 
     await user.click(await row(/README\.md/))
-    await screen.findByTestId('code-diff')
-    await user.click(screen.getByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All changes' }))
+    await user.click(await screen.findByLabelText('Reviewed'))
 
     expect(within(await row(/README\.md/)).getByText('Reviewed')).toBeVisible()
     expect(within(await row(/new\.txt/)).queryByText('Reviewed')).toBeNull()
@@ -683,9 +736,7 @@ describe('SessionChanges — reviewed files in the list', () => {
     }
     const view = await scoped()
     await user.click(await row(/README\.md/))
-    await screen.findByTestId('code-diff')
-    await user.click(screen.getByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All changes' }))
+    await user.click(await screen.findByLabelText('Reviewed'))
     view.unmount()
     await scoped()
 
@@ -693,8 +744,7 @@ describe('SessionChanges — reviewed files in the list', () => {
       await within(await row(/README\.md/)).findByText('Reviewed'),
     ).toBeVisible()
     await user.click(await row(/README\.md/))
-    await screen.findByTestId('code-diff')
-    expect(screen.getByLabelText('Reviewed')).toBeChecked()
+    expect(await screen.findByLabelText('Reviewed')).toBeChecked()
   })
 
   // The folder's read stops walking a large tree, so it may not list a file Git sees
@@ -722,7 +772,7 @@ describe('SessionChanges — reviewed files in the list', () => {
         'working',
       )
       await user.click(await row(/x\.tsx/))
-      await screen.findByTestId('code-diff')
+      await screen.findByLabelText('Reviewed')
       return view
     }
 
@@ -741,7 +791,6 @@ describe('SessionChanges — reviewed files in the list', () => {
       const user = userEvent.setup()
       const view = await open(user)
       await user.click(screen.getByLabelText('Reviewed'))
-      await user.click(screen.getByRole('button', { name: 'All changes' }))
 
       expect(within(await row(/x\.tsx/)).queryByText('Reviewed')).toBeNull()
       view.unmount()
@@ -1155,9 +1204,8 @@ describe('SessionChanges — the list', () => {
     expect(list).not.toContainElement(cut)
 
     await user.click(readme)
-    await screen.findByTestId('code-diff')
-    await user.click(screen.getByLabelText('Reviewed'))
-    await user.click(screen.getByRole('button', { name: 'All changes' }))
+    await user.click(await screen.findByLabelText('Reviewed'))
+    await user.click(readme)
     const marked = within(
       await screen.findByRole('list', { name: 'Changed files, 3' }),
     ).getAllByRole('listitem')
@@ -1279,6 +1327,7 @@ describe('SessionChanges — the heading in a narrow rail', () => {
     expect(picker).not.toHaveClass('max-w-[60%]')
     // Over a diff it keeps to 60% of the dialog, as before.
     await user.click(await screen.findByRole('button', { name: /README.md/ }))
+    await user.click(await screen.findByRole('button', { name: 'Maximize' }))
     expect(await screen.findByTestId('code-diff')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Changes scope' })).toHaveClass(
       'max-w-[60%]',

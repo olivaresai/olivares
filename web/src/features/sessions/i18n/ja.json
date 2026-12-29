@@ -65,10 +65,12 @@
     "truncated": "最初の200件のファイルまたはブランチを表示しています。変更を絞り込んでから更新してください。",
     "fileStatus": "インデックス: {{index}}、作業ツリー: {{worktree}}",
     "commitHint": "ステージ済みの変更のみを、プロフィールの名前とメールでコミットします。",
+    "commitDoes_other": "ステージ済みの {{n}} 件のファイルを <branch /> にコミットします。",
     "working": "処理中…",
     "nothingStaged": "まだ何もステージされていません。コミットするファイルをステージしてください。",
     "noMessage": "コミットメッセージを入力してください。",
     "push": "プッシュ",
+    "pushDoes": "コミット {{commit}} を <branch /> として {{remote}} に送信します。",
     "pushed": "<branch /> をコミット {{commit}} で {{remote}} にプッシュしました。",
     "remoteGithub": "GitHub",
     "remoteGitlab": "GitLab",
@@ -80,6 +82,7 @@
     "pushRepositoryOn": "{{remote}} の {{repository}}（{{prefix}} 以下）へ",
     "pushRepository": "{{repository}}（{{prefix}} 以下）へ",
     "openPullRequest": "プルリクエストを開く",
+    "pullDoes": "{{remote}} で <branch /> を <base /> にマージするよう提案します。開くだけではマージされません。",
     "noTitle": "プルリクエストのタイトルを入力してください。",
     "noTitleFix": "変更内容を数語で説明してください。",
     "publishingDoor": "Git 公開を開く",
@@ -195,7 +198,7 @@
     "state": "状態",
     "action": "現在のアクション",
     "model": "モデル",
-    "tokens": "トークン（入力 / 出力）",
+    "tokens": "トークン (入/出)",
     "cost": "コスト",
     "lastSeen": "最終確認",
     "provenance": "由来",
@@ -366,6 +369,7 @@
       "stop": "停止",
       "resume": "再開",
       "startAgain": "もう一度開始",
+      "askAgain": "続行してもう一度リクエスト",
       "cleanup": "片付け",
       "delete": "削除",
       "cleanupHint": "実行を終了し、その再開ハンドルを解放します。以後は再開できません。ライフサイクル台帳は保持されます。",
@@ -422,7 +426,8 @@
     "idlePolicyStopped": "メモリを解放するため停止しました。",
     "engineCutApprovalClosed": "再起動により、このセッションが待っていた承認リクエストは終了し、呼び出しは実行されませんでした。まだ必要な場合は、セッションがもう一度リクエストします。",
     "engineCutApprovalStopped": "このセッションは再起動によって中断されたため、再開するには承認が必要です。",
-    "engineCutStopped": "このセッションは再起動によって中断されました。ターンを続けるには再開してください。"
+    "engineCutStopped": "このセッションは再起動によって中断されました。ターンを続けるには再開してください。",
+    "restartFailed": "サーバーが再起動し、このセッションを自動で続けられませんでした。最後の手順を確認してから再開してください。"
   },
   "facet": {
     "observed": "観測: {{state}}",
@@ -677,6 +682,9 @@
     "jumpToLatest": "最新へ移動",
     "modelChanged": "モデルが変わりました: {{from}} → {{to}}",
     "modelChangedAt": "{{time}} にモデルが変わりました: {{from}} → {{to}}",
+    "effortChanged": "推論レベルが変わりました: {{from}} → {{to}}",
+    "accountChanged": "アカウントが変わりました: {{from}} → {{to}}",
+    "accountChangedUnnamed": "アカウントが変わりました",
     "sentPending": "送信しました。ツールが受け取るのを待っています。",
     "sentNotTaken": "ツールが受け取る前にセッションが終了しました。",
     "interrupted": "あなたが中断しました",
@@ -686,6 +694,7 @@
     "background": "バックグラウンド",
     "agentWorking": "作業中",
     "openAgent": "エージェントを開く",
+    "agentSteps": "{{name}} のステップ",
     "work": {
       "join": "、",
       "ran_other": "コマンドを {{count}} 件実行",
@@ -796,6 +805,7 @@
     "call": {
       "sent": "送信内容",
       "result": "結果",
+      "lines": "変更された行",
       "raw": "未加工",
       "showAll_other": "すべて表示 · {{lines}} 行",
       "showRest": "すべて表示 · {{bytes}} バイト",
@@ -873,6 +883,7 @@
     "none": "このセッションにはこのサーバー上のフォルダーがありません。",
     "loading": "フォルダーを読み込んでいます…",
     "error": "変更を読み込めませんでした。少し待ってからもう一度お試しください。",
+    "same": "ファイルの内容は以前と同じです。",
     "back": "すべての変更",
     "binary": "バイナリファイル、{{size}}。",
     "fileTruncated": "最初の 256 KB を表示しています。",
@@ -1048,6 +1059,7 @@
     "finishedCount": "{{n}} 件終了",
     "showFinished": "終了したものを表示",
     "allFinished": "すべてのセッションが終了しました。",
+    "restartEnded": "再起動により中断",
     "stateFilter": "状態で絞り込む",
     "allStates": "すべての状態",
     "toolFilter": "ツールで絞り込む",
@@ -1063,7 +1075,7 @@
     },
     "table": {
       "session": "セッション",
-      "tool": "ツール",
+      "doing": "今の作業",
       "folder": "フォルダー",
       "state": "状態",
       "duration": "所要時間",
@@ -1220,6 +1232,7 @@
     "requestedBy": "依頼元",
     "reachUnknown": "報告なし",
     "notYours": "このリクエストは承認権限を持つ別の人が判断します。",
+    "readInSession": "セッションで読む",
     "approved": "承認済み",
     "denied": "拒否済み",
     "ended": "待機は終了しました",
@@ -1329,25 +1342,19 @@
     "costToday": "今日 {{amount}}",
     "label": "セッションの概要"
   },
-  "viewSwitch": {
-    "label": "セッションの表示",
-    "list": "リスト",
-    "cockpit": "コックピット"
-  },
   "agentView": {
     "collapse": "{{name}} が起動したエージェントを折りたたむ",
     "expand": "{{name}} が起動したエージェントを表示",
     "back": "{{name}} に戻る",
     "backToSession": "セッションに戻る",
     "path": "このエージェントの位置",
+    "delegatedPath": "このセッションの起点",
     "session": "セッション",
-    "agents": "起動したエージェント",
     "agentsOf": "{{name}} が起動したエージェント",
-    "conversation": "会話",
     "noTranscript": "{{tool}} は起動したエージェントごとの会話を保存しないため、このエージェントには状態と結果のみが表示されます。",
     "notNamed": "ツールはまだこのエージェントの記録を示していません。示されるとここに会話が表示されます。",
-    "contextPending": "このエージェントはまだコンテキストを書き込んでいません。",
     "noTurns": "まだ何も書き込まれていません。",
+    "notHere": "ここで読めるこのエージェントの会話はありません。",
     "tab": "エージェント",
     "settled_other": "{{n}} 件完了",
     "total": "Σ {{value}} トークン",
@@ -1376,5 +1383,72 @@
   "sessionLink": {
     "openSession": "セッションを開く",
     "chipAria": "セッション「{{title}}」を開く"
+  },
+  "switch": {
+    "account": "アカウント",
+    "ownAccount": "このセッションのアカウント",
+    "holdsSecrets": "このセッションにはシークレットが渡されているため、アカウントは変えられません。",
+    "checking": "変更内容を確認しています…",
+    "mode": {
+      "live_hot": "次のメッセージから変わります。再起動はしません。",
+      "in_place_relaunch": "ツールが再起動し、同じ会話を続けます。",
+      "handoff_created": "最初に確認する要約をもとに、新しいセッションが続けます。"
+    },
+    "apply": "このセッションを変更",
+    "ask": "承認を依頼",
+    "review": "要約を確認…",
+    "doneHot": "変更しました。次のメッセージから適用されます。",
+    "doneRelaunch": "変更しました。セッションは同じ会話を続けます。",
+    "waits": "承認を依頼しました。承認されると、変更した内容でセッションが続きます。",
+    "refused": {
+      "approval_required": "先に誰かの承認が必要です。",
+      "work_bound_relaunch_unsupported": "このセッションは作業項目に属しているため、別の選択でツールを再起動できません。",
+      "template_pins_model": "このセッションの開始に使ったテンプレートがモデルを固定しています。",
+      "template_pins_effort": "このセッションの開始に使ったテンプレートが推論レベルを固定しています。"
+    }
+  },
+  "queue": {
+    "steerNow": "今すぐ割り込ませる",
+    "afterTurn": "このターンの後",
+    "now": "今すぐ"
+  },
+  "quick": {
+    "title": "クイックコマンド",
+    "hint": "名前を付けて保存したプロンプトです。「/」から選ぶとメッセージに入ります。",
+    "new": "新しいクイックコマンド",
+    "edit": "「{{name}}」を編集",
+    "remove": "「{{name}}」を削除",
+    "name": "名前",
+    "prompt": "プロンプト",
+    "tooLong": "クイックコマンドは {{limit}} までです。",
+    "who": "使える人",
+    "onlyYou": "自分だけ",
+    "everyone": "{{folder}} の全員",
+    "yours": "自分のもの",
+    "ofFolder": "{{folder}} で共有",
+    "empty": "まだ保存されていません。",
+    "failed": "読み込めませんでした。",
+    "saved": "保存しました。「/」から選べます。",
+    "notSaved": "変更を保存できませんでした。",
+    "menu": {
+      "own": "自分のクイックコマンド",
+      "folder": "{{folder}} のクイックコマンド",
+      "project": "プロジェクトのスキル",
+      "user": "自分のスキル",
+      "plugin": "プラグイン",
+      "built-in": "{{tool}} のコマンド",
+      "other": "その他",
+      "agent": "エージェント",
+      "save": "クイックコマンドとして保存…",
+      "manage": "クイックコマンドを管理…"
+    }
+  },
+  "sleep": {
+    "state": "スリープ中",
+    "wake": "スリープを解除",
+    "message": "メッセージを送るとスリープが解除されます",
+    "notice": "このセッションはメモリを解放するためスリープしています。会話は保持されます。",
+    "waiting": "このセッションのスリープを解除するには承認が必要です。リクエストが承認されると続行します。",
+    "queue": "セッションはスリープ中です。待機中のメッセージは保持されます。"
   }
 }

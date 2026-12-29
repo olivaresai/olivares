@@ -4,12 +4,31 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The title of a generated API operation weighs little in Pagefind, so a search shows the guides first.
+// Above the title, the sidebar groups that hold the page say where the reader is. The script opens a long
+// sidebar at the current page. It runs before the first paint, and leaves alone a place that is already in view,
+// such as the one that Starlight restores.
 import Default from '@astrojs/starlight/components/PageTitle.astro'
+import { groupsOf } from '../docs-map.mjs'
 import { isApiOperation } from '../site-locales.mjs'
 const low = isApiOperation(Astro.url.pathname)
+const { entry, sidebar } = Astro.locals.starlightRoute
+// The first page of a section has the name of the section, so its title says it once.
+const groups = (groupsOf(sidebar) ?? []).slice(0, 2).filter((group) => group !== entry.data.title)
 ---
 
-{low ? <h1 id="_top" class="olv-operation" data-pagefind-weight="0.1">{Astro.locals.starlightRoute.entry.data.title}</h1> : <Default />}
+{groups.length > 0 && <p class="olv-where" data-pagefind-ignore>{groups.map((group) => <span>{group}</span>)}</p>}
+{low ? <h1 id="_top" class="olv-operation" data-pagefind-weight="0.1">{entry.data.title}</h1> : <Default />}
+
+<script is:inline>
+	{
+		const pane = document.getElementById('starlight__sidebar')
+		const here = pane?.querySelector('[aria-current="page"]')
+		if (here) {
+			const top = here.getBoundingClientRect().top - pane.getBoundingClientRect().top
+			if (top < 0 || top > pane.clientHeight - 80) pane.scrollTop += top - pane.clientHeight / 3
+		}
+	}
+</script>
 
 <style>
 	.olv-operation {

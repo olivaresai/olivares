@@ -26,7 +26,12 @@ import {
   type SessionNameSource,
 } from '@/features/home/work-line'
 import { refTail } from '@/features/shared/entity-names'
-import { namedRunFolder, runFolder, type FolderNames } from './folder'
+import {
+  namedRunFolder,
+  personalFolderOwner,
+  runFolder,
+  type FolderNames,
+} from './folder'
 import type { Attribution, LiveDTO } from './types'
 import type { SessionTarget } from './session-target'
 
@@ -181,24 +186,83 @@ export function runHasOwnPendingApproval(
 
 const ENGINE_STOPPED_REASON =
   'the engine stopped; resume the session to continue'
+const STOP_UNREAD_REASON =
+  'the server could not read the emergency stop and stopped the session; resume the session to continue'
 const ENGINE_DIED_REASON = 'the engine died; resume the session to continue'
 const APPROVAL_CUT_DETAIL =
   'a tool call was waiting for human approval: the request was cut and closed, not approved'
 
-/** True while a stopped run carries the engine's own restart-resume marker. */
+/** True while a stopped run carries a reason of the engine's own, so the engine continues it by itself. */
 export function isEngineStoppedRun(run: RunDTO): boolean {
   if (run.state !== 'stopped') return false
   const reason = run.reason ?? ''
   return (
     reason === ENGINE_STOPPED_REASON ||
     reason === `${ENGINE_STOPPED_REASON}; ${APPROVAL_CUT_DETAIL}` ||
+    reason.startsWith(STOP_UNREAD_REASON) ||
     reason.startsWith(ENGINE_DIED_REASON)
+  )
+}
+
+/** The run is ASLEEP: the engine let its process go to free memory and kept the
+ * conversation, so the next message wakes it. The engine still calls the run `stopped` and
+ * says the difference in a field of its own. */
+export function isAsleepRun(
+  run: Pick<RunDTO, 'state'> & { hibernated?: unknown },
+): boolean {
+  return run.state === 'stopped' && run.hibernated === true
+}
+
+/** A sleeping run a message can wake: the engine holds its input channel. A relayed one
+ * takes its messages in its own tool, so it is resumed instead. */
+export function wakesWithAMessage(run: RunDTO): boolean {
+  return isAsleepRun(run) && isBridged(run.transport)
+}
+
+/** The engine can ask again for the approval a restart closed: it says so itself, and
+ * stops saying it once the session has been asked to go on. */
+export function canAskApprovalAgain(run: RunDTO): boolean {
+  return (
+    (run as RunDTO & { restart_cut_approval?: boolean })
+      .restart_cut_approval === true
+  )
+}
+
+const RESTART_FAILED_DETAIL =
+  'the server restarted and could not continue this session by itself'
+const RESTART_UNCONTINUED_REASON =
+  'the cut turn could not be continued after the engine restarted'
+
+/** A run that a restart ended and that the engine could not carry on by itself: started
+ * again it failed before anything was sent to it, or while it answered the engine's own
+ * continuation of the cut turn, or that continuation could not be sent. */
+export function restartFailedRun(run: RunDTO): boolean {
+  const reason = run.reason ?? ''
+  if (run.state === 'stopped')
+    return reason.startsWith(RESTART_UNCONTINUED_REASON)
+  return (
+    run.state === 'failed' &&
+    (reason.includes(RESTART_FAILED_DETAIL) ||
+      (run.last_turn?.source === 'continuation' &&
+        run.last_turn.state === 'failed'))
+  )
+}
+
+/** A restart ended this run and it has not run since: a person has to resume it. A run that
+ * sleeps is not one of them, whatever let its process go: the next message wakes it. */
+export function restartEndedRun(run: RunDTO): boolean {
+  return (
+    !isAsleepRun(run) &&
+    (isEngineStoppedRun(run) ||
+      (run.state === 'stopped' && run.last_turn?.state === 'cut') ||
+      restartFailedRun(run))
   )
 }
 
 /** A restart closed the approval request the run's cut turn waited on: true from the
  * engine's stop until the person's next turn after the resume. */
 export function restartClosedApproval(run: RunDTO): boolean {
+  if (canAskApprovalAgain(run)) return true
   if (!run.reason?.includes(APPROVAL_CUT_DETAIL)) return false
   return run.state === 'stopped'
     ? isEngineStoppedRun(run)
@@ -812,7 +876,8 @@ export function runName(run: RunDTO): string | null {
     run.title?.trim() ||
     placeOf(
       run.provider_driver ? toolName(run.provider_driver) : null,
-      runFolder(run),
+      // The account id a personal folder is named by is no name.
+      personalFolderOwner(run) ? null : runFolder(run),
     )
   )
 }

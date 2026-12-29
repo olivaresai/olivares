@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useTranslation } from 'react-i18next'
+import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { useClientSettings } from './preferences'
 import { useSessionEmail } from './session-email'
@@ -42,7 +43,7 @@ export function NotificationEventSettings() {
           ? t('notificationEvents.emailFailed')
           : ''
   return (
-    <div className="overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)]">
+    <Card className="overflow-hidden">
       {/* On a phone the columns take what their words need, so an event's name breaks only
           between words; from `sm` up the three channels are the same width. */}
       <table className="w-full text-left text-body sm:table-fixed">
@@ -81,7 +82,7 @@ export function NotificationEventSettings() {
                         saveInApp({ [event]: true })
                         saveMail({ [event]: false })
                       }}
-                      label={t('newSessions.reset', { name })}
+                      label={name}
                     />
                   </div>
                 </th>
@@ -113,6 +114,6 @@ export function NotificationEventSettings() {
           {emailNote}
         </p>
       ) : null}
-    </div>
+    </Card>
   )
 }

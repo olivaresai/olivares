@@ -33,9 +33,10 @@ import (
 //
 // API tokens never satisfy it: a token carries no human assurance, so every
 // route that refused a token still refuses it under every policy. The routes that
-// accept a token ask the step-up of people only, and there a token acts with the
-// role it was issued with: the step-up was asked of the person who obtained it
-// (AdministrativeToken).
+// accept a token ask the step-up of people only, and there a token acts without
+// one: the step-up was asked of the person who obtained it
+// (AdministrativeToken), or the token remembers that they owed it and a gate open to
+// a token that does not administer refuses it (TokenStepUpRefusal).
 const (
 	StepUpNone    = "none"
 	StepUpTOTP    = "totp"
@@ -372,9 +373,11 @@ func (a *Authenticator) SetAdminStepUpAt(ctx context.Context, actor Principal, p
 		if len(rows) > 0 && ValidStepUpPolicy(rows[0].AdminStepUp) {
 			previous, previousDefault = rows[0].AdminStepUp, false
 		}
-		if stepUpRank(policy) < stepUpRank(previous) &&
-			!StepUpSatisfied(WithStepUpSource(ctx, func(context.Context) (string, error) { return previous, nil }), actor) {
-			return StepUpRequiredFor(previous)
+		if stepUpRank(policy) < stepUpRank(previous) {
+			previousCtx := WithStepUpSource(ctx, func(context.Context) (string, error) { return previous, nil })
+			if !StepUpSatisfied(previousCtx, actor) {
+				return stepUpOrUnavailable(previousCtx, actor, StepUpRequiredFor(previous))
+			}
 		}
 		if stepUpRank(policy) > stepUpRank(previous) {
 			if policy == StepUpTOTP {

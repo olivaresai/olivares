@@ -38,6 +38,10 @@ const (
 // so every rule that treats a *.key file as key material covers it.
 const SecretStoreNextKeyFile = "secret-store-next.key"
 
+// TOTPSeedNextKeyFile holds the key `olivares keys rotate-totp` seals the authenticator app
+// enrollments under before it becomes TOTPSeedKeyFile. The next start settles an interrupted one.
+const TOTPSeedNextKeyFile = "totp-seed-next.key"
+
 // ErrStoreKeyRotationInterrupted means the data dir holds SecretStoreNextKeyFile:
 // until `olivares keys rotate-store` finishes or abandons that rotation, which of
 // the two keys opens the stored secrets is not known from the files.

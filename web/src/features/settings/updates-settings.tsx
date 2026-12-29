@@ -23,6 +23,7 @@ import { isOpenCoreSeam } from '@/lib/api/errors'
 import { editionName } from '@/lib/edition'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { AutomaticUpdatesCard } from '@/features/operations/automatic-updates'
 import { EditionSwitchView, offeredSwitch } from './edition-switch'
 import { BackupBeforeUpdate } from './backup-before-update'
 import { UpdateProgress } from './update-progress'
@@ -125,7 +126,7 @@ export function UpdatesSettings() {
           <Card>
             <CardHeader className="flex-wrap">
               <div className="flex flex-col gap-2">
-                <CardTitle className="font-display">
+                <CardTitle>
                   {data.update_available && data.available
                     ? t('updates.releaseVersion', { version: data.available })
                     : found
@@ -321,6 +322,8 @@ export function UpdatesSettings() {
           </section>
         </>
       ) : null}
+      {/* Its own answer: it stands also where this page cannot check or install. */}
+      <AutomaticUpdatesCard />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

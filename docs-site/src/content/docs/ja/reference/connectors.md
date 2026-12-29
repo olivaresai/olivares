@@ -200,7 +200,6 @@ posture findings を出力する。実行のライブトレースではない。
 | Kind | 観測対象 | 正直なカバレッジ |
 |---|---|---|
 | `opencode` | ローカルな `opencode.json` / `opencode.jsonc` JSONC レイヤー → permission posture、managed/admin override posture、MCP/tool/custom-agent permitted edges、credential-in-config/share/autoupdate/OTEL findings、authoring fragment | 設定宣言のみ。managed layer はローカルで検出されるが、不変のロックではない。runtime `OPENCODE_PERMISSION`、test directory redirection、remote organization config はこの reader の範囲外である。有効化時は native OTEL が out-of-band `OTEL_*` exporter 経由で live `gen_ai.*` usage を供給できる |
-| `gemini-cli` | Gemini CLI `settings.json` レイヤー（system/user/workspace）→ permitted MCP/tool edges、enforcement-gap posture、effective-config inventory | 設定宣言のみ。ライブ使用は `gen_ai.*` ingest に乗る（CLI がネイティブに出力する）。Gemini API ではない（それは hosted-provider 面） |
 | `openhands` | OpenHands `config.toml` + env → sandbox/model-pinning/credential/telemetry posture、permitted MCP/action edges | 設定宣言のみ。native OTEL `gen_ai.*` 経由のライブ使用 |
 | `goose` | Goose (Block) `profiles.yaml` + env → admin-settings/model-pinning/extension/tool-approval posture、permitted extension edges | 設定宣言のみ |
 | `cline` | Cline / Kilo Code VSCode `settings.json` 名前空間 → auto-approve/MCP-allowlist/credential/model-pinning posture | 設定宣言のみ。上流にネイティブ OTEL はない |
@@ -254,9 +253,12 @@ posture findings を出力する。実行のライブトレースではない。
 
 | Kind | 観測対象 | 正直なカバレッジ |
 |---|---|---|
+| `aws` | IAM のロール、ユーザー、ポリシーとその割り当て、CloudTrail の管理イベント、任意で Bedrock Guardrails とログの設定状態 | 組み込みの観測ソース。署名済みの単体ソースも引き続き利用できる。有効にした AWS の読み取りには認証情報が必要。メタデータのみで、リソースの内容や鍵素材は含まない。有効化はローカルの代替サービスで確認しており、実際の AWS での検証は主張しない |
 | `gcp-audit` | GCP **Resource Manager / IAM**（org→folder→project→service-account トポロジー）+ **Cloud Audit Logs**（Admin Activity + Data Access）→ `identity→gcp.api` | ログがある箇所では **Clean**: Admin Activity はログ種別の定義により書き込み、Data Access は標準メソッド動詞により読み取り/書き込み。Data Access ログが無効（GCP ではデフォルトで無効）の箇所、またはメソッド動詞が非標準（`unknown`、決して推測しない）の箇所では **Lossy**。宣言された共有プリンシパルは `approximate`。`principalEmail` は SPIFFE/SA 名簿に収束する |
 | `azure-activity` | Azure **Resource Graph**（tenant→subscription→resource トポロジー）+ **Azure Monitor Activity Log**（control-plane operations）→ `identity→azure.api` | control-plane の書き込み/削除は **Clean**（RBAC アクションから逐語的）。汎用の `action` サフィックスは **Lossy**（`unknown` —— 読み取りも書き込みもありうる）。データプレーンの**読み取りは Activity Log に含まれない**（`azure-blob-audit` / `azurekeyvault` データプレーンがそれらをカバーする）。共有呼び出し元は `approximate`。呼び出し元の `objectId`/`appId` は Entra 名簿に収束する |
 | `cloudflare` | Cloudflare edge estate —— REST API v4 経由の **Workers、R2 buckets、Logpush jobs** → topology edges | inventory のみ（この connector に audit feed はない）。スコープ済み読み取り専用 token。`cloudflare-ai-gateway` / MCP-portals AI 面とは別 |
+| `cloudflare-ai-gateway` | リクエストごとの gateway の使用量とコスト（モデル別、プロバイダー別）。許可されたメタデータで帰属を示す | 組み込みの読み取り専用ソース。署名済みの単体ソースも維持される。アカウントとスコープを限定した token が必要で、1 つの gateway またはすべてを読み取れる。使用量のメタデータだけを出し、プロンプトや応答は出さない。有効化にはローカルの代替サービスを使っており、実際の Cloudflare での検証は主張しない |
+| `cloudflare-mcp-portals` | Cloudflare One の MCP サーバーとポータルのインベントリ。設定した `approved_servers` のリストにないサーバーは `shadow_mcp` の検出結果になる | 読み取り専用のインベントリで、ツールの活動やメッセージの内容は含まない。`account_id` とスコープを限定した `api_token` が必要。コネクターの追加またはソースのプロビジョニングから利用できる。 |
 
 GCP の **Data Access** オプトインと Azure の **read-not-logged** ギャップは、このプレーンの正直な
 **opaque** なエッジである。これらのログが無効な箇所では、アクティビティエッジの不在はアクセスが
@@ -272,11 +274,12 @@ proxy **しない**。プロバイダーに利用可能な usage API がない�
 | Kind | 観測対象 | 正直なカバレッジ |
 |---|---|---|
 | `openai` | OpenAI platform の利用量とコスト（org API）+ model/API-key catalog | 読み取り専用 org/admin key。data-plane payload なし。OpenAI-org path ではなく実際の Azure 面を扱う `azure-openai` とは別 |
-| `gemini` | Gemini（Google）ホスト型 model catalog + オペレーター配線の usage export | hosted-provider 面。local CLI settings を観測する `gemini-cli`、enterprise Vertex 面をカバーする `vertex` とは別。Google はこのパスで aggregate usage API を公開しないため、usage はオペレーターが配線したもの |
+| `gemini` | Gemini（Google）ホスト型 model catalog + オペレーター配線の usage export | hosted-provider 面。enterprise Vertex 面をカバーする `vertex` とは別。Google はこのパスで aggregate usage API を公開しないため、usage はオペレーターが配線したもの |
 | `deepseek` | DeepSeek hosted catalog、account balance availability、PRC sovereignty posture | aggregate usage API なし。宣言された価格から推論を囲んで cost を計測 |
 | `mistral` | Mistral catalog + governance posture | public usage/billing/spending-cap API なし。list price から推論を囲んで cost を計測 |
 | `xai` | xAI/Grok live catalog、billing endpoints、key/ACL inventory、credit/spending-limit posture | 読み取り専用 management billing endpoints を cost に使う。management と inference credentials は別 |
 | `glm` | Zhipu GLM / Z.ai declared catalog、USD list-price `Meter`、entitlement probe、sovereignty posture | catalog-only + Meter: GLM には検証済み usage/billing/balance/admin/key/organization API がない。PRC nexus / Entity List の注意事項は `z.ai` と `bigmodel.cn` の両面に適用 |
+| `bedrock` | 配信されたログファイルまたは CloudWatch から読むモデルの token 使用量。任意で Cost Explorer の請求と、Guardrails とログの設定状態 | 組み込みの観測ソース。署名済みの単体ソースも維持される。ローカルのログファイルに AWS の認証情報は不要だが、署名付きの読み取りには必要。請求額と token 使用量は区別したまま扱う。有効化はローカルの代替サービスで確認しており、実際の AWS での検証は主張しない |
 | `vertex` | Google Vertex AI catalog、model ごとの token usage（Cloud Monitoring）、opt-in billed cost（billing export）、opt-in Model Armor safety posture | AI Studio パスがカバーしない enterprise Google 面。GCP に real-time cost API はない |
 | `azure-openai` | Azure OpenAI / AI Foundry deployments + models（ARM）、Azure Monitor token usage/cost 面 | 読み取り専用 management-plane client。data-plane payload なし |
 | `openrouter` | OpenRouter live catalog（USD/MTok pricing）、account usage/limit posture、approved-model policy drift | exported `MeterCall` 経由の billed cost。オフラインでは no-op |
@@ -290,7 +293,7 @@ Self-hosted inference は常にスコープ内であるため、gateway の後�
 
 | Kind | 観測対象 | 正直なカバレッジ |
 |---|---|---|
-| `local` | Ollama model catalog（`/api/tags`）、**Ollama residency（`/api/ps`）** —— 現在ロードされているモデルと GPU/CPU 分割・unload deadline ——、OpenAI 互換面での vLLM token usage | residency は posture として報告され、severity は PLACEMENT である。完全に VRAM 上の model は informational、CPU 上または CPU/GPU に分割された model は、オペレーターが知らされずに latency を負担するため flag される。Ollama は aggregate token metrics を公開せず metering に寄与しない。この source から local inference の per-call identity/policy は依然得られず、governance には gateway または OTel path が必要。localhost の Ollama は credential 不要なため、空の config が動作する read-only default。server の無効化は明示的な空 URL であり、両方が空なら no-op |
+| `local` | Ollama model catalog（`/api/tags`）、**Ollama residency（`/api/ps`）** —— 現在ロードされているモデルと GPU/CPU 分割・unload deadline ——、OpenAI 互換面での vLLM token usage | residency は posture として報告され、severity は PLACEMENT である。完全に VRAM 上の model は informational、CPU 上または CPU/GPU に分割された model は、オペレーターが知らされずに latency を負担するため flag される。Ollama は aggregate token metrics を公開せず metering に寄与しない。vLLM の使用量は、2 回の読み取りの間に token counter が増えた分である。Olivares AI の起動ごとに最初の読み取りでは何も計上されないため、`poll_seconds` のない source は使用量を記録しない。この source から local inference の per-call identity/policy は依然得られず、governance には gateway または OTel path が必要。localhost の Ollama は credential 不要なため、空の config が動作する read-only default。server の無効化は明示的な空 URL であり、両方が空なら no-op |
 
 ## Kernel backstop — eBPF / Tetragon（clean シグナル、approximate 帰属）
 

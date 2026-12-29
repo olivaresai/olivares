@@ -52,6 +52,7 @@ export interface DemoText {
     glyphs: string
     marks: string
     code: string
+    tiles: string
   }
   buttons: {
     primary: string
@@ -82,8 +83,8 @@ export interface DemoText {
     scope: string
   }
   working: string
-  marks: string[]
   command: string
+  output: string
 }
 
 const en: DemoText = {
@@ -131,8 +132,9 @@ const en: DemoText = {
     tabs: 'Tabs',
     tags: 'Tags',
     glyphs: 'Status glyphs',
-    marks: 'Mono marks',
+    marks: 'Marks',
     code: 'Command line',
+    tiles: 'Tiles',
   },
   buttons: {
     primary: 'Start session',
@@ -168,8 +170,8 @@ const en: DemoText = {
     scope: 'in telescopes',
   },
   working: 'Working',
-  marks: ['Claude Code', 'Codex', 'Grok Build', 'OpenCode', 'telescopes'],
   command: 'olivares agent tool detect',
+  output: 'What the command wrote',
 }
 
 const de: DemoText = {
@@ -218,8 +220,9 @@ const de: DemoText = {
     tabs: 'Tabs',
     tags: 'Markierungen',
     glyphs: 'Statussymbole',
-    marks: 'Monogramme',
+    marks: 'Zeichen',
     code: 'Befehlszeile',
+    tiles: 'Kacheln',
   },
   buttons: {
     primary: 'Sitzung starten',
@@ -256,8 +259,8 @@ const de: DemoText = {
     scope: 'in telescopes',
   },
   working: 'Läuft',
-  marks: ['Claude Code', 'Codex', 'Grok Build', 'OpenCode', 'telescopes'],
   command: 'olivares agent tool detect',
+  output: 'Ausgabe des Befehls',
 }
 
 const ja: DemoText = {
@@ -306,8 +309,9 @@ const ja: DemoText = {
     tabs: 'タブ',
     tags: 'タグ',
     glyphs: '状態グリフ',
-    marks: 'モノグラム',
+    marks: 'マーク',
     code: 'コマンドライン',
+    tiles: 'タイル',
   },
   buttons: {
     primary: 'セッションを開始',
@@ -343,8 +347,8 @@ const ja: DemoText = {
     scope: 'telescopes 内',
   },
   working: '実行中',
-  marks: ['Claude Code', 'Codex', 'Grok Build', 'OpenCode', 'telescopes'],
   command: 'olivares agent tool detect',
+  output: 'コマンドの出力',
 }
 
 export const DEMO: Record<DemoLang, DemoText> = { en, de, ja }

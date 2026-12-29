@@ -112,6 +112,9 @@ Ces constats apparaissent dans **Sécurité**, une page d'Olivares AI Engineer. 
 de page pour eux. Olivares AI Engineer vérifie et écrit aussi le fichier de paramètres gérés depuis la
 console, dans **Politique gérée**.
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="Politique gérée : deux règles de la politique absentes du fichier de réglages d’un ordinateur.">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="Politique gérée : deux règles de la politique absentes du fichier de réglages d’un ordinateur.">
+
 ## Limites
 
 - Les règles n'atteignent qu'un Claude Code dont les paramètres contiennent le hook. Une personne peut le

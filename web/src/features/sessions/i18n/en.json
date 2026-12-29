@@ -65,10 +65,13 @@
     "truncated": "Showing the first 200 files or branches. Refresh after narrowing the changes.",
     "fileStatus": "Index: {{index}}; working tree: {{worktree}}",
     "commitHint": "Only staged changes are committed, using your profile’s name and email.",
+    "commitDoes_one": "Commits {{n}} staged file on <branch />.",
+    "commitDoes_other": "Commits {{n}} staged files on <branch />.",
     "working": "Working…",
     "nothingStaged": "Nothing is staged yet. Stage a file to commit it.",
     "noMessage": "Write a commit message.",
     "push": "Push",
+    "pushDoes": "Sends commit {{commit}} to {{remote}} as <branch />.",
     "pushed": "Pushed <branch /> to {{remote}} at commit {{commit}}.",
     "remoteGithub": "GitHub",
     "remoteGitlab": "GitLab",
@@ -80,6 +83,7 @@
     "pushRepositoryOn": "To {{repository}} on {{remote}}, under {{prefix}}",
     "pushRepository": "To {{repository}}, under {{prefix}}",
     "openPullRequest": "Open pull request",
+    "pullDoes": "Asks to merge <branch /> into <base /> on {{remote}}. Nothing is merged by opening it.",
     "noTitle": "Write a title for the pull request.",
     "noTitleFix": "Describe the change in a few words.",
     "publishingDoor": "Open Git publication",
@@ -368,6 +372,7 @@
       "stop": "Stop",
       "resume": "Resume",
       "startAgain": "Start again",
+      "askAgain": "Continue and ask again",
       "cleanup": "Clean up",
       "delete": "Delete",
       "cleanupHint": "Closes the run and releases its resume handle, so it can no longer be resumed. The lifecycle ledger is kept.",
@@ -424,7 +429,8 @@
     "idlePolicyStopped": "Stopped to free memory.",
     "engineCutApprovalClosed": "A restart closed the approval request this session was waiting on, and the call did not run. The session asks again if it still needs it.",
     "engineCutApprovalStopped": "This session was interrupted by a restart and needs approval before it can resume.",
-    "engineCutStopped": "This session was interrupted by a restart. Resume to continue the turn."
+    "engineCutStopped": "This session was interrupted by a restart. Resume to continue the turn.",
+    "restartFailed": "The server restarted and could not continue this session by itself. Check its last step, then resume it."
   },
   "facet": {
     "observed": "Observed: {{state}}",
@@ -687,6 +693,9 @@
     "jumpToLatest": "Jump to latest",
     "modelChanged": "Model changed: {{from}} → {{to}}",
     "modelChangedAt": "Model changed at {{time}}: {{from}} → {{to}}",
+    "effortChanged": "Effort changed: {{from}} → {{to}}",
+    "accountChanged": "Account changed: {{from}} → {{to}}",
+    "accountChangedUnnamed": "Account changed",
     "sentPending": "Sent. Waiting for the tool to take it.",
     "sentNotTaken": "The session ended before the tool took it.",
     "interrupted": "Interrupted by you",
@@ -696,6 +705,7 @@
     "background": "In the background",
     "agentWorking": "Working",
     "openAgent": "Open agent",
+    "agentSteps": "Steps of {{name}}",
     "work": {
       "join": ", ",
       "ran_one": "ran {{count}} command",
@@ -820,6 +830,7 @@
     "call": {
       "sent": "Sent",
       "result": "Result",
+      "lines": "Changed lines",
       "raw": "Raw",
       "showAll_one": "Show all · {{lines}} line",
       "showAll_other": "Show all · {{lines}} lines",
@@ -901,6 +912,7 @@
     "none": "This session has no folder on this server.",
     "loading": "Reading the folder…",
     "error": "The changes could not be read. Try again in a moment.",
+    "same": "The file reads the same as before.",
     "back": "All changes",
     "binary": "Binary file, {{size}}.",
     "fileTruncated": "Showing the first 256 KB.",
@@ -1081,6 +1093,7 @@
     "finishedCount": "{{n}} finished",
     "showFinished": "Show finished",
     "allFinished": "Every session has finished.",
+    "restartEnded": "Interrupted by a restart",
     "stateFilter": "Filter by state",
     "allStates": "All states",
     "toolFilter": "Filter by tool",
@@ -1096,7 +1109,7 @@
     },
     "table": {
       "session": "Session",
-      "tool": "Tool",
+      "doing": "Doing now",
       "folder": "Folder",
       "state": "State",
       "duration": "Duration",
@@ -1256,6 +1269,7 @@
     "requestedBy": "Requested by",
     "reachUnknown": "Not reported",
     "notYours": "Someone else with approval rights decides this request.",
+    "readInSession": "Read it in the session",
     "approved": "Approved",
     "denied": "Denied",
     "ended": "No longer waiting",
@@ -1368,25 +1382,19 @@
     "costToday": "{{amount}} today",
     "label": "Sessions at a glance"
   },
-  "viewSwitch": {
-    "label": "Sessions view",
-    "list": "List",
-    "cockpit": "Cockpit"
-  },
   "agentView": {
     "collapse": "Fold the agents {{name}} spawned",
     "expand": "Show the agents {{name}} spawned",
     "back": "Back to {{name}}",
     "backToSession": "Back to the session",
     "path": "Where this agent is",
+    "delegatedPath": "Where this session comes from",
     "session": "Session",
-    "agents": "Agents it spawned",
     "agentsOf": "Agents {{name}} spawned",
-    "conversation": "Conversation",
     "noTranscript": "{{tool}} keeps no conversation for each agent it spawns, so this agent shows its state and its result only.",
     "notNamed": "The tool has not named this agent's transcript yet; its conversation appears here once it does.",
-    "contextPending": "This agent has not written its context yet.",
     "noTurns": "Nothing written yet.",
+    "notHere": "There is no conversation of this agent to read here.",
     "tab": "Agents",
     "settled_one": "{{n}} settled",
     "settled_other": "{{n}} settled",
@@ -1418,5 +1426,72 @@
   "sessionLink": {
     "openSession": "Open session",
     "chipAria": "Open session {{title}}"
+  },
+  "switch": {
+    "account": "Account",
+    "ownAccount": "This session's account",
+    "holdsSecrets": "This session was given secrets, so it stays on its account.",
+    "checking": "Checking what this changes…",
+    "mode": {
+      "live_hot": "From the next message. Nothing restarts.",
+      "in_place_relaunch": "The tool restarts and goes on with the same conversation.",
+      "handoff_created": "A new session goes on from a summary that you read first."
+    },
+    "apply": "Change this session",
+    "ask": "Ask for approval",
+    "review": "Read the summary…",
+    "doneHot": "Changed. It applies from your next message.",
+    "doneRelaunch": "Changed. The session goes on with the same conversation.",
+    "waits": "Asked for approval. The session goes on with the change once it is approved.",
+    "refused": {
+      "approval_required": "Someone has to approve it first.",
+      "work_bound_relaunch_unsupported": "This session belongs to a work item, so its tool cannot be restarted with another choice.",
+      "template_pins_model": "The template this session started from sets its model.",
+      "template_pins_effort": "The template this session started from sets its effort."
+    }
+  },
+  "queue": {
+    "steerNow": "Steer now",
+    "afterTurn": "after this turn",
+    "now": "now"
+  },
+  "quick": {
+    "title": "Quick commands",
+    "hint": "Prompts saved under a name. Choose one from “/” to put it in your message.",
+    "new": "New quick command",
+    "edit": "Edit “{{name}}”",
+    "remove": "Delete “{{name}}”",
+    "name": "Name",
+    "prompt": "Prompt",
+    "tooLong": "A quick command holds up to {{limit}}.",
+    "who": "Who can use it",
+    "onlyYou": "Only you",
+    "everyone": "Everyone in {{folder}}",
+    "yours": "Yours",
+    "ofFolder": "Shared in {{folder}}",
+    "empty": "None saved yet.",
+    "failed": "They could not be read.",
+    "saved": "Saved. Choose it from “/”.",
+    "notSaved": "The change could not be saved.",
+    "menu": {
+      "own": "Your quick commands",
+      "folder": "Quick commands of {{folder}}",
+      "project": "Skills of the project",
+      "user": "Your skills",
+      "plugin": "From plugins",
+      "built-in": "Commands of {{tool}}",
+      "other": "Others",
+      "agent": "Agents",
+      "save": "Save as a quick command…",
+      "manage": "Manage quick commands…"
+    }
+  },
+  "sleep": {
+    "state": "Asleep",
+    "wake": "Wake",
+    "message": "Send a message to wake it",
+    "notice": "This session is asleep to free memory. The conversation is kept.",
+    "waiting": "This session needs an approval to wake. It goes on once the request is approved.",
+    "queue": "The session is asleep. The queue is kept."
   }
 }

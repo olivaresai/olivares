@@ -164,6 +164,9 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_inpu
 **Безопасность** и состояние коннектора на странице **Состояние**. Olivares AI Business добавляет
 бюджеты и отчёты о затратах на странице **Стоимость и FinOps**.
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Стоимость и FinOps в Olivares AI Business: расходы за месяц, их динамика и на что они пошли.">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Стоимость и FinOps в Olivares AI Business: расходы за месяц, их динамика и на что они пошли.">
+
 ## Ограничения
 
 - Хук видит вызовы инструментов Claude Code, но не то, что делает программа после запуска из Claude

@@ -20,6 +20,9 @@
   "Back up and restore": {
     "de": "Sichern und wiederherstellen"
   },
+  "Replace the keys of a server": {
+    "de": "Die Schlüssel eines Servers ersetzen"
+  },
   "Build and ship a connector": {
     "de": "Connector entwickeln und ausliefern"
   },
@@ -206,8 +209,8 @@
   "Overview": {
     "de": "Übersicht"
   },
-  "Overview — the 37 selectable modules": {
-    "de": "Übersicht — die 37 auswählbaren Module"
+  "Overview: the 37 selectable modules": {
+    "de": "Übersicht: die 37 auswählbaren Module"
   },
   "Skills catalog & assignments": {
     "de": "Skills-Katalog & Zuweisungen"
@@ -313,5 +316,35 @@
   },
   "The server, for the sysadmin": {
     "de": "Der Server, für Systemadministratoren"
+  },
+  "Install on Windows": {
+    "de": "Unter Windows installieren"
+  },
+  "Install a license": {
+    "de": "Eine Lizenz installieren"
+  },
+  "Integration guides": {
+    "de": "Integrationsanleitungen"
+  },
+  "API errors": {
+    "de": "API-Fehler"
+  },
+  "Supported tools": {
+    "de": "Unterstützte Werkzeuge"
+  },
+  "Session permissions": {
+    "de": "Sitzungsberechtigungen"
+  },
+  "Providers & tools": {
+    "de": "Anbieter und Werkzeuge"
+  },
+  "Network destinations per tool": {
+    "de": "Netzwerkziele pro Werkzeug"
+  },
+  "Identity": {
+    "de": "Identität"
+  },
+  "Claude agent confirmations": {
+    "de": "Bestätigungen der Claude-Agenten"
   }
 }

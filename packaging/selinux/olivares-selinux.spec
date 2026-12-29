@@ -22,7 +22,7 @@
 
 Name:           olivares-selinux
 Version:        1.0.0
-Release:        69%{?dist}
+Release:        70%{?dist}
 Summary:        SELinux policy module of Olivares AI
 License:        AGPL-3.0-only
 URL:            https://github.com/olivaresai/olivares
@@ -74,7 +74,7 @@ Requires:       container-selinux
 # of a base older than the version below asks dnf for olivares-business of any version, so without this it would replace
 # Community by an older Business, whose engine refuses the newer data. From that version on, the step asks for its own floor.
 # The ~ lets the candidates of that version through: rpm sorts them before it.
-Conflicts:      olivares-business < 1.0.6~
+Conflicts:      olivares-business < 1.0.7~
 Requires(post): olivares-selinux = %{version}-%{release}
 Requires(post): selinux-policy-%{selinuxtype}
 Requires(post): policycoreutils-python-utils
@@ -107,13 +107,15 @@ sed -i 's/@POLICY_MODULE_VERSION@/%{version}/' *.te
 make -f %{_datadir}/selinux/devel/Makefile %{modulename}.pp
 %{_libexecdir}/selinux/hll/pp %{modulename}.pp %{modulename}.cil
 # N-RELAY-DMI (denied.tsv): the relay reads no sysfs link, such as /sys/class/dmi/id on the way to the host's product
-# UUID. N-TOOL-SYSFS-LIST: a tool does not list the machine's devices. N-DOC-SYSFS-DIR, -FILE and -LINK: the document
-# converter reads nothing of sysfs. Fedora's base policy lets every domain read sysfs (allow domain sysfs_t:dir, file
-# and lnk_file read), and no allow rule of a module takes an access away; a constraint does. The module language has no
-# statement for one, CIL has: it is appended to the CIL the converter made.
+# UUID. N-TOOL-SYSFS-LIST and N-TOOL-SYSFS-STAT: a tool does not list the machine's devices, nor asks a file there
+# its size. N-DOC-SYSFS-DIR, -FILE and -LINK: the document converter reads nothing of sysfs. Fedora's base policy lets
+# every domain read sysfs (allow domain sysfs_t:dir, file and lnk_file read, getattr among them), and no allow rule of a
+# module takes an access away; a constraint does. The module language has no statement for one, CIL has: it is appended
+# to the CIL the converter made.
 cat >>%{modulename}.cil <<'OLIVARES_CONSTRAINTS'
 (constrain (lnk_file (read)) (or (neq t1 olivares_container_relay_t) (neq t2 sysfs_t)))
 (constrain (dir (read)) (or (neq t1 olivares_tool_t) (neq t2 sysfs_t)))
+(constrain (file (getattr)) (or (neq t1 olivares_tool_t) (neq t2 sysfs_t)))
 (constrain (dir (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))
 (constrain (file (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))
 (constrain (lnk_file (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))

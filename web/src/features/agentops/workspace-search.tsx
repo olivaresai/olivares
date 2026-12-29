@@ -554,7 +554,7 @@ function SearchBody({ mode }: { mode: WorkspaceSearchMode }) {
         term={term}
         onOpen={openResult}
       />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-caption text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3.5 py-2 text-metadata text-text-3">
         <span className="inline-flex items-center gap-1">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>
@@ -604,7 +604,6 @@ export function WorkspaceSearchDialog() {
       }
       description={t('fileSearch.description')}
       shouldFilter={false}
-      className="top-[88px] w-[min(640px,calc(100%-2rem))] max-w-none sm:top-[88px] sm:max-w-[640px]"
       onCloseAutoFocus={(e) => {
         const opener = useWorkspaceSearchStore.getState().opener
         if (opener?.isConnected) {

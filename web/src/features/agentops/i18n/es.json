@@ -53,7 +53,8 @@
     "failed": "Fallida",
     "paused": "En pausa",
     "cleaned": "Limpiada",
-    "queued": "En cola"
+    "queued": "En cola",
+    "asleep": "Dormida"
   },
   "transport": {
     "stream-json": "Gobernado (stream-json)",

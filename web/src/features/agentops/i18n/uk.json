@@ -53,7 +53,8 @@
     "failed": "Помилка",
     "paused": "Призупинено",
     "cleaned": "Очищено",
-    "queued": "У черзі"
+    "queued": "У черзі",
+    "asleep": "Спить"
   },
   "transport": {
     "stream-json": "Під врядуванням (stream-json)",

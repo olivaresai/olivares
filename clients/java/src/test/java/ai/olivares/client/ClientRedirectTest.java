@@ -256,6 +256,38 @@ class ClientRedirectTest {
                 }));
     }
 
+    @TestFactory
+    Stream<DynamicTest> anAnswerOverTheLimitIsAnErrorNotItsFirstPart() {
+        long limit = 64L << 20;
+        return Stream.of(0, 1).map(over -> DynamicTest.dynamicTest("limit+" + over, () -> {
+            HttpServer server = start(ex -> {
+                ex.sendResponseHeaders(200, 0);
+                byte[] block = new byte[65536];
+                java.util.Arrays.fill(block, (byte) 'x');
+                try {
+                    for (long sent = 0; sent < limit; sent += block.length) {
+                        ex.getResponseBody().write(block);
+                    }
+                    ex.getResponseBody().write(block, 0, over);
+                } finally {
+                    ex.close();
+                }
+            });
+            try {
+                Client client = new Client(ClientOptions.builder().endpoint(address(server))
+                        .timeout(Duration.ofSeconds(20)).build());
+                if (over == 0) {
+                    assertEquals(limit, client.getMetrics().length());
+                } else {
+                    UncheckedIOException e = assertThrows(UncheckedIOException.class, client::getMetrics);
+                    assertEquals(true, e.getMessage().contains("larger than 64 MiB"), e.getMessage());
+                }
+            } finally {
+                server.stop(0);
+            }
+        }));
+    }
+
     private static HttpServer start(HttpHandler handler) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", handler);

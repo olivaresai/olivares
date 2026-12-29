@@ -221,6 +221,7 @@ func (h grantHarness) asksOf(p auth.Principal, administrator bool) callerAsks {
 		secretEnv: func() bool { return administrator }, attachesSecrets: func() bool { return administrator },
 		grantedSecrets: h.m.askGrantedSecrets(h.tenant, p), person: auth.PersonRefOf(p),
 		belowEdition: h.m.askSecretsBelowEdition(h.tenant, p),
+		secretStepUp: stepUpMet.secretStepUp,
 	}
 }
 

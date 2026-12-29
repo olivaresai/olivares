@@ -21,7 +21,8 @@ const agentBindingPermission = auth.Permission("governance:identity:admin")
 // that leaves out identity_id (or sends null) keeps the binding; an empty one removes it. An
 // update of an agent that has an identity, or gets one, and leaves out external_id keeps that
 // too: enforcement finds the agent, and through it the identity, by its external id. An agent
-// with no identity loses an external_id that is left out, as it always has.
+// in a group keeps it too, for the same reason (handleUpdateAgent). Any other agent loses an
+// external_id that is left out, as it always has.
 func (in AgentInput) applyBinding(a *model.Agent) {
 	was := a.IdentityID
 	if in.IdentityID != nil {
@@ -41,6 +42,14 @@ func (in AgentInput) rebinds(a model.Agent) bool {
 	after := a
 	in.applyBinding(&after)
 	return agentBindingRecord(a, after) != nil
+}
+
+// agentIsGrouped reports whether agent is in an agent group.
+func agentIsGrouped(ctx context.Context, sc store.Scope, agent model.ID) (bool, error) {
+	rows, _, err := sc.AgentGroupMembers().List(ctx, model.Query{
+		Filters: []model.Filter{{Column: "agent_id", Op: model.OpEq, Value: agent.String()}}, Limit: 1,
+	})
+	return len(rows) > 0, err
 }
 
 // mayBindAgent asks the engine the question the governance bind and unbind routes ask, and

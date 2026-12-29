@@ -113,6 +113,8 @@ func TestGrantRefusedNamesMetadataAndFailsClosed(t *testing.T) {
 		{name: "alibaba metadata", ips: []string{"100.100.100.200"}, inventory: inventory(), refused: true},
 		{name: "aws ipv6 metadata", ips: []string{"fd00:ec2::254"}, inventory: inventory(), refused: true},
 		{name: "aws ipv6 metadata mapped", ips: []string{"::ffff:100.100.100.200"}, inventory: inventory(), refused: true},
+		{name: "byteplus and volcengine metadata", ips: []string{"100.96.0.96"}, inventory: inventory(), refused: true},
+		{name: "byteplus and volcengine metadata mapped", ips: []string{"::ffff:100.96.0.96"}, inventory: inventory(), refused: true},
 		{name: "azure wire server", ips: []string{"168.63.129.16"}, inventory: inventory(), refused: true},
 		{name: "one metadata answer among others", ips: []string{"93.184.216.34", "100.100.100.200"}, inventory: inventory(), refused: true},
 		{name: "private LAN v4", ips: []string{"192.168.1.10"}, inventory: inventory("10.0.0.5")},

@@ -31,9 +31,9 @@ type peerOwnerFixture struct {
 	anaRun, luisPeer string
 }
 
-func newPeerOwnerFixture(t *testing.T, templated bool) *peerOwnerFixture {
+func newPeerOwnerFixture(t *testing.T, templated bool, opts ...Option) *peerOwnerFixture {
 	t.Helper()
-	f, _, templateID := newSessionPeersFixture(t, templated)
+	f, _, templateID := newSessionPeersFixture(t, templated, opts...)
 	ctx := t.Context()
 	authr := auth.NewAuthenticator(f.h.st, nil)
 	person := func(email string) (string, auth.Principal) {

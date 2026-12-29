@@ -40,7 +40,7 @@ func (d *awayData) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 
 // A session that ends while the database is away is stopped in its row once the database answers,
 // with the same server in the lead: a person can resume it then, and nobody does it for them, because
-// what ended it may have been the emergency stop, which counts as pressed while it cannot be read.
+// what ended it may have been the emergency stop.
 func TestASessionThatEndedWhileTheDatabaseWasAwayCanBeResumed(t *testing.T) {
 	ctx := context.Background()
 	a := firstHAServer(t)
@@ -62,11 +62,14 @@ func TestASessionThatEndedWhileTheDatabaseWasAwayCanBeResumed(t *testing.T) {
 
 	data.away.Store(true)
 	b.election.tell(store.LeadershipLost)
-	b.m.terminateForKillSwitch(ctx, lr, "state-unreadable")
+	b.m.terminateForKillSwitch(ctx, lr, "stop-1")
 	select {
 	case <-lr.finalizedCh:
 	case <-time.After(testHangBound):
 		t.Fatal("the session did not end")
+	}
+	if b.m.deferredSettlementCount() == 0 {
+		t.Fatal("the end was told before its row was left to settle")
 	}
 	time.Sleep(100 * time.Millisecond) // the worker tries, and cannot
 	data.away.Store(false)

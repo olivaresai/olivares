@@ -57,7 +57,7 @@ func TestLaunchNamesThePersonAndSessionOfEachSecretUse(t *testing.T) {
 	v := &useVault{fakeVault: newFakeVault()}
 	v.values[tenant.String()+"|env/deploy"] = "a-long-enough-fixture-value"
 	m := &Module{Dependencies: &Dependencies{}, rt: &runtimeState{Dependencies: &Dependencies{ProviderVault: v}}}
-	p := &CreateRunParams{SecretEnv: []SecretEnvRef{{Env: "DEPLOY_TOKEN", Secret: "env/deploy"}}, MayUseSecretEnv: true,
+	p := &CreateRunParams{SecretEnv: []SecretEnvRef{{Env: "DEPLOY_TOKEN", Secret: "env/deploy"}}, MayUseSecretEnv: true, asks: stepUpMet,
 		queuedCredential: auth.QueuedCredential{UserID: person}}
 
 	if err := m.refuseSecretEnv(context.Background(), tenant, p, "run-1"); err != nil {

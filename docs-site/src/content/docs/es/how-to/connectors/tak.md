@@ -58,8 +58,8 @@ lugar de sondear anónimamente e informar una postura que no autenticó. `server
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }
@@ -106,7 +106,8 @@ escucha del connector; el connector es el consumidor, no se conecta al servidor 
 | `feed_ref` | string | `tak` | no | Referencia estable para este feed CoT — el `source_ref` que acota un binding sourcescope (`source_type=data`) |
 | `cot_udp_listen` | string | — | no | Dirección de escucha UDP para CoT (p. ej. `127.0.0.1:6969`). Vacío desactiva la ingesta UDP |
 | `cot_tcp_listen` | string | — | no | Dirección de escucha TCP para CoT open-squirt-close (p. ej. `127.0.0.1:8087`). Vacío desactiva la ingesta TCP |
-| `cot_multicast_group` | string | — | no | Grupo multicast opcional al que unirse en el listener UDP (el predeterminado SA de TAK es `239.2.3.1`) |
+| `cot_multicast_group` | string | — | no | Grupo multicast opcional al que unirse en el listener UDP (el predeterminado SA de TAK es `239.2.3.1`). Al unirse a un grupo se reciben datos de OTROS HOSTS, así que requiere `allow_public_bind` |
+| `allow_public_bind` | bool | `false` | no | **PELIGROSO.** Permite enlazar los listeners de CoT a una dirección que no es de loopback y unirse a un grupo multicast. CoT viaja EN CLARO y un evento CoT es un informe de posición con el uid de un dispositivo: quien alcance el host puede leer dónde están los portadores e inyectar posiciones falsas en el feed gobernado. Déjalo apagado y los listeners en loopback salvo que el despliegue necesite de verdad la ingesta desde la LAN |
 | `cot_max_event_bytes` | int | `65536` | no | Bytes máximos para un evento CoT |
 | `cot_max_detail_bytes` | int | `32768` | no | Bytes máximos para el tramo opaco `<detail>` de un evento CoT |
 | `cot_rate_limit_eps` | int | `500` | no | Eventos CoT máximos aceptados por segundo entre todos los listeners; el exceso se descarta y cuenta |

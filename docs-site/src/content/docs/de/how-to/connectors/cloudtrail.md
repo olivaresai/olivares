@@ -63,11 +63,14 @@ gehören zum
 | `path` | ja | eine CloudTrail-Datei oder ein Verzeichnis mit `*.json`- / `*.json.gz`-Dateien |
 | `shared_accounts` | nein | kommaseparierte Role-ARNs, die viele Aufrufer teilen — ihre Edges sind ehrlich `approximate` |
 
+Die Quelle liest alle Dateien bei jedem Start des Servers und mit `poll_seconds` erneut in jedem
+Intervall. Jedes Lesen zählt alle Einträge noch einmal, auch das nach einem Neustart.
+
 (`s3-cloudtrail` wird als Alias für das `kind` akzeptiert.)
 
 ## 3. Was du in der Konsole siehst
 
-S3-Buckets und -Objekte treten der **Access map** (Olivares AI Engineer) mit Clean-Tier-Badges bei;
+S3-Buckets und -Objekte treten der **Zugriffskarte** (Olivares AI Engineer) mit Clean-Tier-Badges bei;
 Reads und Writes werden anhand des `readOnly`-Flags eingefärbt. Das
 Drift-Panel kreuzt sie genau wie bei jeder anderen Quelle gegen deklarierte
 Grants.

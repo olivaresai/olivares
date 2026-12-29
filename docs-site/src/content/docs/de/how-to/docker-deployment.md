@@ -41,7 +41,7 @@ Der primäre Container-Pull ist **Docker Hub**:
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 Derselbe Inhalt wird auch auf `ghcr.io/olivaresai/olivares` veröffentlicht — identisch per
@@ -49,9 +49,10 @@ Digest, verwendet als Backup und als Build-Registry. Docker Hub begrenzt die Rat
 Pulls; ghcr.io begrenzt anonyme Pulls öffentlicher Images nicht — `docker login` oder die
 ghcr.io-Koordinate ist daher der Ausweg, wenn ein CI-Knoten oder eine große Flotte an die
 Grenze stößt. Tags tragen **kein führendes `v`**:
-`:<version>` pinnt ein Release, `:latest` floatet, und `:<version>-fips` / `:<version>-stig` sind
-die gehärteten Varianten. Die Basis- und `:latest`-Tags sind multi-arch
-(`linux/amd64`, `linux/arm64`); `fips`/`stig` sind ausschließlich `amd64`.
+`:<version>` pinnt ein Release und `:latest` floatet auf beiden öffentlichen Registries
+(`linux/amd64`, `linux/arm64`). Die gehärteten FIPS-140-3- und STIG-Container-Images werden
+über `licenses.olivares.ai` als signierte `docker load`-Archive (nur `linux/amd64`)
+und nicht über öffentliche Registry-Tags ausgeliefert.
 
 Olivares AI läuft auf Ihren Hosts, also verifizieren Sie vor dem Ausführen. Das Signieren ist
 **keyless** (Sigstore) gegen die GitHub-Actions-Identität des Projekts und funktioniert
@@ -61,7 +62,9 @@ identisch gegen beide Registries — die Signaturen und Attestierungen werden pe
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -85,10 +88,11 @@ Ingress davorschalten können; das Host-seitige Port-Mapping entscheidet über d
 als Non-Root, read-only und mit gedroppten Capabilities aus:
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -318,6 +322,23 @@ Signatur-Identität des Ledgers und bricht die Audit-Kontinuität, also schütze
 Volume — verwenden Sie das DR-Profil in [§4](#4-disaster-recovery-backups), keine Ad-hoc-Kopie
 eines laufenden Stores.
 
+### Die Konsole auf Port 443 bereitstellen
+
+Die Konsole lauscht im Container auf 8443; das Mapping des Hosts bestimmt den Port, den die
+Personen erreichen. Veröffentlichen Sie 443 darauf und geben Sie die Adresse ohne Port an, damit
+das Start-Banner, das Zertifikat und die Relying Party der Passkeys 443 nennen:
+
+- `docker run`: Fügen Sie `-p 443:8443` hinzu (oder ersetzen Sie `-p 8443:8443` damit) und `-e OLIVARES_PUBLIC_URL=https://olivares.example.com`.
+- Compose: Fügen Sie `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"` unter `ports:` in einer Override-Datei
+  hinzu und setzen Sie `OLIVARES_PUBLIC_URL` in `.env` (`deploy/compose/README.md`, „Serve the console on port 443“).
+
+Der Docker-Daemon bindet den Port des Hosts, `--cap-drop ALL` bleibt also. Die Porteinstellung der
+Konsole (Einstellungen › Serveradresse, `olivares port set`) gilt in einem Container nicht: Sie
+antwortet mit `port_set_by_deployment` und dem Hinweis, das Mapping zu ändern, denn den Port innen zu
+verschieben ließe das Mapping ins Leere zeigen. Ein früher gespeicherter Port (ein Daten-Volume, das
+aus einer Paketinstallation stammt) bleibt erhalten und wird nicht bedient. Die Pakete binden 443
+selbst ([Aus einem Paket installieren](/de/how-to/install-from-packages/)).
+
 ## 6. Reverse-Proxy / TLS-Terminierung
 
 Out of the box stellt die Engine ihr eigenes **selbstsigniertes** Zertifikat bereit, was für
@@ -429,7 +450,7 @@ Das Neuerstellen des Containers berührt das benannte Volume nicht, sodass der S
 und das TLS-Material übernommen werden. **Sichern Sie immer vor dem Upgrade** und verifizieren Sie das neue
 Image erneut, bevor Sie es neu erstellen.
 
-Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container braucht keinen weiteren Schritt: Beim ersten Start des neuen Images lädt der Server den lizenzierten Build der neuen Version in das Datenvolume, bevor er Anfragen bedient. Solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat ([Lizenz installieren](/how-to/install-a-license/#docker-and-compose)).
+Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container braucht keinen weiteren Schritt: Beim ersten Start des neuen Images lädt der Server den lizenzierten Build der neuen Version in das Datenvolume, bevor er Anfragen bedient. Solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat ([Lizenz installieren](/de/how-to/install-a-license/#docker-und-compose)).
 
 ## 8. Für die Produktion per Digest pinnen
 

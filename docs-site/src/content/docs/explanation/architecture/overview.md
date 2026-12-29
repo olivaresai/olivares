@@ -5,12 +5,8 @@ description: "How Olivares AI is built: one engine, modules, and connectors, the
 
 This page explains how Olivares AI is structured and why. It is an *explanation*, not a how-to: it gives you the mental model you need to reason about the server before you install, configure, or extend it. For step-by-step instructions, follow the [how-to guides](/how-to/self-hosting/); for exact contracts, see the [API reference](/reference/api/) and the events reference (Olivares AI Engineer).
 
-:::note[Design stage]
-Much of what follows describes a system that is **in beta** and design-stage in parts. The platform model, the data model, the cooperative ingest path, and the access-map differentiator are specified and being built incrementally; some module-level capabilities are planned rather than shipped. Where a capability is not yet built, this page says so. Treat this as the intended architecture, not a claim that every layer is production-complete today.
-:::
-
-<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architecture: agent surfaces, audit sources, MCP and A2A peers and content sources are collected in three modes into one self-hosted Go binary with the console embedded, which carries the product modules, the policy and enforcement layer and the signed evidence ledger over a tenant-scoped store; it serves the console, the REST API, a focused gRPC subset, the CLI and the Terraform provider, with the Cloud service (built, not deployed) and the license portal (deployed, fulfilment off) as separate services." />
-<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architecture: agent surfaces, audit sources, MCP and A2A peers and content sources are collected in three modes into one self-hosted Go binary with the console embedded, which carries the product modules, the policy and enforcement layer and the signed evidence ledger over a tenant-scoped store; it serves the console, the REST API, a focused gRPC subset, the CLI and the Terraform provider, with the Cloud service (built, not deployed) and the license portal (deployed, fulfilment off) as separate services." />
+<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Architecture: the official AI tools, local models, MCP servers and skills, and identity connect to one self-hosted Olivares AI server. The server holds the web console, the modules, policy enforcement, the signed audit ledger and the database. People use it from a browser, the API, host terminals, the CLI and Terraform. The SIEM and the license service are optional." />
+<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Architecture: the official AI tools, local models, MCP servers and skills, and identity connect to one self-hosted Olivares AI server. The server holds the web console, the modules, policy enforcement, the signed audit ledger and the database. People use it from a browser, the API, host terminals, the CLI and Terraform. The SIEM and the license service are optional." />
 
 ## The platform model: one engine, modules, connectors
 
@@ -85,7 +81,7 @@ Three further properties make the map trustworthy rather than naive:
 - **Coverage is tiered, and the product says so.** Some stores are **clean** to observe passively (SQL databases, object stores, warehouses); some are **lossy** (Mongo, vector databases); and some are **impossible to observe passively** (Redis, SQLite, D1). The map shows confidence levels (attributed versus approximate) rather than pretending to a precision it does not have.
 
 :::caution[A hard dependency: identity per agent]
-Native audit attributes activity to a credential or role, not to an agent. A shared service account plus a connection pool collapses attribution: you can no longer tell which agent did what. Resolving this requires issuing or enforcing **identity per agent**, which is the bridge from the access map to the governance module. This is design-stage, and a proof-of-concept on the cooperative path (Claude Code OTEL + MCP into Postgres pgAudit) is the make-or-break gate before the module is built out.
+Native audit attributes activity to a credential or role, not to an agent. A shared service account plus a connection pool collapses attribution: you can no longer tell which agent did what. Resolving this requires issuing or enforcing **identity per agent**, which is the bridge from the access map to the governance module. While agents share one account, the map marks those edges `approximate`.
 :::
 
 ### Reaching the map
@@ -108,12 +104,12 @@ For multi-host, scale, and multi-tenant estates: collectors at the edge **push t
 
 In this topology everything runs locally with **zero egress**: the store is local, and Olivares AI Community (no license) or an Olivares AI Enterprise air-gapped contract license (validated **offline**) makes no outbound call (self-serve Engineer and Business licenses require online activation and lease renewal). `olivares upgrade` installs from a carried bundle here (`--bundle`) instead of the update channel. See [air-gap install](/how-to/air-gap-install/).
 
-### Managed (future)
+### No hosted version
 
-A hosted server is on the roadmap. Even then, the constraint holds: **the collectors still run on the customer's infrastructure**, and only the server is hosted. This is design-stage.
+There is no hosted version. You run the server and the collectors on your own infrastructure.
 
 :::tip[The topology, in one line]
-The server (the engine) can be self-hosted as one binary or, in future, managed; the data plane (the collectors) is always on customer infrastructure. The web is always a view over the engine's own API: never a separate service with its own logic.
+The server (the engine) is one binary that you host; the data plane (the collectors) is always on customer infrastructure. The web is always a view over the engine's own API: never a separate service with its own logic.
 :::
 
 ## Trust boundaries and licensing

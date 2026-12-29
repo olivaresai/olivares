@@ -10,6 +10,9 @@ Olivares AI 是供多人共用的一台 AI 服务器：一个家庭、一个小�
 
 它不发送遥测数据。模型提供商由你选择；是否把日志、webhook 或用于嵌入的文本发送到其他服务，也由你决定。
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="概览：等待您回复的事项、正在运行的内容以及您的账户。">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="概览：等待您回复的事项、正在运行的内容以及您的账户。">
+
 ## 三个版本
 
 任何版本都不限制人数。一份许可证同一时间只在一台服务器上生效。
@@ -27,10 +30,28 @@ Olivares AI 是供多人共用的一台 AI 服务器：一个家庭、一个小�
 能力属于哪个版本，只在仓库的 `docs/editions.md` 中写一次。本站每个描述付费能力的页面都会写明
 它所属的版本。
 
+Olivares AI Engineer 的驾驶舱同时显示多个会话：
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="驾驶舱：多个会话并排显示，每个会话都有自己的工具、状态和费用。">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="驾驶舱：多个会话并排显示，每个会话都有自己的工具、状态和费用。">
+
+它的**对话**视图最多并排显示四个对话，同一个消息框会写入你选择的会话：
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="驾驶舱（Olivares AI Engineer）：多个会话并排显示，每个会话都有自己的对话。">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="驾驶舱（Olivares AI Engineer）：多个会话并排显示，每个会话都有自己的对话。">
+
+Olivares AI Business 的高管概览在一个页面上显示成本、使用情况、风险和合规：
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="Olivares AI Business 的高管概览：在一个页面上显示成本、使用情况、风险和合规。">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="Olivares AI Business 的高管概览：在一个页面上显示成本、使用情况、风险和合规。">
+
 ## 访问图（Olivares AI Engineer）
 
 访问图属于 Olivares AI Engineer 和 Olivares AI Business。
 它是若干能力中的一项，并非产品的全部。
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="一个文件夹的访问映射：人员、他们的会话，以及每个会话读取或写入的内容。">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="一个文件夹的访问映射：人员、他们的会话，以及每个会话读取或写入的内容。">
 
 在这些能力之中有**R/RW 访问图**。对于来源观察到的每个发起方（一个 agent、一个非人类身份、一个会话），它向该信号显示其触及的
 每个资源建立一条边，分类为 **read**、**write**、**read-write** 或 **unknown**，并标注：
@@ -54,7 +75,7 @@ Olivares AI 是供多人共用的一台 AI 服务器：一个家庭、一个小�
 33 个模块涵盖清单、会话、资源访问、编排（开发中）、MCP 与技能、身份、部署、知识、安全、模型与
 provider、成本、评测、沙箱、红队、合规、目录、输出集成、语音和健康。API 在每个版本中都属于引擎。
 Manage-as-code 与高管仪表盘属于 Olivares AI Business，一个部署中的多个组织属于 Olivares AI
-Enterprise（一份合同）。共有 136 项集成；这个数字并不说明每一项的成熟度。部分能力是局部实现、
+Enterprise（一份合同）。共有 135 项集成；这个数字并不说明每一项的成熟度。部分能力是局部实现、
 计划中或需要配置。
 
 Olivares AI Community 涵盖会话与聊天、provider、文件、变更、Git、本地用户、备份与更新，以及签名记录。本地

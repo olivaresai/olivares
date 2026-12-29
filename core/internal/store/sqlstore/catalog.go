@@ -26,10 +26,10 @@ func currentCoreDescriptors() []model.EntityDescriptor {
 			ds[i] = authSessionDescriptorV30
 		}
 		if d.Kind == apiTokenDescriptor.Kind {
-			ds[i] = apiTokenDescriptorV29
+			ds[i] = apiTokenDescriptorV39
 		}
 		if d.Kind == userDescriptor.Kind {
-			ds[i] = userDescriptorV31
+			ds[i] = userDescriptorV39
 		}
 		if d.Kind == webauthnCredentialDescriptor.Kind {
 			ds[i] = webauthnCredentialDescriptorV32

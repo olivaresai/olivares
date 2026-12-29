@@ -55,6 +55,10 @@ func TestAccountLoginIsToldByTheToolsOwnFile(t *testing.T) {
 	logins := map[string]func(t *testing.T, home, configDir string){
 		"claude": func(t *testing.T, _, dir string) { write(t, filepath.Join(dir, ".credentials.json"), "{}") },
 		"codex":  func(t *testing.T, _, dir string) { write(t, filepath.Join(dir, "auth.json"), "{}") },
+		"grok":   func(t *testing.T, _, dir string) { write(t, filepath.Join(dir, "auth.json"), "{}") },
+		"kimi-code": func(t *testing.T, _, dir string) {
+			write(t, filepath.Join(dir, "credentials", "kimi.json"), "{}")
+		},
 		"muse-code": func(t *testing.T, home, _ string) {
 			write(t, filepath.Join(home, ".config", "muse", "auth.json"), "{}")
 		},
@@ -80,11 +84,17 @@ func TestAccountLoginIsToldByTheToolsOwnFile(t *testing.T) {
 			want(t, driver, home, configDir, true, true)
 		})
 	}
+	t.Run("Kimi Code's directory with no token in it", func(t *testing.T) {
+		home, configDir := homes(t, "kimi-code")
+		write(t, filepath.Join(configDir, "credentials", "kimi.json"), "")
+		write(t, filepath.Join(configDir, "credentials", "notes.txt"), "x")
+		want(t, "kimi-code", home, configDir, false, true)
+	})
 	t.Run("a tool whose login file is not known", func(t *testing.T) {
-		home, configDir := homes(t, "grok")
-		want(t, "grok", home, configDir, false, true) // Empty: signed out, whatever the tool.
+		home, configDir := homes(t, "qwen-code")
+		want(t, "qwen-code", home, configDir, false, true) // Empty: signed out, whatever the tool.
 		write(t, filepath.Join(configDir, "config.toml"), "x")
-		want(t, "grok", home, configDir, false, false)
+		want(t, "qwen-code", home, configDir, false, false)
 		want(t, "no-such-tool", home, configDir, false, false)
 	})
 	t.Run("Antigravity on a cloud project", func(t *testing.T) {

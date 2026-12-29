@@ -53,7 +53,10 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'olivares')\gexec
 -- engine's migrations (it owns its tables). Nothing else is granted here.
 
 -- ---------------------------------------------------------------------------
--- OPTIONAL: the cross-tenant admin role (for `--admin-dsn`).
+-- The cross-tenant admin role (for `--admin-dsn`).
+--
+-- Olivares AI Community does not start on Postgres without this role or the directory
+-- inventory routine at the end of this file: every start reads the list of all tenants.
 --
 -- Genuinely cross-tenant System reads (the org list, and the per-tenant audit
 -- checkpoint cadence covering EVERY tenant) must see all tenants' rows. Under
@@ -67,9 +70,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'olivares')\gexec
 --     --admin-dsn "postgres://olivares_admin:$OLIVARES_ADMIN_PASSWORD@db/olivares?sslmode=verify-full"
 --
 -- The engine validates this role at boot: it MUST be able to bypass RLS, and a
--- SUPERUSER is refused (use NOSUPERUSER BYPASSRLS). Omit this role entirely for a
--- single-tenant deployment — the engine then logs that cross-tenant reads are
--- RLS-limited. Pass -v admin_password="$OLIVARES_ADMIN_PASSWORD" to enable it.
+-- SUPERUSER is refused (use NOSUPERUSER BYPASSRLS). Pass
+-- -v admin_password="$OLIVARES_ADMIN_PASSWORD" and uncomment the lines below, or use
+-- `olivares db init --admin-role olivares_admin`.
 --
 -- DROP ROLE IF EXISTS olivares_admin;
 -- CREATE ROLE olivares_admin LOGIN PASSWORD :'admin_password'

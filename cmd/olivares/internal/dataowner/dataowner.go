@@ -21,9 +21,10 @@
 //	err = h.Finish(note, err)                                          // on every path out
 //
 // The account is read from the data directory, never assumed. Only what this run
-// created is given to it: an entry root owned before the run began (a package's
-// install-manifest.json, root:olivares 0640 on purpose) keeps its owner, and an entry
-// another account owns is never touched. Modes are left as written: each writer
+// created is given to it: an entry root owned before the run began keeps its owner, and
+// so does a package's install-manifest.json (root:olivares 0640 on purpose), also one that
+// a package installed during the run has just placed. An entry another account owns is
+// never touched. Modes are left as written: each writer
 // already gives a file the mode the engine gives it.
 //
 // The walk and every change go through os.Root, so a name planted in the directory

@@ -17,11 +17,12 @@ import (
 )
 
 // turnlessConfigurer serves configuration calls without a live session turn: the
-// API path under test is the one engine.configureSession enters after its check.
+// API path under test is the one engine.configureSession enters after its check
+// and once the person approved the call, which nobody is asked here.
 type turnlessConfigurer struct{ *engine }
 
-func (e turnlessConfigurer) configureSession(w http.ResponseWriter, r *http.Request, _, launcher auth.Principal) {
-	e.api.ServeSession(w, r, launcher)
+func (e turnlessConfigurer) configureSession(w http.ResponseWriter, r *http.Request, _ auth.Principal, launcher *auth.Principal, _ *sessionConfigAsk) {
+	e.api.ServeSession(w, r, *launcher)
 }
 
 // The configuration tools are the console's own routes reached with the session

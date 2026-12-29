@@ -33,6 +33,7 @@ aus ist und das Produkt sagt das — niemals ein fabriziertes leeres Inventar.
     "name": "anthropic-org",
     "kind": "claude-api",
     "tenant": "<tenant-id>",
+    "poll_seconds": 3600,
     "config": {
       "admin_key": "<admin-api-key-reference>",
       "cost_report": "true",
@@ -41,6 +42,9 @@ aus ist und das Produkt sagt das — niemals ein fabriziertes leeres Inventar.
   }]
 }
 ```
+
+Beide Quellen auf dieser Seite lesen einmal, bei jedem Start des Servers. `poll_seconds`
+wiederholt das Lesen, hier jede Stunde.
 
 Die Schlüssel, die zählen (aus dem ausgelieferten Descriptor; Defaults in Klammern):
 
@@ -117,8 +121,8 @@ Connector hält ihn niemals.
 
 Abgerechneter und geschätzter Spend, aufgeschlüsselt nach den Dimensionen, die die Telemetrie trägt
 (Team- und Projekt-Labels werden erstklassig), in **Budgets**; Org-
-Mitglieder, nicht-menschliche Identitäten und ihre Scopes in **Identity & NHI**; Posture-
-Findings (Shadow Auth, Surface-Degradation, WIF-Footguns) in **Security**.
+Mitglieder, nicht-menschliche Identitäten und ihre Scopes in **Personen**; Posture-
+Findings (Shadow Auth, Surface-Degradation, WIF-Footguns) in **Sicherheit**.
 
 ## Ehrliche Grenzen
 

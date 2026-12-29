@@ -6,17 +6,17 @@
 // The console design tokens are GENERATED from the DTCG sources (web/tokens/console/*.tokens.json)
 // into ./tokens.css. This test pins the generated file to direction A2 under the contrast
 // ruling, in BOTH themes, so a token edit can never shift it silently:
-//   - the palette: four neutrals (frame, canvas, surface, raised), a well, a pane, the hover,
-//     selection and pressed layers, three text tones, the single brand orange #f08000 and its
+//   - the palette: four neutrals (frame, canvas, surface, raised), a tile, a well, a pane, the
+//     hover, selection and pressed layers, three text tones, the single brand orange #f08000 and its
 //     roles, the status colors and their soft fills, the inverse surface of a toast, the four
-//     tool data colors, the nine account accent colors and the neutral shadows;
+//     tool data colors, the nine account accent colors, a panel's line and the neutral shadows;
 //   - the role names the components use today, each equal to the palette token it aliases;
 //   - the contrast contract of the palette, measured the way the design measures it: every
 //     text token on 30 backgrounds per theme (the four bases, each base under the selection
 //     fill, under the hover fill and under both, and canvas and surface under each of the
 //     seven soft fills), control boundaries,
-//     focus and the selection border at 3:1, the ink on the orange at 4.5:1, and what A2's
-//     well, pane, pressed layer and toast carry (SELF-REVIEW-A2.md) — 277 pairs per theme,
+//     focus and the selection border at 3:1, the ink on the orange at 4.5:1, and what the
+//     tile, the well, the pane, the pressed layer and the toast carry — 280 pairs per theme,
 //     light, dark and black; tertiary text on a hovered, selected or soft-filled stack is
 //     measured with the ink A2's ONE tertiary rule of src/index.css gives it;
 //   - each status ink on its own soft fill in every row a tag can sit in (160 pairs);
@@ -77,17 +77,18 @@ const PALETTE_DARK: Record<string, string> = {
   canvas: '#28282b',
   surface: '#343437',
   raised: '#38383c',
+  tile: '#38383b',
   hover: 'rgba(255, 255, 255, 0.0525)',
   active: 'rgba(255, 255, 255, 0.075)',
   line: 'rgba(255, 255, 255, 0.07)',
   'line-strong': 'rgba(255, 255, 255, 0.13)',
   'ctl-border': '#8f8c88',
   scrim: 'rgba(0, 0, 0, 0.55)',
-  well: '#202023',
+  well: '#1b1b1e',
   pane: '#242427',
   pressed: 'rgba(255, 255, 255, 0.145)',
   text: '#fafaf9',
-  'text-2': '#cfcac5',
+  'text-2': '#d8d5d0',
   'text-3': '#aaa59f',
   accent: '#f08000',
   'on-accent': '#1a1206',
@@ -127,29 +128,29 @@ const PALETTE_DARK: Record<string, string> = {
     'inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.26), 0 16px 40px -16px rgba(0, 0, 0, 0.65)',
   'shadow-pop':
     'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85)',
-  'shadow-card':
-    'inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22), 0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3)',
+  'shadow-card': '0 0 0 1px rgba(255, 255, 255, 0.13)',
   'shadow-well':
     'inset 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.2)',
 }
 
 const PALETTE_LIGHT: Record<string, string> = {
-  frame: '#ecebe9',
+  frame: '#f2f2f1',
   canvas: '#fafaf9',
   surface: '#ffffff',
   raised: '#ffffff',
+  tile: '#eaeae7',
   hover: 'rgba(40, 40, 43, 0.045)',
   active: 'rgba(40, 40, 43, 0.075)',
   line: 'rgba(40, 40, 43, 0.09)',
   'line-strong': 'rgba(40, 40, 43, 0.16)',
   'ctl-border': '#85807a',
   scrim: 'rgba(28, 28, 31, 0.32)',
-  well: '#f0efed',
+  well: '#f2f2f1',
   pane: '#f6f6f4',
   pressed: 'rgba(40, 40, 43, 0.15)',
   text: '#28282b',
   'text-2': '#4a4540',
-  'text-3': '#6b665f',
+  'text-3': '#635d54',
   accent: '#f08000',
   'on-accent': '#1a1206',
   'accent-text': '#954600',
@@ -188,8 +189,7 @@ const PALETTE_LIGHT: Record<string, string> = {
     '0 0 0 1px rgba(28, 28, 31, 0.05), 0 1px 2px rgba(28, 28, 31, 0.06), 0 12px 32px -14px rgba(28, 28, 31, 0.18)',
   'shadow-pop':
     '0 0 0 1px rgba(28, 28, 31, 0.06), 0 4px 14px -4px rgba(28, 28, 31, 0.14), 0 28px 56px -20px rgba(28, 28, 31, 0.32)',
-  'shadow-card':
-    '0 0 0 1px rgba(28, 28, 31, 0.07), 0 1px 2px rgba(28, 28, 31, 0.06), 0 3px 8px -2px rgba(28, 28, 31, 0.07)',
+  'shadow-card': '0 0 0 1px rgba(40, 40, 43, 0.16)',
   'shadow-well':
     'inset 0 1px 2px rgba(28, 28, 31, 0.1), inset 0 0 0 1px rgba(28, 28, 31, 0.05)',
 }
@@ -489,7 +489,7 @@ function rowSurfaces(t: Record<string, string>): Record<string, RGBA> {
   return bgs
 }
 
-/** The design's contrast method: 250 required pairs per theme. */
+/** The design's contrast method: 280 required pairs per theme. */
 function requiredPairs(theme: string, t: Record<string, string>): Pair[] {
   const c = (n: string) => parseColor(t[n])
   const bases: Record<string, RGBA> = {}
@@ -548,7 +548,7 @@ function requiredPairs(theme: string, t: Record<string, string>): Pair[] {
     required: 4.5,
   })
   // A2's new surfaces (SELF-REVIEW-A2.md, contrast): the well (fields, code, diffs, the
-  // terminal), the pane beside the page, the pressed layer and the toast.
+  // terminal), the pane beside the page, the pressed layer and the toast; and the tile.
   const add = (fg: string, bg: string, bv: RGBA, required: number) =>
     pairs.push({ theme, fg, bg, ratio: contrast(c(fg), bv), required })
   const well = c('well')
@@ -567,7 +567,10 @@ function requiredPairs(theme: string, t: Record<string, string>): Pair[] {
     ['info', 'diff-del'],
   ])
     add(fg, `well+${s}`, over(c(s), well), 4.5)
-  for (const fg of ['text', 'text-2', 'text-3']) add(fg, 'pane', pane, 4.5)
+  for (const fg of ['text', 'text-2', 'text-3']) {
+    add(fg, 'pane', pane, 4.5)
+    add(fg, 'tile', c('tile'), 4.5)
+  }
   for (const b of ['surface', 'frame'])
     for (const fg of ['text', 'text-2'])
       add(fg, `${b}+pressed`, over(c('pressed'), bases[b]), 4.5)
@@ -601,7 +604,7 @@ const TAG_FILLS: [string, string][] = [
 ]
 
 /**
- * Every class spelling of the fills the tertiary rule is about (hover, selection, the soft fills
+ * Every class spelling of the fills the tertiary rule is about (hover, selection, the tile, the soft fills
  * and the diff lines at any opacity, and the status tints `bg-warning/5`), with any variant, as
  * the console writes them (whole, with the parentheses and commas of an arbitrary variant such as
  * `[&_button:not(a,b)]:`): every .ts and .tsx file under src/, tests aside, with the files that
@@ -609,7 +612,7 @@ const TAG_FILLS: [string, string][] = [
  */
 function fillCensus(): Map<string, Set<string>> {
   const FILL =
-    /(?<![\w-])(?:[^\s"'`{}]*:)?!?bg-(?:(?:hover|muted|active|diff-add|diff-del|(?:accent|ok|warn|bad|info|success|warning|danger)-soft)(?:\/[\w.[\]%]+)?|(?:accent|ok|warn|bad|info|success|warning|danger)\/[\w.[\]%]+)(?![\w-])/g
+    /(?<![\w-])(?:[^\s"'`{}]*:)?!?bg-(?:(?:hover|muted|active|tile|diff-add|diff-del|(?:accent|ok|warn|bad|info|success|warning|danger)-soft)(?:\/[\w.[\]%]+)?|(?:accent|ok|warn|bad|info|success|warning|danger)\/[\w.[\]%]+)(?![\w-])/g
   const found = new Map<string, Set<string>>()
   for (const f of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
     if (!/\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f)) continue
@@ -662,12 +665,12 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       expect(light[name], `:root --${name}`).toBe(v)
   })
 
-  it('passes all 554 required contrast pairs (277 per theme)', () => {
+  it('passes all 560 required contrast pairs (280 per theme)', () => {
     const pairs = [
       ...requiredPairs('dark', dark),
       ...requiredPairs('light', light),
     ]
-    expect(pairs).toHaveLength(554)
+    expect(pairs).toHaveLength(560)
     const failing = pairs
       .filter((p) => p.ratio < p.required)
       .map(
@@ -721,6 +724,7 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       'bg-hover',
       'bg-muted',
       'bg-active',
+      'bg-tile',
       'bg-accent-soft',
       'bg-bad-soft',
       'bg-danger-soft',
@@ -745,6 +749,7 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       'bg-hover',
       'bg-muted',
       'bg-active',
+      'bg-tile',
       'bg-accent-soft',
       'bg-ok-soft',
       'bg-warn-soft',
@@ -775,12 +780,17 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       '[&_tbody_tr]:hover:bg-hover':
         "static-table.tsx: the rows are the caller's; the table carries this class and is :hover whenever one of its rows is, so the rule's variant part gives the whole table the secondary ink",
       'hover:[&_button]:!bg-muted': "the graph's zoom buttons: icons, no text",
-      '[&_button.bg-active:not([aria-pressed=true],[data-state=on]):hover]:bg-hover':
-        "page-actions.tsx: the header bar's flat secondary button under the pointer; the button is the caller's and carries bg-active at rest, which the rule's rest part reaches, and the bar carries this class and is :hover whenever its button is",
+      '[&_button.bg-tile:not([aria-pressed=true],[data-state=on],[data-verb]):hover]:bg-hover':
+        "page-actions.tsx: the header bar's flat secondary button under the pointer; the button is the caller's and carries bg-tile at rest, which the rule's rest part reaches, and the bar carries this class and is :hover whenever its button is",
     }
     const found = fillCensus()
     expect([...found.keys()]).toEqual(
-      expect.arrayContaining(['bg-muted', 'hover:bg-hover', 'bg-active']),
+      expect.arrayContaining([
+        'bg-muted',
+        'hover:bg-hover',
+        'bg-active',
+        'bg-tile',
+      ]),
     )
     // The census reads the .ts files that hold class names too, not only the components.
     for (const cls of Object.values(METHOD_COLORS).join(' ').split(' '))
@@ -811,23 +821,23 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       )
     const MEASURED: [string, string, number][] = [
       ['dark', 'text', 7.53],
-      ['light', 'text', 9.33],
-      ['dark', 'text-2', 4.83],
-      ['light', 'text-2', 6.01],
+      ['light', 'text', 9.88],
+      ['dark', 'text-2', 5.37],
+      ['light', 'text-2', 6.37],
       ['dark', 'text-3', 4.78],
-      ['light', 'text-3', 4.61],
+      ['light', 'text-3', 5.4],
       ['dark', 'accent-text', 4.5],
-      ['light', 'accent-text', 4.51],
+      ['light', 'accent-text', 4.78],
       ['dark', 'ok', 4.95],
-      ['light', 'ok', 4.51],
+      ['light', 'ok', 4.78],
       ['dark', 'warn', 5.27],
-      ['light', 'warn', 4.5],
+      ['light', 'warn', 4.77],
       ['dark', 'bad', 4.51],
-      ['light', 'bad', 4.63],
+      ['light', 'bad', 4.91],
       ['dark', 'info', 4.53],
-      ['light', 'info', 4.69],
+      ['light', 'info', 4.98],
       ['dark', 'ctl-border', 3.49],
-      ['light', 'ctl-border', 3.28],
+      ['light', 'ctl-border', 3.49],
     ]
     for (const [t, fg, want] of MEASURED)
       expect(min(t, fg), `${t} ${fg}`).toBeCloseTo(want, 2)
@@ -1015,7 +1025,7 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       text: 'foreground',
       mutedText: 'muted-foreground',
       grid: 'border',
-      // The lead series is the ink, not the orange (#4936 V15).
+      // The lead series is the ink, not the orange.
       lead: 'text-2',
       success: 'success',
       warning: 'warning',
@@ -1060,11 +1070,78 @@ describe('v26.10 design tokens — the generated file is the approved system', (
       expect(theme[`shadow-${s}`]).toBe(`var(--elev-${s})`)
   })
 
-  it('sets text and figures in Adwaita Sans over Inter, code in Adwaita Mono', () => {
-    expect(theme['font-sans']).toMatch(/^'Adwaita Sans', 'Inter', /)
-    expect(theme['font-display']).toMatch(/^'Adwaita Sans', 'Inter', /)
-    expect(theme['font-mono']).toMatch(/^'Adwaita Mono', /)
-    expect(tokensCss).not.toContain('Geist')
+  it('sets text in Inter, titles and figures in Space Grotesk over it, code in JetBrains Mono', () => {
+    // The two faces Settings › Appearance › Font changes (contrast-set.test.ts).
+    const own = parseBlock(tokensCss, ":root, [data-font='default']")
+    expect(own['face-text']).toMatch(/^'Inter', /)
+    expect(own['face-title']).toMatch(/^'Space Grotesk', 'Inter', /)
+    expect(theme['font-mono']).toMatch(/^'JetBrains Mono', /)
+    expect(tokensCss).not.toMatch(/Adwaita|Geist/)
+  })
+
+  it('has one bold, 600: font-bold and font-extrabold draw the weight of a title', () => {
+    expect(theme['font-weight-bold']).toBe('600')
+    expect(theme['font-weight-extrabold']).toBe('600')
+    expect(theme['text-title--font-weight']).toBe('600')
+  })
+
+  it('draws a panel with one line, the strong hairline, and no shadow under it', () => {
+    for (const theme of ['', '.dark', '.dark.black'])
+      for (const sel of [theme || ':root', `${theme} [data-trust-chrome]`]) {
+        const t = parseBlock(tokensCss, sel.trim())
+        expect(t['shadow-card'], sel).toBe(`0 0 0 1px ${t['line-strong']}`)
+      }
+    // A panel with a border of its own would show two lines: a card's border paints nothing.
+    const two = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+      .flatMap((f) =>
+        [...readFileSync(`src/${f}`, 'utf8').matchAll(/(["'])([^"'\n]*)\1/g)]
+          .map((m) => m[2].split(/\s+/))
+          .filter(
+            (c) =>
+              c.includes('shadow-[var(--shadow-card)]') &&
+              c.includes('border') &&
+              !c.includes('border-transparent'),
+          )
+          .map((c) => `src/${f}: ${c.join(' ')}`),
+      )
+    expect(two).toEqual([])
+    // A card's line says its state through `tone`, in its place; a border color passed to it
+    // would be a second line inside the first.
+    const edged = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+      .flatMap((f) =>
+        [
+          ...readFileSync(`src/${f}`, 'utf8').matchAll(
+            /<(?:Card|SectionCard)\b(?:[^>]|=>)*\bborder-(?:ok|warn|bad|info|success|warning|danger|accent|line|border)\b/g,
+          ),
+        ].map((m) => `src/${f}: ${m[0].replace(/\s+/g, ' ')}`),
+      )
+    expect(edged).toEqual([])
+  })
+
+  // A system that forces its colors takes every fill and shadow away. A part that hides the
+  // browser's outline does it with a utility, which wins over the base layer: without
+  // `!important` a chosen tab, segment or toggle had no mark there, and a dialog no edge.
+  // e2e-visual/button-contrast.spec.ts measures the first on the page.
+  it('keeps the choice, the edge and the ink where the system forces its colors', () => {
+    const css = norm(indexCss)
+    const chosen =
+      // The page a person is on, among the links that lead to the others: the left navigation,
+      // the bar's pages and the button that holds the ones that did not fit.
+      ":is( [aria-current='true'], a[aria-current='page'], [data-current], [aria-pressed='true'], [data-slot='segmented'] [aria-checked='true'], [role='tab'][aria-selected='true'] )"
+    for (const rule of [
+      `${chosen}:not(:focus-visible) { outline: 2px solid Highlight !important; outline-offset: -2px !important; }`,
+      // Under the keyboard the ring keeps its place and says the choice by its color.
+      `${chosen} { --focus-tone: Highlight; }`,
+      // A panel and a recess, under every other outline.
+      ":where( [class~='shadow-[var(--shadow-card)]'], [class~='shadow-[var(--shadow-well)]'] ) { outline: 1px solid CanvasText; outline-offset: -1px; }",
+      // What floats, over the outline it hides.
+      ":is(.shadow-pop, [class*='shadow-[var(--shadow-pop)']) { outline: 1px solid CanvasText !important; outline-offset: -1px !important; }",
+      // An icon in the ink of its words: an svg with a color of its own would keep it.
+      'svg { color: inherit !important; }',
+    ])
+      expect(css).toContain(norm(rule))
   })
 
   it('has no glow: no ember, radial gradient, blur or halo token', () => {
@@ -1101,17 +1178,17 @@ describe('v26.10 design tokens — the generated file is the approved system', (
     // [step, size, line height, tracking, weight] — the design name of the role in the
     // comment. Steps without tracking or weight inherit the page's.
     const LADDER: [string, string, string, string?, string?][] = [
-      ['hero', '2.25rem', '2.5rem', '-0.03em', '800'], // figure 36
-      ['display-lg', '2.25rem', '2.5rem', '-0.03em', '800'], // figure 36
-      ['display', '1.625rem', '2rem', '-0.022em', '800'], // title 26 (figures)
-      ['title', '1.625rem', '2rem', '-0.022em', '800'], // title 26 (page title)
-      ['heading', '1.0625rem', '1.375rem', '-0.01em', '700'], // head 17
+      ['hero', '2.25rem', '2.5rem', '-0.03em', '600'], // figure 36
+      ['display-lg', '2.25rem', '2.5rem', '-0.03em', '600'], // figure 36
+      ['display', '1.625rem', '2rem', '-0.025em', '600'], // title 26 (figures)
+      ['title', '1.625rem', '2rem', '-0.025em', '600'], // title 26 (page title)
+      ['heading', '1.0625rem', '1.375rem', '-0.015em', '600'], // head 17
       ['body-l', '0.9375rem', '1.5rem'], // body 15, a looser line
       ['body', '0.875rem', '1.25rem'], // body 14
       ['caption', '0.8125rem', '1.125rem'], // meta 13
-      ['overline', '0.75rem', '1rem', undefined, '700'], // micro 12
+      ['overline', '0.75rem', '1rem', undefined, '600'], // micro 12
       ['mono', '0.8125rem', '1.25rem'], // meta 13
-      ['mono-s', '0.75rem', '1.125rem'], // micro 12
+      ['mono-s', '0.75rem', '1.1875rem'], // micro 12
       ['metadata', '0.75rem', '1rem'], // metadata 12
       ['metadata-s', '0.75rem', '1rem'], // counters and key hints 12
     ]
@@ -1130,10 +1207,12 @@ describe('v26.10 design tokens — the generated file is the approved system', (
     expect(new Set(LADDER.map(([, size]) => size)).size).toBe(7)
   })
 
-  it('uses the design radii for controls, cards and panels', () => {
+  it('rounds a part by its size: 9 px controls, 10 px wells, 11 px tiles, 16 px cards and panels', () => {
     expect(theme['radius-ctl']).toBe('0.5625rem')
-    expect(theme['radius-card']).toBe('0.75rem')
-    expect(theme['radius-panel']).toBe('0.9375rem')
+    expect(theme['radius-well']).toBe('0.625rem')
+    expect(theme['radius-tile']).toBe('0.6875rem')
+    expect(theme['radius-card']).toBe('1rem')
+    expect(theme['radius-panel']).toBe('1rem')
     expect(theme['radius-md']).toBe(theme['radius-ctl'])
     expect(theme['radius-lg']).toBe(theme['radius-card'])
     expect(theme['radius-xl']).toBe(theme['radius-panel'])
@@ -1214,10 +1293,13 @@ describe('the Black theme: the dark theme on true black', () => {
     expect(t.frame).toBe('#000000')
     expect(t.surface).toBe('#0a0a0a')
     expect(t.raised).toBe('#111111')
+    expect(t.tile).toBe('#141414')
     expect(t.line).toBe('#1f1f1f')
     expect(t['line-strong']).toBe('#262626')
     expect(t.text).toBe('#ededed')
-    expect(t['text-2']).toBe('#8a8a8a')
+    // Muted and tertiary text are two steps, so a name reads before its details.
+    expect(t['text-2']).toBe('#b4b4b4')
+    expect(t['text-3']).toBe('#8a8a8a')
     // The roles follow the black values, not the dark ones.
     expect(t.background).toBe(t.canvas)
     expect(t.foreground).toBe(t.text)
@@ -1260,7 +1342,7 @@ describe('the Black theme: the dark theme on true black', () => {
       well: '#000000',
       'shadow-well': 'inset 0 0 0 1px rgba(255, 255, 255, 0.1)',
       pane: '#050505',
-      // Not the dark 14.5%: under it the muted text #8a8a8a is 3.63:1 on a pressed raised menu row (4.23:1 at 10%).
+      // Half the dark 14.5%: black surfaces sit close together.
       pressed: 'rgba(255, 255, 255, 0.075)',
       inverse: '#fafaf9',
       'on-inverse': '#111111',
@@ -1272,9 +1354,9 @@ describe('the Black theme: the dark theme on true black', () => {
     expect(new Set(Object.keys(black()))).toEqual(new Set(Object.keys(dark)))
   })
 
-  it('passes the same 277 required contrast pairs as the other themes', () => {
+  it('passes the same 280 required contrast pairs as the other themes', () => {
     const pairs = requiredPairs('black', black())
-    expect(pairs).toHaveLength(277)
+    expect(pairs).toHaveLength(280)
     expect(
       pairs
         .filter((p) => p.ratio < p.required)
