@@ -110,6 +110,79 @@ A changed or unavailable account is a launch refusal, not permission to switch
 to another login. An interrupted Grok turn uses ACP cancellation without an
 acknowledgment; wait for the correlated turn result before treating it as ended.
 
+## Change the model, the effort or the account
+
+You can change these in an open session. In the message box, open the button that shows
+the model. Choose another **Account**, another model or another **Effort**. The console
+then says what the change does:
+
+- **From the next message. Nothing restarts.**
+- **The tool restarts and goes on with the same conversation.** Wait until the turn in
+  progress has ended: during a turn, the console refuses this change.
+- **A new session goes on from a summary that you read first.** This is the case for
+  another tool, and for another account of a tool other than Claude Code.
+
+Choose **Change this session**, or **Read the summary…** when the change needs a new
+session. In the first two cases the session keeps its name, folder and history. In the
+third, the new session is linked to this one.
+
+When someone must approve the change first, the button is **Ask for approval**. Once it
+is approved, a session whose tool has to restart goes on with the change by itself. For a
+change without a restart, choose it again.
+
+Only the person who started the session can change it. The console refuses a change in
+these cases:
+
+- The session was given secrets. It stays on its account.
+- The template of the session sets the model or the effort.
+- The session belongs to a work item, and the change would restart its tool.
+- The other account has reached its limit.
+- The change needs a new session, and this one is not a Claude Code, Codex or OpenCode
+  session.
+
+From the command line, `move` continues a stopped Claude Code session on another account
+with the same conversation. `olivares provider account ls` lists the account names.
+
+```sh
+docker compose exec olivares olivares session stop first-hour
+docker compose exec olivares olivares session move first-hour --account work-2 --resume
+```
+
+`handoff` starts a new session from a summary, also in another tool:
+
+```sh
+docker compose exec olivares olivares session handoff first-hour --account codex-main
+```
+
+No command changes the model or the effort of a session that exists. Use the console, or
+the [session runtime API](/reference/session-runtime-api/).
+
+## Write to a session that is asleep
+
+The server can stop a finished session to free memory. The console shows it as
+**Asleep**. Write your message and send it: the session starts again with the same
+conversation and folder, and gets the message. **Wake** starts it without a message. If
+the start needs an approval, your message waits in the queue and goes once the request is
+approved.
+
+A session that you stopped yourself does not start from the message box: choose
+**Resume** first. From the command line, run `olivares session resume` before
+`olivares session send` in both cases. An administrator sets the automatic stop in
+**Settings → Session memory**.
+
+## Follow one agent of a session
+
+A tool can start agents of its own. The session's side panel lists them under **Agents**.
+Choose one to open its page: it shows what the agent does as it happens, with its state
+and its time. **Back to the session** returns to the conversation. An agent's page has no
+message box.
+
+Claude Code and Antigravity keep a conversation for each agent. For Codex, the page shows
+only the agent's state and result. Only the person who started the session can read an
+agent's conversation. From the command line,
+`olivares session show first-hour --activity` lists the agents and their state, without
+their conversation.
+
 ## Be told when a session needs you, with the tab closed
 
 Under **Settings**, **Session notifications**, choose **Notify me**. While a tab of

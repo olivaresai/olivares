@@ -244,7 +244,7 @@ How a hotfix is delivered and rolled back is in
 | License and support | AGPL-3.0, signed public releases with SBOM and provenance, public security fixes, community support in the public repository | Olivares AI Community | Anyone can read, build and verify it. |
 | License and support | Commercial license (an AGPL exception), signed release channel where you approve every upgrade; support is community support in the public repository | Olivares AI Engineer | What a license adds to Olivares AI Engineer besides its capabilities. Email support is Olivares AI Business. |
 | License and support | Business-hours email support (best effort, no response target; details in [SUPPORT.md](../.github/SUPPORT.md)), with the commercial license and signed release channel of Olivares AI Engineer | Olivares AI Business: base line | For organizations that need someone to write to. |
-| License and support | More legal entities, deployments and identity providers; LTS; OTA update mirrors; OEM, MSP and redistribution rights; support terms agreed in the contract, with non-binding first-response targets unless the contract says otherwise | Olivares AI Enterprise (contract) | Negotiated for each organization. |
+| License and support | More legal entities and deployments; LTS; OTA update mirrors; OEM, MSP and redistribution rights; support terms agreed in the contract, with non-binding first-response targets unless the contract says otherwise | Olivares AI Enterprise (contract) | Negotiated for each organization. |
 
 ## Console pages
 

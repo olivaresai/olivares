@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 **Date:** 2026-06-09 (initial baseline; later measurements are dated below).
 **Support classification updated:** 2026-09-27. Historical workload observations and
 planning examples; current release capacity is not qualified by these numbers.
-The [v26.10 deployment support matrix](../deploy/support-matrix.md) is the canonical
+The [deployment support matrix](../deploy/support-matrix.md) is the canonical
 qualification record and supersedes this guide's former support classification.
 
 > This guide preserves recorded benchmarks for specific write, decision, retrieval

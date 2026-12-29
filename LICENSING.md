@@ -19,8 +19,8 @@ Olivares AI Community is free under AGPL-3.0-only, with unlimited users.
 Olivares AI Engineer costs **US$19/month or US$190/year** per server (unlimited users, one legal entity, one active server at a time; see [olivares.ai/pricing](https://olivares.ai/pricing)).
 Olivares AI Business costs **US$99/month or US$990/year** per server (unlimited users, one legal entity, one active server at a time; what an online buyer agrees to is stated on [olivares.ai/pricing](https://olivares.ai/pricing) and [olivares.ai/legal/terms-of-purchase](https://olivares.ai/legal/terms-of-purchase), not in this file).
 Olivares AI Enterprise covers
-terms agreed in a contract and the capabilities that depend on them: additional entities,
-deployments or IdPs, air-gap mirrors, custom LTS, and scoped upstream credentials
+terms agreed in a contract and the capabilities that depend on them: additional entities
+and deployments, air-gap mirrors, custom LTS, and scoped upstream credentials
 minted by OAuth 2.0 token exchange (RFC 8693). Contact **enterprise@olivares.ai**
 for Olivares AI Enterprise.
 

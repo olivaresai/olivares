@@ -120,6 +120,80 @@ Un compte modifié ou indisponible entraîne un refus de lancement, et non l’a
 passer à une autre connexion. Un tour Grok interrompu utilise l’annulation ACP sans accusé
 de réception ; attendez le résultat corrélé du tour avant de le considérer comme terminé.
 
+## Changer le modèle, l’effort ou le compte
+
+Vous pouvez les changer dans une session ouverte. Dans la zone de message, ouvrez le
+bouton qui affiche le modèle. Choisissez un autre **Compte**, un autre modèle ou un autre
+**Effort**. La console dit alors ce que fait le changement :
+
+- **Dès le prochain message. Rien ne redémarre.**
+- **L'outil redémarre et poursuit la même conversation.** Attendez la fin du tour en
+  cours : pendant un tour, la console refuse ce changement.
+- **Une nouvelle session continue à partir d'un résumé que vous lisez d'abord.** C’est le
+  cas d’un autre outil, et d’un autre compte d’un outil autre que Claude Code.
+
+Choisissez **Modifier cette session**, ou **Lire le résumé…** lorsque le changement exige
+une nouvelle session. Dans les deux premiers cas, la session garde son nom, son dossier et
+son historique. Dans le troisième, la nouvelle session est liée à celle-ci.
+
+Lorsque quelqu’un doit d’abord approuver le changement, le bouton est **Demander
+l'approbation**. Une fois l’approbation donnée, une session dont l’outil doit redémarrer
+continue d’elle-même avec le changement. Pour un changement sans redémarrage,
+choisissez-le de nouveau.
+
+Seule la personne qui a démarré la session peut la modifier. La console refuse un
+changement dans ces cas :
+
+- La session a reçu des secrets. Elle reste sur son compte.
+- Le modèle de session impose le modèle d’IA ou l’effort.
+- La session appartient à une tâche et le changement ferait redémarrer son outil.
+- L’autre compte a atteint sa limite.
+- Le changement exige une nouvelle session et celle-ci n’est pas une session Claude Code,
+  Codex ou OpenCode.
+
+En ligne de commande, `move` poursuit une session Claude Code arrêtée sur un autre compte
+avec la même conversation. `olivares provider account ls` affiche les noms des comptes.
+
+```sh
+docker compose exec olivares olivares session stop first-hour
+docker compose exec olivares olivares session move first-hour --account work-2 --resume
+```
+
+`handoff` démarre une nouvelle session à partir d’un résumé, y compris dans un autre outil :
+
+```sh
+docker compose exec olivares olivares session handoff first-hour --account codex-main
+```
+
+Aucune commande ne change le modèle ni l’effort d’une session existante. Utilisez la
+console, ou l’[API d’exécution de session](/fr/reference/session-runtime-api/).
+
+## Écrire à une session en veille
+
+Le serveur peut arrêter une session terminée pour libérer de la mémoire. La console
+l’affiche **En veille**. Écrivez votre message et envoyez-le : la session redémarre avec
+la même conversation et le même dossier, puis reçoit le message. **Réveiller** la démarre
+sans message. Si le démarrage exige une approbation, votre message attend dans la file et
+part dès que la demande est approuvée.
+
+Une session que vous avez arrêtée vous-même ne démarre pas depuis la zone de message :
+choisissez d’abord **Reprendre**. En ligne de commande, exécutez
+`olivares session resume` avant `olivares session send` dans les deux cas. Un
+administrateur règle l’arrêt automatique dans **Paramètres → Mémoire des sessions**.
+
+## Suivre un agent d’une session
+
+Un outil peut lancer ses propres agents. Le panneau latéral de la session les affiche sous
+**Agents**. Choisissez-en un pour ouvrir sa page : elle montre ce que fait l’agent au fur
+et à mesure, avec son état et sa durée. **Retour à la session** ramène à la conversation.
+La page d’un agent n’a pas de zone de message.
+
+Claude Code et Antigravity conservent une conversation pour chaque agent. Pour Codex, la
+page n’affiche que l’état et le résultat de l’agent. Seule la personne qui a démarré la
+session peut lire la conversation d’un agent. En ligne de commande,
+`olivares session show first-hour --activity` affiche les agents et leur état, sans leur
+conversation.
+
 ## Être prévenu quand une session a besoin de vous, onglet fermé
 
 Dans **Paramètres**, **Notifications de session**, choisissez **Me prévenir**. Tant

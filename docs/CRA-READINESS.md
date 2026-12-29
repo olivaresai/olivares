@@ -272,7 +272,9 @@ The declared structure, re-confirm with counsel at first release:
 
 | Release line | First placed on EU market | End of support |
 |---|---|---|
-| 26.10 (Olivares AI Community) | 2026-10-01 | Until the next release: fixes ship as the next signed release ([`SECURITY.md`](../SECURITY.md)) |
+| 1.x (Olivares AI Community) | 2026-12-05 | Until the next release: fixes ship as the next signed release ([`SECURITY.md`](../SECURITY.md)) |
+| 0.x (Olivares AI Community) | 2026-10-12 | 2026-12-05, when 1.x replaced it |
+| 26.10 (Olivares AI Community) | 2026-10-01 | 2026-10-12, when 0.x replaced it |
 
 **Condition of validity** (from the fallback re-adjudication): the per-module hard
 lock at term end must exist and be regression-tested before first sale: without it

@@ -125,6 +125,88 @@ zu einer Erlaubnis, auf eine andere Anmeldung zu wechseln. Ein unterbrochener
 Grok-Turn verwendet ACP-Abbruch ohne Bestätigung; warten Sie auf das korrelierte
 Turn-Ergebnis, bevor Sie ihn als beendet betrachten.
 
+## Modell, Aufwand oder Konto ändern
+
+Sie können diese Angaben in einer geöffneten Sitzung ändern. Öffnen Sie im
+Nachrichtenfeld die Schaltfläche, die das Modell zeigt. Wählen Sie ein anderes
+**Konto**, ein anderes Modell oder einen anderen **Aufwand**. Die Konsole sagt dann,
+was die Änderung bewirkt:
+
+- **Ab der nächsten Nachricht. Nichts wird neu gestartet.**
+- **Das Werkzeug startet neu und setzt dasselbe Gespräch fort.** Warten Sie, bis
+  der laufende Turn beendet ist: Während eines Turns lehnt die Konsole diese Änderung
+  ab.
+- **Eine neue Sitzung macht mit einer Zusammenfassung weiter, die Sie zuerst lesen.**
+  Das gilt für ein anderes Werkzeug und für ein anderes Konto eines anderen Werkzeugs
+  als Claude Code.
+
+Wählen Sie **Diese Sitzung ändern**, oder **Zusammenfassung lesen…**, wenn die Änderung
+eine neue Sitzung braucht. In den ersten beiden Fällen behält die Sitzung ihren Namen,
+ihren Ordner und ihren Verlauf. Im dritten Fall ist die neue Sitzung mit dieser
+verknüpft.
+
+Muss jemand die Änderung zuerst genehmigen, heißt die Schaltfläche **Genehmigung
+anfordern**. Nach der Genehmigung macht eine Sitzung, deren Werkzeug neu starten muss,
+von selbst mit der Änderung weiter. Eine Änderung ohne Neustart wählen Sie dann noch
+einmal.
+
+Nur die Person, die die Sitzung gestartet hat, kann sie ändern. In diesen Fällen lehnt
+die Konsole eine Änderung ab:
+
+- Die Sitzung hat Geheimnisse erhalten. Sie bleibt bei ihrem Konto.
+- Die Vorlage der Sitzung legt das Modell oder den Aufwand fest.
+- Die Sitzung gehört zu einer Aufgabe, und die Änderung würde ihr Werkzeug neu starten.
+- Das andere Konto hat sein Limit erreicht.
+- Die Änderung braucht eine neue Sitzung, und diese ist keine Claude-Code-, Codex- oder
+  OpenCode-Sitzung.
+
+Auf der Befehlszeile setzt `move` eine gestoppte Claude-Code-Sitzung mit derselben
+Unterhaltung in einem anderen Konto fort. `olivares provider account ls` listet die
+Namen der Konten auf.
+
+```sh
+docker compose exec olivares olivares session stop first-hour
+docker compose exec olivares olivares session move first-hour --account work-2 --resume
+```
+
+`handoff` startet eine neue Sitzung aus einer Zusammenfassung, auch in einem anderen
+Werkzeug:
+
+```sh
+docker compose exec olivares olivares session handoff first-hour --account codex-main
+```
+
+Kein Befehl ändert das Modell oder den Aufwand einer bestehenden Sitzung. Verwenden Sie
+die Konsole oder die [Session-Runtime-API](/de/reference/session-runtime-api/).
+
+## Einer schlafenden Sitzung schreiben
+
+Der Server kann eine fertige Sitzung stoppen, um Speicher freizugeben. Die Konsole
+zeigt sie als **Schläft**. Schreiben Sie Ihre Nachricht und senden Sie sie: Die Sitzung
+startet mit derselben Unterhaltung und demselben Ordner wieder und erhält die
+Nachricht. **Aufwecken** startet sie ohne Nachricht. Braucht der Start eine
+Genehmigung, wartet Ihre Nachricht in der Warteschlange und wird gesendet, sobald die
+Anfrage genehmigt ist.
+
+Eine Sitzung, die Sie selbst gestoppt haben, startet nicht aus dem Nachrichtenfeld:
+Wählen Sie zuerst **Fortsetzen**. Führen Sie auf der Befehlszeile in beiden Fällen
+`olivares session resume` vor `olivares session send` aus. Eine Person mit
+Administratorrechten stellt das automatische Stoppen unter **Einstellungen →
+Sitzungsspeicher** ein.
+
+## Einem Agenten einer Sitzung folgen
+
+Ein Werkzeug kann eigene Agenten starten. Die Seitenleiste der Sitzung listet sie unter
+**Agenten** auf. Wählen Sie einen aus, um seine Seite zu öffnen: Sie zeigt, was der
+Agent gerade tut, mit seinem Zustand und seiner Zeit. **Zurück zur Sitzung** führt
+wieder zur Unterhaltung. Die Seite eines Agenten hat kein Nachrichtenfeld.
+
+Claude Code und Antigravity führen für jeden Agenten eine Unterhaltung. Bei Codex zeigt
+die Seite nur den Zustand und das Ergebnis des Agenten. Nur die Person, die die Sitzung
+gestartet hat, kann die Unterhaltung eines Agenten lesen. Auf der Befehlszeile listet
+`olivares session show first-hour --activity` die Agenten und ihren Zustand auf, ohne
+ihre Unterhaltung.
+
 ## Benachrichtigt werden, wenn eine Sitzung Sie braucht, auch bei geschlossenem Tab
 
 Wählen Sie unter **Einstellungen**, **Sitzungsbenachrichtigungen** die Option

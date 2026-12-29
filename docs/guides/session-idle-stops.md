@@ -42,8 +42,25 @@ remote-control sessions remain running. No credentials or transcript content are
 added to the policy audit record.
 
 A policy stop is recorded as a system stop with `stop_cause: idle_policy` in the
-audit ledger and `reason: idle_policy` on the session. The console says **Stopped
-to free memory.** beside **Resume**. Resume uses the existing action and keeps the
-same folder and conversation; it creates no new session and removes no history.
-The policy reason is cleared when the session resumes, so a later stop by a person
-is not shown as a stop to free memory.
+audit ledger and `reason: idle_policy` on the session. The console shows the session
+as **Asleep** and says **This session is asleep to free memory. The conversation is
+kept.** beside **Wake**.
+
+A message starts the session again: write it in the message box and send it. The
+session starts with the same folder and conversation and gets the message. **Wake**
+starts it without a message. Neither creates a new session or removes history. If the
+start needs an approval, the message waits in the session's queue and is sent once the
+request is approved.
+
+From the command line, start the session first and then send:
+
+```sh
+olivares session resume my-app
+olivares session send my-app "Go on with the tests."
+```
+
+The API is `POST /v1/m/sessions/runs/{ref}/input` with a message, or
+`POST /v1/m/sessions/runs/{ref}/resume` without one.
+
+The policy reason is cleared when the session starts again, so a later stop by a
+person is not shown as a stop to free memory.

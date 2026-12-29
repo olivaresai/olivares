@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 **Date:** 2026-06-09 (original targets) · **Support classification updated:** 2026-09-27.
 **Status:** operating targets and metric definitions, not a release support commitment.
-The [v26.10 deployment support matrix](../deploy/support-matrix.md) is the canonical
+The [deployment support matrix](../deploy/support-matrix.md) is the canonical
 qualification record and supersedes this guide's former support classification.
 The 99.5% single-node and 99.9% HA figures remain targets; neither is a customer SLA.
 
@@ -28,10 +28,10 @@ Companion guides and alert rules are listed in [References](#6-references).
 
 | Measure or operation | Target or reference |
 |---|---|
-| Availability | Targets: **99.5%** for single-node and **99.9%** for HA over the **28-day** window (§2). A complete v26.10 deployment qualification is not recorded here; configuration and leader election alone do not establish one (§2.1). |
+| Availability | Targets: **99.5%** for single-node and **99.9%** for HA over the **28-day** window (§2). A complete deployment qualification of the current release is not recorded here; configuration and leader election alone do not establish one (§2.1). |
 | Ingest p99 | Target **< 250 ms**. The historical SQLite write-path sample was **~1.2 ms** p99 on reference hardware with tmpfs; it is not an end-to-end ingest qualification (`docs/SIZING-AND-CAPACITY.md`). |
 | API p99 | Target **< 300 ms**, aggregated per HTTP method; this does not establish each route's p99. |
-| Events per second per node | Historical reference workload: **~1,500 SQLite writes/sec** on tmpfs and **~3.8M bus events/sec** in a separate store-free benchmark. These are workload observations, not v26.10 per-node capacity promises (§ sizing). |
+| Events per second per node | Historical reference workload: **~1,500 SQLite writes/sec** on tmpfs and **~3.8M bus events/sec** in a separate store-free benchmark. These are workload observations, not per-node capacity promises (§ sizing). |
 | SQLite to PostgreSQL | Measure the single-writer knee on your storage and workload. The historical reference was ~1–1.5k/s. PostgreSQL supports concurrent database writers; a multi-instance HA deployment requires separate fencing and recovery qualification (sizing guide). |
 | Status page | Yes: self-hostable, driven by the real SLIs (`docs/STATUS-AND-INCIDENT-COMMS.md`). |
 | On-call runbooks | Yes: `deploy/runbooks/` (ledger-verify, collector backpressure, failover, key-rotation). |
